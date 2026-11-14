@@ -201,7 +201,7 @@ pub(crate) fn session_lanes(tree: &Tree, sources: &[String]) -> Vec<edges::Lane>
         .iter()
         .zip(offsets)
         .filter_map(|((name, stored), off)| {
-            let (size, mtime) = stat_recording(tree, stored)?;
+            let (size, mtime) = crate::wave_build::stamp_of_stored(tree, stored)?;
             Some(edges::Lane {
                 key: source_key(name),
                 off,
@@ -210,22 +210,6 @@ pub(crate) fn session_lanes(tree: &Tree, sources: &[String]) -> Vec<edges::Lane>
             })
         })
         .collect()
-}
-
-/// The recording's own size and mtime from the stored path (`project:` resolves inside the project). These are what [`crate::wave::read`] checks the cache header against, so never take them from the cache file itself.
-fn stat_recording(tree: &Tree, stored: &str) -> Option<(i64, i64)> {
-    let path = match stored.strip_prefix("project:") {
-        Some(rel) => tree.dir().join(rel),
-        None => std::path::PathBuf::from(stored),
-    };
-    let meta = std::fs::metadata(&path).ok()?;
-    let mtime = meta
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_secs() as i64;
-    Some((meta.len() as i64, mtime))
 }
 
 /// A file's modification time, or `None`; read off the disk so an edit by any program counts.

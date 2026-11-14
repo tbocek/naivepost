@@ -5,7 +5,7 @@ use std::fs;
 use crate::layout::Tree;
 use crate::prepare;
 use crate::prepare::base_name;
-use crate::project::{Project, Source};
+use crate::project::Project;
 use crate::services;
 use crate::sources;
 
@@ -55,7 +55,7 @@ impl Cleared {
 pub fn clear_stopped_describe(tree: &Tree, project: &Project) -> Cleared {
     let mut cleared = Cleared::default();
     for source in &project.sources {
-        let lane = lane(source);
+        let lane = prepare::lane(source);
         for (file, label) in [
             (tree.events_tsv(&lane), "events.tsv"),
             (tree.describe_state(&lane), "state.txt"),
@@ -301,12 +301,4 @@ pub fn begin(project: &Project, tree: &Tree) -> Start {
     }
     lines.extend(start_log(project, &prepare::count(tree, project)));
     Start::Started { lines, cleared }
-}
-
-fn lane(source: &Source) -> String {
-    let name = base_name(&source.path);
-    match name.rfind('.') {
-        Some(at) if at > 0 => name[..at].to_string(),
-        _ => name.to_string(),
-    }
 }

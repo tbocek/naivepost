@@ -178,11 +178,5 @@ pub fn stop_pulse() -> bool {
 
 /// Whether a pulse timer stands now. Test-only: reading the `Cell<Option<SourceId>>` needs ownership so this removes what it finds.
 pub fn pulse_standing_for_test() -> bool {
-    match WINDOW_PAGE.with(|WindowPage { pulse: held, .. }| held.take()) {
-        Some(id) => {
-            id.remove();
-            true
-        }
-        None => false,
-    }
+    stop_pulse()
 }

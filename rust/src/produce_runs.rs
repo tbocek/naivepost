@@ -65,7 +65,7 @@ pub fn saved_log(file: &str, bytes: u64) -> String {
 }
 
 /// A file's weight for the logs: whole MiB, one decimal below that so 1.4 MiB never reads "0 MiB".
-fn human_size(bytes: u64) -> String {
+pub(crate) fn human_size(bytes: u64) -> String {
     const MIB: f64 = 1024.0 * 1024.0;
     let mib = bytes as f64 / MIB;
     if mib >= 10.0 || bytes.is_multiple_of(1024 * 1024) {

@@ -182,7 +182,7 @@ fn walk_size(dir: &std::path::Path) -> (u64, Option<SystemTime>) {
 
 /// The folder name Prepare files a source's work under: the file's name without its
 /// extension, which is also what §1's clash rule makes unique across sources.
-fn lane(source: &Source) -> String {
+pub(crate) fn lane(source: &Source) -> String {
     let name = base_name(&source.path);
     match name.rfind('.') {
         Some(at) if at > 0 => name[..at].to_string(),
