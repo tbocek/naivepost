@@ -646,3 +646,5 @@ pub(crate) mod _sec_12_walk_back_fixture;
 pub(crate) mod joined_answer;
 pub(crate) mod sec_06_effects_3_flows_s1_shared;
 pub(crate) mod sec_09_stream_shared;
+mod prop_cut_math;
+mod malformed_answers;

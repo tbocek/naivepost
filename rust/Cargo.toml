@@ -36,3 +36,6 @@ gstreamer = "0.25"
 # transitive dep, so this adds no new download.
 libc = "0.2"
 
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+
