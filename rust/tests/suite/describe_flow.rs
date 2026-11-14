@@ -937,3 +937,51 @@ fn f1_7_chunk_plan_uses_frames_per_request() {
         "a zero-width request asks for nothing"
     );
 }
+
+/// F1.7 S0 (new): inside a scene the heartbeat stretches, the wait doubling from 20 s to the longest a change may
+/// go unseen, and a new scene starts at 20 s again; the scene's first frame always goes.
+#[test]
+fn f1_7_s0_the_heartbeat_stretches_inside_a_scene_and_starts_again_at_a_change() {
+    let picked = describe::pick_frames_backed(&[1000.0], 1100.0, 0.25, 20.0, 160.0);
+    assert_eq!(
+        picked,
+        vec![0.0, 20.0, 60.0, 140.0, 300.0, 460.0, 620.0, 780.0, 940.0, 1000.0, 1020.0, 1060.0],
+        "20, 40, 80, then every 160 s; from the change at 1000 s, 20 s again"
+    );
+    assert_eq!(
+        describe::pick_frames_backed(&[4.0], 60.0, 0.25, 20.0, 20.0),
+        describe::pick_frames(&[4.0], 60.0, 0.25, 20.0),
+        "with the longest wait at the heartbeat it is the even heartbeat"
+    );
+}
+
+/// §3.2's prose floor reads a label only where it starts a line, and only a line that reads as a description.
+/// 10-htlc, 2026-11-13: the model thought in its answer ("**Drafting EVENT:**" … "Final EVENT: …"), the floor
+/// took the first "EVENT:" it met and the notes after it became the recording's only row.
+#[test]
+fn f1_7_s5_working_notes_with_labels_inside_are_not_an_event() {
+    let notes = "The user has provided a single frame and a script. I need to generate an EVENT line and a STATE line.\n\n\
+        **Drafting EVENT:**\n- The frame shows the lecturer standing in front of the slide.\n- Since it's a single frame, I describe what is visible.\n\
+        - \"Calm; lecturer stands at the right of the slide.\"\n\n**Drafting STATE:**\n- The recording is at the comparison.\n\n\
+        Final EVENT: Calm; the lecturer stands to the right of the slide.\nFinal STATE: The lecture is comparing HTLCs and Validator Bridges, currently highlighting the HTLC ad";
+    assert!(
+        describe::prose_calls(notes, &[0.0]).is_empty(),
+        "nothing labelled at a line's start records nothing, so the chunk is asked again"
+    );
+
+    // The answer after its drafts: the last labelled lines are the ones meant.
+    let drafted = "EVENT: a first try\nSTATE: a first state\n\nEVENT: Calm; slide 18 shows the HTLC bullet.\nSTATE: Slide 18 is up.";
+    let calls = describe::prose_calls(drafted, &[0.0]);
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].1["text"], "Calm; slide 18 shows the HTLC bullet.");
+    assert_eq!(calls[1].1["text"], "Slide 18 is up.");
+
+    // A labelled line that is notes all the same: marked up, or far longer than a description.
+    assert!(!describe::reads_as_an_event("** - The frame shows the lecturer"));
+    assert!(!describe::reads_as_an_event(&"word ".repeat(100)));
+    assert!(describe::reads_as_an_event("Calm; slide 18 shows the HTLC bullet."));
+    let marked = "EVENT [+0.0s]: **Drafting** the lecturer stands\nSTATE: Slide 18 is up.";
+    let calls = describe::prose_calls(marked, &[0.0]);
+    assert_eq!(calls.len(), 1, "the state stands, the marked-up event is not taken: {calls:?}");
+    assert_eq!(calls[0].0, "set_state");
+}

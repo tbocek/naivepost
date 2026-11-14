@@ -29,6 +29,8 @@ pub(crate) fn log_line(line: &str) {
         return;
     }
     WINDOW_PAGE.with(|WindowPage { logs, .. }| logs.borrow_mut().push(line.to_string()));
+    // §5: the whole record, on disk, while the Settings tick is on.
+    crate::log_file::note(line);
 }
 
 /// Empty the log sinks. Only a test binary asks: nothing clears the shell's log while a session runs.

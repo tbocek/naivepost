@@ -903,3 +903,18 @@ fn f2_4_s1b_apply_pick_puts_the_edge_in_the_edge_slot_and_the_clip_in_the_clip_s
     ui::set_held_edge(None);
     ui::set_held_clip(None);
 }
+
+/// F2.4 S1 (new): a press that places the line inside a kept scene does not choose a camera; the preview shows
+/// the row the cut shows there. Outside every kept scene the row under the pointer is watched. 10-interview
+/// (2026-11-12): the line placed on the upper row at 2:33, in a scene shown from the lower one, put the upper
+/// camera in the preview.
+#[test]
+fn f2_4_s1_a_press_inside_a_kept_scene_watches_no_row() {
+    assert_eq!(naivepost::cut_line::watch_after_press(Some(0), true), None);
+    assert_eq!(naivepost::cut_line::watch_after_press(Some(1), true), None);
+    assert_eq!(
+        naivepost::cut_line::watch_after_press(Some(1), false),
+        Some(1)
+    );
+    assert_eq!(naivepost::cut_line::watch_after_press(None, false), None);
+}

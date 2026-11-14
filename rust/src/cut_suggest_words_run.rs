@@ -203,6 +203,18 @@ pub fn run_words(
     // The walk removes the marks again over what it closed, so the wordless pieces come back and go again here.
     let segs = crate::suggest::drop_wordless(&walked.segs, &read.runs);
     let changed = segs != made.segs;
+    // S2b: after a full stop the cut waits a beat, where the recording has it. Read off the session's word list,
+    // the one place a word's time and its punctuation meet; without the list the cut stands as it is.
+    let spans: Vec<(f64, f64)> = read.runs.iter().map(|run| run.span).collect();
+    let (segs, breaths) = match crate::word_list::load(tree) {
+        Ok(Some(words)) => crate::suggest::breathe_after_stops(
+            &segs,
+            &crate::suggest::stop_words(&words),
+            &spans,
+            crate::suggest::DEAD_AIR_KEEP_SECONDS,
+        ),
+        _ => (segs, 0),
+    };
     if segs.is_empty() {
         // Nothing was kept. `suggest` has no sentence for this and inventing one is not this module's
         // job, so the page hears the same status it would have heard and the cut on screen stands.
@@ -215,6 +227,12 @@ pub fn run_words(
     }
     let landed = crate::ui::cut_suggest_land::land_spans(window, &segs);
     let mut log = made.log;
+    if breaths > 0 {
+        log.push_str(&format!(
+            "\n{}",
+            crate::suggest::breath_log(breaths, crate::suggest::DEAD_AIR_KEEP_SECONDS)
+        ));
+    }
     if changed {
         // "The page shows what it did": the walk says its own account, appended to the words cut's line so
         // one log entry tells both halves of what the machine did to these seconds.

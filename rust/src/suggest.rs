@@ -181,6 +181,100 @@ pub fn coalesce(segs: &[(f64, f64)]) -> Vec<(f64, f64)> {
     out
 }
 
+/// One word of the session's word list as S2b reads it: where it is, and whether a sentence ends on it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StopWord {
+    pub start: f64,
+    pub end: f64,
+    pub ends_sentence: bool,
+}
+
+/// Whether a word as the transcript writes it closes a sentence: a full stop, question mark, exclamation mark
+/// or ellipsis, with any closing quote or bracket after it set aside.
+pub fn ends_sentence(written: &str) -> bool {
+    written
+        .trim_end()
+        .trim_end_matches(['"', '\'', ')', ']', '\u{201c}', '\u{201d}', '\u{2019}', '\u{bb}', '\u{ab}'])
+        .ends_with(['.', '?', '!', '\u{2026}'])
+}
+
+/// The word list as [`breathe_after_stops`] reads it. A word the transcript prints as part of the one before
+/// it ("Cross-Chain." over two spoken words) has no text of its own and closes what that one closes.
+pub fn stop_words(words: &[crate::word_list::Word]) -> Vec<StopWord> {
+    let mut sorted: Vec<&crate::word_list::Word> = words.iter().collect();
+    sorted.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let mut carried = false;
+    let mut out: Vec<StopWord> = sorted
+        .iter()
+        .map(|word| {
+            if !word.written.is_empty() {
+                carried = ends_sentence(&word.written);
+            }
+            StopWord {
+                start: word.start,
+                end: word.end,
+                ends_sentence: carried,
+            }
+        })
+        .collect();
+    // Of the spoken words under one printed token only the last closes the sentence.
+    for i in 0..out.len().saturating_sub(1) {
+        if sorted[i + 1].written.is_empty() {
+            out[i].ends_sentence = false;
+        }
+    }
+    out
+}
+
+/// S2b: a breath after a full stop. Where a kept piece ends on the last word of a sentence, the cut waits up to
+/// `beat` longer before it leaves, if the recording has that much: never past the recording's end (`spans`), never
+/// into the next spoken word (less [`crate::edges::WORD_PAD`]), never into the next kept piece. A piece that already
+/// keeps `beat` after its last word (dead air's own beat) is left alone; a cut in the middle of a sentence stays
+/// tight. Returns the pieces and how many ends were moved.
+pub fn breathe_after_stops(
+    segs: &[(f64, f64)],
+    words: &[StopWord],
+    spans: &[(f64, f64)],
+    beat: f64,
+) -> (Vec<(f64, f64)>, usize) {
+    let mut out = segs.to_vec();
+    let mut moved = 0usize;
+    for i in 0..out.len() {
+        let (from, end) = out[i];
+        let middle = |word: &StopWord| (word.start + word.end) / 2.0;
+        let Some(at) = words
+            .iter()
+            .rposition(|word| middle(word) >= from && middle(word) < end)
+        else {
+            continue;
+        };
+        let last = words[at];
+        if !last.ends_sentence || end - last.end >= beat {
+            continue;
+        }
+        let mut limit = end + beat;
+        if let Some(span) = spans.iter().find(|span| span.0 <= last.start && last.start < span.1) {
+            limit = limit.min(span.1);
+        }
+        if let Some(next) = words.get(at + 1) {
+            limit = limit.min(next.start - crate::edges::WORD_PAD);
+        }
+        if let Some(next) = out.get(i + 1) {
+            limit = limit.min(next.0);
+        }
+        if limit > end + 1e-3 {
+            out[i].1 = limit;
+            moved += 1;
+        }
+    }
+    (out, moved)
+}
+
+/// S2b's line: how many cuts got their breath.
+pub fn breath_log(moved: usize, beat: f64) -> String {
+    format!(">>> cut by the words: {moved} cut(s) after a full stop wait up to {beat} s before they leave")
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WordsCut {
     pub segs: Vec<(f64, f64)>,
@@ -314,6 +408,9 @@ pub struct Walk {
     pub silences: Vec<(f64, f64)>,
     pub snap_points: Vec<(f64, Candidate)>,
     pub marks: Vec<(f64, f64)>,
+    /// Every spoken word of the runs, on the session clock: what a snap may never carry an edge across.
+    /// Empty: no word is known and the snap is held by its tolerance alone.
+    pub words: Vec<(f64, f64)>,
 }
 
 /// `P.eng.talkPadSeconds` (spec/10-parameters.md): the prototype's `talking()` (`go/cut.go`) widens every speech span by this on both sides, as a cut a fifth of a second from a word is in the word. Used by [`hole_has_speech`]; not [`crate::align::PAD`], which is a different rule and number.
@@ -359,8 +456,28 @@ fn coalesced_sorted(segs: &[(f64, f64)]) -> Vec<(f64, f64)> {
 
 /// S3: move one stamped edge onto the best candidate near it. The loop is here because [`decisions::choose_edge`] takes ONE `moves_outward` flag for all candidates. Outward (earlier for a start, later for an end) is preferred (§05) as it keeps more footage. No candidate inside the tolerance leaves the stamp.
 pub fn snap_edge(candidates: &[(f64, Candidate)], stamp: f64, outward_is_earlier: bool) -> f64 {
+    snap_edge_among(candidates, stamp, outward_is_earlier, &[])
+}
+
+/// [`snap_edge`], never across a spoken word: a candidate with a word between it and the stamp (the word's
+/// middle strictly between the two) is no candidate. An edge is moved inside the pause it stands in; carried
+/// over a word it changes what is said. 10-htlc, 2026-11-13: a cut placed after "…ihrer Bitcoins zurück." (891.66)
+/// was snapped onto the middle of the pause before "ihrer" (889.73), and the three words were gone.
+pub fn snap_edge_among(
+    candidates: &[(f64, Candidate)],
+    stamp: f64,
+    outward_is_earlier: bool,
+    words: &[(f64, f64)],
+) -> f64 {
     let mut best: Option<(f64, f64)> = None;
     for &(point, kind) in candidates {
+        let (lo, hi) = (point.min(stamp), point.max(stamp));
+        if words.iter().any(|(from, to)| {
+            let middle = (from + to) / 2.0;
+            middle > lo && middle < hi
+        }) {
+            continue;
+        }
         let outward = if outward_is_earlier {
             point < stamp
         } else {
@@ -508,8 +625,8 @@ pub fn walk_back_spans(segs: &[(f64, f64)], walk: &Walk) -> Walked {
     let snapped: Vec<(f64, f64)> = closed
         .iter()
         .map(|(from, to)| {
-            let start = snap_edge(&walk.snap_points, *from, true);
-            let end = snap_edge(&walk.snap_points, *to, false);
+            let start = snap_edge_among(&walk.snap_points, *from, true, &walk.words);
+            let end = snap_edge_among(&walk.snap_points, *to, false, &walk.words);
             if end > start {
                 (start, end)
             } else {

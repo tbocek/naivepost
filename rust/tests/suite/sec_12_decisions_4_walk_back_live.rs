@@ -55,6 +55,7 @@ pub fn spoken_hole_walk() -> Walk {
         silences: vec![],
         snap_points: edges(&[5.0, 39.0]),
         marks: vec![],
+        words: Vec::new(),
     }
 }
 

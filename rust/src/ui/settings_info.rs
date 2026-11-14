@@ -5,11 +5,12 @@ use adw::prelude::*;
 use gtk4 as gtk;
 
 /// The four sections, in dialog order: the widget-name key and the heading §5's inventory prints.
-pub const SECTIONS: [(&str, &str); 4] = [
+pub const SECTIONS: [(&str, &str); 5] = [
     ("writing", "Writing"),
     ("cutting", "Cutting"),
     ("audio", "Audio"),
     ("drawing", "Drawing"),
+    ("video", "Video"),
 ];
 
 /// The word §5's picture puts after the ⓘ of the two optional servers.
@@ -47,6 +48,7 @@ pub fn explanation(section: &str) -> Option<&'static str> {
         "cutting" => CUTTING,
         "audio" => AUDIO,
         "drawing" => DRAWING,
+        "video" => VIDEO,
         _ => return None,
     })
 }
@@ -86,6 +88,14 @@ job until it is drawn, and a cancelled job is ended by POST /sdcpp/v1/jobs/<id>/
 answering something OpenAI-shaped is NOT sd-server -- the Test says so out loud, because a chat \
 tenant squatting on 1234 otherwise reads as a server that merely has no capabilities. Only the \
 thumbnail depends on it: down, the render completes and the drawing half fails alone.";
+
+/// §5's ⓘ for the video server.
+const VIDEO: &str = "The video server fills in pictures a recorder left out: a frame-interpolation service \
+(RIFE) with a job API. POST api/jobs opens a job for one file, PUT api/jobs/<id>/upload sends it in slices, \
+GET api/jobs/<id> says how far it is, and GET api/jobs/<id>/download hands back the video with the repeated and \
+missing frames filled, on a constant frame rate. Prepare sends it every recording whose picture keeps standing \
+still, and puts the result's pictures under the recording's own sound. Empty: no recording is sent anywhere and \
+a choppy one is only named in the log. It is slow, about a second for every picture it has to make.";
 
 /// §5's ⓘ for one section: the icon, its stable name, and the explanation, which a click opens in a popover
 /// beside it and a hover shows as its tooltip.

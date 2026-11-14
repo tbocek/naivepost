@@ -55,6 +55,16 @@ impl Batch {
     }
 
     pub fn record_event(&mut self, frame: usize, text: &str, calm: bool) -> String {
+        // A frame named by its stamped second ("frame": 1680 for "[+1680.0s] FRAME 1 of 4") is that frame: the number is
+        // out of the batch's 1..=n, so it cannot be mistaken for one (10-interview, the chunk at 1680 s).
+        let frame = if frame > self.frames.len() {
+            self.frames
+                .iter()
+                .position(|at| at.round() as usize == frame)
+                .map_or(frame, |index| index + 1)
+        } else {
+            frame
+        };
         if frame == 0 || frame > self.frames.len() {
             return crate::tools::error(&format!(
                 "frame {frame} is not in this batch -- it runs 1..={}",

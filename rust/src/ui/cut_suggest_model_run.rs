@@ -148,6 +148,7 @@ pub fn walk_of(inputs: &cut_suggest_words_run::Inputs) -> suggest::Walk {
         silences: inputs.silences.clone(),
         snap_points,
         marks: inputs.marks.clone(),
+        words: inputs.runs.iter().flat_map(|run| run.words.iter().copied()).collect(),
     }
 }
 

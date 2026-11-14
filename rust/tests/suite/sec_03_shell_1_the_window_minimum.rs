@@ -36,7 +36,7 @@ const ITEM: &str = "sec_03_shell_1_the_window";
 /// The second string is the page's first control per its own screen spec: §4's "Add source files…" on
 /// Prepare, §05's toolbar on Cut, §07's upper pane on Narrate, §08's left column on Produce.
 const TABS: [(&str, &str); 4] = [
-    ("Prepare", "add-sources-button"),
+    ("Prepare", "add-sources-menu"),
     ("Cut", "cut-toolbar"),
     ("Narrate", "narrate-upper"),
     ("Produce", "produce-left"),

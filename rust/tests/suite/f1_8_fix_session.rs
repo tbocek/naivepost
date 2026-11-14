@@ -136,6 +136,8 @@ impl Scene {
                     sepvoice: false,
                     tracks: vec![],
                     sound_off: false,
+                    sound_from: Vec::new(),
+                    group: String::new(),
                 },
                 Source {
                     path: format!("project:sources/{AUDIO}"),
@@ -144,6 +146,8 @@ impl Scene {
                     sepvoice: false,
                     tracks: vec![],
                     sound_off: false,
+                    sound_from: Vec::new(),
+                    group: String::new(),
                 },
             ],
             ..Project::default()

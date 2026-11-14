@@ -52,7 +52,7 @@ fn check_offers_the_chooser(app: &adw::Application) {
     let button = ui::add_sources_button(&window).expect("Prepare has an Add source files button");
     assert_eq!(
         button.label().as_deref(),
-        Some("Add source files\u{2026}"),
+        Some("Files\u{2026}"),
         "§1's wording for badge 9's own row"
     );
     assert!(
@@ -74,6 +74,12 @@ fn check_offers_the_chooser(app: &adw::Application) {
         ui::state(&window).status,
         "",
         "opening a dialog says nothing"
+    );
+    // A modal chooser with no parent can sit behind the window it blocks, which then takes no click and
+    // cannot be closed (10-htlc, 2026-11-13: the window "froze" on close).
+    assert!(
+        naivepost::ui::chooser_hold::every_held_has_a_parent(),
+        "the chooser is tied to the window it was opened from"
     );
 }
 

@@ -105,8 +105,8 @@ Pressing ▶ then does, in order:
    LLM server's `/health` reports; chunks inside one recording stay in order. Those copies are scaled to 896 px wide for sending while the frames the
    project keeps stay at the video's own size. A run that stopped mid-Describe
    resumes at the first unanswered chunk rather than re-describing what is already
-   logged, and the pass ends with `event log complete (N chunks)`, naming how many
-   of them came from the cache. A folder extracted frame-by-frame is refused rather
+   logged; a recording described without trouble says nothing in the log (the
+   status line shows where the stage is). A folder extracted frame-by-frame is refused rather
    than described — without a fixed interval there is nothing to stamp or resume on.
    Output is one EVENT line per frame, stamped on that frame's
    second; a frame in which nothing changed says only `same` and is folded
@@ -761,7 +761,7 @@ the LLM server, key and model with its vision check, the Decision model and Fetc
 models, ffmpeg and firefox, the audio.cpp endpoint with its four model rows and the
 forced aligner, and the sd.cpp server. Each Test button reads what its box holds at
 that moment, marks ✓ or ✗ with the verdict as its tooltip, and mirrors its line into
-the main log as `settings: …`; "Test All" runs all twelve rows and reports each one
+the main log as `settings: …`; "Test All" runs all thirteen rows and reports each one
 without stopping at a failure. The three rows that name a port — the LLM, audio.cpp
 and sd.cpp endpoints — dial the address typed in their box over HTTP and leave their
 timed line in `requests.tsv` like any other request; the model rows ask the server
@@ -812,7 +812,7 @@ failure has to start over. And the details §5 confirms against the code: every
 audio path in a request body is one an upload returned, the speech body carries
 the project language rather than a hard-coded `"en"`, sd.cpp's four waits are
 15 s to describe itself, 60 s to submit, 30 s of polling at one ask a second and
-10 s to cancel, and each Settings row — twelve buttons and "Test All" —
+10 s to cancel, and each Settings row — thirteen buttons and "Test All" —
 keeps its own verdict while the file is written 600 ms after the last keystroke
 instead of on a Save button. What those buttons do when pressed
 ([F0.13](03-shell.md)): each reads what its box holds at that moment rather

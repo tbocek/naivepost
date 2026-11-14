@@ -327,3 +327,88 @@ fn fresh_aligned_project(name: &str) -> Dir {
     write_aligned(tree, "cam0", true);
     dir
 }
+
+/// A session's files have names of their own, and the gate asks about the recordings on the ROWS the cut shows.
+/// 10-interview (2026-11-12): two files called `cam1` and `cam2`, the upper and the lower row; the gate took the
+/// file `cam1` for the cut's second row (which the cut spells `cam1`) and never asked about `cam2`.
+#[test]
+fn f2_14_the_gate_asks_about_the_rows_the_cut_shows_whatever_the_files_are_called() {
+    let files = vec![
+        Recording {
+            base: "cam1".to_string(),
+            start: 0.0,
+            end: 120.0,
+        },
+        Recording {
+            base: "cam2".to_string(),
+            start: 0.0,
+            end: 120.0,
+        },
+    ];
+    assert_eq!(
+        words::depended_recordings(&cam_cut(1), &files),
+        ["cam1", "cam2"],
+        "the lower row's file is asked about (and `cam1`, which a list that spells its own rows would mean)"
+    );
+    assert_eq!(words::depended_recordings(&cam_cut(0), &files), ["cam1"]);
+    let dated = vec![
+        Recording {
+            base: "2026-11-10 14-00-00".to_string(),
+            start: 0.0,
+            end: 120.0,
+        },
+        Recording {
+            base: "2026-11-10 14-00-01".to_string(),
+            start: 0.0,
+            end: 120.0,
+        },
+    ];
+    assert_eq!(
+        words::depended_recordings(&cam_cut(1), &dated),
+        ["2026-11-10 14-00-01"],
+        "first rewrite: no dated file was ever asked about, so the gate let every press through unread"
+    );
+}
+
+/// An ASR model that leaves word times to the aligner writes `words.json` with its text and no word; the
+/// aligner's words are the usable ones. And a video that hears another row's sound has that row's words.
+#[test]
+fn f2_14_aligned_words_are_usable_without_asr_word_times_and_a_lent_row_has_its_carriers() {
+    let dir = Dir::fresh("aligned_only");
+    let tree = dir.tree();
+    requests::write_words(
+        tree,
+        "cam1",
+        &WordsDoc {
+            text: "hello there".to_string(),
+            words: Vec::new(),
+        },
+    )
+    .expect("words.json with the text alone");
+    write_aligned(tree, "cam1", true);
+    std::fs::create_dir_all(tree.prepare_dir()).unwrap();
+    std::fs::write(
+        naivepost::sync_sound::same_sound_path(tree),
+        "final\tcam1\ncam2\tcam1\n",
+    )
+    .unwrap();
+    let files = vec![
+        Recording {
+            base: "cam1".to_string(),
+            start: 0.0,
+            end: 120.0,
+        },
+        Recording {
+            base: "cam2".to_string(),
+            start: 0.0,
+            end: 120.0,
+        },
+    ];
+    let states = words::read_word_states(tree, &cam_cut(1), &files);
+    assert_eq!(
+        states,
+        Ok(vec![WordState::Usable, WordState::Usable]),
+        "the carrier by its aligned words, the lent row by its carrier's"
+    );
+    assert!(words::press_answer(&states).0, "▶ Cut may run");
+}

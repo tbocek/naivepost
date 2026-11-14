@@ -232,6 +232,8 @@ fn f0_5_s2_the_plan_comes_from_the_project_through_the_real_argv_builders() {
         sepvoice: false,
         tracks: vec![],
         sound_off: false,
+        sound_from: Vec::new(),
+        group: String::new(),
     });
     project.sources.push(naivepost::project::Source {
         path: "sources/talk.wav".to_string(),
@@ -240,6 +242,8 @@ fn f0_5_s2_the_plan_comes_from_the_project_through_the_real_argv_builders() {
         sepvoice: false,
         tracks: vec![],
         sound_off: false,
+        sound_from: Vec::new(),
+        group: String::new(),
     });
     let stages = run_stages::plan(run::Step::Prepare, &project);
     // §F1.14: two sources could share seconds, so the recordings are lined up by their sound before
@@ -351,6 +355,8 @@ fn f0_5_s3_drive_worker_reads_the_run_flags_at_each_checkpoint() {
         sepvoice: false,
         tracks: vec![],
         sound_off: false,
+        sound_from: Vec::new(),
+        group: String::new(),
     });
     let mut bar = RunBar::default();
     run_stages::mirror_switches(&bar);

@@ -47,7 +47,7 @@ fn ask_save_project(status: &gtk::Label, session: &Rc<RefCell<Project>>, open: &
     let open = open.to_path_buf();
     let session = session.clone();
     dialog.select_folder(
-        None::<&gtk::Window>,
+        crate::ui::window_policy::built_window().as_ref(),
         None::<&gio::Cancellable>,
         move |chosen: Result<gio::File, glib::Error>| {
             let Ok(file) = chosen else {

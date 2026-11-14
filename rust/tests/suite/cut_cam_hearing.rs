@@ -898,3 +898,28 @@ fn f2_10_s3_a_card_at_the_line_leaves_the_lens_refused() {
         "with nothing watched there is nothing to hand back"
     );
 }
+
+/// The preview's picture is of the second under the red line, so the scene the LINE stands in decides the
+/// camera, not a scene picked up earlier. 10-interview (2026-11-12): the scene at 1:43 was held, the line stood
+/// at 2:20 in the next scene, green on the lower camera, and the preview showed the upper one.
+#[test]
+fn f2_10_the_preview_shows_the_camera_of_the_scene_under_the_line() {
+    let cut = Cut {
+        segs: vec![film(102.81, 137.54, 0), film(137.54, 160.88, 1)],
+        ..Default::default()
+    };
+    let held = cut.segs[0].clone();
+    assert_eq!(
+        cam::picture_row(&cut, 140.8, Some(&held), false),
+        1,
+        "the line's scene, not the held one"
+    );
+    assert_eq!(cam::picture_row(&cut, 120.0, Some(&held), false), 0);
+    assert_eq!(cam::picture_row(&cut, 140.8, None, false), 1);
+    // An effect form is about the held scene: its camera is shown while the form is open (§9).
+    assert_eq!(cam::picture_row(&cut, 140.8, Some(&held), true), 0);
+    // The line outside every kept scene: the held scene's camera, else the first row.
+    let later = cut.segs[1].clone();
+    assert_eq!(cam::picture_row(&cut, 50.0, Some(&later), false), 1);
+    assert_eq!(cam::picture_row(&cut, 50.0, None, false), 0);
+}

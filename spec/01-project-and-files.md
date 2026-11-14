@@ -68,7 +68,8 @@ Paths written into any project file follow one rule: inside the project → `pro
 
 | key | meaning | default |
 |---|---|---|
-| sources | in order; `footage` only on video; `narrator` 1..4 (P.policy.narratorSlots; on load 0 becomes 1, and past the last one becomes 1 and is logged), the voice that speaks in the recording, shared by every recording of that voice (an audio recording with one is a narrator microphone, [03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it)); new rows start at 1; `sepvoice` is a wish cleared when granted; `tracks` = audio stream indices in the session (empty = first) | [] |
+| sources | in order; `footage` only on video; `narrator` 1..4 (P.policy.narratorSlots; on load 0 becomes 1, and past the last one becomes 1 and is logged), the voice that speaks in the recording, shared by every recording of that voice (an audio recording with one is a narrator microphone, [03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it)); new rows start at 1; `sepvoice` is a wish cleared when granted; `tracks` = audio stream indices in the session (empty = first); `group` (new, written only when set) = the name typed beside "Add sources…" when the file was added, under whose header the row is drawn ([03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it) Groups) | [] |
+| folded_groups | (new, written only when not empty) the groups folded shut in the sources list, by name ([03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it) Groups) | [] |
 | interval | gone with Freq: ignored on load, never written (first rewrite: Freq, seconds between the frames sent to the describe model, 0.25 to 5; prototype: the extraction interval, 0 = every frame) | |
 | frame_scale | prototype only: the Frame size preset; ignored on load, never written (frames are stored at the video's own size, [F1.7](04-prepare.md#f17-describe-per-footage-source-chunks-of-pmachinedescribeframesperreq--4) S1) | — |
 | run_steps | prototype only: the chain's ticked pages; ignored on load, never written (the run bar has no step picker, [03 §2](03-shell.md#2-the-run-bar)) | — |
@@ -84,7 +85,7 @@ Paths written into any project file follow one rule: inside the project → `pro
 
 Legacy keys read and migrated once, never written: `videos`, `audios` (first recording → narrator 1), `in_dir`, `out_dir`, `*_hints` and `prompts` (the load logs them as folded or adopted, and their text goes nowhere: prompts come only from a profile or the shipped wording); `style` ("read" → P.policy.markingPass joins and cutMode words, "" → retakes and model, as a `source: default` the context can still override); `language` (→ P.policy.language, as a `source: user` the context can still override); inside `publish`: `base` (an index, turned into the frames list) and `title_off` (the old spelling of "not printed"). An old `pitch` key is ignored (the field is gone).
 
-Autosave: the project is marshalled every 2 s, written only when the bytes differ from the last write, and flushed on window close. No "unsaved changes" prompt.
+Autosave: the project is marshalled every 2 s, written only when the bytes differ from the last write, and flushed on window close. A write that worked says nothing; only a failure is logged ("autosave failed: …"; first rewrite: "saved — autosave" in the log at every write, two dozen lines while a project was set up). No "unsaved changes" prompt.
 
 ## 3. cut/cut.json
 

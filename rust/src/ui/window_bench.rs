@@ -623,6 +623,6 @@ pub fn paint_progress(
     crate::ui::shell_beats::status_from_queue(line.status, queue, line.owned);
     log.set_expanded(expanded);
     if expanded {
-        super::log_paint::repaint_lines(log_view, &ui::window_logs());
+        super::log_paint::repaint_lines(log_view, &crate::log_shown::shown(&ui::window_logs()));
     }
 }

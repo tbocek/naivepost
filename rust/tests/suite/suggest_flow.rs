@@ -449,6 +449,7 @@ fn apply_fixture() -> suggest::Applied {
         silences: vec![],
         snap_points: vec![],
         marks: vec![(70.0, 80.0)],
+        words: Vec::new(),
     };
     suggest::apply(&[(10.0, 20.0), (21.0, 80.0)], &inserts, &fx, &walk)
 }
@@ -517,4 +518,23 @@ fn f2_14_s3_the_module_writes_nothing_so_the_undo_is_the_callers_one_call() {
     // record_edit/Undo (F2.13) belong to the caller, which is why this module saves nothing and can be
     // run twice inside a test without touching a project.
     assert_eq!(apply_fixture(), apply_fixture());
+}
+
+/// S3 (new): a snap never carries an edge across a spoken word. 10-htlc, 2026-11-13: the cut after "…ihrer Bitcoins
+/// zurück." was pulled back onto the pause before "ihrer", and the three words were not in the cut.
+#[test]
+fn f2_14_s3_a_snap_never_crosses_a_spoken_word() {
+    let pause_before_ihrer = (889.73, Candidate::SilenceMidpoint);
+    let words = [(888.93, 889.49), (889.97, 890.37), (890.37, 891.17), (891.17, 891.49)];
+    // Without the words the edge is taken back to the pause; with them it stays where the mark put it.
+    assert_eq!(suggest::snap_edge(&[pause_before_ihrer], 891.66, false), 889.73);
+    assert_eq!(
+        suggest::snap_edge_among(&[pause_before_ihrer], 891.66, false, &words),
+        891.66
+    );
+    // Inside the pause it stands in, an edge still moves.
+    assert_eq!(
+        suggest::snap_edge_among(&[(889.73, Candidate::SilenceMidpoint)], 889.55, false, &words),
+        889.73
+    );
 }

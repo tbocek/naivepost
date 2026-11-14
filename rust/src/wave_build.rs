@@ -27,6 +27,71 @@ pub fn peaks_from_s16(samples: &[i16]) -> Vec<u8> {
     out
 }
 
+/// Where a recording's own loud level is put before its envelope is read for a cut edge or a silence.
+pub const LEVEL_TARGET: f64 = 200.0;
+/// The most a quiet recording is raised (36 dB): beyond it the "speech" is the room.
+pub const LEVEL_GAIN_MAX: f64 = 64.0;
+
+/// How much to raise a recording so its loud moments sit at [`LEVEL_TARGET`], never under 1 (a loud recording
+/// is left as it is). The loud level is the 98th percentile of its 5 ms peaks, and at least an eighth of the
+/// loudest one, so a recording that is mostly silence is still measured by what is said in it.
+pub fn level_gain(tops: &[i32]) -> f64 {
+    if tops.is_empty() {
+        return 1.0;
+    }
+    let mut sorted = tops.to_vec();
+    sorted.sort_unstable();
+    let loud = sorted[(sorted.len() * 98 / 100).min(sorted.len() - 1)];
+    let loudest = *sorted.last().unwrap_or(&0);
+    let reference = f64::from(loud.max(loudest / 8).max(1));
+    (LEVEL_TARGET * 32767.0 / 255.0 / reference).clamp(1.0, LEVEL_GAIN_MAX)
+}
+
+/// The envelope of these samples with the recording brought to its own level: what every rule that asks "is
+/// this sound or quiet" reads. The thresholds were set on recordings that peak near full scale; a recording
+/// made 30 dB lower fell under them whole (10-htlc, 2026-11-13: speech at 6 of 255, the floor at 8, so no word's
+/// tail was ever found and the cut stood on the aligner's early end, "eingesetzt werd").
+pub fn levelled_peaks_from_s16(samples: &[i16]) -> Vec<u8> {
+    let tops: Vec<i32> = samples
+        .chunks(SAMPLES_PER_BUCKET)
+        .map(|bucket| bucket.iter().map(|s| i32::from(s.unsigned_abs())).max().unwrap_or(0))
+        .collect();
+    let gain = level_gain(&tops);
+    tops.iter()
+        .map(|top| peak_byte((f64::from(*top) * gain).min(32767.0) as i32))
+        .collect()
+}
+
+/// The same for an envelope already stored in bytes, where the samples are not at hand: coarser (a quiet
+/// recording holds few distinct values), but on its own level.
+pub fn levelled_peaks(peaks: &[u8]) -> Vec<u8> {
+    let tops: Vec<i32> = peaks.iter().map(|peak| i32::from(*peak) * 32767 / 255).collect();
+    let gain = level_gain(&tops);
+    if gain <= 1.0 {
+        return peaks.to_vec();
+    }
+    tops.iter()
+        .map(|top| peak_byte((f64::from(*top) * gain).min(32767.0) as i32))
+        .collect()
+}
+
+/// Where the preview puts a recording's loud level, as a share of full scale (about -10 dB): under
+/// [`LEVEL_TARGET`] by enough that what is louder than the speech's usual peaks has room. The player has no
+/// limiter, and Produce, which has one, goes about 8 dB further.
+pub const PREVIEW_LEVEL: f64 = 0.3;
+
+/// How much louder the Cut preview plays a recording so a quiet one is heard at a normal level (05 F2.5 S6a):
+/// its loud level ([`level_gain`]'s measure, the speech and not the odd peak) brought to [`PREVIEW_LEVEL`], never
+/// under 1. Measured on the speech so that the recordings of one session, made at one level, are raised alike;
+/// held to each one's loudest peak instead, 34 recordings of one lecture came out between 2.6 and 7.8 times.
+pub fn preview_gain(peaks: &[u8]) -> f64 {
+    if peaks.iter().all(|peak| *peak == 0) {
+        return 1.0;
+    }
+    let tops: Vec<i32> = peaks.iter().map(|peak| i32::from(*peak) * 32767 / 255).collect();
+    (level_gain(&tops) * PREVIEW_LEVEL * 255.0 / LEVEL_TARGET).max(1.0)
+}
+
 /// The s16 samples of the wav [`crate::decode_audio`] wrote (`pcm_s16le`, mono, 16 kHz).
 pub fn read_wav_samples(path: &Path) -> Result<Vec<i16>, String> {
     let bytes = std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))?;

@@ -42,6 +42,8 @@ fn camera_rows() -> Vec<Source> {
         sepvoice: false,
         tracks: vec![0],
         sound_off: false,
+        sound_from: Vec::new(),
+        group: String::new(),
     })
     .collect()
 }
@@ -104,6 +106,8 @@ pub fn staged() -> Project {
             // Both streams ticked: §4's face reads "<on>/<total>"; one of two would hear half its own audio.
             tracks: vec![0, 1],
             sound_off: false,
+            sound_from: Vec::new(),
+            group: String::new(),
         });
     }
     // The fixture's real separate recording: an audio row, which earns no footage toggle.
@@ -114,6 +118,8 @@ pub fn staged() -> Project {
         sepvoice: true,
         tracks: vec![0],
         sound_off: false,
+        sound_from: Vec::new(),
+        group: String::new(),
     });
     Project {
         sources,

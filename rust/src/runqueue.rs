@@ -44,9 +44,9 @@ impl Track {
     /// A track's whole contribution to the bar's text:
     ///
     /// ```text
-    /// describe 1/2: chunk 4/12
-    /// transcript 2/2: fixing block 3/7
-    /// speech: recognising 2/3
+    /// describe 1/2 · chunk 4/12
+    /// transcript 2/2 · fixing block 3/7
+    /// speech · recognising 2/3
     /// ```
     ///
     /// Every piece is dropped when it has nothing to say, so a job with one task and no phases is
@@ -71,11 +71,11 @@ impl Track {
         if self.ever_filled && self.taken > 0 && what.is_empty() {
             what = format!("{}/{}", self.taken, self.taken.max(self.queued));
         }
-        match (head.is_empty(), what.is_empty()) {
+        compact(&match (head.is_empty(), what.is_empty()) {
             (true, _) => what,
             (_, true) => head,
-            _ => format!("{head}: {what}"),
-        }
+            _ => format!("{head}{PART_JOIN}{what}"),
+        })
     }
 
     /// This track's part of the tooltip, where the counting is spelled out. Empty for a track with no job or never filled.
@@ -344,7 +344,7 @@ mod tests {
         q.prog(TRACK_STT, 4.0 / 12.0, "chunk 4/12");
         let (text, tip) = q.text_and_tip();
         // Spell out the position only when the head has no words of its own; `prog`'s text already counts.
-        assert_eq!(text, "describe 1/2: chunk 4/12");
+        assert_eq!(text, "describe 1/2 \u{b7} chunk 4/12");
         assert_eq!(tip, "describe: task 4 of 12, 8 waiting");
         assert!((q.fraction() - 4.0 / 12.0).abs() < 1e-9);
     }
@@ -366,4 +366,21 @@ mod tests {
         assert_eq!(dur.as_secs(), 20);
         assert!(best);
     }
+}
+
+/// What stands between the parts of one track's status: the stage, the task, the step inside it.
+pub const PART_JOIN: &str = " \u{b7} ";
+
+/// One spelling for every status, whoever wrote its words: a count is "3/12" (never "3 of 12"), and the parts
+/// are joined by " · " (never ": ", ", " after a count, or " -- "). The flows keep saying what they do in their
+/// own words; this is where the line is made to read as one.
+pub fn compact(status: &str) -> String {
+    let count = regex::Regex::new(r"(\d[\d:.]*) of (\d[\d:.]*)").expect("a fixed pattern");
+    let counted = count.replace_all(status, "$1/$2");
+    // A comma after a count separated two parts as well.
+    let after_count = regex::Regex::new(r"(\d/\d[\d:.]*), ").expect("a fixed pattern");
+    after_count
+        .replace_all(&counted, format!("$1{PART_JOIN}").as_str())
+        .replace(" -- ", PART_JOIN)
+        .replace(": ", PART_JOIN)
 }

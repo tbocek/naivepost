@@ -337,9 +337,10 @@ fn check_the_press_writes_the_two_files(app: &adw::Application) {
         .filter(|line| !line.is_empty())
         .map(str::to_string)
         .collect();
+    // The gate found the 80 s one scene, so the heartbeat stretches inside it (F1.7 S0): frames at 0, 20 and 60 s.
     assert_eq!(
         rows.len(),
-        FRAMES_PER_REQ,
+        FRAMES_PER_REQ - 1,
         "one row per described frame: {rows:?} / {logs:?}"
     );
     for row in &rows {
@@ -370,8 +371,8 @@ fn check_the_press_writes_the_two_files(app: &adw::Application) {
         "one scaled copy per frame: {copies:?}"
     );
     assert!(
-        logs.iter().any(|line| line.contains("event log complete")),
-        "the pass closed in the log the person reads: {logs:?}"
+        !logs.iter().any(|line| line.contains("event log complete")),
+        "a recording that went well says nothing in the log: {logs:?}"
     );
     window.close();
 }

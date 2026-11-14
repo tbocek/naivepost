@@ -340,6 +340,12 @@ pub fn run_seams(
 ) -> Pass {
     let total = words.len();
     let mut kept = vec![true; total];
+    // F1.10: what the fix took off a recording's end goes before any join is asked, so BEFORE shows the words
+    // that stand and the removal reaches the recording's end.
+    let tails = joins::fixed_out_tails(words);
+    for index in &tails {
+        kept[*index] = false;
+    }
     // What was standing when the pass began, so the whole-take flag can tell a word this pass removed from one already gone.
     let started_kept: Vec<bool> = kept.clone();
     let mut pass = Pass {
@@ -355,6 +361,11 @@ pub fn run_seams(
     }
     let seams = joins::seams(words);
     let n = seams.len();
+    if !tails.is_empty() {
+        let mut recordings: Vec<&str> = tails.iter().map(|index| words[*index].source.as_str()).collect();
+        recordings.dedup();
+        pass.logs.push(joins::fixed_out_log(tails.len(), recordings.len()));
+    }
     let retries = seam_retries::SEAM_RETRIES;
     let cancelled = cancel_leg::cancel_check_now();
     let mut applied = 0usize;

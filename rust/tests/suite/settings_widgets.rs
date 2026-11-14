@@ -284,11 +284,12 @@ fn check_test_all_reports_every_kind(app: &adw::Application) {
         "separation model:",
         "forced aligner:",
         "sd.cpp:",
+        "video server:",
     ];
     assert_eq!(
         mine.len(),
         rows.len(),
-        "S13: Test All reports all twelve rows, got {mine:?}"
+        "S13: Test All reports all thirteen rows, got {mine:?}"
     );
     for row in rows {
         assert_eq!(
@@ -493,10 +494,12 @@ fn check_a_running_test_leaves_the_window_live(app: &adw::Application) {
     let badge = ui::badge(&window, "ffmpeg").expect("the ffmpeg badge");
     let spinner = badge
         .prev_sibling()
-        .and_then(|w| w.downcast::<gtk::Spinner>().ok())
         .expect("§5: the row has a spinner beside its badge");
+    // The one that draws itself: GTK's own paints an icon current Adwaita icon themes do not ship, so it
+    // turned without being seen (2026-11-13).
+    assert_eq!(spinner.type_().name(), "AdwSpinner");
     assert!(
-        spinner.is_visible() && spinner.is_spinning(),
+        spinner.is_visible() && spinner.width() > 0,
         "§5: the spinner turns while the Test runs"
     );
     assert_eq!(badge.text().as_str(), "", "no verdict yet");

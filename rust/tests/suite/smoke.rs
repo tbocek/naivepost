@@ -18,6 +18,8 @@ fn project_round_trip() {
             sepvoice: true,
             tracks: vec![0, 1],
             sound_off: false,
+            sound_from: Vec::new(),
+            group: String::new(),
         }],
         policy: naivepost::project::Policy {
             language: naivepost::project::Field {

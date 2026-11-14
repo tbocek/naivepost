@@ -58,6 +58,19 @@ pub fn watches_index(
     watches_row(on_picture, playing, sources, gutter).then_some(row)
 }
 
+/// F2.4 S1 (new): the row a press ends up watching. Inside a kept scene the preview shows what the cut shows
+/// there, the row tinted green, whichever row the pointer was on: the press places the line, it does not choose a
+/// camera. Outside every kept scene the cut shows nothing, so the row under the pointer is watched, as before.
+/// First rewrite: every press on a picture watched its row, so placing the line on the upper row inside a scene
+/// shown from the lower one put the upper camera in the preview (10-interview, 2026-11-12).
+pub fn watch_after_press(watches: Option<usize>, line_in_kept_scene: bool) -> Option<usize> {
+    if line_in_kept_scene {
+        None
+    } else {
+        watches
+    }
+}
+
 /// F2.4 S1: everything the widget layer knows about one press, travelling together instead of as six positional booleans.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hit {

@@ -142,6 +142,12 @@ pub fn hand_rate(rate: f64, at: f64) -> bool {
 }
 
 pub fn hand_gain(gain: f64, at_secs: f64) {
+    // F2.5 S6a: the recording's own level, here as in the recording preview's mix: every gain the cut preview
+    // hands its player comes through this door (the tick's route, a paused second, the slider), so the level
+    // holds from the first second on. (First version: only the mix carried it, so ▶✂ started raised and the
+    // next tick put the plain gain back.)
+    let sources = crate::ui::window::session_handle().borrow().sources.clone();
+    let gain = crate::preview_level::levelled(&sources, gain, at_secs);
     if let Some(player) = live_player() {
         player.borrow_mut().volume = Some(gain);
     }

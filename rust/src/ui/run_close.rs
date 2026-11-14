@@ -255,7 +255,7 @@ fn paint_closed(
     );
     if kept {
         // The person's place kept: the newest line while they follow it, where they were otherwise.
-        super::log_paint::repaint_lines(log_view, &window::window_logs());
+        super::log_paint::repaint_lines(log_view, &crate::log_shown::shown(&window::window_logs()));
     }
     window::paint_progress(
         progress,

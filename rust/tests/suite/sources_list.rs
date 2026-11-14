@@ -414,6 +414,8 @@ fn window_round() {
         RAN_FREQ.store(true, Ordering::SeqCst);
         staged_shot_draws_every_row(app);
         RAN_SHOT.store(true, Ordering::SeqCst);
+        check_the_sound_chooser(app);
+        RAN_CHOOSER.store(true, Ordering::SeqCst);
     });
 }
 
@@ -423,6 +425,72 @@ static RAN_PLACEMENT: AtomicBool = AtomicBool::new(false);
 static RAN_TIPS: AtomicBool = AtomicBool::new(false);
 static RAN_FREQ: AtomicBool = AtomicBool::new(false);
 static RAN_SHOT: AtomicBool = AtomicBool::new(false);
+static RAN_CHOOSER: AtomicBool = AtomicBool::new(false);
+
+/// §4 (new) the sound chooser: beside a video's sound button once that is off, a tick per sound recording of
+/// the list; a tick links the video to that recording in the session and the chooser's face names it.
+fn check_the_sound_chooser(app: &adw::Application) {
+    let window = ui::build_window(app, &fixture(), "Prepare");
+    window.present();
+    naivepost::snapshot_sources::stage(&window);
+    let drawn = naivepost::ui::source_rows_refresh::drawn_rows(&window);
+    let video = (0..drawn)
+        .find(|i| widget::<gtk::ToggleButton>(&window, &format!("sound-{i}")).is_some())
+        .expect("a video row with a sound button");
+    let chooser: gtk::MenuButton =
+        widget(&window, &format!("sound-from-{video}")).expect("the chooser is on the video's row");
+    assert!(
+        !chooser.is_visible(),
+        "{ITEM}: hidden while the video's own sound is used"
+    );
+    let sound: gtk::ToggleButton = widget(&window, &format!("sound-{video}")).unwrap();
+    sound.emit_clicked();
+    assert!(
+        chooser.is_visible(),
+        "{ITEM}: shown once the video's own sound is off"
+    );
+    assert_eq!(
+        chooser.label().as_deref(),
+        Some("auto"),
+        "nothing ticked yet"
+    );
+
+    let session = naivepost::ui::window::session_handle();
+    let recording = sources::sound_recordings(&session.borrow())
+        .first()
+        .cloned()
+        .expect("the staged day has a sound recording");
+    let popover = chooser.popover().expect("the chooser opens a list");
+    let list = popover
+        .child()
+        .and_downcast::<gtk::Box>()
+        .expect("a list of ticks");
+    let mut tick = list.first_child();
+    let mut pressed = false;
+    while let Some(each) = tick {
+        if each.widget_name() == format!("sound-from-{video}-{recording}") {
+            each.downcast_ref::<gtk::CheckButton>()
+                .expect("a tick")
+                .set_active(true);
+            pressed = true;
+        }
+        tick = each.next_sibling();
+    }
+    assert!(pressed, "{ITEM}: a tick named after {recording}");
+    assert_eq!(
+        session.borrow().sources[video].sound_from,
+        vec![recording.clone()]
+    );
+    assert_eq!(chooser.label().as_deref(), Some(recording.as_str()));
+    let status = naivepost::ui::window::find_status(window.upcast_ref())
+        .map(|label| label.text().to_string())
+        .unwrap_or_default();
+    assert!(
+        status.ends_with(&format!(": it hears {recording}")),
+        "{ITEM}: the status says what the video hears now: {status}"
+    );
+    window.close();
+}
 
 /// §4's own picture (`spec/img/03-sources.png`) is a lecture day, and the shipped fixture holds ONE source,
 /// so the shot stages its own session — through `snapshot_sources::stage`, which the `--snapshot 03-sources`
@@ -543,6 +611,16 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
     );
 }
 
+#[test]
+fn sec_03_shell_4_the_sound_chooser_is_on_the_row() {
+    common::pin_private_cwd();
+    window_round();
+    assert!(
+        RAN_CHOOSER.load(Ordering::SeqCst),
+        "{ITEM}: the sound chooser check never ran"
+    );
+}
+
 /// The controls §4 drops in the rewrite stay dropped. Badge **8**'s Freq (the dropdown and its `—`/`+`) went
 /// with the text gate (F1.6 S6), which decides which frames describe sees.
 fn check_the_dropped_controls(app: &adw::Application) {
@@ -594,7 +672,7 @@ fn check_the_tooltips_are_on_the_widgets(app: &adw::Application) {
         widget(&window, "add-sources-button").expect("Prepare has the add button");
     assert_eq!(
         add_.label().as_deref(),
-        Some("Add source files\u{2026}"),
+        Some("Files\u{2026}"),
         "{ITEM}: badge 1's label"
     );
     assert_eq!(
@@ -933,6 +1011,73 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
         Err(err) => err,
     };
     assert!(broken.contains("cam.mkv"), "and so does this one: {broken}");
+}
+
+/// §4 (new) the sound chooser's rules: only a video is linked, only to a sound recording of the list; the face
+/// and the status say what it hears; a recording that leaves the list leaves the links; written only when set.
+#[test]
+fn sec_03_shell_4_the_sound_chooser_links_a_video_to_recordings() {
+    common::pin_private_cwd();
+    let mut project = naivepost::project::Project {
+        sources: vec![
+            row("cam.mkv", true, 1),
+            row("mic1.flac", false, 1),
+            row("mic2.flac", false, 2),
+        ],
+        ..Default::default()
+    };
+    assert_eq!(sources::sound_recordings(&project), ["mic1", "mic2"]);
+    assert_eq!(
+        sources::sound_from_face(&project.sources[0].sound_from),
+        "auto"
+    );
+    assert!(sources::set_sound_link(&mut project, 0, "mic1", true));
+    assert_eq!(
+        sources::sound_from_face(&project.sources[0].sound_from),
+        "mic1"
+    );
+    assert!(sources::set_sound_link(&mut project, 0, "mic2", true));
+    assert!(
+        sources::set_sound_link(&mut project, 0, "mic2", true),
+        "a second tick is no second link"
+    );
+    assert_eq!(project.sources[0].sound_from, ["mic1", "mic2"]);
+    assert_eq!(
+        sources::sound_from_face(&project.sources[0].sound_from),
+        "2 recordings"
+    );
+    assert_eq!(
+        sources::sound_from_status("cam", &project.sources[0].sound_from),
+        "cam: it hears the mix of mic1 and mic2"
+    );
+    assert!(
+        !sources::set_sound_link(&mut project, 0, "cam", true),
+        "not to a video"
+    );
+    assert!(
+        !sources::set_sound_link(&mut project, 0, "nobody", true),
+        "not to a row that is not there"
+    );
+    assert!(
+        !sources::set_sound_link(&mut project, 1, "mic2", true),
+        "a sound recording is linked to nothing"
+    );
+    let written = serde_json::to_string(&project.sources[0]).unwrap();
+    assert!(
+        written.contains("\"sound_from\":[\"mic1\",\"mic2\"]"),
+        "{written}"
+    );
+    assert!(!serde_json::to_string(&project.sources[1])
+        .unwrap()
+        .contains("sound_from"));
+    sources::remove(&mut project, 1);
+    assert_eq!(
+        project.sources[0].sound_from,
+        ["mic2"],
+        "the row that left is in no link"
+    );
+    assert!(sources::set_sound_link(&mut project, 0, "mic2", false));
+    assert!(project.sources[0].sound_from.is_empty());
 }
 
 /// §4 (new) the sound button: only on a video, pressed in by default, and its press reaches the session.

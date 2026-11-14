@@ -94,12 +94,6 @@ pub fn stage_chunk_reached(
     let project = crate::project::load(tree.dir()).ok();
     // F1.6 S6: a frame per scene change plus one per heartbeat; the changes are the text gate's when it ran, else the pixel pass's.
     let freq = crate::text_gate::HEARTBEAT_S;
-    if crate::text_gate::changes_for_describe(tree, lane).is_some() {
-        log(&format!(
-            ">>> [{lane}] describing the text gate's {} scene change(s), one frame each and one every {freq} s between",
-            changes.len(),
-        ));
-    }
     // The offset comes from the placement `stage` put on the row.
     let index = source_index.unwrap_or(0);
     // S1: recordings heard alongside the video, with offsets, said before any work.
@@ -132,7 +126,11 @@ pub fn stage_chunk_reached(
                 let batch = &picked[*start..picked.len().min(*start + describe::FRAMES_PER_REQ)];
                 // The chunk's span as `describe::message` is told it: last frame plus one grid step.
                 let start_second = picked[*start];
-                let end = batch.last().copied().unwrap_or(start_second) + freq;
+                // Up to the next picked frame, which with the stretching heartbeat is further than one beat away.
+                let end = picked
+                    .get(*start + describe::FRAMES_PER_REQ)
+                    .copied()
+                    .unwrap_or(batch.last().copied().unwrap_or(start_second) + freq);
                 let batch = batch.to_vec();
                 let context = context.clone();
                 let page = crate::exchange_leg::row_page_to_share();
@@ -147,7 +145,8 @@ pub fn stage_chunk_reached(
                         lane,
                         &batch,
                         end,
-                        freq,
+                        // The last row of the chunk runs to that same second, not one beat on.
+                        end - batch.last().copied().unwrap_or(start_second),
                         &context,
                         &mut |line| said.push(line.to_string()),
                     );
@@ -180,7 +179,9 @@ pub fn stage_chunk_reached(
         }
     }
     let _ = &changes;
-    log(&describe::complete_log_cached(lane, answered, from_cache));
+    // S7: a recording that went well says nothing: the status line and the bar say where the stage is, and two
+    // lines a recording filled the log of a 34-recording lecture (10-htlc, 2026-11-13).
+    let _ = from_cache;
     Ok(answered)
 }
 
@@ -356,7 +357,22 @@ fn run_chunk(
         return answer;
     }
     let mut refusal: Option<String> = None;
-    for attempt in 0..crate::fix_transcripts::attempts() {
+    // A reply that only READS (get_frames, get_events, ...) is a question, not a failed answer: its answer goes back
+    // in the next message and no attempt is spent, up to READ_ROUNDS times. Counted as an attempt and never answered,
+    // two reads in a row failed the whole of Prepare (10-interview, the chunk at 480 s).
+    let mut attempt = 0;
+    let mut reads = 0;
+    // What the replies of this chunk recorded so far. A reply that records one frame of four and stops is kept: the
+    // next message names the frames still open, and a reply that closes at least one of them spends no attempt.
+    // Thrown away each round, a model answering one frame per reply failed Prepare (10-interview, the chunk at 880 s).
+    let mut kept: Vec<(String, serde_json::Value)> = Vec::new();
+    let mut kept_answers: Vec<(String, String)> = Vec::new();
+    let mut open_before = batch_of(batch, interval, &history)
+        .finish()
+        .iter()
+        .filter(|gap| gap.reason != MissingReason::FirstFrameWithNoHistory)
+        .count();
+    while attempt < crate::fix_transcripts::attempts() {
         if let Some(cached) = describe::cached_reply(tree, &key) {
             crate::request_timing::record_cached(tree, cache_row(&conf.model));
             let answered = apply_and_write(tree, lane, batch, interval, &history, &cached)?;
@@ -381,15 +397,15 @@ fn run_chunk(
                 return Err(format!("{lane}: describe: {reason}"));
             }
         };
-        let _ = attempt;
         let reply = match llm_request::reply_from(&text.0, &text.1) {
             Ok(reply) => reply,
             Err(reason) => {
                 refusal = Some(reason);
+                attempt += 1;
                 continue;
             }
         };
-        let calls = tool_calls_of(&reply);
+        let calls = describe::counted_from_one(tool_calls_of(&reply), batch.len());
         // §3.2's shape is tool calls; prose is read by the floor ([`describe::prose_calls`]). A reply whose calls record nothing (a bare
         // `finish`) is prose too: read for its calls alone it has no event for any frame (08-dex, 3 of 3 replays).
         let records = calls
@@ -407,7 +423,6 @@ fn run_chunk(
             .into_iter()
             .chain(calls)
             .collect();
-        let mut held = batch_of(batch, interval, &history);
         // The leg's answer to a read this round asked for. It is written into the CALL list before storing, so a cached chunk replays the same reads.
         let mut answered: Vec<(String, String)> = Vec::new();
         for (name, args) in &calls {
@@ -417,21 +432,50 @@ fn run_chunk(
                 log(&format!(">>> {name} answered: {answer}"));
                 answered.push((name.clone(), answer));
             }
+        }
+        kept.extend(calls);
+        kept_answers.extend(answered.iter().cloned());
+        let mut held = batch_of(batch, interval, &history);
+        for (name, args) in &kept {
             describe::apply_tool(&mut held, name, args);
         }
         // `finish` names the cold batch's first frame, but it is not a reason to fail: §04 §6 force-writes `Calm; same view.` there.
-        let missing = held
+        let open: Vec<usize> = held
             .finish()
             .iter()
             .filter(|gap| gap.reason != MissingReason::FirstFrameWithNoHistory)
-            .count();
-        if missing > 0 {
-            refusal = Some(format!(
-                "{missing} frame(s) of this batch have no EVENT yet -- record_event each one by its FRAME number"
-            ));
+            .map(|gap| gap.frame)
+            .collect();
+        if !open.is_empty() {
+            let recorded: Vec<(usize, String)> = held
+                .events_sorted()
+                .iter()
+                .map(|event| (event.frame, event.text.clone()))
+                .collect();
+            if !records && !answered.is_empty() && reads < READ_ROUNDS {
+                reads += 1;
+                // A read after a partial answer: say what is kept too, or the model starts again at FRAME 1.
+                refusal = Some(if recorded.is_empty() {
+                    read_back(&answered)
+                } else {
+                    format!(
+                        "{}
+{}",
+                        read_back(&answered),
+                        still_open(&open, batch.len(), &recorded)
+                    )
+                });
+                continue;
+            }
+            refusal = Some(still_open(&open, batch.len(), &recorded));
+            if open.len() >= open_before {
+                attempt += 1;
+            }
+            open_before = open.len();
             continue;
         }
-        let text = serde_json::to_string(&with_results(&calls, &answered))
+        let (calls, answered) = (&kept, &kept_answers);
+        let text = serde_json::to_string(&with_results(calls, answered))
             .map_err(|why| format!("tool answer: {why}"))?;
         let answered = write_batch(tree, lane, batch, interval, &history, &held);
         describe::store_reply(tree, &key, &text)?;
@@ -444,6 +488,40 @@ fn run_chunk(
         "{lane}: describe: the model answered {} attempts without an EVENT for every frame of the chunk starting {start:.1}s",
         crate::fix_transcripts::attempts()
     ))
+}
+
+/// How many replies of one chunk may only read before a read counts as an attempt.
+pub const READ_ROUNDS: u32 = 3;
+
+/// What the next message says after a reply that left frames without an EVENT: what is recorded already, word for
+/// word (the model sees no earlier reply of its own), and which frames are open, by number.
+pub fn still_open(open: &[usize], of: usize, recorded: &[(usize, String)]) -> String {
+    let numbers: Vec<String> = open.iter().map(|frame| format!("FRAME {frame}")).collect();
+    let mut out = String::from("these events are recorded and kept, do not record them again:\n");
+    for (frame, text) in recorded {
+        out.push_str(&format!("FRAME {frame}: {text}\n"));
+    }
+    if recorded.is_empty() {
+        out = String::new();
+    }
+    out.push_str(&format!(
+        "{} of the {of} frames of this batch have no EVENT yet: {}. record_event each of these by its number, all of them in this one answer (\"same\" where nothing changed from the frame before), then set_state and finish. Every frame is a picture in this message.",
+        open.len(),
+        numbers.join(", ")
+    ));
+    out
+}
+
+/// What the next message says after a reply that only read: each read with its answer, then the job again.
+pub fn read_back(answered: &[(String, String)]) -> String {
+    let mut out = String::from("you asked to read, and nothing was recorded yet. The answers:\n");
+    for (name, answer) in answered {
+        out.push_str(&format!("{name} answered: {answer}\n"));
+    }
+    out.push_str(
+        "The frames themselves are the pictures in this message. Now record_event each FRAME by its number, in this answer.",
+    );
+    out
 }
 
 /// The system message §8 asks for: the house rules cut to this job's sections, the `describe` wording,
@@ -544,14 +622,31 @@ fn read_images(tree: &Tree, lane: &str, batch: &[f64]) -> Result<Vec<Vec<u8>>, S
 ///
 /// §3.2 windows ([`crate::tools::describe::CTX_WINDOW_SECONDS`] either side, [`crate::tools::describe::CTX_SEGS`] per side); `during` is uncapped.
 /// All three sections are always present, `(none)` where empty; `describe::message`/`speech_block` do that.
-fn speech_in(tree: &Tree, lane: &str, from: f64, to: f64) -> Speech {
-    let words = crate::requests::read_words(tree, lane)
+/// The words heard over this lane's picture, with their times. An ASR model that gives no word times leaves them to the
+/// aligner (`words.aligned.json`; `words.json` then holds the text alone), and a video that hears another row's sound
+/// ([`crate::sync_sound::same_as`]) is written up as silence itself: its words are the carrier's. Read from `words.json`
+/// only, every frame of such a session was described as "(no speech during these frames)".
+pub fn timed_words(tree: &Tree, lane: &str) -> Vec<crate::requests::Word> {
+    let heard = crate::sync_sound::same_as(tree, lane).unwrap_or_else(|| lane.to_string());
+    let aligned = crate::requests::read_aligned(tree, &heard)
         .ok()
         .flatten()
+        .map(|doc| doc.words)
         .unwrap_or_default();
+    if !aligned.is_empty() {
+        return aligned;
+    }
+    crate::requests::read_words(tree, &heard)
+        .ok()
+        .flatten()
+        .map(|doc| doc.words)
+        .unwrap_or_default()
+}
+
+fn speech_in(tree: &Tree, lane: &str, from: f64, to: f64) -> Speech {
+    let words = timed_words(tree, lane);
     let rate = crate::transcribe::SAMPLE_RATE as f64;
     let lines: Vec<crate::tools::describe::Spoken> = words
-        .words
         .iter()
         .map(|word| crate::tools::describe::Spoken {
             source: lane.to_string(),
@@ -706,10 +801,11 @@ fn speech_answer(tree: &Tree, lane: &str, args: &serde_json::Value) -> String {
     let mut hits: Vec<(f64, f64, String, String)> = Vec::new();
     for source in &project.sources {
         let other = crate::audio_task::source_lane(&source.path);
-        let Some(words) = crate::requests::read_words(tree, &other).ok().flatten() else {
+        // A row that hears another's sound has no words of its own: its carrier answers for them, once.
+        if crate::sync_sound::same_as(tree, &other).is_some() {
             continue;
-        };
-        for word in words.words {
+        }
+        for word in timed_words(tree, &other) {
             let (start, end) = (
                 word.start_sample as f64 / rate,
                 word.end_sample as f64 / rate,

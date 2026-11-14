@@ -27,6 +27,19 @@ const fn describe_frame_width() -> u32 {
 
 /// S0: the frames that go to the model, out of the 250 ms grid F1.6 extracted.
 pub fn pick_frames(changes: &[f64], duration: f64, grid: f64, freq: f64) -> Vec<f64> {
+    pick_frames_backed(changes, duration, grid, freq, freq)
+}
+
+/// [`pick_frames`] with the heartbeat stretching inside a scene: the wait to the next frame doubles from `freq`
+/// up to `longest` (F1.6 S6's back-off: the gate found no change in the scene, so it is looked at less and less
+/// often); a new scene starts at `freq` again. `longest` = `freq` is the even heartbeat.
+pub fn pick_frames_backed(
+    changes: &[f64],
+    duration: f64,
+    grid: f64,
+    freq: f64,
+    longest: f64,
+) -> Vec<f64> {
     if duration <= 0.0 || grid <= 0.0 || freq <= 0.0 {
         return Vec::new();
     }
@@ -46,14 +59,14 @@ pub fn pick_frames(changes: &[f64], duration: f64, grid: f64, freq: f64) -> Vec<
         // than down, so a change at 3.12 s names the frame at 3.25 s and not one before the change.
         let first = snap_up(*start, grid, duration);
         push_frame(&mut out, first);
-        let mut step = 1u32;
+        let (mut at, mut wait) = (first, freq);
         loop {
-            let at = first + freq * step as f64;
+            at += wait;
             if at >= end - 1e-9 {
                 break;
             }
             push_frame(&mut out, snap_up(at, grid, duration));
-            step += 1;
+            wait = (wait * 2.0).min(longest.max(freq));
         }
     }
     out
@@ -341,16 +354,21 @@ pub fn cached_note(cached: usize) -> String {
 /// same tool surface as a reply made of calls.
 pub fn prose_calls(reply: &str, stamps: &[f64]) -> Vec<(String, serde_json::Value)> {
     let mut calls = Vec::new();
-    let (rest, state) = match reply.find("STATE:") {
-        Some(at) => (
-            &reply[..at],
-            Some(flatten_line(&reply[at + "STATE:".len()..])),
+    // A label counts only where it STARTS a line. A model that thinks in its answer writes "**Drafting EVENT:**",
+    // "Final STATE: …" and bullet notes between them; read anywhere, the first such label made its notes the
+    // event (10-htlc, 2026-11-13). The LAST labelled line is the answer: drafts come before it.
+    let state_label = regex::Regex::new(r"(?m)^[ \t]*STATE:").expect("a fixed pattern");
+    let (rest, state) = match state_label.find_iter(reply).last() {
+        Some(found) => (
+            &reply[..found.start()],
+            Some(flatten_line(&reply[found.end()..])),
         ),
         None => (reply, None),
     };
-    let stamped =
-        regex::Regex::new(r"(?m)EVENT\s*\[\s*([+-]?[0-9]+(?:\.[0-9]+)?)\s*s?\s*\]\s*:\s*(.*)$")
-            .expect("a fixed pattern");
+    let stamped = regex::Regex::new(
+        r"(?m)^[ \t]*EVENT\s*\[\s*([+-]?[0-9]+(?:\.[0-9]+)?)\s*s?\s*\]\s*:\s*(.*)$",
+    )
+    .expect("a fixed pattern");
     for line in stamped.captures_iter(rest) {
         let Ok(at) = line[1].parse::<f64>() else {
             continue;
@@ -360,31 +378,43 @@ pub fn prose_calls(reply: &str, stamps: &[f64]) -> Vec<(String, serde_json::Valu
             .enumerate()
             .min_by(|a, b| (a.1 - at).abs().total_cmp(&(b.1 - at).abs()));
         if let Some((index, offset)) = nearest {
-            if (offset - at).abs() <= PROSE_SNAP_SECONDS {
+            let text = flatten_line(&line[2]);
+            if (offset - at).abs() <= PROSE_SNAP_SECONDS && reads_as_an_event(&text) {
                 calls.push((
                     "record_event".to_string(),
-                    serde_json::json!({ "frame": index + 1, "text": flatten_line(&line[2]) }),
+                    serde_json::json!({ "frame": index + 1, "text": text }),
                 ));
             }
         }
     }
     if calls.is_empty() && !stamps.is_empty() {
-        let event = match rest.find("EVENT:") {
-            Some(at) => Some(flatten_line(&rest[at + "EVENT:".len()..])),
+        let event_label = regex::Regex::new(r"(?m)^[ \t]*EVENT:").expect("a fixed pattern");
+        let event = match event_label.find_iter(rest).last() {
+            Some(found) => Some(flatten_line(&rest[found.end()..])),
             None if state.is_some() => Some(flatten_line(rest)),
             None => None,
         };
-        if let Some(text) = event.filter(|text| !text.is_empty()) {
+        if let Some(text) = event.filter(|text| reads_as_an_event(text)) {
             calls.push((
                 "record_event".to_string(),
                 serde_json::json!({ "frame": 1, "text": text }),
             ));
         }
     }
-    if let Some(text) = state {
+    if let Some(text) = state.filter(|text| reads_as_an_event(text)) {
         calls.push(("set_state".to_string(), serde_json::json!({ "text": text })));
     }
     calls
+}
+
+/// The longest a line read out of prose may be: an event is a sentence or two, and what is longer is the
+/// model's notes with a label in front.
+pub const PROSE_LINE_MAX: usize = 400;
+
+/// Whether a line read out of prose is a description and not working notes: not empty, no longer than
+/// [`PROSE_LINE_MAX`], and free of the marks notes are written in ("**" headings).
+pub fn reads_as_an_event(text: &str) -> bool {
+    !text.is_empty() && text.chars().count() <= PROSE_LINE_MAX && !text.contains("**")
 }
 
 /// How far a prose line's stamp may sit from a frame's and still be that frame's: the request prints the
@@ -393,6 +423,44 @@ pub const PROSE_SNAP_SECONDS: f64 = 1.0;
 
 pub(crate) fn flatten_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// One answer's calls with its frames counted from 1, as the request numbers them ("FRAME 1 of 4"). An answer
+/// that names frame 0 and no frame past `count - 1` counted from zero, so every `record_event` of that answer moves
+/// up by one; any other answer is left as it is. Applied per answer, never across answers: the next one is asked for frames by the
+/// request's numbers again.
+///
+/// 10-admin, 2026-11-14: the model answered `frame 0` (the outdoor shot) and `frame 1` (the title slide). Frame 0 was
+/// refused and the title slide's line landed on FRAME 1, so every picture of the recording was described one place
+/// off and the thumbnail asked for by its picture was taken from the wrong second.
+pub fn counted_from_one(
+    calls: Vec<(String, serde_json::Value)>,
+    count: usize,
+) -> Vec<(String, serde_json::Value)> {
+    let frame_of = |args: &serde_json::Value| args.get("frame").and_then(|v| v.as_u64());
+    let from_zero = calls
+        .iter()
+        .any(|(name, args)| name == "record_event" && frame_of(args) == Some(0));
+    // Counting from zero names 0..count-1 and nothing else; an answer that also names a frame by its stamped
+    // second, or the last frame by its own number, did not count that way.
+    let all_from_zero = calls
+        .iter()
+        .filter(|(name, _)| name == "record_event")
+        .all(|(_, args)| frame_of(args).is_some_and(|frame| (frame as usize) < count));
+    if !from_zero || !all_from_zero {
+        return calls;
+    }
+    calls
+        .into_iter()
+        .map(|(name, mut args)| {
+            if name == "record_event" {
+                if let Some(frame) = frame_of(&args) {
+                    args["frame"] = serde_json::json!(frame + 1);
+                }
+            }
+            (name, args)
+        })
+        .collect()
 }
 
 /// S5: apply one tool call to the batch.
@@ -487,12 +555,6 @@ pub fn write_chunk(
 
 // ---- S7: what gets said ----------------------------------------------------
 
-/// S7: the same, when some chunks came from the cache — the sentence that tells a reader why this
-/// run took four seconds.
-pub fn complete_log_cached(base: &str, chunks: usize, cached: usize) -> String {
-    format!(">>> [{base}] event log complete ({chunks} chunks, {cached} answered from the cache)")
-}
-
 // ---- the chunk plan --------------------------------------------------------
 
 /// The start index of each chunk: `per_req` frames at a time, the last one allowed to be short.
@@ -532,6 +594,26 @@ pub fn stage_log(
     freq: f64,
     alongside: &[(String, f64)],
 ) -> Vec<String> {
+    stage_log_backed(
+        base,
+        frames_on_disk,
+        changes,
+        duration,
+        (freq, freq),
+        alongside,
+    )
+}
+
+/// [`stage_log`] with the stretching heartbeat: `beat` is the first wait and the longest ([`pick_frames_backed`]).
+pub fn stage_log_backed(
+    base: &str,
+    frames_on_disk: &[f64],
+    changes: &[f64],
+    duration: f64,
+    beat: (f64, f64),
+    alongside: &[(String, f64)],
+) -> Vec<String> {
+    let (freq, longest) = beat;
     let grid = GRID;
     // S0: an every-frame extraction stops here.
     if is_every_frame(frames_on_disk, grid) {
@@ -540,7 +622,7 @@ pub fn stage_log(
     if frames_on_disk.is_empty() {
         return Vec::new();
     }
-    let picked = sorted(&pick_frames(changes, duration, grid, freq));
+    let picked = sorted(&pick_frames_backed(changes, duration, grid, freq, longest));
     if let Some(refusal) = refuse_missing(&picked) {
         return vec![format!(">>> [{base}] {refusal}")];
     }
@@ -559,12 +641,40 @@ pub fn stage_log(
 pub fn picked_for(tree: &Tree, lane: &str, frames_on_disk: &[f64]) -> Vec<f64> {
     let changes = read_changes(tree, lane);
     let duration = frames_on_disk.last().copied().unwrap_or(0.0) + GRID;
-    sorted(&pick_frames(
+    sorted(&pick_frames_backed(
         &changes,
         duration,
         GRID,
         crate::text_gate::HEARTBEAT_S,
+        longest_heartbeat(tree, lane),
     ))
+}
+
+/// The longest wait between two frames of one scene: the back-off's ([`crate::text_gate::UNSEEN_S`]) where the text
+/// gate vouches for the scenes, the plain heartbeat where only the pixel pass did.
+pub fn longest_heartbeat(tree: &Tree, lane: &str) -> f64 {
+    if crate::text_gate::changes_for_describe(tree, lane).is_some() {
+        crate::text_gate::UNSEEN_S
+    } else {
+        crate::text_gate::HEARTBEAT_S
+    }
+}
+
+/// The pixel pass's scene changes with their scores (`time\tscore`); a row without a score scores 0.
+pub fn read_pixel_changes_scored(tree: &Tree, lane: &str) -> Vec<(f64, f64)> {
+    let Ok(text) = std::fs::read_to_string(tree.scenes_tsv(lane)) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter_map(|line| {
+            let mut cells = line.split('\t');
+            let at = cells.next()?.trim().parse::<f64>().ok()?;
+            let score = cells
+                .next()
+                .and_then(|cell| cell.trim().parse::<f64>().ok());
+            Some((at, score.unwrap_or(0.0)))
+        })
+        .collect()
 }
 
 /// How many requests describing one footage source takes, read off disk: its chunks, four picked frames a
@@ -583,12 +693,12 @@ pub fn stage_log_for(tree: &Tree, lane: &str, alongside: &[(String, f64)]) -> Ve
     let frames = frames_on_disk(&tree.frames_dir(lane));
     let changes = read_changes(tree, lane);
     let duration = frames.last().copied().unwrap_or(0.0) + GRID;
-    stage_log(
+    stage_log_backed(
         base_of_lane(lane),
         &frames,
         &changes,
         duration,
-        crate::text_gate::HEARTBEAT_S,
+        (crate::text_gate::HEARTBEAT_S, longest_heartbeat(tree, lane)),
         alongside,
     )
 }

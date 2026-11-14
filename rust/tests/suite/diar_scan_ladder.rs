@@ -266,14 +266,16 @@ fn sec_02_services_2_model_roles_s3_ladder_returns_the_serving_rungs_answers() {
     assert_eq!(rung.window, 45.0, "the 90 s rung refused");
     // Every window of the serving rung answers with the same room, so the turns are that answer repeated
     // across the rung's windows — never the refusing rung's crowded-room turns.
+    // One voice (the server's slot 7 is the session's first voice, 0), and its three turns once: the rung's
+    // windows are linked into one recording, not laid on top of one another.
     assert!(
-        rung.turns.iter().all(|turn| turn.speaker_id == 7),
+        rung.turns.iter().all(|turn| turn.speaker_id == 0),
         "every turn came from the serving rung's answer: {:?}",
         rung.turns
     );
     assert_eq!(
         rung.turns.len(),
-        rung.scan.len() * served.len(),
-        "one answer per window of the rung that served"
+        served.len(),
+        "the serving rung's answer, once"
     );
 }

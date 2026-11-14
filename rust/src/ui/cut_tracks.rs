@@ -776,7 +776,13 @@ pub fn plates(scene: &Scene, recording: &timeline::Recording) -> Vec<String> {
         out.push(format!("from {}", tools::mm_ss(lane.at)));
     }
     if let Some(shift) = scene.shift.get(&recording.base) {
+        if let Some(sound) = crate::ui::cut_sound_plate::carried(&recording.base) {
+            out.push(format!("sound: {sound}"));
+        }
         out.push(format!("{:+.2} s", shift));
+    }
+    if let Some(sound) = crate::ui::cut_sound_plate::carried(&recording.base) {
+        out.push(format!("sound: {sound}"));
     }
     out
 }

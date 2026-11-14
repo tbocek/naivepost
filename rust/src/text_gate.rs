@@ -16,6 +16,12 @@ pub const MIN_SPAN_S: f64 = 1.0;
 pub const RUN_MERGE_S: f64 = 1.0;
 /// With the gate's changes, F1.7 sends one frame per change and one every this many seconds between.
 pub const HEARTBEAT_S: f64 = 20.0;
+/// The longest a change may go unseen (the one knob of the back-off): while the answers are SAME the gate looks
+/// less often, the wait doubling from [`PROBE_GAP_S`] up to this, and the first CHANGED puts it back. F1.7's
+/// heartbeat stretches inside a scene the same way. Set to [`PROBE_GAP_S`] there is no back-off.
+pub const UNSEEN_S: f64 = 160.0;
+/// The pixel pass's changes are each judged until this many in a row were SAME; from then on one per wait.
+pub const SAME_RUN: usize = 3;
 /// The gate gives up after this many calls if every one failed (the server is not there): the scenes stay the
 /// pixel pass's rather than every judge being asked into a dead socket.
 const GIVE_UP_AFTER: usize = 3;
@@ -46,6 +52,8 @@ pub struct Gate {
     /// Pixel-pass changes the gate confirmed and dropped.
     pub kept: usize,
     pub dropped: usize,
+    /// Pixel-pass changes not judged: they fell inside a wait of the back-off, and a stronger one beside them was SAME.
+    pub skipped: usize,
     /// Judges that failed, each its own sentence; a failed judge keeps a pixel change and finds nothing.
     pub failures: Vec<String>,
 }
@@ -108,6 +116,30 @@ pub fn run(
     judge: &mut dyn FnMut(f64, f64) -> Result<bool, String>,
     reached: &mut dyn FnMut(Reached),
 ) -> Result<Gate, String> {
+    let scored: Vec<(f64, f64)> = rough.iter().map(|at| (*at, 0.0)).collect();
+    run_backed(&scored, duration, grid, PROBE_GAP_S, judge, reached)
+}
+
+/// The wait after one more SAME: nothing while the run is short, then [`PROBE_GAP_S`], then double, up to `longest`.
+fn longer(wait: f64, longest: f64) -> f64 {
+    if wait <= 0.0 {
+        PROBE_GAP_S.min(longest)
+    } else {
+        (wait * 2.0).min(longest)
+    }
+}
+
+/// [`run`] with the back-off: `rough` carries each pixel-pass change with its score, `longest` is the longest a
+/// change may go unseen ([`UNSEEN_S`]; [`PROBE_GAP_S`] or less means every change is judged and every 20 s probed).
+pub fn run_backed(
+    rough: &[(f64, f64)],
+    duration: f64,
+    grid: f64,
+    longest: f64,
+    judge: &mut dyn FnMut(f64, f64) -> Result<bool, String>,
+    reached: &mut dyn FnMut(Reached),
+) -> Result<Gate, String> {
+    let backs_off = longest > PROBE_GAP_S + 1e-9;
     let mut gate = Gate::default();
     let last = snap_down(duration - grid, grid);
     if last <= 0.0 {
@@ -126,7 +158,35 @@ pub fn run(
     let dead = |gate: &Gate| gate.calls >= GIVE_UP_AFTER && gate.failures.len() == gate.calls;
 
     let mut starts = vec![0.0];
-    for &at in rough.iter().filter(|at| **at > 0.0 && **at < duration) {
+    let candidates: Vec<(f64, f64)> = rough
+        .iter()
+        .filter(|(at, _)| *at > 0.0 && *at < duration)
+        .copied()
+        .collect();
+    // Pass 1's back-off: after SAME_RUN changes in a row judged SAME, one change per wait is judged, the strongest
+    // of those inside it, and the others are skipped; a kept change puts the gate back to judging every one.
+    let (mut same_run, mut wait, mut next) = (0usize, 0.0f64, 0usize);
+    while next < candidates.len() {
+        let group_end = if backs_off && wait > 0.0 {
+            let until = candidates[next].0 + wait;
+            next + candidates[next..]
+                .iter()
+                .take_while(|(at, _)| *at < until)
+                .count()
+                .max(1)
+        } else {
+            next + 1
+        };
+        let group = &candidates[next..group_end];
+        let at = group
+            .iter()
+            .fold(
+                group[0],
+                |best, each| if each.1 > best.1 { *each } else { best },
+            )
+            .0;
+        gate.skipped += group.len() - 1;
+        next = group_end;
         let (before, after) = (snap_down(at - grid, grid), snap_up(at, grid).min(last));
         let keep = after <= before || ask(&mut gate, before, after) != Some(false);
         if dead(&gate) {
@@ -142,8 +202,13 @@ pub fn run(
             gate.kept += 1;
             gate.changes.push((after, Found::Pixel));
             starts.push(after);
+            (same_run, wait) = (0, 0.0);
         } else {
             gate.dropped += 1;
+            same_run += 1;
+            if same_run >= SAME_RUN {
+                wait = longer(wait, longest);
+            }
         }
     }
 
@@ -152,6 +217,35 @@ pub fn run(
         let end = starts.get(index + 1).copied().unwrap_or(duration);
         let (first, final_) = (snap_up(*start, grid), snap_down(end - grid, grid).min(last));
         if final_ - first < grid {
+            continue;
+        }
+        if backs_off {
+            // Pass 2's back-off: the next probe comes a wait after the last, the wait doubling while the pairs are
+            // SAME; a CHANGED pair is halved as ever and the wait starts again.
+            let (mut a, mut gap) = (first, PROBE_GAP_S);
+            while final_ - a > grid / 2.0 {
+                let mut b = snap_down(a + gap, grid);
+                // A short rest is not a pair of its own: the last probe is the scene's last frame.
+                if b <= a || final_ - b < PROBE_GAP_S / 2.0 {
+                    b = final_;
+                }
+                if ask(&mut gate, a, b) == Some(true) {
+                    halve(&mut gate, &mut ask, a, b, grid, &mut found);
+                    gap = PROBE_GAP_S;
+                } else {
+                    gap = (gap * 2.0).min(longest);
+                }
+                if dead(&gate) {
+                    return Err(gate.failures[0].clone());
+                }
+                reached(Reached {
+                    pass: 2,
+                    at: b,
+                    duration,
+                    judges: gate.calls,
+                });
+                a = b;
+            }
             continue;
         }
         let pieces = ((final_ - first) / PROBE_GAP_S).ceil().max(2.0) as usize;
@@ -265,6 +359,12 @@ pub fn done_log(lane: &str, gate: &Gate) -> String {
         gate.dropped,
         gate.calls
     );
+    if gate.skipped > 0 {
+        line.push_str(&format!(
+            "; {} of the pixel pass's not judged (the ones before them were the same)",
+            gate.skipped
+        ));
+    }
     if let Some(first) = gate.failures.first() {
         line.push_str(&format!(
             "; {} judge(s) failed, the first: {first}",
@@ -363,11 +463,11 @@ pub fn gate_source(
         crate::describe::GRID
     };
     let duration = frames.last().copied().unwrap_or(0.0) + grid;
-    let rough = crate::describe::read_pixel_changes(tree, lane);
+    let rough = crate::describe::read_pixel_changes_scored(tree, lane);
     let base = crate::describe_scale::name_base(tree, lane);
     let mut judge =
         |a: f64, b: f64| crate::text_gate_call::judge(tree, paths, conf, lane, base, a, b);
-    match run(&rough, duration, grid, &mut judge, reached) {
+    match run_backed(&rough, duration, grid, UNSEEN_S, &mut judge, reached) {
         Ok(gate) => {
             if let Err(why) = write(tree, lane, &gate) {
                 log(&format!("!!! [{lane}] text gate: {why}"));

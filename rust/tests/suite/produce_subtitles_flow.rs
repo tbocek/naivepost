@@ -203,6 +203,7 @@ fn f5_4_s1_a_clips_own_words_are_timed_from_the_clip_on_the_videos_clock() {
         start,
         end: start + 0.8,
         stray: false,
+        dropped: false,
     };
     let list = vec![word("first", 11.0), word("later", 102.0)];
     let (_root, tree) = common::tree_in("s1-clock");

@@ -16,5 +16,18 @@ pub fn show(chooser: &gtk::FileChooserNative) {
     chooser.connect_response(|answered, _| {
         HELD.with(|held| held.borrow_mut().retain(|kept| kept != answered));
     });
+    // A chooser is modal: while it is up the main window takes no click, not even its close button. Without a
+    // parent the compositor may put it BEHIND the window it blocks, which then looks frozen. Tied to the window
+    // it stays on top of it.
+    if chooser.transient_for().is_none() {
+        if let Some(window) = crate::ui::window_policy::built_window() {
+            chooser.set_transient_for(Some(&window));
+        }
+    }
     chooser.show();
+}
+
+/// Whether every chooser now up is tied to a window (a test's reading of the rule in [`show`]).
+pub fn every_held_has_a_parent() -> bool {
+    HELD.with(|held| held.borrow().iter().all(|each| each.transient_for().is_some()))
 }

@@ -21,8 +21,20 @@ pub struct Envelope {
     pub peaks: Vec<u8>,
 }
 
-/// Read every footage row's cached envelope, in row order.
+/// Read every footage row's cached envelope, in row order, on the recording's own level: the silence threshold
+/// is a level under full scale, and a quiet recording's speech sat under it.
 pub fn read_lanes(tree: &Tree, sources: &[crate::project::Source]) -> Vec<Envelope> {
+    read_lanes_as_stored(tree, sources)
+        .into_iter()
+        .map(|env| Envelope {
+            peaks: crate::wave_build::levelled_peaks(&env.peaks),
+            ..env
+        })
+        .collect()
+}
+
+/// The same envelopes as the cache holds them: how loud each recording really is.
+pub fn read_lanes_as_stored(tree: &Tree, sources: &[crate::project::Source]) -> Vec<Envelope> {
     let named: Vec<(&str, &str)> = sources
         .iter()
         .map(|source| {

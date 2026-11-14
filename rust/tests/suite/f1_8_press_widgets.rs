@@ -395,6 +395,8 @@ fn recording(path: &str, footage: bool) -> Source {
         sepvoice: false,
         tracks: vec![],
         sound_off: false,
+        sound_from: Vec::new(),
+        group: String::new(),
     }
 }
 

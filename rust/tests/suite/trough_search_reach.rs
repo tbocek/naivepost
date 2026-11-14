@@ -194,10 +194,12 @@ fn p_eng_troughreachseconds_s4_the_earliest_quietest_bucket_wins_and_the_reach_m
         8.0,
         &[(1.5, 1.55, DIP), (1.75, 1.85, 170), (2.2, 2.7, WORD)],
     );
-    assert_eq!(
-        far.start_before(&r, 1.0),
-        1.85,
-        "bucket 369 (plateau tail) is the only quiet found inside the reach"
+    // Since 2026-11-13 the cut resumes NEXT TO the word that stays: a pad (0.05 s) ahead of the first trough's
+    // floor, which here is the room right in front of the word, not 0.35 s back where the plateau ended.
+    assert!(
+        (far.start_before(&r, 1.0) - 2.145).abs() < 1e-9,
+        "a pad ahead of the word, in the room before it: {}",
+        far.start_before(&r, 1.0)
     );
 
     // Now remove every reachable quiet. The window is still 360..=440, but the scan runs from the floor
@@ -205,10 +207,12 @@ fn p_eng_troughreachseconds_s4_the_earliest_quietest_bucket_wins_and_the_reach_m
     // is 360 itself, plain room with nothing above it. So the cut lands on 1.8, exactly one reach back:
     // an unreachable dip buys nothing, and the search's own first step is all that is left.
     let quiet = edges(8.0, &[(1.5, 1.55, DIP), (2.2, 2.7, WORD)]);
-    assert_eq!(
-        quiet.start_before(&r, 1.0),
-        1.8,
-        "no reachable quiet: the cut sits at the reach's own floor"
+    // In plain room the cut resumes the same pad ahead of the word. (Before 2026-11-13 the scan ran from the
+    // reach's floor upward and its first step won, so a silent gap put the resume a whole reach, 0.4 s, back.)
+    assert!(
+        (quiet.start_before(&r, 1.0) - 2.145).abs() < 1e-9,
+        "plain room: a pad ahead of the word: {}",
+        quiet.start_before(&r, 1.0)
     );
     assert_ne!(
         back.start_before(&r, 1.0),

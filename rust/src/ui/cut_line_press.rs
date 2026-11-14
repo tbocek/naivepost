@@ -124,15 +124,14 @@ fn scene_on_row(
     row: usize,
     at: f64,
 ) -> bool {
-    let Some(cam) = recordings
-        .get(row)
-        .and_then(|recording| recording.base.strip_prefix("cam"))
-        .and_then(|tail| tail.parse::<i32>().ok())
-    else {
-        // No recording drawn on that row: there is no picture there to take in hand.
-        return false;
-    };
-    cut_delete::scene_under(&cut_.segs, at).is_some_and(|seg| seg.cam == cam)
+    // The clicked row against the scene's row, both counted from the top. First rewrite: the row's number was
+    // read out of the recording's NAME (`cam<N>`), which is how the cut spells a row but not how a session's files
+    // are called: with files named `cam1` and `cam2` the upper row read as row 1 and the lower as row 2, so a
+    // scene shown from the lower row was taken by a click on the upper one and never by a click on its own.
+    let drawn = crate::timeline::rows_for(recordings, cut_).contains(&row);
+    // No recording drawn on that row: there is no picture there to take in hand.
+    drawn
+        && cut_delete::scene_under(&cut_.segs, at).is_some_and(|seg| seg.cam.max(0) as usize == row)
 }
 
 /// Is anything playing? The transport's own flag covers a preview the app drives; the two media legs cover a player process the transport was not told about (F2.1/F2.2).

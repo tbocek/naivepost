@@ -196,7 +196,7 @@ fn f0_5_s2_job_push_take_prog_read_as_the_prototype_writes_them() {
     }
     q.prog(TRACK_STT, 4.0 / 12.0, "chunk 4/12");
 
-    assert_eq!(q.text(), "describe 1/2: chunk 4/12");
+    assert_eq!(q.text(), "describe 1/2 \u{b7} chunk 4/12");
     assert_eq!(
         q.track(TRACK_STT).tip(),
         "describe: task 4 of 12, 8 waiting"
@@ -229,7 +229,7 @@ fn f0_5_s2_a_skipped_task_is_taken_too_or_the_bar_stalls() {
     // lands in the words as soon as `prog` has something to say.
     assert_eq!(
         q.text(),
-        "transcript 2/2: block",
+        "transcript 2/2 \u{b7} block",
         "and the line counts past it"
     );
     assert_eq!(
@@ -242,7 +242,7 @@ fn f0_5_s2_a_skipped_task_is_taken_too_or_the_bar_stalls() {
     q.prog(TRACK_FIX, 3.0 / 7.0, "fixing block 3/7");
     assert_eq!(
         q.text(),
-        "transcript 2/2: fixing block 3/7",
+        "transcript 2/2 \u{b7} fixing block 3/7",
         "the count is said once"
     );
 }
@@ -461,7 +461,7 @@ fn f0_5_s2_the_joined_line_is_what_the_close_writes() {
         "the status row shows exactly the joined line"
     );
     assert!(
-        queue.text().contains("frames 1/2: frame 2/4"),
+        queue.text().contains("frames 1/2 \u{b7} frame 2/4"),
         "\u{a7}2's shape: {}",
         queue.text()
     );

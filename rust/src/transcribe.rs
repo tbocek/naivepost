@@ -319,9 +319,24 @@ where
 
     // S5: diarization unless its answer is there (existence; `[]` means nobody spoke). Failure is fatal on its own (the window ladder is F1.5's).
     let mut turns = requests::read_turns(tree, source)?;
-    if !tree.turns_json(source).exists() && !short {
+    // Turns written before the windows were linked (no `turns.linked` beside them) that name two voices or more
+    // are heard again, once: they hold every window under its own speaker numbers, so who spoke a second was a
+    // toss-up there. One voice, or none, reads the same either way and is kept.
+    let stale = turns_are_unlinked(tree, source, &turns);
+    if (!tree.turns_json(source).exists() || stale) && !short {
+        if stale {
+            logs.push(format!(
+                ">>> [{source}] its speaker turns were written before the windows were linked -- finding the voices again; its fixed transcript and who is who are made again"
+            ));
+        }
         turns = diarize()?;
         write_turns(tree, source, &turns)?;
+        let _ = std::fs::write(turns_linked_path(tree, source), b"");
+        if stale {
+            // What was read off the old speakers: the fixed transcript's lines carry them, and who.json names them.
+            let _ = std::fs::remove_file(tree.transcript_fixed_tsv(source));
+            let _ = std::fs::remove_file(crate::who::who_path(tree));
+        }
         // §5 bullet 1: the diarizer's scratch goes with its answer; an absent folder is no error.
         let _ = std::fs::remove_dir_all(tree.diar_scratch(source));
     }
@@ -353,6 +368,21 @@ pub fn align_step(source: &str, align: Align, words: &WordsDoc, already: bool) -
         }
         Alignment::Fatal(err) => AlignStep::Stops(err),
     }
+}
+
+/// The marker beside `turns.json` that says its speakers are session-wide (F1.3 S5's linked windows).
+pub fn turns_linked_path(tree: &Tree, source: &str) -> std::path::PathBuf {
+    tree.input_dir(source).join("turns.linked")
+}
+
+/// Are these turns from before the windows were linked, and would linking change them? Only with two voices or
+/// more: one voice reads the same under any numbering.
+pub fn turns_are_unlinked(tree: &Tree, source: &str, turns: &[Turn]) -> bool {
+    if !tree.turns_json(source).exists() || turns_linked_path(tree, source).exists() {
+        return false;
+    }
+    let first = turns.first().map(|turn| turn.speaker_id);
+    turns.iter().any(|turn| Some(turn.speaker_id) != first)
 }
 
 fn write_turns(tree: &Tree, source: &str, turns: &[Turn]) -> Result<(), String> {

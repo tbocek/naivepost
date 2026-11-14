@@ -35,6 +35,8 @@ fn source(path: &str, footage: bool, narrator: u32) -> Source {
         sepvoice: true,
         tracks: vec![],
         sound_off: false,
+        sound_from: Vec::new(),
+        group: String::new(),
     }
 }
 

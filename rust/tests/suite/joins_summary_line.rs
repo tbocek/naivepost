@@ -30,6 +30,7 @@ fn w(source: &str, written: &str, start: f64) -> Word {
         start,
         end: start + 1.0,
         stray: false,
+        dropped: false,
     }
 }
 

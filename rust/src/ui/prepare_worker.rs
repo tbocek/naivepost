@@ -38,11 +38,23 @@ pub(crate) fn work(ask: Ask, queue: Queue, note: &dyn Fn(Note)) -> Answer {
     answer
 }
 
+use crate::run_stages::{BEFORE_AUDIO, BEFORE_JOB, BEFORE_PLAN, BEFORE_POLICY};
+
 fn press(ask: Ask, queue: Queue, note: &dyn Fn(Note)) -> Answer {
     let log = crate::ui::window::log_line;
     let mut asked = ask.asked;
+    // What Prepare does before its first stage can take a minute (a model reads the User Context, a server is
+    // asked whether it is up), and the status line stood empty over a pulsing bar. Each is said on a copy of
+    // the queue, so the stages start from the queue as it was handed in.
+    let say = |what: &str| {
+        let mut before = queue.clone();
+        before.job(0, BEFORE_JOB, 0, 0);
+        before.prog(0, 0.0, what);
+        note(Note::Queue(before, String::new()));
+    };
     // F0.7's second door: the context nobody derived from yet is derived before the step reads it.
     if let Some((context, live)) = ask.derive {
+        say(BEFORE_POLICY);
         crate::policy_call::set_live_policy(&live);
         let mut policy = asked.policy.clone();
         let derived = crate::policy::derive(&mut policy, &context, &mut crate::policy_call::answer);
@@ -69,6 +81,7 @@ fn press(ask: Ask, queue: Queue, note: &dyn Fn(Note)) -> Answer {
                 // ask is said before it goes and when it lands: the server can take minutes (a router loading a
                 // model answers when it is done), and a silent wait read as a run that had hung.
                 log(&asking_audio_line());
+                say(BEFORE_AUDIO);
                 let asked_at = std::time::Instant::now();
                 let refused = crate::ui::prepare_guard::why_not(&asked);
                 log(&answered_audio_line(asked_at.elapsed()));
@@ -76,6 +89,7 @@ fn press(ask: Ask, queue: Queue, note: &dyn Fn(Note)) -> Answer {
                     log(&format!("!!! {why}"));
                     return Answer::Refused(why);
                 }
+                say(BEFORE_PLAN);
                 say_describe_plan(&tree, &asked);
                 // §4's bill: which models this step is about to ask and how many times. It counts the frames
                 // on disk, which is why it is said here and not by the press.

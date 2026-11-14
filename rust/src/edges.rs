@@ -72,6 +72,18 @@ pub fn misplaced_first_word(
     None
 }
 
+/// Whether the sound has clearly come up again from the lowest level of a trough: more than twice it, and by
+/// more than the envelope's own grain (a few of 255), so the ripple inside a quiet stretch is not a rise.
+fn rises(here: u8, low: u8) -> bool {
+    u16::from(here) > (u16::from(low) * 2).max(u16::from(low) + TROUGH_RISE)
+}
+
+/// How many 5 ms buckets under the tail's level in a row are still the word: a ripple, not its end.
+pub const TAIL_DIP: i64 = 4;
+
+/// The least a level must come up from a trough's floor to count as the next sound, in envelope bytes.
+pub const TROUGH_RISE: u16 = 6;
+
 #[derive(Debug, Clone)]
 pub struct Lane {
     pub key: String,
@@ -85,9 +97,19 @@ pub fn load(tree: &crate::layout::Tree, lanes: &[Lane]) -> Vec<(Lane, Edges)> {
     lanes
         .iter()
         .filter_map(|lane| {
-            let wave = crate::wave::read(tree, &lane.key, lane.size, lane.mtime).ok()??;
-            let edges = Edges::new(wave, lane.off);
+            let mut wave = crate::wave::read(tree, &lane.key, lane.size, lane.mtime).ok()??;
             let voice = tree.voice16k_wav(&lane.key);
+            // Every rule below asks "sound or quiet" of this envelope, so it is read on the recording's own
+            // level: from the 16-bit sound where that is there (same clock, same 200 Hz), else from the bytes.
+            let levelled = crate::wave_build::read_wav_samples(&voice)
+                .ok()
+                .filter(|_| (wave.hz - crate::wave_build::PEAK_HZ).abs() < 1e-9)
+                .map(|samples| crate::wave_build::levelled_peaks_from_s16(&samples))
+                .or_else(|| wave.chans.first().map(|peaks| crate::wave_build::levelled_peaks(peaks)));
+            if let (Some(levelled), Some(first)) = (levelled, wave.chans.first_mut()) {
+                *first = levelled;
+            }
+            let edges = Edges::new(wave, lane.off);
             let edges = if voice.is_file() {
                 edges.with_voice(voice)
             } else {
@@ -340,8 +362,10 @@ impl Edges {
             (i1.max(0) as usize).min(peaks.len().saturating_sub(1)),
         );
         let peak = peaks[start..=end].iter().copied().max().unwrap_or(0);
-        let below = EDGE_TAIL_DB * 255.0 / 70.0;
-        let thr = i16::from(peak) - i16::try_from(below.round() as u32).unwrap_or(i16::MAX);
+        // The envelope is linear (a peak as a share of full scale), so EDGE_TAIL_DB under the word's peak is a
+        // FACTOR of it. (First rewrite: 12 dB taken off as 44 of 255, as if the bytes were decibels; a word
+        // peaking at 200 then had its "tail" end at 156, two decibels down, and none was ever followed.)
+        let thr = (f64::from(peak) * 10f64.powf(-EDGE_TAIL_DB / 20.0)).round() as i16;
         let room = self.floor(
             self.off + f64::from(i32::try_from(i0.max(0)).unwrap_or(i32::MAX)) / self.wave.hz,
         );
@@ -366,17 +390,28 @@ impl Edges {
 
         let thr = self.tail_level(i0, i1);
         let tail_end = (i1 + (EDGE_TAIL_MAX * self.wave.hz) as i64).min(lim);
+        // The tail runs on while there is sound, a dip of up to TAIL_DIP buckets aside: at 5 ms a voice's
+        // envelope ripples, and one low bucket at the aligner's boundary ended a tail that went on for 60 ms.
         let mut end = i1;
-        while end < tail_end && self.sound(end, thr) {
+        while end < tail_end && (end..=end + TAIL_DIP).any(|k| self.sound(k, thr)) {
             end += 1;
         }
+        // Down the slope into the FIRST trough after the word, not the quietest moment of the whole reach: what
+        // comes after that trough (a breath, the onset of the word that is dropped) belongs to what is cut, and
+        // the quietest 5 ms within 0.4 s was often the instant before the dropped word began (10-htlc: the cut
+        // stood 0.4 s after "…sechsundfünfzig", on the first sound of the removed "und").
         let mut best = end;
         let trough_end = (end + (TROUGH_REACH * self.wave.hz) as i64).min(lim);
         for k in end..=trough_end {
-            if self.peaks()[k as usize] < self.peaks()[best as usize] {
+            let (here, low) = (self.peaks()[k as usize], self.peaks()[best as usize]);
+            if here < low {
                 best = k;
+            } else if rises(here, low) {
+                break;
             }
         }
+        // On the trough's floor, with no pad: a tail fades into it, and anything past it leans toward the sound
+        // that is dropped. (A start keeps its pad, below: an onset is sharp and must not be clipped.)
         limit.min((self.off + best as f64 / self.wave.hz).max(w.e))
     }
 
@@ -396,17 +431,34 @@ impl Edges {
         let thr = self.tail_level(i0, i1);
         let tail_start = (i0 - (EDGE_TAIL_MAX * self.wave.hz) as i64).max(lim);
         let mut start = i0;
-        while start > tail_start && self.sound(start - 1, thr) {
+        while start > tail_start && (start - 1 - TAIL_DIP..start).any(|k| self.sound(k, thr)) {
             start -= 1;
         }
+        // The same toward the front: back into the first trough before the word and no further.
         let mut best = start;
+        // Where the sound before the trough stands: the pad never reaches back into it.
+        let mut wall: Option<i64> = None;
         let trough_start = (start - (TROUGH_REACH * self.wave.hz) as i64).max(lim);
-        for k in trough_start..=start {
-            if self.peaks()[k as usize] < self.peaks()[best as usize] {
+        for k in (trough_start..=start).rev() {
+            let (here, low) = (self.peaks()[k as usize], self.peaks()[best as usize]);
+            if here < low {
                 best = k;
+            } else if rises(here, low) {
+                wall = Some(k);
+                break;
             }
         }
-        limit.max((self.off + best as f64 / self.wave.hz).min(w.s))
+        let floor = self.off + best as f64 / self.wave.hz;
+        // EDGE_PAD ahead of the trough's floor, so a sharp onset is not clipped: only where there IS a trough
+        // (with none the edge is still on sound and stays where the walk stopped), and never past the sound
+        // on the trough's far side.
+        let padded = if best < start {
+            let held = wall.map_or(f64::MIN, |k| self.off + (k + 1) as f64 / self.wave.hz);
+            (floor - EDGE_PAD).max(held)
+        } else {
+            floor
+        };
+        limit.max(padded.min(w.s))
     }
 
     pub fn end_before(&self, t: f64) -> f64 {

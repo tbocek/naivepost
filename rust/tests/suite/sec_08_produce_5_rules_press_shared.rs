@@ -74,6 +74,7 @@ fn write_words(tree: &Tree) {
         start,
         end: start + 0.6,
         stray: false,
+        dropped: false,
     };
     naivepost::word_list::save(tree, &[one("hello", 1.0), one("there", 11.0)])
         .expect("word list saved");

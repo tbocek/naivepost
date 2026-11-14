@@ -32,6 +32,7 @@ pub fn press_landed(window: &adw::ApplicationWindow) -> String {
             .map(|at| (at, Candidate::WordEdge))
             .collect(),
         marks: vec![(36.0, 37.0)],
+        words: Vec::new(),
     };
     // What a model would have stamped: seconds copied off the request's timeline, each one between two
     // words, which is exactly what §3.6 tells it not to do and what the walk-back exists to undo.

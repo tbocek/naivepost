@@ -537,6 +537,8 @@ struct Heard {
     footage: bool,
     /// §4's sound button, off: this video is to hear the separate recording (F1.15).
     sound_off: bool,
+    /// §4's sound chooser: the recordings it is to hear, by row name; empty = the one that shares the most seconds.
+    sound_from: Vec<String>,
     /// Its place on the session clock, from its name.
     placed: f64,
     samples: Vec<f32>,
@@ -595,6 +597,7 @@ pub fn pass(
             path,
             footage: source.footage,
             sound_off: source.sound_off && crate::add_sources::is_video(Path::new(&source.path)),
+            sound_from: source.sound_from.clone(),
             placed: clock.offset(index),
             samples,
         });
@@ -719,6 +722,43 @@ pub fn same_as(tree: &Tree, base: &str) -> Option<String> {
     })
 }
 
+/// What each video of the session carries in place of its own sound, as the Cut page names it on the row's
+/// plate: `‹video› -> ‹recording›` or `‹a› + ‹b›`. Read off `same_sound.tsv` (what ▶ Prepare did), never off
+/// the chooser alone: a link ▶ has not acted on yet names nothing.
+pub fn carried_names(
+    same_sound: &str,
+    sources: &[crate::project::Source],
+) -> std::collections::BTreeMap<String, String> {
+    let listed: Vec<(&str, &str)> = same_sound
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .collect();
+    let is_video = |name: &str| {
+        sources.iter().any(|source| {
+            crate::audio_task::source_lane(&source.path) == name
+                && crate::add_sources::is_video(Path::new(&source.path))
+        })
+    };
+    let mut out = std::collections::BTreeMap::new();
+    for source in sources.iter().filter(|source| source.sound_off) {
+        let name = crate::audio_task::source_lane(&source.path);
+        // The row whose words stand for this video's: itself when it is the carrier.
+        let carrier = listed
+            .iter()
+            .find(|(row, _)| *row == name)
+            .map_or(name.as_str(), |(_, carrier)| carrier);
+        let recordings: Vec<&str> = listed
+            .iter()
+            .filter(|(row, to)| *to == carrier && !is_video(row))
+            .map(|(row, _)| *row)
+            .collect();
+        if !recordings.is_empty() {
+            out.insert(name, recordings.join(" + "));
+        }
+    }
+    out
+}
+
 /// The sound a container takes without loss where it can: FLAC in Matroska, ALAC in MP4 and MOV.
 fn carried_codec(camera: &Path) -> &'static [&'static str] {
     match extension(camera).as_str() {
@@ -758,6 +798,47 @@ pub fn lend_args(
     args
 }
 
+/// [`lend_args`] for the recordings a video is linked to: one is lent as it is; several are each put on the
+/// camera's clock and mixed, none turned down (`amix normalize=0`), into the one track the copy carries.
+pub fn mix_args(
+    camera: &Path,
+    recordings: &[(&Path, f64)],
+    to: &Path,
+    camera_seconds: f64,
+    carried: &str,
+) -> Vec<String> {
+    if let [(recording, lead)] = recordings {
+        return lend_args(camera, recording, to, *lead, camera_seconds, carried);
+    }
+    let mut args: Vec<String> = ["-v", "error", "-y", "-i"].map(String::from).to_vec();
+    args.push(camera.display().to_string());
+    let mut graph = String::new();
+    for (index, (recording, lead)) in recordings.iter().enumerate() {
+        args.push("-i".into());
+        args.push(recording.display().to_string());
+        let placed = if *lead >= 0.0 {
+            format!("atrim=start={lead:.6},asetpts=PTS-STARTPTS")
+        } else {
+            format!("adelay={:.3}:all=1", -lead * 1000.0)
+        };
+        graph.push_str(&format!("[{}:a:0]{placed}[r{index}];", index + 1));
+    }
+    for index in 0..recordings.len() {
+        graph.push_str(&format!("[r{index}]"));
+    }
+    graph.push_str(&format!(
+        "amix=inputs={}:normalize=0:duration=longest,atrim=end={camera_seconds:.6}[mix]",
+        recordings.len()
+    ));
+    args.extend(["-filter_complex".to_string(), graph]);
+    args.extend(["-map", "0:v", "-map", "[mix]", "-c:v", "copy"].map(String::from));
+    args.extend(carried_codec(camera).iter().map(|part| part.to_string()));
+    args.push("-metadata".into());
+    args.push(format!("{SOUND_TAG}={carried}"));
+    args.push(to.display().to_string());
+    args
+}
+
 /// The sound-derived files of one row: gone when the sound it was transcribed from is.
 fn forget_transcript(tree: &Tree, base: &str) {
     for file in [
@@ -788,7 +869,7 @@ fn lend(
     let before = std::fs::read_to_string(same_sound_path(tree)).unwrap_or_default();
     let mut same: Vec<(String, String)> = Vec::new();
     // The first camera given a recording's sound carries the words for everyone with that sound.
-    let mut carriers: Vec<(usize, String)> = Vec::new();
+    let mut carriers: Vec<(String, String)> = Vec::new();
     for camera in heard.iter().filter(|source| source.sound_off) {
         if crate::cancel_leg::cancelled() {
             return Ok(());
@@ -797,56 +878,100 @@ fn lend(
             (camera.placed + camera.seconds()).min(other.placed + other.seconds())
                 - camera.placed.max(other.placed)
         };
-        let lender = heard
-            .iter()
-            .enumerate()
-            .filter(|(index, other)| {
-                !crate::add_sources::is_video(&other.path)
-                    && placed_ok.get(*index).copied().unwrap_or(false)
-                    && shared(other) > 0.0
-            })
-            .max_by(|a, b| shared(a.1).total_cmp(&shared(b.1)));
-        let Some((lender_index, lender)) = lender else {
+        let lendable = |index: usize, other: &Heard| {
+            !crate::add_sources::is_video(&other.path)
+                && placed_ok.get(index).copied().unwrap_or(false)
+                && shared(other) > 0.0
+        };
+        // The recordings the person linked on the row (§4's chooser), each said when it cannot be used; with none
+        // linked, the one recording that shares the most seconds.
+        let mut lenders: Vec<&Heard> = Vec::new();
+        for wanted in &camera.sound_from {
+            match heard.iter().enumerate().find(|(_, other)| &other.name == wanted) {
+                Some((index, other)) if lendable(index, other) => lenders.push(other),
+                Some(_) => log(&format!(
+                    "!!! [{}] linked to {wanted}'s sound, but {wanted} does not run over it or could not be lined up by its sound -- left out",
+                    camera.name
+                )),
+                None => log(&format!(
+                    "!!! [{}] linked to {wanted}'s sound, but no sound recording of that name is in the list -- left out",
+                    camera.name
+                )),
+            }
+        }
+        if camera.sound_from.is_empty() {
+            lenders.extend(
+                heard
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, other)| lendable(*index, other))
+                    .max_by(|a, b| shared(a.1).total_cmp(&shared(b.1)))
+                    .map(|(_, other)| other),
+            );
+        }
+        if lenders.is_empty() {
             log(&format!(
                 ">>> [{}] its own sound is off and no separate recording runs over it -- its own sound is used",
                 camera.name
             ));
             continue;
-        };
-        if carried_tag(&camera.path, tools, log).as_deref() != Some(lender.name.as_str()) {
+        }
+        let carried = lenders
+            .iter()
+            .map(|lender| lender.name.as_str())
+            .collect::<Vec<_>>()
+            .join("+");
+        if carried_tag(&camera.path, tools, log).as_deref() != Some(carried.as_str()) {
             let mut flight = camera.path.as_os_str().to_os_string();
             flight.push(format!(".part.{}", extension(&camera.path)));
             let flight = PathBuf::from(flight);
-            let args = lend_args(
+            let recordings: Vec<(&Path, f64)> = lenders
+                .iter()
+                .map(|lender| (lender.path.as_path(), camera.placed - lender.placed))
+                .collect();
+            let args = mix_args(
                 &camera.path,
-                &lender.path,
+                &recordings,
                 &flight,
-                camera.placed - lender.placed,
                 camera.seconds(),
-                &lender.name,
+                &carried,
             );
             let flags: Vec<&str> = args.iter().map(String::as_str).collect();
             if let Err(err) = crate::subprocess::run_listed(&tools.ffmpeg, &flags, |line| log(line))
             {
                 let _ = std::fs::remove_file(&flight);
                 return Err(format!(
-                    "{}: could not be given {}'s sound -- {err}",
-                    camera.name, lender.name
+                    "{}: could not be given {carried}'s sound -- {err}",
+                    camera.name
                 ));
             }
             std::fs::rename(&flight, &camera.path)
                 .map_err(|err| format!("{}: {err}", camera.path.display()))?;
             forget_transcript(tree, &camera.name);
-            log(&format!(
-                ">>> sound: {} now carries {}'s sound -- its own is replaced in the copy in sources/, the pictures are as they were",
-                camera.name, lender.name
-            ));
+            log(&if lenders.len() == 1 {
+                format!(
+                    ">>> sound: {} now carries {carried}'s sound -- its own is replaced in the copy in sources/, the pictures are as they were",
+                    camera.name
+                )
+            } else {
+                format!(
+                    ">>> sound: {} now carries the mix of {} recordings ({carried}) -- its own is replaced in the copy in sources/, the pictures are as they were",
+                    camera.name,
+                    lenders.len()
+                )
+            });
         }
-        match carriers.iter().find(|(index, _)| *index == lender_index) {
+        // The first camera given this sound carries the words for every row with it: the recordings themselves
+        // and each later camera given the same ones.
+        match carriers.iter().find(|(sound, _)| *sound == carried) {
             Some((_, carrier)) => same.push((camera.name.clone(), carrier.clone())),
             None => {
-                carriers.push((lender_index, camera.name.clone()));
-                same.push((lender.name.clone(), camera.name.clone()));
+                carriers.push((carried.clone(), camera.name.clone()));
+                for lender in &lenders {
+                    if !same.iter().any(|(row, _)| row == &lender.name) {
+                        same.push((lender.name.clone(), camera.name.clone()));
+                    }
+                }
             }
         }
     }

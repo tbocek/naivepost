@@ -228,7 +228,7 @@ pub fn place_line_press(
     hit: cut_line::Hit,
     now_ms: u64,
 ) -> cut_line::ClickOutcome {
-    let outcome = cut_line::click_outcome_in_row(
+    let mut outcome = cut_line::click_outcome_in_row(
         hit.at,
         hit.on_picture,
         hit.on_scene_picture,
@@ -243,6 +243,11 @@ pub fn place_line_press(
     if outcome.clears_selection {
         clear_selection(window);
     }
+    let in_kept_scene = outcome.line_moved
+        && cut_delete::scene_under(&ui::newest_review_cut().segs, outcome.line_at).is_some();
+    // The outcome carries the same answer: the caller forwards `watches` to the row's own plate press, and a
+    // row left in it would be watched there after all.
+    outcome.watches = cut_line::watch_after_press(outcome.watches, in_kept_scene);
     ui::set_watched_row(outcome.watches);
     if outcome.takes_scene {
         let under =

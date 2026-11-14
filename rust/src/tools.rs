@@ -166,15 +166,10 @@ const SHARED: [Tool; 5] = [
 pub fn offered(job: Job) -> Vec<Tool> {
     let mut out: Vec<Tool> = match job {
         Job::Asr | Job::Align | Job::Diarize | Job::Separate => return Vec::new(),
-        Job::Describe => vec![
-            Tool::GetContext,
-            Tool::GetEvents,
-            Tool::GetFrames,
-            Tool::Finish,
-            Tool::RecordEvent,
-            Tool::SetState,
-            Tool::SpeechAround,
-        ],
+        // No read tools: describe is one request per chunk and its message already carries the frames, the state, the
+        // last events, the speech and the context. Offered a read (any of get_frames, get_events, get_context,
+        // speech_around), the model opened nearly every chunk with it and the chunk cost two or three requests (10-interview).
+        Job::Describe => vec![Tool::Finish, Tool::RecordEvent, Tool::SetState],
         Job::CleanTranscript => vec![],
         Job::Retakes => vec![
             Tool::GetContext,

@@ -85,6 +85,8 @@ impl Scene {
                     sepvoice: false,
                     tracks: vec![],
                     sound_off: false,
+                    sound_from: Vec::new(),
+                    group: String::new(),
                 }],
                 ..Project::default()
             },
@@ -478,7 +480,12 @@ fn f1_6_s3_frames_land_on_the_grid_restarted_at_every_change_and_the_pass_report
         "ffmpeg's -progress was never parsed: {log:?}"
     );
     // No frame extraction scales or re-times the video: the model's copies are made in F1.7.
-    for line in scene.calls().iter().filter(|line| !line.contains("scdet")) {
+    // (The scene sweep and S7's held-picture scan read the video small; neither writes a frame.)
+    for line in scene
+        .calls()
+        .iter()
+        .filter(|line| !line.contains("scdet") && !line.contains("tblend"))
+    {
         assert!(
             !line.contains("scale="),
             "an extraction scaled the frame: {line}"

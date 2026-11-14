@@ -80,6 +80,42 @@ Helps on short videos, neutral or worse on lectures; on 4–10k words the reply 
 - **Two-sentence reworded restarts.** Neither the join pass nor the check removes the 09-admin one; maybe a prompt example, maybe it stays a hand cut.
 - **The names line.** Mishearings ("Handling"/"Handy" for Hand-in) hide repeats from every check; listing the names in the User Context fixes the transcript (join rule 3/6 → 5/6 on 09-admin).
 
+## Sounds that are not words: [breath], [gasp]
+
+The transcript only holds words; a breath, gasp, cough or laugh is in no file, so the cut can neither remove nor keep it on purpose. Mark them in Prepare, written into the transcript like `[breath]` with their own start and end.
+
+- **Where to look.** Such a sound almost always sits in a gap between two aligned words. Silent gap: nothing. Gap with sound in it: its start and end come off the waveform (where the loudness rises and drops).
+- **What it is.** Breath or not needs no model: a breath is noisy and hiss-like, a voiced "uh" is not. Finer labels (`[gasp]`, `[cough]`, `[laugh]`, `[throat]`) need a sound-event classifier (YAMNet, PANNs, BEATs, AST; AudioSet has these classes). They label about 0.5–1 s slices, so the times stay the waveform's and the model only names the gap.
+- **Not a fit.** Speech models with event tags (SenseVoice; Whisper's occasional `[laughter]`) time per sentence, not per sound. Audio language models (Qwen-Audio/Omni) time poorly and are slow over an hour.
+- **Open.** What the marks are for decides how much is needed: cutting or lowering breaths needs only breath / not breath; showing them in the transcript wants the finer labels. Whether audio.cpp can serve a sound-event model is unchecked.
+
+## Precise word ends
+
+`words.aligned.json` has a start and an end per word, but on an 80 ms grid (10-interview: the first word "let's" is given exactly 80 ms). A cut placed on such an end can clip a word's tail or keep the start of the next sound.
+
+- Snap each end (and start) to the waveform: inside a small window around the aligner's time, the place where the loudness actually drops (rises). No new model.
+- The same measured gaps feed the [breath] idea above.
+- Open: how to score it. A hand-marked set of word ends from one recording would do; today nothing measures how far the aligner's ends are off.
+
+## Several speech-to-text models
+
+Run more than one ASR over the same audio and compare. One model's mishearings ("Handling"/"Handy" for Hand-in, "44" for "544") hide repeats from every later pass; a second model rarely mishears the same word the same way.
+
+- Where they agree, the word stands. Where they differ, the place is marked unsure, and the transcript fix (LLM, with the User Context and its names line) decides between the readings instead of guessing from one.
+- Word times stay the aligner's, run on the settled text.
+- A model that writes event tags could be one of them, as a second opinion on the [breath] marks.
+- Cost: every further model is one more pass over all audio (10-interview: about an hour per model's speed). Open: which models audio.cpp can serve next to qwen3-asr, and whether disagreement really marks the wrong words (measure on 09-admin, where the mishearings are known).
+
+## Picture against sound (lip sync) per camera
+
+A camera's picture can lag or lead its sound, and with a shared recorder sound nothing in the audio can tell (10-interview: cam2 looks right, cam1 looks off from 2:20; both carry the same sound; cam1 is an irregular stream, about 25 unevenly spaced frames per second declared as 60 fps). Prepare should measure this per video and shift the picture when the camera copy is written.
+
+- **How.** Crop the mouth in every frame, turn it into a signal, do the same for the speech, slide one against the other within about ±0.5 s; the best match over many speaking stretches is the offset, the sharpness of the peak says how far to trust it.
+- **Models.** SyncNet (Chung & Zisserman, "Out of Time") is built for this: an offset in frames plus a confidence; wants constant 25 fps, so an irregular stream is resampled first. Newer and heavier: Synchformer, SparseSync, VocaLiST. Lightest: face landmarks (MediaPipe Face Mesh) for the mouth opening, correlated with the loudness; less precise (the mouth opens before the voice by a varying amount, m/b/p are loud with a closed mouth).
+- **Tried, did not work (2026-11-13).** Motion and darkness in a fixed mouth region against speech onsets, about 40 stretches per camera: noise, also for the camera that is in sync. No landmarks, so head movement swamps the lips. A vision LLM asked for "the frame where the mouth opens" is not frame-accurate.
+- **Rule before it acts.** The method has to report about zero with high confidence for a camera known to be right, and a repeatable offset at several spots for the one that is off. Until then: a per-video picture offset on the Prepare row, set by hand.
+- **First rule out the player.** If the file is in sync in another player, the fault is the preview on irregular frames and no model is needed.
+
 ## Todo
 
 ### Simplify the code

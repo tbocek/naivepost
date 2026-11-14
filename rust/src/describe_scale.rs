@@ -1,7 +1,7 @@
 //! Describe's S1 media leg: the scaled copies the vision request sends, made by ffmpeg for real.
 //!
 //! [`crate::describe`] holds the F1.7 rules and spawns nothing; this runs them, as [`crate::frames_run`] does
-//! for `frames::extract_plan`: one ffmpeg per frame needing a copy, written into `.llmframes/` and checked
+//! for `frames::extract_plan`: one ffmpeg per frame needing a copy, on every core, written into `.llmframes/` and checked
 //! for the file before the pass claims the frame exists. Stored frames stay at the video's size; only the
 //! copies sent are 896 wide (a 71-minute take: ~0.9 GB sent instead of 2.7 GB, §F1.1 S1).
 
@@ -63,59 +63,115 @@ pub fn ensure(
     let zero = earliest_name(&stored)
         .and_then(|name| stored_seconds(&name.to_string_lossy(), start))
         .unwrap_or(0.0);
+    // One ffmpeg (and one probe) per frame is two short processes; a recording's grid is thousands of them, so
+    // they go out on every core, each worker a contiguous run of the frames. Lines are said in frame order after
+    // the join, and the failure reported is the earliest frame's.
+    let cpus = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+    let each = todo.len().div_ceil(cpus.min(todo.len()).max(1));
+    let done: Vec<(Vec<String>, Result<usize, String>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = todo
+            .chunks(each)
+            .map(|run| {
+                let (ffmpeg, stored, out_dir) = (&ffmpeg, &stored, &out_dir);
+                scope.spawn(move || {
+                    let mut lines = Vec::new();
+                    let mut made = 0usize;
+                    for at in run {
+                        let input = stored.join(frames::frame_file(start + zero, *at));
+                        let out = out_dir.join(describe::scaled_name(base, *at));
+                        if let Err(why) = scale_one(ffmpeg, &conf.ffmpeg, &input, &out, out_dir, &mut lines) {
+                            return (lines, Err(why));
+                        }
+                        made += 1;
+                    }
+                    (lines, Ok(made))
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|_| (Vec::new(), Err("a frame scaling thread panicked".to_string())))
+            })
+            .collect()
+    });
     let mut scaled = 0usize;
-    for at in &todo {
-        let input = stored.join(frames::frame_file(start + zero, *at));
-        if !input.exists() {
-            return Err(format!(
-                "{}: no stored frame to scale -- {} is not there",
-                out_dir.display(),
-                input.display()
-            ));
+    let mut failure = None;
+    for (lines, outcome) in done {
+        for line in &lines {
+            log(line);
         }
-        // The scale filter is an OUTPUT option: ffmpeg applies options to the file named AFTER them, so a `-vf`
-        // before the `-i` becomes an input option, scales nothing, and ffmpeg COPIES the JPEG (exit 0, native
-        // width). That silent no-op is why the width written is READ BACK below instead of trusted.
-        // `-update 1` lets one still image be written under a plain literal name, which must be the frame's own
-        // clock name because `missing`, `read_images` and S2's resume rule resolve `describe::scaled_name`.
-        let out = out_dir.join(describe::scaled_name(base, *at));
-        let mut plan: Vec<String> = vec![
-            "-y".to_string(),
-            "-an".to_string(),
-            "-i".to_string(),
-            input.display().to_string(),
-            "-frames:v".to_string(),
-            "1".to_string(),
-        ];
-        plan.extend(describe::scale_plan(describe::FRAME_WIDTH));
-        plan.push("-update".to_string());
-        plan.push("1".to_string());
-        plan.push(out.display().to_string());
-        let owned: Vec<&str> = plan.iter().map(String::as_str).collect();
-        subprocess::run(&ffmpeg, &owned, &mut *log)?;
-        // The width is read back rather than trusted, but a probe that cannot answer (no ffprobe beside the
-        // configured ffmpeg, or a stub) is not a failed scale: the copy exists and ffmpeg exited 0. Only a
-        // number that DISAGREES is an error.
-        if let Some(made) = image_width(&out, &conf.ffmpeg) {
-            if made != describe::FRAME_WIDTH {
-                return Err(format!(
-                    "{}: ffmpeg wrote a {made}-wide copy, not the {}-wide one the frame was asked to be \
-                     scaled to -- the filter did not reach the picture",
-                    out.display(),
-                    describe::FRAME_WIDTH
-                ));
-            }
-        } else {
-            // The probe could not answer: say so once instead of failing (absence is `checks.rs`'s diagnosis).
-            log(&format!(
-                "    {} scaled without a measurable width: no ffprobe at {}",
-                out.display(),
-                ffprobe_for(&conf.ffmpeg)
-            ));
+        match outcome {
+            Ok(made) => scaled += made,
+            Err(why) => failure = failure.or(Some(why)),
         }
-        scaled += 1;
     }
-    Ok(scaled)
+    match failure {
+        Some(why) => Err(why),
+        None => Ok(scaled),
+    }
+}
+
+/// One frame's scaled copy, its lines collected for the caller to say in order.
+fn scale_one(
+    ffmpeg: &str,
+    configured: &str,
+    input: &Path,
+    out: &Path,
+    out_dir: &Path,
+    lines: &mut Vec<String>,
+) -> Result<(), String> {
+    if !input.exists() {
+        return Err(format!(
+            "{}: no stored frame to scale -- {} is not there",
+            out_dir.display(),
+            input.display()
+        ));
+    }
+    // The scale filter is an OUTPUT option: ffmpeg applies options to the file named AFTER them, so a `-vf`
+    // before the `-i` becomes an input option, scales nothing, and ffmpeg COPIES the JPEG (exit 0, native
+    // width). That silent no-op is why the width written is READ BACK below instead of trusted.
+    // `-update 1` lets one still image be written under a plain literal name, which must be the frame's own
+    // clock name because `missing`, `read_images` and S2's resume rule resolve `describe::scaled_name`.
+    let mut plan: Vec<String> = vec![
+        "-y".to_string(),
+        "-an".to_string(),
+        "-i".to_string(),
+        input.display().to_string(),
+        "-frames:v".to_string(),
+        "1".to_string(),
+    ];
+    plan.extend(describe::scale_plan(describe::FRAME_WIDTH));
+    plan.push("-update".to_string());
+    plan.push("1".to_string());
+    plan.push(out.display().to_string());
+    let owned: Vec<&str> = plan.iter().map(String::as_str).collect();
+    subprocess::run(ffmpeg, &owned, |line| lines.push(line.to_string()))?;
+    // The width is read back rather than trusted, but a probe that cannot answer (no ffprobe beside the
+    // configured ffmpeg, or a stub) is not a failed scale: the copy exists and ffmpeg exited 0. Only a
+    // number that DISAGREES is an error.
+    if let Some(made) = image_width(out, configured) {
+        if made != describe::FRAME_WIDTH {
+            return Err(format!(
+                "{}: ffmpeg wrote a {made}-wide copy, not the {}-wide one the frame was asked to be \
+                 scaled to -- the filter did not reach the picture",
+                out.display(),
+                describe::FRAME_WIDTH
+            ));
+        }
+    } else {
+        // The probe could not answer: say so once instead of failing (absence is `checks.rs`'s diagnosis).
+        lines.push(format!(
+            "    {} scaled without a measurable width: no ffprobe at {}",
+            out.display(),
+            ffprobe_for(configured)
+        ));
+    }
+    Ok(())
 }
 
 /// Which probe answers the scaling leg: ffprobe beside the configured ffmpeg ([`crate::services::ffprobe_for`]),

@@ -79,13 +79,42 @@ pub(crate) fn page_box(
         let left = gtk::Box::new(gtk::Orientation::Vertical, 12);
         left.set_widget_name("prepare-left");
 
+        // §4: one button on the row; its two picks are the two things GTK's chooser can ask for (files, or
+        // folders), which no single native chooser offers together.
         let add_ = gtk::Button::with_label(ADD_LABEL);
         add_.set_widget_name("add-sources-button");
         add_.set_tooltip_text(Some(sources::ADD_TIP));
+        let folder = gtk::Button::with_label(sources::ADD_FOLDER_LABEL);
+        folder.set_widget_name("add-folder-button");
+        folder.set_tooltip_text(Some(sources::ADD_FOLDER_TIP));
+        let picks = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let popover = gtk::Popover::new();
+        for pick in [&add_, &folder] {
+            pick.add_css_class("flat");
+            if let Some(label) = pick.child().and_downcast::<gtk::Label>() {
+                label.set_xalign(0.0);
+            }
+            let popover = popover.clone();
+            pick.connect_clicked(move |_| popover.popdown());
+            picks.append(pick);
+        }
+        popover.set_child(Some(&picks));
+        let menu = gtk::MenuButton::new();
+        menu.set_widget_name("add-sources-menu");
+        menu.set_label(sources::ADD_MENU_LABEL);
+        menu.set_tooltip_text(Some(sources::ADD_MENU_TIP));
+        menu.set_popover(Some(&popover));
 
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         row.set_widget_name("add-sources-row");
-        row.append(&add_);
+        row.append(&menu);
+        // §4's group box: read at the press of Add, never while it is typed in.
+        let group = gtk::Entry::new();
+        group.set_widget_name("add-sources-group");
+        group.set_placeholder_text(Some(sources::GROUP_PLACEHOLDER));
+        group.set_tooltip_text(Some(sources::GROUP_TIP));
+        group.set_hexpand(true);
+        row.append(&group);
         left.append(&row);
 
         // §1 gives the list its OWN scroller; otherwise a long list pushes the row under it out of the column
