@@ -42,8 +42,10 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
         .emit_clicked();
     assert_eq!(ui::state(&window).page, Page::Cut);
 
-    let mut seeded = cut::Cut::default();
-    seeded.segs = vec![clip(0.0, 9.5), clip(10.0, 30.0), clip(40.0, 70.0)];
+    let seeded = cut::Cut {
+        segs: vec![clip(0.0, 9.5), clip(10.0, 30.0), clip(40.0, 70.0)],
+        ..Default::default()
+    };
     ui::seed_review_cut(&seeded);
     // No copy in hand at the start of every check: the thread-local outlives a window, so a leftover hand
     // would make the next check's greying wrong rather than today's answer.
@@ -51,14 +53,13 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Let the main context run what the widget emissions queued.
-
 /// This window's cut as a whole, so the length can be measured the same way the page measures it.
 fn cut_of() -> cut::Cut {
-    let mut fresh = cut::Cut::default();
-    fresh.segs = ui::review_cut_segs();
-    fresh.lanes = ui::review_lanes();
-    fresh
+    cut::Cut {
+        segs: ui::review_cut_segs(),
+        lanes: ui::review_lanes(),
+        ..Default::default()
+    }
 }
 
 /// Put a band on the page the way a drag does — through `draw_selection`, so the check seeds the same

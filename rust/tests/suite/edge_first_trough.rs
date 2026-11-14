@@ -10,7 +10,7 @@ const HZ: f64 = 200.0;
 fn envelope(runs: &[(f64, u8)]) -> Edges {
     let mut peaks = Vec::new();
     for (seconds, level) in runs {
-        peaks.extend(std::iter::repeat(*level).take((seconds * HZ).round() as usize));
+        peaks.extend(std::iter::repeat_n(*level, (seconds * HZ).round() as usize));
     }
     Edges::new(Wave { hz: HZ, chans: vec![peaks] }, 0.0)
 }

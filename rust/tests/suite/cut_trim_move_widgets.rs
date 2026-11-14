@@ -42,16 +42,16 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
         .emit_clicked();
     assert_eq!(ui::state(&window).page, Page::Cut);
 
-    let mut seeded = cut::Cut::default();
-    seeded.segs = vec![clip(0.0, 9.5), clip(10.0, 30.0), clip(40.0, 70.0)];
+    let seeded = cut::Cut {
+        segs: vec![clip(0.0, 9.5), clip(10.0, 30.0), clip(40.0, 70.0)],
+        ..Default::default()
+    };
     ui::seed_review_cut(&seeded);
     // The press fell on the middle scene, with no band under it: the third question the flowchart asks.
     ui::set_press_scene(Some(1));
     ui::set_press_band(None);
     window
 }
-
-/// Let the main context run what the widget emissions queued.
 
 /// S2 + S3: the real button-3 gesture moves the scene, prints exactly the rule's sentence, and leaves
 /// the playhead alone.

@@ -459,8 +459,8 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s5_a_drop_is_refused_bef
 #[test]
 fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s5_empty_entries_are_not_words() {
     let mut before: Vec<&str> = vec!["kept"; 60];
-    before.extend(std::iter::repeat("said").take(34));
-    before.extend(std::iter::repeat("").take(12));
+    before.extend(std::iter::repeat_n("said", 34));
+    before.extend(std::iter::repeat_n("", 12));
     let mut join = Join::new(&before, &["next", "take"]);
     let body = join.drop_words(Side::Before, 46);
     assert!(
@@ -477,8 +477,8 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s5_empty_entries_are_not
 
     // Said words over the maximum are still refused, empty entries or not.
     let mut over: Vec<&str> = vec!["kept"; 60];
-    over.extend(std::iter::repeat("said").take(41));
-    over.extend(std::iter::repeat("").take(3));
+    over.extend(std::iter::repeat_n("said", 41));
+    over.extend(std::iter::repeat_n("", 3));
     let mut join = Join::new(&over, &["next"]);
     let body = join.drop_words(Side::Before, 44);
     assert!(body.contains("that is 41 words"), "{body}");

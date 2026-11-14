@@ -672,23 +672,25 @@ fn sec_06_effects_7_rules_s20_suggested_effects_are_clamped_against_the_cut_as_a
         ..Default::default()
     };
 
-    let mut cut = Cut::default();
-    // Ten seconds of footage, a card, ten more seconds: the middle is not footage at all.
-    cut.segs = vec![scene(0.0, 10.0), card, scene(20.0, 30.0)];
-    cut.fx = vec![
-        Fx {
-            kind: "zoom".into(),
-            t: 8.0,
-            dur: 9.0,
-            ..Default::default()
-        },
-        Fx {
-            kind: "text".into(),
-            t: 12.0,
-            dur: 1.0,
-            ..Default::default()
-        },
-    ];
+    let cut = Cut {
+        // Ten seconds of footage, a card, ten more seconds: the middle is not footage at all.
+        segs: vec![scene(0.0, 10.0), card, scene(20.0, 30.0)],
+        fx: vec![
+            Fx {
+                kind: "zoom".into(),
+                t: 8.0,
+                dur: 9.0,
+                ..Default::default()
+            },
+            Fx {
+                kind: "text".into(),
+                t: 12.0,
+                dur: 1.0,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
 
     let clamped = cut_clamp::clamp_to_cut(&cut);
     assert_eq!(clamped.kept.len(), 1, "{:?}", clamped.kept);

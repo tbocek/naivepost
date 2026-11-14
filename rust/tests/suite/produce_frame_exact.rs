@@ -186,7 +186,9 @@ fn markers(file: &Path, fps: f64) -> (Vec<f64>, Vec<f64>, f64, f64) {
         .unwrap()
         .stdout;
     let samples: Vec<f32> = pcm
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect();
     let mut clicks = Vec::new();

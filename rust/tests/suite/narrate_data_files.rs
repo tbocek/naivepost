@@ -246,7 +246,7 @@ fn sec_07_narrate_3_data_s6_takes_are_keyed_by_the_recording_and_cleaned_on_the_
     save_takes(&tree, "session.mp4", &[Take { s: 2.0, e: 2.1 }]).unwrap();
     let all = load_takes(&tree).unwrap();
     assert_eq!(all.len(), 1);
-    assert!(all.get("session.mp4").is_none());
+    assert!(!all.contains_key("session.mp4"));
     assert_eq!(all["second.mp4"], vec![Take { s: 1.0, e: 9.0 }]);
 
     // The clean-up itself: sorted, merged, and nothing before the recording starts.

@@ -52,8 +52,10 @@ fn film(s: f64, e: f64, row: i32) -> Seg {
 /// gutter switch to press. The lane is named `cam1` because that is the recording whose shift the name
 /// plate carries (`shift["cam1"] = -19.0`, **2**'s "−19.00 s").
 fn seeded_cut() -> cut::Cut {
-    let mut fresh = cut::Cut::default();
-    fresh.segs = vec![film(0.0, 37.0, 0), film(20.0, 37.0, 1)];
+    let mut fresh = cut::Cut {
+        segs: vec![film(0.0, 37.0, 0), film(20.0, 37.0, 1)],
+        ..Default::default()
+    };
     fresh.lanes = vec![cut::Lane {
         name: "cam1".to_string(),
         src: "cam1".to_string(),
@@ -67,10 +69,12 @@ fn seeded_cut() -> cut::Cut {
 
 /// This window's cut as a whole, read back through the same accessors the page draws from.
 fn cut_of() -> cut::Cut {
-    let mut fresh = cut::Cut::default();
-    fresh.segs = ui::review_cut_segs();
-    fresh.lanes = ui::review_lanes();
-    fresh
+    
+    cut::Cut {
+        segs: ui::review_cut_segs(),
+        lanes: ui::review_lanes(),
+        ..Default::default()
+    }
 }
 
 /// A widget by its stable name, whatever its type -- used where the accessor's downcast is too narrow (the

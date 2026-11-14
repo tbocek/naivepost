@@ -35,7 +35,7 @@ fn talk(windows: &[(f64, f64)], flipped: &[usize]) -> Vec<Vec<Turn>> {
             let mut turns = Vec::new();
             let mut start = (*from / 10.0).floor() * 10.0;
             while start < *to {
-                let a_speaks = (start / 10.0) as u64 % 2 == 0;
+                let a_speaks = ((start / 10.0) as u64).is_multiple_of(2);
                 let slot = u32::from(a_speaks == flipped.contains(&index));
                 turns.push(turn(slot, start.max(*from), (start + 10.0).min(*to)));
                 start += 10.0;

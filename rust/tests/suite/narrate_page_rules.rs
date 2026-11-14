@@ -395,11 +395,6 @@ fn sec_07_narrate_5_rules_s10_the_run_bar_belongs_to_the_preview_once_it_started
 
 // --- clause 11: cache keys stable, nothing deletes old wavs --------------------------------------------------------------
 
-// --- clause 12: hand-picked takes never re-ranked -------------------------------------------------------------------------
-
-/// §07-narrate#5-rules (`hand-picked takes never re-ranked`): chosen seconds win outright — no cap, no
-/// diarization, no ordering by quality. P.eng.takeMinSeconds is the only floor they meet.
-// P.eng.takeMinSeconds
 // --- clause 13: a voice not on offer leaves the picker empty ---------------------------------------------------------------
 
 /// §07-narrate#5-rules (`a voice not on offer leaves the picker empty rather than pointing at the wrong speaker`):

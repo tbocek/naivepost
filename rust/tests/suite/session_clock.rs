@@ -277,9 +277,9 @@ fn sec_01_project_and_files_8_session_clock_s4_nothing_stamped_starts_at_zero() 
     let names = ["screen.mp4", "mic.wav", "camera.mov"];
     let c = clock(&names);
     assert_eq!(c.zero, 0.0);
-    for i in 0..names.len() {
+    for (i, name) in names.iter().enumerate() {
         assert_eq!(c.offset(i), 0.0);
-        assert!(c.needs_warning(i), "{} warns", names[i]);
+        assert!(c.needs_warning(i), "{name} warns");
     }
 
     // An empty session is the same case with nothing to warn about.

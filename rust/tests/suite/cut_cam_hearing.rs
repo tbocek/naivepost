@@ -211,8 +211,10 @@ fn f2_10_s1_a_drag_pins_only_what_it_dragged() {
     // (a) A drag that creates an overlap: the second recording is dropped onto the first's row. Pinning only
     // what was dragged lets the colouring re-run, and the new overlap gets a row of its own — which is what the
     // same overlap gets when it comes from the file names instead.
-    let mut cut = Cut::default();
-    cut.rows = cam::pin_for_drag(CAM_TWO, 0, &BTreeMap::new());
+    let cut = Cut {
+        rows: cam::pin_for_drag(CAM_TWO, 0, &BTreeMap::new()),
+        ..Default::default()
+    };
     let rows = rows_for(&pair(), &cut);
     assert_eq!(
         rows[1], 0,
@@ -228,8 +230,10 @@ fn f2_10_s1_a_drag_pins_only_what_it_dragged() {
     let mut literal = BTreeMap::new();
     literal.insert(CAM_ONE.to_string(), 1);
     literal.insert(CAM_TWO.to_string(), 1);
-    let mut cut = Cut::default();
-    cut.rows = literal;
+    let cut = Cut {
+        rows: literal,
+        ..Default::default()
+    };
     let rows = rows_for(&pair(), &cut);
     assert_eq!(
         rows,

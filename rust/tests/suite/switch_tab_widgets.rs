@@ -131,8 +131,10 @@ fn check_switch(app: &adw::Application) {
     let dir = scratch_root();
 
     // ---- the working project: one footage source, one clip, one line ----
-    let mut project = Project::default();
-    project.sources = one_source(true);
+    let project = Project {
+        sources: one_source(true),
+        ..Default::default()
+    };
     let tree = session_tree(&project);
     cut::save(&cut_with(0.0, 20.0), &tree).expect("cut written");
     narration::save(&narration_with(0.0, 10.0), &tree).expect("narration written");
@@ -312,8 +314,10 @@ fn f0_1_s5_narrate_refits_its_lines(app: &adw::Application, dir: &Path) {
 /// S2: a locked tab bounces, keeps the page on Prepare, and says why.
 fn f0_1_s2_locked_cut_bounces_the_click(app: &adw::Application, dir: &Path) {
     let _ = dir;
-    let mut project = Project::default();
-    project.sources = one_source(false);
+    let project = Project {
+        sources: one_source(false),
+        ..Default::default()
+    };
     let tree = session_tree(&project);
     let _ = tree;
 

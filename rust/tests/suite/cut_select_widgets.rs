@@ -19,11 +19,6 @@ static RAN_SOUND: AtomicBool = AtomicBool::new(false);
 static RAN_BANDS: AtomicBool = AtomicBool::new(false);
 static RAN_FX_LANE: AtomicBool = AtomicBool::new(false);
 
-/// A window sitting on the Cut page, built fresh per check so one check's band cannot leak into
-/// another's assertions; the newest window is the one every accessor reads.
-/// Let GTK finish laying out and mapping what was just shown. gtk4-rs 0.11 exposes no free
-/// `events_pending`, so pump the GLib main context directly.
-
 /// The page's pixels-per-second for the placeholder surface — read from the wiring's own constant, so
 /// the seconds asserted here are the seconds the handler computed, not ones back-solved by hand.
 const PPS: f64 = ui::SELECT_SURFACE_PPS;

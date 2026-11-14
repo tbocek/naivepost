@@ -72,8 +72,10 @@ fn close(window: adw::ApplicationWindow) {
 
 /// F3.8 S3: refreshed four times, then one click on the first ✕: exactly one effect gone.
 fn check_one_kill_removes_one_effect(app: &adw::Application) {
-    let mut seeded = Cut::default();
-    seeded.fx = vec![wide_zoom(20.0), wide_zoom(40.0), wide_zoom(60.0)];
+    let seeded = Cut {
+        fx: vec![wide_zoom(20.0), wide_zoom(40.0), wide_zoom(60.0)],
+        ..Default::default()
+    };
     let window = cut_page(app, &seeded);
     for _ in 0..4 {
         ui::refresh_effects_lane(&window);
@@ -91,12 +93,14 @@ fn check_one_kill_removes_one_effect(app: &adw::Application) {
 
 /// F2.4 S2: `,` steps one frame back, `.` one frame forward, through the window's own key controller.
 fn check_comma_steps_back_and_period_forward(app: &adw::Application) {
-    let mut seeded = Cut::default();
-    seeded.segs = vec![Seg {
-        s: 0.0,
-        e: 90.0,
+    let seeded = Cut {
+        segs: vec![Seg {
+            s: 0.0,
+            e: 90.0,
+            ..Default::default()
+        }],
         ..Default::default()
-    }];
+    };
     let window = cut_page(app, &seeded);
     ui::set_held_clip(None);
     ui::set_line_position(&window, LinePos { t: 10.0 });
@@ -126,20 +130,22 @@ fn check_a_held_clip_or_edge_is_nudged(app: &adw::Application) {
         e: 30.0,
         ..Default::default()
     };
-    let mut seeded = Cut::default();
-    seeded.segs = vec![
-        Seg {
-            s: 0.0,
-            e: 10.0,
-            ..Default::default()
-        },
-        clip.clone(),
-        Seg {
-            s: 50.0,
-            e: 60.0,
-            ..Default::default()
-        },
-    ];
+    let seeded = Cut {
+        segs: vec![
+            Seg {
+                s: 0.0,
+                e: 10.0,
+                ..Default::default()
+            },
+            clip.clone(),
+            Seg {
+                s: 50.0,
+                e: 60.0,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
     let window = cut_page(app, &seeded);
     let frame = 1.0 / naivepost::cut_fps::session_fps();
     ui::set_line_position(&window, LinePos { t: 25.0 });

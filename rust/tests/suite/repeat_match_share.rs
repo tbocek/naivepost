@@ -105,7 +105,7 @@ fn p_eng_repeatshare_s3_four_of_five_passes_and_three_does_not() {
     // present — which is what makes the bar the thing that decided rather than any difference in shape.
     assert_eq!(tail.len(), 5);
     const { assert!((4_f64 / 5.0) >= pd::TAIL_MATCH_MIN) };
-    const { assert!(!((3_f64 / 5.0) >= pd::TAIL_MATCH_MIN)) };
+    const { assert!((3_f64 / 5.0) < pd::TAIL_MATCH_MIN) };
 }
 
 /// S4: the ceil raises the bar above the stated share for a short tail — and this bound is not the two

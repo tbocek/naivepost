@@ -524,8 +524,10 @@ fn f0_1_s6_narrate_refits_its_lines_to_the_cut() {
     );
 
     // A narration with no lines refits to zero and leaves the status alone.
-    let mut shell = Shell::default();
-    shell.status = "unchanged".to_string();
+    let mut shell = Shell {
+        status: "unchanged".to_string(),
+        ..Default::default()
+    };
     let outcome = shell.switch(
         Page::Narrate,
         Move::Click,

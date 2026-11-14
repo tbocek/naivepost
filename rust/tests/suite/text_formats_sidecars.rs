@@ -16,7 +16,6 @@ fn plant(path: &Path, text: &str) {
 /// A row with something in every column. `first_byte_s` is a value the two decimals of
 /// §6 can hold exactly, so a row read back from the file equals the row written to it —
 /// which is what makes round-tripping an assertion rather than an approximation.
-
 fn full() -> Request {
     Request {
         started: "2026-09-16 17:25:30.412".to_string(),

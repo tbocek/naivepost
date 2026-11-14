@@ -19,11 +19,6 @@ use naivepost::ui;
 static RAN_VOLUME: AtomicBool = AtomicBool::new(false);
 static RAN_MIX: AtomicBool = AtomicBool::new(false);
 
-/// A window sitting on the Cut page, built fresh per check so one check's volume cannot leak into
-/// another's assertions; the newest window is the one every accessor reads.
-/// Let GTK finish laying out and mapping what was just shown. gtk4-rs 0.11 exposes no free
-/// `events_pending`, so pump the GLib main context directly until the widgets are mapped.
-
 /// F2.5 S6: the slider is drawn, and dragging it hands ONE number to every preview.
 fn check_the_volume_slider_hands_one_number_to_every_preview(app: &adw::Application) {
     let window = cut_window(app);

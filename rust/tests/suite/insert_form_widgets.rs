@@ -83,14 +83,13 @@ fn cut_page(
     window
 }
 
-/// Let the main context run what the widget emissions queued.
-
 /// This window's cut as a whole, so its length is measured the same way the page measures it.
 fn cut_of() -> cut::Cut {
-    let mut fresh = cut::Cut::default();
-    fresh.segs = ui::review_cut_segs();
-    fresh.lanes = ui::review_lanes();
-    fresh
+    cut::Cut {
+        segs: ui::review_cut_segs(),
+        lanes: ui::review_lanes(),
+        ..Default::default()
+    }
 }
 
 /// Find a widget THIS window drew, by name — the same walk the page's own accessors use. A tree-wide search

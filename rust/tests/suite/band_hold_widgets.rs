@@ -38,8 +38,6 @@ static RAN_ESC: AtomicBool = AtomicBool::new(false);
 static RAN_LIVE_FORM: AtomicBool = AtomicBool::new(false);
 static RAN_DRAWN_WIDTH: AtomicBool = AtomicBool::new(false);
 
-/// Let the main context run what the widget emissions queued.
-
 fn click(window: &adw::ApplicationWindow, name: &str) {
     ui::line_step_button(window, name)
         .unwrap_or_else(|| panic!("the Cut page drew no {name}"))

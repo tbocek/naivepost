@@ -44,13 +44,13 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
         .emit_clicked();
     assert_eq!(ui::state(&window).page, Page::Cut);
 
-    let mut seeded = cut::Cut::default();
-    seeded.segs = vec![seg(0.0, 30.0), seg(30.0, 60.0), seg(70.0, 90.0)];
+    let seeded = cut::Cut {
+        segs: vec![seg(0.0, 30.0), seg(30.0, 60.0), seg(70.0, 90.0)],
+        ..Default::default()
+    };
     ui::seed_review_cut(&seeded);
     window
 }
-
-/// Let the main context run what the widget emissions queued.
 
 fn find_first(widget: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     if widget.widget_name() == name {

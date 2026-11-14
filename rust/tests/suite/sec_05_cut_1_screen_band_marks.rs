@@ -54,8 +54,10 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
             end: 120.0,
         },
     ]);
-    let mut cut = Cut::default();
-    cut.segs = vec![film(10.0, 40.0, 0), film(60.0, 100.0, 0)];
+    let cut = Cut {
+        segs: vec![film(10.0, 40.0, 0), film(60.0, 100.0, 0)],
+        ..Default::default()
+    };
     ui::seed_review_cut(&cut);
     ui::set_held_clip(None);
     ui::set_line_position(&window, LinePos { t: 20.0 });

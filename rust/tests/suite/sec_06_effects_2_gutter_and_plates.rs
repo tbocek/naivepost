@@ -36,18 +36,20 @@ fn film(s: f64, e: f64, row: i32) -> Seg {
 /// another row and inserts keep their `mute`, and both directions say how many scenes moved.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s22_the_row_switch_speaks_for_the_rows_own_sound() {
-    let mut cut = Cut::default();
-    cut.segs = vec![
-        film(0.0, 10.0, 0),
-        film(20.0, 30.0, 0),
-        film(40.0, 50.0, 1),
-        Seg {
-            s: 60.0,
-            e: 70.0,
-            ins: "card.svg".into(),
-            ..Default::default()
-        },
-    ];
+    let mut cut = Cut {
+        segs: vec![
+            film(0.0, 10.0, 0),
+            film(20.0, 30.0, 0),
+            film(40.0, 50.0, 1),
+            Seg {
+                s: 60.0,
+                e: 70.0,
+                ins: "card.svg".into(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
     assert!(hear::row_is_heard_anywhere(&cut, 0), "nothing is muted yet");
     assert_eq!(
         hear::toggle_row_all(&mut cut, 0, "session-tape"),
@@ -90,8 +92,10 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
         .expect("the shell has a Cut tab")
         .emit_clicked();
     common::wait_for_stable_layout(&window);
-    let mut seeded = Cut::default();
-    seeded.segs = vec![film(0.0, 10.0, 0), film(20.0, 30.0, 0)];
+    let mut seeded = Cut {
+        segs: vec![film(0.0, 10.0, 0), film(20.0, 30.0, 0)],
+        ..Default::default()
+    };
     seeded.lanes = vec![cut::Lane {
         name: "mic".to_string(),
         src: "mic".to_string(),

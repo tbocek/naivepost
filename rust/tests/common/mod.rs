@@ -593,21 +593,25 @@ pub fn entry_span(s: f64, e: f64, text: &str) -> naivepost::narration::Entry {
 
 /// [`entry_span`] built through `default()` so every other field is whatever the type starts at.
 pub fn entry_span_default(s: f64, e: f64, text: &str) -> naivepost::narration::Entry {
-    let mut line = naivepost::narration::Entry::default();
-    line.s = s;
-    line.e = e;
-    line.text = text.to_string();
-    line
+    
+    naivepost::narration::Entry {
+        s,
+        e,
+        text: text.to_string(),
+        ..Default::default()
+    }
 }
 
 /// A narration line with its spoken position set as well.
 pub fn entry_at(s: f64, e: f64, at: f64, text: &str) -> naivepost::narration::Entry {
-    let mut line = naivepost::narration::Entry::default();
-    line.s = s;
-    line.e = e;
-    line.at = at;
-    line.text = text.to_string();
-    line
+    
+    naivepost::narration::Entry {
+        s,
+        e,
+        at,
+        text: text.to_string(),
+        ..Default::default()
+    }
 }
 
 /// A window sitting on the Cut page with `seeded` as its review cut and history open over it, without the

@@ -149,8 +149,10 @@ fn sec_04_prepare_1_screen_s_count_puts_frames_only_on_footage() {
     seed_frames(&tree, MIC, 40);
     seed_transcript(&tree, MIC, 10);
 
-    let mut project = Project::default();
-    project.sources = vec![source(LECTURE, true), source(MIC, false)];
+    let project = Project {
+        sources: vec![source(LECTURE, true), source(MIC, false)],
+        ..Default::default()
+    };
 
     let counts = prepare::count(&tree, &project);
     assert_eq!(
@@ -171,8 +173,10 @@ fn sec_04_prepare_1_screen_s_inputs_tip_is_one_line_per_source_in_order() {
     seed_frames(&tree, LECTURE, 9);
     seed_transcript(&tree, LECTURE, 26);
 
-    let mut project = Project::default();
-    project.sources = vec![source(LECTURE, true), source(MIC, false)];
+    let project = Project {
+        sources: vec![source(LECTURE, true), source(MIC, false)],
+        ..Default::default()
+    };
 
     let tip = prepare::inputs_tip(&tree, &project);
     let lines: Vec<&str> = tip.lines().collect();
@@ -339,8 +343,10 @@ fn sec_04_prepare_1_screen_s_no_style_and_no_frame_size_control() {
 #[test]
 fn sec_04_prepare_1_screen_s_counts_ignore_paths_that_are_not_there() {
     let (_keep, tree) = scratch("missing");
-    let mut project = Project::default();
-    project.sources = vec![source("project:gone.mkv", true)];
+    let project = Project {
+        sources: vec![source("project:gone.mkv", true)],
+        ..Default::default()
+    };
     let counts = prepare::count(&tree, &project);
     assert_eq!(
         counts,

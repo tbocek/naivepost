@@ -302,12 +302,16 @@ fn in_root(name: String, check: fn(&Path)) -> impl FnOnce() -> Result<(), String
 
 /// Two segments, so the cut is non-empty and a press gets past its refusal.
 fn two_segs() -> Vec<naivepost::cut::Seg> {
-    let mut first = naivepost::cut::Seg::default();
-    first.s = 0.0;
-    first.e = 9.5;
-    let mut second = naivepost::cut::Seg::default();
-    second.s = 10.0;
-    second.e = 30.0;
+    let first = naivepost::cut::Seg {
+        s: 0.0,
+        e: 9.5,
+        ..Default::default()
+    };
+    let second = naivepost::cut::Seg {
+        s: 10.0,
+        e: 30.0,
+        ..Default::default()
+    };
     vec![first, second]
 }
 

@@ -622,8 +622,10 @@ fn f2_11_s2_a_row_with_footage_refuses() {
 /// `P.policy.minSceneSeconds` would otherwise allow — a cut with no rows has nowhere for a clip to go.
 #[test]
 fn f2_11_s2_the_last_row_survives_being_empty() {
-    let mut cut = Cut::default();
-    cut.nrows = 1;
+    let mut cut = Cut {
+        nrows: 1,
+        ..Default::default()
+    };
     let nothing: Vec<Recording> = vec![];
     assert_eq!(
         timeline::row_count(&nothing, &cut),
