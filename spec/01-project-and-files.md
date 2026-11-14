@@ -12,7 +12,8 @@ A project is a folder ending in `.naivepost`. The folder **is** the output folde
 <root>/assets/                     SVG cards and other inserts, shared by every project under the root (a card is reused across sessions); CARDS.md guide; the two built-ins written when the insert chooser is first opened
 <name>.naivepost/
   naivepost.json                     the project (§2)
-  sources/                           copies of added files (every added file is copied in, an unclosed recording mended on the way: 03 F0.12 S2, S2b); <name>.part while a copy is in flight
+  naivepost.log                      every log line with its time, while Settings' log-file tick is on (03 §6)
+  sources/                           copies of added files (every added file is copied in, an unclosed recording mended on the way: 03 F0.12 S2, S2b); <name>.part while a copy is in flight; .before-smooth/<file> the recording as it was before smoothing replaced its picture (04 F1.17)
   stems/                             voice-separation products: <base>.split-voice.wav, <base>.split-novoice.wav|.mkv
   prepare/
     inputs/meta.env                  INTERVAL (the 0.25 s extraction grid), SCALE always; VIDEO_FILE, VIDEO_BASE when there is footage; AUDIO_FILE, AUDIO_BASE when narrator 1 resolves
@@ -20,7 +21,7 @@ A project is a folder ending in `.naivepost`. The folder **is** the output folde
                                      words.json, asrchunks.json, words.aligned.json, turns.json
                                      (scratch while running: asr/c00.wav… chunks, kept on failure, removed on success; align/ w<ms>.wav per window and its .plan; diar/ s.wav, a00.wav…, anchor.list, anchor.wav, seg.wav, cc.list, win.wav)
     inputs/frames/<source>/          <YYYY-MM-DD_HH-MM-SS.mmm>.jpg on the 250 ms grid restarted at each scene change, named by the real instant (the recording's file-name stamp plus the second into it; first rewrite: session seconds printed as 1970-01-01_…, renamed in place on the next run);
-                                     scenes.tsv (time, score); textscenes.tsv (the text gate's answer, F1.6 S6); .frames marker   (prototype: <YYYY-MM-DD_HH-MM-SS[-n]>.jpg per interval, .interval; whole-second names still read)
+                                     scenes.tsv (time, score); textscenes.tsv (the text gate's answer, F1.6 S6); holds.tsv (start, length of each held picture, 04 F1.6 S7); .smoothed marker once smoothed (04 F1.17); .frames marker   (prototype: <YYYY-MM-DD_HH-MM-SS[-n]>.jpg per interval, .interval; whole-second names still read)
     describe/<source>/events.tsv     one row per frame; state.txt; .llmframes/ (the frames sent, scaled to P.machine.describeFrameWidth)
     transcript/<source>/             transcript.fixed.tsv | commentary.fixed.tsv; subtitles.srt for video sources only
     transcript/session.tsv           the merged timeline (machine copy)
@@ -28,6 +29,7 @@ A project is a folder ending in `.naivepost`. The folder **is** the output folde
     transcript/offsets.tsv           video, audio, offset seconds
     transcript/retakes.tsv           the marks
     transcript/final.txt             the words of the finished video (markingPass joins)
+    same_sound.tsv                   ‹row›\t‹carrier›: a row whose sound is the same as another's and is not transcribed again ([04 F1.15](04-prepare.md#f115-a-video-whose-own-sound-is-off-hears-the-separate-recording-new))
     word_list.json                   F1.13's one session word list, read by retakes, joins, final.txt and subtitles
   cache/llm/<step>/<sha256>          cached model replies
   cache/waves/<lane>.wave            waveform envelopes
@@ -40,7 +42,7 @@ A project is a folder ending in `.naivepost`. The folder **is** the output folde
   narrate/narration.json             the lines (§4); narration.prev.json (one generation back)
   narrate/voice.txt, pitch.txt, takes.json, voice_ref_base.wav, voice_ref.wav; reference/ (ref_part_<n>.wav, ref_parts.txt: the levelled pieces and their concat list)
   narrate/tts/<16 hex>.wav           spoken lines; samples/<voice>_<12 hex>.wav
-  produce/clips/                     per-clip encodes c<NNN>_<YYYY-MM-DD_HH-MM-SS> (footage) / c<NNN>_<stem> (inserts), .mkv with uncompressed sound (frame-exact clips, 08 S5b), joined.mkv, c<NNN>_<stem>.srt burn cues, c<NNN>_<stem>.svg filled cards, c<NNN>_<stem>.frames/ baked animations, final.srt, final.<code>.srt, concat.txt
+  produce/clips/                     per-clip encodes c<NNN>_<stamp>.mkv, footage and inserts alike, `<stamp>` a hash of the render's inputs shared by every clip of one render (so a leftover clip of an older cut never joins the list by name), with uncompressed sound (frame-exact clips, 08 S5b), joined.mkv, c<NNN>.srt burn cues, c<NNN>_t<i>.svg title documents, <card>-filled.svg filled cards, <card>.frames/ baked animations, final.srt, final.<code>.srt, concat.txt
   produce/final.<container>          the video; final.stamp; final[.<code>].srt/.vtt; final.jpg; final.html; <name>-thumbnail.jpg (the export's default name)
   produce/publish/publish.json       the upload text and thumbnail state (§5), used when produce/publish/ exists; else <name>.naivepost/publish/, read and written there, never migrated. Nothing in the app creates produce/publish/, so a project gets the second place unless the folder is made by hand
   produce/publish/thumbnail.png, thumbnail-plain.png, thumbnail.stamp, description.txt
@@ -68,7 +70,7 @@ Paths written into any project file follow one rule: inside the project → `pro
 
 | key | meaning | default |
 |---|---|---|
-| sources | in order; `footage` only on video; `narrator` 1..4 (P.policy.narratorSlots; on load 0 becomes 1, and past the last one becomes 1 and is logged), the voice that speaks in the recording, shared by every recording of that voice (an audio recording with one is a narrator microphone, [03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it)); new rows start at 1; `sepvoice` is a wish cleared when granted; `tracks` = audio stream indices in the session (empty = first); `group` (new, written only when set) = the name typed beside "Add sources…" when the file was added, under whose header the row is drawn ([03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it) Groups) | [] |
+| sources | in order; `footage` only on video; `narrator` 1..4 (P.policy.narratorSlots; on load 0 becomes 1, and past the last one becomes 1 and is logged), the voice that speaks in the recording, shared by every recording of that voice (an audio recording with one is a narrator microphone, [03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it)); new rows start at 1; `sepvoice` is a wish cleared when granted; `tracks` = audio stream indices in the session (empty = first); `sound_off` (written only when set) = a video whose own sound is not used, and `sound_from` (written only when set) = the sound rows it hears instead, empty meaning the one that ran at the same time ([04 F1.15](04-prepare.md#f115-a-video-whose-own-sound-is-off-hears-the-separate-recording-new)); `group` (new, written only when set) = the name typed beside "Add sources…" when the file was added, under whose header the row is drawn ([03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it) Groups) | [] |
 | folded_groups | (new, written only when not empty) the groups folded shut in the sources list, by name ([03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it) Groups) | [] |
 | interval | gone with Freq: ignored on load, never written (first rewrite: Freq, seconds between the frames sent to the describe model, 0.25 to 5; prototype: the extraction interval, 0 = every frame) | |
 | frame_scale | prototype only: the Frame size preset; ignored on load, never written (frames are stored at the video's own size, [F1.7](04-prepare.md#f17-describe-per-footage-source-chunks-of-pmachinedescribeframesperreq--4) S1) | — |

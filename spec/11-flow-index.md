@@ -67,6 +67,7 @@ flowchart LR
 | [F1.14](04-prepare.md#f114-line-the-recordings-up-by-sound-new) | Line the recordings up by sound (new) | [04](04-prepare.md) |
 | [F1.15](04-prepare.md#f115-a-video-whose-own-sound-is-off-hears-the-separate-recording-new) | A video whose own sound is off hears the separate recording (new) | [04](04-prepare.md) |
 | [F1.16](04-prepare.md#f116-who-is-who-new) | Who is who: each speaker's name and camera (new) | [04](04-prepare.md) |
+| [F1.17](04-prepare.md#f117-choppy-video-made-smooth-new-2026-11-13) | Choppy video made smooth (new) | [04](04-prepare.md) |
 | [F2.1](05-cut.md#f21-play-the-recording-) | Play the recording | [05](05-cut.md) |
 | [F2.2](05-cut.md#f22-play-the-cut-) | Play the cut | [05](05-cut.md) |
 | [F2.3](05-cut.md#f23-review-every-cut-) | Review every cut | [05](05-cut.md) |
@@ -116,7 +117,7 @@ flowchart LR
 
 | step | model calls | note |
 |---|---|---|
-| Prepare | textgate ×(frame pairs judged) · describe ×(frames sent/4) · fix ×(lines/25) · retake ×3 or textedit ×(joins) | cached; the text gate, Describe and Fix run their recordings side by side up to the `slots` in the LLM server's `/health`; joins one at a time |
+| Prepare | textgate ×(frame pairs judged) · describe ×(frames sent/4) · fix ×(lines/25) · retake ×3 or textedit ×(joins) · who ×1 with two cameras or more; the video server once per choppy recording when one is set | cached; the text gate, Describe and Fix run their recordings side by side up to the `slots` in the LLM server's `/health`; joins one at a time |
 | Cut | cut ×1 (+web) · captions ×(clips/5) · speed ×1 · effects ×1 | the cut call with cutMode model only; each pass only when the policy switches it on |
 | Narrate | narrate ×1 (+web) · TTS ×(lines) | |
 | Produce | youtube ×1 (+web) · sd.cpp ×1 when drawn · translate ×(languages × batches) | translation batches run side by side up to the same `slots` |

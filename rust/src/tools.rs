@@ -161,7 +161,7 @@ const SHARED: [Tool; 5] = [
 ];
 
 /// The tools this job is offered (§3: "Tools are offered per job"). The four audio jobs get none (one audio.cpp call). Every other job starts from [`SHARED`] plus its section's tools, except:
-/// * Describe reads `get_frames`, `get_events`, `get_context`, `speech_around` (§3.2) and drops `get_lines`.
+/// * Describe gets no read tool, only `finish`, `record_event` and `set_state`.
 /// * The cut ends with `finish_cut` instead of `finish` (§3.6).
 pub fn offered(job: Job) -> Vec<Tool> {
     let mut out: Vec<Tool> = match job {

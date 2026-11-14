@@ -1,4 +1,4 @@
-//! §02-services#1-the-four-servers: where each server lives, which key goes with it, which path
+//! §02-services#1-the-servers: where each server lives, which key goes with it, which path
 //! a given call takes and how long it may take — plus the two rules that are not about servers at
 //! all (the aligner picked by task, ffprobe from ffmpeg's folder).
 //!

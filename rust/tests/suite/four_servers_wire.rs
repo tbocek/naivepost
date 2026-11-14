@@ -1,4 +1,4 @@
-//! §02-services#1-the-four-servers, over the wire.
+//! §02-services#1-the-servers, over the wire.
 //!
 //! `tests/suite/four_servers.rs` pins the table a request is built from and opens no socket. These
 //! tests open one: a fake server on a loopback port answers in raw HTTP, the settings file points

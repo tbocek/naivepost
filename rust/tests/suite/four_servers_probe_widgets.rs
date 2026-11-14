@@ -1,4 +1,4 @@
-//! §02-services#1-the-four-servers, through the real Test buttons.
+//! §02-services#1-the-servers, through the real Test buttons.
 //!
 //! `four_servers_wire.rs` puts a socket on the wire and asserts what a fake server saw. This file
 //! closes the last gap: a real click on a real row's Test button, with a real server answering on

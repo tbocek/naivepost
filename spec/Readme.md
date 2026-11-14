@@ -591,7 +591,7 @@ text changes, until you edit the picture by hand.
 ▶ over an unchanged project costs nothing: the render keeps `produce/final.stamp`
 beside the video, a hash of what it reads — the encoder settings (not where the
 file goes), the segments, each narration line with its take's size and mtime, each
-recording's path, size and mtime, the aspect, the voice and whether narration is on,
+recording's path, size and mtime, the aspect, the voice,
 and the effects drawn over the segments, the extra sound lanes mixed under them and
 the frame size they are drawn onto.
 The same hash means the encode is skipped, and the skip is said out loud:
@@ -660,9 +660,8 @@ a title will be printed across it afterwards", at your video's aspect over 1280,
 and it is skipped when the picture's own stamp says these images and this
 instruction were already drawn. The marked texts print first, then the title, and
 the title is reprinted whenever its text changes — until you edit the picture by
-hand, after which it is yours. A reply missing the title or the instruction keeps
-last run's value (an empty box is easier to notice than a wrong line); the
-description is always replaced.
+hand, after which it is yours. A reply missing the title, the instruction or the
+description keeps last run's value.
 
 Under the picture, the page's runs cost very different things. **↻** over the
 picture asks the model for the picture again, as the prompt says: a frame of the
@@ -678,9 +677,9 @@ its own sentence: no cut, no picture, no rendered video. **⤓** offers a JPEG a
 the first of 92, 85, 75, 60, 40 that fits 2 MiB, writes the last attempt even
 if none of them did, and never rescales; **⤓ Save video** announces itself
 ("saving …", then "saved … — size") and copies the render out without making it
-stale, since the stamp describes the file ▶ wrote; and **↻ Transcode** encodes a
-file you name with the settings on the row — no model call, and no caption
-track, since a file from outside has no transcript beside it.
+stale, since the stamp describes the file ▶ wrote; and **↻ Transcode** encodes
+the rendered video again with the settings on the row — no model call. (It reads
+and writes the same file today, so it fails; see 08 F5.7.)
 
 What ▶ actually does, end to end: it clears `produce/clips/`, speaks every line
 that has no take yet (nothing is spoken when the voice is "captions only" — those
@@ -695,9 +694,9 @@ screen as ffmpeg reports how far it got — joins
 the clips by stream copy, moves the cues onto the clips' measured lengths, translates them only after the encodes so the
 encoder never idles behind the model, then loudness-normalises and muxes with the
 subtitle tracks and the mp4 faststart flag, and writes the `.srt` and `.vtt`
-pair beside the video for each language. It asks at five points between its
-subprocesses — after each line spoken, after each clip encoded, before the join,
-before the translate and mux, and before the publish model call — and a stop
+pair beside the video for each language. It asks at four points between its
+subprocesses — before each line spoken, after each clip encoded, before the join,
+and before the translate and mux — and a stop
 leaves no stamp, so the next press does the whole thing rather than trusting
 half a render.
 

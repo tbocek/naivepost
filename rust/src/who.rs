@@ -247,7 +247,7 @@ pub fn cameras(project: &Project) -> Vec<(String, String)> {
         .collect()
 }
 
-/// S1: one row, as Prepare's last, when the session has two cameras or more.
+/// S1: one row, as Prepare's last stage before smoothing, when the session has two cameras or more.
 pub fn stage(project: &Project) -> run_stages::Stage {
     let tasks = if cameras(project).len() >= 2 {
         vec![run_stages::Task {
