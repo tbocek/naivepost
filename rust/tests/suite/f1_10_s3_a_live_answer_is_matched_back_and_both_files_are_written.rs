@@ -6,12 +6,12 @@
 //! sharing the harness in `tests/suite/join_live_harness.rs`.
 #![allow(dead_code)]
 
+#[allow(clippy::duplicate_mod)]
 #[path = "join_live_harness.rs"]
 mod harness;
 
 use harness::*;
-#[path = "joined_answer.rs"]
-mod joined_answer;
+use crate::suite::joined_answer;
 use joined_answer::chat;
 
 #[test]

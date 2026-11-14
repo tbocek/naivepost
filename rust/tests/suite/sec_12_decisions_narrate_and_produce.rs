@@ -303,6 +303,7 @@ fn sec_12_decisions_narrate_and_produce_s31_the_word_ceiling_is_counted_in_the_a
 
 /// The live wire: a server answering with TOOL CALLS has its `write_line`/`leave_silent` calls matched by
 /// clip number, not re-guessed from echoed bounds. Loopback fake, the `narrate_live_harness` arrangement.
+#[allow(clippy::duplicate_mod)]
 #[path = "narrate_live_harness.rs"]
 mod harness;
 

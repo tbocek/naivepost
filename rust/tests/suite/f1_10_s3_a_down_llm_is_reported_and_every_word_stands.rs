@@ -6,12 +6,11 @@
 //! sharing the harness in `tests/suite/join_live_harness.rs`.
 #![allow(dead_code)]
 
+#[allow(clippy::duplicate_mod)]
 #[path = "join_live_harness.rs"]
 mod harness;
 
 use harness::*;
-#[path = "joined_answer.rs"]
-mod joined_answer;
 
 #[test]
 fn f1_10_s3_a_down_llm_is_reported_and_every_word_stands() {

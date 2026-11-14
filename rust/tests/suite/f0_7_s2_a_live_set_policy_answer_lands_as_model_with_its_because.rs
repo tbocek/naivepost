@@ -1,6 +1,7 @@
 //! F0.7 S2/S3 over the wire, scenario 2: a `set_policy` call read off the socket lands on the policy.
 #![allow(dead_code)]
 
+#[allow(clippy::duplicate_mod)]
 #[path = "policy_live_harness.rs"]
 mod harness;
 

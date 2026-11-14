@@ -8,8 +8,7 @@
 //! calls, which looks exactly like a model that proposed nothing. So this binary dials the fake through the same
 //! `server_leg::call` every step uses and reads the stream's own verdict off the framing.
 
-#[path = "sec_09_stream_shared.rs"]
-mod stream;
+use crate::suite::sec_09_stream_shared as stream;
 
 use naivepost::llm_request as llm;
 use naivepost::requests::{Request, Service};

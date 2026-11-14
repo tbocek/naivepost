@@ -4,8 +4,7 @@
 
 #![allow(dead_code)]
 
-#[path = "sec_06_effects_3_flows_s1_shared.rs"]
-mod shared;
+use crate::suite::sec_06_effects_3_flows_s1_shared as shared;
 
 use naivepost::captions_ask;
 use shared::{clips, finish_json, fixture, point_at, rows_paid, FakeLlm};

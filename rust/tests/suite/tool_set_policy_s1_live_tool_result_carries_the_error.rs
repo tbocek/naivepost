@@ -6,6 +6,7 @@
 //! the error itself — naming the invented field — not only a paraphrase of it in prose.
 #![allow(dead_code)]
 
+#[allow(clippy::duplicate_mod)]
 #[path = "policy_live_harness.rs"]
 mod harness;
 

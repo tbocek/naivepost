@@ -8,6 +8,7 @@
 //! for a reply that never comes.
 #![allow(dead_code)]
 
+#[allow(clippy::duplicate_mod)]
 #[path = "policy_live_harness.rs"]
 mod harness;
 

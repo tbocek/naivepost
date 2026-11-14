@@ -13,6 +13,9 @@
 //! directory are all pointed at it, so the settings file the pass reads is this test's own file
 //! and the project it writes is this test's own folder. One scenario per test binary (see the
 //! sibling files), because those variables are process-wide.
+//!
+//! Included by `#[path]` into each test file that uses it (hence `#[allow(clippy::duplicate_mod)]` there): every
+//! copy keeps its own statics, so the one-fixture-per-scenario guard counts per file, also under one `cargo test`.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -233,8 +236,10 @@ pub fn fixture(tag: &str) -> Fixture {
     let tree = Tree::new(&session).expect("a .naivepost folder is a project");
     seed_words(&tree, "take-a", &TAKE_A);
     seed_words(&tree, "take-b", &TAKE_B);
-    let mut project = Project::default();
-    project.context = "A lecture about Ethereum.".to_string();
+    let mut project = Project {
+        context: "A lecture about Ethereum.".to_string(),
+        ..Default::default()
+    };
     project.sources = vec![
         footage("project:sources/take-a.mkv"),
         footage("project:sources/take-b.mkv"),

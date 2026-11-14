@@ -10,14 +10,10 @@ use naivepost::shell::Page;
 use naivepost::ui;
 use naivepost::ui::cut_suggest_land;
 
-#[path = "_f2_14_press_fixture.rs"]
-mod press_fixture;
-
 use crate::common;
 use common::settle;
 
-#[path = "_sec_12_walk_back_fixture.rs"]
-mod walk_fixture;
+use crate::suite::_sec_12_walk_back_fixture as walk_fixture;
 use walk_fixture::{base_cut, publish_tape, words_fixture};
 
 /// Entry 4 / S3, the WIRE: a real click on the Cut page's ▶ in the words mode, and the page left holding

@@ -13,6 +13,9 @@
 //! are process-wide: a second fixture in the same process would read the first one's settings file.
 //! The shape is `tests/suite/join_live_harness.rs`'s; the socket fixture is copied rather than imported
 //! because that harness seeds join words and runs the joins pass, neither of which belongs here.
+//!
+//! Included by `#[path]` into each test file that uses it (hence `#[allow(clippy::duplicate_mod)]` there): every
+//! copy keeps its own statics, so the one-fixture-per-scenario guard counts per file, also under one `cargo test`.
 
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};

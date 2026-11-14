@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use naivepost::settings;
 
 use crate::common;
+#[allow(clippy::duplicate_mod)]
 #[path = "speak_tts_wire_harness.rs"]
 mod harness;
 

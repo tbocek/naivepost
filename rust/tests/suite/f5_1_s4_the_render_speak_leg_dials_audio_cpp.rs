@@ -14,6 +14,7 @@
 
 //! One scenario per binary, so exactly one `#[test]` lives here.
 
+#[allow(clippy::duplicate_mod)]
 #[path = "speak_tts_wire_harness.rs"]
 mod harness;
 

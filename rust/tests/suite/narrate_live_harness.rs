@@ -12,6 +12,9 @@
 //!
 //! `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working directory are process-wide, so each scenario
 //! gets its own test BINARY (the sibling files) sharing this harness by `#[path]` include.
+//!
+//! Included by `#[path]` into each test file that uses it (hence `#[allow(clippy::duplicate_mod)]` there): every
+//! copy keeps its own statics, so the one-fixture-per-scenario guard counts per file, also under one `cargo test`.
 
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -185,8 +188,10 @@ pub fn fixture(tag: &str) -> Fixture {
     naivepost::cut::save(&cut, &tree).expect("cut.json written");
     write_transcript(&tree);
 
-    let mut project = Project::default();
-    project.context = "A lecture about Ethereum.".to_string();
+    let mut project = Project {
+        context: "A lecture about Ethereum.".to_string(),
+        ..Default::default()
+    };
     project.sources = vec![Source {
         path: "project:sources/lecture.mkv".into(),
         footage: true,

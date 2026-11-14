@@ -10,6 +10,9 @@
 //!
 //! `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working directory are process-wide, so each scenario
 //! gets its own test BINARY (the sibling files) sharing this one harness by `#[path]` include.
+//!
+//! Included by `#[path]` into each test file that uses it (hence `#[allow(clippy::duplicate_mod)]` there): every
+//! copy keeps its own statics, so the one-fixture-per-scenario guard counts per file, also under one `cargo test`.
 
 use std::net::TcpListener;
 use std::path::PathBuf;

@@ -14,13 +14,13 @@ use naivepost::tools;
 use naivepost::ui;
 use naivepost::ui::cut_suggest_land;
 
-#[path = "_f2_14_press_fixture.rs"]
-mod press_fixture;
+use crate::suite::_f2_14_press_fixture as press_fixture;
 use press_fixture::{one_scene_cut, point_llm_at, retake, tool_turn, Fixture};
 
 use crate::common;
 use common::settle;
 
+#[allow(clippy::duplicate_mod)]
 #[path = "captions_wire_harness.rs"]
 mod harness;
 

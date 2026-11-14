@@ -63,18 +63,22 @@ const FIRST_WAV: &str = "narrate/tts/the first line.wav";
 const SECOND_WAV: &str = "narrate/tts/the second.wav";
 
 fn seg(s: f64, e: f64) -> Seg {
-    let mut clip = Seg::default();
-    clip.s = s;
-    clip.e = e;
-    clip.ins = String::new();
-    clip
+    
+    Seg {
+        s,
+        e,
+        ins: String::new(),
+        ..Default::default()
+    }
 }
 
 fn source(path: &str, footage: bool) -> project::Source {
-    let mut row = project::Source::default();
-    row.path = path.to_string();
-    row.footage = footage;
-    row
+    
+    project::Source {
+        path: path.to_string(),
+        footage,
+        ..Default::default()
+    }
 }
 
 /// The unchanged state every test starts from: one clip, two spoken lines, one recording, 16:9, voice 1.

@@ -11,6 +11,7 @@
 //! `P.machine.seamNoiseWords`; rule 2.2 (models propose, the machine places); `09 F6.1` (the tool
 //! protocol).
 
+#[allow(clippy::duplicate_mod)]
 #[path = "captions_wire_harness.rs"]
 mod harness;
 

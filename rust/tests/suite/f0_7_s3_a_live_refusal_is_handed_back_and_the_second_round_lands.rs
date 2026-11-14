@@ -5,6 +5,7 @@
 //! requests reaching the fake is therefore the proof that the loop closed over the socket.
 #![allow(dead_code)]
 
+#[allow(clippy::duplicate_mod)]
 #[path = "policy_live_harness.rs"]
 mod harness;
 

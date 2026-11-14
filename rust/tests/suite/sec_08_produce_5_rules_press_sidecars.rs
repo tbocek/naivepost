@@ -5,6 +5,7 @@
 //! own binary because one process affords exactly one press on the real ▶.
 
 const CASE: &str = "sidecars";
+#[allow(clippy::duplicate_mod)]
 #[path = "sec_08_produce_5_rules_press_shared.rs"]
 mod press;
 

@@ -498,7 +498,6 @@ mod sec_06_effects_3_flows_order;
 mod sec_06_effects_3_flows_s1_calls;
 mod sec_06_effects_3_flows_s1_offer;
 mod sec_06_effects_3_flows_s1_plain;
-mod sec_06_effects_3_flows_s1_shared;
 mod sec_06_effects_3_flows_wired;
 mod sec_06_effects_3_flows_zoom_undo;
 mod sec_06_effects_4_render;
@@ -639,3 +638,11 @@ mod word_pad_room;
 mod zoom_drag_widgets;
 mod f1_10_fixed_out_tails;
 mod describe_counted_from_one;
+
+// Helpers shared by several test files: `pub(crate) mod`, so the runner (which runs every `mod <name>;`
+// line as a test file of its own) does not start a process for them.
+pub(crate) mod _f2_14_press_fixture;
+pub(crate) mod _sec_12_walk_back_fixture;
+pub(crate) mod joined_answer;
+pub(crate) mod sec_06_effects_3_flows_s1_shared;
+pub(crate) mod sec_09_stream_shared;

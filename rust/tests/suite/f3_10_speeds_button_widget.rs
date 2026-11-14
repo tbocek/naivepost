@@ -13,6 +13,7 @@
 
 #![allow(dead_code)] // every test binary compiles this whole module; a helper it does not call is not a warning
 
+#[allow(clippy::duplicate_mod)]
 #[path = "captions_wire_harness.rs"]
 mod wire;
 
