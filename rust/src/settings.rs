@@ -147,8 +147,11 @@ impl Conf {
     }
 }
 
+/// One `llm.conf` key and how to read its value off a [`Conf`].
+type KeyReader = (&'static str, fn(&Conf) -> &str);
+
 impl Conf {
-    const KEYS: [(&'static str, fn(&Conf) -> &str); 18] = [
+    const KEYS: [KeyReader; 18] = [
         ("LLM_SERVER", |c| &c.server),
         ("LLM_MODEL", |c| &c.model),
         ("LLM_API_KEY", |c| &c.key),

@@ -276,8 +276,11 @@ fn answer(then: &Rc<dyn Fn(&std::path::Path)>, picked: Option<&std::path::Path>)
     }
 }
 
+/// A raised chooser's title and what its answer does.
+type Chooser = (String, Rc<dyn Fn(&std::path::Path)>);
+
 thread_local! {
-    static LAST_CHOOSER: RefCell<Option<(String, Rc<dyn Fn(&std::path::Path)>)>> = const { RefCell::new(None) };
+    static LAST_CHOOSER: RefCell<Option<Chooser>> = const { RefCell::new(None) };
     static CHOOSERS_RAISED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 

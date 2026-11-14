@@ -8,6 +8,9 @@
 
 use std::path::{Path, PathBuf};
 
+/// A named change to one value, applied to a copy of the base case.
+type Flip<T> = (&'static str, fn(&mut T));
+
 use crate::common;
 use common::entry_span_default as entry;
 use naivepost::cut::Seg;
@@ -192,7 +195,7 @@ fn f5_3_s1_every_encoder_setting_moves_the_hash() {
     // P.policy.gameVolume (0.22) is one of the hashed settings, so it is flipped here like the rest.
     assert!((base.settings.game_volume - 0.22).abs() < 1e-9);
 
-    let flips: Vec<(&str, fn(&mut Produce))> = vec![
+    let flips: Vec<Flip<Produce>> = vec![
         ("container", |s| s.container = Container::Mkv),
         ("codec", |s| s.codec = Codec::Vp9),
         ("preset", |s| s.preset = Preset::Fast),
@@ -261,7 +264,7 @@ fn f5_3_s2_the_output_path_is_not_in_it() {
 fn f5_3_s3_a_moved_or_edited_segment_moves_the_hash() {
     assert_eq!(ITEM, "F5.3");
     let base = Case::new();
-    let edits: Vec<(&str, fn(&mut Seg))> = vec![
+    let edits: Vec<Flip<Seg>> = vec![
         ("start", |s| s.s = 1.0),
         ("end", |s| s.e = 11.0),
         ("insert", |s| s.ins = "media/ sting.mp4".to_string()),

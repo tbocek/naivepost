@@ -17,10 +17,13 @@ struct Controls {
     delete: gtk::Button,
 }
 
+/// Fills a section's boxes from an entry.
+type Fill = Rc<dyn Fn(Section, &Entry)>;
+
 /// What the dialog lends: filling a section's boxes from an entry, the section's values as the boxes stand, and
 /// one line to its log.
 pub(crate) struct Lent {
-    pub fill: Rc<dyn Fn(Section, &Entry)>,
+    pub fill: Fill,
     pub values_now: Rc<dyn Fn(Section) -> Entry>,
     pub note: Rc<dyn Fn(&str)>,
 }

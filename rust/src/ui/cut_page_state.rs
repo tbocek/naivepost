@@ -1,5 +1,18 @@
 //! Everything the Cut page holds between presses, in one place. One per window thread.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::SystemTime;
+
+/// One list per window, newest window last.
+type PerWindow<T> = RefCell<Vec<Rc<RefCell<Vec<T>>>>>;
+/// A stop's still: the frame file, its change time and its decoded surface.
+type Still = (PathBuf, Option<SystemTime>, Option<cairo::ImageSurface>);
+/// A file's cached reading, keyed by path and stamped with the file's change time.
+type ByFile<T> = RefCell<HashMap<PathBuf, (SystemTime, T)>>;
+
 pub(crate) struct CutPage {
     pub(crate) whole:
         std::cell::RefCell<Option<(std::path::PathBuf, std::time::SystemTime, Vec<String>)>>,
@@ -48,13 +61,11 @@ pub(crate) struct CutPage {
     pub(crate) failed: std::cell::RefCell<std::collections::HashSet<std::path::PathBuf>>,
     pub(crate) queue: std::cell::RefCell<Option<crate::ui::cut_film_cache::Queue>>,
     /// F2.11: one recording list per window, newest last like [`REVIEW_CUTS`].
-    pub(crate) session_recordings:
-        std::cell::RefCell<Vec<std::rc::Rc<std::cell::RefCell<Vec<crate::timeline::Recording>>>>>,
+    pub(crate) session_recordings: PerWindow<crate::timeline::Recording>,
     pub(crate) session_declared: std::cell::RefCell<Vec<std::cell::Cell<bool>>>,
     /// F2.11 S1: the gaps this window's numbered badges stand for, newest window last like
     /// [`REVIEW_CUTS`].
-    pub(crate) fold_tables:
-        std::cell::RefCell<Vec<std::rc::Rc<std::cell::RefCell<Vec<(f64, f64)>>>>>,
+    pub(crate) fold_tables: PerWindow<(f64, f64)>,
     /// Per-form-kind debounce state: when the last keystroke landed, and whether a timer is already waiting for the
     /// pause to run out. `false` means none is, which is what makes a burst cost ONE commit: the first keystroke
     /// arms the timer, the rest only move the stamp.
@@ -122,13 +133,7 @@ pub(crate) struct CutPage {
     /// Whether the §F3.4 S5 snap lines are shown: set while a placed caption's box is dragged so the frame draws the six `fx_text::snap_lines_px` lines ([`paint_paused`]).
     pub(crate) edit_snap: std::cell::Cell<bool>,
     /// The stop's still: the frame file, its change time and its surface; a paint never decodes (§03-shell §1).
-    pub(crate) still: std::cell::RefCell<
-        Option<(
-            std::path::PathBuf,
-            Option<std::time::SystemTime>,
-            Option<cairo::ImageSurface>,
-        )>,
-    >,
+    pub(crate) still: RefCell<Option<Still>>,
     pub(crate) still_asked:
         std::cell::RefCell<Option<(std::path::PathBuf, Option<std::time::SystemTime>)>>,
     /// The fingerprint the page was last built from. `Some(None)` means "this state has been looked at and there
@@ -212,24 +217,8 @@ pub(crate) struct CutPage {
     /// The window whose volume form was last shown, so the field readers have THIS window's tree to look in
     /// and a stale window cannot answer for a live one.
     pub(crate) last_volume_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
-    pub(crate) waves: std::cell::RefCell<
-        std::collections::HashMap<
-            std::path::PathBuf,
-            (
-                std::time::SystemTime,
-                Option<std::rc::Rc<crate::wave::Wave>>,
-            ),
-        >,
-    >,
-    pub(crate) sources: std::cell::RefCell<
-        std::collections::HashMap<
-            std::path::PathBuf,
-            (
-                std::time::SystemTime,
-                std::collections::HashMap<String, std::path::PathBuf>,
-            ),
-        >,
-    >,
+    pub(crate) waves: ByFile<Option<Rc<crate::wave::Wave>>>,
+    pub(crate) sources: ByFile<HashMap<String, PathBuf>>,
     /// Whether this session was ever told where its red line stands, like `ui::INSERT_PLACE_KNOWN`; `None` means never, so arming refuses instead of arming at t = 0.
     pub(crate) zoom_line_known: std::cell::RefCell<Option<bool>>,
     /// Whether ⊕ Zoom is armed, waiting for a box. Read by the drag area's tooltip and `zoom_drag_ended`.

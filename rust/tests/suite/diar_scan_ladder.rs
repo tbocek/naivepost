@@ -91,11 +91,14 @@ impl Recorder {
 /// A fake ask that answers the rungs named in `refuse` with the room no such window can anchor, and every
 /// other rung with `turns`. The refusal is arithmetic on the answer, never something a server says — which is
 /// why the fake only changes what it "heard".
+/// A scan's answer: each window's turns, or a refusal.
+type Scanned = Result<Vec<Vec<Turn>>, String>;
+
 fn fake<'a>(
     turns: Vec<Turn>,
     refuse: Vec<u32>,
     recorder: &'a Recorder,
-) -> impl FnMut(&[(f64, f64)]) -> Result<Vec<Vec<Turn>>, String> + 'a {
+) -> impl FnMut(&[(f64, f64)]) -> Scanned + 'a {
     let asked = recorder.asked.clone();
     move |windows: &[(f64, f64)]| {
         let width = windows
@@ -120,7 +123,7 @@ fn fake_by_order<'a>(
     turns: Vec<Turn>,
     refusals: usize,
     recorder: &'a Recorder,
-) -> impl FnMut(&[(f64, f64)]) -> Result<Vec<Vec<Turn>>, String> + 'a {
+) -> impl FnMut(&[(f64, f64)]) -> Scanned + 'a {
     move |windows: &[(f64, f64)]| {
         let call = recorder.call();
         recorder.asked.lock().expect("the recorder").push(

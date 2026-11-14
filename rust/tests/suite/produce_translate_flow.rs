@@ -57,10 +57,17 @@ fn cues(n: usize) -> Vec<subs::Cue> {
         .collect()
 }
 
+type Shared<T> = std::sync::Arc<std::sync::Mutex<T>>;
+/// The scripted translator: the message and the line numbers in, the answer out.
+type Translator = std::rc::Rc<dyn Fn(&str, &[usize]) -> Translated>;
+
+/// A translation answer: the translated text by line number, or a refusal.
+type Translated = Result<BTreeMap<usize, String>, String>;
+
 /// Every recorded ask: the message it got and the numbers it was given.
 #[derive(Default)]
 struct Asks {
-    calls: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<usize>)>>>,
+    calls: Shared<Vec<(String, Vec<usize>)>>,
 }
 
 impl Asks {
@@ -403,7 +410,7 @@ fn f5_4_s3_the_placement_tag_goes_stripped_and_comes_back_attached() {
     let answers: BTreeMap<usize, String> = BTreeMap::from([(1usize, wanted.clone())]);
     let asks = Asks::default();
     let calls = asks.calls.clone();
-    let scripted: std::rc::Rc<dyn Fn(&str, &[usize]) -> Result<BTreeMap<usize, String>, String>> =
+    let scripted: Translator =
         Rc::new(move |message: &str, numbers: &[usize]| {
             calls
                 .lock()
