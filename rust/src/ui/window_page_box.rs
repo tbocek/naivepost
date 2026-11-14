@@ -364,7 +364,7 @@ pub(crate) fn page_box(
             window,
             &box_,
             &previous,
-            move || crate::ui::cut_view::band_scene_for(),
+            crate::ui::cut_view::band_scene_for,
             || crate::ui::cut_picture::snapshot_frame_tree().or_else(|| session_reads().0),
         )
         .upcast();

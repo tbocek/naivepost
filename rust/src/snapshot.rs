@@ -547,8 +547,6 @@ pub fn run(
                 let wide = matches!(screen.as_str(), "06-speeds" | "06-decorations" | "06-flows");
                 window.set_default_size(if wide { 2400 } else { 1280 }, crate::shell::WINDOW_MIN_H);
             }
-            if subject.is_none() {
-            }
             window.present();
         }
     // Headless, nothing repaints between the map and the shot: drain the loop so GTK lays the page out

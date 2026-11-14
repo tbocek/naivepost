@@ -1,7 +1,7 @@
 //! Voice separation (spec/04-prepare.md F1.2): the 🗣 rows' wish, granted by ▶.
 //! The audio server splits a recording into the voice and the rest (they add back to the original); the row becomes two ordinary rows. This module only writes files and edits [`Project::sources`]; chunk boundaries, stem names and loudness arrive as arguments (spec/00-principles.md §5).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::add_sources::is_video;
 use crate::layout::{self, Tree};
@@ -336,7 +336,7 @@ fn both_there(rest: &Path, voice: &Path) -> bool {
     rest.exists() && voice.exists()
 }
 
-fn file_name(path: &PathBuf) -> String {
+fn file_name(path: &Path) -> String {
     path.file_name()
         .unwrap_or_default()
         .to_string_lossy()

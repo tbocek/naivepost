@@ -221,7 +221,7 @@ pub fn close_step_run(
     crate::settings_probe::fire_unload(ended.audio_unload);
     // The pulse belongs to the run (§2: it pulses while a model thinks with nothing countable), so a
     // closed run takes it down rather than leaving a timer ticking on an idle bar.
-    if !shell_beats::stop_pulse() {}
+    shell_beats::stop_pulse();
     paint_closed(bar, queue, status, progress, log, log_view);
     if !said.is_empty() && bar.borrow().running.is_none() {
         status.set_text(&said);

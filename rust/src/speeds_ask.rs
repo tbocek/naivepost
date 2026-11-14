@@ -199,7 +199,7 @@ pub fn ask_at_over(
             system: &speeds_system(context),
             user: &user_message_over(clips, captioned, total, rows, lanes),
             attempt,
-            batch: batch,
+            batch,
             parse: &parse_speeds,
             call_of_args: &call_of_args,
         },

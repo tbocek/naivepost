@@ -45,7 +45,7 @@ pub fn press_volume_item(window: &adw::ApplicationWindow) -> String {
              ..
          }| *cell.borrow(),
     ) == Some(true);
-    let line = known.then(|| crate::ui::cut_lane::paste_line());
+    let line = known.then(crate::ui::cut_lane::paste_line);
     match fx_volume::press(band, line) {
         fx_volume::Pressed::Refused => {
             close_volume_form(window);

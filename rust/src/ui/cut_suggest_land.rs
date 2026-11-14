@@ -34,7 +34,7 @@ pub fn suggest_press(
             stops: true,
         };
     }
-    let said = match crate::policy::cut_mode_of(&policy_) {
+    let said = match crate::policy::cut_mode_of(policy_) {
         CutMode::Words => press_words(window),
         // §S2b: the model is asked, the answer is walked back, and only then does anything reach
         // the page.

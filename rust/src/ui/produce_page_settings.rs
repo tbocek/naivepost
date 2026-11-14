@@ -332,7 +332,6 @@ pub(crate) fn produce_settings(s: &ProduceState) -> crate::project::Produce {
         blurred_edges: s.blurred_edges,
         // The ticked languages travel with the settings (§F5.4 S7/S9 write one sidecar per language, in this order).
         translate: s.translate.clone(),
-        ..Default::default()
     }
 }
 

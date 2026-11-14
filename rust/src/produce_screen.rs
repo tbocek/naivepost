@@ -217,7 +217,7 @@ pub fn make_base(frames: &mut Vec<String>, slot: usize) -> bool {
 }
 
 /// §1's `Change…`: the slot keeps its place, only its picture changes.
-pub fn change_image(frames: &mut Vec<String>, slot: usize, path: &str) -> bool {
+pub fn change_image(frames: &mut [String], slot: usize, path: &str) -> bool {
     let Some(slot) = frames.get_mut(slot) else {
         return false;
     };

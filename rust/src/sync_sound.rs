@@ -89,7 +89,9 @@ pub enum Verdict {
 /// The loudness curve: log energy every 10 ms, its mean taken off.
 pub fn envelope(samples: &[f32]) -> Vec<f32> {
     let mut curve: Vec<f32> = samples
-        .chunks_exact(HOP)
+        .as_chunks::<HOP>()
+        .0
+        .iter()
         .map(|chunk| {
             let power: f32 = chunk.iter().map(|x| x * x).sum::<f32>() / HOP as f32;
             (power + 1e-9).ln()
@@ -1082,7 +1084,9 @@ fn decode(
     ran.map_err(|err| format!("{name}: its sound could not be read to line it up -- {err}"))?;
     let bytes = bytes.map_err(|err| format!("{}: {err}", raw.display()))?;
     Ok(bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0)
         .collect())
 }
