@@ -127,8 +127,6 @@ struct Bound {
 pub fn frame_name(index: usize) -> String {
     format!("f{index:05}.svg")
 }
-/// One static SVG per frame at the bake fps: `f%05d.svg`.
-pub const FRAME_PATTERN: &str = "f%05d.svg";
 
 /// §5's `to frames at the render fps (default 25)` as ffmpeg wants it: the bake fps as a whole number, since the
 /// image2 demuxer takes an integer rate and no card is timed for a fractional one.

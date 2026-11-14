@@ -755,9 +755,6 @@ pub fn outputs_readout() -> &'static str {
     "narrate/ \u{2014} narration.json, the voice reference and the synthesis cache"
 }
 
-/// The Outputs folder button's tooltip: what pressing it DOES, deliberately not [`outputs_readout`] (it looked like a copy of a tooltip).
-pub const OUTPUTS_FOLDER_TIP: &str = "Open the narration folder";
-
 /// §1 **8** ▶ (prototype `takeQueue`): the takes from the red bar `at` on, the one the bar stands inside trimmed to begin there; with
 /// none after it, the recording from the bar to its end (`false`: not takes). Nothing when the bar is at or past the end.
 pub fn take_queue(takes: &[(f64, f64)], at: f64, duration: f64) -> (Vec<(f64, f64)>, bool) {

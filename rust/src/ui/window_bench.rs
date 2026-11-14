@@ -25,8 +25,6 @@ use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 /// §1's readout as the row draws it: the label is what `shell` computed, so this file adds no prefix of its own
 /// to it — §1 badge **15**'s word "Outputs:" is a separate label in front of the folder button (`window.rs`).
 const INPUTS_PREFIX: &str = "Inputs: ";
-/// §1's badge **15** is a folder button beside the count; its tooltip names what the button opens.
-const OUTPUTS_FOLDER_TIP: &str = "Open this project's output folder";
 
 /// Ask the next bench built in this thread to open on `index`. Snapshot-only seam; see
 /// [`BENCH_OPEN_ROW`].
@@ -540,7 +538,8 @@ pub(crate) fn paint_readouts(
             _ => String::new(),
         };
         outputs_folder.set_tooltip_text(Some(&format!(
-            "{OUTPUTS_FOLDER_TIP}: {}{page_tip}",
+            "{}: {}{page_tip}",
+            super::window::OUTPUTS_FOLDER_TIP,
             shell.output_dir(tree).display()
         )));
     }

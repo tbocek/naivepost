@@ -250,9 +250,6 @@ stretches are skipped as under ▶✂. Changes nothing that is saved.";
 /// ‹‹f/‹f/f›/f››: §A elides this, so the four share one sentence.
 pub const FRAME_TIP: &str = "step the red line by a frame (pauses) — Shift holds five";
 
-pub const CLEAR_TIP: &str = "Clear: take every kept stretch and every effect off the timeline, \
-leaving the recordings as they were loaded (↶ Undo brings them back)";
-
 pub const ZOOM_OUT_TIP: &str = "zoom the timeline out — it stops where the whole session is on \
 screen (the scroll wheel does the same, around the cursor)";
 
