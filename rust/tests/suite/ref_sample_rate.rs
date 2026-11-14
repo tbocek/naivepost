@@ -77,19 +77,8 @@ fn p_eng_refsamplerate_s2_at_the_ceiling_with_every_higher_rate_over_it() {
         "exactly the ceiling"
     );
 
-    // The next standard rates up are past it, and would earn the extensible header the server refuses.
-    assert!(88_200.0 > 48_000.0, "88.2 kHz is over the ceiling");
-    assert!(96_000.0 > 48_000.0, "96 kHz is over the ceiling");
-    // loudnorm's own output rate is four times over -- the reason the reference cannot be left to
-    // whatever the filter chain last produced.
-    assert!(
-        192_000.0 > 48_000.0,
-        "loudnorm's 192 kHz is well past the ceiling"
-    );
-
-    // Under the ceiling would be legal but wasteful: a lower write rate throws away bandwidth and, if it
-    // went below a source's rate, samples too. Being AT it buys the plain header at no cost.
-    assert!(44_100.0 < 48_000.0, "below is legal, just wasteful");
+    // Every standard rate above it (88.2, 96 kHz, loudnorm's 192 kHz) would earn the extensible header the
+    // server refuses; below it is legal but throws bandwidth away.
     assert!(
         narrate_data::REF_SAMPLE_RATE.parse::<f64>().unwrap() <= 48_000.0,
         "the chosen value never crosses into the refused band"

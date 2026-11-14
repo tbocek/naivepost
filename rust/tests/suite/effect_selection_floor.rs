@@ -191,10 +191,12 @@ fn p_eng_effectminselectionseconds_s5_one_bound_two_rows_and_four_other_floors()
     // volume form's Length (fx_volume::MIN_SECONDS), yet too short to be a marked stretch, so the press falls
     // through to the line. The two floors are different numbers precisely so that neither can stand in for the
     // other — which is what makes the borrowing observable here.
-    assert!(
-        fx_volume::MIN_SECONDS < cut_speed::MIN_MARKED_SECONDS,
-        "the form's floor must stay under the selection floor or this test proves nothing"
-    );
+    const {
+        assert!(
+            fx_volume::MIN_SECONDS < cut_speed::MIN_MARKED_SECONDS,
+            "the form's floor must stay under the selection floor or this test proves nothing"
+        )
+    };
     assert_ne!(
         fx_volume::press(Some((30.0, 30.1)), Some(99.0)),
         fx_volume::Pressed::Stretched { t: 30.0, dur: 0.1 },

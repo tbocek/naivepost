@@ -314,7 +314,7 @@ fn f2_7_s2_split_refuses_a_band_narrower_than_two_halves() {
         refused(cut_verbs::split(Some(&narrow), 0.0, &segs)),
         "nothing to split at 00:10 \u{2013} 00:10"
     );
-    assert!(MIN_SECONDS > 0.0, "the floor is a real number");
+    const { assert!(MIN_SECONDS > 0.0, "the floor is a real number") };
 }
 
 // --- － Remove --------------------------------------------------------------------------------------

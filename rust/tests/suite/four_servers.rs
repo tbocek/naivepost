@@ -270,7 +270,7 @@ fn sec_02_services_1_the_four_servers_s6_timeouts_and_cancel_context() {
         Some(Duration::from_secs(20))
     );
     assert_eq!(svc::UNLOAD_TIMEOUT, Duration::from_secs(20));
-    assert!(svc::UNLOAD_IS_BEST_EFFORT);
+    const { assert!(svc::UNLOAD_IS_BEST_EFFORT) };
 
     // Every kind rides the cancel context. The prototype left health, model lists, speech,
     // unload and the sd.cpp cancel off it, which is why a ⏹ during a long TTS call left the app

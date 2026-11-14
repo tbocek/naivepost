@@ -38,7 +38,7 @@ fn narration() -> Narration {
 fn p_policy_narrationrewrite_s1_off_is_the_default() {
     // P.policy.narrationRewrite defaults to off, so an untouched project never rewrites a line the
     // user may have edited. Both spellings of the default are pinned against each other.
-    assert!(!rw::REWRITE_DEFAULT);
+    const { assert!(!rw::REWRITE_DEFAULT) };
     let policy = project::Policy::default();
     assert!(!policy.narration_rewrite.value);
     assert_eq!(policy.narration_rewrite.origin, project::Origin::Default);

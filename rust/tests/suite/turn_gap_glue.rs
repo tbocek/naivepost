@@ -180,10 +180,12 @@ fn p_eng_turngapseconds_s5_neighbours_are_tighter_looser_and_differently_owned()
     // The TURN boundary is deliberately tighter than the WORD-GROUP boundary: a pause short enough to
     // keep one speaker talking can still be long enough that no word crosses it.
     assert_eq!(transcribe::MERGE_GAP, 0.7);
-    assert!(
-        transcribe::TURN_GLUE < transcribe::MERGE_GAP,
-        "a turn ends sooner than a word group does"
-    );
+    const {
+        assert!(
+            transcribe::TURN_GLUE < transcribe::MERGE_GAP,
+            "a turn ends sooner than a word group does"
+        )
+    };
 
     // P.eng.mergeNearSeconds (1.0, `transcribe::MERGE_NEAR`): how far a word sitting outside every
     // turn still reaches for a speaker — looser than the turn gap, because diarization edges are not

@@ -324,7 +324,7 @@ fn sec_08_produce_4_parameters_used_s5_three_frames_to_start_and_eight_at_most()
     assert!(!screen::add_image(&mut frames, "f8"));
     assert_eq!(frames.len(), 8);
     // The cap and the first-run count are one rule, not two numbers: seeding never overfills the row.
-    assert!(screen::FIRST_IMAGES <= screen::MAX_IMAGES);
+    const { assert!(screen::FIRST_IMAGES <= screen::MAX_IMAGES) };
 }
 
 // ---- S6: the settings are the project's own -------------------------------------------

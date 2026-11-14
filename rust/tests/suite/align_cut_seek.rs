@@ -268,10 +268,12 @@ fn p_eng_aligncutseekseconds_s5_neighbours_by_home_not_by_number() {
         params::find("P.eng.asrCutSeekSeconds").expect("asrCutSeekSeconds is catalogued");
     assert_eq!(asr_seek.spelled, "20");
     assert_eq!(asr_seek.from, "asr::SEEK_MAX");
-    assert!(
-        align::CUT_SEEK < asr::SEEK_MAX,
-        "the aligner slides far less far than the chunker"
-    );
+    const {
+        assert!(
+            align::CUT_SEEK < asr::SEEK_MAX,
+            "the aligner slides far less far than the chunker"
+        )
+    };
 
     // P.machine.alignChunkMaxSeconds (60) and P.machine.alignChunkMinSeconds (15): the window this
     // cut tiles, and the floor it halves down to. The reach is sized to stay live at that floor --
@@ -284,14 +286,18 @@ fn p_eng_aligncutseekseconds_s5_neighbours_by_home_not_by_number() {
         Some("align::MIN_PIECE"),
         "the halving floor is catalogued from the same constant"
     );
-    assert!(
-        2.0 * align::CUT_SEEK < align::MIN_PIECE,
-        "8 < 15: the reach keeps sliding when the window halves to its floor"
-    );
-    assert!(
-        2.0 * asr::SEEK_MAX >= align::MIN_PIECE,
-        "the chunker's reach would stop sliding at that floor -- which is fine for chunks, not for align"
-    );
+    const {
+        assert!(
+            2.0 * align::CUT_SEEK < align::MIN_PIECE,
+            "8 < 15: the reach keeps sliding when the window halves to its floor"
+        )
+    };
+    const {
+        assert!(
+            2.0 * asr::SEEK_MAX >= align::MIN_PIECE,
+            "the chunker's reach would stop sliding at that floor -- which is fine for chunks, not for align"
+        )
+    };
 
     // align::PAD (0.25) is a different thing again: how much of the quiet either side of a window's
     // sound goes up with it, so a word fading below the silence threshold is not clipped. It has no

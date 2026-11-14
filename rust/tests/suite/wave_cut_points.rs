@@ -124,10 +124,12 @@ fn sec_02_services_4_degraded_modes_s15_an_envelope_off_the_cache_gives_the_band
         RUN_BUCKETS as f64 / HZ >= wave_edges::SILENCE_MIN_SECONDS,
         "each quiet run must reach the minimum"
     );
-    assert!(
-        NOISE_SECONDS > wave_edges::TOLERANCE_SECONDS,
-        "the noise outstretches the reach"
-    );
+    const {
+        assert!(
+            NOISE_SECONDS > wave_edges::TOLERANCE_SECONDS,
+            "the noise outstretches the reach"
+        )
+    };
 
     let (_root, tree) = tree_with_cache("read", "lecture", 0.0);
     let envs = wave_edges::read_lanes(&tree, &sources());

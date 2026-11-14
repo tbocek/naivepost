@@ -127,10 +127,12 @@ fn p_eng_repeatskip_s4_the_bound_that_refuses_is_the_skip_not_the_share() {
         "alpha", "one", "two", "three", "XK9", "bravo", "charlie", "delta",
     ];
     assert!(pd::suffix_match(&tail, &beyond).is_none());
-    assert!(
-        pd::TAIL_MATCH_MIN < 1.0,
-        "a full-tail match would hide which bound refused; the share bar stays below 1"
-    );
+    const {
+        assert!(
+            pd::TAIL_MATCH_MIN < 1.0,
+            "a full-tail match would hide which bound refused; the share bar stays below 1"
+        )
+    };
 
     // The guard clause: an empty tail or an empty later take finds nothing, without walking anything.
     assert!(

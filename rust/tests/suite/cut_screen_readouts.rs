@@ -165,7 +165,7 @@ fn sec_05_cut_1_screen_s10_the_bands_and_the_red_line_are_the_heights_the_page_d
     assert_eq!(cut_screen::SCROLLBAR_DRAG_PX, 40.0);
 
     // What you grab is taller than what you read.
-    assert!(cut_screen::SELECTION_BAND_PX > cut_screen::RULER_PX);
+    const { assert!(cut_screen::SELECTION_BAND_PX > cut_screen::RULER_PX) };
 
     // "scrollbar (hidden when everything fits…)" — and exactly at the fit it is hidden.
     assert!(cut_screen::scrollbar_shown(5000.0, 1200.0));

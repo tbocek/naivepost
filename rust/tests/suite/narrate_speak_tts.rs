@@ -504,10 +504,12 @@ fn f4_4_s7_the_steps_run_in_order_and_a_refusal_touches_nothing_after_it() {
 /// restart forgets it and a remembered path names nothing — `bodies::VOICE_REF_REUPLOADED_EVERY_LINE`.
 #[test]
 fn f4_4_s8_the_reference_is_uploaded_for_every_single_line() {
-    assert!(
-        bodies::VOICE_REF_REUPLOADED_EVERY_LINE,
-        "the rule this test pins is the constant stating it"
-    );
+    const {
+        assert!(
+            bodies::VOICE_REF_REUPLOADED_EVERY_LINE,
+            "the rule this test pins is the constant stating it"
+        )
+    };
     let (root, tree) = temp_tree("s8-reupload");
     with_reference(&tree);
 

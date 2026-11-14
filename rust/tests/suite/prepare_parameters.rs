@@ -160,11 +160,11 @@ fn sec_04_prepare_4_parameters_used_s2_the_retake_numbers_are_the_ones_the_pass_
     );
 
     // The ceiling is a share, not seconds: it has to stay under one or every mark would be refused.
-    assert!(retakes::RETAKE_CEIL < 1.0);
+    const { assert!(retakes::RETAKE_CEIL < 1.0) };
     // A fragment is longer than the shortest thing that counts as an attempt at all.
-    assert!(retakes::RETAKE_FRAGMENT_SECONDS > retakes::RETAKE_MIN_SECONDS);
+    const { assert!(retakes::RETAKE_FRAGMENT_SECONDS > retakes::RETAKE_MIN_SECONDS) };
     // And a replacement is found within the reach, so the fragment rule can never out-reach it.
-    assert!(retakes::AGAIN_REACH_SECONDS < retakes::RETAKE_REACH_SECONDS);
+    const { assert!(retakes::AGAIN_REACH_SECONDS < retakes::RETAKE_REACH_SECONDS) };
 }
 
 // --- S3: the seam family ---------------------------------------------------------------------------
@@ -191,9 +191,9 @@ fn sec_04_prepare_4_parameters_used_s3_the_seam_numbers_are_the_join_pass_owns()
 
     // One rule read three ways: what a stretch may be off by is smaller than the most a join may remove,
     // and that in turn sits inside what is shown on either side of it.
-    assert!(textedit::SEAM_SNAP_WORDS < textedit::SEAM_MAX_WORDS);
-    assert!(textedit::SEAM_NOISE_WORDS < textedit::SEAM_MAX_WORDS);
-    assert!(textedit::SEAM_MAX_WORDS < textedit::SEAM_REACH_WORDS);
+    const { assert!(textedit::SEAM_SNAP_WORDS < textedit::SEAM_MAX_WORDS) };
+    const { assert!(textedit::SEAM_NOISE_WORDS < textedit::SEAM_MAX_WORDS) };
+    const { assert!(textedit::SEAM_MAX_WORDS < textedit::SEAM_REACH_WORDS) };
 
     // P.eng.keepReachWords — the hand edit's backward match, the same family of look-back.
     assert_eq!(
@@ -240,7 +240,7 @@ fn sec_04_prepare_4_parameters_used_s4_describe_s_frames_per_call_and_context_si
 
     // The context window is per side per source, so the brief it builds is bounded by segs × window
     // rather than by the whole recording: two segments within ten seconds either side.
-    assert!(describe::CTX_WINDOW_SECONDS > 0.0);
+    const { assert!(describe::CTX_WINDOW_SECONDS > 0.0) };
 }
 
 // --- S5: P.audio ------------------------------------------------------------------------------------
@@ -274,7 +274,7 @@ fn sec_04_prepare_4_parameters_used_s6_frames_workers_quality_and_scratch() {
         frames::WORKER_MIN_FRAMES.to_string()
     );
     // Four frames a worker at the ceiling is what "a tiny job is one process" means in practice.
-    assert!(frames::TINY_JOB_FRAMES <= frames::WORKER_MIN_FRAMES * frames::WORKERS_MAX);
+    const { assert!(frames::TINY_JOB_FRAMES <= frames::WORKER_MIN_FRAMES * frames::WORKERS_MAX) };
 
     // The scene pair that restarts the grid.
     assert_eq!(number("P.machine.sceneThreshold"), frames::SCENE_THRESHOLD);
