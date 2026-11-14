@@ -860,7 +860,6 @@ fn dial_task(task: &Task, log: &mut impl FnMut(&str)) -> Result<(), String> {
     let lane = crate::audio_task::source_lane(&source);
     let conf = crate::settings::read(&paths).unwrap_or_default();
     let language = task.args.get(1).cloned().unwrap_or_default();
-    let _ = &conf;
     // §F1.3 S1 first: the row's recording becomes `voice16k.wav` if it is not there yet, because every
     // step of the pass (and the duration probed below) counts samples of THAT file.
     let Some(tree) = tree else {

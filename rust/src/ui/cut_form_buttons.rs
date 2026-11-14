@@ -104,8 +104,6 @@ pub fn wire_live_fields(
         let stamp_key = key.clone();
         let fire = win.clone();
         let on_fire = commit.clone();
-        let on_outer = commit.clone();
-        let _ = &on_outer;
         entry.connect_changed(move |_| {
             let pending = CUT_PAGE.with(
                 |CutPage {

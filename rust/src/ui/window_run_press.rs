@@ -449,7 +449,6 @@ pub(crate) fn wire_play(
                 status.set_text(&bar.borrow().status);
                 return;
             }
-            let _ = &asked;
             // F0.7's second door on Narrate and Produce: the context is derived on a worker, and the step's ▶ is forwarded
             // (`tail`) once the derivation has landed on the session the step reads. The run stays open meanwhile, so ⏹
             // reaches it; a stop that came first leaves the policy derived and forwards nothing (first worker version: the

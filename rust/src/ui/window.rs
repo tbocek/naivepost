@@ -854,11 +854,7 @@ fn wire_switching(
 
         if owed {
             if let Some(tree) = tree.as_ref() {
-                if let Err(why) = narration::save_held(&held.borrow(), tree) {
-                    crate::ui::window_logs::say_failure(&format!(
-                        "!!! could not save the narration -- {why}"
-                    ));
-                }
+                save_held_narration(&held.borrow(), tree);
             }
         }
         // §F4.7 (Refit): the refit is work the app did, so it reaches disk even if nobody typed; the `owed` flush covers typing only.
@@ -869,11 +865,7 @@ fn wire_switching(
         {
             if moved + orphan > 0 {
                 if let Some(tree) = tree.as_ref() {
-                    if let Err(why) = narration::save_held(&held.borrow(), tree) {
-                        crate::ui::window_logs::say_failure(&format!(
-                            "!!! could not save the narration -- {why}"
-                        ));
-                    }
+                    save_held_narration(&held.borrow(), tree);
                     // The rows draw from the page's own copy: publish the refitted lines there too.
                     crate::ui::narrate_page::publish_lines(held.borrow().entries.clone());
                 }
@@ -898,6 +890,14 @@ fn wire_switching(
             guard.set(false);
         }
     });
+}
+
+/// Write the window's held narration, saying a failure in the log (03 §1: a write a person's action asks for never
+/// fails silently).
+fn save_held_narration(held: &narration::Narration, tree: &crate::layout::Tree) {
+    if let Err(why) = narration::save_held(held, tree) {
+        crate::ui::window_logs::say_failure(&format!("!!! could not save the narration -- {why}"));
+    }
 }
 
 pub use crate::ui::window_policy::{
