@@ -716,7 +716,8 @@ fn stored_title_band() -> TitleBox {
 
 pub fn session_tree() -> crate::layout::Tree {
     crate::layout::Tree::new(crate::startup::open_dir()).unwrap_or_else(|_| {
-        crate::layout::Tree::new(std::path::Path::new("session.naivepost")).unwrap()
+        crate::layout::Tree::new(std::path::Path::new("session.naivepost"))
+            .expect("the name ends in .naivepost")
     })
 }
 

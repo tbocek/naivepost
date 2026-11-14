@@ -308,7 +308,7 @@ pub fn fire_unload(kind: Kind) {
         };
         crate::cancel_leg::leg_finished();
     });
-    *UNLOADING.lock().unwrap() = Some(handle);
+    *UNLOADING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(handle);
 }
 
 /// The end-of-run housekeeping thread, kept so a stop can say whether one is still out there rather
@@ -321,7 +321,10 @@ pub fn drain_unload(budget: std::time::Duration) -> crate::cancel_leg::StoppedLe
     let stopped = crate::cancel_leg::await_stop(budget);
     // The handle is released either way: once the run is gone nothing downstream waits on this
     // thread, and joining here would put the 20 s ceiling back where §1 asked for none.
-    UNLOADING.lock().unwrap().take();
+    UNLOADING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
     crate::cancel_leg::StoppedLegs {
         waited: stopped.waited,
         legs: crate::cancel_leg::legs_outstanding(),

@@ -35,7 +35,7 @@ fn text_words(text: &str) -> Vec<String> {
 }
 
 static PAUSE_MARK: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| regex::Regex::new(r"\(pause [0-9.]+s\)").unwrap());
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\(pause [0-9.]+s\)").expect("a fixed pattern"));
 
 /// S2: which spoken words the edited text still holds, and how many of its words were never said. Walked from the end in both, since the edit is a deletion; matching forwards would let one mismatch misalign every word after it.
 pub fn keep_mask(words: &[String], out: &[String]) -> (Vec<bool>, usize) {
