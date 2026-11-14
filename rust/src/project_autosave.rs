@@ -110,7 +110,9 @@ pub fn tick(slot: &Rc<RefCell<Ticker>>) -> Tick {
         Some(text) => Tick::Failed(text.to_string()),
         None => Tick::Unchanged,
     };
-    if let Some(line) = said {
+    // A write that worked says nothing: while a project is set up every beat has a change, and the log filled
+    // with one line per two seconds. Only a failure is said.
+    if let Tick::Failed(line) = &outcome {
         crate::ui::window::log_line(line);
     }
     outcome

@@ -20,6 +20,14 @@ pub fn live_over(fallback: Provider) -> Provider {
         // verdict and Use rules a path a person can actually reach.
         crate::ui::settings::FETCH_KEY => fetch_models(typed),
         "audio" | "sd" => probe(key, typed),
+        // The video server speaks a job API of its own: asked for its state, with the key the settings hold.
+        "video" => {
+            let key = crate::settings::from_environment()
+                .and_then(|paths| crate::settings::read(&paths).ok())
+                .map(|conf| conf.video_key)
+                .unwrap_or_default();
+            crate::smooth::test(typed, &key)
+        }
         _ => fallback(key, typed),
     })
 }

@@ -61,6 +61,8 @@ pub const NAMED_SYMBOLIC_ICONS: &[&str] = &[
     "document-save-symbolic",
     "emblem-system-symbolic",
     "folder-symbolic",
+    "pan-down-symbolic",
+    "pan-end-symbolic",
     "help-about-symbolic",
     "list-add-symbolic",
     "list-remove-symbolic",

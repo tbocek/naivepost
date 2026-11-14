@@ -64,16 +64,19 @@ fn badge_scene() -> Option<usize> {
 /// picture panel draws.
 pub fn preview_row() -> usize {
     let cut_ = newest_review_cut();
-    let lens = badge_scene()
-        .map(|scene| cut_cam::scene_row(&cut_.segs[scene]))
-        .unwrap_or(0);
+    let form_open = super::cut_zoom_hand::zoom_form_open().is_some()
+        || super::cut_speed_hand::speed_form_open().is_some()
+        || super::cut_volume_hand::volume_form_open().is_some()
+        || super::cut_text_hand::text_form_open().is_some();
     crate::effect_overlap::preview_camera(
-        super::cut_zoom_hand::zoom_form_open().is_some()
-            || super::cut_speed_hand::speed_form_open().is_some()
-            || super::cut_volume_hand::volume_form_open().is_some()
-            || super::cut_text_hand::text_form_open().is_some(),
+        form_open,
         crate::ui::watched_row().map(|watched| watched as i32),
-        lens,
+        cut_cam::picture_row(
+            &cut_,
+            line_second(),
+            crate::ui::cut_hand::held_clip_or_edge().as_ref(),
+            form_open,
+        ),
     ) as usize
 }
 
@@ -146,9 +149,17 @@ pub fn row_spans(cut_: &Cut) -> Vec<crate::timeline::Recording> {
         .chain(cut_.lanes.iter().map(|lane| lane.name.clone()))
         .chain((0..cut_.nrows.max(0)).map(|row| format!("held-row-{row}")))
         .collect();
+    // A recording that is one of the session's own files is always kept: the name test below is for the cut's
+    // own row names (`cam<N>`, from 0), and a file has a name of its own. With files called `cam1` and `cam2`
+    // the name test alone kept `cam1` (it reads like row 2's name) and dropped `cam2`, so every scene shown from
+    // row 2 was looked up in a list without that camera and the preview showed the other one (10-interview).
+    let files: Vec<String> = crate::ui::window::session_sources()
+        .iter()
+        .map(|path| crate::audio_task::source_lane(path))
+        .collect();
     let held: Vec<crate::timeline::Recording> = held
         .into_iter()
-        .filter(|span| rows_now.contains(&span.base))
+        .filter(|span| files.contains(&span.base) || rows_now.contains(&span.base))
         .collect();
     // Nothing in the session list names a camera this cut shows — a declared take whose file the
     // cut never reads.

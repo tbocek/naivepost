@@ -58,6 +58,7 @@ pub const RUN_REFUSAL: &str = "a run is already active \u{2014} stop it first (\
 pub const NO_SOURCES_DIR: &str = "could not make the project's sources folder \u{2014} see log";
 /// S1's chooser title.
 pub const CHOOSER_TITLE: &str = "Add sources";
+pub const FOLDER_CHOOSER_TITLE: &str = "Add the files of a folder";
 /// S1's filter name, and the only kinds a source can be.
 pub const FILTER_NAME: &str = "Audio and video";
 
@@ -161,6 +162,19 @@ pub fn add_rows(
     files: &[PathBuf],
     copy: bool,
 ) -> Added {
+    add_rows_grouped(project, root, dir, files, copy, "")
+}
+
+/// [`add_rows`], each new row tagged with the group the box beside the button held at the press (§4);
+/// empty = no group. A file already in the list keeps the group it has.
+pub fn add_rows_grouped(
+    project: &mut Project,
+    root: &Path,
+    dir: &Path,
+    files: &[PathBuf],
+    copy: bool,
+    group: &str,
+) -> Added {
     let sources = dir.join("sources");
     let sizes: Vec<u64> = files.iter().map(|file| size(file)).collect();
     let total: u64 = sizes.iter().sum();
@@ -192,6 +206,7 @@ pub fn add_rows(
             path: written.clone(),
             footage: is_video(file),
             narrator: 1,
+            group: group.to_string(),
             ..Default::default()
         });
         paths.push(written);
@@ -394,4 +409,24 @@ fn part_beside(to: &Path) -> PathBuf {
 /// reported by the copy itself.
 fn size(path: &Path) -> u64 {
     fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
+}
+
+/// "Add folder…": the recordings and videos directly in `folder`, by name. Folders inside it are not read.
+pub fn media_in(folder: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = fs::read_dir(folder)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.is_file() && is_media(path))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    files
+}
+
+/// What "Add folder…" says of a folder that holds nothing to add.
+pub fn empty_folder_status(folder: &Path) -> String {
+    format!("no audio or video in {}", folder.display())
 }

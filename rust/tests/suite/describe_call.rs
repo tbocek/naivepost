@@ -265,6 +265,8 @@ impl Scene {
                 sepvoice: false,
                 tracks: vec![],
                 sound_off: false,
+                sound_from: Vec::new(),
+                group: String::new(),
             }],
             context: SCENE_CONTEXT.to_string(),
             ..Default::default()
@@ -336,6 +338,8 @@ impl Scene {
                     sepvoice: false,
                     tracks: vec![],
                     sound_off: false,
+                    sound_from: Vec::new(),
+                    group: String::new(),
                 }],
                 context: SCENE_CONTEXT.to_string(),
                 ..Default::default()
@@ -631,8 +635,8 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s5_what_is_on_scree
         "the User Context heads the message: {text}"
     );
     assert!(
-        log.iter().any(|line| line.contains("event log complete")),
-        "the run said what it finished: {log:?}"
+        !log.iter().any(|line| line.contains("event log complete")),
+        "a recording that went well says nothing in the log: {log:?}"
     );
 }
 
@@ -974,7 +978,7 @@ fn sec_03_shell_2_the_run_bar_the_describe_line_counts_the_stages_requests() {
         "{drive:?}"
     );
     for done in 0..=3 {
-        let want = format!("-- {done} of 3 requests");
+        let want = format!("\u{b7} {done}/3 requests");
         assert!(
             lines
                 .iter()
@@ -1043,6 +1047,8 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_speech_around_answers
                 sepvoice: false,
                 tracks: vec![],
                 sound_off: false,
+                sound_from: Vec::new(),
+                group: String::new(),
             },
             naivepost::project::Source {
                 path: "project:sources/commentary.wav".to_string(),
@@ -1051,6 +1057,8 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_speech_around_answers
                 sepvoice: false,
                 tracks: vec![],
                 sound_off: false,
+                sound_from: Vec::new(),
+                group: String::new(),
             },
         ],
         context: "a lecture on linear algebra".to_string(),
@@ -1143,7 +1151,8 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_the_reads_describe_is
         "a read answered in the round that asked costs no extra ask: {asks:?}"
     );
 
-    // Not a coincidence: the reads were offered on the ask, so the model had a reason to call one.
+    // §3.2: no read is OFFERED to describe (offered one, the model spent a request on it at nearly every chunk);
+    // a model that calls one anyway is still answered, which is what the rest of this test checks.
     let offered: Vec<String> = serde_json::from_str::<serde_json::Value>(&asks[0].body)
         .expect("a JSON body")["tools"]
         .as_array()
@@ -1151,12 +1160,11 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_the_reads_describe_is
         .iter()
         .filter_map(|tool| tool["function"]["name"].as_str().map(str::to_string))
         .collect();
-    for name in ["get_events", "get_frames", "get_context", "speech_around"] {
-        assert!(
-            offered.iter().any(|n| n == name),
-            "{name} is offered to describe: {offered:?}"
-        );
-    }
+    assert_eq!(
+        offered,
+        ["finish", "record_event", "set_state"],
+        "describe is offered its recording tools and nothing to read"
+    );
 
     // The read came back with the chunk's own readings, and not as an error.
     let answered = answer_of(&log, "get_events");
@@ -1363,4 +1371,211 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s12_a_describe_cache_hit_file
         before_wire,
         "and the hit cost no wire row either"
     );
+}
+
+/// A reply that only reads, as the model sends it: one `get_frames` and nothing recorded.
+fn only_a_read() -> String {
+    r#"{"choices":[{"message":{"content":"","tool_calls":[
+      {"function":{"name":"get_frames","arguments":"{\"from\":0,\"to\":80}"}}
+    ]}}]}"#
+        .to_string()
+}
+
+/// A reply that only reads is a question: its answer goes back in the next message and no attempt is spent.
+/// 10-interview (2026-11-12): the model opened every second chunk with `get_frames`; that reply was counted as
+/// one of the two attempts and its answer never reached the model, so two reads in a row failed the whole of
+/// Prepare three hours in ("answered 2 attempts without an EVENT for every frame of the chunk starting 480.0s").
+#[test]
+fn f1_7_a_reply_that_only_reads_is_answered_and_spends_no_attempt() {
+    let frames = 4;
+    let fake = Fake::start(only_a_read());
+    let scene = Scene::new("readfirst", frames, &fake.url);
+    // The model reads first, then answers: the fake changes its reply once the first ask has arrived.
+    let asks = fake.asks.clone();
+    let answer = fake.answer.clone();
+    std::thread::spawn(move || {
+        for _ in 0..2000 {
+            if asks
+                .lock()
+                .map(|row| !row.bodies.is_empty())
+                .unwrap_or(false)
+            {
+                *answer.lock().expect("the reply lock") = events_answer(4);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    });
+    let mut log = Vec::new();
+    walk(&scene, &mut |line| log.push(line.to_string()))
+        .expect("a chunk the model read before describing is described, not failed");
+    let asked = fake.waited(2);
+    assert!(
+        asked.len() >= 2 && asked.len() <= 1 + naivepost::describe_call::READ_ROUNDS as usize,
+        "one ask for the read, one for the answer: {}",
+        asked.len()
+    );
+    assert!(
+        asked[1].body.contains("get_frames answered:")
+            && asked[1].body.contains("record_event each FRAME"),
+        "the read's answer is in the next message, with the job said again"
+    );
+    assert!(
+        !asked[1].body.contains("have no EVENT yet"),
+        "a read is not told off as a failed answer"
+    );
+    let events = scene.events();
+    assert!(
+        events.contains("frame 1 of the take") && events.contains("frame 4 of the take"),
+        "{events}"
+    );
+}
+
+/// Reads are bounded: a model that does nothing but read still ends the chunk with a failure, after
+/// READ_ROUNDS free reads and then the usual attempts.
+#[test]
+fn f1_7_a_model_that_only_ever_reads_still_fails_the_chunk() {
+    let fake = Fake::start(only_a_read());
+    let scene = Scene::new("readonly", 4, &fake.url);
+    let walked = walk(&scene, &mut |_line| {});
+    assert!(walked.is_err(), "nothing was ever recorded");
+    let asked = fake.waited(1).len();
+    assert_eq!(
+        asked,
+        (naivepost::describe_call::READ_ROUNDS + naivepost::fix_transcripts::attempts()) as usize,
+        "the free reads, then the attempts"
+    );
+}
+
+/// A reply that records only the frames named, and nothing else.
+fn only_frames(frames: &[usize]) -> String {
+    let calls: Vec<String> = frames
+        .iter()
+        .map(|frame| {
+            format!(
+                "{{\"function\":{{\"name\":\"record_event\",\"arguments\":\"{{\\\"frame\\\":{frame},\\\"text\\\":\\\"frame {frame} of the take\\\"}}\"}}}}"
+            )
+        })
+        .collect();
+    format!(
+        "{{\"choices\":[{{\"message\":{{\"content\":\"\",\"tool_calls\":[{}]}}}}]}}",
+        calls.join(",")
+    )
+}
+
+/// What a reply recorded is kept: the next message names the frames still open, and the reply that closes them
+/// finishes the chunk. 10-interview (2026-11-12): the model recorded FRAME 1 of four and stopped, was told
+/// "3 frame(s) ... have no EVENT yet" with no numbers, recorded FRAME 1 again, and Prepare failed at 880 s.
+#[test]
+fn f1_7_a_partial_reply_is_kept_and_the_open_frames_are_named() {
+    let fake = Fake::start(only_frames(&[1, 2]));
+    let scene = Scene::new("partial", 4, &fake.url);
+    let asks = fake.asks.clone();
+    let answer = fake.answer.clone();
+    std::thread::spawn(move || {
+        for _ in 0..2000 {
+            if asks
+                .lock()
+                .map(|row| !row.bodies.is_empty())
+                .unwrap_or(false)
+            {
+                *answer.lock().expect("the reply lock") = only_frames(&[3, 4]);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    });
+    walk(&scene, &mut |_line| {}).expect("two partial replies make one whole chunk");
+    let asked = fake.waited(2);
+    let named = asked
+        .iter()
+        .find(|ask| ask.body.contains("have no EVENT yet"))
+        .expect("a message naming the open frames");
+    assert!(
+        named.body.contains("FRAME 3, FRAME 4")
+            && named.body.contains("recorded and kept")
+            && named.body.contains("FRAME 2: frame 2 of the take"),
+        "the open frames are named by number"
+    );
+    let events = scene.events();
+    for frame in 1..=4 {
+        assert!(
+            events.contains(&format!("frame {frame} of the take")),
+            "{events}"
+        );
+    }
+}
+
+/// Kept records are bounded too: a model that never closes another frame spends the attempts and fails the chunk.
+#[test]
+fn f1_7_a_model_that_never_closes_the_open_frames_still_fails_the_chunk() {
+    let fake = Fake::start(only_frames(&[2]));
+    let scene = Scene::new("stuck", 4, &fake.url);
+    assert!(
+        walk(&scene, &mut |_line| {}).is_err(),
+        "frames 3 and 4 never got an event"
+    );
+    assert_eq!(
+        fake.waited(1).len(),
+        1 + naivepost::fix_transcripts::attempts() as usize,
+        "the reply that made progress is free, the ones that made none are the attempts"
+    );
+}
+
+/// The words describe hears: the aligner's when the ASR model gave no word times (`words.json` then holds only the
+/// text), and the carrier's for a video that hears another row's sound. 10-interview: every chunk of both cameras
+/// was sent to the model as "(no speech during these frames)" although cam1 had 8948 aligned words.
+#[test]
+fn f1_7_describe_hears_the_aligned_words_and_a_lent_rows_carrier() {
+    let root = crate::common::temp_dir_tagged("describe-words");
+    let dir = root.join("demo.naivepost");
+    std::fs::create_dir_all(&dir).expect("the project folder");
+    let tree = naivepost::layout::Tree::new(&dir).expect("a tree");
+    let word = |text: &str, start: u64| naivepost::requests::Word {
+        word: text.to_string(),
+        start_sample: start,
+        end_sample: start + 1600,
+        ..Default::default()
+    };
+    naivepost::requests::write_words(
+        &tree,
+        "cam1",
+        &naivepost::requests::WordsDoc {
+            text: "hello there".into(),
+            words: Vec::new(),
+        },
+    )
+    .expect("words.json with the text alone");
+    naivepost::requests::write_aligned(
+        &tree,
+        "cam1",
+        &naivepost::requests::AlignedDoc {
+            words: vec![word("hello", 16000), word("there", 32000)],
+        },
+    )
+    .expect("words.aligned.json");
+    let heard = naivepost::describe_call::timed_words(&tree, "cam1");
+    assert_eq!(
+        heard.len(),
+        2,
+        "the aligner's words are the ones with times"
+    );
+
+    // cam2 hears cam1's sound and was written up as silence.
+    naivepost::requests::write_words(&tree, "cam2", &naivepost::requests::WordsDoc::default())
+        .expect("cam2's empty words.json");
+    assert!(naivepost::describe_call::timed_words(&tree, "cam2").is_empty());
+    std::fs::create_dir_all(tree.prepare_dir()).expect("prepare/");
+    std::fs::write(
+        naivepost::sync_sound::same_sound_path(&tree),
+        "cam2\tcam1\n",
+    )
+    .expect("same_sound.tsv");
+    let lent = naivepost::describe_call::timed_words(&tree, "cam2");
+    assert_eq!(
+        lent.len(),
+        2,
+        "a row that hears cam1's sound hears cam1's words"
+    );
+    assert_eq!(lent[0].word, "hello");
 }

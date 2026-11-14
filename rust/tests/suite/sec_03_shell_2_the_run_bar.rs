@@ -50,7 +50,7 @@ fn sec_03_shell_2_the_run_bar_s1_the_two_track_lines_join_with_a_spaced_middle_d
         // Track order: the speech track is 0 and the frames track is 1, so the finished track's line
         // comes first (§2: "0 = speech/describe, 1 = frames/fix").
         text,
-        format!("describe 1/2: chunk 4/12{TRACK_JOIN}speech done"),
+        format!("describe 1/2 \u{b7} chunk 4/12{TRACK_JOIN}speech done"),
         "§2's two lines, joined by the spaced middle dot"
     );
     assert!(
@@ -62,7 +62,7 @@ fn sec_03_shell_2_the_run_bar_s1_the_two_track_lines_join_with_a_spaced_middle_d
     let joined: Vec<&str> = text.split(TRACK_JOIN).collect();
     assert_eq!(
         joined,
-        vec!["describe 1/2: chunk 4/12", "speech done"],
+        vec!["describe 1/2 \u{b7} chunk 4/12", "speech done"],
         "the line splits back into the two tracks' lines on §2's joiner: {text:?}"
     );
 }
@@ -286,7 +286,7 @@ fn sec_03_shell_2_the_run_bar_s1_the_bar_is_the_two_tracks_summed_and_draws_no_w
     q.prog(TRACK_DESCRIBE, 1.0 / 12.0, "chunk 1/12");
     assert_eq!(
         q.text(),
-        "describe 1/2: chunk 1/12",
+        "describe 1/2 \u{b7} chunk 1/12",
         "the line goes to the status row"
     );
 }
@@ -529,7 +529,7 @@ fn check_a_run_turns_play_into_pause(app: &adw::Application) {
     );
     assert_eq!(
         ui::state(&window).status,
-        "describe 1/2: chunk 1/12",
+        "describe 1/2 \u{b7} chunk 1/12",
         "§2: the track's line goes to the status line, overwriting what was there"
     );
 

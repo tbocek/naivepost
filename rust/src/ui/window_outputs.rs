@@ -92,7 +92,7 @@ pub fn folder_opener() -> Opener {
         dialog.set_initial_folder(Some(&gio::File::for_path(&dir)));
         LAST_DIALOG.with(|last| *last.borrow_mut() = Some(dialog.clone()));
         dialog.open(
-            None::<&gtk::Window>,
+            crate::ui::window_policy::built_window().as_ref(),
             None::<&gio::Cancellable>,
             move |chosen: Result<gio::File, glib::Error>| {
                 let Some(path) = chosen.ok().and_then(|file| file.path()) else {

@@ -287,8 +287,8 @@ fn f1_6_s6_the_walk_moves_the_bar_while_the_gate_judges() {
     );
     assert!(
         inside.iter().any(|(_, line)| line
-            .contains("reading the text of lecture -- pass 2 of 2, ")
-            && line.contains(" of 1:00, ")),
+            .contains("reading the text of lecture \u{b7} pass 2/2 \u{b7} ")
+            && line.contains("/1:00 \u{b7} ")),
         "the status line says where the gate is: {seen:?}"
     );
 }
@@ -508,7 +508,7 @@ fn f1_6_s6_recordings_are_judged_side_by_side_up_to_the_servers_slots() {
     assert!(
         lines
             .iter()
-            .any(|line| line.contains("2 at once -- 3 of 3 recordings, ")
+            .any(|line| line.contains("2 at once \u{b7} 3/3 recordings, ")
                 && line.contains(" judge(s)")),
         "the status line counts the whole stage, not one row: {lines:?}"
     );
@@ -623,4 +623,113 @@ fn sec_03_shell_5_the_llm_row_says_the_servers_slots() {
     crate::common::park_env("XDG_CONFIG_HOME");
     crate::common::park_env("XDG_DATA_HOME");
     assert!(said.contains("4 slot(s)"), "{said}");
+}
+
+/// The back-off (F1.6 S6): a recording where nothing ever changes is looked at less and less often. An hour of two
+/// people at a table, where the pixel pass called 299 movements a scene change: after three in a row judged SAME
+/// one change per wait is judged, the wait doubling to the longest a change may go unseen, and the probes of the
+/// one scene stretch the same way. 10-interview (2026-11-12): 1105 judges, none of which found a change.
+#[test]
+fn f1_6_s6_a_recording_where_nothing_changes_is_judged_less_and_less_often() {
+    let rough: Vec<(f64, f64)> = (1..=299).map(|i| (i as f64 * 12.0, 1.5)).collect();
+    let duration = 3600.0;
+    let mut even = 0;
+    text_gate::run_backed(
+        &rough,
+        duration,
+        0.25,
+        text_gate::PROBE_GAP_S,
+        &mut |_, _| {
+            even += 1;
+            Ok(false)
+        },
+        &mut |_| {},
+    )
+    .expect("the gate runs");
+    let mut backed = 0;
+    let gate = text_gate::run_backed(
+        &rough,
+        duration,
+        0.25,
+        text_gate::UNSEEN_S,
+        &mut |_, _| {
+            backed += 1;
+            Ok(false)
+        },
+        &mut |_| {},
+    )
+    .expect("the gate runs");
+    assert!(
+        even >= 299 + 170,
+        "without the back-off every change and every 20 s is judged: {even}"
+    );
+    assert!(
+        backed * 5 < even,
+        "the back-off asks a fraction of that: {backed} against {even}"
+    );
+    assert!(gate.changes.is_empty(), "nothing changed: {gate:?}");
+    assert_eq!(
+        gate.dropped + gate.skipped,
+        299,
+        "every pixel change is judged SAME or skipped: {gate:?}"
+    );
+    assert!(gate.skipped > 200, "most were not judged: {gate:?}");
+    assert!(
+        text_gate::done_log("cam", &gate).contains("not judged"),
+        "the log says so"
+    );
+}
+
+/// The first CHANGED puts the gate back: a recording that goes quiet for ten minutes and then shows three slides
+/// has each of them found, the strongest pixel change of a wait being the one judged, and the probes back at 20 s.
+#[test]
+fn f1_6_s6_the_first_change_puts_the_back_off_back() {
+    // A until 900, then B, C, D a few seconds apart; the pixel pass saw the switches (score 30) among movements (1.5).
+    let text = |at: f64| match at {
+        t if t < 900.0 => "A",
+        t if t < 905.0 => "B",
+        t if t < 912.0 => "C",
+        _ => "D",
+    };
+    let mut rough: Vec<(f64, f64)> = (1..=74).map(|i| (i as f64 * 12.0, 1.5)).collect();
+    rough.extend([(900.0, 30.0), (905.0, 30.0), (912.0, 30.0)]);
+    rough.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    let gate = text_gate::run_backed(
+        &rough,
+        1200.0,
+        0.25,
+        text_gate::UNSEEN_S,
+        &mut |a, b| Ok(text(a) != text(b)),
+        &mut |_| {},
+    )
+    .expect("the gate runs");
+    let at: Vec<f64> = gate.changes.iter().map(|(at, _)| *at).collect();
+    for slide in [900.0, 905.0, 912.0] {
+        assert!(
+            at.iter().any(|t| (*t - slide).abs() <= 1.0),
+            "the slide at {slide}: {at:?}"
+        );
+    }
+    assert_eq!(at.len(), 3, "and nothing else: {at:?}");
+}
+
+/// A change the pixel pass never saw, in a stretch the probes had backed off over, is still found: the pair it
+/// falls in is CHANGED however long it is, and is halved down to the second.
+#[test]
+fn f1_6_s6_a_quiet_change_inside_a_long_wait_is_found_by_halving() {
+    let gate = text_gate::run_backed(
+        &[],
+        1800.0,
+        0.25,
+        text_gate::UNSEEN_S,
+        &mut |a, b| Ok((a < 1234.5) != (b < 1234.5)),
+        &mut |_| {},
+    )
+    .expect("the gate runs");
+    let at: Vec<f64> = gate.changes.iter().map(|(at, _)| *at).collect();
+    assert!(
+        at.len() == 1 && (1234.5..=1235.5).contains(&at[0]),
+        "{at:?}"
+    );
+    assert!(gate.calls < 60, "found with few judges: {}", gate.calls);
 }

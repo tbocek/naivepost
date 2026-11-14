@@ -6,6 +6,22 @@ use crate::cut::{Cut, Seg};
 use crate::cut_hear;
 use crate::timeline::Recording;
 
+/// Which row the preview's picture comes from when no row is watched. The picture is of the second under the
+/// red line, so the scene the LINE stands in decides: its camera is the one the cut shows there. The held scene
+/// decides only while an effect form is open (the form is about that scene) or when the line stands in no kept
+/// scene. First rewrite: the held scene always decided, so with one scene picked up and the line moved into the
+/// next, shown from the other camera, the preview showed the camera the cut does not show there (10-interview).
+pub fn picture_row(cut_: &Cut, line: f64, held: Option<&Seg>, form_open: bool) -> i32 {
+    let under_line = held_or_line_scene(cut_, Some(line), None);
+    let badge = held_or_line_scene(cut_, Some(line), held);
+    let scene = if form_open {
+        badge.or(under_line)
+    } else {
+        under_line.or(badge)
+    };
+    scene.map_or(0, |index| scene_row(&cut_.segs[index]))
+}
+
 /// F2.10 (`the scene under the line, or the held one`): which kept scene a lens or speaker badge means.
 pub fn held_or_line_scene(cut_: &Cut, line: Option<f64>, held: Option<&Seg>) -> Option<usize> {
     if let Some(held) = held {

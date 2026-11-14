@@ -114,9 +114,9 @@ fn p_eng_edgetaildb_s2_a_tail_within_the_threshold_is_followed() {
 /// S3: a tail deeper than the threshold is not the word, and nothing drags the cut into it.
 #[test]
 fn p_eng_edgetaildb_s3_a_tail_deeper_than_the_threshold_is_left_behind() {
-    // P.eng.edgeTailDB: the same plateau at 100 is ~27.5 dB under the 200 peak — well past twelve —
-    // so the walk stops dead at the aligner's end.
-    let e = edges(8.0, &[(1.0, 1.5, WORD), (1.5, 2.4, 100)]);
+    // P.eng.edgeTailDB: the envelope is linear, so twelve decibels under the 200 peak is a quarter of it,
+    // 50. A plateau at 40 is 14 dB down — past twelve — so the walk stops dead at the aligner's end.
+    let e = edges(8.0, &[(1.0, 1.5, WORD), (1.5, 2.4, 40)]);
     let w = word("stays", 1.0, 1.5);
     assert_eq!(
         e.end_after(&w, 4.0),
@@ -145,9 +145,9 @@ fn p_eng_edgetaildb_s3_a_tail_deeper_than_the_threshold_is_left_behind() {
 #[test]
 fn p_eng_edgetaildb_s4_the_threshold_is_the_words_own_peak_minus_twelve_decibels_not_an_absolute_level(
 ) {
-    // A quieter word, 140, puts the threshold at 140 − 44 = 96.
+    // A quieter word, 140, puts the threshold at a quarter of it: 35.
     // Exactly AT the threshold still counts: `sound` compares >=.
-    let at = edges(8.0, &[(1.0, 1.5, 140), (1.5, 2.0, 96)]);
+    let at = edges(8.0, &[(1.0, 1.5, 140), (1.5, 2.0, 35)]);
     assert_eq!(
         at.end_after(&word("stays", 1.0, 1.5), 4.0),
         2.0,
@@ -155,20 +155,20 @@ fn p_eng_edgetaildb_s4_the_threshold_is_the_words_own_peak_minus_twelve_decibels
     );
 
     // One byte UNDER and the tail is gone — the cut lands on the aligner's end.
-    let under = edges(8.0, &[(1.0, 1.5, 140), (1.5, 2.0, 95)]);
+    let under = edges(8.0, &[(1.0, 1.5, 140), (1.5, 2.0, 34)]);
     assert_eq!(
         under.end_after(&word("stays", 1.0, 1.5), 4.0),
         1.5,
         "one byte under and the tail is gone"
     );
 
-    // So 96 is the word here and not under a 200 peak (where the threshold is 156): the bound travels
+    // So 35 is the word here and not under a 200 peak (where the threshold is 50): the bound travels
     // with the word, which is why it cannot be written as an absolute level.
-    let loud = edges(8.0, &[(1.0, 1.5, WORD), (1.5, 2.0, 96)]);
+    let loud = edges(8.0, &[(1.0, 1.5, WORD), (1.5, 2.0, 35)]);
     assert_eq!(
         loud.end_after(&word("stays", 1.0, 1.5), 4.0),
         1.5,
-        "96 is not the word under a 200 peak"
+        "35 is not the word under a 200 peak"
     );
 }
 
@@ -176,8 +176,8 @@ fn p_eng_edgetaildb_s4_the_threshold_is_the_words_own_peak_minus_twelve_decibels
 /// and each neighbouring constant answers a different question.
 #[test]
 fn p_eng_edgetaildb_s5_the_tail_threshold_belongs_to_the_fenced_side_and_is_not_its_neighbours() {
-    // The s3 envelope: the plateau at 100 is NOT the word to `end_after`...
-    let e = edges(8.0, &[(1.0, 1.5, WORD), (1.5, 2.4, 100)]);
+    // The s3 envelope: the plateau at 40 is NOT the word to `end_after`...
+    let e = edges(8.0, &[(1.0, 1.5, WORD), (1.5, 2.4, 40)]);
     let w = word("stays", 1.0, 1.5);
     assert_eq!(e.end_after(&w, 4.0), 1.5);
     // ...but plain SOUND to `end_before`, which judges against the room floor (24), never against

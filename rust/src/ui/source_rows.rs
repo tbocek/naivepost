@@ -20,10 +20,156 @@ pub struct Rows {
 }
 
 pub fn append_all(rows: &Rows) {
-    let count = rows.session.borrow().sources.len();
-    for index in 0..count {
-        rows.list.append(&row_at(rows, index));
+    let lines = sources::lines(&rows.session.borrow());
+    for line in lines {
+        match line {
+            sources::Line::Row(index) => rows.list.append(&row_at(rows, index)),
+            sources::Line::Group { name, members } => {
+                rows.list.append(&group_row(rows, &name, members.len()));
+                let folded = sources::is_folded(&rows.session.borrow(), &name);
+                for index in members {
+                    let row = row_at(rows, index);
+                    // Under its header: stepped in, and hidden while the group is folded.
+                    row.set_margin_start(GROUP_INDENT);
+                    row.set_visible(!folded);
+                    rows.list.append(&row);
+                }
+            }
+        }
     }
+}
+
+/// How far a group's rows stand in from its header.
+pub const GROUP_INDENT: i32 = 24;
+
+/// §4's group header: the fold arrow, then the row's own controls in the row's own order, each setting
+/// every file of the group. A control is there only when a file of the group has it.
+pub fn group_row(rows: &Rows, group: &str, files: usize) -> gtk::ListBoxRow {
+    let session = rows.session.clone();
+    let row = gtk::ListBoxRow::new();
+    row.set_widget_name(&format!("source-group-{group}"));
+    let box_ = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+
+    let fold = icon_button(
+        if sources::is_folded(&session.borrow(), group) { "pan-end-symbolic" } else { "pan-down-symbolic" },
+        &format!("group-fold-{group}"),
+        sources::GROUP_FOLD_TIP,
+    );
+    {
+        let (rows, group) = (rows.clone(), group.to_string());
+        fold.connect_clicked(move |_| {
+            let folded = sources::is_folded(&rows.session.borrow(), &group);
+            sources::set_folded(&mut rows.session.borrow_mut(), &group, !folded);
+            repaint(&rows);
+        });
+    }
+    box_.append(&fold);
+
+    let has_video = sources::group_any(&session.borrow(), group, sources::is_video_row);
+    if has_video {
+        let footage = icon_toggle(FOOTAGE_ICON, &format!("group-footage-{group}"), sources::FOOTAGE_TIP);
+        footage.set_active(sources::group_all(&session.borrow(), group, |source| {
+            sources::is_video_row(source).then_some(source.footage)
+        }));
+        let (rows_, group_) = (rows.clone(), group.to_string());
+        footage.connect_clicked(move |button| {
+            let (rows, group) = (&rows_, &group_);
+            let on = button.is_active();
+            let set = sources::group_set_footage(&mut rows.session.borrow_mut(), group, on);
+            repaint(rows);
+            rows.status.set_text(&format!(
+                "group {group}: {set} video(s) {}",
+                if on { "footage" } else { "not footage" }
+            ));
+        });
+        box_.append(&footage);
+
+        let sound = icon_toggle(SOUND_ICON, &format!("group-sound-{group}"), sources::SOUND_TIP);
+        sound.set_active(sources::group_all(&session.borrow(), group, |source| {
+            sources::is_video_row(source).then_some(!source.sound_off)
+        }));
+        let (rows, group) = (rows.clone(), group.to_string());
+        sound.connect_clicked(move |button| {
+            let on = button.is_active();
+            let set = sources::group_set_own_sound(&mut rows.session.borrow_mut(), &group, on);
+            repaint(&rows);
+            rows.status.set_text(&format!(
+                "group {group}: {set} video(s), {}",
+                if on {
+                    "their own sound is used"
+                } else {
+                    "their own sound is off \u{2014} they hear the separate recording"
+                }
+            ));
+        });
+        box_.append(&sound);
+    }
+
+    let voice = icon_button("", &format!("group-narrator-{group}"), sources::NARRATOR_TIP);
+    let face = gtk::Box::new(gtk::Orientation::Horizontal, 3);
+    face.append(&gtk::Image::from_icon_name(NARRATOR_ICON));
+    let voice_face = gtk::Label::new(Some(&sources::group_voice_face(sources::group_voice(
+        &session.borrow(),
+        group,
+    ))));
+    voice_face.set_widget_name(&format!("group-narrator-face-{group}"));
+    face.append(&voice_face);
+    voice.set_child(Some(&face));
+    {
+        let (rows, group) = (rows.clone(), group.to_string());
+        voice.connect_clicked(move |_| {
+            let slot = sources::group_cycle_voice(&mut rows.session.borrow_mut(), &group);
+            repaint(&rows);
+            rows.status.set_text(&format!("group {group}: narrator {slot}"));
+        });
+    }
+    box_.append(&voice);
+
+    let label = gtk::Label::new(Some(&sources::group_face(group, files)));
+    label.set_widget_name(&format!("group-name-{group}"));
+    label.add_css_class("heading");
+    label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    label.set_hexpand(true);
+    label.set_xalign(0.0);
+    box_.append(&label);
+
+    if sources::group_any(&session.borrow(), group, sources::separable) {
+        let separate = icon_toggle(SEPARATE_ICON, &format!("group-separate-{group}"), sources::SEPARATE_TIP);
+        separate.set_active(sources::group_all(&session.borrow(), group, |source| {
+            sources::separable(source).then_some(source.sepvoice)
+        }));
+        let (rows, group) = (rows.clone(), group.to_string());
+        separate.connect_clicked(move |button| {
+            let on = button.is_active();
+            let set = sources::group_set_sepvoice(&mut rows.session.borrow_mut(), &group, on);
+            repaint(&rows);
+            rows.status.set_text(&format!(
+                "group {group}: {set} file(s), {}",
+                if on { "voice split off on \u{25b6}" } else { "used as they stand" }
+            ));
+        });
+        box_.append(&separate);
+    }
+
+    let remove = icon_button(
+        "user-trash-symbolic",
+        &format!("group-remove-{group}"),
+        sources::GROUP_REMOVE_TIP,
+    );
+    {
+        let (rows, group) = (rows.clone(), group.to_string());
+        remove.connect_clicked(move |_| {
+            let gone = sources::group_remove(&mut rows.session.borrow_mut(), &group);
+            let left = rows.session.borrow().sources.len();
+            repaint(&rows);
+            rows.status
+                .set_text(&sources::group_removal_status(&group, gone, left));
+        });
+    }
+    box_.append(&remove);
+
+    row.set_child(Some(&box_));
+    row
 }
 
 pub fn repaint(rows: &Rows) {
@@ -191,8 +337,20 @@ pub fn row_at(rows: &Rows, index: usize) -> gtk::ListBoxRow {
     if controls.contains(&Control::Sound) {
         let sound = icon_toggle(SOUND_ICON, &format!("sound-{index}"), sources::SOUND_TIP);
         sound.set_active(!source.sound_off);
-        wire_sound(&sound, session.clone(), &rows.status, index, name.clone());
+        let from = sound_from_chooser(&source, session.clone(), &rows.status, index, name.clone());
+        from.set_visible(
+            source.sound_off && !sources::sound_recordings(&session.borrow()).is_empty(),
+        );
+        wire_sound(
+            &sound,
+            &from,
+            session.clone(),
+            &rows.status,
+            index,
+            name.clone(),
+        );
         box_.append(&sound);
+        box_.append(&from);
     }
 
     let narrator = icon_button("", &format!("narrator-{index}"), sources::NARRATOR_TIP);
@@ -256,6 +414,56 @@ pub fn row_at(rows: &Rows, index: usize) -> gtk::ListBoxRow {
         name.clone(),
     );
     box_.append(&separate);
+
+    // §4's groups: − takes a grouped file out; a flat file has a dropdown of the groups that stand.
+    if !source.group.is_empty() {
+        let ungroup = icon_button(
+            "list-remove-symbolic",
+            &format!("ungroup-{index}"),
+            sources::UNGROUP_TIP,
+        );
+        let (rows_, name_) = (rows.clone(), name.clone());
+        ungroup.connect_clicked(move |_| {
+            let left = sources::leave_group(&mut rows_.session.borrow_mut(), index);
+            if let Some(group) = left {
+                repaint(&rows_);
+                rows_.status
+                    .set_text(&format!("{name_}: out of group {group}"));
+            }
+        });
+        box_.append(&ungroup);
+    } else {
+        let standing = sources::groups(&session.borrow());
+        if !standing.is_empty() {
+            let chooser = gtk::MenuButton::new();
+            chooser.set_widget_name(&format!("to-group-{index}"));
+            chooser.add_css_class("flat");
+            chooser.set_icon_name("list-add-symbolic");
+            // A menu button's frame is its inner button's: the class alone left a box around the +.
+            chooser.set_has_frame(false);
+            chooser.set_tooltip_text(Some(sources::TO_GROUP_TIP));
+            let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            let popover = gtk::Popover::new();
+            for group in standing {
+                let pick = gtk::Button::with_label(&group);
+                pick.set_widget_name(&format!("to-group-{index}-{group}"));
+                pick.add_css_class("flat");
+                let (rows_, name_, popover_) = (rows.clone(), name.clone(), popover.clone());
+                pick.connect_clicked(move |_| {
+                    popover_.popdown();
+                    if sources::join_group(&mut rows_.session.borrow_mut(), index, &group) {
+                        repaint(&rows_);
+                        rows_.status
+                            .set_text(&format!("{name_}: in group {group}"));
+                    }
+                });
+                list.append(&pick);
+            }
+            popover.set_child(Some(&list));
+            chooser.set_popover(Some(&popover));
+            box_.append(&chooser);
+        }
+    }
 
     let remove = icon_button(
         "user-trash-symbolic",
@@ -367,16 +575,62 @@ fn wire_footage(
     });
 }
 
+/// §4's sound chooser: beside the sound button while it is off, a tick per sound recording of the list. Its
+/// face says what the video hears ("auto", the recording's name, "2 recordings").
+fn sound_from_chooser(
+    source: &crate::project::Source,
+    session: Rc<RefCell<Project>>,
+    status: &gtk::Label,
+    index: usize,
+    name: String,
+) -> gtk::MenuButton {
+    let chooser = gtk::MenuButton::new();
+    chooser.set_widget_name(&format!("sound-from-{index}"));
+    chooser.add_css_class("flat");
+    chooser.set_label(&sources::sound_from_face(&source.sound_from));
+    chooser.set_tooltip_text(Some(sources::SOUND_FROM_TIP));
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    for recording in sources::sound_recordings(&session.borrow()) {
+        let tick = gtk::CheckButton::with_label(&recording);
+        tick.set_widget_name(&format!("sound-from-{index}-{recording}"));
+        tick.set_active(source.sound_from.contains(&recording));
+        let (session, status, face, name) = (
+            session.clone(),
+            status.clone(),
+            chooser.clone(),
+            name.clone(),
+        );
+        tick.connect_toggled(move |tick| {
+            let mut project = session.borrow_mut();
+            if sources::set_sound_link(&mut project, index, &recording, tick.is_active()) {
+                let linked = project.sources[index].sound_from.clone();
+                face.set_label(&sources::sound_from_face(&linked));
+                status.set_text(&sources::sound_from_status(&name, &linked));
+            }
+        });
+        list.append(&tick);
+    }
+    let popover = gtk::Popover::new();
+    popover.set_child(Some(&list));
+    chooser.set_popover(Some(&popover));
+    chooser
+}
+
 fn wire_sound(
     sound: &gtk::ToggleButton,
+    from: &gtk::MenuButton,
     session: Rc<RefCell<Project>>,
     status: &gtk::Label,
     index: usize,
     name: String,
 ) {
     let status = status.clone();
+    let from = from.clone();
     sound.connect_clicked(move |button| {
         if sources::set_own_sound(&mut session.borrow_mut(), index, button.is_active()) {
+            from.set_visible(
+                !button.is_active() && !sources::sound_recordings(&session.borrow()).is_empty(),
+            );
             status.set_text(&format!(
                 "{name}: {}",
                 if button.is_active() {

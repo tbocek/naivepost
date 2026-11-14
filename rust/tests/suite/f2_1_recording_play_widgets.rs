@@ -124,6 +124,8 @@ fn cut_window(app: &adw::Application, tag: &str) -> (adw::ApplicationWindow, Pat
         sepvoice: false,
         tracks: vec![],
         sound_off: false,
+        sound_from: Vec::new(),
+        group: String::new(),
     }];
     release_last_window();
     let window = ui::build_window(app, &model, "Prepare");

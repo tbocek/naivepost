@@ -261,10 +261,11 @@ fn check_a_track_press_places_the_line(app: &adw::Application) {
         outcome.clears_selection,
         "every track press clears the selection"
     );
+    // S1 (new): the line landed inside a kept scene, so the press chooses no camera, and the outcome the caller
+    // forwards to the row's plate says so too.
     assert_eq!(
-        outcome.watches,
-        Some(cut_line::PICTURE_ROW),
-        "on the picture band, the row is watched"
+        outcome.watches, None,
+        "inside a kept scene the press watches no row"
     );
     assert!(
         outcome.takes_scene,
@@ -376,10 +377,11 @@ fn check_a_real_click_clears_watches_and_a_hold_nudges_instead_of_stepping(app: 
         ui::selection().is_none(),
         "and S1 cleared the band that was up"
     );
+    // S1 (new): the line landed inside a kept scene, so no row is watched; the preview shows the cut's camera.
     assert_eq!(
         ui::watched_row(),
-        Some(cut_line::PICTURE_ROW),
-        "S1 stored the watched picture row"
+        None,
+        "a press inside a kept scene chooses no camera"
     );
     let held = ui::cut_hand::held_clip().expect("landing on a scene's picture took it in hand");
     assert_eq!(
@@ -644,7 +646,7 @@ fn check_a_real_band_press_uses_where_the_pointer_landed(app: &adw::Application)
         "row 0's middle ({row_y}) is inside the {band_px} px band this window laid out"
     );
 
-    // (a) On the picture row, inside the painted clip: the line goes to THAT second and row 0 is watched.
+    // (a) On the picture row, inside the painted clip: the line goes to THAT second and no row is watched.
     gesture.emit_by_name::<()>("released", &[&1i32, &inside_x, &row_y]);
     settle();
     let expected = pressed_at;
@@ -653,10 +655,12 @@ fn check_a_real_band_press_uses_where_the_pointer_landed(app: &adw::Application)
         "the band press put the line at the pixel it was given: {} vs {expected}",
         ui::line_position().t
     );
+    // S1 (new): inside a painted clip the press chooses no camera; the preview shows the cut's own row there.
+    let _ = painted_row;
     assert_eq!(
         ui::watched_row(),
-        Some(painted_row),
-        "and watched the row the pointer was on"
+        None,
+        "inside a kept scene the press watches no row"
     );
 
     // (b) In the gutter (§B's left strip of the band): NOTHING moves and nothing is watched. This branch

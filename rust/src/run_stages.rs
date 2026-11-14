@@ -133,6 +133,12 @@ pub fn plan(step: run::Step, project: &Project) -> Vec<Stage> {
             if !who.tasks.is_empty() {
                 stages.push(who);
             }
+            // §F1.17 after everything a cut needs: smoothing a choppy recording takes a second a picture, and
+            // nothing made before it reads the pictures it replaces.
+            let smooth = crate::smooth::stage(project);
+            if !smooth.tasks.is_empty() {
+                stages.push(smooth);
+            }
             stages
         }
         run::Step::Suggest => Vec::new(),
@@ -488,6 +494,10 @@ where
         queue.push(stage.track, stage.tasks.len(), stage.kind);
         on_queue(queue, stage.name);
         let total = stage.tasks.len();
+        // The change of stage is what the log is read for; a stage with nothing to do changes nothing.
+        if total > 0 {
+            log(&crate::log_shown::stage_line(stage.name, stage.phase, stage.of));
+        }
         // The walk's own position. A stop reports THIS, not an arithmetic guess off the loop index:
         // a run stopped between two tasks leaves exactly the tasks that were never reached.
         let mut progress = Progress::at_start(total);
@@ -609,6 +619,19 @@ where
             }
             if task.program == crate::sync_sound::SYNC_TASK {
                 if let Err(error) = crate::sync_sound::run_task(task, &mut log) {
+                    return ended_by(&stop_flag, stage.name, error, ran, progress.left);
+                }
+                ran += 1;
+                progress = progress.advanced();
+                queue.prog(stage.track, stage_at(stage, progress.done), &label);
+                continue;
+            }
+            if task.program == crate::smooth::SMOOTH_TASK {
+                let done = progress.done;
+                let mut reached = |within: f64, words: &str| {
+                    report_within(queue, on_queue, stage, &label, done, within, words);
+                };
+                if let Err(error) = crate::smooth::run_task(task, &mut log, &mut reached) {
                     return ended_by(&stop_flag, stage.name, error, ran, progress.left);
                 }
                 ran += 1;
@@ -920,3 +943,9 @@ pub fn spawn_task(
     combined.push_str(&String::from_utf8_lossy(&out.stderr));
     Err(subprocess::failure(&task.program, &owned, &combined))
 }
+
+/// Prepare's status line before its first stage: the job's name and what is being waited for.
+pub const BEFORE_JOB: &str = "prepare";
+pub const BEFORE_POLICY: &str = "reading the User Context";
+pub const BEFORE_AUDIO: &str = "asking the audio server";
+pub const BEFORE_PLAN: &str = "planning the stages";

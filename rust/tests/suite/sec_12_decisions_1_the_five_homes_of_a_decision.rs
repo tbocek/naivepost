@@ -266,6 +266,7 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s4_walk_back_is_audited_and_n
         silences: vec![(30.0, 40.0)],
         snap_points: vec![(10.4, Candidate::WordEdge), (19.6, Candidate::WordEdge)],
         marks: vec![],
+        words: Vec::new(),
     };
     assert_eq!(
         suggest::walk_back_audit(&walked),
@@ -288,6 +289,7 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s4_walk_back_is_audited_and_n
         silences: vec![],
         snap_points: vec![],
         marks: vec![],
+        words: Vec::new(),
     };
     let why =
         suggest::walk_back_audit(&blind).expect_err("a walk with no snap points cannot run unseen");

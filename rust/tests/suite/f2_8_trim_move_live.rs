@@ -144,6 +144,8 @@ fn cut_window(
         sepvoice: false,
         tracks: vec![],
         sound_off: false,
+        sound_from: Vec::new(),
+        group: String::new(),
     }];
     let window = ui::build_window(app, &model, "Prepare");
     hold_last_window(window.clone());

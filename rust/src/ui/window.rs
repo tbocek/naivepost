@@ -363,7 +363,7 @@ pub fn build_window_at(
         let view = log_view.clone();
         move |log| {
             if log.is_expanded() {
-                super::log_paint::open_at_end(&view, &window_logs());
+                super::log_paint::open_at_end(&view, &crate::log_shown::shown(&window_logs()));
             }
         }
     });
@@ -482,6 +482,16 @@ the Produce settings",
     // Handed over rather than found by name: `page_box` runs once per tab, so `find` would return an arbitrary page's button.
     if let Some(add_) = prepare_add {
         wire_add(&window, &add_, &bar, &status, &session);
+        // Its neighbour on the same row, found from the button handed over (not by name across pages).
+        let mut beside = add_.next_sibling();
+        while let Some(each) = beside {
+            if each.widget_name() == "add-folder-button" {
+                if let Ok(folder) = each.clone().downcast::<gtk::Button>() {
+                    crate::ui::window_project::wire_add_folder(&window, &folder, &bar, &status);
+                }
+            }
+            beside = each.next_sibling();
+        }
     }
 
     box_.append(&header);

@@ -135,7 +135,7 @@ fn ask_new_project(status: &gtk::Label, root: &Path, open: &Path, session: &Rc<R
     let root = root.to_path_buf();
     let session = session.clone();
     dialog.save(
-        None::<&gtk::Window>,
+        crate::ui::window_policy::built_window().as_ref(),
         None::<&gio::Cancellable>,
         move |chosen: Result<gio::File, glib::Error>| {
             // An error is a dismissal (GTK reports cancel that way).
@@ -167,7 +167,7 @@ pub fn last_open_ask_for_test() -> Option<gtk::FileDialog> {
 
 /// Prepare's button that adds files (F0.12); every added file is copied into the project, so there is no
 /// tick beside it. The ellipsis is the single character §1's screenshot shows.
-pub(crate) const ADD_LABEL: &str = "Add source files…";
+pub(crate) const ADD_LABEL: &str = "Files…";
 
 pub(crate) const RESCAN_TIP: &str = "Rescan inputs and outputs";
 
@@ -230,6 +230,78 @@ pub(crate) fn wire_add(
         }
         ask_add_sources(&window, &status, &session);
     });
+}
+
+/// "Add folder…": the same refusal as Add, then a folder chooser; every recording and video directly in each
+/// picked folder goes through [`add_files`], so the group box, the copy and the bar are Add's own.
+pub(crate) fn wire_add_folder(
+    window: &adw::ApplicationWindow,
+    button: &gtk::Button,
+    bar: &Rc<RefCell<run::RunBar>>,
+    status: &gtk::Label,
+) {
+    let window = window.clone();
+    let bar = bar.clone();
+    let status = status.clone();
+    button.connect_clicked(move |_| {
+        if let Err(reason) = add_sources::press(bar.borrow().running.is_some()) {
+            status.set_text(reason);
+            return;
+        }
+        ask_add_folder(&window, &status);
+    });
+}
+
+#[expect(
+    deprecated,
+    reason = "the same GtkFileChooser API every chooser in the app keeps"
+)]
+fn ask_add_folder(window: &adw::ApplicationWindow, status: &gtk::Label) {
+    let chooser = gtk::FileChooserNative::builder()
+        .title(add_sources::FOLDER_CHOOSER_TITLE)
+        .modal(true)
+        .action(gtk::FileChooserAction::SelectFolder)
+        .build();
+    chooser.set_accept_label(Some("Add"));
+    chooser.set_cancel_label(Some("Cancel"));
+    chooser.set_select_multiple(true);
+    if let Some(dir) = crate::ui::new_apply::chooser_dir() {
+        let _ = chooser.set_current_folder(Some(&gio::File::for_path(&dir)));
+    }
+    let window = window.clone();
+    let status = status.clone();
+    chooser.connect_response(move |chooser, response| {
+        if response != gtk::ResponseType::Accept {
+            return;
+        }
+        let folders: Vec<std::path::PathBuf> = chooser
+            .files()
+            .iter::<gio::File>()
+            .flatten()
+            .filter_map(|file| file.path())
+            .collect();
+        add_folders(&window, &status, &folders);
+    });
+    crate::ui::chooser_hold::show(&chooser);
+}
+
+/// The seam a widget test drives: what the folder chooser's answer does.
+pub fn add_folders(
+    window: &adw::ApplicationWindow,
+    status: &gtk::Label,
+    folders: &[std::path::PathBuf],
+) -> bool {
+    let files: Vec<std::path::PathBuf> = folders
+        .iter()
+        .flat_map(|folder| add_sources::media_in(folder))
+        .collect();
+    if files.is_empty() {
+        if let Some(first) = folders.first() {
+            status.set_text(&add_sources::empty_folder_status(first));
+        }
+        return false;
+    }
+    add_files(window, &files)
 }
 
 /// S1's chooser: titled for adding, filtered to audio and video, accepting a whole card at once. A headless
@@ -363,6 +435,11 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
     };
     // F0.12 S2: every added file comes inside the project.
     let copy = true;
+    // §4: the group the box holds NOW, at the press; what is typed while the copy runs is for the next add.
+    let group = find_widget_by_name(window.upcast_ref(), "add-sources-group")
+        .and_then(|widget| widget.downcast::<gtk::Entry>().ok())
+        .map(|entry| crate::sources::group_name(&entry.text()))
+        .unwrap_or_default();
     let root = std::env::current_dir().unwrap_or_default();
     let dir = startup::open_dir();
     // S0 again at the seam: pressed while a run is on, it says the sentence and stops before any byte moves.
@@ -411,12 +488,13 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
             }
             // The bytes are in (the worker's `copy_one`); only the row is added here, so a mended copy is
             // never written over by a second byte-for-byte copy.
-            let answer = add_sources::add_rows(
+            let answer = add_sources::add_rows_grouped(
                 &mut session.borrow_mut(),
                 &root,
                 &dir,
                 std::slice::from_ref(&landed.file),
                 copy,
+                &group,
             );
             let (went_in, already) = counted.get();
             counted.set((
@@ -542,6 +620,15 @@ fn draw_new_rows(
     else {
         return;
     };
+    // With a group in the list a new file may belong under a header drawn earlier: the list is drawn again.
+    if session.borrow().sources.iter().any(|source| !source.group.is_empty()) {
+        source_rows::repaint(&source_rows::Rows {
+            session: Rc::clone(session),
+            status: status.clone(),
+            list: list.clone(),
+        });
+        return;
+    }
     // Rows are counted with the same widget-tree walk the rest of this module uses.
     let drawn = list
         .observe_children()
@@ -618,7 +705,7 @@ fn ask_open_project(
     let status = status.clone();
     let session = session.clone();
     dialog.select_folder(
-        None::<&gtk::Window>,
+        crate::ui::window_policy::built_window().as_ref(),
         None::<&gio::Cancellable>,
         move |chosen: Result<gio::File, glib::Error>| {
             let Ok(file) = chosen else {

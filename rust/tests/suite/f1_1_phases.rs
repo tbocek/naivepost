@@ -19,6 +19,8 @@ fn source(path: &str, footage: bool, sepvoice: bool) -> Source {
         sepvoice,
         tracks: vec![],
         sound_off: false,
+        sound_from: Vec::new(),
+        group: String::new(),
     }
 }
 
@@ -322,11 +324,11 @@ fn f1_1_s6_the_status_line_counts_the_rows_of_the_stage() {
     });
     assert!(
         seen.iter()
-            .any(|line| line == "describe 1/2: 2 of 3, describe 1"),
+            .any(|line| line == "describe 1/2 \u{b7} 2/3 \u{b7} describe 1"),
         "the second of three rows says its place in the queue: {seen:?}"
     );
     assert!(
-        seen.iter().any(|line| line == "fix 1/2: fix 0"),
+        seen.iter().any(|line| line == "fix 1/2 \u{b7} fix 0"),
         "a stage of one row says no count: {seen:?}"
     );
 }

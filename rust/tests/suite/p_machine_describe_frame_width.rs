@@ -276,6 +276,8 @@ impl Scene {
                 sepvoice: false,
                 tracks: vec![],
                 sound_off: false,
+                sound_from: Vec::new(),
+                group: String::new(),
             }],
             context: "a lecture on linear algebra".to_string(),
             ..Default::default()
@@ -317,6 +319,8 @@ impl Scene {
                 sepvoice: false,
                 tracks: vec![],
                 sound_off: false,
+                sound_from: Vec::new(),
+                group: String::new(),
             }],
             context: "a lecture on linear algebra".to_string(),
             ..Default::default()
@@ -505,9 +509,8 @@ fn p_machine_describeframewidth_s2_the_bytes_sent_are_the_scaled_copies_not_the_
         "the stage answers how many CHUNKS it walked (spec F1.7 S7: \"event log complete (N chunks)\"),"
     );
     assert!(
-        log.iter()
-            .any(|line| line.contains("event log complete (2 chunks")),
-        "two chunks at four frames a call for five frames: {log:?}"
+        !log.iter().any(|line| line.contains("event log complete")),
+        "a recording that went well says nothing in the log: {log:?}"
     );
     assert!(
         tree.llm_frames_dir(LANE).exists(),

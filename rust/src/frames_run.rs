@@ -88,6 +88,9 @@ pub fn stage_pass(
         .map(|n| n.get())
         .unwrap_or(1);
 
+    // S7: the held pictures, on their own file so a project extracted before the scan existed gets it too.
+    scan_holds(tree, &ffmpeg, lane, source_path, duration, log)?;
+
     // S1 first: the marker is the resume marker, and a matching pass owes one sentence and no processes, not even the sweep.
     if frames::marker_matches(
         requests::read_frames_marker(tree, lane)?,
@@ -372,3 +375,40 @@ fn near_the_end(plan: &[String], end: f64) -> bool {
         .and_then(|second| second.parse::<f64>().ok())
         .is_some_and(|second| second + 1.0 >= end)
 }
+
+/// 04 F1.6 S7: scan the recording for held pictures once, keep them in `holds.tsv` beside its frames, and say so
+/// when it is choppy. A file already there and no older than the recording is read, not made again.
+pub fn scan_holds(
+    tree: &Tree,
+    ffmpeg: &str,
+    lane: &str,
+    source_path: &Path,
+    duration: f64,
+    log: &mut impl FnMut(&str),
+) -> Result<Vec<crate::holds::Hold>, String> {
+    let file = tree.frames_dir(lane).join(HOLDS_FILE);
+    let modified = |path: &Path| std::fs::metadata(path).and_then(|meta| meta.modified()).ok();
+    let fresh = match (modified(&file), modified(source_path)) {
+        (Some(made), Some(recorded)) => made >= recorded,
+        _ => false,
+    };
+    let holds = if fresh {
+        crate::holds::parse_tsv(&std::fs::read_to_string(&file).unwrap_or_default())
+    } else {
+        let mut plan: Vec<String> = vec!["-i".to_string(), source_path.display().to_string()];
+        plan.extend(crate::holds::scan_plan());
+        let owned: Vec<&str> = plan.iter().map(String::as_str).collect();
+        let out = subprocess::run(ffmpeg, &owned, &mut *log)?;
+        let holds = crate::holds::holds(&crate::holds::parse_scan(&out));
+        std::fs::create_dir_all(tree.frames_dir(lane)).map_err(|why| format!("{}: {why}", file.display()))?;
+        std::fs::write(&file, crate::holds::tsv(&holds)).map_err(|why| format!("{}: {why}", file.display()))?;
+        holds
+    };
+    if crate::holds::is_choppy(&holds, duration) {
+        log(&crate::holds::choppy_log(lane, &holds, duration));
+    }
+    Ok(holds)
+}
+
+/// The held pictures of one recording, beside its frames.
+pub const HOLDS_FILE: &str = "holds.tsv";

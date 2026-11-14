@@ -80,7 +80,7 @@ What the finished video is like: lengths, silences, budgets, what runs. One row 
 | P.policy.minSceneSeconds | 1.0 | shortest stretch worth suggesting, keeping or copying | minSegLn |
 | P.policy.snapToleranceSeconds | 5.0 | how far a suggested edge may move to a word edge / silence / visual cut | snapTol |
 | P.policy.deadAirMaxSeconds | 8.0 | a longer silence inside a clip is cut out | deadAirMax |
-| P.policy.deadAirKeepSeconds | 0.5 | the beat left where dead air was cut | deadAirKeep |
+| P.policy.deadAirKeepSeconds | 0.5 | the beat left where dead air was cut, and the most the cut waits after a full stop ([05 F2.14](05-cut.md) S2b) | deadAirKeep |
 | P.policy.maxSpeedRate | 4.0 | fastest dull footage may play to meet a target | maxSpeedRate |
 | P.policy.speedGapSeconds | 4.0 | same-rate stretches nearer than this merge | speedGapMin |
 | P.policy.captionMinSeconds | 0.3 | a shorter caption is dropped | caption floor |
@@ -116,7 +116,7 @@ What the finished video is like: lengths, silences, budgets, what runs. One row 
 
 ## 3. Project settings (tab controls)
 
-Copy sources (on) (Narration on/off is gone: there is no narration switch, [07 §1](07-narrate.md#1-screen); P.project.frameInterval is gone with Freq: describe sees the text gate's changes and a 20 s heartbeat; first rewrite: stops 0.25 to 5, default 1; prototype: the extraction interval, stops 0, 0.1, 0.2, 0.5, 1 … 5), the User Context; encoder settings (mp4, h264, CRF 24, slow (prototype: veryslow), 1080, 30 fps, 128 kbit/s, subtitles none, no languages, mono off (VFR gone, [08 §1](08-produce.md#1-screen)), blurred edges on); publish state; aspect (source).
+Copy sources (on) (Narration on/off is gone: there is no narration switch, [07 §1](07-narrate.md#1-screen); P.project.frameInterval is gone with Freq: describe sees the text gate's changes and a heartbeat of 20 s that doubles up to 160 s while nothing changes, the longest a change may go unseen, [04 F1.6](04-prepare.md#f16-frames-per-video) S6; first rewrite: stops 0.25 to 5, default 1; prototype: the extraction interval, stops 0, 0.1, 0.2, 0.5, 1 … 5), the User Context; encoder settings (mp4, h264, CRF 24, slow (prototype: veryslow), 1080, 30 fps, 128 kbit/s, subtitles none, no languages, mono off (VFR gone, [08 §1](08-produce.md#1-screen)), blurred edges on); publish state; aspect (source).
 
 ## 4. Prompts
 
@@ -168,12 +168,12 @@ Consequences of a format, a server, a standard or a measurement: nothing a user 
 | P.eng.respellRunReachWords | 6 | max distance between two spellings of one stretch before the re-dressing walk gives up | subwords.go runReach |
 | P.eng.wordPadSeconds | 0.08 | room a cut leaves a word | wordPad |
 | P.eng.edgeReachSeconds | 0.8 | envelope-only edge placement: search reach | retake_edge |
-| P.eng.edgePadSeconds | 0.05 | envelope-only edge placement: pad | retake_edge |
+| P.eng.edgePadSeconds | 0.05 | edge placement: how far past the trough's floor the edge stands (envelope-only and word-fenced) | retake_edge |
 | P.eng.lateStampSeconds | 0.6 | envelope-only edge placement: how late a stamp may be | retake_edge |
 | P.eng.envelopeWindowSeconds | 4 | envelope searched each side of a stamp (±400 buckets) | retake_edge.go 400 |
 | P.eng.edgeTailDB | 12 | word-fenced edge placement: tail threshold | retake_edge |
 | P.eng.edgeTailMaxSeconds | 0.25 | word-fenced edge placement: longest tail | retake_edge |
-| P.eng.troughReachSeconds | 0.4 | word-fenced edge placement: trough search | retake_edge |
+| P.eng.troughReachSeconds | 0.4 | word-fenced edge placement: how far the first trough is looked for | retake_edge |
 | P.eng.joinReachWords | 3 | dedupe across a cut | joinReach |
 | P.eng.restartReachWords | 60 | how far back before a cut, in kept words, a restart is looked for (new) | (none) |
 | P.eng.restartMinWords | 5 | fewest words the take after a cut must open with, said already before it, to count as a restart (new; over the 22 lecture projects even 3 found only the one real restart) | (none) |

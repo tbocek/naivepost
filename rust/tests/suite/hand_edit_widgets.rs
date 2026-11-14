@@ -119,6 +119,8 @@ fn seed(tag: &str, kept: &[&str]) -> (PathBuf, Tree, String) {
             sepvoice: false,
             tracks: vec![0],
             sound_off: false,
+            sound_from: Vec::new(),
+            group: String::new(),
         }],
         ..Project::default()
     };

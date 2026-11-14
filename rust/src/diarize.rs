@@ -419,3 +419,310 @@ fn seconds(value: f64) -> String {
 pub fn ladder() -> &'static [f64] {
     &DIAR_WINDOWS_SECONDS
 }
+
+// ---- Linking pass 1's windows (F1.3 S5, new) -------------------------------------------------------------
+
+/// Seconds of agreement a link between two neighbouring windows needs, and by which the best naming must beat
+/// the next best: under it the windows share too little speech to say which voice is which.
+pub const LINK_MIN_SECONDS: f64 = 2.0;
+
+/// Pass 1's windows named as one recording: every window's own speaker numbers rewritten to the session's.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Linked {
+    /// The turns, each window giving the stretch it holds best (up to the middle of what it shares with its
+    /// neighbours), on the recording's clock, with session-wide speaker ids.
+    pub turns: Vec<Turn>,
+    /// The ids of each run of windows that could be linked to one another, in order. More than one run means a
+    /// link was unsure there and the runs' ids are not yet the same people ([`settle`]).
+    pub runs: Vec<Vec<u32>>,
+    /// The windows (by index) whose link to the window before them was unsure.
+    pub unsure: Vec<usize>,
+}
+
+fn span_of(turn: &Turn) -> (f64, f64) {
+    (
+        turn.start_sample as f64 / SAMPLE_RATE as f64,
+        turn.end_sample as f64 / SAMPLE_RATE as f64,
+    )
+}
+
+fn shared(a: (f64, f64), b: (f64, f64)) -> f64 {
+    (a.1.min(b.1) - a.0.max(b.0)).max(0.0)
+}
+
+/// Every one-to-one naming of `locals` by `globals` (a local may also stay unnamed, `None`), best total first.
+fn namings(
+    locals: usize,
+    globals: usize,
+    score: &dyn Fn(usize, usize) -> f64,
+) -> Vec<(f64, Vec<Option<usize>>)> {
+    fn walk(
+        at: usize,
+        locals: usize,
+        globals: usize,
+        used: &mut Vec<bool>,
+        picked: &mut Vec<Option<usize>>,
+        total: f64,
+        score: &dyn Fn(usize, usize) -> f64,
+        out: &mut Vec<(f64, Vec<Option<usize>>)>,
+    ) {
+        if at == locals {
+            out.push((total, picked.clone()));
+            return;
+        }
+        for global in 0..globals {
+            if used[global] || score(at, global) <= 0.0 {
+                continue;
+            }
+            used[global] = true;
+            picked.push(Some(global));
+            walk(
+                at + 1,
+                locals,
+                globals,
+                used,
+                picked,
+                total + score(at, global),
+                score,
+                out,
+            );
+            picked.pop();
+            used[global] = false;
+        }
+        picked.push(None);
+        walk(at + 1, locals, globals, used, picked, total, score, out);
+        picked.pop();
+    }
+    let mut out = Vec::new();
+    walk(
+        0,
+        locals,
+        globals,
+        &mut vec![false; globals],
+        &mut Vec::new(),
+        0.0,
+        score,
+        &mut out,
+    );
+    out.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    out
+}
+
+/// F1.3 S5 (new): name pass 1's windows as one recording by what neighbouring windows SHARE. The windows overlap
+/// by a third, and the same seconds heard twice are split into the same voices both times, so a window's
+/// speakers are the previous window's speakers they talk over in the shared stretch. A voice the shared stretch
+/// does not hold is the one session voice left over when exactly one is, else a new voice. A link is unsure
+/// when the best naming has under [`LINK_MIN_SECONDS`] of agreement or beats the next best by less: a new run
+/// starts there.
+///
+/// First rewrite: every window's turns were kept under the window's OWN speaker numbers, beside pass 2's, so a
+/// second's speaker was whichever of two or three contradicting turns covered it longest, and pass 2, the anchor
+/// in front of each window, heard both voices of whole windows as one (10-interview: the camera followed the
+/// wrong person for minutes at a time).
+pub fn link(windows: &[(f64, f64)], per_window: &[Vec<Turn>]) -> Linked {
+    let mut linked = Linked::default();
+    let mut named: Vec<Vec<(f64, f64, u32)>> = Vec::new();
+    let mut next_id = 0u32;
+    let mut previous: Option<usize> = None;
+    for (index, turns) in per_window.iter().enumerate() {
+        let mut locals: Vec<u32> = Vec::new();
+        for turn in turns {
+            if !locals.contains(&turn.speaker_id) {
+                locals.push(turn.speaker_id);
+            }
+        }
+        if locals.is_empty() {
+            named.push(Vec::new());
+            continue;
+        }
+        let fresh = |count: usize, next_id: &mut u32| -> Vec<u32> {
+            let ids: Vec<u32> = (0..count as u32).map(|n| *next_id + n).collect();
+            *next_id += count as u32;
+            ids
+        };
+        let names: Vec<u32> = match previous {
+            None => {
+                let ids = fresh(locals.len(), &mut next_id);
+                linked.runs.push(ids.clone());
+                ids
+            }
+            Some(before) => {
+                let run = linked.runs.last().cloned().unwrap_or_default();
+                let score = |local: usize, global: usize| -> f64 {
+                    turns
+                        .iter()
+                        .filter(|turn| turn.speaker_id == locals[local])
+                        .map(|turn| {
+                            named[before]
+                                .iter()
+                                .filter(|(_, _, id)| *id == run[global])
+                                .map(|(s, e, _)| shared(span_of(turn), (*s, *e)))
+                                .sum::<f64>()
+                        })
+                        .sum()
+                };
+                // Small by nature (the voices of one window against the voices of a recording); a crowd is cut
+                // to its first voices rather than walked in every order.
+                let ranked = namings(locals.len().min(6), run.len().min(6), &score);
+                let best = ranked.first().cloned().unwrap_or((0.0, Vec::new()));
+                // The best naming that CONTRADICTS it: one that gives some voice another name. A naming that only
+                // leaves a voice unnamed says nothing against it.
+                let runner_up = ranked
+                    .iter()
+                    .find(|(_, naming)| {
+                        naming
+                            .iter()
+                            .zip(&best.1)
+                            .any(|(other, chosen)| other.is_some() && other != chosen)
+                    })
+                    .map_or(0.0, |(total, _)| *total);
+                let sure = best.0 >= LINK_MIN_SECONDS && best.0 - runner_up >= LINK_MIN_SECONDS;
+                if sure {
+                    let mut names: Vec<Option<u32>> = (0..locals.len())
+                        .map(|local| {
+                            best.1
+                                .get(local)
+                                .copied()
+                                .flatten()
+                                .map(|global| run[global])
+                        })
+                        .collect();
+                    // A voice the shared stretch does not hold: the one session voice left over, when exactly
+                    // one voice and one name are open; else somebody new.
+                    let open: Vec<u32> = run
+                        .iter()
+                        .copied()
+                        .filter(|id| !names.contains(&Some(*id)))
+                        .collect();
+                    let unnamed = names.iter().filter(|name| name.is_none()).count();
+                    for name in names.iter_mut().filter(|name| name.is_none()) {
+                        if unnamed == 1 && open.len() == 1 {
+                            *name = Some(open[0]);
+                        } else {
+                            let id = fresh(1, &mut next_id)[0];
+                            if let Some(run) = linked.runs.last_mut() {
+                                run.push(id);
+                            }
+                            *name = Some(id);
+                        }
+                    }
+                    names.into_iter().flatten().collect()
+                } else {
+                    linked.unsure.push(index);
+                    let ids = fresh(locals.len(), &mut next_id);
+                    linked.runs.push(ids.clone());
+                    ids
+                }
+            }
+        };
+        named.push(
+            turns
+                .iter()
+                .map(|turn| {
+                    let (s, e) = span_of(turn);
+                    let at = locals
+                        .iter()
+                        .position(|id| *id == turn.speaker_id)
+                        .unwrap_or(0);
+                    (s, e, names[at])
+                })
+                .collect(),
+        );
+        previous = Some(index);
+    }
+    // Each window gives the stretch it holds best: up to the middle of what it shares with its neighbours.
+    for (index, turns) in named.iter().enumerate() {
+        let (from, to) = windows.get(index).copied().unwrap_or((0.0, f64::MAX));
+        let low = match index.checked_sub(1).and_then(|before| windows.get(before)) {
+            Some((_, before_to)) if *before_to > from => (from + before_to) / 2.0,
+            _ => from,
+        };
+        let high = match windows.get(index + 1) {
+            Some((after_from, _)) if *after_from < to => (after_from + to) / 2.0,
+            _ => to,
+        };
+        for (s, e, id) in turns {
+            let (s, e) = (s.max(low), e.min(high));
+            if e > s {
+                linked.turns.push(Turn {
+                    start_sample: (s * SAMPLE_RATE as f64).round() as u64,
+                    end_sample: (e * SAMPLE_RATE as f64).round() as u64,
+                    speaker_id: *id,
+                });
+            }
+        }
+    }
+    linked
+}
+
+/// The runs of [`link`] made one recording by pass 2's anchored answer: each run's voices are named after the
+/// anchored voices they talk over most, strongest first and one-to-one inside a run; a voice that talks over none
+/// keeps a number of its own, above the anchored ones.
+pub fn settle(linked: &Linked, placed: &[Turn]) -> Vec<Turn> {
+    let seconds = |id: u32, other: u32| -> f64 {
+        linked
+            .turns
+            .iter()
+            .filter(|turn| turn.speaker_id == id)
+            .map(|turn| {
+                placed
+                    .iter()
+                    .filter(|heard| heard.speaker_id == other)
+                    .map(|heard| shared(span_of(turn), span_of(heard)))
+                    .sum::<f64>()
+            })
+            .sum()
+    };
+    let mut anchored: Vec<u32> = placed.iter().map(|turn| turn.speaker_id).collect();
+    anchored.sort_unstable();
+    anchored.dedup();
+    let mut spare = anchored.iter().max().map_or(0, |id| id + 1);
+    let mut renamed: Vec<(u32, u32)> = Vec::new();
+    for run in &linked.runs {
+        let mut pairs: Vec<(f64, u32, u32)> = run
+            .iter()
+            .flat_map(|id| anchored.iter().map(move |other| (*id, *other)))
+            .map(|(id, other)| (seconds(id, other), id, other))
+            .filter(|(agreed, _, _)| *agreed > 0.0)
+            .collect();
+        pairs.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        let mut taken: Vec<u32> = Vec::new();
+        for (_, id, other) in pairs {
+            if taken.contains(&other) || renamed.iter().any(|(named, _)| *named == id) {
+                continue;
+            }
+            taken.push(other);
+            renamed.push((id, other));
+        }
+        for id in run {
+            if !renamed.iter().any(|(named, _)| named == id) {
+                renamed.push((*id, spare));
+                spare += 1;
+            }
+        }
+    }
+    linked
+        .turns
+        .iter()
+        .map(|turn| Turn {
+            speaker_id: renamed
+                .iter()
+                .find(|(id, _)| *id == turn.speaker_id)
+                .map_or(turn.speaker_id, |(_, name)| *name),
+            ..turn.clone()
+        })
+        .collect()
+}
+
+/// The log line for a recording whose windows all linked: nothing more is asked.
+pub fn linked_log(base: &str, windows: usize, voices: usize) -> String {
+    format!(">>> [{base}] speakers: {voices} voice(s), {windows} window(s) linked by the speech they share")
+}
+
+/// The log line when a link was unsure and pass 2 is asked to say which run's voices are whose.
+pub fn unsure_log(base: &str, unsure: &[usize], windows: usize) -> String {
+    format!(
+        ">>> [{base}] speakers: {} of {windows} window(s) share too little speech with the one before to link -- asking with a reference of each voice in front",
+        unsure.len()
+    )
+}

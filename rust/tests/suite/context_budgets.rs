@@ -80,6 +80,8 @@ impl FixScene {
                     sepvoice: false,
                     tracks: vec![],
                     sound_off: false,
+                    sound_from: Vec::new(),
+                    group: String::new(),
                 },
                 Source {
                     path: format!("project:sources/{AUDIO}"),
@@ -88,6 +90,8 @@ impl FixScene {
                     sepvoice: false,
                     tracks: vec![],
                     sound_off: false,
+                    sound_from: Vec::new(),
+                    group: String::new(),
                 },
             ],
             ..Project::default()
@@ -482,20 +486,28 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s3_the_rest_is_read_through_tools(
             );
             continue;
         }
+        if *job == roles::Job::Describe {
+            // §3.2: one request per chunk, the last events in its message; offered a read, the model spent a request on it.
+            assert!(
+                !offered.contains(&Tool::GetEvents) && !offered.contains(&Tool::GetContext),
+                "{job:?} is offered no read: {offered:?}"
+            );
+            continue;
+        }
         assert!(
             offered.contains(&Tool::GetEvents),
             "{job:?} cannot read events: {offered:?}"
         );
         if *job == roles::Job::Describe {
             // §3.2's Reads row: a chunk of frames has no transcript lines to read, so get_lines is
-            // dropped for it and get_frames stands in. Asserted rather than papered over.
+            // dropped for it; its frames are the pictures of the message, so get_frames is not offered either.
             assert!(
                 !offered.contains(&Tool::GetLines),
                 "{job:?} has no lines to offer"
             );
             assert!(
-                offered.contains(&Tool::GetFrames),
-                "{job:?} reads frames instead"
+                !offered.contains(&Tool::GetFrames),
+                "{job:?} already holds its frames"
             );
         } else {
             assert!(

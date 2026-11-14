@@ -345,6 +345,9 @@ fn on_worker<T: Send + 'static>(
 /// The ending every outcome-shaped press lands on: the failure in the log, the sentence on the status line.
 fn land_outcome(window: &adw::ApplicationWindow, out: crate::produce_presses::Outcome) {
     crate::ui::produce_languages::report(&out);
+    // The picture on disk is new: without a repaint the thumbnail plate kept showing the one it replaced until
+    // something else drew the page (10-admin, 2026-11-14: a frame set as thumbnail, the old picture still shown).
+    produce_page::refresh(window);
     report(window, out.status);
 }
 

@@ -170,7 +170,7 @@ fn f0_13_every_test_button_answers_through_the_live_provider() {
             .iter()
             .filter(|line| line.starts_with(naivepost::checks::LOG_PREFIX))
             .count();
-        assert_eq!(verdicts, 12, "all twelve rows were tested and logged");
+        assert_eq!(verdicts, 13, "all thirteen rows were tested and logged");
         for key in [
             "llm",
             "llm-vision",
@@ -184,6 +184,7 @@ fn f0_13_every_test_button_answers_through_the_live_provider() {
             "sep",
             "aligner",
             "sd",
+            "video",
         ] {
             let mark = ui::badge(&window, key)
                 .map(|b| b.text().to_string())

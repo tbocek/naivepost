@@ -66,9 +66,22 @@ where
                     *window,
                     diarize::anchor_per(*window),
                 ));
-                // The serving rung's answers: pass 1's flattened, then pass 2's with every slot renamed against the anchor; asking pass 1 again would be a second set of requests.
-                let mut turns: Vec<Turn> = heard.into_iter().flatten().collect();
-                turns.extend(placed(&spans, &anchor, base, &mut place, &mut log)?);
+                // The serving rung's answer: pass 1's windows named as one recording by the speech neighbours share
+                // (`diarize::link`). Only where a link was unsure is pass 2 asked, the anchor in front of every span,
+                // to say which run's voices are whose.
+                let linked = diarize::link(&windows, &heard);
+                let turns = if linked.runs.len() <= 1 {
+                    log(&diarize::linked_log(
+                        base,
+                        windows.len(),
+                        linked.runs.first().map_or(0, Vec::len),
+                    ));
+                    linked.turns
+                } else {
+                    log(&diarize::unsure_log(base, &linked.unsure, windows.len()));
+                    let anchored = placed(&spans, &anchor, base, &mut place, &mut log)?;
+                    diarize::settle(&linked, &anchored)
+                };
                 return Ok(Rung {
                     window: *window,
                     scan: windows,
@@ -80,8 +93,8 @@ where
                 // An empty answer is an answer: §6 wants the line, and `turns.json` written as `[]`, the resume marker a later run reads as "nobody spoke".
                 return Ok(Rung {
                     window: *window,
+                    turns: diarize::link(&windows, &heard).turns,
                     scan: windows,
-                    turns: heard.into_iter().flatten().collect(),
                 });
             }
             // Too much anchor for this window: try the next rung down before believing it.
@@ -102,7 +115,7 @@ where
 ///
 /// Turn edges come back in *answer* seconds (`within` is how far into the audio after the anchor a sample falls). The id is the answer's slot number, so a slot the anchor reaches keeps that voice's
 /// slot and one it never heard earns `slot_base + slot`.
-fn placed<F, L>(
+pub fn placed<F, L>(
     spans: &[(f64, f64)],
     anchor: &Anchor,
     base: &str,

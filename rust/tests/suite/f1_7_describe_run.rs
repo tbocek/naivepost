@@ -166,6 +166,8 @@ impl Scene {
                 sepvoice: false,
                 tracks: vec![],
                 sound_off: false,
+                sound_from: Vec::new(),
+                group: String::new(),
             }],
             context: "a lecture on linear algebra".to_string(),
             ..Default::default()
@@ -199,6 +201,8 @@ impl Scene {
             sepvoice: false,
             tracks: vec![],
             sound_off: false,
+            sound_from: Vec::new(),
+            group: String::new(),
         });
         naivepost::project::save(&project, self.tree.dir()).expect("the session saves");
     }
@@ -423,8 +427,8 @@ fn f1_7_s1_a_second_walk_scales_nothing_again() {
         "and no chat request: {log:?}"
     );
     assert!(
-        log.iter().any(|line| line.contains("event log complete")),
-        "it still said what it finished: {log:?}"
+        !log.iter().any(|line| line.contains("event log complete")),
+        "a recording that went well says nothing in the log: {log:?}"
     );
 }
 
@@ -619,10 +623,9 @@ fn f1_7_s7_the_pass_ends_with_its_chunk_count() {
         .collect();
     let last = said.last().copied().unwrap_or_default();
     // Every chunk answered live, so §S7's plain spelling -- the cached variant is S4's test below.
-    assert_eq!(
-        last,
-        describe::complete_log_cached(LANE, 3, 0).as_str(),
-        "S7's sentence, counted: {log:?}"
+    assert!(
+        !last.contains("event log complete"),
+        "S7: a recording that went well says nothing at its end: {log:?}"
     );
     // The bound the chunk count came from, spelled out after its token: four frames a call.
     assert_eq!(
@@ -678,8 +681,7 @@ fn f1_7_s4_an_unchanged_run_answers_from_the_cache() {
         "the cached replay restores the state its answer set"
     );
     assert!(
-        log.iter()
-            .any(|line| line.starts_with(">>> [lecture] event log complete")),
-        "the cached pass still closes: {log:?}"
+        !log.iter().any(|line| line.contains("event log complete")),
+        "a recording that went well says nothing in the log: {log:?}"
     );
 }

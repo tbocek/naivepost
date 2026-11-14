@@ -213,6 +213,13 @@ pub fn answer_join(
             "\"{quote_after}\" is not how AFTER starts -- quote its first words exactly as shown"
         ));
     };
+    // The prompt's own rule, held to: where AFTER's first words were already said in BEFORE, the removal starts
+    // at exactly that point and nothing earlier goes.
+    let drop_before = drop_before
+        - said_once_before_restart(
+            &shown_before[shown_before.len() - drop_before..],
+            shown_after,
+        );
     if drop_before == 0 && drop_after == 0 {
         // Nothing removed: the two takes belong together as they stand, a whole answer.
         join.keep_join();
@@ -231,6 +238,61 @@ pub fn answer_join(
         before: join.dropped_count(Side::Before),
         after: join.dropped_count(Side::After),
     }
+}
+
+/// The words at the END of each recording that the transcript fix took out of the text ([`Word::dropped`]): by
+/// index, every recording's unbroken run of them up to its last word. They are not in the text the joins are
+/// asked about, so they are not in the cut either.
+///
+/// 10-news, 2026-11-14: "…on behalf of travelers and its reason to book an agent" [next recording] "Its reasons
+/// to book an agent needs…": the fix printed the first up to "travelers", the cut kept its sound to the end.
+pub fn fixed_out_tails(words: &[Word]) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut ends: Vec<usize> = seams(words);
+    ends.push(words.len());
+    for end in ends {
+        let mut index = end;
+        while index > 0 && words[index - 1].dropped && words[index - 1].source == words[end - 1].source {
+            index -= 1;
+            out.push(index);
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+pub fn fixed_out_log(words: usize, recordings: usize) -> String {
+    format!(
+        ">>> text edit: {words} word(s) at the end of {recordings} recording(s) were taken out by the transcript fix -- not in the cut"
+    )
+}
+
+/// How many words AFTER's start has to share with a place in the removed stretch for that place to be where the
+/// speaker started again.
+pub const RESTART_MATCH_WORDS: usize = 3;
+
+/// How many entries at the FRONT of the stretch removed from BEFORE were said once and stay: those before the
+/// place where AFTER's first [`RESTART_MATCH_WORDS`] words were already said. 0 when AFTER starts where the removal
+/// does, when its first words are not in the stretch (a reworded restart, an abandoned tail), or when AFTER is
+/// shorter than the match.
+///
+/// 10-htlc, 2026-11-13: "…ergeben. Und für HTLCs ist die erste Eigenschaft entscheidend. Nur wer den Hash kennt,
+/// kann das Secret" [CUT] "Ist die erste Eigenschaft entscheidend…". The speaker picked the sentence up at "ist";
+/// the model removed it from "Und", and "Und für HTLCs" was said nowhere in the cut.
+pub fn said_once_before_restart(dropped: &[String], after: &[String]) -> usize {
+    let again: Vec<String> = bare_words(after)
+        .into_iter()
+        .take(RESTART_MATCH_WORDS)
+        .collect();
+    if again.len() < RESTART_MATCH_WORDS {
+        return 0;
+    }
+    (1..dropped.len())
+        .find(|at| {
+            // An entry with no word of its own belongs to the one before it: no place to start from.
+            !bare_words(&dropped[*at..=*at]).is_empty() && bare_words(&dropped[*at..]).starts_with(&again)
+        })
+        .unwrap_or(0)
 }
 
 /// The two quotes of an answer. A fence or a word around the JSON is tolerated (the object is taken from the
@@ -601,6 +663,7 @@ fn session_words(tree: &Tree, project: &Project) -> (Vec<Word>, Vec<(f64, f64)>)
                 start,
                 end,
                 stray: false,
+                dropped: false,
             });
             times.push((start, end));
         }

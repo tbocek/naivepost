@@ -40,6 +40,12 @@ pub struct Word {
     /// Whether this word was placed at the end of the word before it (S2), kept so a cut can tell a
     /// retimed word from one the aligner really heard there.
     pub stray: bool,
+    /// Said in the recording and taken out of the text by the transcript fix: left over at a line's end with
+    /// every printed word matched, so it is no part of a word that was folded. It keeps its seconds and has no
+    /// text; the text edit takes such words off the end of a recording (F1.10), since what is not in the text
+    /// is not in the cut.
+    #[serde(default)]
+    pub dropped: bool,
 }
 
 impl Word {
@@ -51,6 +57,7 @@ impl Word {
             start,
             end,
             stray: false,
+            dropped: false,
         }
     }
 }
@@ -215,13 +222,18 @@ pub fn respelled(words: &mut [Word], fixed: &[&str]) -> bool {
         pending.clear();
     }
     let (mut i, mut j) = (0usize, 0usize);
+    // Whether the last pair taken spelt the same word: then nothing was folded there, and words left over
+    // after it were taken out by the fix rather than written shorter.
+    let mut in_step = false;
     while i < words.len() && j < fixed.len() {
         if bare(fixed[j]) == words[i].match_word {
             put(&mut words[i], fixed[j], &mut pending);
             i += 1;
             j += 1;
+            in_step = true;
             continue;
         }
+        in_step = false;
         match resync(words, fixed, i, j) {
             // Nothing within reach spells the same: take them as the same word anyway — it is the same
             // position in a line that matched either side of here — and let the transcript win. "RSA-1024"
@@ -258,8 +270,10 @@ pub fn respelled(words: &mut [Word], fixed: &[&str]) -> bool {
     // …and the other way round: words left over when the line ran out are the tail of a stretch folded
     // into fewer words, and the fold is already printed on their first — kept, they would be said twice.
     let rest = i.min(words.len());
+    let taken_out = in_step && j >= fixed.len();
     for word in &mut words[rest..] {
         word.written.clear();
+        word.dropped = taken_out;
     }
     true
 }

@@ -115,7 +115,8 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per
     let exclusive = [
         (Tool::RecordEvent, &[Job::Describe][..]),
         (Tool::SetState, &[Job::Describe]),
-        (Tool::SpeechAround, &[Job::Describe]),
+        // §3.2: describe is offered no read at all (one request per chunk, everything in its message); speech_around has no job left.
+        (Tool::SpeechAround, &[]),
         // The fix's own names, kept for the `Block` that applies a respelling, offered to no job (§3.3).
         (Tool::FixLine, &[]),
         (Tool::FlagLine, &[]),
@@ -165,8 +166,17 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per
         if list.is_empty() {
             continue;
         }
-        assert!(list.contains(&Tool::GetContext), "{which:?}");
-        assert!(list.contains(&Tool::GetFrames), "{which:?}");
+        // §3.2: describe is one request per chunk with everything in its message, so it is the one job with no reads.
+        assert_eq!(
+            list.contains(&Tool::GetContext),
+            which != Job::Describe,
+            "{which:?}"
+        );
+        assert_eq!(
+            list.contains(&Tool::GetFrames),
+            which != Job::Describe,
+            "{which:?}"
+        );
     }
     // get_lines is shared, but a chunk of frames has no transcript lines to read (§3.2's Reads row).
     for which in Job::all() {

@@ -28,6 +28,9 @@ pub struct Project {
     /// F0.14: the profile this project's `context` is made from, with this project's own values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<ProfileUse>,
+    /// §4's groups folded shut in the sources list, by name. Written only when one is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folded_groups: Vec<String>,
 }
 
 /// A project's use of a profile (§01 §3 `profile`): the profile's name and the values filled in here.
@@ -58,6 +61,15 @@ pub struct Source {
     /// Written only when set, so every older project file reads and writes as it did.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sound_off: bool,
+    /// §4's sound chooser: the sound recordings this video hears while its own sound is off, by row name
+    /// (the file's base name without its ending). Empty = the recording that ran at the same time, picked
+    /// by ▶ Prepare (04 F1.15). Written only when set.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sound_from: Vec<String>,
+    /// §4's group: the name typed beside "Add source files…" when this file was added. Rows of one group
+    /// are drawn under one header whose controls set every row of it. Empty = no group. Written only when set.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
 }
 
 /// Every recording is a voice, 1..N: there is no "no voice", so a row starts at voice 1, the one the
@@ -71,6 +83,8 @@ impl Default for Source {
             sepvoice: false,
             tracks: Vec::new(),
             sound_off: false,
+            sound_from: Vec::new(),
+            group: String::new(),
         }
     }
 }
@@ -512,6 +526,7 @@ struct Raw {
     produce_legacy: crate::project_produce::RawProduce,
     publish: Option<RawPublish>,
     profile: Option<ProfileUse>,
+    folded_groups: Vec<String>,
 
     // Legacy, read and migrated once, never written again.
     videos: Option<Vec<String>>,
@@ -542,6 +557,7 @@ impl Default for Raw {
             produce_legacy: crate::project_produce::RawProduce::default(),
             publish: None,
             profile: None,
+            folded_groups: Vec::new(),
             videos: None,
             audios: None,
             in_dir: None,
@@ -647,6 +663,7 @@ fn migrate(
         produce: std::mem::take(&mut stored.settings),
         publish: publish_raw.map(migrate_publish),
         profile: raw.profile.take(),
+        folded_groups: std::mem::take(&mut raw.folded_groups),
     };
     migrate_language(&mut project, &raw, &mut report);
     migrate_sources(&mut project, &raw, &mut report);

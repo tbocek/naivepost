@@ -218,7 +218,7 @@ fn check_press_forwards(app: &adw::Application) {
     assert_eq!(ui::running_step(), None, "the run closed when it ended");
     assert_eq!(
         ui::state(&window).status,
-        "frames 1/2: framing lecture",
+        "frames 1/2 \u{b7} framing lecture",
         "F0.5 S2/§2: the queue's joined track line IS the status line the run leaves, naming the row that ran"
     );
 }

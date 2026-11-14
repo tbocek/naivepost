@@ -25,6 +25,7 @@ fn word(source: &str, match_word: &str, start: f64, end: f64) -> Word {
         start,
         end,
         stray: false,
+        dropped: false,
     }
 }
 
@@ -568,6 +569,8 @@ fn add_recording(tree: &Tree, name: &str, bytes: usize) -> Source {
         sepvoice: false,
         tracks: vec![],
         sound_off: false,
+        sound_from: Vec::new(),
+        group: String::new(),
     }
 }
 

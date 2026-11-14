@@ -21,7 +21,7 @@ pub type Answer = Result<String, String>;
 
 pub type Provider = Arc<dyn Fn(&str, &str) -> Answer + Send + Sync>;
 
-const KINDS: [(&str, &str); 12] = [
+const KINDS: [(&str, &str); 13] = [
     ("llm", "LLM"),
     ("llm-vision", "LLM vision"),
     ("decision", "decision model"),
@@ -34,6 +34,7 @@ const KINDS: [(&str, &str); 12] = [
     ("sep", "separation model"),
     ("aligner", "forced aligner"),
     ("sd", "sd.cpp"),
+    ("video", "video server"),
 ];
 
 thread_local! {
@@ -76,16 +77,34 @@ pub fn press_test(key: &str, typed: &str, answer: Answer) -> checks::Phase {
 /// One Test All answer: the kind asked and what came back.
 pub type AllAnswer = (String, Answer);
 
+/// A turning "busy" mark that is drawn whatever the icon theme holds.
+pub fn busy_spinner() -> gtk::Widget {
+    let made = glib::Type::from_name("AdwSpinner")
+        .filter(|kind| kind.is_a(gtk::Widget::static_type()))
+        .and_then(|kind| glib::Object::with_type(kind).downcast::<gtk::Widget>().ok());
+    let spinner = made.unwrap_or_else(|| gtk::Spinner::new().upcast());
+    spinner.set_size_request(16, 16);
+    spinner
+}
+
+pub const LOG_FILE_LABEL: &str = "Write the full log to a file";
+pub const LOG_FILE_TIP: &str = "Every log line, with its time, is also written to naivepost.log in the open \
+     project folder \u{2014} the command lines and the per-recording lines the log pane leaves out included. \
+     For looking into a run afterwards.";
+
 pub fn paint_badge(badge: &gtk::Label, phase: &checks::Phase) {
     // The row's spinner sits just before its badge in the same cell (`spinner-<key>`); rows without one (Fetch
     // models, Use) show the mark alone.
     let spinner = badge
         .prev_sibling()
-        .and_then(|w| w.downcast::<gtk::Spinner>().ok());
+        .filter(|w| w.widget_name().starts_with("spinner-"));
     let running = matches!(phase, checks::Phase::Running);
     if let Some(spinner) = spinner.as_ref() {
+        // Shown is turning for libadwaita's spinner; GTK's own (the fallback) has to be told as well.
         spinner.set_visible(running);
-        spinner.set_spinning(running);
+        if let Some(own) = spinner.downcast_ref::<gtk::Spinner>() {
+            own.set_spinning(running);
+        }
     }
     match phase {
         checks::Phase::Idle => {
@@ -608,7 +627,12 @@ fn build_owned(parent: Option<&gtk::Window>, provider: Provider) -> Rc<Dialog> {
         // The badge cell holds the row's spinner (shown only while its Test runs) and its ✓/✗ mark.
         let cell = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         cell.set_halign(gtk::Align::Center);
-        let spinner = gtk::Spinner::new();
+        // libadwaita's spinner, which draws itself. GTK's own paints the icon theme's `process-working-symbolic`,
+        // and current Adwaita icon themes ship none: it turned, invisibly.
+        // Made by its type's name: the binding only offers it from libadwaita 1.6, and asking the crate
+        // for 1.6 marks every `adw::MessageDialog` in the app as deprecated. An older libadwaita has no such
+        // type and gets GTK's spinner.
+        let spinner = busy_spinner();
         spinner.set_widget_name(&format!("spinner-{entry_key}"));
         spinner.set_visible(false);
         cell.append(&spinner);
@@ -835,6 +859,34 @@ model answers through judge_text that nothing changed",
         row,
         &grid,
     );
+    row += 1;
+
+    // Video (optional): the frame-interpolation service a choppy recording is sent to (04 F1.17).
+    divider(&grid, row, "Video (optional)", CELLS);
+    row += 1;
+    add(
+        Some("Video (optional)"),
+        "Server",
+        "video",
+        "empty = choppy recordings are named, not repaired",
+        false,
+        Some("video"),
+        "Ask the frame-interpolation service whether it is up",
+        row,
+        &grid,
+    );
+    row += 1;
+    add(
+        None,
+        "API key",
+        "video-key",
+        "",
+        true,
+        None,
+        "Sent as a bearer token to the video server above",
+        row,
+        &grid,
+    );
 
     root.append(&grid);
 
@@ -842,8 +894,15 @@ model answers through judge_text that nothing changed",
     all.set_widget_name("test-all-button");
     all.set_tooltip_text(Some("Run every test above and report each one"));
     // §5: Test All sits at the bottom right, under the sections and above the log.
-    all.set_halign(gtk::Align::End);
-    root.append(&all);
+    // The same line holds, at its left, the tick that keeps the whole log on disk.
+    let last_line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let log_file = gtk::CheckButton::with_label(LOG_FILE_LABEL);
+    log_file.set_widget_name("log-file-tick");
+    log_file.set_tooltip_text(Some(LOG_FILE_TIP));
+    log_file.set_hexpand(true);
+    last_line.append(&log_file);
+    last_line.append(&all);
+    root.append(&last_line);
 
     let log_expander = gtk::Expander::new(Some("Log"));
     log_expander.set_widget_name("settings-log-expander");
@@ -910,6 +969,25 @@ model answers through judge_text that nothing changed",
     dialog.seed_entries();
     wire_entries_to_store(&dialog);
     wire_servers(&dialog);
+    // The tick shows what is on disk; a press changes the conf behind the boxes and arms the same write.
+    log_file.set_active(
+        dialog
+            .store
+            .borrow()
+            .as_ref()
+            .is_some_and(|store| crate::log_file::is_on(&store.base_conf())),
+    );
+    {
+        let owned = Rc::clone(&dialog);
+        log_file.connect_toggled(move |tick| {
+            let on = tick.is_active();
+            if let Some(store) = owned.store.borrow_mut().as_mut() {
+                store.adopt(|conf| conf.log_file = if on { "on".into() } else { String::new() });
+            }
+            owned.touched();
+            crate::log_file::forget();
+        });
+    }
     dialog
 }
 
@@ -924,7 +1002,7 @@ thread_local! {
 }
 
 /// Every key that has a Test button, in dialog order.
-pub(crate) fn test_keys() -> [&'static str; 12] {
+pub(crate) fn test_keys() -> [&'static str; 13] {
     [
         "llm",
         "llm-vision",
@@ -938,6 +1016,7 @@ pub(crate) fn test_keys() -> [&'static str; 12] {
         "sep",
         "aligner",
         "sd",
+        "video",
     ]
 }
 

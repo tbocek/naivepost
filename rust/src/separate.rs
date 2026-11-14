@@ -315,6 +315,8 @@ pub fn split_rows(project: &mut Project, index: usize, rest: &str, voice: &str) 
         sepvoice: false,
         tracks: vec![],
         sound_off: false,
+        sound_from: Vec::new(),
+        group: String::new(),
     };
     let voice_row = Source {
         path: voice.to_string(),
@@ -323,6 +325,8 @@ pub fn split_rows(project: &mut Project, index: usize, rest: &str, voice: &str) 
         sepvoice: false,
         tracks: vec![],
         sound_off: false,
+        sound_from: Vec::new(),
+        group: String::new(),
     };
     project.sources.insert(index, voice_row);
     project.sources.insert(index, rest_row);

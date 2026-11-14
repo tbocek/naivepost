@@ -120,6 +120,12 @@ pub struct Conf {
     /// The model that answers Prepare's small yes/no questions about frames (§F1.6 S6, the text gate): a fast
     /// vision model on the same server. Empty = the main model answers them ([`Conf::decider`]).
     pub decision_model: String,
+    /// §5 Video (optional): the frame-interpolation service Prepare sends a choppy recording to (04 F1.17).
+    pub video_server: String,
+    pub video_key: String,
+    /// §5's "Write the full log to a file": "on" while every log line also goes to `naivepost.log` in the
+    /// open project folder; anything else is off.
+    pub log_file: String,
     /// The `code:tag:name` list of 00-principles.md §6.
     pub subtitle_languages: String,
     /// Keys this build does not know, kept in file order so a read-modify-write cannot
@@ -142,7 +148,7 @@ impl Conf {
 }
 
 impl Conf {
-    const KEYS: [(&'static str, fn(&Conf) -> &str); 16] = [
+    const KEYS: [(&'static str, fn(&Conf) -> &str); 18] = [
         ("LLM_SERVER", |c| &c.server),
         ("LLM_MODEL", |c| &c.model),
         ("LLM_API_KEY", |c| &c.key),
@@ -159,6 +165,8 @@ impl Conf {
         ("SD_SERVER", |c| &c.sd_server),
         ("SD_API_KEY", |c| &c.sd_key),
         ("DECISION_MODEL", |c| &c.decision_model),
+        ("VIDEO_SERVER", |c| &c.video_server),
+        ("VIDEO_API_KEY", |c| &c.video_key),
     ];
 
     pub fn key_names() -> Vec<&'static str> {
@@ -212,6 +220,10 @@ pub fn render(conf: &Conf) -> String {
         "SUBTITLE_LANGUAGES={}\n",
         quote(&conf.subtitle_languages)
     ));
+    // Not one of the sixteen (a server, a model, a folder, a binary): a switch, written only while on.
+    if !conf.log_file.is_empty() {
+        out.push_str(&format!("LOG_FILE={}\n", quote(&conf.log_file)));
+    }
     for (key, value) in &conf.unknown {
         out.push_str(&format!("{key}={}\n", quote(value)));
     }
@@ -350,6 +362,9 @@ pub fn set_key(conf: &mut Conf, key: &str, value: &str) -> bool {
         "SD_SERVER" => &mut conf.sd_server,
         "SD_API_KEY" => &mut conf.sd_key,
         "DECISION_MODEL" => &mut conf.decision_model,
+        "VIDEO_SERVER" => &mut conf.video_server,
+        "VIDEO_API_KEY" => &mut conf.video_key,
+        "LOG_FILE" => &mut conf.log_file,
         _ => return false,
     };
     *field = value.to_string();

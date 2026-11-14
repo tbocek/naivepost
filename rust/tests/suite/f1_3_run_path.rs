@@ -212,6 +212,8 @@ impl Scene {
             sepvoice: VOICE_ON.load(Ordering::SeqCst) != 0,
             tracks: vec![],
             sound_off: false,
+            sound_from: Vec::new(),
+            group: String::new(),
         };
         naivepost::project::save(
             &Project {
@@ -1389,29 +1391,25 @@ fn f1_3_s5_the_ladder_stops_at_the_first_rung_that_fits() {
     // the 90 s rung serves and the walk asks nobody again: the ladder is a fallback, not a routine.
     // The SECOND ask is pass 2, not a second rung — §6's scan places its spans on the rung that planned,
     // which is why a rung is pass 1's windows AND pass 2's. The log says so in both counts.
+    // ONE ask: a recording of one window has nothing to be linked to, so its voices are the session's and
+    // pass 2 (the anchor in front) is not asked. The log says so.
     assert_eq!(
         scene.diar_record(),
-        vec!["two", "two"],
-        "one rung: pass 1's window, then pass 2's placement on the same rung: {log:?}"
+        vec!["two"],
+        "one rung, one window, one ask: {log:?}"
     );
     assert!(
         log.iter().any(|line| line.contains("finding voices 1/1"))
-            && log.iter().any(|line| line.contains("placing speakers 1/1")),
-        "both passes logged their own count: {log:?}"
+            && log
+                .iter()
+                .any(|line| line.contains("speakers: 2 voice(s), 1 window(s) linked"))
+            && !log.iter().any(|line| line.contains("placing speakers")),
+        "pass 1 logged its count and the linking is said: {log:?}"
     );
-    // The turns that served are the two-voice ones, not a refused rung's. Pass 2's answer is the SAME room
-    // (the fake answers every ask with `two`), read on the clock of the file pass 2 sent, whose first 11.2 s
-    // are the anchor (voice 0's block, then voice 1's): slot 0's turn lies wholly inside the anchor, the
-    // reference itself, and is not placed again; slot 1's overlaps voice 1's block and keeps that id, and its
-    // part past the anchor lands at the start of the span. The first rewrite moved every placed turn by the
-    // anchor's start and width and kept the reference's turns, which read here as [0, 1, 2, 0].
+    // The turns that served are the window's own two voices, each once.
     let turns = naivepost::requests::read_turns(&tree, LANE).expect("turns.json was written");
     let voices: Vec<u32> = turns.iter().map(|turn| turn.speaker_id).collect();
-    assert_eq!(
-        voices,
-        vec![0, 1, 1],
-        "pass 1's two voices first, then pass 2's slots named against the anchor: {turns:?}"
-    );
+    assert_eq!(voices, vec![0, 1], "the two voices pass 1 heard: {turns:?}");
     assert!(
         tree.transcript_tsv(LANE).exists(),
         "and the pass finished: {log:?}"
@@ -1476,8 +1474,8 @@ fn f1_3_s5_the_ladder_asks_the_next_rung_when_one_refuses() {
     let voices: Vec<u32> = rung.turns.iter().map(|turn| turn.speaker_id).collect();
     assert_eq!(
         voices,
-        vec![0, 1, 0, 1, 0, 1],
-        "and kept the answers of the rung that served, not the refused one's eight"
+        vec![0, 1],
+        "and kept the answers of the rung that served, once (its windows are linked), not the refused one's eight"
     );
 }
 

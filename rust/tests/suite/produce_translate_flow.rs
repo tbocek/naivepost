@@ -543,6 +543,7 @@ fn write_words(tree: &Tree) {
             start: 1.0,
             end: 1.4,
             stray: false,
+            dropped: false,
         },
         naivepost::word_list::Word {
             source: "/media/room.wav".to_string(),
@@ -551,6 +552,7 @@ fn write_words(tree: &Tree) {
             start: 1.6,
             end: 2.0,
             stray: false,
+            dropped: false,
         },
         naivepost::word_list::Word {
             source: "/media/room.wav".to_string(),
@@ -559,6 +561,7 @@ fn write_words(tree: &Tree) {
             start: 2.2,
             end: 2.8,
             stray: false,
+            dropped: false,
         },
     ];
     naivepost::word_list::save(tree, &words).expect("word list written");

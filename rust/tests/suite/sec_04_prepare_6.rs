@@ -82,6 +82,29 @@ impl Walk {
         }
     }
 
+    /// Pass 1's ask for a talk whose windows share no speech: in every window the two voices speak in the
+    /// middle third only (12 s each), so neighbouring windows have nothing in common to be linked by and
+    /// pass 2 has to say whose voice is whose.
+    fn scan_apart(&self) -> impl FnMut(&[(f64, f64)]) -> ScanAnswer + '_ {
+        move |windows: &[(f64, f64)]| {
+            self.scanned.borrow_mut().push(
+                windows
+                    .iter()
+                    .map(|(from, to)| to - from)
+                    .fold(0.0f64, f64::max),
+            );
+            Ok(windows
+                .iter()
+                .map(|(from, _)| {
+                    vec![
+                        turn(0, from + 31.0, from + 43.0),
+                        turn(1, from + 45.0, from + 57.0),
+                    ]
+                })
+                .collect())
+        }
+    }
+
     /// Pass 2's ask: every span answered with `answer`, recording what it was offered.
     fn place(
         &self,
@@ -128,11 +151,18 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
         LENGTH,
         MODEL,
         BASE,
-        walk.scan(two_voices()),
+        walk.scan_apart(),
         walk.place(vec![]),
         walk.log(),
     )
     .expect("the top rung holds a two-voice room");
+    // Pass 2 is asked here because no two neighbouring windows share speech to be linked by (`scan_apart`); a
+    // talk whose windows do link is never asked a second time (the test after the next).
+    assert!(
+        walk.countains("share too little speech") == 1,
+        "the walk says why it asks again: {:?}",
+        walk.lines()
+    );
 
     // Pass 1: one `finding voices i/10` per window, spelled exactly as `diarize::scan_log` spells it.
     let lines = walk.lines();
@@ -240,19 +270,22 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
         turn(0, anchor_seconds + 6.0, anchor_seconds + 9.0),
         turn(5, anchor_seconds + 1.0, anchor_seconds + 4.0),
     ];
+    // Pass 2 on its own: the anchor and the spans `plan` leaves for a two-voice room, every span answered alike.
+    let windows = diarize::scan_windows(LENGTH, 90.0);
+    let heard: Vec<Vec<Turn>> = windows.iter().map(|_| two_voices()).collect();
+    let diarize::Scan::Planned {
+        anchor,
+        place: spans,
+        ..
+    } = diarize::plan(LENGTH, 90.0, &windows, &heard)
+    else {
+        panic!("a two-voice room plans at the top rung");
+    };
     let walk = Walk::new();
-    let rung = diar_scan::run(
-        LENGTH,
-        MODEL,
-        BASE,
-        walk.scan(two_voices()),
-        walk.place(answer),
-        walk.log(),
-    )
-    .expect("the top rung plans");
-
-    // Pass 1's own voices come first (slots 0 and 1 as heard); pass 2's answers follow, renamed.
-    let placed = &rung.turns[rung.scan.len() * two_voices().len()..];
+    let turns = diar_scan::placed(&spans, &anchor, BASE, walk.place(answer), walk.log())
+        .expect("every span is answered");
+    let rung_turns = turns.clone();
+    let placed = &turns[..];
     let highest_anchor_slot = 1u32;
     let known: Vec<u32> = placed
         .iter()
@@ -262,7 +295,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
     assert!(
         known.contains(&0),
         "the slot the anchor recognises keeps voice 0's id: {:?}",
-        rung.turns
+        rung_turns
     );
     let fresh: Vec<u32> = placed
         .iter()
@@ -272,7 +305,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
     assert!(
         !fresh.is_empty() && fresh.iter().all(|id| *id >= 2),
         "the unrecognised slot comes back above every anchor slot ({highest_anchor_slot}): {:?}",
-        rung.turns
+        rung_turns
     );
     assert_eq!(
         diarize::MIN_ANCHOR_OVERLAP,
@@ -336,10 +369,12 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
     );
     // The turns are what was heard — flickers and all, since `plan` returns NoVoice rather than a trimmed
     // list; the point is the rung served and the step wrote its file instead of failing.
+    // Every window answers with the same ten flickers of the recording's first minute, and the windows are
+    // linked into one recording: each flicker is there once, not once per window that heard it.
     assert_eq!(
         rung.turns.len(),
-        rung.scan.len() * flickers.len(),
-        "the rung's answers stand: {:?}",
+        flickers.len(),
+        "the rung's answers stand, once: {:?}",
         rung.turns.len()
     );
 }

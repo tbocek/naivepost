@@ -186,7 +186,7 @@ fn check_run_line(app: &adw::Application) {
     fill(&queue);
     let line = queue.borrow().text();
     assert!(
-        line.contains("describe 1/2: chunk 4/12"),
+        line.contains("describe 1/2 \u{b7} chunk 4/12"),
         "§2 joins the tracks' lines: {line:?}"
     );
     let status =

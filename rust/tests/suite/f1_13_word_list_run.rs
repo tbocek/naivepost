@@ -76,6 +76,8 @@ impl Scene {
             sepvoice: false,
             tracks: vec![],
             sound_off: false,
+            sound_from: Vec::new(),
+            group: String::new(),
         }
     }
 
@@ -459,6 +461,11 @@ fn f1_13_s7_a_second_walk_resumes_off_the_saved_list() {
     let second = scene.drive_row();
     scene.leave();
 
+    // The stage's own opening line aside (03-shell §1), a resume says one thing.
+    let second: Vec<String> = second
+        .into_iter()
+        .filter(|line| !line.contains("\u{2014} stage "))
+        .collect();
     assert_eq!(second.len(), 1, "a resume says one thing: {second:?}");
     assert!(
         second[0].starts_with(">>> words: session list already built -- 4 words"),

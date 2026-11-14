@@ -68,6 +68,8 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
             sepvoice: true,
             tracks: vec![0, 1],
             sound_off: false,
+            sound_from: Vec::new(),
+            group: String::new(),
         }],
         reference_sources: true,
         vid_dir: Some("clips".to_string()),
@@ -138,6 +140,7 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
                 .collect(),
             ..Default::default()
         }),
+        folded_groups: Vec::new(),
     };
 
     project::save(&p, t.dir()).unwrap();

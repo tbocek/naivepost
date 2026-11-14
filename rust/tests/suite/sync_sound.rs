@@ -599,3 +599,168 @@ fn f1_15_s5_a_camera_with_nothing_over_it_keeps_its_own_sound() {
     );
     assert_eq!(fs::read(dir.join("sources/cam.mkv")).unwrap(), before);
 }
+
+/// The loudness of a file's first sound track (RMS over its decoded samples).
+fn rms_of(path: &Path) -> f64 {
+    let out = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args([
+            "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-",
+        ])
+        .output()
+        .expect("ffmpeg runs");
+    let samples: Vec<f64> = out
+        .stdout
+        .chunks_exact(2)
+        .map(|pair| f64::from(i16::from_le_bytes([pair[0], pair[1]])))
+        .collect();
+    (samples.iter().map(|x| x * x).sum::<f64>() / samples.len().max(1) as f64).sqrt()
+}
+
+/// F1.15 S2a, the chooser's several ticks: a video linked to two sound recordings carries their mix, none
+/// turned down, its pictures untouched; both recordings are listed as the camera's sound, so the talk is
+/// transcribed once, from the mix; and a second pass writes nothing. Before the chooser a camera was given
+/// the one recording that shared the most seconds, and a second microphone was in no picture's sound at all.
+#[test]
+fn f1_15_a_video_linked_to_two_recordings_carries_their_mix() {
+    let (dir, tree) = session("sync_sound_mix");
+    // One microphone per speaker, each hearing the room's talk at a third of full level.
+    let room: Vec<f32> = talk(40.0, 21).iter().map(|x| x * 0.3).collect();
+    write_flac(&dir.join("sources/mic1.flac"), &room);
+    write_flac(&dir.join("sources/mic2.flac"), &room);
+    write_camera(
+        &dir.join("sources/cam.mkv"),
+        40,
+        &dir.join("sources/mic1.flac"),
+    );
+    let mut project = project_of(&["cam.mkv", "mic1.flac", "mic2.flac"]);
+    project.sources[0].footage = true;
+    project.sources[0].sound_off = true;
+    project.sources[0].sound_from = vec!["mic1".to_string(), "mic2".to_string()];
+    let pictures = md5_of(&dir.join("sources/cam.mkv"), "0:v");
+    let one = rms_of(&dir.join("sources/mic1.flac"));
+
+    let mut said = Vec::new();
+    sync_sound::pass(&tree, &project, &tools(), &mut |line: &str| {
+        said.push(line.to_string())
+    })
+    .expect("the pass runs");
+    assert!(
+        said.iter().any(|line| line
+            .starts_with(">>> sound: cam now carries the mix of 2 recordings (mic1+mic2)")),
+        "said: {said:#?}"
+    );
+    assert_eq!(md5_of(&dir.join("sources/cam.mkv"), "0:v"), pictures);
+    assert!(tag_of(&dir.join("sources/cam.mkv")).contains("=mic1+mic2"));
+    let mixed = rms_of(&dir.join("sources/cam.mkv"));
+    assert!(
+        (mixed / one - 2.0).abs() < 0.15,
+        "two equal recordings mixed, none turned down, are twice one: {mixed} against {one}"
+    );
+    assert!((seconds_of(&dir.join("sources/cam.mkv")) - 40.0).abs() < 0.5);
+    assert_eq!(sync_sound::same_as(&tree, "mic1").as_deref(), Some("cam"));
+    assert_eq!(sync_sound::same_as(&tree, "mic2").as_deref(), Some("cam"));
+    assert_eq!(
+        sync_sound::same_as(&tree, "cam"),
+        None,
+        "the camera carries the words"
+    );
+
+    let listed = fs::read_to_string(sync_sound::same_sound_path(&tree)).unwrap();
+    assert_eq!(
+        sync_sound::carried_names(&listed, &project.sources)
+            .get("cam")
+            .map(String::as_str),
+        Some("mic1 + mic2"),
+        "what the Cut page writes on the row's plate"
+    );
+
+    let mut again = Vec::new();
+    sync_sound::pass(&tree, &project, &tools(), &mut |line: &str| {
+        again.push(line.to_string())
+    })
+    .expect("the second pass runs");
+    assert!(
+        again.iter().all(|line| !line.contains("now carries")),
+        "nothing is written twice: {again:#?}"
+    );
+}
+
+/// The chooser's one tick decides: of two recordings that both run the whole time, where ▶ alone would have
+/// picked one of them by itself (the later row), the video carries the one it is linked to, and the other
+/// stays a row of its own with its own transcript.
+#[test]
+fn f1_15_a_video_linked_to_one_recording_carries_that_one() {
+    let (dir, tree) = session("sync_sound_link");
+    let room = talk(40.0, 33);
+    write_flac(&dir.join("sources/desk.flac"), &room);
+    write_flac(&dir.join("sources/room.flac"), &room);
+    write_camera(
+        &dir.join("sources/cam.mkv"),
+        40,
+        &dir.join("sources/desk.flac"),
+    );
+    let mut project = project_of(&["cam.mkv", "desk.flac", "room.flac"]);
+    project.sources[0].footage = true;
+    project.sources[0].sound_off = true;
+
+    // Left to itself, the pass takes the later of two equal rows.
+    let (alone_dir, alone_tree) = session("sync_sound_link_alone");
+    for name in ["cam.mkv", "desk.flac", "room.flac"] {
+        fs::copy(
+            dir.join("sources").join(name),
+            alone_dir.join("sources").join(name),
+        )
+        .unwrap();
+    }
+    sync_sound::pass(&alone_tree, &project, &tools(), &mut |_: &str| {}).expect("the pass runs");
+    assert_eq!(
+        sync_sound::same_as(&alone_tree, "room").as_deref(),
+        Some("cam")
+    );
+
+    project.sources[0].sound_from = vec!["desk".to_string()];
+    let mut said = Vec::new();
+    sync_sound::pass(&tree, &project, &tools(), &mut |line: &str| {
+        said.push(line.to_string())
+    })
+    .expect("the pass runs");
+    assert!(
+        said.iter()
+            .any(|line| line.starts_with(">>> sound: cam now carries desk's sound")),
+        "said: {said:#?}"
+    );
+    assert_eq!(sync_sound::same_as(&tree, "desk").as_deref(), Some("cam"));
+    assert_eq!(
+        sync_sound::same_as(&tree, "room"),
+        None,
+        "the other recording is its own row"
+    );
+}
+
+/// A link to a recording that is not in the list is said and left out; with nothing left the video keeps its
+/// own sound, untouched.
+#[test]
+fn f1_15_a_link_to_a_recording_that_is_gone_is_said() {
+    let (dir, tree) = session("sync_sound_gone");
+    let own = dir.join("own.flac");
+    write_flac(&own, &talk(5.0, 4));
+    write_camera(&dir.join("sources/cam.mkv"), 5, &own);
+    let mut project = project_of(&["cam.mkv"]);
+    project.sources[0].footage = true;
+    project.sources[0].sound_off = true;
+    project.sources[0].sound_from = vec!["mic".to_string()];
+    let before = fs::read(dir.join("sources/cam.mkv")).unwrap();
+    let mut said = Vec::new();
+    sync_sound::pass(&tree, &project, &tools(), &mut |line: &str| {
+        said.push(line.to_string())
+    })
+    .expect("the pass runs");
+    assert!(
+        said.iter().any(|line| line
+            == "!!! [cam] linked to mic's sound, but no sound recording of that name is in the list -- left out"),
+        "said: {said:#?}"
+    );
+    assert_eq!(fs::read(dir.join("sources/cam.mkv")).unwrap(), before);
+}

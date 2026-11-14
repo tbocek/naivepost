@@ -15,6 +15,7 @@ pub mod cut_film_cache;
 /// rule (`One thing held at a time`) binds across an edge, a clip and an effect instead of three
 /// independent slots.
 pub mod cut_hand;
+pub mod cut_sound_plate;
 pub mod cut_tracks;
 pub mod cut_tracks_draw;
 /// §1 badge **4** — the header's project name/path and the three stages it narrows through.
