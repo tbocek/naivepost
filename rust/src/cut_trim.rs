@@ -486,9 +486,6 @@ pub fn row_status(what: &str, row: usize) -> String {
     )
 }
 
-/// F2.8 S1: the strip's words when the cut is empty (a constant so a test can pin them).
-pub const STRIP_EMPTY_HINT: &str = "nothing cut yet — the kept stretches show up here";
-
 /// F2.8 S1: strip row heights in px: ruler on top, kept bar the rest, shared by painter and size request.
 pub const RULER_H: f64 = 16.0;
 pub const BAR_H: f64 = 32.0;

@@ -36,7 +36,6 @@ pub fn filmed_spans(inputs: &cut_suggest_words_run::Inputs) -> Vec<(f64, f64)> {
     timeline::filmed_runs(&recordings)
 }
 
-pub const WATCH_IDLE: &str = "";
 /// The fault of an attempt that never called `finish_cut`: the cut is taken only from that call.
 pub const NOT_FINISHED: &str =
     "finish_cut was never called -- place the segments with add_segment, then call \

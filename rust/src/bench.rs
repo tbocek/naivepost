@@ -17,9 +17,6 @@ use crate::{
 /// is unreadable at window scale (DejaVu draws U+270E as a faint outline), hence the word beside it.
 pub const EDITED_MARK: &str = "\u{270e} edited";
 
-/// What the mark means, since ✎ alone does not say where the text went.
-pub const EDITED_TIP: &str = "edited \u{2014} kept in your settings";
-
 /// One row of the bench: its on-screen name and the key its text is stored under. An empty key means the
 /// User Context, which belongs to the project and has no file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

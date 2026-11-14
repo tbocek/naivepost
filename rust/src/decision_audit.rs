@@ -72,13 +72,3 @@ pub fn walk_back_admits(
 pub fn change_is_announced(home: Home) -> bool {
     matches!(home, Home::ToolResult | Home::FinishAnswer)
 }
-
-/// One of §1's examples, tied to the code path that actually makes it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Example {
-    pub home: Home,
-    /// The example as §1 words it.
-    pub what: &'static str,
-    /// Where it happens, so the table cannot describe a decision this build does not make.
-    pub lives_in: &'static str,
-}

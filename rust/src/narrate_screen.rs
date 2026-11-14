@@ -589,18 +589,6 @@ pub fn spoken_alone(entry_no: usize) -> String {
     format!("entry {entry_no} \u{2014} no recording covers this clip, so the line plays on its own")
 }
 
-/// §1's row order, which the window builds: time entry (14), status (15, 21), ▶ speak (16), ↻ re-roll (17), ＋ add below (18),
-/// 🗑 remove (19) right-aligned on the head, then the text box (20) below.
-pub const ROW_CONTROLS: [&str; 7] = [
-    "time",
-    "status",
-    "speak",
-    "re-roll",
-    "add-below",
-    "remove",
-    "text",
-];
-
 /// §1 / inventory C.5 (`within 1 s of an existing line → jump to it`).
 pub const ADD_NEAR_SECONDS: f64 = 1.0;
 

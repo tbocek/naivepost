@@ -74,9 +74,6 @@ pub fn press_test(key: &str, typed: &str, answer: Answer) -> checks::Phase {
     row.phase.clone()
 }
 
-/// One Test All answer: the kind asked and what came back.
-pub type AllAnswer = (String, Answer);
-
 /// A turning "busy" mark that is drawn whatever the icon theme holds.
 pub fn busy_spinner() -> gtk::Widget {
     let made = glib::Type::from_name("AdwSpinner")

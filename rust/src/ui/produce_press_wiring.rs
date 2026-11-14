@@ -11,12 +11,6 @@ use crate::produce_runs as runs;
 use crate::ui::produce_page;
 use crate::ui::produce_page_state::{ProducePage, PAGE};
 
-/// The frame images the row can point at: every extracted JPEG this session has, as `(seconds in the
-/// recording, path)` pairs across every footage source's prepare folder.
-fn session_frame_files() -> Vec<(f64, std::path::PathBuf)> {
-    frames_of(&frame_source_stems())
-}
-
 /// [`session_frame_files`] over stems already taken: the folder listing, which a worker may do.
 fn frames_of(stems: &[String]) -> Vec<(f64, std::path::PathBuf)> {
     let tree = crate::ui::produce_languages::session_tree();
@@ -42,21 +36,6 @@ pub fn frame_source_stems() -> Vec<String> {
         .filter(|source| source.footage)
         .map(|source| crate::ui::produce_languages::source_stem(&source.path))
         .collect()
-}
-
-/// **3** Set Thumbnail from a slot: record the choice (`own`, so ▶ keeps it), put the picture's cropped pixels
-/// where the print pass reads them (§F5.6 S3: the chosen frame IS the thumbnail, no model, no GPU), then let
-/// the shared print pass letter it.
-pub fn set_thumbnail(window: &adw::ApplicationWindow, index: usize) -> String {
-    let state = produce_page::read_state();
-    let Some(path) = state.frames.get(index) else {
-        return report(window, "there is no such slot to set from".to_string());
-    };
-    produce_page::set_own_thumbnail();
-    produce_page::refresh(window);
-    let out = set_thumbnail_walk(path, &session_frame_files(), thumb_size(), &legs());
-    land_outcome(window, out.clone());
-    out.status
 }
 
 /// The slot's ↻ Set Thumbnail as its button fires it: the choice is recorded and drawn at once; the crop

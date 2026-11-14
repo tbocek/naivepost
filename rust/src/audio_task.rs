@@ -135,14 +135,6 @@ fn sample(entry: &Value, keys: &[&str]) -> Option<u64> {
     None
 }
 
-/// Which half a separation reply names: both at once (the usual shape) or the one a chunk asked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stems {
-    Both,
-    Voice,
-    Rest,
-}
-
 /// The envelope with the audio path in it: `{"model","request":{"audio",…}}`.
 pub fn task_body(
     kind: Task,

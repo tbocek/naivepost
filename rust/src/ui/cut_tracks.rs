@@ -27,9 +27,6 @@ pub(crate) const MARK_LINE_PX: f64 = 3.0;
 pub(crate) const FLAG_PX: f64 = 10.0;
 pub const CROSS_MIN_PX: f64 = 50.0;
 
-/// One picture-row pitch at the open size: the row's height plus §A's 4 px; the live pitch is [`rows_pitch_px`].
-pub const ROWS_PITCH_PX: i32 = (THUMB_DEFAULT_PX as i32) + (PICTURE_ROW_EXTRA_PX as i32);
-
 pub fn thumb_px() -> u32 {
     CUT_PAGE.with(|page| page.thumb_px.get())
 }

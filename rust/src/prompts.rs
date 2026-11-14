@@ -30,8 +30,6 @@ pub fn thinking(key: &str) -> bool {
     THINKING_ON.contains(&key)
 }
 
-pub const NOT_THINKING: &str = "__execute__";
-
 /// §4's flag as the one switch a request body actually carries.
 pub fn mode_of(key: &str) -> crate::exchanges::Mode {
     if thinking(key) {

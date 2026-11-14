@@ -130,14 +130,6 @@ pub fn reword() -> Reword {
 
 // ---- S3: Set from image ----------------------------------------------------------
 
-/// The tooltip on a chosen picture: the copy makes it survive, and the redraw means the user's own file is never edited.
-pub const CHOSEN_TIP: &str =
-    "A copy of this picture is kept, so it survives reopening the project. Use it to \
-redraw from — it does not replace your file.";
-
-/// What the row says when the copy has gone missing between sessions; the choice stays.
-pub const CHOSEN_REMOVED: &str = "thumbnail not found";
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chosen {
     /// Where the copy lives — the app's own images folder ([`images_dir`]), named from the chosen file's stem.

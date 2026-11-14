@@ -332,9 +332,6 @@ pub fn firefox_verdict(
     }
 }
 
-/// The only two things `GET /v1/models` on the LLM server is for: finding the model id ("Fetch models"), and sd.cpp's fallback probe when its capabilities call fails. A wrong id is proven by a completion, not this list.
-pub const LIST_MODELS_LLM_USES: [&str; 2] = ["Fetch models", "sd.cpp fallback probe"];
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub name: String,

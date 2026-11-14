@@ -29,9 +29,6 @@ pub fn reset_to(epoch: u64) {
     HOLDING.swap(0, Ordering::SeqCst);
 }
 
-/// The closure for a call that belongs to no run (a settings probe, a request before a project exists).
-pub const NO_RUN: u64 = 0;
-
 /// The generation a leg should capture if it does not care which run it belongs to.
 pub fn current_generation() -> u64 {
     CURRENT_GEN.load(Ordering::SeqCst)

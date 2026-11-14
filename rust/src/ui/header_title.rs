@@ -39,10 +39,6 @@ pub fn label_for(dir: &Path, tab: &str, fit: Fit) -> String {
     }
 }
 
-/// The label's own width floor, in characters: below this the label has no readable content at all,
-/// which is what makes it the thing that pins the window's minimum width.
-pub const TITLE_MIN_CHARS: i32 = 1;
-
 /// The label's natural ask, in characters — see the note on [`build_label`]'s `max-width-chars`.
 pub const TITLE_NATURAL_CHARS: i32 = 14;
 

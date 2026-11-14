@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 
 use crate::produce_render as render;
 use crate::produce_screen as screen;
-use crate::produce_stamp as stamp;
 use crate::project::{self, Produce, Subtitles};
 use crate::render_fx;
 use crate::roles::Language;
@@ -91,15 +90,6 @@ pub fn drifts(planned: f64, actual: f64) -> bool {
 
 pub const SCRATCH: &str = render::SCRATCH;
 
-pub const SCRATCH_KINDS: [&str; 6] = [
-    "c%03d.mkv",
-    "c%03d_<stamp>.srt",
-    "c%03d_t%02d.svg",
-    "<card copy>.svg",
-    "<name>.frames/",
-    "joined.mkv",
-];
-
 pub fn card_copy(card_file: &str) -> String {
     let name = card_file.rsplit('/').next().unwrap_or(card_file);
     let name = name.strip_prefix("project:").unwrap_or(name);
@@ -151,8 +141,6 @@ pub fn stored_resolution(known: bool) -> project::Resolution {
     }
 }
 
-pub const DROPPED_PRODUCE_KEYS: [&str; 1] = ["subs_from"];
-
 pub fn answer_number(line: &str) -> Option<(usize, &str)> {
     let digits = line
         .trim_start()
@@ -189,8 +177,6 @@ pub fn read_answers(reply: &str) -> BTreeMap<usize, String> {
 pub fn thumbnail_box_without_aspect() -> (u32, u32) {
     screen::thumb_box("", 0, 0)
 }
-
-pub const DEADLOCK_LOG: &str = "    publish: no picture, no images and no instruction \u{2014} asking for the upload text again";
 
 pub fn chosen_frame_log(at_seconds: f64) -> String {
     format!(
@@ -336,25 +322,12 @@ pub fn already_drawn(both_files: bool, stamp_matches: bool) -> bool {
     both_files && stamp_matches
 }
 
-pub const REMOVE_IS_PERMANENT: &str =
-    "Remove keeps it off for good; clearing the line only lets the next seed refill it";
-
 pub fn youtube_title_redraws_picture() -> bool {
     false
 }
 
 pub const TEXT_CHIP_HINT: &str = "Printed to fill the box you marked \u{2014} a longer line comes out smaller, and Enter starts a new line.";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BoxSave {
-    NotCreated,
-    Removed,
-}
-
 pub fn stamp_unwritable_log(why: &str) -> String {
     format!("    produce: could not write the render stamp ({why}) \u{2014} the next \u{25b6} will encode again")
-}
-
-pub fn stamp_matches(computable: bool, stored: Option<&str>, current: &str) -> bool {
-    computable && stamp::skip_encode(stored, current)
 }

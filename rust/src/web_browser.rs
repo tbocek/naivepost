@@ -9,9 +9,6 @@ use crate::web_tools::Hit;
 /// Seconds allowed for the browser to boot before anything is asked of it. §2 names 15 s inside the 45 s call.
 pub const BOOT_SECONDS: u64 = 15;
 
-/// Seconds the page is given to render after navigation. §2's other 15 s.
-pub const RENDER_SECONDS: u64 = 15;
-
 pub const INSTALL_PATHS: [&str; 4] = [
     "/usr/bin/firefox",
     "/usr/lib/firefox-esr/firefox-esr",

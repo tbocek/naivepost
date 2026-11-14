@@ -239,35 +239,16 @@ pub fn review_lit(preview: &Preview) -> bool {
 
 // --- Tooltips (§A's groups 1, 6 and 7, verbatim) -----------------------------------------------
 
-pub const PLAY_TIP: &str = "play or pause the preview at the playhead";
-
 pub const PLAY_CUT_TIP: &str = "play the CUT instead of the recording: the removed stretches are \
 skipped, so this runs the finished video. The clock reads the cut's own time while it does. Changes \
 nothing that is saved.";
-
-pub const PLAY_CUT_TIP_LIVE: &str = "pause the cut preview";
 
 pub const REVIEW_TIP: &str = "review every cut in one go: plays 10 s of the finished video before \
 each join and 10 s after it, one join after the other, and stops after the last. The removed \
 stretches are skipped as under ▶✂. Changes nothing that is saved.";
 
-pub const REVIEW_TIP_LIVE: &str = "pause the cut review";
-
 /// ‹‹f/‹f/f›/f››: §A elides this, so the four share one sentence.
 pub const FRAME_TIP: &str = "step the red line by a frame (pauses) — Shift holds five";
-
-/// Undo — §A group 6. The keys are §1's own ("Undo Ctrl+Z").
-pub const UNDO_TIP: &str = "Undo — take back the last Add, Remove or Suggest";
-
-/// §1 lists two spellings for Redo, so both go in the tooltip.
-pub const REDO_KEYS: &str = " (Ctrl+Shift+Z or Ctrl+Y)";
-
-pub const UNDO_KEYS: &str = " (Ctrl+Z)";
-
-pub const REDO_TIP: &str = "Redo — put it back";
-
-pub const REVERT_TIP: &str = "Revert edits — drop everything you added or removed by hand and go \
-back to the last suggestion — or, if you have not suggested yet, to the cut this page opened with";
 
 pub const CLEAR_TIP: &str = "Clear: take every kept stretch and every effect off the timeline, \
 leaving the recordings as they were loaded (↶ Undo brings them back)";

@@ -10,13 +10,6 @@ use std::path::PathBuf;
 /// The step name this job's cache entries and timed rows carry.
 pub const STEP: &str = "speed";
 
-/// The answer shape §`spec/prompts/system.md`'s `speed` row spells, with the two rules that row states.
-pub const SPEEDS_SYSTEM: &str = concat!(
-    "Answer in JSON only: {\"speeds\":[{\"clip\":<n>,\"rate\":<x>}]} \u{2014} clip is the clip number from \
-     the list, rate > 1. A clip that already has a caption cannot be sped up; leave it out.\n",
-    "Strict JSON and nothing else: no prose, no code fence, no comment."
-);
-
 pub fn speeds_system(context: &str) -> String {
     clip_pass_ask::system(STEP, context)
 }

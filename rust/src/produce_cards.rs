@@ -896,10 +896,6 @@ pub fn is_card(path: &str) -> bool {
     matches!(cut_insert::kind(path), cut_insert::Kind::Svg)
 }
 
-/// The two stamp attributes a shipped card carries, named here because the caller that writes a redrawn card back to
-/// disk has to keep them on the root tag — without them the file it writes is no longer a card of ours.
-pub const STAMP_KEYS: [&str; 2] = [cards::STAMP, cards::STAMP_ARGS];
-
 /// One card staged for its clip's encode: which input ffmpeg should open, and what had to be written first.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Staged {

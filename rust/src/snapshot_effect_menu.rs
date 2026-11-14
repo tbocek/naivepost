@@ -11,7 +11,6 @@ use gtk4 as gtk;
 
 use crate::cut::EffectKind;
 use crate::fx_lane;
-use crate::ui;
 
 const MENU_SHOT_W: i32 = 180;
 /// The gap between the button's bottom edge and the painted menu's top edge — one row of air, as GTK leaves it.
@@ -338,12 +337,6 @@ fn install_shot_css() {
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
-}
-
-/// This window's ✚ Effect `MenuButton`, for the frame-taking step in `snapshot::run`, which is a different
-/// call from [`stage`] and so cannot carry the button back in a local.
-pub fn effect_button() -> gtk::MenuButton {
-    menu_button(&ui::window::main_window(), "effect-button")
 }
 
 /// Find this window's `MenuButton` by name.

@@ -957,9 +957,6 @@ pub(crate) use crate::ui::window_insert::{
 
 pub const STRIP_HEIGHT: i32 = crate::ui::cut_trim_press::STRIP_H as i32;
 
-/// F2.8 S1: a mark every 30 s is every 120 px at the open zoom, as `spec/img/05-trim.png` prints.
-pub const RULER_EVERY_SECONDS: f64 = 30.0;
-
 /// F2.8 S1: placeholder strip width; at [`TRACK_STRIP_PPS`] 480 px covers two minutes, keeping the first ticks and the clips on screen.
 pub const STRIP_WIDTH: i32 = 480;
 
