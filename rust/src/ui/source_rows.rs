@@ -411,7 +411,7 @@ pub fn row_at(rows: &Rows, index: usize) -> gtk::ListBoxRow {
             &format!("ungroup-{index}"),
             sources::UNGROUP_TIP,
         );
-        let (rows_, name_) = (rows.clone(), name.clone());
+        let (rows_, name_) = (rows.clone(), name);
         ungroup.connect_clicked(move |_| {
             let left = sources::leave_group(&mut rows_.session.borrow_mut(), index);
             if let Some(group) = left {

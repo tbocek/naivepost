@@ -64,7 +64,6 @@ pub(crate) fn wire_new(
             new_project::Gate::Confirm { detail } => {
                 let dialog = new_project_confirm(None, &detail);
                 let status = status.clone();
-                let root = root.clone();
                 let open = open.clone();
                 let session = session.clone();
                 dialog.connect_response(None, move |dialog: &adw::MessageDialog, response| {
@@ -467,12 +466,9 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
     let counted = Rc::new(std::cell::Cell::new((0usize, 0usize)));
     let on_landed = {
         let window = window.clone();
-        let session = session.clone();
         let status = status.clone();
         let queue = queue.clone();
-        let progress = progress.clone();
         let counted = counted.clone();
-        let root = root.clone();
         let dir = dir.clone();
         move |landed: Landed| {
             queue.borrow_mut().take(TRACK_IMPORT);
@@ -505,10 +501,6 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
         }
     };
     let finish = {
-        let bar = bar.clone();
-        let status = status.clone();
-        let queue = queue.clone();
-        let counted = counted.clone();
         move |copied: Result<bool, String>| {
             queue.borrow_mut().done(TRACK_IMPORT, 1.0);
             // Set the status by hand: `end_run` clears it, and this flow needs it for S5's sentence.
@@ -587,7 +579,7 @@ fn copy_files(
                 run: &crate::source_probe::run_ffprobe,
             };
             said = add_sources::copy_one(file, dir, Some(&repair))
-                .map_err(|err| err.to_string())?
+                ?
                 .said(&name);
         }
         done_bytes += size;
@@ -625,7 +617,7 @@ fn draw_new_rows(
         source_rows::repaint(&source_rows::Rows {
             session: Rc::clone(session),
             status: status.clone(),
-            list: list.clone(),
+            list,
         });
         return;
     }

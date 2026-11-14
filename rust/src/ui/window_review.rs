@@ -22,7 +22,7 @@ pub fn clamp_effects_to_cut(window: &adw::ApplicationWindow) -> String {
         return "nothing to clamp \u{2014} every effect sits inside the footage the cut keeps"
             .to_string();
     }
-    let mut cut_ = before.clone();
+    let mut cut_ = before;
     cut_.fx = clamped.kept.clone();
     // Amended onto the step the segments just took (§F3.12: "same Undo step as the segments").
     super::window_history_zoom::amend_edit(window, &cut_);

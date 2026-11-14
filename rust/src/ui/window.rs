@@ -504,7 +504,7 @@ the Produce settings",
     super::window_tabs::style_as_joined(&switcher);
     // STRICT: libadwaita's LOOSE default slid the tab row ~80 px right of centre (§1: "in its centre").
     header.set_centering_policy(adw::CenteringPolicy::Strict);
-    header.set_title_widget(Some(&switcher.clone().upcast::<gtk::Widget>()));
+    header.set_title_widget(Some(&switcher.upcast::<gtk::Widget>()));
     // §1's draggable divider; `window_divider` owns the band's height ask (`band_px`).
     super::window_divider::install(
         &box_,

@@ -251,7 +251,7 @@ pub fn ask_run(
     let messages = vec![
         Message {
             role: "system".to_string(),
-            parts: vec![Part::Text(system.clone())],
+            parts: vec![Part::Text(system)],
         },
         Message {
             role: "user".to_string(),
@@ -303,11 +303,11 @@ pub fn ask_run(
             .iter()
             .any(|call| call.name == Tool::Finish.name());
         if finishing || reply.tool_calls.is_empty() {
-            final_body = Some(sent.body.clone());
+            final_body = Some(sent.body);
         }
         Ok(tool_loop::Turn {
             content: reply.content.clone(),
-            calls: reply.tool_calls.clone(),
+            calls: reply.tool_calls,
             finish: finishing,
         })
     };

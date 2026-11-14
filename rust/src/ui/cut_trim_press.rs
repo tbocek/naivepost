@@ -234,7 +234,7 @@ fn press_move_core(
         .shift
         .keys()
         .cloned()
-        .chain(band_name.clone())
+        .chain(band_name)
         .collect::<std::collections::BTreeSet<String>>()
         .into_iter()
         .collect();

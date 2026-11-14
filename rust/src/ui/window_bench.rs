@@ -158,9 +158,9 @@ pub(crate) fn bench_box(
 
     let session_for_reset = session.clone();
     let paths_for_reset = paths.clone();
-    let title_for_reset = title.clone();
+    let title_for_reset = title;
     let mark_for_reset = mark.clone();
-    let picker_for_reset = picker.clone();
+    let picker_for_reset = picker;
     let editor_for_reset = editor.clone();
     let reset_for_reset = reset.clone();
     let row_for_reset = row.clone();
@@ -196,7 +196,7 @@ pub(crate) fn bench_box(
 
     let buffer = editor.buffer();
     let session_for_text = session.clone();
-    let paths_for_text = paths.clone();
+    let paths_for_text = paths;
     let mark_for_text = mark;
     let reset_for_text = reset;
     let row_for_text = row;
@@ -224,7 +224,7 @@ pub(crate) fn bench_box(
                 }
             },
             None if bench::is_context(&current) => {
-                held.context = text.clone();
+                held.context = text;
             }
             None => {}
         }

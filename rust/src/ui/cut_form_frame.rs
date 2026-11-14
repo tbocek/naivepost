@@ -71,7 +71,7 @@ pub fn frame_parts(body: &gtk::Widget) -> (gtk::Box, gtk::Box) {
     });
     let heading_for_adjust = heading.clone();
     let correcting = std::rc::Rc::new(std::cell::Cell::new(false));
-    let hold = correcting.clone();
+    let hold = correcting;
     scroller.vadjustment().connect_value_changed(move |adjust| {
         if heading_for_adjust.is_visible() || hold.get() || adjust.value() <= adjust.lower() {
             return;

@@ -219,7 +219,7 @@ pub fn run_task(
 /// The session's own notes (§F1.7 S3), from `naivepost.json`; absent means no context, never an invented one.
 pub(crate) fn user_context(tree: &Tree) -> String {
     crate::project::load(tree.dir())
-        .map(|project| project.context.clone())
+        .map(|project| project.context)
         .unwrap_or_default()
 }
 

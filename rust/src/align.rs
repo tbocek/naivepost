@@ -628,7 +628,7 @@ where
     // §5 bullet 1: the scratch is gone once its answer is on disk; a failed window returns earlier, so `align/wNNNN.wav.plan` survives the failure it explains (as `asr/`).
     let _ = std::fs::remove_dir_all(tree.align_scratch(source));
 
-    out.model = picker.chosen.clone().unwrap_or_default();
+    out.model = picker.chosen.unwrap_or_default();
     // S4: the written form comes back from the transcript; the times are the aligner's.
     out.words = restore(&all, transcript);
     // S6: only worth measuring when something was placed.

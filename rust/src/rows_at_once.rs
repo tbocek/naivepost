@@ -197,7 +197,7 @@ pub fn walk(
     let describes = stage.tasks[range.clone()]
         .iter()
         .any(|task| task.program == VISION_TASK);
-    let judges = stage.tasks[range.clone()]
+    let judges = stage.tasks[range]
         .iter()
         .any(|task| task.program == crate::text_gate::TEXT_GATE_TASK);
     let label = format!("{at_once} at once");

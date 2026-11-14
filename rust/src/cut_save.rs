@@ -12,7 +12,7 @@ pub fn write_cut(cut_: &Cut) -> Result<(), String> {
         return Ok(());
     }
     let dir = crate::startup::open_dir();
-    let tree = layout::Tree::new(&dir).map_err(|err| err.to_string())?;
+    let tree = layout::Tree::new(&dir)?;
     cut::save(cut_, &tree)
 }
 

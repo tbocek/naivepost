@@ -55,7 +55,7 @@ pub fn stage_model_list(dialog: &adw::Window) {
         conf.tts_model.clone(),
         conf.asr_model.clone(),
         conf.diar_model.clone(),
-        conf.sep_model.clone(),
+        conf.sep_model,
     ]
     .into_iter()
     .filter(|id| !id.is_empty())

@@ -542,7 +542,7 @@ pub fn idle_readouts(
     vec![
         Readout {
             label: "Aspect ratio",
-            value: aspect.to_string(),
+            value: aspect,
         },
         Readout {
             label: "Playhead",

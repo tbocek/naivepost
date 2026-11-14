@@ -393,8 +393,8 @@ pub fn open_edit(parent: Option<&gtk::Window>, name: Option<&str>) -> gtk::Windo
         summary: summary.clone(),
         save: save.clone(),
         trash: trash.clone(),
-        produce: produce.clone(),
-        narrate: narrate.clone(),
+        produce,
+        narrate,
         painting: std::cell::Cell::new(false),
     });
     EDITOR.with(|slot| *slot.borrow_mut() = Some(state.clone()));

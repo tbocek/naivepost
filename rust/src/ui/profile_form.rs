@@ -222,7 +222,7 @@ fn choose(form: &Rc<Form>, name: Option<&str>) {
                             to_keep = Some((
                                 held.produce.clone(),
                                 name.to_string(),
-                                template.produce.clone(),
+                                template.produce,
                             ));
                         }
                         values

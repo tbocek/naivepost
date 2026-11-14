@@ -706,7 +706,6 @@ const FORM_UNDER_PX: i32 = 380;
         let face_out = out.with_extension("face.png");
         let out = out.clone();
         let app = app.clone();
-        let face_out = face_out.clone();
         // §1: headless GTK never honours a smaller size after the map, so clamp to the minimum once the layout
         // has settled. Dialog subjects keep their own size.
         if subject.is_none() {
@@ -731,7 +730,7 @@ const FORM_UNDER_PX: i32 = 380;
         if let Some(said) = crate::snapshot_band::report(&window) {
             println!("snapshot: {said}");
         }
-        let quit = app.clone();
+        let quit = app;
         let screen_for_report = screen.clone();
         let shot = painted.clone();
         let staged_menu = if menu_over_page {

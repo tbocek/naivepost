@@ -45,7 +45,7 @@ pub fn review_cut_segs_count() -> usize {
 
 /// This window's shift correction (F2.8 S2), so a test can assert WHICH sources moved and by how much.
 pub fn review_cut_shift() -> std::collections::BTreeMap<String, f64> {
-    newest_review_cut().shift.clone()
+    newest_review_cut().shift
 }
 
 pub fn review_lanes() -> Vec<cut::Lane> {

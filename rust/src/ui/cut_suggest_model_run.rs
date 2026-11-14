@@ -677,7 +677,7 @@ pub fn live_ask<'a>(
             .any(|call| call.name == Tool::FinishCut.name());
         Ok(tool_loop::Turn {
             content: parsed.content.clone(),
-            calls: parsed.tool_calls.clone(),
+            calls: parsed.tool_calls,
             finish: finishing,
         })
     }

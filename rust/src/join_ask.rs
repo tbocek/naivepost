@@ -146,7 +146,7 @@ pub fn ask_at(
     // No model configured: asking again answers the same way, so this settles; checked before dialling since a body cannot be built without one.
     if let Err(reason) = chat_body_with(&model, &crate::clip_pass_ask::two_messages(&system, &user)) {
         return Answered {
-            outcome: Outcome::Refused(reason.clone()),
+            outcome: Outcome::Refused(reason),
             settled: true,
             reply: String::new(),
             failed: true,

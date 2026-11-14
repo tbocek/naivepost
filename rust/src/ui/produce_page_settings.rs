@@ -249,9 +249,9 @@ pub(crate) fn keep_produce(produce: &crate::project::Produce) -> Result<(), Stri
         session.borrow_mut().produce = produce.clone();
     }
     let dir = crate::startup::open_dir();
-    let mut project = crate::project::load(&dir).map_err(|why| why.to_string())?;
+    let mut project = crate::project::load(&dir)?;
     project.produce = produce.clone();
-    crate::project::save(&project, &dir).map_err(|why| why.to_string())
+    crate::project::save(&project, &dir)
 }
 
 pub(crate) fn language_name(code: &str) -> String {

@@ -622,7 +622,7 @@ pub fn repaint_page(window: &adw::ApplicationWindow) {
         }
     }
     if let Some(bar) = find_widget_by_name(&content, "track-scrollbar") {
-        if let Ok(bar) = bar.clone().downcast::<gtk::Scrollbar>() {
+        if let Ok(bar) = bar.downcast::<gtk::Scrollbar>() {
             paint_scrollbar(
                 &bar,
                 total_px(filmed_seconds(), pps()),

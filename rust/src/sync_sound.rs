@@ -516,7 +516,7 @@ pub fn run_task(_task: &run_stages::Task, log: &mut impl FnMut(&str)) -> Result<
     let session = crate::startup::open_dir();
     let tree = Tree::new(&session)
         .map_err(|_| format!("{}: not a project folder to line up in", session.display()))?;
-    let project = crate::project::load(&session).map_err(|err| err.to_string())?;
+    let project = crate::project::load(&session)?;
     let configured = crate::settings::from_environment()
         .map(|paths| crate::settings::read(&paths).unwrap_or_default().ffmpeg)
         .unwrap_or_default();

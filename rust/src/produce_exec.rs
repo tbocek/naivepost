@@ -606,7 +606,7 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
     let sheet_path = scratch.join(render::final_srt_name());
     let mut tracks: Vec<(String, PathBuf)> = Vec::new();
     if carried == crate::project::Subtitles::TrackInFile && !cues.all.is_empty() {
-        tracks.push((cues.session_language.clone(), sheet_path.clone()));
+        tracks.push((cues.session_language.clone(), sheet_path));
         for code in cues
             .languages
             .iter()

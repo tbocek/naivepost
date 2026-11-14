@@ -410,7 +410,7 @@ pub fn attach(
             thumb_px(),
         );
     });
-    let for_head = scene.clone();
+    let for_head = scene;
     playhead.set_draw_func(move |_, cr, _width, height| {
         let held = for_head();
         paint_playhead(cr, playhead_x(&held), height.max(1) as f64);

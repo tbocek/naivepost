@@ -295,7 +295,7 @@ pub fn press_volume_apply(window: &adw::ApplicationWindow) -> String {
         // §1's `lane`: not a field, so nothing re-derives it here — [`show_volume_form`] settled it against this
         // window's lanes when the form opened (the press's own seconds, or the edited record's answer), and no
         // field the user can type moves who owns those seconds.
-        lane: stored.lane.clone(),
+        lane: stored.lane,
     };
     let effect = match fx_volume::apply(&form) {
         Ok(effect) => effect,
