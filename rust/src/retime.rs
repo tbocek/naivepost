@@ -24,6 +24,38 @@ pub const LANGUAGES: [&str; 25] = [
     "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt", "nl", "pl", "pt",
     "ro", "ru", "sk", "sl", "sv", "uk",
 ];
+/// The word in the Timing check box that turns the check off.
+pub const OFF: &str = "none";
+
+pub fn is_off(configured: &str) -> bool {
+    configured.trim().eq_ignore_ascii_case(OFF)
+}
+
+/// Which served model the Timing check box names: the id typed when it is served for `asr`; empty, the first model
+/// of [`FAMILY`]; `none`, nothing. `Err` with the sentence to log when a typed id is not served.
+pub fn chosen(configured: &str, models: &[crate::services::AudioModel]) -> Result<Option<String>, String> {
+    let wanted = configured.trim();
+    if is_off(wanted) {
+        return Ok(None);
+    }
+    if !wanted.is_empty() {
+        return match models.iter().any(|m| m.id == wanted && m.task == "asr") {
+            true => Ok(Some(wanted.to_string())),
+            false => Err(format!("{wanted} is not served for asr -- squeezed words stay as the aligner placed them")),
+        };
+    }
+    Ok(models.iter().find(|m| m.family == FAMILY && m.task == "asr").map(|m| m.id.clone()))
+}
+
+/// The Settings row's answer to Test (03 §5): what the box would use, said the way the other model rows say it.
+pub fn timing_verdict(configured: &str, models: &[crate::services::AudioModel]) -> Result<String, String> {
+    match chosen(configured, models)? {
+        _ if is_off(configured) => Ok("no timing check -- a squeezed word at a cut edge stays as the aligner placed it".to_string()),
+        Some(id) => Ok(format!("{id} is served for asr -- it times a squeezed word again at a cut edge")),
+        None => Ok("no Parakeet-TDT model is served -- squeezed words stay as the aligner placed them (none is a success)".to_string()),
+    }
+}
+
 /// How much sound either side of the word is heard: enough for the recognizer to know the words around it.
 pub const REACH_SECONDS: f64 = 2.0;
 
@@ -124,8 +156,9 @@ pub fn no_model_log(count: usize) -> String {
 }
 
 /// F1.11's re-timing, before the edges are placed: every squeezed word at a cut edge timed again where the recognizer
-/// hears it. `times` and `aligned` change together; nothing changes when no model of [`FAMILY`] is served, when the
-/// session's language is not one of [`LANGUAGES`], or when a word's recording has no 16 kHz sound.
+/// hears it. `times` and `aligned` change together; nothing changes when Settings' Timing check is `none` or names no
+/// served model ([`chosen`]), when the session's language is not one of [`LANGUAGES`], or when a word's recording has
+/// no 16 kHz sound.
 pub fn retime(
     tree: &Tree,
     project: &Project,
@@ -146,14 +179,22 @@ pub fn retime(
     let Some(paths) = crate::settings::from_environment() else {
         return;
     };
-    let some_tree = Some(tree.clone());
-    let model = crate::audio_task::catalog(&some_tree, &paths, "text edit")
-        .ok()
-        .and_then(|models| models.into_iter().find(|m| m.family == FAMILY && m.task == "asr"))
-        .map(|m| m.id);
-    let Some(model) = model else {
-        log(no_model_log(found.len()));
+    let configured = crate::settings::read(&paths).map(|conf| conf.timing_model).unwrap_or_default();
+    if is_off(&configured) {
         return;
+    }
+    let some_tree = Some(tree.clone());
+    let models = crate::audio_task::catalog(&some_tree, &paths, "text edit").unwrap_or_default();
+    let model = match chosen(&configured, &models) {
+        Ok(Some(model)) => model,
+        Ok(None) => {
+            log(no_model_log(found.len()));
+            return;
+        }
+        Err(why) => {
+            log(format!(">>> text edit: {why}"));
+            return;
+        }
     };
     let lanes = crate::joins::project_lanes(tree, project);
     let sources: Vec<String> = words.iter().map(|word| word.source.clone()).collect();

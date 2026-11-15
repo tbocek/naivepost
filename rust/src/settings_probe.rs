@@ -10,7 +10,7 @@ use crate::ui::settings::Provider;
 
 pub fn live_over(fallback: Provider) -> Provider {
     std::sync::Arc::new(move |key: &str, typed: &str| match key {
-        "llm" | "llm-vision" | "decision" | "tts" | "asr" | "diar" | "sep" | "aligner" => {
+        "llm" | "llm-vision" | "decision" | "tts" | "asr" | "diar" | "sep" | "aligner" | "timing" => {
             probe(key, typed)
         }
         "ffmpeg" => settings_probe_rows::ffmpeg_row(typed),
@@ -119,6 +119,13 @@ pub fn probe(key: &str, typed: &str) -> Result<String, String> {
         "aligner" => {
             let models = settings_probe_rows::audio_catalogue(&conf)?;
             settings_probe_rows::aligner_row(&models, typed)
+        }
+        "timing" => {
+            if crate::retime::is_off(typed) {
+                return crate::retime::timing_verdict(typed, &[]);
+            }
+            let models = settings_probe_rows::audio_catalogue(&conf)?;
+            crate::retime::timing_verdict(typed, &models)
         }
         "ffmpeg" => settings_probe_rows::ffmpeg_row(typed),
         "firefox" => settings_probe_rows::firefox_row(typed),

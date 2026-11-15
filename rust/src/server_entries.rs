@@ -39,6 +39,7 @@ impl Section {
                 "AUDIOCPP_DIAR_MODEL",
                 "AUDIOCPP_SEP_MODEL",
                 "AUDIOCPP_ALIGN_MODEL",
+                "AUDIOCPP_TIMING_MODEL",
             ],
             Section::Drawing => &["SD_SERVER", "SD_API_KEY"],
         }
@@ -71,6 +72,7 @@ pub fn box_of(conf_key: &str) -> Option<&'static str> {
         "AUDIOCPP_DIAR_MODEL" => "diar",
         "AUDIOCPP_SEP_MODEL" => "sep",
         "AUDIOCPP_ALIGN_MODEL" => "aligner",
+        "AUDIOCPP_TIMING_MODEL" => "timing",
         "SD_SERVER" => "sd",
         "SD_API_KEY" => "sd-key",
         _ => return None,

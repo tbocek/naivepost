@@ -155,6 +155,10 @@ fn f0_13_every_test_button_answers_through_the_live_provider() {
             said.contains("qwen3-aligner"),
             "the served aligner is named: {said}"
         );
+        // Timing check: `none` is a success that says nothing will be timed again.
+        let (mark, said) = test_row(&window, "timing", "none");
+        assert_eq!(mark, "\u{2713}", "timing none: {said}");
+        assert!(said.contains("no timing check"), "{said}");
 
         // Test All with the live provider: every row answers (✓ or ✗), and each says so once in the log.
         let before = ui::window_logs().len();
@@ -170,7 +174,7 @@ fn f0_13_every_test_button_answers_through_the_live_provider() {
             .iter()
             .filter(|line| line.starts_with(naivepost::checks::LOG_PREFIX))
             .count();
-        assert_eq!(verdicts, 13, "all thirteen rows were tested and logged");
+        assert_eq!(verdicts, 14, "all fourteen rows were tested and logged");
         for key in [
             "llm",
             "llm-vision",
@@ -183,6 +187,7 @@ fn f0_13_every_test_button_answers_through_the_live_provider() {
             "diar",
             "sep",
             "aligner",
+            "timing",
             "sd",
             "video",
         ] {

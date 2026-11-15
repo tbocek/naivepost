@@ -758,9 +758,9 @@ of §8, the text formats of §6 — the transcripts, `session.tsv`, `events.tsv`
 [03-shell.md §5](03-shell.md), opened from the header bar's gear: rows for
 the LLM server, key and model with its vision check, the Decision model and Fetch
 models, ffmpeg and firefox, the audio.cpp endpoint with its four model rows and the
-forced aligner, and the sd.cpp server. Each Test button reads what its box holds at
+forced aligner, the Timing check, and the sd.cpp server. Each Test button reads what its box holds at
 that moment, marks ✓ or ✗ with the verdict as its tooltip, and mirrors its line into
-the main log as `settings: …`; "Test All" runs all thirteen rows and reports each one
+the main log as `settings: …`; "Test All" runs all fourteen rows and reports each one
 without stopping at a failure. The three rows that name a port — the LLM, audio.cpp
 and sd.cpp endpoints — dial the address typed in their box over HTTP and leave their
 timed line in `requests.tsv` like any other request; the model rows ask the server

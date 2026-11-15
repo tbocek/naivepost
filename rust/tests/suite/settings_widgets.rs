@@ -281,13 +281,14 @@ fn check_test_all_reports_every_kind(app: &adw::Application) {
         "diarization model:",
         "separation model:",
         "forced aligner:",
+        "timing check:",
         "sd.cpp:",
         "video server:",
     ];
     assert_eq!(
         mine.len(),
         rows.len(),
-        "S13: Test All reports all thirteen rows, got {mine:?}"
+        "S13: Test All reports all fourteen rows, got {mine:?}"
     );
     for row in rows {
         assert_eq!(

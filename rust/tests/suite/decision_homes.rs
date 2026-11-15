@@ -147,8 +147,8 @@ fn sec_11_flow_index_5_where_each_kind_of_decision_lives_directive_a_s4_servers_
     let keys = settings::Conf::key_names();
     assert_eq!(
         keys.len(),
-        18,
-        "§10 §1's eighteen settings (the video server and its key the newest)"
+        19,
+        "§10 §1's nineteen settings (the Timing check the newest)"
     );
     for key in &keys {
         assert_eq!(

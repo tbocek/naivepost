@@ -149,6 +149,7 @@ pub fn field_of(key: &str) -> Option<fn(&Conf) -> &str> {
         "diar" => |c: &Conf| &c.diar_model,
         "sep" => |c: &Conf| &c.sep_model,
         "aligner" => |c: &Conf| &c.align_model,
+        "timing" => |c: &Conf| &c.timing_model,
         "sd" => |c: &Conf| &c.sd_server,
         _ => return None,
     })
@@ -173,6 +174,7 @@ pub fn set_field(conf: &mut Conf, key: &str, value: &str) -> bool {
         "diar" => &mut conf.diar_model,
         "sep" => &mut conf.sep_model,
         "aligner" => &mut conf.align_model,
+        "timing" => &mut conf.timing_model,
         "sd" => &mut conf.sd_server,
         _ => return false,
     };

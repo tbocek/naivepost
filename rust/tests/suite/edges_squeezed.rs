@@ -80,3 +80,24 @@ fn new_times_go_in_and_the_neighbours_make_room() {
     retime::apply(&mut times, &sources, 1, Some(4.62), None);
     assert_eq!(times[0], (3.80, 4.95));
 }
+
+#[test]
+fn the_timing_check_box_chooses_the_model() {
+    let model = |id: &str, family: &str, task: &str| naivepost::services::AudioModel {
+        id: id.into(),
+        family: family.into(),
+        task: task.into(),
+    };
+    let served = vec![model("qwen3-asr", "qwen3_asr", "asr"), model("parakeet-tdt", "parakeet_tdt", "asr")];
+    // Empty: any model of the Parakeet-TDT family, whatever its id.
+    assert_eq!(retime::chosen("", &served), Ok(Some("parakeet-tdt".to_string())));
+    // A typed id served for asr is used as typed; one not served is said.
+    assert_eq!(retime::chosen("qwen3-asr", &served), Ok(Some("qwen3-asr".to_string())));
+    assert!(retime::chosen("kroko", &served).is_err());
+    // `none` turns the check off, in any case.
+    assert_eq!(retime::chosen("None", &served), Ok(None));
+    // Nothing of the family served: no model, which the Test answers as a success.
+    assert_eq!(retime::chosen("", &served[..1]), Ok(None));
+    assert!(retime::timing_verdict("", &served[..1]).unwrap().contains("none is a success"));
+    assert!(retime::timing_verdict("", &served).unwrap().starts_with("parakeet-tdt is served"));
+}
