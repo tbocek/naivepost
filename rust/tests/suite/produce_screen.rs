@@ -381,7 +381,7 @@ fn sec_08_produce_1_screen_s9_inputs_readout() {
     assert_eq!(rows[1], "Spoken first: \u{201c}the first line\u{201d}");
     assert_eq!(rows[2], "Mixed recordings: rec-a.mp4, rec-b.mp4");
     assert_eq!(rows[3], "Voice: Mira");
-    assert!(rows[4].contains("publish.json is written"), "{tip}");
+    assert!(rows[4].contains("publish.json is written \u{2014} ▶ keeps it"), "▶ keeps a written publish.json (F5.6): {tip}");
 
     // Nothing to speak and no publish.json: the rows say so instead of being left out silently.
     let bare = ps::inputs_tooltip("", None, &[], None, false);

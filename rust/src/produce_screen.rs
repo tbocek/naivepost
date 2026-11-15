@@ -496,7 +496,7 @@ pub fn inputs_tooltip(
         rows.push(format!("Voice: {voice}"));
     }
     rows.push(if publish_written {
-        "publish.json is written \u{2014} ▶ replaces it".to_string()
+        "publish.json is written \u{2014} ▶ keeps it (↻ beside the title asks again)".to_string()
     } else {
         "no publish.json yet \u{2014} the upload text is written with the video".to_string()
     });
