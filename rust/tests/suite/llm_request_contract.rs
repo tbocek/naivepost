@@ -177,6 +177,15 @@ fn sec_09_llm_and_tools_1_request_contract_s2_messages_tools_stream() {
     assert_eq!(list.len(), offered.len());
     assert_eq!(list[0]["function"]["name"], json!(offered[0].name()));
 
+    // §2 S1: the web tools go out with their descriptions, the only words telling the model when to use them;
+    // a tool with none yet goes out name and arguments only.
+    let web = [naivepost::tools::Tool::WebSearch, naivepost::tools::Tool::WebRead, naivepost::tools::Tool::Finish];
+    let sent = llm::body("contract", "qwen3", &[], Mode::Execute, Some(&web), false).expect("ok");
+    assert_eq!(sent["tools"][0]["function"]["description"], json!(naivepost::web_tools::WEB_SEARCH_DESCRIPTION));
+    assert_eq!(sent["tools"][1]["function"]["description"], json!(naivepost::web_tools::WEB_READ_DESCRIPTION));
+    assert!(sent["tools"][2]["function"].get("description").is_none());
+    assert!(sent["tools"][0]["function"]["parameters"]["properties"]["narrow"].is_object());
+
     // `stream true` when the caller streams; absent otherwise (absent is false to every server in §1's table).
     let streamed = llm::body("contract", "qwen3", &[], Mode::Execute, None, true).expect("ok");
     assert_eq!(streamed["stream"], json!(true));
