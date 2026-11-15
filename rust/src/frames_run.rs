@@ -376,8 +376,9 @@ fn near_the_end(plan: &[String], end: f64) -> bool {
         .is_some_and(|second| second + 1.0 >= end)
 }
 
-/// 04 F1.6 S7: scan the recording for held pictures once, keep them in `holds.tsv` beside its frames, and say so
-/// when it is choppy. A file already there and no older than the recording is read, not made again.
+/// 04 F1.6 S7: scan the recording for visible freezes once, keep them in `holds.tsv` beside its frames, and say so
+/// when it stutters. A file already there, no older than the recording and from the current measure is read, not
+/// made again.
 pub fn scan_holds(
     tree: &Tree,
     ffmpeg: &str,
@@ -392,8 +393,9 @@ pub fn scan_holds(
         (Some(made), Some(recorded)) => made >= recorded,
         _ => false,
     };
-    let holds = if fresh {
-        crate::holds::parse_tsv(&std::fs::read_to_string(&file).unwrap_or_default())
+    let kept = if fresh { std::fs::read_to_string(&file).ok() } else { None };
+    let holds = if let Some(text) = kept.filter(|text| crate::holds::tsv_is_current(text)) {
+        crate::holds::parse_tsv(&text)
     } else {
         let mut plan: Vec<String> = vec!["-i".to_string(), source_path.display().to_string()];
         plan.extend(crate::holds::scan_plan());
@@ -404,11 +406,11 @@ pub fn scan_holds(
         std::fs::write(&file, crate::holds::tsv(&holds)).map_err(|why| format!("{}: {why}", file.display()))?;
         holds
     };
-    if crate::holds::is_choppy(&holds, duration) {
-        log(&crate::holds::choppy_log(lane, &holds, duration));
+    if crate::holds::stutters(&holds, duration) {
+        log(&crate::holds::stutter_log(lane, &holds, duration));
     }
     Ok(holds)
 }
 
-/// The held pictures of one recording, beside its frames.
+/// The visible freezes of one recording, beside its frames.
 pub const HOLDS_FILE: &str = "holds.tsv";

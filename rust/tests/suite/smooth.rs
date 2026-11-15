@@ -46,8 +46,8 @@ fn f1_17_the_result_keeps_the_recordings_own_sound_and_length() {
     let up = smooth::picture_only_args(Path::new("o.mkv"), Path::new("u.mp4")).join(" ");
     assert!(up.contains("-map 0:v:0 -an -c copy") && up.ends_with("u.mp4"), "the picture alone goes up: {up}");
     assert_eq!(
-        smooth::done_log("13-57-03", 0.27, 0.004, 22, 1),
-        ">>> [13-57-03] smoothed: the picture stood still 22 time(s), 27% of the recording; now 1 time(s), 0%"
+        smooth::done_log("13-57-03", 22, 1),
+        ">>> [13-57-03] smoothed: 22 visible freeze(s) before, 1 now"
     );
     // No server set: nothing is planned, so a project is prepared as it always was.
     assert_eq!(smooth::test("", ""), Err("no video server set".to_string()));

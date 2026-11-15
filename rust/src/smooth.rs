@@ -1,4 +1,4 @@
-//! 04 F1.17 (new): choppy video made smooth. A recording that stands in held pictures ([`crate::holds`]) is sent
+//! 04 F1.17 (new): choppy video made smooth. A recording whose visible freezes can be filled in ([`crate::holds`]) is sent
 //! to the frame-interpolation service named under Settings · Video; the service takes the repeated frames out
 //! and fills the holes with RIFE, and the result's pictures replace the ones in the project's copy of the
 //! recording. Its sound, its length and its name stay, so nothing made from it has to be made again.
@@ -25,8 +25,8 @@ pub const BEFORE_DIR: &str = ".before-smooth";
 /// Beside a recording's frames: the size and time of the file that was smoothed, so it is not sent again.
 pub const DONE_MARKER: &str = ".smoothed";
 
-/// The stage: one row per footage recording, planned only when a video server is set. A row whose recording is
-/// not choppy does nothing and says nothing.
+/// The stage: one row per footage recording, planned only when a video server is set. A row whose recording
+/// smoothing cannot help does nothing and says nothing.
 pub fn stage(project: &crate::project::Project) -> Stage {
     let server_set = settings::from_environment()
         .and_then(|paths| settings::read(&paths).ok())
@@ -172,12 +172,8 @@ pub fn picture_only_args(original: &Path, out: &Path) -> Vec<String> {
 }
 
 /// What is said when a recording was smoothed.
-pub fn done_log(lane: &str, before: f64, after: f64, holds_before: usize, holds_after: usize) -> String {
-    format!(
-        ">>> [{lane}] smoothed: the picture stood still {holds_before} time(s), {:.0}% of the recording; now {holds_after} time(s), {:.0}%",
-        before * 100.0,
-        after * 100.0
-    )
+pub fn done_log(lane: &str, freezes_before: usize, freezes_after: usize) -> String {
+    format!(">>> [{lane}] smoothed: {freezes_before} visible freeze(s) before, {freezes_after} now")
 }
 
 fn marker_text(path: &Path) -> String {
@@ -290,7 +286,7 @@ pub fn test(server: &str, key: &str) -> Result<String, String> {
     }
 }
 
-/// One recording: nothing unless it is choppy and was not smoothed as it stands; else up, wait, down, and its
+/// One recording: nothing unless its freezes can be filled in and it was not smoothed as it stands; else up, wait, down, and its
 /// pictures replaced. `reached` is told how far the job is (0..1 and the words for the status line).
 pub fn run_task(
     task: &Task,
@@ -319,7 +315,7 @@ pub fn run_task(
     let ffmpeg = crate::separate_media::program(&conf.ffmpeg);
     let seconds = crate::run_stages::probe_duration(&conf.ffmpeg, &path, log)?;
     let holds = crate::frames_run::scan_holds(&tree, &ffmpeg, &lane, &path, seconds, &mut |_| {})?;
-    if !crate::holds::is_choppy(&holds, seconds) {
+    if !crate::holds::worth_smoothing(&holds, seconds) {
         return Ok(());
     }
     let marker = tree.frames_dir(&lane).join(DONE_MARKER);
@@ -441,12 +437,6 @@ pub fn run_task(
     let _ = std::fs::remove_file(tree.frames_dir(&lane).join(crate::frames_run::HOLDS_FILE));
     let after = crate::frames_run::scan_holds(&tree, &ffmpeg, &lane, &path, seconds, &mut |_| {})?;
     std::fs::write(&marker, marker_text(&path)).map_err(|why| format!("{}: {why}", marker.display()))?;
-    log(&done_log(
-        &lane,
-        crate::holds::held_share(&holds, seconds),
-        crate::holds::held_share(&after, seconds),
-        holds.len(),
-        after.len(),
-    ));
+    log(&done_log(&lane, holds.len(), after.len()));
     Ok(())
 }
