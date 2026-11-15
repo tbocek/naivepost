@@ -84,6 +84,16 @@ pub const TAIL_DIP: i64 = 4;
 /// The least a level must come up from a trough's floor to count as the next sound, in envelope bytes.
 pub const TROUGH_RISE: u16 = 6;
 
+/// How far under the last word's own peak a sound after it still counts as a voice coming back (a mumble, a word
+/// the transcript never wrote) rather than breathing or the room. Measured on 09-rest's 15 breaths a voice would
+/// cut short: the 5 the person shortened by hand came back within 15 dB of the word, 7 of the 10 they kept at
+/// 19 to 27 dB under it.
+pub const BREATH_VOICE_DB: f64 = 17.0;
+
+/// Buckets in a row over the room's level that say the sound is back (5 ms each): one is a click of the
+/// envelope's own ripple, two are something heard.
+pub const SOUND_BACK_BUCKETS: i64 = 2;
+
 #[derive(Debug, Clone)]
 pub struct Lane {
     pub key: String,
@@ -461,6 +471,39 @@ impl Edges {
         limit.max(padded.min(w.s))
     }
 
+    /// How long the recording stays quiet after `word`, from `from` up to `limit`: the session second where a voice
+    /// comes back ([`SOUND_BACK_BUCKETS`] buckets in a row over the room's level, [`Self::floor`], and within
+    /// [`BREATH_VOICE_DB`] of the word's own peak, on the recording's own level), or `limit` when it does not. A
+    /// second outside this recording answers `from`: nothing is known of the sound there, so nothing is waited for.
+    pub fn quiet_until(&self, word: &AlignedWord, from: f64, limit: f64) -> f64 {
+        let (start, last) = (self.at(from), self.at(limit));
+        if start < 0 {
+            return from;
+        }
+        let last = if last < 0 { self.peaks().len() as i64 - 1 } else { last };
+        let peak = self.peak_between(word.s, word.e).unwrap_or(0);
+        let voice = (f64::from(peak) * 10f64.powf(-BREATH_VOICE_DB / 20.0)).round().clamp(0.0, 255.0) as u8;
+        let room = self.floor(from);
+        let loud = room.max(voice);
+        let mut run = 0;
+        for k in start..=last {
+            if self.sound(k, loud) {
+                run += 1;
+                if run >= SOUND_BACK_BUCKETS {
+                    // Back to where that voice rose out of the room: its onset is part of it.
+                    let mut onset = k + 1 - SOUND_BACK_BUCKETS;
+                    while onset > start && self.sound(onset - 1, room) {
+                        onset -= 1;
+                    }
+                    return (self.off + onset as f64 / self.wave.hz).clamp(from, limit);
+                }
+            } else {
+                run = 0;
+            }
+        }
+        limit
+    }
+
     pub fn end_before(&self, t: f64) -> f64 {
         let i = self.at(t);
         if i < 0 {
@@ -579,6 +622,35 @@ fn hiss_parting(edges: &Edges, words: &[AlignedWord], t: f64, keep_after: bool) 
         _ => a.min(t),
     };
     ((at - t).abs() > 1e-9).then_some(at)
+}
+
+/// A word the aligner gave less than this share of the time its letters take at the speaker's own pace is squeezed:
+/// its boundary with the word it touches is not where the sound parts them, and [`crate::retime`] times it again.
+pub const SQUEEZED_SHARE: f64 = 0.35;
+/// The fewest letters a word needs to be called squeezed: a shorter word ("die", "the") is said in one breath of the
+/// aligner's 80 ms step and is no evidence of a misplaced boundary (09-rest: 224 words flagged without this, nearly
+/// all of them three letters at 80 ms).
+pub const SQUEEZED_MIN_LETTERS: usize = 4;
+/// How far either side of a boundary the speaker's pace is read: the neighbouring words of the same stretch of talk.
+pub const PACE_REACH_SECONDS: f64 = 30.0;
+
+/// The speaker's pace around `t`: the median seconds per letter (or per character, in a script without letters
+/// apart) of the words within [`PACE_REACH_SECONDS`]. Read off the words themselves, so it holds for any language
+/// and any speaker.
+pub fn pace(words: &[AlignedWord], t: f64) -> Option<f64> {
+    let mut each: Vec<f64> = words
+        .iter()
+        .filter(|w| (w.s - t).abs() <= PACE_REACH_SECONDS)
+        .filter_map(|w| {
+            let letters = crate::word_list::bare(&w.word).chars().count();
+            (letters >= 2 && w.e > w.s).then(|| (w.e - w.s) / letters as f64)
+        })
+        .collect();
+    if each.len() < 5 {
+        return None;
+    }
+    each.sort_by(f64::total_cmp);
+    Some(each[each.len() / 2])
 }
 
 fn hiss_note(was: f64, at: f64) -> String {

@@ -1112,4 +1112,13 @@ fn f1_10_s3_words_before_the_restart_were_said_once_and_stay() {
     assert_eq!(joins::said_once_before_restart(&dropped, &words("Entscheidend ist dabei die erste")), 0);
     // Too short a retake to tell where it starts.
     assert_eq!(joins::said_once_before_restart(&dropped, &words("ist die")), 0);
+    // One word in front of the restart is a filler or the first word of the version given up: it goes with the
+    // rest (09-rest "Gut, fassen wir zusammen" / "Fassen wir zusammen", "Wie viele APIs" / "Viele APIs").
+    let filler = words("Gut, fassen wir zusammen: REST ist ein Architekturstil");
+    assert_eq!(joins::said_once_before_restart(&filler, &words("Fassen wir zusammen: REST ist")), 0);
+    let question = words("Wie viele APIs dokumentieren nur den Erfolgsfall?");
+    assert_eq!(joins::said_once_before_restart(&question, &words("Viele APIs dokumentieren nur den Erfolgsweg.")), 0);
+    // Two words carry something said once, in any language.
+    let english = words("And for HTLCs the first property matters");
+    assert_eq!(joins::said_once_before_restart(&english, &words("the first property matters most")), 3);
 }

@@ -230,12 +230,15 @@ pub fn stop_words(words: &[crate::word_list::Word]) -> Vec<StopWord> {
 /// `beat` longer before it leaves, if the recording has that much: never past the recording's end (`spans`), never
 /// into the next spoken word (less [`crate::edges::WORD_PAD`]), never into the next kept piece. A piece that already
 /// keeps `beat` after its last word (dead air's own beat) is left alone; a cut in the middle of a sentence stays
-/// tight. Returns the pieces and how many ends were moved.
+/// tight. The beat is a quiet one: `quiet_until(word, limit)` answers where the sound comes back after the last
+/// word and its own tail (a mumble, a cough, a click the transcript never wrote), and the wait stops there.
+/// Returns the pieces and how many ends were moved.
 pub fn breathe_after_stops(
     segs: &[(f64, f64)],
     words: &[StopWord],
     spans: &[(f64, f64)],
     beat: f64,
+    quiet_until: &dyn Fn(&StopWord, f64) -> f64,
 ) -> (Vec<(f64, f64)>, usize) {
     let mut out = segs.to_vec();
     let mut moved = 0usize;
@@ -262,6 +265,8 @@ pub fn breathe_after_stops(
         if let Some(next) = out.get(i + 1) {
             limit = limit.min(next.0);
         }
+        // 09-rest 22:54, set by hand: "…teilweise." waited its half second through a mumble no word was written for.
+        limit = quiet_until(&last, limit);
         if limit > end + 1e-3 {
             out[i].1 = limit;
             moved += 1;

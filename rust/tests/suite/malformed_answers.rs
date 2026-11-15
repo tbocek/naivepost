@@ -49,12 +49,12 @@ fn a_video_job_answer_that_is_not_a_job_is_none() {
 
 #[test]
 fn a_scan_or_hold_file_with_junk_lines_keeps_only_whole_rows() {
-    let scan = "frame:0 pts:0 pts_time:0\nlavfi.signalstats.YAVG=nonsense\nlavfi.signalstats.YAVG=0.5\n";
+    let scan = "frame:0 pts:0 pts_time:0\nlavfi.signalstats.YMAX=nonsense\nlavfi.signalstats.YMAX=5\n";
     assert!(holds::parse_scan(scan).is_empty(), "a value with no time before it is dropped");
-    let file = "0.100\t0.050\nnot a row\n1.0\n2.000\tx\n3.000\t0.200\n";
+    let file = "# freezes 2\n0.100\t0.150\trepeat\nnot a row\n1.0\n2.000\tx\n3.000\t0.200\tlate\n";
     let read = holds::parse_tsv(file);
     assert_eq!(read.len(), 2);
-    assert_eq!((read[1].at, read[1].seconds), (3.0, 0.2));
+    assert_eq!((read[1].at, read[1].seconds, read[1].late), (3.0, 0.2, true));
 }
 
 proptest! {

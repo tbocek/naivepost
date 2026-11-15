@@ -454,7 +454,7 @@ pub fn run_seams(
     }
     // S5: the dropped runs become marks and F1.11 places their edges: the words fence both edges, each lane's cached envelope chooses inside the fence.
     // No envelope leaves the mark on its word times (the documented fallback, not a failure).
-    let aligned: Vec<crate::edges::AlignedWord> = words
+    let mut aligned: Vec<crate::edges::AlignedWord> = words
         .iter()
         .map(|word| crate::edges::AlignedWord {
             word: word.match_word.clone(),
@@ -462,6 +462,10 @@ pub fn run_seams(
             e: word.end,
         })
         .collect();
+    // F1.11: a word the aligner squeezed is timed again by the speech recognizer before an edge is placed beside it.
+    let mut times = times.to_vec();
+    crate::retime::retime(tree, project, words, &mut times, &mut aligned, &kept, &mut |line| pass.logs.push(line));
+    let times = &times[..];
     // The project's stored source paths, as the words cut reads them (`hand_edit::session_lanes`): the word list's
     // `source` is a bare recording name, never a path, so stat-ing it found no recording and every join edge was
     // placed without the sound (first rewrite: 09-account 69.34 cut 40 ms into the dropped "wie").

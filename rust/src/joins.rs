@@ -220,6 +220,12 @@ pub fn answer_join(
             &shown_before[shown_before.len() - drop_before..],
             shown_after,
         );
+    // "BEFORE gives way first", held to as well: words said twice, at the kept end of BEFORE and at the end of what
+    // the answer takes from AFTER, go from BEFORE, so the later take keeps them.
+    let (drop_before, drop_after) = match later_take_keeps_repeat(shown_before, drop_before, shown_after, drop_after) {
+        Some(moved) if fits(join, moved) => moved,
+        _ => (drop_before, drop_after),
+    };
     if drop_before == 0 && drop_after == 0 {
         // Nothing removed: the two takes belong together as they stand, a whole answer.
         join.keep_join();
@@ -292,7 +298,66 @@ pub fn said_once_before_restart(dropped: &[String], after: &[String]) -> usize {
             // An entry with no word of its own belongs to the one before it: no place to start from.
             !bare_words(&dropped[*at..=*at]).is_empty() && bare_words(&dropped[*at..]).starts_with(&again)
         })
+        // One word before the restart is a filler or the first word of the version given up, not something said
+        // once: 09-rest, "…einfacher. Gut, fassen wir zusammen…" [CUT] "Fassen wir zusammen…" kept "Gut," (cut by hand),
+        // and "Wie viele APIs dokumentieren nur den Erfolgsfall?" [CUT] "Viele APIs dokumentieren nur den Erfolgsweg."
+        // kept "Wie" in front of a statement.
+        .filter(|at| bare_words(&dropped[..*at]).len() >= SAID_ONCE_MIN_WORDS)
         .unwrap_or(0)
+}
+
+/// The fewest words in front of a restart that [`said_once_before_restart`] keeps. Counted, not judged by their
+/// meaning, so the rule holds in every language.
+pub const SAID_ONCE_MIN_WORDS: usize = 2;
+
+/// The fewest words said twice that count as a repeat rather than a coincidence: one shared word ("und", "the") is
+/// how two sentences meet as often as how a speaker starts again.
+pub const REPEAT_MIN_WORDS: usize = 2;
+
+/// When the words an answer takes from the start of AFTER end with words the kept end of BEFORE also ends with,
+/// the speaker said them twice and the answer kept the older saying: the counts that keep the later one instead,
+/// `(from BEFORE, from AFTER)`. `None` when there is no such repeat of [`REPEAT_MIN_WORDS`] or more, or when it
+/// cannot be split on whole entries. Words are compared bare ([`word_list::bare`]: letters and digits of any
+/// script, lower case), so the rule holds in every language.
+///
+/// 09-rest, 2026-11-15, three joins set by hand: "…Tiefe und Kosten einer Abfrage begrenzen." [CUT] "einer Abfrage
+/// begrenzen. Dazu kommt…" was answered `drop_after: "einer Abfrage begrenzen."` (the person kept the second
+/// saying); "…Datenbank rückwärtskompatibel sein." [CUT] "müssen rückwärtskompatibel sein und schließlich…" was
+/// answered `drop_after: "müssen rückwärtskompatibel sein"` (the person took "rückwärtskompatibel sein" from
+/// BEFORE and only "müssen" from AFTER).
+pub fn later_take_keeps_repeat(
+    shown_before: &[String],
+    drop_before: usize,
+    shown_after: &[String],
+    drop_after: usize,
+) -> Option<(usize, usize)> {
+    if drop_after == 0 || drop_before > shown_before.len() || drop_after > shown_after.len() {
+        return None;
+    }
+    let kept_before = &shown_before[..shown_before.len() - drop_before];
+    let taken_after = &shown_after[..drop_after];
+    let before_words = bare_words(kept_before);
+    let after_words = bare_words(taken_after);
+    let longest = (1..=before_words.len().min(after_words.len()))
+        .rev()
+        .find(|n| before_words[before_words.len() - n..] == after_words[after_words.len() - n..])?;
+    if longest < REPEAT_MIN_WORDS {
+        return None;
+    }
+    let repeat = &after_words[after_words.len() - longest..];
+    // The repeat in whole entries on both sides: an entry timed as one cannot be cut in two.
+    let from_before = (1..=kept_before.len()).find(|n| bare_words(&kept_before[kept_before.len() - n..]) == repeat)?;
+    let from_after = (1..=taken_after.len()).find(|n| bare_words(&taken_after[taken_after.len() - n..]) == repeat)?;
+    Some((drop_before + from_before, drop_after - from_after))
+}
+
+/// Would the join's ceilings take these counts? Asked of a copy, so a refusal leaves the join untouched.
+fn fits(join: &Join, (before, after): (usize, usize)) -> bool {
+    let mut trial = join.clone();
+    [(Side::Before, before), (Side::After, after)]
+        .into_iter()
+        .filter(|(_, count)| *count > 0)
+        .all(|(side, count)| tool_error(&trial.drop_words(side, count)).is_none())
 }
 
 /// The two quotes of an answer. A fence or a word around the JSON is tolerated (the object is taken from the

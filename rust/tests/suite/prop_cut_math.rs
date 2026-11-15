@@ -168,25 +168,26 @@ proptest! {
     fn the_hold_file_round_trips(draws in prop::collection::vec((0u32..100_000, 1u32..2_000), 0..20)) {
         let written: Vec<Hold> = draws
             .iter()
-            .map(|(at, len)| Hold { at: f64::from(*at) / 1000.0, seconds: f64::from(*len) / 1000.0 })
+            .map(|(at, len)| Hold { at: f64::from(*at) / 1000.0, seconds: f64::from(*len) / 1000.0, late: *at % 2 == 0 })
             .collect();
         let read = holds::parse_tsv(&holds::tsv(&written));
         prop_assert_eq!(read.len(), written.len());
         for (a, b) in read.iter().zip(&written) {
-            prop_assert!((a.at - b.at).abs() < 5e-4 && (a.seconds - b.seconds).abs() < 5e-4);
+            prop_assert!((a.at - b.at).abs() < 5e-4 && (a.seconds - b.seconds).abs() < 5e-4 && a.late == b.late);
         }
     }
 
-    /// The share held still is a share: within 0..=1 whatever the holds claim.
+    /// A rate is a rate: never negative, always finite, whatever the freezes claim.
     #[test]
-    fn the_held_share_is_a_share(draws in prop::collection::vec((0u32..600, 1u32..600), 0..20), length in 1u32..600) {
+    fn the_freeze_rate_is_a_rate(draws in prop::collection::vec((0u32..600, 1u32..600), 0..20), length in 1u32..600) {
         let found: Vec<Hold> = draws
             .iter()
-            .map(|(at, len)| Hold { at: f64::from(*at) / 10.0, seconds: f64::from(*len) / 100.0 })
+            .map(|(at, len)| Hold { at: f64::from(*at) / 10.0, seconds: f64::from(*len) / 100.0, late: false })
             .collect();
-        let share = holds::held_share(&found, f64::from(length));
-        prop_assert!(share >= 0.0);
-        prop_assert!(share.is_finite());
+        let rate = holds::per_minute(&found, f64::from(length));
+        prop_assert!(rate >= 0.0);
+        prop_assert!(rate.is_finite());
+        prop_assert!(holds::fillable(&found).len() <= found.len());
     }
 
     /// Seconds as the logs spell them: at most two decimals, no trailing zeros, and the value read back.

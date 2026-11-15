@@ -21,7 +21,12 @@ pub type Answer = Result<String, String>;
 
 pub type Provider = Arc<dyn Fn(&str, &str) -> Answer + Send + Sync>;
 
-const KINDS: [(&str, &str); 13] = [
+/// The Timing check row's tooltip: what the model is for, and what empty and `none` mean (04 F1.11).
+pub const TIMING_TIP: &str = "A speech recognizer that times its own words (Parakeet-TDT, 25 European languages). Where \
+the aligner squeezed a word at a cut edge, Prepare asks it where that word starts. Empty = any Parakeet-TDT model the \
+server serves; none = no check, the word stays as the aligner placed it.";
+
+const KINDS: [(&str, &str); 14] = [
     ("llm", "LLM"),
     ("llm-vision", "LLM vision"),
     ("decision", "decision model"),
@@ -33,6 +38,7 @@ const KINDS: [(&str, &str); 13] = [
     ("diar", "diarization model"),
     ("sep", "separation model"),
     ("aligner", "forced aligner"),
+    ("timing", "timing check"),
     ("sd", "sd.cpp"),
     ("video", "video server"),
 ];
@@ -829,6 +835,18 @@ model answers through judge_text that nothing changed",
         &grid,
     );
     row += 1;
+    add(
+        None,
+        "Timing check",
+        "timing",
+        "empty = any Parakeet-TDT the server serves; none = off",
+        false,
+        Some("timing"),
+        TIMING_TIP,
+        row,
+        &grid,
+    );
+    row += 1;
 
     // Drawing (optional).
     divider(&grid, row, "Drawing (optional)", CELLS);
@@ -999,7 +1017,7 @@ thread_local! {
 }
 
 /// Every key that has a Test button, in dialog order.
-pub(crate) fn test_keys() -> [&'static str; 13] {
+pub(crate) fn test_keys() -> [&'static str; 14] {
     [
         "llm",
         "llm-vision",
@@ -1012,6 +1030,7 @@ pub(crate) fn test_keys() -> [&'static str; 13] {
         "diar",
         "sep",
         "aligner",
+        "timing",
         "sd",
         "video",
     ]

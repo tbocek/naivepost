@@ -113,6 +113,9 @@ pub struct Conf {
     pub tts_model: String,
     pub sep_model: String,
     pub align_model: String,
+    /// The speech recognizer that times a word again where the aligner squeezed it at a cut edge (04 F1.11,
+    /// [`crate::retime`]). Empty = any served Parakeet-TDT model; `none` = no timing check.
+    pub timing_model: String,
     pub ffmpeg: String,
     pub firefox: String,
     pub sd_server: String,
@@ -151,7 +154,7 @@ impl Conf {
 type KeyReader = (&'static str, fn(&Conf) -> &str);
 
 impl Conf {
-    const KEYS: [KeyReader; 18] = [
+    const KEYS: [KeyReader; 19] = [
         ("LLM_SERVER", |c| &c.server),
         ("LLM_MODEL", |c| &c.model),
         ("LLM_API_KEY", |c| &c.key),
@@ -163,6 +166,7 @@ impl Conf {
         ("AUDIOCPP_TTS_MODEL", |c| &c.tts_model),
         ("AUDIOCPP_SEP_MODEL", |c| &c.sep_model),
         ("AUDIOCPP_ALIGN_MODEL", |c| &c.align_model),
+        ("AUDIOCPP_TIMING_MODEL", |c| &c.timing_model),
         ("FFMPEG", |c| &c.ffmpeg),
         ("FIREFOX", |c| &c.firefox),
         ("SD_SERVER", |c| &c.sd_server),
@@ -360,6 +364,7 @@ pub fn set_key(conf: &mut Conf, key: &str, value: &str) -> bool {
         "AUDIOCPP_TTS_MODEL" => &mut conf.tts_model,
         "AUDIOCPP_SEP_MODEL" => &mut conf.sep_model,
         "AUDIOCPP_ALIGN_MODEL" => &mut conf.align_model,
+        "AUDIOCPP_TIMING_MODEL" => &mut conf.timing_model,
         "FFMPEG" => &mut conf.ffmpeg,
         "FIREFOX" => &mut conf.firefox,
         "SD_SERVER" => &mut conf.sd_server,

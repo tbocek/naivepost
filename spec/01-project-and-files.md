@@ -21,7 +21,7 @@ A project is a folder ending in `.naivepost`. The folder **is** the output folde
                                      words.json, asrchunks.json, words.aligned.json, turns.json
                                      (scratch while running: asr/c00.wav… chunks, kept on failure, removed on success; align/ w<ms>.wav per window and its .plan; diar/ s.wav, a00.wav…, anchor.list, anchor.wav, seg.wav, cc.list, win.wav)
     inputs/frames/<source>/          <YYYY-MM-DD_HH-MM-SS.mmm>.jpg on the 250 ms grid restarted at each scene change, named by the real instant (the recording's file-name stamp plus the second into it; first rewrite: session seconds printed as 1970-01-01_…, renamed in place on the next run);
-                                     scenes.tsv (time, score); textscenes.tsv (the text gate's answer, F1.6 S6); holds.tsv (start, length of each held picture, 04 F1.6 S7); .smoothed marker once smoothed (04 F1.17); .frames marker   (prototype: <YYYY-MM-DD_HH-MM-SS[-n]>.jpg per interval, .interval; whole-second names still read)
+                                     scenes.tsv (time, score); textscenes.tsv (the text gate's answer, F1.6 S6); holds.tsv (`# freezes 2`, then start, length and repeat|late of each visible freeze, 04 F1.6 S7); .smoothed marker once smoothed (04 F1.17); .frames marker   (prototype: <YYYY-MM-DD_HH-MM-SS[-n]>.jpg per interval, .interval; whole-second names still read)
     describe/<source>/events.tsv     one row per frame; state.txt; .llmframes/ (the frames sent, scaled to P.machine.describeFrameWidth)
     transcript/<source>/             transcript.fixed.tsv | commentary.fixed.tsv; subtitles.srt for video sources only
     transcript/session.tsv           the merged timeline (machine copy)

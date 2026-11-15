@@ -30,8 +30,8 @@ fn words(text: &str) -> Vec<String> {
 }
 
 /// The direction, through the door a real answer arrives at. BEFORE ends "...i say it" and AFTER starts
-/// "say it again": two words were said twice. The answer names the side: quoting AFTER's head takes it from
-/// AFTER and BEFORE stands whole; the same words quoted as BEFORE's tail take them from BEFORE instead.
+/// "say it again": two words were said twice. Whichever side the answer names, they come off BEFORE and the later
+/// saying stays ("BEFORE gives way first", held in code since 2026-11-15: `joins::later_take_keeps_repeat`).
 #[test]
 fn sec_04_prepare_5_rules_b3_the_direction_of_the_match_keeps_the_later_saying() {
     let before = words("so then i say it");
@@ -45,19 +45,19 @@ fn sec_04_prepare_5_rules_b3_the_direction_of_the_match_keeps_the_later_saying()
     assert_eq!(
         outcome,
         joins::Outcome::Applied {
-            before: 0,
-            after: 2
+            before: 2,
+            after: 0
         },
-        "the doubled pair comes off the side the answer named"
+        "the doubled pair quoted from AFTER's head comes off BEFORE: the later saying stays"
     );
     assert!(
-        join.words_taken(Side::Before).is_empty(),
-        "BEFORE gave up nothing"
+        join.words_taken(Side::After).is_empty(),
+        "AFTER gave up nothing"
     );
     assert_eq!(
-        join.words_taken(Side::After),
+        join.words_taken(Side::Before),
         vec!["say".to_string(), "it".to_string()],
-        "and they are exactly the repeated words, taken from AFTER's head"
+        "and they are exactly the repeated words, taken from BEFORE's tail"
     );
 
     let mut join = textedit::Join::new(&refs_before, &refs_after);

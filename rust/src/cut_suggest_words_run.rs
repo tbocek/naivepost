@@ -206,12 +206,25 @@ pub fn run_words(
     // S2b: after a full stop the cut waits a beat, where the recording has it. Read off the session's word list,
     // the one place a word's time and its punctuation meet; without the list the cut stands as it is.
     let spans: Vec<(f64, f64)> = read.runs.iter().map(|run| run.span).collect();
+    // The beat is a quiet one, read off each recording's own sound; with no sound to read nothing is waited for.
+    let held = crate::edges::load(tree, &crate::joins::project_lanes(tree, project));
+    let sound_at = crate::edges::finder(&held);
+    // From the word's own end in the sound (its tail followed into the first trough, as an edge after a kept word is
+    // placed, F1.11), not the aligner's: the aligner often ends a word before its sound has faded.
+    let quiet_until = |word: &crate::suggest::StopWord, limit: f64| {
+        sound_at(word.end).map_or(limit, |edges| {
+            let aligned = crate::edges::AlignedWord { word: String::new(), s: word.start, e: word.end };
+            let faded = edges.end_after(&aligned, limit);
+            edges.quiet_until(&aligned, faded, limit)
+        })
+    };
     let (segs, breaths) = match crate::word_list::load(tree) {
         Ok(Some(words)) => crate::suggest::breathe_after_stops(
             &segs,
             &crate::suggest::stop_words(&words),
             &spans,
             crate::suggest::DEAD_AIR_KEEP_SECONDS,
+            &quiet_until,
         ),
         _ => (segs, 0),
     };
