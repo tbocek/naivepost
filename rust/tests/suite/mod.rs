@@ -322,6 +322,7 @@ mod narrate_preview_cut;
 mod narrate_rewrite;
 mod narrate_run_widgets;
 mod narrate_screen_widgets;
+mod narrate_tool_offer;
 mod narrate_speak_tts;
 mod narrate_surface_widgets;
 mod narrate_write_and_speak;

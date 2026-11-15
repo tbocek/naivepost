@@ -123,8 +123,9 @@ pub fn ask_round(
         let offered = crate::llm_tools_offer::tools_for(&endpoint.url, tools);
         // §4: every chat call is streamed; the reply is read by response content type
         // (`llm_request::reply_from`), so a plain-JSON fake still answers correctly.
-        let body = llm_request::body(STEP, &model, conversation, mode, offered.as_deref(), true)?
-            .to_string();
+        let mut body = llm_request::body(STEP, &model, conversation, mode, offered.as_deref(), true)?;
+        with_clip_on_get_lines(&mut body);
+        let body = body.to_string();
         let base = base_row(&model, attempt);
         let reply = crate::llm_retry_leg::dial(
             STEP,
@@ -272,6 +273,29 @@ pub fn ask_round(
         used_tools: true,
         requests,
     })
+}
+
+/// §3.8: the narration's `get_lines` reads around a clip (`get_lines(clip, from, to)`, seconds from the clip's
+/// start), unlike the other jobs' line-number reads that share [`Tool::parameters`]. The offer must say so: a
+/// llama.cpp server's grammar allows only the arguments in the schema, and the narration refuses a call without
+/// `clip`, so with the shared schema every read was refused (`run_narrate_tool`).
+pub fn with_clip_on_get_lines(body: &mut serde_json::Value) {
+    let Some(tools) = body.get_mut("tools").and_then(|tools| tools.as_array_mut()) else {
+        return;
+    };
+    for tool in tools {
+        if tool["function"]["name"] == Tool::GetLines.name() {
+            tool["function"]["parameters"] = serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "clip": {"type": "integer"},
+                    "from": {"type": "number"},
+                    "to": {"type": "number"},
+                },
+                "required": ["clip", "from", "to"],
+            });
+        }
+    }
 }
 
 pub fn offered_tools() -> Vec<Tool> {
