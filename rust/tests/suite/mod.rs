@@ -647,5 +647,6 @@ pub(crate) mod joined_answer;
 pub(crate) mod sec_06_effects_3_flows_s1_shared;
 pub(crate) mod sec_09_stream_shared;
 mod prop_cut_math;
+mod lane_rule;
 mod malformed_answers;
 mod prepare_stage_shares;

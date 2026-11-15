@@ -1011,11 +1011,15 @@ pub fn transcribe_source(
     Ok(passage)
 }
 
+/// The lane a source's work is filed under: its file name without its extension (the glossary's rule, up to
+/// the LAST dot), so `lecture.split-voice.wav` and `lecture.split-novoice.mkv` keep folders of their own. A
+/// name whose only dot is first (`.hidden`) is a whole name. The one rule: every writer and reader asks here.
 pub fn source_lane(path: &str) -> String {
     let base = path.rsplit('/').next().unwrap_or(path);
-    base.split_once('.')
-        .map(|(stem, _)| stem.to_string())
-        .unwrap_or_else(|| base.to_string())
+    match base.rfind('.') {
+        Some(at) if at > 0 => base[..at].to_string(),
+        _ => base.to_string(),
+    }
 }
 
 /// The server path a task is asked about, from the file name the flow module chose.

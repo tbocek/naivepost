@@ -527,11 +527,7 @@ pub fn speech_seconds(lines: &[Line]) -> f64 {
 }
 
 fn lane_of(source: &Source) -> String {
-    let name = source.path.rsplit('/').next().unwrap_or(&source.path);
-    match name.split_once('.') {
-        Some((stem, _)) => stem.to_string(),
-        None => name.to_string(),
-    }
+    crate::audio_task::source_lane(&source.path)
 }
 
 /// Returns this pass's log lines, and nothing when the policy's marking pass is not retakes (F1.10 owns those lines).

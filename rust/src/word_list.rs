@@ -682,13 +682,7 @@ fn fixed_spelling(
     None
 }
 
-/// The lane a source's files live under: base name minus extension. Same reduction `retakes::lane_of`,
-/// `joins::lane_of` and `prepare_run::lane` use — all private, hence this copy — and the two have to
-/// agree or this reads a `words.json` Prepare never wrote.
+/// The lane a source's files live under ([`crate::audio_task::source_lane`], the one rule Prepare writes by).
 fn lane_of(source: &crate::project::Source) -> String {
-    let name = base_name(&source.path);
-    match name.rfind('.') {
-        Some(dot) if dot > 0 => name[..dot].to_string(),
-        _ => name.to_string(),
-    }
+    crate::audio_task::source_lane(&source.path)
 }

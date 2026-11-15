@@ -180,11 +180,7 @@ pub fn write_marks(tree: &Tree, marks: &[Retake]) -> Result<(), String> {
 
 /// The per-source folder key: the base name without extension, from any stored form (`project:sources/lecture.mkv`, `sources/lecture.mkv`, `lecture.mkv`); must agree with [`crate::prepare_data`]'s row name.
 pub(crate) fn source_key(stored: &str) -> String {
-    let name = stored.rsplit('/').next().unwrap_or(stored);
-    match name.rfind('.') {
-        Some(dot) if dot > 0 => name[..dot].to_string(),
-        _ => name.to_string(),
-    }
+    crate::audio_task::source_lane(stored)
 }
 
 /// The session's lanes for F1.11's edge placement: keyed as Prepare keys them, placed by their OWN file name, stamped with size/mtime so a cache for a replaced file misses.

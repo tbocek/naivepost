@@ -694,8 +694,5 @@ fn trim(secs: f64) -> String {
 }
 
 fn lane_of(name: &str) -> String {
-    match name.split_once('.') {
-        Some((stem, _)) => stem.to_string(),
-        None => name.to_string(),
-    }
+    crate::audio_task::source_lane(name)
 }
