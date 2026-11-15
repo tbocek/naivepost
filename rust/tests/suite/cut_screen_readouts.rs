@@ -152,7 +152,7 @@ fn sec_05_cut_1_screen_s11_the_cut_readout_says_there_is_nothing_to_cut_without_
 fn sec_05_cut_1_screen_s10_the_bands_and_the_red_line_are_the_heights_the_page_draws_with() {
     // §A's Tracks paragraph and §1's "Red playhead: 2 px line on its own layer across both bands".
     assert_eq!(cut_screen::GUTTER_PX, 30.0);
-    assert_eq!(cut_screen::RULER_PX, 18.0);
+    assert_eq!(cut_screen::RULER_PX, naivepost::cut_trim::RULER_H, "the catalogue reports the ruler as drawn");
     assert_eq!(cut_screen::SELECTION_BAND_PX, 22.0);
     assert_eq!(
         cut_screen::EFFECT_ROW_PX,

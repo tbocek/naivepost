@@ -220,7 +220,7 @@ fn sec_05_cut_6_parameters_used_s7_every_id_6_names_has_a_row_with_6s_number() {
         ("layout.edgeGrabPx", 6.0),
         ("layout.snapPx", 8.0),
         ("layout.lineReachPx", 12.0),
-        ("layout.rulerPx", 18.0),
+        ("layout.rulerPx", 16.0),
         ("layout.selBandPx", 22.0),
         ("layout.effectRowPx", 26.0),
         ("layout.waveLanePx", 30.0),
