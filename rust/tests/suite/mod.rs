@@ -281,6 +281,7 @@ mod insert_form_widgets;
 mod join_dedupe_reach;
 mod join_restart;
 mod joins_flow;
+mod joins_later_take;
 mod joins_summary_line;
 mod keep_swearing;
 mod label_form_widgets;
