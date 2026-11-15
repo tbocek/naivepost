@@ -186,6 +186,7 @@ pub mod rescan;
 pub mod reset;
 pub mod retakes;
 pub mod retakes_ask;
+pub mod retime;
 pub mod roles;
 pub mod rows_at_once;
 pub mod run;

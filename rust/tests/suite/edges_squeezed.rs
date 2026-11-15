@@ -1,0 +1,82 @@
+//! 04 F1.11: a word the aligner squeezed is found at a cut edge, and timed again by what the speech recognizer heard.
+
+use naivepost::edges::{self, AlignedWord};
+use naivepost::retime;
+use serde_json::json;
+
+fn word(text: &str, s: f64, e: f64) -> AlignedWord {
+    AlignedWord { word: text.into(), s, e }
+}
+
+/// Ten words at 0.07 s a letter, then "vierhunderteins" stretched over the start of "heißt" (squeezed to 80 ms).
+fn session() -> Vec<AlignedWord> {
+    let mut words = Vec::new();
+    let mut at = 0.0;
+    for text in ["eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn"] {
+        let length = 0.07 * text.chars().count() as f64;
+        words.push(word(text, at, at + length));
+        at += length + 0.1;
+    }
+    words.push(word("vierhunderteins", 3.80, 4.95));
+    words.push(word("heißt", 4.95, 5.03));
+    words.push(word("offiziell", 5.03, 5.60));
+    words
+}
+
+#[test]
+fn the_pace_is_read_off_the_words_themselves() {
+    let pace = edges::pace(&session(), 2.0).unwrap();
+    assert!((pace - 0.07).abs() < 0.01, "{pace}");
+}
+
+#[test]
+fn a_squeezed_word_counts_only_at_a_cut_edge() {
+    let words = session();
+    assert!(retime::squeezed(&words, 11), "heißt: 5 letters in 80 ms");
+    assert!(!retime::squeezed(&words, 12));
+    // heißt is removed, the word before it kept: an edge.
+    let mut kept = vec![true; words.len()];
+    kept[11] = false;
+    kept[12] = false;
+    assert_eq!(retime::at_edges(&words, &kept), vec![11]);
+    // Nothing removed: no edge, nothing to time again.
+    assert!(retime::at_edges(&words, &vec![true; words.len()]).is_empty());
+    // A short word at the aligner's step is not squeezed.
+    let mut short = session();
+    short.push(word("die", 5.60, 5.68));
+    assert!(!retime::squeezed(&short, 13));
+}
+
+#[test]
+fn the_recognizers_words_come_back_on_the_session_clock() {
+    // Parakeet-TDT's answer at 27:57, heard from 2237.0 on.
+    let answer = json!({"text": "Ungültiges JSON 401 heißt offiziell", "words": [
+        {"word": "Ungültiges", "start_sample": 6400, "end_sample": 16640},
+        {"word": "JSON401", "start_sample": 16640, "end_sample": 42240},
+        {"word": "heißt", "start_sample": 42240, "end_sample": 47360},
+        {"word": "offiziell", "start_sample": 47360, "end_sample": 53760}]});
+    let heard = retime::heard_words(&answer, 2237.0);
+    assert_eq!(heard.len(), 4);
+    let (start, end) = retime::heard_at("heißt", "401", "offiziell", &heard, 2239.97).unwrap();
+    assert!((start.unwrap() - 2239.64).abs() < 1e-6 && (end.unwrap() - 2239.96).abs() < 1e-6);
+    // Glued to the word before it, only the side that is its own is known.
+    assert_eq!(retime::heard_at("401", "JSON", "heißt", &heard, 2239.0).map(|(s, e)| (s.is_some(), e.is_some())), Some((false, true)));
+    // Not heard at all.
+    assert_eq!(retime::heard_at("London", "gebunden", "und", &heard, 2239.0), None);
+    // A heard word that only ends like it is another word: "herausfinden finden", heard as "herausfinden".
+    let one = vec![("herausfinden".to_string(), 1626.9, 1627.55)];
+    assert_eq!(retime::heard_at("finden", "herausfinden", "wie", &one, 1627.55), None);
+}
+
+#[test]
+fn new_times_go_in_and_the_neighbours_make_room() {
+    let sources = vec!["a".to_string(); 3];
+    let mut times = vec![(3.80, 4.95), (4.95, 5.03), (5.03, 5.60)];
+    retime::apply(&mut times, &sources, 1, Some(4.62), Some(4.96));
+    assert_eq!(times, vec![(3.80, 4.62), (4.62, 4.96), (5.03, 5.60)]);
+    // A neighbour in another recording is not touched.
+    let sources = vec!["a".to_string(), "b".to_string(), "b".to_string()];
+    let mut times = vec![(3.80, 4.95), (4.95, 5.03), (5.03, 5.60)];
+    retime::apply(&mut times, &sources, 1, Some(4.62), None);
+    assert_eq!(times[0], (3.80, 4.95));
+}

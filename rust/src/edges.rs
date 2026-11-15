@@ -624,6 +624,35 @@ fn hiss_parting(edges: &Edges, words: &[AlignedWord], t: f64, keep_after: bool) 
     ((at - t).abs() > 1e-9).then_some(at)
 }
 
+/// A word the aligner gave less than this share of the time its letters take at the speaker's own pace is squeezed:
+/// its boundary with the word it touches is not where the sound parts them, and [`crate::retime`] times it again.
+pub const SQUEEZED_SHARE: f64 = 0.35;
+/// The fewest letters a word needs to be called squeezed: a shorter word ("die", "the") is said in one breath of the
+/// aligner's 80 ms step and is no evidence of a misplaced boundary (09-rest: 224 words flagged without this, nearly
+/// all of them three letters at 80 ms).
+pub const SQUEEZED_MIN_LETTERS: usize = 4;
+/// How far either side of a boundary the speaker's pace is read: the neighbouring words of the same stretch of talk.
+pub const PACE_REACH_SECONDS: f64 = 30.0;
+
+/// The speaker's pace around `t`: the median seconds per letter (or per character, in a script without letters
+/// apart) of the words within [`PACE_REACH_SECONDS`]. Read off the words themselves, so it holds for any language
+/// and any speaker.
+pub fn pace(words: &[AlignedWord], t: f64) -> Option<f64> {
+    let mut each: Vec<f64> = words
+        .iter()
+        .filter(|w| (w.s - t).abs() <= PACE_REACH_SECONDS)
+        .filter_map(|w| {
+            let letters = crate::word_list::bare(&w.word).chars().count();
+            (letters >= 2 && w.e > w.s).then(|| (w.e - w.s) / letters as f64)
+        })
+        .collect();
+    if each.len() < 5 {
+        return None;
+    }
+    each.sort_by(f64::total_cmp);
+    Some(each[each.len() / 2])
+}
+
 fn hiss_note(was: f64, at: f64) -> String {
     format!(
         ">>> {}: the cut moves {:+.0} ms to where the two words part in the hiss between them",

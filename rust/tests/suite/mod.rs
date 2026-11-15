@@ -109,6 +109,7 @@ mod diar_scan_ladder;
 mod edge_hiss;
 mod edge_parting;
 mod edge_placement;
+mod edges_squeezed;
 mod edge_reach_limit;
 mod edge_tail_max;
 mod edge_tail_threshold;
