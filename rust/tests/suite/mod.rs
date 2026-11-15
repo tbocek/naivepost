@@ -617,6 +617,7 @@ mod tool_protocol_f6_1_offer;
 mod tool_protocol_f6_1_refusal;
 mod tool_protocol_f6_1_wire;
 mod tool_set_policy;
+mod transcode_in_place;
 mod tool_set_policy_s1_live_tool_result_carries_the_error;
 mod tool_set_policy_the_project_holds_what_the_model_set;
 mod transcribe;

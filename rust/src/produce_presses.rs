@@ -206,7 +206,15 @@ pub fn press_transcode(
     mut log: impl FnMut(&str),
 ) -> Outcome {
     let mut out = Outcome::default();
-    let args = runs::transcode_args(source, out_path, settings);
+    // ffmpeg refuses to write onto its own input, so encoding a file again goes through a sibling that
+    // replaces it only once the encode succeeded; a failed encode leaves the video as it was.
+    let in_place = source == out_path;
+    let written = if in_place {
+        runs::transcode_scratch(out_path)
+    } else {
+        out_path.to_string()
+    };
+    let args = runs::transcode_args(source, &written, settings);
     if let Err(reason) = runs::transcode_plan(source, &args, (legs.rendering)()) {
         let mut refused = Outcome::refusal(&reason);
         refused.error = Some(reason);
@@ -214,7 +222,16 @@ pub fn press_transcode(
     }
     log(&runs::transcode_started(source, settings));
     if let Err(why) = (legs.encode)(&args) {
+        if in_place {
+            let _ = std::fs::remove_file(&written);
+        }
         return fail(out, "the transcode", &why, legs);
+    }
+    if in_place {
+        if let Err(why) = std::fs::rename(&written, out_path) {
+            let _ = std::fs::remove_file(&written);
+            return fail(out, "the transcode", &format!("{written} -> {out_path}: {why}"), legs);
+        }
     }
     out.calls.push("encode".to_string());
     let done = runs::transcode_finished(out_path);

@@ -320,6 +320,18 @@ pub fn transcode_started(file: &str, settings: &Produce) -> String {
     )
 }
 
+/// Where ↻ Transcode writes when it encodes a file again: beside it, its extension kept so ffmpeg picks the
+/// same container (`produce/final.mp4` -> `produce/final.transcoding.mp4`).
+pub fn transcode_scratch(video: &str) -> String {
+    let path = std::path::Path::new(video);
+    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("final");
+    let name = match path.extension().and_then(|ext| ext.to_str()) {
+        Some(ext) => format!("{stem}.transcoding.{ext}"),
+        None => format!("{stem}.transcoding"),
+    };
+    path.with_file_name(name).display().to_string()
+}
+
 /// The last log line of a transcode, the only record it leaves (no stamp).
 pub fn transcode_finished(file: &str) -> String {
     format!("transcode finished — {file}")
