@@ -412,11 +412,9 @@ pub fn short_seconds(value: f64) -> String {
     if value == value.trunc() {
         return format!("{}", value as i64);
     }
-    let mut text = format!("{value:.2}");
-    while text.ends_with('0') && !text.ends_with(".0") {
-        text.pop();
-    }
-    text.trim_end_matches('.').to_string()
+    // Rounding can land on a whole number (1.999 -> "2.00"), which is spelled bare like any other.
+    let text = format!("{value:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// A length of seconds as the Cut page writes it: to a tenth (`8.0 s`).

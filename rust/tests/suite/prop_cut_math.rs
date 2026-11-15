@@ -207,6 +207,8 @@ fn short_seconds_spells_whole_and_part_seconds() {
     assert_eq!(short_seconds(2.5), "2.5");
     assert_eq!(short_seconds(0.25), "0.25");
     assert_eq!(short_seconds(0.0), "0");
+    assert_eq!(short_seconds(1.999), "2", "a value that rounds to a whole number is spelled bare");
+    assert_eq!(short_seconds(10.001), "10");
 }
 
 #[test]
