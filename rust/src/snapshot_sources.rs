@@ -16,9 +16,6 @@ use gtk4 as gtk;
 use crate::project::{Project, Source};
 use crate::ui;
 
-/// The sources scroller's own floor (`window_page_box::SOURCES_MIN_H`, private there); rows beyond it scroll.
-pub const SHOT_BAND_ROWS: i32 = 5;
-
 /// One lecture day's recordings, newest first, with the prototype's stamp shape `YYYY-MM-DD HH-MM-SS`
 /// (`clock::name_stamp`); the last two are off-pattern so the ⚠ badge and the audio row appear in the shot.
 const DAY: &str = "2026-09-16";

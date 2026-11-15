@@ -16,6 +16,7 @@ use naivepost::narrate_preview_leg::{self as leg, Spawn};
 use naivepost::narrate_preview_media::{self as media, Cue};
 
 use crate::common;
+#[allow(clippy::duplicate_mod)]
 #[path = "speak_tts_wire_harness.rs"]
 mod harness;
 

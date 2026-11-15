@@ -2,6 +2,7 @@
 //! file is gone and the one beside the new video holds this run's cues.
 
 const CASE: &str = "replaced";
+#[allow(clippy::duplicate_mod)]
 #[path = "sec_08_produce_5_rules_press_shared.rs"]
 mod press;
 

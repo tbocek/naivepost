@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 1692bbc71d9a908840eccbb5bdec0a5f8040d178007b5471c7823839fee2a132 # shrinks to segs = [Seg { s: 0.0, e: 0.1, ins: "", dur: 0.1, rate: 0.0, ss: 0.0, mute: false, cam: 0, lane: "", quiet: [], split: false }], pick = 0.0

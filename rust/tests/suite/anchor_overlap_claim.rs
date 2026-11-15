@@ -269,9 +269,11 @@ fn p_eng_minanchoroverlap_s5_neighbours_sharing_the_number_are_different_rules()
     // Building the anchor vs reading it back: 4.0 s decides whether a voice is in the anchor at all,
     // 0.3 s decides whether a piece of it is worth cutting, and 0.5 s decides whether a later slot's
     // voice matches the block once it is there. Three separate numbers, three separate questions.
-    assert!(
-        diarize::ANCHOR_CUT_SECONDS < diarize::MIN_ANCHOR_OVERLAP
+    const {
+        assert!(
+            diarize::ANCHOR_CUT_SECONDS < diarize::MIN_ANCHOR_OVERLAP
             && diarize::MIN_ANCHOR_OVERLAP < diarize::ANCHOR_MIN_SECONDS,
-        "cut floor < claim bound < voice threshold"
-    );
+            "cut floor < claim bound < voice threshold"
+        )
+    };
 }

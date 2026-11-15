@@ -92,12 +92,16 @@ fn in_root(name: String, check: fn(&Path)) -> impl FnOnce() -> Result<(), String
 
 /// Two segments, so the cut is non-empty and the gate is reached rather than refused for want of a cut.
 fn two_segs() -> Vec<Seg> {
-    let mut first = Seg::default();
-    first.s = 0.0;
-    first.e = 9.5;
-    let mut second = Seg::default();
-    second.s = 10.0;
-    second.e = 30.0;
+    let first = Seg {
+        s: 0.0,
+        e: 9.5,
+        ..Default::default()
+    };
+    let second = Seg {
+        s: 10.0,
+        e: 30.0,
+        ..Default::default()
+    };
     vec![first, second]
 }
 
@@ -129,11 +133,13 @@ fn page_settings() -> Produce {
 /// One narration line inside the first segment, with a take written where `wav_of` says it lives, so the
 /// line's wav size and mtime are real file facts rather than an imagined pair.
 fn write_line(tree: &Tree, text: &str, size: usize) -> Entry {
-    let mut line = Entry::default();
-    line.s = 1.0;
-    line.e = 5.0;
-    line.text = text.to_string();
-    line.roll = 0;
+    let line = Entry {
+        s: 1.0,
+        e: 5.0,
+        text: text.to_string(),
+        roll: 0,
+        ..Default::default()
+    };
     let wav = stamp::wav_of(tree, &line, Some("1"), line.roll)
         .expect("a line with words has a take path");
     std::fs::create_dir_all(wav.parent().unwrap()).unwrap();

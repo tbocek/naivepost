@@ -133,7 +133,7 @@ pub fn halt() -> bool {
         }
         None => false,
     };
-    if drop_spare() {}
+    drop_spare();
     was
 }
 

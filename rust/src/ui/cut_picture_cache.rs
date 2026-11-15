@@ -86,7 +86,7 @@ pub fn frames_or_coming(tree: &layout::Tree, base: &str) -> Option<Vec<PathBuf>>
         }
     }
     if CUT_PAGE.with(|CutPage { listing, .. }| listing.borrow_mut().insert(dir.clone())) {
-        let (tree, base, key) = (tree.clone(), base.to_string(), dir.clone());
+        let (tree, base, key) = (tree.clone(), base.to_string(), dir);
         crate::ui::background::run(
             "cut-frames",
             move || crate::ui::cut_tracks::frame_paths(&tree, &base),

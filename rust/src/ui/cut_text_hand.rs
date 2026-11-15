@@ -437,7 +437,7 @@ pub fn nudge_text_box(
     };
     let moved = fx_text::move_box(form.on, delta, frame);
     form.on = moved;
-    set_text_form(Some(form.clone()));
+    set_text_form(Some(form));
     let said =
         format!(
         "caption box at {:.3}, {:.3} \u{2014} snapped to the finished frame's lines within {} px",
@@ -512,7 +512,7 @@ pub fn drag_text_edge(
     };
     let resized = fx_text::resize_box(form.on, edge, to_px, (PREVIEW_PANEL_W, PREVIEW_PANEL_H));
     form.on = resized;
-    set_text_form(Some(form.clone()));
+    set_text_form(Some(form));
     let said = format!(
         "caption box {:.3} wide by {:.3} tall \u{2014} the other axis untouched, floor {} px",
         resized.wf,

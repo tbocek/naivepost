@@ -144,8 +144,6 @@ static RAN_LAST_ROW: AtomicBool = AtomicBool::new(false);
 static RAN_PITCH_DEBOUNCE: AtomicBool = AtomicBool::new(false);
 static RAN_FIT_ROW: AtomicBool = AtomicBool::new(false);
 
-/// Let the main context run what the widget emissions queued.
-
 fn label_text(window: &adw::ApplicationWindow, name: &str) -> String {
     widget_in(window, name)
         .and_then(|w| w.downcast::<gtk::Label>().ok())

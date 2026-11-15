@@ -1,4 +1,4 @@
-//! §02-services#1-the-four-servers: where each server lives, which key goes with it, which path
+//! §02-services#1-the-servers: where each server lives, which key goes with it, which path
 //! a given call takes and how long it may take — plus the two rules that are not about servers at
 //! all (the aligner picked by task, ffprobe from ffmpeg's folder).
 //!
@@ -270,7 +270,7 @@ fn sec_02_services_1_the_four_servers_s6_timeouts_and_cancel_context() {
         Some(Duration::from_secs(20))
     );
     assert_eq!(svc::UNLOAD_TIMEOUT, Duration::from_secs(20));
-    assert!(svc::UNLOAD_IS_BEST_EFFORT);
+    const { assert!(svc::UNLOAD_IS_BEST_EFFORT) };
 
     // Every kind rides the cancel context. The prototype left health, model lists, speech,
     // unload and the sd.cpp cancel off it, which is why a ⏹ during a long TTS call left the app

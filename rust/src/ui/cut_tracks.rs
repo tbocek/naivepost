@@ -14,8 +14,7 @@ use crate::ui::cut_colours::{GROUND, PLAYHEAD_RGB};
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 pub(crate) use crate::ui::cut_tracks_draw::*;
 pub const PLAYHEAD_PX: f64 = 2.0;
-/// §A: ruler 18 px, selection band 22, effects row 26 (`fx_lane::lane_height_px(1)`), picture row `thumbHt + 4`.
-/// The ruler's 16 vs 18 is kept: `cut_trim::RULER_H` is what F2.8's press bands resolve against.
+/// §A: ruler 16 px (`cut_trim::RULER_H`), selection band 22, effects row 26 (`fx_lane::lane_height_px(1)`), picture row `thumbHt + 4`.
 pub const SELECTION_BAND_PX: f64 = 22.0;
 pub const LANE_DASH_PX: [f64; 2] = [4.0, 3.0];
 pub const PICTURE_ROW_EXTRA_PX: f64 = 4.0;
@@ -26,9 +25,6 @@ pub const FILM_MIN_PX: f64 = 16.0;
 pub(crate) const MARK_LINE_PX: f64 = 3.0;
 pub(crate) const FLAG_PX: f64 = 10.0;
 pub const CROSS_MIN_PX: f64 = 50.0;
-
-/// One picture-row pitch at the open size: the row's height plus §A's 4 px; the live pitch is [`rows_pitch_px`].
-pub const ROWS_PITCH_PX: i32 = (THUMB_DEFAULT_PX as i32) + (PICTURE_ROW_EXTRA_PX as i32);
 
 pub fn thumb_px() -> u32 {
     CUT_PAGE.with(|page| page.thumb_px.get())
@@ -413,7 +409,7 @@ pub fn attach(
             thumb_px(),
         );
     });
-    let for_head = scene.clone();
+    let for_head = scene;
     playhead.set_draw_func(move |_, cr, _width, height| {
         let held = for_head();
         paint_playhead(cr, playhead_x(&held), height.max(1) as f64);

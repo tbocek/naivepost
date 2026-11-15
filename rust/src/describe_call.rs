@@ -90,7 +90,6 @@ pub fn stage_chunk_reached(
         log(&describe::every_frame_refusal(lane));
         return Ok(0);
     }
-    let changes = describe::read_changes(tree, lane);
     let project = crate::project::load(tree.dir()).ok();
     // F1.6 S6: a frame per scene change plus one per heartbeat; the changes are the text gate's when it ran, else the pixel pass's.
     let freq = crate::text_gate::HEARTBEAT_S;
@@ -178,7 +177,6 @@ pub fn stage_chunk_reached(
             reached(answered, plan.len());
         }
     }
-    let _ = &changes;
     // S7: a recording that went well says nothing: the status line and the bar say where the stage is, and two
     // lines a recording filled the log of a 34-recording lecture (10-htlc, 2026-11-13).
     let _ = from_cache;
@@ -219,7 +217,7 @@ pub fn run_task(
 /// The session's own notes (§F1.7 S3), from `naivepost.json`; absent means no context, never an invented one.
 pub(crate) fn user_context(tree: &Tree) -> String {
     crate::project::load(tree.dir())
-        .map(|project| project.context.clone())
+        .map(|project| project.context)
         .unwrap_or_default()
 }
 

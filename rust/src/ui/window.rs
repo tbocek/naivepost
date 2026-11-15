@@ -504,7 +504,7 @@ the Produce settings",
     super::window_tabs::style_as_joined(&switcher);
     // STRICT: libadwaita's LOOSE default slid the tab row ~80 px right of centre (§1: "in its centre").
     header.set_centering_policy(adw::CenteringPolicy::Strict);
-    header.set_title_widget(Some(&switcher.clone().upcast::<gtk::Widget>()));
+    header.set_title_widget(Some(&switcher.upcast::<gtk::Widget>()));
     // §1's draggable divider; `window_divider` owns the band's height ask (`band_px`).
     super::window_divider::install(
         &box_,
@@ -854,11 +854,7 @@ fn wire_switching(
 
         if owed {
             if let Some(tree) = tree.as_ref() {
-                if let Err(why) = narration::save_held(&held.borrow(), tree) {
-                    crate::ui::window_logs::say_failure(&format!(
-                        "!!! could not save the narration -- {why}"
-                    ));
-                }
+                save_held_narration(&held.borrow(), tree);
             }
         }
         // §F4.7 (Refit): the refit is work the app did, so it reaches disk even if nobody typed; the `owed` flush covers typing only.
@@ -869,11 +865,7 @@ fn wire_switching(
         {
             if moved + orphan > 0 {
                 if let Some(tree) = tree.as_ref() {
-                    if let Err(why) = narration::save_held(&held.borrow(), tree) {
-                        crate::ui::window_logs::say_failure(&format!(
-                            "!!! could not save the narration -- {why}"
-                        ));
-                    }
+                    save_held_narration(&held.borrow(), tree);
                     // The rows draw from the page's own copy: publish the refitted lines there too.
                     crate::ui::narrate_page::publish_lines(held.borrow().entries.clone());
                 }
@@ -898,6 +890,14 @@ fn wire_switching(
             guard.set(false);
         }
     });
+}
+
+/// Write the window's held narration, saying a failure in the log (03 §1: a write a person's action asks for never
+/// fails silently).
+fn save_held_narration(held: &narration::Narration, tree: &crate::layout::Tree) {
+    if let Err(why) = narration::save_held(held, tree) {
+        crate::ui::window_logs::say_failure(&format!("!!! could not save the narration -- {why}"));
+    }
 }
 
 pub use crate::ui::window_policy::{
@@ -956,9 +956,6 @@ pub(crate) use crate::ui::window_insert::{
 };
 
 pub const STRIP_HEIGHT: i32 = crate::ui::cut_trim_press::STRIP_H as i32;
-
-/// F2.8 S1: a mark every 30 s is every 120 px at the open zoom, as `spec/img/05-trim.png` prints.
-pub const RULER_EVERY_SECONDS: f64 = 30.0;
 
 /// F2.8 S1: placeholder strip width; at [`TRACK_STRIP_PPS`] 480 px covers two minutes, keeping the first ticks and the clips on screen.
 pub const STRIP_WIDTH: i32 = 480;

@@ -168,7 +168,7 @@ pub fn bed_gain(cut: &Cut, at: f64, line_speaking: bool, game_volume: f64, volum
 pub fn shown_at(cut: &Cut, at: f64) -> Option<(String, f64)> {
     let scene = scene_at(cut, at).filter(|scene| !scene.is_insert())?;
     let recording = recording_under(cut, scene, at)?;
-    Some((recording.base.clone(), footage_second(cut, at)))
+    Some((recording.base, footage_second(cut, at)))
 }
 
 fn recording_under(cut: &Cut, scene: &Seg, at: f64) -> Option<crate::timeline::Recording> {

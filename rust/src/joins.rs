@@ -462,14 +462,14 @@ pub fn write_pair(
     // Survivors grouped by the recording they came off, in order. A run is one stretch of the film
     // that plays straight through, so its words need no markers inside them.
     let mut runs: Vec<(String, Vec<String>)> = Vec::new();
-    for index in 0..words.len() {
+    for (index, word) in words.iter().enumerate() {
         if !kept.get(index).copied().unwrap_or(true) {
             continue;
         }
         let source = sources.get(index).cloned().unwrap_or_default();
         match runs.last_mut() {
-            Some((last, run)) if *last == source => run.push(words[index].clone()),
-            _ => runs.push((source, vec![words[index].clone()])),
+            Some((last, run)) if *last == source => run.push(word.clone()),
+            _ => runs.push((source, vec![word.clone()])),
         }
     }
     // One marker per join, counting what went between the survivors on either side of it.

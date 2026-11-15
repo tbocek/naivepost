@@ -238,7 +238,7 @@ fn spell_core(core: &str, lang: Lang) -> Vec<String> {
                         *last = en_ordinal(last);
                     }
                     i += letters.chars().count();
-                } else if lower == "s" && n % 10 == 0 && n > 0 {
+                } else if lower == "s" && n.is_multiple_of(10) && n > 0 {
                     if let Some(last) = out.last_mut() {
                         *last = en_plural(last);
                     }
@@ -454,7 +454,7 @@ fn de_below_thousand(n: u64) -> String {
     if rest > 0 && rest < 20 {
         s.push_str(ONES[rest]);
     } else if rest >= 20 {
-        if rest % 10 > 0 {
+        if !rest.is_multiple_of(10) {
             s.push_str(ONES[rest % 10]);
             s.push_str("und");
         }
@@ -522,7 +522,7 @@ fn en_below_thousand(n: u64) -> Vec<String> {
         out.push(ONES[rest].to_string());
     } else if rest >= 20 {
         out.push(TENS[rest / 10].to_string());
-        if rest % 10 > 0 {
+        if !rest.is_multiple_of(10) {
             out.push(ONES[rest % 10].to_string());
         }
     }

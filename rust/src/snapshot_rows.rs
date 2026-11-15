@@ -35,8 +35,6 @@ pub const SHOT_TRACKS_W: i32 = 1200;
 pub const SHOT_TRACKS_H: i32 = 170;
 /// Where the shot parks the page's vertical divider.
 pub const SHOT_SPLIT_POS: i32 = 160;
-/// How tall the shot asks the window to be.
-pub const SHOT_WINDOW_H: i32 = 790;
 
 /// The ceiling the shot puts on the pane above the top/bottom divider.
 pub const SHOT_UPPER_CAP_H: i32 = 200;
@@ -48,10 +46,6 @@ pub const SHOT_LOWER_CAP_H: i32 = 470;
 pub const SHOT_SCROLL_DOWN: f64 = 900.0;
 /// Where the shot parks the SHELL's page/bottom-bar divider (§1's other draggable divider).
 pub const SHELL_PAGE_PX: i32 = 560;
-/// The placeholder strip's height in the shot.
-pub const SHOT_STRIP_H: i32 = 52;
-/// The height the shot asks the window for.
-pub const SHOT_WINDOW_ASK_H: i32 = 1200;
 /// The line's second: inside the overlap, so the watch sentence is owed (badge **7**) and the preview has a
 /// kept scene to convert a second for.
 pub const LINE_T: f64 = 25.0;

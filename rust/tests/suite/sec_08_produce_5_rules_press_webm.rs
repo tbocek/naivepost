@@ -2,6 +2,7 @@
 //! subtitles actually are, and the files it points at exist beside the video.
 
 const CASE: &str = "webm";
+#[allow(clippy::duplicate_mod)]
 #[path = "sec_08_produce_5_rules_press_shared.rs"]
 mod press;
 

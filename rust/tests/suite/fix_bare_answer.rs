@@ -9,7 +9,6 @@ fn line(text: &str) -> Line {
         end: 4.76,
         speaker: "SPEAKER_00".into(),
         text: text.into(),
-        ..Default::default()
     }
 }
 

@@ -22,8 +22,6 @@ fn zoom_at(t: f64, stay: bool) -> Fx {
     }
 }
 
-/// The same sentence through the module, so a test cannot pass against its own copy of the wording.
-
 /// F3.1 S3 — `glide 1 s in and out · 3 s, or the marked stretch · stay when an aspect is set and no staying zoom
 /// exists yet (then no glides)`.
 #[test]

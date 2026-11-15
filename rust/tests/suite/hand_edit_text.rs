@@ -431,8 +431,8 @@ fn f1_12_s2_the_sound_moves_an_edge_when_there_is_one_to_ask() {
     let mut peaks = vec![8u8; (20.0 * HZ) as usize];
     // Sound up to 5.9 s, quiet from there to past the deleted run: the cut ends where the sound stops and
     // nothing offers a resume edge, since hand-editing has no second take to reach back to.
-    for bucket in (5.0 * HZ) as usize..(5.9 * HZ) as usize {
-        peaks[bucket] = 120;
+    for peak in &mut peaks[(5.0 * HZ) as usize..(5.9 * HZ) as usize] {
+        *peak = 120;
     }
     let envelope = naivepost::edges::Edges::new(
         Wave {
@@ -750,8 +750,8 @@ fn f1_11_s6_before_cut_asks_the_wave_cache_and_the_sound_moves_the_edge() {
     let (size, mtime) = stat_like_the_app(&src);
     let mut peaks = vec![8u8; (20.0 * HZ) as usize];
     // Sound up to 5.9 s, quiet after: the cut ends where the sound stops instead of at the word time.
-    for bucket in (5.0 * HZ) as usize..(5.9 * HZ) as usize {
-        peaks[bucket] = 120;
+    for peak in &mut peaks[(5.0 * HZ) as usize..(5.9 * HZ) as usize] {
+        *peak = 120;
     }
     naivepost::wave::write(
         &tree,

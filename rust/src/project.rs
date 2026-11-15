@@ -613,16 +613,6 @@ impl Default for RawPublish {
     }
 }
 
-/// A project's note folded into a prompt, kept as data: the prompts themselves are
-/// machine settings and their store is a later item, so there is nothing here to
-/// fold *into* yet.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PromptFold {
-    pub prompt: String,
-    pub lead_in: String,
-    pub notes: String,
-}
-
 const HINT_FOLDS: [(&str, &str, &str); 4] = [
     (
         "describe_hints",

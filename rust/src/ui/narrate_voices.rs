@@ -180,6 +180,6 @@ fn ffmpeg_program() -> String {
     if conf.ffmpeg.trim().is_empty() {
         "ffmpeg".to_string()
     } else {
-        conf.ffmpeg.clone()
+        conf.ffmpeg
     }
 }

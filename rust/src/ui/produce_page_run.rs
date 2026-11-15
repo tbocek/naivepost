@@ -84,8 +84,8 @@ pub(crate) fn finish_produce(
             window.clone(),
             s.clone(),
             project.clone(),
-            cut.clone(),
-            settings.clone(),
+            cut,
+            settings,
         );
         let asked_on = window.clone();
         return crate::ui::produce_confirm::confirm_then(

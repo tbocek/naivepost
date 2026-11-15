@@ -19,8 +19,6 @@ use naivepost::ui;
 use naivepost::ui::settings;
 use naivepost::ui::settings::Provider;
 
-/// Let the main context run whatever the emissions queued.
-
 /// One running GTK application for this test binary — the same single-main-loop arrangement
 /// `tests/suite/add_sources_widgets.rs` needs for the same reason: all three checks run in one
 /// `connect_activate`, and each records that it got that far, so a check that never happened is a

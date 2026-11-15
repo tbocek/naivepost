@@ -57,10 +57,17 @@ fn cues(n: usize) -> Vec<subs::Cue> {
         .collect()
 }
 
+type Shared<T> = std::sync::Arc<std::sync::Mutex<T>>;
+/// The scripted translator: the message and the line numbers in, the answer out.
+type Translator = std::rc::Rc<dyn Fn(&str, &[usize]) -> Translated>;
+
+/// A translation answer: the translated text by line number, or a refusal.
+type Translated = Result<BTreeMap<usize, String>, String>;
+
 /// Every recorded ask: the message it got and the numbers it was given.
 #[derive(Default)]
 struct Asks {
-    calls: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<usize>)>>>,
+    calls: Shared<Vec<(String, Vec<usize>)>>,
 }
 
 impl Asks {
@@ -240,9 +247,10 @@ fn f5_4_s3_150_lines_is_one_request_and_151_is_two() {
 fn f5_4_s3_a_missing_number_is_asked_once_more_with_its_original_number() {
     let original = cues(3);
     let asks = Asks::default();
-    let mut seq: Vec<Vec<usize>> = Vec::new();
-    seq.push(vec![2]); // the first round keeps line 2 back
-    seq.push(vec![]); // the re-ask answers everything it is named
+    let seq: Vec<Vec<usize>> = vec![
+        vec![2], // the first round keeps line 2 back
+        vec![],  // the re-ask answers everything it is named
+    ];
     let _asks = Asks::default();
     let ask = asks.answer_sequence(seq);
     let tracked = trans::track(&original, "English", &ticked(&["German"]), &ask, ignore_log);
@@ -402,7 +410,7 @@ fn f5_4_s3_the_placement_tag_goes_stripped_and_comes_back_attached() {
     let answers: BTreeMap<usize, String> = BTreeMap::from([(1usize, wanted.clone())]);
     let asks = Asks::default();
     let calls = asks.calls.clone();
-    let scripted: std::rc::Rc<dyn Fn(&str, &[usize]) -> Result<BTreeMap<usize, String>, String>> =
+    let scripted: Translator =
         Rc::new(move |message: &str, numbers: &[usize]| {
             calls
                 .lock()
@@ -475,12 +483,16 @@ fn app_in_round() -> adw::Application {
 
 /// Two segments, so the cut is non-empty and the press reaches the render instead of being refused.
 fn two_segs() -> Vec<Seg> {
-    let mut first = Seg::default();
-    first.s = 0.0;
-    first.e = 9.5;
-    let mut second = Seg::default();
-    second.s = 10.0;
-    second.e = 30.0;
+    let first = Seg {
+        s: 0.0,
+        e: 9.5,
+        ..Default::default()
+    };
+    let second = Seg {
+        s: 10.0,
+        e: 30.0,
+        ..Default::default()
+    };
     vec![first, second]
 }
 

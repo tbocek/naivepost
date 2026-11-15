@@ -14,6 +14,9 @@ use crate::settings::{self, Conf, Paths};
 use crate::text_gate::STEP;
 use crate::tools::Tool;
 
+/// A model call as the probe makes it: the request text and an optional token budget in, the reply out.
+type Ask<'a> = &'a dyn Fn(&str, Option<u64>) -> Result<String, String>;
+
 /// Did the text change between the frames at `a` and `b` seconds into `lane`'s file?
 pub fn judge(
     tree: &Tree,
@@ -137,7 +140,7 @@ fn judge_args(model: &str, content_type: &str, body: &str) -> Result<String, Str
 pub fn probe(
     conf: &Conf,
     paths: Option<&Paths>,
-    ask: &dyn Fn(&str, Option<u64>) -> Result<String, String>,
+    ask: Ask<'_>,
 ) -> Result<String, String> {
     let model = conf.decider();
     if model.is_empty() {

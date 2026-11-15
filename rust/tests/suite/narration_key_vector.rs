@@ -24,6 +24,7 @@ use common::{
     hold_last_window, narrate_button as button, release_last_window, settle, status_text,
 };
 
+#[allow(clippy::duplicate_mod)]
 #[path = "speak_tts_wire_harness.rs"]
 mod harness;
 use harness::{wav_bytes, FakeAudio, Script};

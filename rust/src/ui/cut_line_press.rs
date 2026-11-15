@@ -117,7 +117,7 @@ fn press_in(
     crate::ui::window::place_line_press(window, hit, now_ms)
 }
 
-/// Is a kept scene's picture under this press? It must cover the second and sit on the clicked row (rows are named `cam<N>` as [`crate::timeline::kept_footage_recordings`] names them).
+/// Is a kept scene's picture under this press? It must cover the second and sit on the clicked row, counted from the top.
 fn scene_on_row(
     cut_: &Cut,
     recordings: &[crate::timeline::Recording],

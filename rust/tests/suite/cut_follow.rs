@@ -171,7 +171,7 @@ fn f2_15_s5_unfilmed_seconds_and_inserts_are_left() {
         ins: "assets/a.svg".to_string(),
         ..Default::default()
     };
-    let landed = cut_follow::apply(&[card.clone()], &found, &|_, _, _| true);
+    let landed = cut_follow::apply(std::slice::from_ref(&card), &found, &|_, _, _| true);
     assert_eq!(landed, [card]);
 }
 

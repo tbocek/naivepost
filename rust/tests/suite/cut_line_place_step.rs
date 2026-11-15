@@ -97,8 +97,10 @@ fn f2_4_s1_the_row_is_watched_only_on_the_picture_band_while_nothing_plays_with_
 
     // The watch rule reads "while nothing plays" off the same transport ▶ owns (F2.1),
     // so prove it against a player that is actually running.
-    let mut player = Player::default();
-    player.playhead = Some(5.0);
+    let mut player = Player {
+        playhead: Some(5.0),
+        ..Default::default()
+    };
     preview::press_recording(&mut player, &[(0.0, 60.0)]);
     assert!(player.transport.playing, "▶ has the recording running");
     // A click between two scenes takes nothing into the hand, so this asserts the watch
@@ -177,8 +179,10 @@ fn f2_4_s1b_the_first_left_press_measures_the_edge_reach_first() {
 fn f2_4_s2_with_nothing_held_the_step_seeks_the_recording_under_the_line_and_pauses() {
     // fps is the project's own frame interval, never a model's guess; 30 is what
     // spec/inventory/cut.md §D gives for the prototype.
-    let mut player = Player::default();
-    player.playhead = Some(10.0);
+    let mut player = Player {
+        playhead: Some(10.0),
+        ..Default::default()
+    };
     preview::press_recording(&mut player, &[(0.0, 60.0)]);
     assert!(
         player.transport.playing,
@@ -234,8 +238,10 @@ fn f2_4_s3_space_toggles_the_preview_from_anything_but_a_text_box() {
         "a text box keeps its Space as a character"
     );
 
-    let mut player = Player::default();
-    player.playhead = Some(3.0);
+    let mut player = Player {
+        playhead: Some(3.0),
+        ..Default::default()
+    };
     // ▶ on the cut preview: F2.1 S1 switches it back to the recording rather than pausing,
     // so a running Space reaches S2's pause only once nothing is switched on — which is what
     // makes the next press stop the preview instead of changing its meaning.

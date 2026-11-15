@@ -612,7 +612,9 @@ fn rms_of(path: &Path) -> f64 {
         .expect("ffmpeg runs");
     let samples: Vec<f64> = out
         .stdout
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| f64::from(i16::from_le_bytes([pair[0], pair[1]])))
         .collect();
     (samples.iter().map(|x| x * x).sum::<f64>() / samples.len().max(1) as f64).sqrt()

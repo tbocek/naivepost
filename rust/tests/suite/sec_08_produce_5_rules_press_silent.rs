@@ -2,6 +2,7 @@
 //! stale-sidecar sweep still ran — by exact name, so a language nobody ticked keeps its file.
 
 const CASE: &str = "silent";
+#[allow(clippy::duplicate_mod)]
 #[path = "sec_08_produce_5_rules_press_shared.rs"]
 mod press;
 

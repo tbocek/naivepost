@@ -86,7 +86,7 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s4_four_frames_a_vi
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_joins_think_and_only_under_joins() {
     // P.machine.textEditThinking: the measured case where reasoning pays (15/29 → 20/29).
-    assert!(job::TEXT_EDIT_THINKING);
+    const { assert!(job::TEXT_EDIT_THINKING) };
     assert!(job::thinking(job::Job::Joins));
     assert_eq!(job::server(job::Job::Joins), Server::Llm);
     // Not one of the `(+ web tools)` rows: a join is decided from the two takes in front of it.

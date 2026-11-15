@@ -80,21 +80,8 @@ pub fn offsets_rows(sources: &[Source]) -> Vec<(String, String, f64)> {
 pub fn offsets_log(video: &str, audio: &str, offset: f64) -> String {
     format!(
         ">>> offset: {video} starts {} s into {audio}",
-        fix_seconds(offset)
+        crate::tools::short_seconds(offset)
     )
-}
-
-/// Seconds as §6 spells them in this log: whole numbers lose the `.0`, so a pairing that lands exactly
-/// on a second reads "starts 0 s into" rather than "0.00 s".
-fn fix_seconds(value: f64) -> String {
-    if value == value.trunc() {
-        return format!("{}", value as i64);
-    }
-    let mut text = format!("{value:.2}");
-    while text.ends_with('0') && !text.ends_with(".0") {
-        text.pop();
-    }
-    text.trim_end_matches('.').to_string()
 }
 
 /// S1: write `offsets.tsv`.
@@ -742,23 +729,12 @@ pub fn stamp_span(start: f64, end: f64) -> String {
 pub fn session_line(start: f64, end: f64, label: &str, text: &str) -> String {
     format!(
         "[{}s-{}s | {}] {}: {}",
-        stamp_seconds(start),
-        stamp_seconds(end),
+        crate::tools::short_seconds(start),
+        crate::tools::short_seconds(end),
         crate::tools::mm_ss(start),
         label,
         flatten(text)
     )
-}
-
-fn stamp_seconds(value: f64) -> String {
-    if value == value.trunc() {
-        return format!("{}", value as i64);
-    }
-    let mut text = format!("{value:.2}");
-    while text.ends_with('0') && !text.ends_with(".0") {
-        text.pop();
-    }
-    text.trim_end_matches('.').to_string()
 }
 
 /// One line of the grounding text: `mm:ss-mm:ss label: text`, with the text on one line because the

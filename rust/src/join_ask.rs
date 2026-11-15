@@ -7,7 +7,7 @@
 
 use crate::cancel_leg;
 use crate::clip_pass_ask::wording;
-use crate::exchanges::{Message, Part};
+use crate::exchanges::Message;
 use crate::joins::{self, Outcome};
 use crate::layout::Tree;
 use crate::llm_cache;
@@ -144,9 +144,9 @@ pub fn ask_at(
         };
     }
     // No model configured: asking again answers the same way, so this settles; checked before dialling since a body cannot be built without one.
-    if let Err(reason) = chat_body_with(&model, &messages0(&system, &user)) {
+    if let Err(reason) = chat_body_with(&model, &crate::clip_pass_ask::two_messages(&system, &user)) {
         return Answered {
-            outcome: Outcome::Refused(reason.clone()),
+            outcome: Outcome::Refused(reason),
             settled: true,
             reply: String::new(),
             failed: true,
@@ -155,7 +155,7 @@ pub fn ask_at(
     }
     let base = base_row(&model);
     let endpoint = services::llm_endpoint(conf);
-    let body = match chat_body_with(&model, &messages0(&system, &user)) {
+    let body = match chat_body_with(&model, &crate::clip_pass_ask::two_messages(&system, &user)) {
         Ok(body) => body.to_string(),
         Err(reason) => {
             return Answered {
@@ -215,7 +215,7 @@ fn judge(reply: &str, before: &[String], after: &[String]) -> Outcome {
 
 /// The body a seam's ask sends, for a test that pins its shape: thinking on, and no tools offered (§3.5).
 pub fn body_for_test(shown: &[String]) -> String {
-    chat_body_with("test-model", &messages0("system wording", &shown.join(" ")))
+    chat_body_with("test-model", &crate::clip_pass_ask::two_messages("system wording", &shown.join(" ")))
         .map(|v| v.to_string())
         .unwrap_or_default()
 }
@@ -231,20 +231,6 @@ fn join_system(context: &str) -> String {
         false,
         false,
     )
-}
-
-/// The two messages of a join ask: the system prompt and the request.
-fn messages0(system: &str, user: &str) -> Vec<Message> {
-    vec![
-        Message {
-            role: "system".to_string(),
-            parts: vec![Part::Text(system.to_string())],
-        },
-        Message {
-            role: "user".to_string(),
-            parts: vec![Part::Text(user.to_string())],
-        },
-    ]
 }
 
 /// The chat body of a join ask: thinking on (§4, `joins::thinking_on`), streamed, and no tools offered (§3.5).

@@ -66,22 +66,10 @@ pub fn overwrite_asked(video: &std::path::Path) -> (String, String) {
         overwrite_title(&base),
         overwrite_detail(
             &video.to_string_lossy(),
-            &human_weight(bytes),
+            &crate::produce_runs::human_size(bytes),
             &age_of(mtime),
         ),
     )
-}
-
-/// A file's weight as the produce log spells it: whole MiB, one decimal below, so a short encode is never
-/// "0 MiB". Same rule as [`crate::produce_exec`]'s done line.
-fn human_weight(bytes: u64) -> String {
-    const MIB: f64 = 1024.0 * 1024.0;
-    let mib = bytes as f64 / MIB;
-    if mib >= 10.0 || bytes.is_multiple_of(1024 * 1024) {
-        format!("{} MiB", mib as u64)
-    } else {
-        format!("{mib:.1} MiB")
-    }
 }
 
 /// How long ago an epoch second was, coarsely (seconds, minutes, hours, days).

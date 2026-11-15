@@ -647,7 +647,7 @@ pub fn value_at(anim: &Anim, t: f64) -> Option<String> {
         // baked strip the finished card instead of a picture still mid-ramp.
         if elapsed >= run * anim.repeat {
             // Over: `freeze` holds the last value, anything else lets go and the attribute returns to the file's own.
-            return anim.freeze.then(|| anim.values.last().unwrap().clone());
+            return anim.freeze.then(|| anim.values.last().cloned()).flatten();
         }
         if run > 0.0 {
             clock = elapsed % run;

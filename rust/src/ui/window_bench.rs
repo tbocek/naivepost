@@ -25,8 +25,6 @@ use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 /// §1's readout as the row draws it: the label is what `shell` computed, so this file adds no prefix of its own
 /// to it — §1 badge **15**'s word "Outputs:" is a separate label in front of the folder button (`window.rs`).
 const INPUTS_PREFIX: &str = "Inputs: ";
-/// §1's badge **15** is a folder button beside the count; its tooltip names what the button opens.
-const OUTPUTS_FOLDER_TIP: &str = "Open this project's output folder";
 
 /// Ask the next bench built in this thread to open on `index`. Snapshot-only seam; see
 /// [`BENCH_OPEN_ROW`].
@@ -160,9 +158,9 @@ pub(crate) fn bench_box(
 
     let session_for_reset = session.clone();
     let paths_for_reset = paths.clone();
-    let title_for_reset = title.clone();
+    let title_for_reset = title;
     let mark_for_reset = mark.clone();
-    let picker_for_reset = picker.clone();
+    let picker_for_reset = picker;
     let editor_for_reset = editor.clone();
     let reset_for_reset = reset.clone();
     let row_for_reset = row.clone();
@@ -198,7 +196,7 @@ pub(crate) fn bench_box(
 
     let buffer = editor.buffer();
     let session_for_text = session.clone();
-    let paths_for_text = paths.clone();
+    let paths_for_text = paths;
     let mark_for_text = mark;
     let reset_for_text = reset;
     let row_for_text = row;
@@ -226,7 +224,7 @@ pub(crate) fn bench_box(
                 }
             },
             None if bench::is_context(&current) => {
-                held.context = text.clone();
+                held.context = text;
             }
             None => {}
         }
@@ -540,7 +538,8 @@ pub(crate) fn paint_readouts(
             _ => String::new(),
         };
         outputs_folder.set_tooltip_text(Some(&format!(
-            "{OUTPUTS_FOLDER_TIP}: {}{page_tip}",
+            "{}: {}{page_tip}",
+            super::window::OUTPUTS_FOLDER_TIP,
             shell.output_dir(tree).display()
         )));
     }

@@ -58,9 +58,6 @@ pub const UPPER_PANE_MIN_H: i32 = SELF_SPLIT_TOP_PX + 30;
 /// `PREVIEW_PANEL_H` (135) and grows at the footage's own shape once the pane offers more.
 pub const PREVIEW_FLOOR_H: f64 = 160.0;
 
-/// What the upper pane does NOT give the picture: the ruler (18 px) and selection band (22 px) that the effects lane's rows live among.
-pub const BANDS_ABOVE_PICTURE_PX: i32 = 18 + 22;
-
 /// Bottom pane's FLOOR in pixels, as `cut-bottom`'s minimum height: a `Paned` will not place its handle past its end child's
 /// minimum, so on a short window the picture above the divider gives, not the tape (measured: `cut-bottom` given 274 px of a
 /// 634 px pane at 1440×900 while the band asked 126 px and got 132).

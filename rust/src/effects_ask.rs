@@ -10,16 +10,6 @@ use std::path::PathBuf;
 
 pub const STEP: &str = "effects";
 
-pub const EFFECTS_SYSTEM: &str = concat!(
-    "Answer in JSON only: {\"fx\":[{\"clip\":<n>,\"kind\":\"zoom|stop|volume\",\"start\":<sec>,\"end\":<sec>,\
-     \"gain\":<x>}]} \u{2014} clip is the clip number from the list, seconds are from that clip's start and \
-     stay inside it, gain belongs to volume alone (1 as recorded, 0 silent).\n",
-    "Few and deliberate: about three or four across five minutes unless the context says otherwise. A zoom \
-     runs two to four seconds. One stop per video. Volume for level, ducking or muting. Never zoom past \
-     captions.\n",
-    "Strict JSON and nothing else: no prose, no code fence, no comment."
-);
-
 pub fn effects_system(context: &str) -> String {
     clip_pass_ask::system(STEP, context)
 }

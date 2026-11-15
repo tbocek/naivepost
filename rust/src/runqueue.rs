@@ -303,6 +303,24 @@ pub fn audio_unload_is_bounded() -> (Duration, bool) {
     (UNLOAD_TIMEOUT, UNLOAD_IS_BEST_EFFORT)
 }
 
+
+/// What stands between the parts of one track's status: the stage, the task, the step inside it.
+pub const PART_JOIN: &str = " \u{b7} ";
+
+/// One spelling for every status, whoever wrote its words: a count is "3/12" (never "3 of 12"), and the parts
+/// are joined by " · " (never ": ", ", " after a count, or " -- "). The flows keep saying what they do in their
+/// own words; this is where the line is made to read as one.
+pub fn compact(status: &str) -> String {
+    let count = regex::Regex::new(r"(\d[\d:.]*) of (\d[\d:.]*)").expect("a fixed pattern");
+    let counted = count.replace_all(status, "$1/$2");
+    // A comma after a count separated two parts as well.
+    let after_count = regex::Regex::new(r"(\d/\d[\d:.]*), ").expect("a fixed pattern");
+    after_count
+        .replace_all(&counted, format!("$1{PART_JOIN}").as_str())
+        .replace(" -- ", PART_JOIN)
+        .replace(": ", PART_JOIN)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,21 +384,4 @@ mod tests {
         assert_eq!(dur.as_secs(), 20);
         assert!(best);
     }
-}
-
-/// What stands between the parts of one track's status: the stage, the task, the step inside it.
-pub const PART_JOIN: &str = " \u{b7} ";
-
-/// One spelling for every status, whoever wrote its words: a count is "3/12" (never "3 of 12"), and the parts
-/// are joined by " · " (never ": ", ", " after a count, or " -- "). The flows keep saying what they do in their
-/// own words; this is where the line is made to read as one.
-pub fn compact(status: &str) -> String {
-    let count = regex::Regex::new(r"(\d[\d:.]*) of (\d[\d:.]*)").expect("a fixed pattern");
-    let counted = count.replace_all(status, "$1/$2");
-    // A comma after a count separated two parts as well.
-    let after_count = regex::Regex::new(r"(\d/\d[\d:.]*), ").expect("a fixed pattern");
-    after_count
-        .replace_all(&counted, format!("$1{PART_JOIN}").as_str())
-        .replace(" -- ", PART_JOIN)
-        .replace(": ", PART_JOIN)
 }

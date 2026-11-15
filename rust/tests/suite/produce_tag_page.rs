@@ -401,12 +401,16 @@ fn app_in_round() -> adw::Application {
 }
 
 fn two_segs() -> Vec<Seg> {
-    let mut first = Seg::default();
-    first.s = 0.0;
-    first.e = 9.5;
-    let mut second = Seg::default();
-    second.s = 10.0;
-    second.e = 30.0;
+    let first = Seg {
+        s: 0.0,
+        e: 9.5,
+        ..Default::default()
+    };
+    let second = Seg {
+        s: 10.0,
+        e: 30.0,
+        ..Default::default()
+    };
     vec![first, second]
 }
 

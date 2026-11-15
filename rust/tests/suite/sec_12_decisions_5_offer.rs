@@ -15,6 +15,7 @@
 
 #![allow(dead_code)]
 
+#[allow(clippy::duplicate_mod)]
 #[path = "captions_wire_harness.rs"]
 mod harness;
 

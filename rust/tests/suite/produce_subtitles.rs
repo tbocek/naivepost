@@ -532,7 +532,7 @@ fn f5_4_s3_the_message_and_its_tools() {
     assert!(wrapped.contains("the first row / the second"), "{wrapped}");
 
     // §3.10: thinking off, and the two tools — one call per line rather than an answer to be parsed.
-    assert!(sub::THINKING_OFF);
+    const { assert!(sub::THINKING_OFF) };
     assert_eq!(sub::TOOLS, ["translate_line", "finish"]);
 }
 

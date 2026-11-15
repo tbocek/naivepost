@@ -45,7 +45,7 @@ pub fn press_volume_item(window: &adw::ApplicationWindow) -> String {
              ..
          }| *cell.borrow(),
     ) == Some(true);
-    let line = known.then(|| crate::ui::cut_lane::paste_line());
+    let line = known.then(crate::ui::cut_lane::paste_line);
     match fx_volume::press(band, line) {
         fx_volume::Pressed::Refused => {
             close_volume_form(window);
@@ -295,7 +295,7 @@ pub fn press_volume_apply(window: &adw::ApplicationWindow) -> String {
         // §1's `lane`: not a field, so nothing re-derives it here — [`show_volume_form`] settled it against this
         // window's lanes when the form opened (the press's own seconds, or the edited record's answer), and no
         // field the user can type moves who owns those seconds.
-        lane: stored.lane.clone(),
+        lane: stored.lane,
     };
     let effect = match fx_volume::apply(&form) {
         Ok(effect) => effect,

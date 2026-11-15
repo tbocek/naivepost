@@ -251,7 +251,7 @@ pub fn ask_run(
     let messages = vec![
         Message {
             role: "system".to_string(),
-            parts: vec![Part::Text(system.clone())],
+            parts: vec![Part::Text(system)],
         },
         Message {
             role: "user".to_string(),
@@ -303,11 +303,11 @@ pub fn ask_run(
             .iter()
             .any(|call| call.name == Tool::Finish.name());
         if finishing || reply.tool_calls.is_empty() {
-            final_body = Some(sent.body.clone());
+            final_body = Some(sent.body);
         }
         Ok(tool_loop::Turn {
             content: reply.content.clone(),
-            calls: reply.tool_calls.clone(),
+            calls: reply.tool_calls,
             finish: finishing,
         })
     };
@@ -694,8 +694,5 @@ fn trim(secs: f64) -> String {
 }
 
 fn lane_of(name: &str) -> String {
-    match name.split_once('.') {
-        Some((stem, _)) => stem.to_string(),
-        None => name.to_string(),
-    }
+    crate::audio_task::source_lane(name)
 }

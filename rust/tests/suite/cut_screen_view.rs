@@ -636,8 +636,6 @@ fn sec_05_cut_1_screen_s8_ctrl_z_ctrl_shift_z_and_ctrl_y_all_reach_one_history()
     );
 }
 
-/// Let GTK finish mapping and dispatching what was just shown or emitted.
-
 /// The page's status line -- what the user reads after a press or a chord.
 fn status_line(window: &adw::ApplicationWindow) -> String {
     use gtk4::prelude::Cast;

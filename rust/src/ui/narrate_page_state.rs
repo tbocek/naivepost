@@ -55,7 +55,7 @@ pub(crate) struct NarratePage {
 }
 
 thread_local! {
-    pub(crate) static PAGE: NarratePage = NarratePage {
+    pub(crate) static PAGE: NarratePage = const { NarratePage {
         drag: std::cell::RefCell::new(None),
         zoom: std::cell::Cell::new(1.0),
         offset: std::cell::Cell::new(0.0),
@@ -84,5 +84,5 @@ thread_local! {
         recheck: std::cell::Cell::new(false),
         choosers_raised: std::cell::Cell::new(0),
         opened_by_narrate: std::cell::Cell::new(false),
-    };
+    } };
 }

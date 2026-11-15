@@ -168,16 +168,13 @@ fn p_eng_alignclipmaxseconds_s4_no_legitimate_second_reaches_the_ceiling() {
     // 60 -- half the ceiling, which is what "comfortably past" means here.
     assert_eq!(align::WINDOW, 60.0);
     assert_eq!(align::MIN_PIECE, 15.0);
-    assert!(
-        align::WINDOW < align::PLAIN_AS_SAMPLES,
-        "the longest clip is under the ceiling: {} < {}",
-        align::WINDOW,
-        align::PLAIN_AS_SAMPLES
-    );
-    assert!(
-        align::MIN_PIECE < align::PLAIN_AS_SAMPLES,
-        "and so is the halved floor"
-    );
+    const {
+        assert!(
+            align::WINDOW < align::PLAIN_AS_SAMPLES,
+            "the longest clip is under the ceiling: … < …"
+        )
+    };
+    const { assert!(align::MIN_PIECE < align::PLAIN_AS_SAMPLES, "and so is the halved floor") };
     assert_eq!(
         align::PLAIN_AS_SAMPLES / align::WINDOW,
         2.0,
@@ -238,7 +235,7 @@ fn p_eng_alignclipmaxseconds_s5_neighbours_by_home_not_by_proximity() {
         chunk_max.from, "align::PLAIN_AS_SAMPLES",
         "distinct homes for distinct rules"
     );
-    assert!(align::WINDOW < align::PLAIN_AS_SAMPLES);
+    const { assert!(align::WINDOW < align::PLAIN_AS_SAMPLES) };
 
     // align::PAD (0.25) and align::CUT_SEEK (4.0) belong to the pad and reach rules, not to unit
     // inference -- orders of magnitude smaller than the ceiling.

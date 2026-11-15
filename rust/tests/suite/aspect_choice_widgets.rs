@@ -27,8 +27,6 @@ static RAN_NINE_SIXTEEN: AtomicBool = AtomicBool::new(false);
 static RAN_ALREADY_STAYING: AtomicBool = AtomicBool::new(false);
 static RAN_ONE_UNDO: AtomicBool = AtomicBool::new(false);
 
-/// Let the main context run what the widget emissions queued.
-
 /// The page's own `aspect-choice`, downcast. Scoped to THIS window's tree on purpose: a name lookup from the
 /// root of a closed window still finds that window's widgets, so every check drops the previous window first.
 fn choice_widget(window: &adw::ApplicationWindow) -> gtk::DropDown {
@@ -161,12 +159,6 @@ fn round(app: &adw::Application) {
 
     // --- S2: picking `source` reports and stores nothing --------------------------------------
     {
-        // Seeded with a shape ON, so picking `source` is a CHANGE of selection: GTK raises no
-        // `notify::selected` when the index was already 0, and a test that never fires the signal proves
-        // nothing about the wire. Starting shaped also makes "stores nothing" a real removal rather than a
-        // no-op on an already-empty field.
-        let mut seeded = Cut::default();
-        seeded.aspect = "9:16".to_string();
         let window = cut_page(app, &Cut::default());
         // The page draws its idle readings from a `Cut::default()` at build time and nothing repaints them
         // until a press runs, so this starts unshaped -- which is exactly what S2 is about. Picking `source`

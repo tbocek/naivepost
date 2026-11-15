@@ -186,7 +186,8 @@ pub fn phase_of_stage(name: &str) -> Option<prepare_run::Phase> {
     match name {
         "separation" => Some(prepare_run::Phase::Separate),
         "sync" | "frames" | "speech" => Some(prepare_run::Phase::Ingest),
-        "textgate" | "describe" | "fix" | "who" => Some(prepare_run::Phase::Understand),
+        // Smoothing (F1.17) walks last and shares understand's slice, so the bar only moves forward into it.
+        "textgate" | "describe" | "fix" | "who" | "smooth" => Some(prepare_run::Phase::Understand),
         _ => None,
     }
 }
@@ -860,7 +861,6 @@ fn dial_task(task: &Task, log: &mut impl FnMut(&str)) -> Result<(), String> {
     let lane = crate::audio_task::source_lane(&source);
     let conf = crate::settings::read(&paths).unwrap_or_default();
     let language = task.args.get(1).cloned().unwrap_or_default();
-    let _ = &conf;
     // §F1.3 S1 first: the row's recording becomes `voice16k.wav` if it is not there yet, because every
     // step of the pass (and the duration probed below) counts samples of THAT file.
     let Some(tree) = tree else {

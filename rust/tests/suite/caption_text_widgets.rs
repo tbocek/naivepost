@@ -36,8 +36,6 @@ static RAN_APPLY_UNDO: AtomicBool = AtomicBool::new(false);
 static RAN_BOX: AtomicBool = AtomicBool::new(false);
 static RAN_BUTTONS_ONCE: AtomicBool = AtomicBool::new(false);
 
-/// Let the main context run what the widget emissions queued.
-
 /// The caption's TextView, found by name and downcast — the type itself is the Enter-is-a-newline rule.
 fn words_view(window: &adw::ApplicationWindow) -> gtk::TextView {
     widget(window, "text-field-words")

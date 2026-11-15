@@ -365,7 +365,7 @@ fn named_program(conf_key: &str, env_key: &str, fallback: &str) -> String {
         if let Ok(conf) = settings::read(&paths) {
             if let Some(value) = unknown_value(&conf, conf_key) {
                 if !value.is_empty() {
-                    return value.to_string();
+                    return value;
                 }
             }
         }

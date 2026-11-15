@@ -589,18 +589,6 @@ pub fn spoken_alone(entry_no: usize) -> String {
     format!("entry {entry_no} \u{2014} no recording covers this clip, so the line plays on its own")
 }
 
-/// §1's row order, which the window builds: time entry (14), status (15, 21), ▶ speak (16), ↻ re-roll (17), ＋ add below (18),
-/// 🗑 remove (19) right-aligned on the head, then the text box (20) below.
-pub const ROW_CONTROLS: [&str; 7] = [
-    "time",
-    "status",
-    "speak",
-    "re-roll",
-    "add-below",
-    "remove",
-    "text",
-];
-
 /// §1 / inventory C.5 (`within 1 s of an existing line → jump to it`).
 pub const ADD_NEAR_SECONDS: f64 = 1.0;
 
@@ -766,9 +754,6 @@ pub fn inputs_readout(
 pub fn outputs_readout() -> &'static str {
     "narrate/ \u{2014} narration.json, the voice reference and the synthesis cache"
 }
-
-/// The Outputs folder button's tooltip: what pressing it DOES, deliberately not [`outputs_readout`] (it looked like a copy of a tooltip).
-pub const OUTPUTS_FOLDER_TIP: &str = "Open the narration folder";
 
 /// §1 **8** ▶ (prototype `takeQueue`): the takes from the red bar `at` on, the one the bar stands inside trimmed to begin there; with
 /// none after it, the recording from the bar to its end (`false`: not takes). Nothing when the bar is at or past the end.

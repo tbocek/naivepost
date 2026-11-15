@@ -50,7 +50,7 @@ fn f1_10_a_restart_across_a_cut_drops_the_first_attempt() {
 #[test]
 fn f1_10_a_short_shared_opening_is_not_a_restart() {
     // "Und das ist" opens many sentences: four words in common are not enough.
-    assert!(RESTART_MIN_WORDS >= 5);
+    const { assert!(RESTART_MIN_WORDS >= 5) };
     let (words, times, mut kept) = scene(
         "Und das ist der Preis heute weg gut Und das ist der Wert",
         6..8,

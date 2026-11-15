@@ -50,7 +50,7 @@ pub fn read_lanes_as_stored(tree: &Tree, sources: &[crate::project::Source]) -> 
         .iter()
         .zip(offsets)
         .filter_map(|((name, stored), at)| {
-            let (size, mtime) = stat_recording(tree, stored)?;
+            let (size, mtime) = crate::wave_build::stamp_of_stored(tree, stored)?;
             let wave = wave::read(tree, lane_key(name), size, mtime).ok()??;
             let peaks = wave.chans.first()?.clone();
             Some(Envelope {
@@ -69,23 +69,6 @@ fn lane_key(stored: &str) -> &str {
         Some(dot) if dot > 0 => &name[..dot],
         _ => name,
     }
-}
-
-/// The recording's own size and mtime; the stamps a cache must match. Taken from the recording,
-/// never from the cache file being checked, or the staleness test could not fail.
-fn stat_recording(tree: &Tree, stored: &str) -> Option<(i64, i64)> {
-    let path = match stored.strip_prefix("project:") {
-        Some(rel) => tree.dir().join(rel),
-        None => std::path::PathBuf::from(stored),
-    };
-    let meta = std::fs::metadata(&path).ok()?;
-    let mtime = meta
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_secs() as i64;
-    Some((meta.len() as i64, mtime))
 }
 
 /// A lane's silences as (start, end) session seconds, from [`crate::degraded::silence_spans`] over

@@ -19,6 +19,9 @@ use crate::project::Project;
 use crate::run_stages;
 use crate::textfmt::SessionLine;
 
+/// The model behind [`pass`]: system text, user text and frames in, the reply out.
+type Model<'a> = &'a dyn Fn(&str, &str, &[Frame]) -> Result<String, String>;
+
 /// The step's name in the request log and the marker the walk dials on.
 pub const STEP: &str = "who";
 pub const WHO_TASK: &str = "naivepost:who";
@@ -244,7 +247,7 @@ pub fn cameras(project: &Project) -> Vec<(String, String)> {
         .collect()
 }
 
-/// S1: one row, as Prepare's last, when the session has two cameras or more.
+/// S1: one row, as Prepare's last stage before smoothing, when the session has two cameras or more.
 pub fn stage(project: &Project) -> run_stages::Stage {
     let tasks = if cameras(project).len() >= 2 {
         vec![run_stages::Task {
@@ -293,7 +296,7 @@ pub fn pass(
     project: &Project,
     conf: &crate::settings::Conf,
     log: &mut impl FnMut(&str),
-    model: &dyn Fn(&str, &str, &[Frame]) -> Result<String, String>,
+    model: Model<'_>,
 ) -> Result<(), String> {
     if who_path(tree).exists() {
         log(">>> who: already settled -- kept as it is");

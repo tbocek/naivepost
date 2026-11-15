@@ -246,10 +246,6 @@ pub fn dimmed(cut: &Cut, filmed: &[(f64, f64)]) -> Vec<(f64, f64)> {
     cut_play::dimmed_spans(filmed, cut)
 }
 
-/// The removed stretches are dimmed with a solid grey, `rgb(0.45, 0.45, 0.45)`: a translucent black wash cannot stay darker than the 0.95 ground without muddying the kept fills, which paint AFTER it. Same weight as `fx_lane::DIM_ALPHA`.
-/// The grey is [`crate::ui::cut_colours::SCRIM`] (§6), shared with the band.
-pub const DIM_GREY: f64 = crate::ui::cut_colours::SCRIM.0;
-
 /// The old alpha: 0.18 measured invisible against the ground (§F2.2 S6 redo).
 pub const DIM_ALPHA: f64 = 0.18;
 

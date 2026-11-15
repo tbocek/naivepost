@@ -36,8 +36,6 @@ static RAN_RATE_GIVES_WAY: AtomicBool = AtomicBool::new(false);
 static RAN_STATUS_UNDO: AtomicBool = AtomicBool::new(false);
 static RAN_CANCEL: AtomicBool = AtomicBool::new(false);
 
-/// Let the main context run what the widget emissions queued.
-
 fn dropdown(window: &adw::ApplicationWindow, name: &str) -> gtk::DropDown {
     widget(window, name)
         .downcast::<gtk::DropDown>()

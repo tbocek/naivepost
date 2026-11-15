@@ -23,12 +23,13 @@ use naivepost::params::Param;
 const ITEM: &str = "sec_07_narrate_6_details_confirmed_against_the_code_verification_pass";
 
 fn seg(s: f64, e: f64) -> Seg {
-    let mut clip = Seg::default();
-    clip.s = s;
-    clip.e = e;
-    clip.dur = e - s;
-    clip.ins = "media/clip.mp4".to_string();
-    clip
+    Seg {
+        s,
+        e,
+        dur: e - s,
+        ins: "media/clip.mp4".to_string(),
+        ..Default::default()
+    }
 }
 
 /// §10's own spelling of one id, from the catalogue.
@@ -128,12 +129,14 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s2_vali
 
     // Several entries on one clip play in offset order whatever order they arrived in — put back by
     // Narration::sort on every read and write.
-    let mut record = Narration::default();
-    record.entries = vec![
-        entry(10.0, 20.0, 1.0, "the later clip"),
-        entry(0.0, 10.0, 4.0, "said second in the first clip"),
-        entry(0.0, 10.0, 1.0, "said first"),
-    ];
+    let mut record = Narration {
+        entries: vec![
+            entry(10.0, 20.0, 1.0, "the later clip"),
+            entry(0.0, 10.0, 4.0, "said second in the first clip"),
+            entry(0.0, 10.0, 1.0, "said first"),
+        ],
+        ..Default::default()
+    };
     record.sort();
     let at: Vec<f64> = record.entries.iter().map(|line| line.at).collect();
     assert_eq!(at, vec![1.0, 4.0, 1.0]);

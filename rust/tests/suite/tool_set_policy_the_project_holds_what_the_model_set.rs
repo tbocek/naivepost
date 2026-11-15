@@ -11,6 +11,7 @@
 //! shapes the tool returns are `tests/suite/tool_set_policy.rs`.
 #![allow(dead_code)]
 
+#[allow(clippy::duplicate_mod)]
 #[path = "policy_live_harness.rs"]
 mod harness;
 

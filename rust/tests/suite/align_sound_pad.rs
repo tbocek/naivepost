@@ -285,14 +285,18 @@ fn p_eng_alignsoundpadseconds_s5_neighbours_by_home_not_by_number() {
     let word_pad = params::find("P.eng.wordPadSeconds").expect("wordPadSeconds is catalogued");
     assert_eq!(word_pad.from, "edges::WORD_PAD");
     assert_eq!(word_pad.spelled, "0.08");
-    assert!(
-        align::PAD != naivepost::edges::WORD_PAD,
-        "the alignment pad and the cut pad are separate numbers"
-    );
-    assert!(
-        align::PAD > naivepost::edges::WORD_PAD,
-        "an alignment piece keeps far more quiet about it than a cut leaves a word"
-    );
+    const {
+        assert!(
+            align::PAD != naivepost::edges::WORD_PAD,
+            "the alignment pad and the cut pad are separate numbers"
+        )
+    };
+    const {
+        assert!(
+            align::PAD > naivepost::edges::WORD_PAD,
+            "an alignment piece keeps far more quiet about it than a cut leaves a word"
+        )
+    };
 
     // P.machine.alignChunkMaxSeconds (60) / `align::WINDOW` and P.machine.alignChunkMinSeconds (15)
     // / `align::MIN_PIECE`: the window this pad is taken around. Small enough that it can never
@@ -304,10 +308,12 @@ fn p_eng_alignsoundpadseconds_s5_neighbours_by_home_not_by_number() {
         Some("align::MIN_PIECE"),
         "the halving floor is catalogued from the same constant"
     );
-    assert!(
-        2.0 * align::PAD < align::MIN_PIECE,
-        "0.5 << 15: a padded piece never eats its own window"
-    );
+    const {
+        assert!(
+            2.0 * align::PAD < align::MIN_PIECE,
+            "0.5 << 15: a padded piece never eats its own window"
+        )
+    };
 
     // P.eng.alignCutSeekSeconds (4, `align::CUT_SEEK`) decides WHERE a piece starts; PAD decides how
     // much quiet travels with it. Different questions, and the pad is much the smaller of the two --
@@ -315,10 +321,10 @@ fn p_eng_alignsoundpadseconds_s5_neighbours_by_home_not_by_number() {
     let cut_seek =
         params::find("P.eng.alignCutSeekSeconds").expect("alignCutSeekSeconds is catalogued");
     assert_eq!(cut_seek.from, "align::CUT_SEEK");
-    assert!(
-        align::PAD < align::CUT_SEEK,
-        "the pad is smaller than the reach that placed the edge it pads: {} < {}",
-        align::PAD,
-        align::CUT_SEEK
-    );
+    const {
+        assert!(
+            align::PAD < align::CUT_SEEK,
+            "the pad is smaller than the reach that placed the edge it pads: … < …"
+        )
+    };
 }

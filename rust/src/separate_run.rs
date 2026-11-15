@@ -430,7 +430,7 @@ fn fetch_stem(tree: &Tree, paths: &Paths, stem: &ServerPath, out: &Path) -> Resu
                     Ok(0) => break,
                     Ok(read) => buf.extend_from_slice(&chunk[..read]),
                     Err(why) => {
-                        let mut row = row.clone();
+                        let mut row = row;
                         row.on_wire_s = Some(started.elapsed().as_millis() as f64 / 1000.0);
                         row.outcome = RowOutcome::Error(format!("{url}: {why}"));
                         crate::request_timing::stamp_run(&mut row);
@@ -442,7 +442,7 @@ fn fetch_stem(tree: &Tree, paths: &Paths, stem: &ServerPath, out: &Path) -> Resu
             (status, buf)
         }
         Err(why) => {
-            let mut row = row.clone();
+            let mut row = row;
             row.on_wire_s = Some(started.elapsed().as_millis() as f64 / 1000.0);
             row.outcome = RowOutcome::Error(format!("{url}: {why}"));
             crate::request_timing::stamp_run(&mut row);

@@ -65,8 +65,6 @@ fn cut_page(app: &adw::Application, tape: &[Recording], seeded: &Cut) -> adw::Ap
     window
 }
 
-/// Let the main context run what the widget emissions queued.
-
 fn click(window: &adw::ApplicationWindow, name: &str) {
     button(window, name).emit_by_name::<()>("clicked", &[]);
     settle();

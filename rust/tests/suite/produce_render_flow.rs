@@ -34,12 +34,14 @@ fn seg(s: f64, e: f64) -> Seg {
 }
 
 fn lane(name: &str, at: f64, dur: f64) -> Lane {
-    let mut row = Lane::default();
-    row.name = name.to_string();
-    row.src = "media/game.wav".to_string();
-    row.at = at;
-    row.dur = dur;
-    row
+    
+    Lane {
+        name: name.to_string(),
+        src: "media/game.wav".to_string(),
+        at,
+        dur,
+        ..Default::default()
+    }
 }
 
 /// No fx on any segment: the render's pass is about files, rates and lines, not effects.

@@ -38,9 +38,7 @@ pub fn last_run_step_for_test() -> Option<run::Step> {
 
 /// For the test binaries only: the line the run's audio housekeeping left in the off-thread record.
 pub fn unload_line_for_test() -> Option<String> {
-    SHARED_LOG
-        .lock()
-        .unwrap()
+    shared_log()
         .iter()
         .find(|line| line.starts_with(UNLOAD_PREFIX))
         .cloned()
@@ -49,7 +47,7 @@ pub fn unload_line_for_test() -> Option<String> {
 /// Forget every line this process logged. Only a test binary asks: nothing clears the shell's log while
 /// a session runs, so a check about what ONE press printed needs an empty starting point.
 pub fn clear_log_for_test() {
-    SHARED_LOG.lock().unwrap().clear();
+    shared_log().clear();
     window::clear_logs_for_test();
 }
 
@@ -59,10 +57,18 @@ pub const UNLOAD_PREFIX: &str = ">>> audio housekeeping: ";
 
 static SHARED_LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
+/// The off-thread record. Logging never panics: a lock poisoned by a thread that panicked mid-push still
+/// holds every line pushed before it.
+fn shared_log() -> std::sync::MutexGuard<'static, Vec<String>> {
+    SHARED_LOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Add one line to the off-thread record. Only `window::note_unload` calls it: every other log door runs
 /// on the main thread and goes straight into `window::log_line`'s own sink.
 pub(crate) fn log(line: &str) {
-    SHARED_LOG.lock().unwrap().push(line.to_string());
+    shared_log().push(line.to_string());
 }
 
 /// Close the run this window's bar holds, wherever its press left it: Narrate's and Produce's runs end on
@@ -221,7 +227,7 @@ pub fn close_step_run(
     crate::settings_probe::fire_unload(ended.audio_unload);
     // The pulse belongs to the run (§2: it pulses while a model thinks with nothing countable), so a
     // closed run takes it down rather than leaving a timer ticking on an idle bar.
-    if !shell_beats::stop_pulse() {}
+    shell_beats::stop_pulse();
     paint_closed(bar, queue, status, progress, log, log_view);
     if !said.is_empty() && bar.borrow().running.is_none() {
         status.set_text(&said);

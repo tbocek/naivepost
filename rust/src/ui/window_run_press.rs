@@ -305,7 +305,7 @@ pub(crate) fn wire_play(
                 if !super::window_policy::answerer_installed() && !crate::policy::is_empty(&context)
                 {
                     derive_on_worker = Some((
-                        context.clone(),
+                        context,
                         crate::ui::window_policy::live_session_policy(),
                     ));
                 } else {
@@ -419,7 +419,6 @@ pub(crate) fn wire_play(
                 let finish = {
                     let bar = bar.clone();
                     let queue = queue.clone();
-                    let tail = tail.clone();
                     move |answer: super::prepare_worker::Answer| {
                         crate::stop_legs::leave_describe();
                         let refusal = match answer {
@@ -450,14 +449,12 @@ pub(crate) fn wire_play(
                 status.set_text(&bar.borrow().status);
                 return;
             }
-            let _ = &asked;
             // F0.7's second door on Narrate and Produce: the context is derived on a worker, and the step's ▶ is forwarded
             // (`tail`) once the derivation has landed on the session the step reads. The run stays open meanwhile, so ⏹
             // reaches it; a stop that came first leaves the policy derived and forwards nothing (first worker version: the
             // model was asked inside the click, "not responding" for as long as it took).
             if let Some((context, live)) = derive_on_worker.take() {
                 let bar = bar.clone();
-                let tail = tail.clone();
                 paint_run_bar(play, &stop_, &bar.borrow(), shell.borrow().page, transport);
                 status.set_text(&bar.borrow().status);
                 super::background::run(

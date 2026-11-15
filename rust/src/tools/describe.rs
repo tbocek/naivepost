@@ -243,33 +243,6 @@ pub enum MissingReason {
     FirstFrameWithNoHistory,
 }
 
-/// What happened to one prose line — recorded, or dropped, and for which of three reasons.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ParseOutcome {
-    Snapped {
-        frame: usize,
-        at: f64,
-        text: String,
-    },
-    UnlabeledDescription(String),
-    /// One answer written across several lines, flattened to one.
-    Flattened {
-        frame: usize,
-        at: f64,
-        text: String,
-    },
-    /// Gone: an offset that does not parse, or one further from every frame than half an interval.
-    Dropped(DropReason),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DropReason {
-    /// The offset could not be read as a number.
-    UnparseableOffset,
-    /// Nothing within half an interval: closer to no frame than to any one of them.
-    TooFarFromEveryFrame,
-}
-
 /// Where one prose line's offset landed on the batch.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Placement {
@@ -277,24 +250,6 @@ pub enum Placement {
     Frame { frame: usize, at: f64, drift: f64 },
     /// No frame was close enough to be meant.
     TooFar(f64),
-}
-
-pub fn place_offset(offset: f64, interval: f64, frames: &[f64]) -> Placement {
-    let base = frames.first().copied().unwrap_or_default();
-    let half = interval / 2.0;
-    let tolerance = (half * f64::EPSILON).max(f64::MIN_POSITIVE);
-    let mut best: Option<(usize, f64, f64)> = None;
-    for (index, at) in frames.iter().enumerate() {
-        let drift = (offset - (at - base)).abs();
-        let nearer = best.is_none_or(|(_, _, best)| drift < best);
-        if drift <= half + tolerance && nearer {
-            best = Some((index + 1, *at, drift));
-        }
-    }
-    match best {
-        Some((frame, at, drift)) => Placement::Frame { frame, at, drift },
-        None => Placement::TooFar(offset),
-    }
 }
 
 pub fn is_same(text: &str) -> bool {

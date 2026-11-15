@@ -65,7 +65,7 @@ pub fn saved_log(file: &str, bytes: u64) -> String {
 }
 
 /// A file's weight for the logs: whole MiB, one decimal below that so 1.4 MiB never reads "0 MiB".
-fn human_size(bytes: u64) -> String {
+pub(crate) fn human_size(bytes: u64) -> String {
     const MIB: f64 = 1024.0 * 1024.0;
     let mib = bytes as f64 / MIB;
     if mib >= 10.0 || bytes.is_multiple_of(1024 * 1024) {
@@ -129,14 +129,6 @@ pub fn reword() -> Reword {
 }
 
 // ---- S3: Set from image ----------------------------------------------------------
-
-/// The tooltip on a chosen picture: the copy makes it survive, and the redraw means the user's own file is never edited.
-pub const CHOSEN_TIP: &str =
-    "A copy of this picture is kept, so it survives reopening the project. Use it to \
-redraw from — it does not replace your file.";
-
-/// What the row says when the copy has gone missing between sessions; the choice stays.
-pub const CHOSEN_REMOVED: &str = "thumbnail not found";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chosen {
@@ -326,6 +318,18 @@ pub fn transcode_started(file: &str, settings: &Produce) -> String {
         codec_name(settings.codec),
         resolution_name(settings.resolution)
     )
+}
+
+/// Where ↻ Transcode writes when it encodes a file again: beside it, its extension kept so ffmpeg picks the
+/// same container (`produce/final.mp4` -> `produce/final.transcoding.mp4`).
+pub fn transcode_scratch(video: &str) -> String {
+    let path = std::path::Path::new(video);
+    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("final");
+    let name = match path.extension().and_then(|ext| ext.to_str()) {
+        Some(ext) => format!("{stem}.transcoding.{ext}"),
+        None => format!("{stem}.transcoding"),
+    };
+    path.with_file_name(name).display().to_string()
 }
 
 /// The last log line of a transcode, the only record it leaves (no stamp).

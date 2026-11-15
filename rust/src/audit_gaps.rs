@@ -2,24 +2,6 @@
 
 use crate::narration::{Entry, Silent};
 
-/// Whether an addition is a whole tool or an argument added to one that already existed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AdditionKind {
-    /// A new entry in the catalogue.
-    Tool,
-    /// A new argument on an existing tool.
-    Argument,
-}
-
-/// One thing §5 says was added, and the gap it closed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Added {
-    pub name: &'static str,
-    pub kind: AdditionKind,
-    /// The gap, in the terms §5 gives for it.
-    pub why: &'static str,
-}
-
 /// A prototype behaviour §5 marks as a defect rather than a design.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Defect {

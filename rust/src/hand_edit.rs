@@ -35,7 +35,7 @@ fn text_words(text: &str) -> Vec<String> {
 }
 
 static PAUSE_MARK: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| regex::Regex::new(r"\(pause [0-9.]+s\)").unwrap());
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\(pause [0-9.]+s\)").expect("a fixed pattern"));
 
 /// S2: which spoken words the edited text still holds, and how many of its words were never said. Walked from the end in both, since the edit is a deletion; matching forwards would let one mismatch misalign every word after it.
 pub fn keep_mask(words: &[String], out: &[String]) -> (Vec<bool>, usize) {
@@ -180,11 +180,7 @@ pub fn write_marks(tree: &Tree, marks: &[Retake]) -> Result<(), String> {
 
 /// The per-source folder key: the base name without extension, from any stored form (`project:sources/lecture.mkv`, `sources/lecture.mkv`, `lecture.mkv`); must agree with [`crate::prepare_data`]'s row name.
 pub(crate) fn source_key(stored: &str) -> String {
-    let name = stored.rsplit('/').next().unwrap_or(stored);
-    match name.rfind('.') {
-        Some(dot) if dot > 0 => name[..dot].to_string(),
-        _ => name.to_string(),
-    }
+    crate::audio_task::source_lane(stored)
 }
 
 /// The session's lanes for F1.11's edge placement: keyed as Prepare keys them, placed by their OWN file name, stamped with size/mtime so a cache for a replaced file misses.
@@ -201,7 +197,7 @@ pub(crate) fn session_lanes(tree: &Tree, sources: &[String]) -> Vec<edges::Lane>
         .iter()
         .zip(offsets)
         .filter_map(|((name, stored), off)| {
-            let (size, mtime) = stat_recording(tree, stored)?;
+            let (size, mtime) = crate::wave_build::stamp_of_stored(tree, stored)?;
             Some(edges::Lane {
                 key: source_key(name),
                 off,
@@ -210,22 +206,6 @@ pub(crate) fn session_lanes(tree: &Tree, sources: &[String]) -> Vec<edges::Lane>
             })
         })
         .collect()
-}
-
-/// The recording's own size and mtime from the stored path (`project:` resolves inside the project). These are what [`crate::wave::read`] checks the cache header against, so never take them from the cache file itself.
-fn stat_recording(tree: &Tree, stored: &str) -> Option<(i64, i64)> {
-    let path = match stored.strip_prefix("project:") {
-        Some(rel) => tree.dir().join(rel),
-        None => std::path::PathBuf::from(stored),
-    };
-    let meta = std::fs::metadata(&path).ok()?;
-    let mtime = meta
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_secs() as i64;
-    Some((meta.len() as i64, mtime))
 }
 
 /// A file's modification time, or `None`; read off the disk so an edit by any program counts.

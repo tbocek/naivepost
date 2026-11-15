@@ -59,7 +59,7 @@ pub fn load_page(tree: &Tree, line: f64) -> NarrateState {
         clips.first().map(|seg| seg.s).unwrap_or(0.0)
     };
     let mut state = NarrateState {
-        entries: narration.entries.clone(),
+        entries: narration.entries,
         segs: clips.clone(),
         language: project
             .as_ref()

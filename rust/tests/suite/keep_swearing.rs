@@ -17,7 +17,7 @@ use naivepost::project;
 #[test]
 fn p_policy_keepswearing_s1_kept_by_default() {
     // P.policy.keepSwearing = true: the speaker's words stay as spoken.
-    assert!(cut_captions::KEEP_SWEARING_DEFAULT);
+    const { assert!(cut_captions::KEEP_SWEARING_DEFAULT) };
     let policy = project::Policy::default();
     assert!(policy.keep_swearing.value);
     assert_eq!(policy.keep_swearing.origin, project::Origin::Default);

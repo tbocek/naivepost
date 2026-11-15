@@ -47,7 +47,7 @@ pub fn for_clip(clip: &Clip, fx: &[Fx], src: (i32, i32), scratch: &Path) -> Buil
             .iter()
             .map(|sample| render_fx::Sample {
                 t: (sample.t - clip.seg_s) / rate,
-                ..sample.clone()
+                ..*sample
             })
             .collect();
         built.video.extend(render_fx::camera_chain(

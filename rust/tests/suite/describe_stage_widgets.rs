@@ -112,21 +112,23 @@ fn check_plan_lands_through_the_button(app: &adw::Application) {
     let seconds: Vec<f64> = (0..16).map(|i| i as f64 * 10.0).collect();
     seed_frames(&tree, "lecture", &seconds, &[80.0]);
 
-    let mut model = Project::default();
-    // Two sources: the footage deck, and the microphone heard alongside it.
-    model.sources = vec![
-        footage("project:sources/lecture.mkv"),
-        Source {
-            path: "project:sources/mic.wav".to_string(),
-            footage: false,
-            narrator: 1,
-            sepvoice: false,
-            tracks: vec![],
-            sound_off: false,
-            sound_from: Vec::new(),
-            group: String::new(),
-        },
-    ];
+    let model = Project {
+        // Two sources: the footage deck, and the microphone heard alongside it.
+        sources: vec![
+            footage("project:sources/lecture.mkv"),
+            Source {
+                path: "project:sources/mic.wav".to_string(),
+                footage: false,
+                narrator: 1,
+                sepvoice: false,
+                tracks: vec![],
+                sound_off: false,
+                sound_from: Vec::new(),
+                group: String::new(),
+            },
+        ],
+        ..Default::default()
+    };
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
 
@@ -175,8 +177,10 @@ fn check_every_frame_refusal_lands_through_the_button(app: &adw::Application) {
     let seconds: Vec<f64> = (0..360).map(|i| i as f64 / 30.0).collect();
     seed_frames(&tree, "rawcam", &seconds, &[]);
 
-    let mut model = Project::default();
-    model.sources = vec![footage("project:sources/rawcam.mp4")];
+    let model = Project {
+        sources: vec![footage("project:sources/rawcam.mp4")],
+        ..Default::default()
+    };
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
 
@@ -211,8 +215,10 @@ fn check_every_frame_refusal_lands_through_the_button(app: &adw::Application) {
 /// every source of a fresh project). The run still carries on.
 fn check_a_source_without_frames_is_silent_at_the_press(app: &adw::Application) {
     let (_keep, _tree) = pin_session("noframes");
-    let mut model = Project::default();
-    model.sources = vec![footage("project:sources/gonedeck.mkv")];
+    let model = Project {
+        sources: vec![footage("project:sources/gonedeck.mkv")],
+        ..Default::default()
+    };
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
 

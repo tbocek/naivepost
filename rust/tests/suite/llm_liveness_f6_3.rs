@@ -300,10 +300,12 @@ fn f6_3_s1_an_unstreamed_call_is_never_given_up_for_silence() {
     // §4's note is why both rules exist: every call is streamed now, so the stall rule holds for all. The
     // prototype left two thinking jobs unstreamed — the upload text and textedit — where they sat under this
     // ceiling with no stall rule at all, which is the bug this item closes.
-    assert!(
-        live::STALL_MINUTES < live::WHOLE_MINUTES,
-        "the stall must bite first when it can"
-    );
+    const {
+        assert!(
+            live::STALL_MINUTES < live::WHOLE_MINUTES,
+            "the stall must bite first when it can"
+        )
+    };
 }
 
 // ---- s2: slots ----------------------------------------------------------------------
@@ -560,10 +562,12 @@ fn f6_3_s4_one_slot_reproduces_the_prototype_and_a_step_behind_itself_is_silent(
     // Produce runs its translation after the encodes so the encoder never idles behind the gate — that ordering
     // is produce_render's own (§S7), reused rather than restated here. The gate has no opinion about it, which is
     // why nothing in this module mentions encode order.
-    assert!(
-        render::TRANSLATE_FRACTION > render::JOIN_FRACTION,
-        "translation sits after the encodes"
-    );
+    const {
+        assert!(
+            render::TRANSLATE_FRACTION > render::JOIN_FRACTION,
+            "translation sits after the encodes"
+        )
+    };
     assert_eq!(
         render::translate_log(42, "de"),
         ">>> subtitles: translating 42 lines into de"

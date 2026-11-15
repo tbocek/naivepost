@@ -598,8 +598,8 @@ fn quiet_spans(total: f64, quiet: &[(f64, f64)], level: u8) -> Wave {
         // Both bounds are BUCKET INDICES: clamping `to * HZ` against `total` (seconds) rather than
         // `count` (buckets) cut every span down to the first six buckets and left the wave loud.
         let stop = ((to * HZ) as usize).min(count);
-        for bucket in (from * HZ) as usize..stop {
-            peaks[bucket] = level;
+        for peak in &mut peaks[(from * HZ) as usize..stop] {
+            *peak = level;
         }
     }
     Wave {

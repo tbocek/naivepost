@@ -25,7 +25,7 @@ pub(crate) fn known_line() -> Option<f64> {
              ..
          }| *cell.borrow(),
     ) == Some(true);
-    known.then(|| crate::ui::cut_lane::paste_line())
+    known.then(crate::ui::cut_lane::paste_line)
 }
 
 /// The marked stretch; a band under every effect's floor for "marked" is not a band at all, exactly as F3.3 reads it.
@@ -104,8 +104,6 @@ pub fn wire_live_fields(
         let stamp_key = key.clone();
         let fire = win.clone();
         let on_fire = commit.clone();
-        let on_outer = commit.clone();
-        let _ = &on_outer;
         entry.connect_changed(move |_| {
             let pending = CUT_PAGE.with(
                 |CutPage {

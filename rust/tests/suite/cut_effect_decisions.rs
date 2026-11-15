@@ -56,7 +56,7 @@ fn sec_12_decisions_cut_and_effects_s11_weights_are_the_ones_the_contest_is_scor
     assert_eq!(ced::Candidate::VisualCut.weight(), 1.0);
     // Every weight step is finer than the distance penalty over one frame's worth of travel, so a
     // nearer point of a weaker kind can beat a farther point of a stronger one.
-    assert!(ced::DISTANCE_PENALTY_PER_SECOND > 0.0);
+    const { assert!(ced::DISTANCE_PENALTY_PER_SECOND > 0.0) };
     let bonus = ced::OUTWARD_BONUS;
     assert!(
         bonus < 0.1,

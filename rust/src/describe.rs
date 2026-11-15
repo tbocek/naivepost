@@ -585,25 +585,6 @@ pub fn pick_log(base: &str, frames: &[f64]) -> String {
     )
 }
 
-/// The stage's entry point: what ▶ prints for one footage source before any request is made.
-pub fn stage_log(
-    base: &str,
-    frames_on_disk: &[f64],
-    changes: &[f64],
-    duration: f64,
-    freq: f64,
-    alongside: &[(String, f64)],
-) -> Vec<String> {
-    stage_log_backed(
-        base,
-        frames_on_disk,
-        changes,
-        duration,
-        (freq, freq),
-        alongside,
-    )
-}
-
 /// [`stage_log`] with the stretching heartbeat: `beat` is the first wait and the longest ([`pick_frames_backed`]).
 pub fn stage_log_backed(
     base: &str,

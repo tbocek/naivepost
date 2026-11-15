@@ -195,7 +195,9 @@ pub fn refresh_all() {
 
 fn choose(form: &Rc<Form>, name: Option<&str>) {
     // Kept and shown after the project's borrow ends: the Produce page's refresh reads the project too.
-    let mut to_keep: Option<(crate::project::Produce, String, Vec<(String, String)>)> = None;
+    // The produce rows, the profile's name and its values, as the pick left them.
+    type Kept = (crate::project::Produce, String, Vec<(String, String)>);
+    let mut to_keep: Option<Kept> = None;
     {
         let mut held = form.session.borrow_mut();
         match name {
@@ -220,7 +222,7 @@ fn choose(form: &Rc<Form>, name: Option<&str>) {
                             to_keep = Some((
                                 held.produce.clone(),
                                 name.to_string(),
-                                template.produce.clone(),
+                                template.produce,
                             ));
                         }
                         values

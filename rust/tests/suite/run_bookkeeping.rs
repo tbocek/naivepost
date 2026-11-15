@@ -472,14 +472,16 @@ fn f0_5_s2_the_joined_line_is_what_the_close_writes() {
 #[test]
 fn f0_5_s4_end_run_turns_running_off_and_hands_over_the_unload() {
     // F0.5 S4: running off, controls refreshed, and the audio unload handed over.
-    let mut bar = RunBar::default();
-    bar.running = Some(naivepost::run::Run {
-        step: Step::Suggest,
-        paused: false,
-        log_expanded: true,
-        sources: Snapshot::default(),
-    });
-    bar.status = "stopping…".into();
+    let mut bar = RunBar {
+        running: Some(naivepost::run::Run {
+            step: Step::Suggest,
+            paused: false,
+            log_expanded: true,
+            sources: Snapshot::default(),
+        }),
+        status: "stopping…".into(),
+        ..Default::default()
+    };
 
     let ended = runqueue::end_run(&mut bar);
 

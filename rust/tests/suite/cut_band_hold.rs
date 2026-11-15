@@ -279,7 +279,7 @@ fn f3_8_s3_kill_needs_32_px_and_beats_the_drag() {
     assert!(!fx_band::kill_open(31.9));
     assert!(fx_band::kill_open(32.0));
     assert_eq!(fx_band::KILL_MIN_PX, 32.0);
-    assert!(fx_band::KILL_MIN_PX > fx_band::GRIP_MIN_PX);
+    const { assert!(fx_band::KILL_MIN_PX > fx_band::GRIP_MIN_PX) };
 
     // A narrow bar offers no \u2715 even when the pointer is dead centre on it: over_kill alone is not enough,
     // the bar has to have room for the cross.

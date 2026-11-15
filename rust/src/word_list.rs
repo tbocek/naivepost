@@ -626,7 +626,7 @@ fn lane_stats(tree: &crate::layout::Tree, project: &crate::project::Project) -> 
             let lane = lane_of(source);
             // size/mtime come from the RECORDING, never from the cache file: reading them back out of
             // the file being checked makes wave::read's staleness test unable to fail.
-            let wave = match stat_recording(tree, &source.path) {
+            let wave = match crate::wave_build::stamp_of_stored(tree, &source.path) {
                 Some((size, mtime)) => crate::wave::read(tree, &lane, size, mtime).ok().flatten(),
                 None => None,
             };
@@ -682,29 +682,7 @@ fn fixed_spelling(
     None
 }
 
-/// The lane a source's files live under: base name minus extension. Same reduction `retakes::lane_of`,
-/// `joins::lane_of` and `prepare_run::lane` use — all private, hence this copy — and the two have to
-/// agree or this reads a `words.json` Prepare never wrote.
+/// The lane a source's files live under ([`crate::audio_task::source_lane`], the one rule Prepare writes by).
 fn lane_of(source: &crate::project::Source) -> String {
-    let name = base_name(&source.path);
-    match name.rfind('.') {
-        Some(dot) if dot > 0 => name[..dot].to_string(),
-        _ => name.to_string(),
-    }
-}
-
-/// The recording's own size and mtime, off the stored path (`project:` resolves inside the project).
-fn stat_recording(tree: &crate::layout::Tree, stored: &str) -> Option<(i64, i64)> {
-    let path = match stored.strip_prefix("project:") {
-        Some(rel) => tree.dir().join(rel),
-        None => std::path::PathBuf::from(stored),
-    };
-    let meta = std::fs::metadata(&path).ok()?;
-    let mtime = meta
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_secs() as i64;
-    Some((meta.len() as i64, mtime))
+    crate::audio_task::source_lane(&source.path)
 }

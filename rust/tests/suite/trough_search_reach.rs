@@ -290,14 +290,18 @@ fn p_eng_troughreachseconds_s5_there_is_no_trough_search_on_the_envelope_only_si
     );
 
     // The three nested windows of one fenced cut, smallest to largest.
-    assert!(
-        edge::EDGE_TAIL_MAX < edge::TROUGH_REACH && edge::TROUGH_REACH < edge::EDGE_REACH,
-        "tail cap < trough reach < edge reach: the three nested windows of one cut"
-    );
-    assert!(
-        edge::EDGE_TAIL_MAX + edge::TROUGH_REACH < edge::EDGE_REACH,
-        "a fenced cut may travel tail cap plus reach, which stays inside the envelope-only reach"
-    );
+    const {
+        assert!(
+            edge::EDGE_TAIL_MAX < edge::TROUGH_REACH && edge::TROUGH_REACH < edge::EDGE_REACH,
+            "tail cap < trough reach < edge reach: the three nested windows of one cut"
+        )
+    };
+    const {
+        assert!(
+            edge::EDGE_TAIL_MAX + edge::TROUGH_REACH < edge::EDGE_REACH,
+            "a fenced cut may travel tail cap plus reach, which stays inside the envelope-only reach"
+        )
+    };
 
     // And this row points at the trough reach, not at any neighbour's constant.
     assert_eq!(

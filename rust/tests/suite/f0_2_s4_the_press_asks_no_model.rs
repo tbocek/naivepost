@@ -97,8 +97,10 @@ fn f0_2_s4_the_press_asks_no_model() {
                 (6.0, 7.0, "every quarter without fail"),
             ],
         );
-        let mut model = Project::default();
-        model.sources = vec![footage("project:sources/lecture.mkv")];
+        let model = Project {
+            sources: vec![footage("project:sources/lecture.mkv")],
+            ..Default::default()
+        };
         assert_eq!(
             model.policy.marking_pass.value,
             MarkingPass::Retakes,
@@ -145,11 +147,13 @@ fn press_joins_asks_nothing(app: &adw::Application) {
     let (_keep, tree) = pin_session("joins");
     seed_words(&tree, "take-a", &["one", "two", "three", "four"]);
     seed_words(&tree, "take-b", &["five", "six", "seven", "eight"]);
-    let mut model = Project::default();
-    model.sources = vec![
-        footage("project:sources/take-a.mkv"),
-        footage("project:sources/take-b.mkv"),
-    ];
+    let model = Project {
+        sources: vec![
+            footage("project:sources/take-a.mkv"),
+            footage("project:sources/take-b.mkv"),
+        ],
+        ..Default::default()
+    };
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
     // Same slot the ▶ handler reads, set after the derive door would have closed.

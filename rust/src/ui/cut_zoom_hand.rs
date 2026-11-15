@@ -120,6 +120,7 @@ pub fn box_under_pointer(cut_: &Cut, at: f64, fit: (f64, f64), at_px: (f64, f64)
 /// - MOVE shifts the centre by the travel;
 /// - TOP/BOTTOM sizes `hf` (a full-width slice: width IS height) and keeps the opposite edge, moving the centre by half the change;
 /// - LEFT/RIGHT has nothing to size; a horizontal pull slides the centre sideways.
+///
 /// Fractions go through [`fx_zoom::clamp_rect`], like the form. The write is [`ui::record_edit`] on a copy of the cut with ONE record replaced (Apply's door): one ↶ takes it back alone.
 pub fn zoom_box_edit_on_release(
     window: &adw::ApplicationWindow,

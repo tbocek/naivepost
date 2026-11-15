@@ -10,6 +10,9 @@
 //!
 //! `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working directory are process-wide, so each scenario
 //! gets its own test BINARY (the sibling files) sharing this one harness by `#[path]` include.
+//!
+//! Included by `#[path]` into each test file that uses it (hence `#[allow(clippy::duplicate_mod)]` there): every
+//! copy keeps its own statics, so the one-fixture-per-scenario guard counts per file, also under one `cargo test`.
 
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -112,7 +115,10 @@ impl FakeLlm {
 ///
 /// `clips` is one entry per clip the model answered about: its number and its `(start, end, text)`
 /// captions in the order it asked for them.
-pub fn caption_json(clips: &[(u32, &[(f64, f64, &str)])]) -> String {
+/// One clip the model answered about: its number and its `(start, end, text)` captions.
+pub type ClipCaptions<'a> = (u32, &'a [(f64, f64, &'a str)]);
+
+pub fn caption_json(clips: &[ClipCaptions]) -> String {
     let entries: Vec<_> = clips
         .iter()
         .map(|(number, captions)| {
@@ -271,9 +277,12 @@ pub fn read(path: &PathBuf) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|_| panic!("expected a file at {path:?}"))
 }
 
+/// A word inside a clip: the clip's number, its offset and its text.
+pub type CaptionWord = (u32, f64, String);
+
 /// Two kept clips of 14.2 s and 9.0 s, with three words inside the first at +0.4, +2.0 and +5.0.
 /// Returns the clip list, the word list and the offsets in the shapes `captions_ask::ask` takes.
-pub fn two_clips_with_words() -> (Vec<(u32, f64)>, Vec<(u32, f64, String)>) {
+pub fn two_clips_with_words() -> (Vec<(u32, f64)>, Vec<CaptionWord>) {
     let clips = vec![(1u32, 14.2f64), (2u32, 9.0f64)];
     let words = vec![
         (1u32, 0.4f64, "the network".to_string()),

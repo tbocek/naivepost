@@ -450,9 +450,6 @@ pub fn sped_up_log(no: usize, speech: f64, room: f64, tempo: f64) -> String {
     )
 }
 
-/// P.eng.laneMinMixSeconds (§10: 0.1, inventory §B `overlap ≥ 0.1 s`): the shortest overlap worth an ffmpeg input.
-pub const LANE_MIN_MIX_SECONDS: f64 = 0.1;
-
 fn lane_heard(lane: &Lane, seg: &Seg) -> bool {
     seg.hears(&lane.name) && cut_hear::lane_covers(lane, cut_hear::lane_seconds(lane, seg.s), seg.s)
 }
@@ -1118,8 +1115,6 @@ pub fn translate_log(lines: usize, language: &str) -> String {
 
 /// S8's audio filter, verbatim from §B step 7: resample first so `loudnorm`'s two passes see a constant rate.
 pub const LOUDNORM: &str = "aresample=async=1:first_pts=0,loudnorm=I=-14:TP=-1.5:LRA=11";
-
-pub const MUX_FRACTION: f64 = 0.96;
 
 /// The AAC encoder's priming, in samples at 48 kHz: what an MP4 without an edit list plays before the sound.
 pub const AAC_PRIMING_SAMPLES: u32 = 1024;

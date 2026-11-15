@@ -121,7 +121,7 @@ fn channels_of(lane_src: &str) -> Option<u8> {
         ));
     }
     if let Ok(mut slot) = cache.lock() {
-        slot.insert(path.to_path_buf(), found);
+        slot.insert(path, found);
     }
     found
 }

@@ -84,7 +84,7 @@ fn line_is_placed() -> bool {
 
 /// The red line's second when there is one — the row's start — or `None` when the page has no line yet.
 pub(crate) fn paste_line_opt() -> Option<f64> {
-    line_is_placed().then(|| paste_line())
+    line_is_placed().then(paste_line)
 }
 
 /// The line the copy lands on — where the eye is looking, which is what "paste at the red line" asks for.

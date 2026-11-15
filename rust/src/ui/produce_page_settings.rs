@@ -249,9 +249,9 @@ pub(crate) fn keep_produce(produce: &crate::project::Produce) -> Result<(), Stri
         session.borrow_mut().produce = produce.clone();
     }
     let dir = crate::startup::open_dir();
-    let mut project = crate::project::load(&dir).map_err(|why| why.to_string())?;
+    let mut project = crate::project::load(&dir)?;
     project.produce = produce.clone();
-    crate::project::save(&project, &dir).map_err(|why| why.to_string())
+    crate::project::save(&project, &dir)
 }
 
 pub(crate) fn language_name(code: &str) -> String {
@@ -332,7 +332,6 @@ pub(crate) fn produce_settings(s: &ProduceState) -> crate::project::Produce {
         blurred_edges: s.blurred_edges,
         // The ticked languages travel with the settings (§F5.4 S7/S9 write one sidecar per language, in this order).
         translate: s.translate.clone(),
-        ..Default::default()
     }
 }
 

@@ -48,7 +48,7 @@ fn f2_2_s5_the_sound_past_a_stretchs_end_is_silenced_in_the_stream() {
         "uri",
         gst::glib::filename_to_uri(&file, None).unwrap().as_str(),
     );
-    playbin.set_property("audio-filter", &silencer().expect("the app's sound filter"));
+    playbin.set_property("audio-filter", silencer().expect("the app's sound filter"));
     let sink = gst::ElementFactory::make("fakesink")
         .property("sync", false)
         .property("signal-handoffs", true)
@@ -70,7 +70,9 @@ fn f2_2_s5_the_sound_past_a_stretchs_end_is_silenced_in_the_stream() {
         let at = segment.to_stream_time(buffer.pts()?)?.nseconds() as f64 / 1e9;
         let map = buffer.map_readable().ok()?;
         let loudest = map
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]).abs())
             .fold(0.0f32, f32::max);
         into.lock().unwrap().push((at, loudest));

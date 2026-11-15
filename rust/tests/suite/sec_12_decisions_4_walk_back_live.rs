@@ -18,8 +18,7 @@ use naivepost::suggest::{self, Walk};
 use naivepost::ui;
 use naivepost::ui::cut_suggest_land;
 
-#[path = "_f2_14_press_fixture.rs"]
-mod press_fixture;
+use crate::suite::_f2_14_press_fixture as press_fixture;
 #[allow(unused_imports)]
 // the wire scenario's helpers live in the shared walk-back fixture now
 use press_fixture::retake;
@@ -62,8 +61,7 @@ pub fn spoken_hole_walk() -> Walk {
 /// The fixture both live checks use, shared so the wire test can compute the same `words_cut` the door does
 /// and say exactly what the walk changed. Lives in its own module (see the bottom of this file) because GTK
 /// allows one `run_with_args` per process, so the two window scenarios are two binaries.
-#[path = "_sec_12_walk_back_fixture.rs"]
-mod walk_fixture;
+use crate::suite::_sec_12_walk_back_fixture as walk_fixture;
 use walk_fixture::{base_cut, publish_tape, words_fixture};
 
 /// Entry 4 / S1: the walk-back as ONE function — hole closed because somebody talked in it, both edges

@@ -168,6 +168,16 @@ pub fn read_wav_span(path: &Path, from: usize, count: usize) -> Result<Vec<i16>,
     }
 }
 
+/// [`stamp`] of a source as the project stores its path (`project:` resolves inside the project). This is what
+/// [`crate::wave::read`] checks a cache header against, so it is never taken from the cache file itself.
+pub(crate) fn stamp_of_stored(tree: &crate::layout::Tree, stored: &str) -> Option<(i64, i64)> {
+    let path = match stored.strip_prefix("project:") {
+        Some(rel) => tree.dir().join(rel),
+        None => std::path::PathBuf::from(stored),
+    };
+    stamp(&path).ok()
+}
+
 pub(crate) fn stamp(recording: &Path) -> Result<(i64, i64), String> {
     let meta =
         std::fs::metadata(recording).map_err(|err| format!("{}: {err}", recording.display()))?;

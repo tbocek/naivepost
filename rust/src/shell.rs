@@ -301,7 +301,7 @@ impl Shell {
         project: &Project,
         tree: Option<&Tree>,
         segs: &[Seg],
-        entries: &mut Vec<Entry>,
+        entries: &mut [Entry],
     ) -> Outcome {
         // S2. Only a click bounces (§1: "S2's bounce is only for a click"): a run moves where the
         // pipeline says, and a page whose prerequisites vanished goes back to Prepare in silence.
@@ -341,7 +341,7 @@ impl Shell {
         project: &Project,
         tree: Option<&Tree>,
         segs: &[Seg],
-        entries: &mut Vec<Entry>,
+        entries: &mut [Entry],
     ) -> Refresh {
         match to {
             Page::Prepare => Refresh::None,

@@ -1535,7 +1535,6 @@ fn f1_7_describe_hears_the_aligned_words_and_a_lent_rows_carrier() {
         word: text.to_string(),
         start_sample: start,
         end_sample: start + 1600,
-        ..Default::default()
     };
     naivepost::requests::write_words(
         &tree,

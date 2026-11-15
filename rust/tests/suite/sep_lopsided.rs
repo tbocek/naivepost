@@ -81,10 +81,12 @@ fn p_eng_seplopsideddb_s2_the_threshold_is_inclusive_at_exactly_ten_decibels() {
         separate::lopsided("-20.0 dB", "-29.9 dB").is_none(),
         "9.9 dB is a normal split"
     );
-    assert!(
-        (-20.0f64) - (-29.9f64) < separate::LOPSIDED_DB,
-        "and the arithmetic shows why it falls short"
-    );
+    const {
+        assert!(
+            (-20.0f64) - (-29.9f64) < separate::LOPSIDED_DB,
+            "and the arithmetic shows why it falls short"
+        )
+    };
 
     // Further down keeps warning -- the threshold is a floor, not a band.
     assert!(
@@ -224,24 +226,25 @@ fn p_eng_seplopsideddb_s5_wiring_and_neighbours_by_home_not_by_number() {
     // separate::SEEK_WINDOW (20.0) has no §10 row of its own in this tree, so nothing is asserted
     // about an id for it -- only that it is the larger of the two seconds-valued constants here.
     assert_eq!(separate::SEEK_WINDOW, 20.0);
-    assert!(
-        separate::SEEK_WINDOW > separate::LOPSIDED_DB,
-        "ordering only; SEEK_WINDOW has no catalogue row"
-    );
+    const {
+        assert!(
+            separate::SEEK_WINDOW > separate::LOPSIDED_DB,
+            "ordering only; SEEK_WINDOW has no catalogue row"
+        )
+    };
 
     // asr::QUIET_DB (-35.0) is an ABSOLUTE level -- how quiet a stretch must be to count as silence.
     // This constant is a RELATIVE gap between two stems. Different kinds of quantity, different homes.
     let quiet =
         params::find("P.machine.silenceThresholdDB").expect("silenceThresholdDB is catalogued");
     assert_eq!(quiet.from, "asr::QUIET_DB");
-    assert!(
-        asr::QUIET_DB < 0.0,
-        "the silence threshold is an absolute level below zero"
-    );
-    assert!(
-        separate::LOPSIDED_DB > 0.0,
-        "this one is a positive difference between two measurements"
-    );
+    const { assert!(asr::QUIET_DB < 0.0, "the silence threshold is an absolute level below zero") };
+    const {
+        assert!(
+            separate::LOPSIDED_DB > 0.0,
+            "this one is a positive difference between two measurements"
+        )
+    };
     assert_ne!(
         lopsided_row.from, quiet.from,
         "distinct homes for distinct rules"
@@ -249,10 +252,12 @@ fn p_eng_seplopsideddb_s5_wiring_and_neighbours_by_home_not_by_number() {
 
     // Never interchangeable: a -35 dB rest under a -40 dB mix has both stems sitting below the silence
     // threshold, yet the gap is only 5 dB, so nothing is lop-sided and no note is made.
-    assert!(
-        asr::QUIET_DB == -35.0,
-        "both fixtures here are at or under the silence level"
-    );
+    const {
+        assert!(
+            asr::QUIET_DB == -35.0,
+            "both fixtures here are at or under the silence level"
+        )
+    };
     assert!(
         separate::lopsided("-40.0 dB", "-35.0 dB").is_none(),
         "two silent-ish stems 5 dB apart are not lop-sided"

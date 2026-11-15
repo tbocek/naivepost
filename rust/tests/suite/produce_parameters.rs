@@ -79,9 +79,11 @@ fn sec_08_produce_4_parameters_used_s1_the_shortest_clip_and_the_bed_under_the_n
     assert_eq!(naivepost::tools::cutpass::MIN_CLIP_SECONDS, 0.5);
 
     // And the render really refuses at that floor: a 0.4 s segment is dropped and named.
-    let mut short = Seg::default();
-    short.s = 10.0;
-    short.e = 10.4;
+    let short = Seg {
+        s: 10.0,
+        e: 10.4,
+        ..Default::default()
+    };
     let (clips, logs) = render::plan_clips(
         &[short],
         |_| Vec::new(),
@@ -310,8 +312,10 @@ fn sec_08_produce_4_parameters_used_s5_three_frames_to_start_and_eight_at_most()
     let two = vec![available[0].clone(), available[1].clone()];
     assert_eq!(screen::seed_frames(&two), two);
     // The first of them is the base the image model edits.
-    let mut record = project::Publish::default();
-    record.frames = seeded;
+    let record = project::Publish {
+        frames: seeded,
+        ..Default::default()
+    };
     assert_eq!(
         naivepost::publish::base(&record),
         Some("project:frame0.jpg")
@@ -324,7 +328,7 @@ fn sec_08_produce_4_parameters_used_s5_three_frames_to_start_and_eight_at_most()
     assert!(!screen::add_image(&mut frames, "f8"));
     assert_eq!(frames.len(), 8);
     // The cap and the first-run count are one rule, not two numbers: seeding never overfills the row.
-    assert!(screen::FIRST_IMAGES <= screen::MAX_IMAGES);
+    const { assert!(screen::FIRST_IMAGES <= screen::MAX_IMAGES) };
 }
 
 // ---- S6: the settings are the project's own -------------------------------------------

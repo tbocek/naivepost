@@ -148,10 +148,6 @@ pub const EMPTY_IMAGES: &str = "No image — the thumbnail will be drawn from th
 
 pub const EMPTY_IMAGES_HINT: &str = "Add image… to edit one of your own frames instead.";
 
-/// What ＋ Add image and Change… say when there is nothing to choose from; names the button that fixes it.
-pub const NO_FRAME_TO_ADD: &str =
-    "no extracted frame to add \u{2014} Prepare takes frames before a picture can be chosen";
-
 pub const IMAGES_HEADING_TIP: &str = "What the image model is given, in order. The FIRST is the base — the picture being edited — and the others are references the instruction can name.";
 
 /// §1: adding never replaces anything and a ninth picture is refused rather than dropping one.
@@ -205,19 +201,8 @@ fn ratio(aspect: &str) -> Option<(u32, u32)> {
     (w > 0 && h > 0).then_some((w, h))
 }
 
-/// §1: `Make base` on every non-base slot: the chosen reference goes to the front and the old base joins the
-/// references. Out-of-range slots are refused.
-pub fn make_base(frames: &mut Vec<String>, slot: usize) -> bool {
-    if slot == 0 || slot >= frames.len() {
-        return false;
-    }
-    let chosen = frames.remove(slot);
-    frames.insert(0, chosen);
-    true
-}
-
 /// §1's `Change…`: the slot keeps its place, only its picture changes.
-pub fn change_image(frames: &mut Vec<String>, slot: usize, path: &str) -> bool {
+pub fn change_image(frames: &mut [String], slot: usize, path: &str) -> bool {
     let Some(slot) = frames.get_mut(slot) else {
         return false;
     };
@@ -511,7 +496,7 @@ pub fn inputs_tooltip(
         rows.push(format!("Voice: {voice}"));
     }
     rows.push(if publish_written {
-        "publish.json is written \u{2014} ▶ replaces it".to_string()
+        "publish.json is written \u{2014} ▶ keeps it (↻ beside the title asks again)".to_string()
     } else {
         "no publish.json yet \u{2014} the upload text is written with the video".to_string()
     });

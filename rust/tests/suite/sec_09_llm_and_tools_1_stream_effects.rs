@@ -6,8 +6,7 @@
 //! `"stream": true` and then reads the chunks back as one answer. This binary holds exactly ONE scenario,
 //! because the settings address and the working directory are process-wide (see `sec_09_stream_shared.rs`).
 
-#[path = "sec_09_stream_shared.rs"]
-mod stream;
+use crate::suite::sec_09_stream_shared as stream;
 
 use stream::{decorated_clips, effects_chunks, never_stops};
 

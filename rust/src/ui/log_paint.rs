@@ -72,9 +72,12 @@ fn trace(what: &str, adj: &gtk::Adjustment) {
     }
 }
 
+/// A log view and whether it is pinned to its end.
+type Pin = (glib::WeakRef<gtk::TextView>, std::rc::Rc<std::cell::Cell<bool>>);
+
 thread_local! {
-    /// Each log view built on this thread and whether it is pinned to its end, newest last.
-    static PINS: std::cell::RefCell<Vec<(glib::WeakRef<gtk::TextView>, std::rc::Rc<std::cell::Cell<bool>>)>> =
+    /// Each log view built on this thread, newest last.
+    static PINS: std::cell::RefCell<Vec<Pin>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 

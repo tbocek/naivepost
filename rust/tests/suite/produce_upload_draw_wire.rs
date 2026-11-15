@@ -278,9 +278,11 @@ fn f5_6_s6_a_down_image_server_keeps_the_published_text() {
     conf.sd_server = dead.clone();
     settings::save(&paths, &conf).expect("address moved");
     // Publish first, exactly as the walk does (S5), then fail the draw.
-    let mut record = naivepost::project::Publish::default();
-    record.prompt = "brighten it".to_string();
-    record.thumb_title = "A win nobody expected".to_string();
+    let record = naivepost::project::Publish {
+        prompt: "brighten it".to_string(),
+        thumb_title: "A win nobody expected".to_string(),
+        ..Default::default()
+    };
     naivepost::publish::save(&record, &scene.tree).expect("publish.json written");
     let body = up::request_body("brighten it", None, 1280, 720, &[]);
     let err = draw::submit(&scene.tree, &body).expect_err("nothing listens there");

@@ -237,11 +237,7 @@ pub fn painted_view_for_test() -> (f64, f64) {
 }
 
 pub fn view_width_for_test() -> f64 {
-    NARRATE_PAGE.with(
-        |NarratePage {
-             view_width: slot, ..
-         }| slot.get(),
-    )
+    view_width()
 }
 
 pub const RED_BAR_COLOUR: (u8, u8, u8) = (219, 51, 46);

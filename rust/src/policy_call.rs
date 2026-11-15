@@ -199,11 +199,11 @@ pub fn answer_at(
     let messages = vec![
         Message {
             role: "system".to_string(),
-            parts: vec![Part::Text(system.clone())],
+            parts: vec![Part::Text(system)],
         },
         Message {
             role: "user".to_string(),
-            parts: vec![Part::Text(user.clone())],
+            parts: vec![Part::Text(user)],
         },
     ];
     let run = tool_loop::run(STEP, messages, &req.tools, &mut ask, &mut run_tool);
@@ -253,7 +253,7 @@ pub fn answer(req: &DerivationRequest, refusals: &[String]) -> Vec<Proposal> {
         return vec![Proposal {
             field: FAULT_FIELD.to_string(),
             value: "unreachable".to_string(),
-            because: round.reason.clone(),
+            because: round.reason,
         }];
     }
     round.proposals

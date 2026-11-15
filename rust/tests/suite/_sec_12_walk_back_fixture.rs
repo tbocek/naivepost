@@ -17,7 +17,7 @@ use naivepost::project::Project;
 use naivepost::timeline::Recording;
 use naivepost::wave::Wave;
 
-use super::press_fixture::Fixture;
+use crate::suite::_f2_14_press_fixture::Fixture;
 
 /// Peak rate of the envelope this fixture writes, and the bucket length it follows. `wave::encode` keeps whole
 /// hertz, so 5 Hz means every peak covers 0.2 s and the silence edges below land on exact buckets.
@@ -116,7 +116,7 @@ pub fn words_fixture(tag: &str) -> Fixture {
         // B's own file seconds, moved onto the session clock by its start (`timeline::session_at`):
         // `second_first_local` → 6.1 and 3.0 → 9.0.
         .with_words_on(LANE_B, &[("half", second_first_local()), ("end", 3.0)])
-        .with_marks(&[super::press_fixture::retake(25.0, 26.0)]);
+        .with_marks(&[crate::suite::_f2_14_press_fixture::retake(25.0, 26.0)]);
     f.project = write_recordings(&f.tree, &f.project);
     f
 }

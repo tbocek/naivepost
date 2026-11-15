@@ -4,6 +4,7 @@
 
 #![allow(dead_code)]
 
+#[allow(clippy::duplicate_mod)]
 #[path = "narrate_live_harness.rs"]
 mod harness;
 

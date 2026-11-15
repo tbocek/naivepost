@@ -168,12 +168,3 @@ pub fn gap_fill_caches(second_call: bool) -> bool {
 pub fn translate_store_value(reconstructed: &str, _reply: &str) -> String {
     reconstructed.to_string()
 }
-
-/// The two things a cache hit comes ahead of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ahead {
-    /// The slot gate of §4 — a hit never takes a slot, so it never queues behind a busy model.
-    Gate,
-    /// The exchange log of §7 — a hit opens no page section.
-    ExchangeLog,
-}

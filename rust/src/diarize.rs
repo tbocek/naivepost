@@ -287,9 +287,9 @@ pub fn anchor_log(base: &str, anchor: &Anchor, window: f64, per_window: f64) -> 
     format!(
         ">>> [{base}] anchor: {} voice(s) in {} s of a {} s window -- {} s of new audio each",
         anchor.slots.len(),
-        seconds(anchor.seconds()),
-        seconds(window),
-        seconds(per_window),
+        crate::tools::short_seconds(anchor.seconds()),
+        crate::tools::short_seconds(window),
+        crate::tools::short_seconds(per_window),
     )
 }
 
@@ -309,8 +309,8 @@ pub fn no_voice_log(base: &str) -> String {
 pub fn anchor_too_long(anchor: f64, window: f64) -> String {
     format!(
         "anchor too long ({} s of {} s window)",
-        seconds(anchor),
-        seconds(window)
+        crate::tools::short_seconds(anchor),
+        crate::tools::short_seconds(window)
     )
 }
 
@@ -402,18 +402,6 @@ fn speech(turn: &Turn) -> f64 {
     let start = turn.start_sample as f64 / SAMPLE_RATE as f64;
     let end = turn.end_sample as f64 / SAMPLE_RATE as f64;
     (end - start).max(0.0)
-}
-
-/// Seconds, spelled the way Prepare logs them: whole numbers lose the `.0`.
-fn seconds(value: f64) -> String {
-    if value == value.trunc() {
-        return format!("{}", value as i64);
-    }
-    let mut text = format!("{value:.2}");
-    while text.ends_with('0') && !text.ends_with(".0") {
-        text.pop();
-    }
-    text.trim_end_matches('.').to_string()
 }
 
 pub fn ladder() -> &'static [f64] {

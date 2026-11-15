@@ -127,15 +127,10 @@ pub fn body(
         body[key] = value.clone();
     }
     if let Some(tools) = tools.filter(|offered| !offered.is_empty()) {
-        body["tools"] = json!(tools
-            .iter()
-            .map(|tool| json!({
-                "type": "function",
-                // The name the model calls and §3's arguments: without them a llama.cpp server's
-                // grammar allows only `{}` ([`Tool::parameters`]).
-                "function": { "name": tool.name(), "parameters": tool.parameters() },
-            }))
-            .collect::<Vec<Value>>());
+        // The name the model calls and §3's arguments (without them a llama.cpp server's grammar allows only
+        // `{}`, [`Tool::parameters`]), and the description where §2 S1 has one: it is the only place the model
+        // is told when to reach for `web_search` and `web_read`.
+        body["tools"] = json!(crate::web_tools::schemas(tools));
     }
     if streaming {
         body["stream"] = json!(true);

@@ -489,7 +489,7 @@ pub(crate) fn reprint_picture() {
         String::new()
     };
     let band = s.title_box.unwrap_or_default();
-    let texts = s.texts.clone();
+    let texts = s.texts;
     crate::ui::background::run(
         "thumbnail words",
         move || {

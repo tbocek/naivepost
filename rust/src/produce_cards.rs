@@ -127,8 +127,6 @@ struct Bound {
 pub fn frame_name(index: usize) -> String {
     format!("f{index:05}.svg")
 }
-/// One static SVG per frame at the bake fps: `f%05d.svg`.
-pub const FRAME_PATTERN: &str = "f%05d.svg";
 
 /// §5's `to frames at the render fps (default 25)` as ffmpeg wants it: the bake fps as a whole number, since the
 /// image2 demuxer takes an integer rate and no card is timed for a fractional one.
@@ -895,10 +893,6 @@ pub fn redraw(kind: &str, args: &[(String, String)]) -> String {
 pub fn is_card(path: &str) -> bool {
     matches!(cut_insert::kind(path), cut_insert::Kind::Svg)
 }
-
-/// The two stamp attributes a shipped card carries, named here because the caller that writes a redrawn card back to
-/// disk has to keep them on the root tag — without them the file it writes is no longer a card of ours.
-pub const STAMP_KEYS: [&str; 2] = [cards::STAMP, cards::STAMP_ARGS];
 
 /// One card staged for its clip's encode: which input ffmpeg should open, and what had to be written first.
 #[derive(Debug, Clone, Default, PartialEq)]

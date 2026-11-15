@@ -182,7 +182,7 @@ fn sec_05_cut_6_parameters_used_s4_the_engineering_group_is_the_constants_the_pa
     assert_eq!(
         bands,
         vec![
-            ("layout.rulerPx".to_string(), 18.0),
+            ("layout.rulerPx".to_string(), 16.0),
             ("layout.selBandPx".to_string(), 22.0),
             ("layout.effectRowPx".to_string(), 26.0),
             ("layout.waveLanePx".to_string(), 30.0),

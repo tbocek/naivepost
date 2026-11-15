@@ -16,6 +16,9 @@
 //! (the same seam `sec_08_produce_3_data.rs` and `produce_tag_page.rs` use). The translation leg keeps its
 //! real address, which points at no server, so a ticked language answers the way a down server answers.
 //! No ffmpeg, no live server, no sleeping.
+//!
+//! Included by `#[path]` into each test file that uses it (hence `#[allow(clippy::duplicate_mod)]` there): every
+//! copy keeps its own statics, so the one-fixture-per-scenario guard counts per file, also under one `cargo test`.
 
 use std::cell::RefCell;
 use std::path::Path;

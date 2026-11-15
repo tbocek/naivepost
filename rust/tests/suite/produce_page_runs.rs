@@ -287,10 +287,12 @@ fn f5_7_s3_the_copy_is_recorded_and_reopening_finds_it() {
     assert_eq!(ITEM, "F5.7");
     let (_root, tree) = common::tree_in("s3-record");
     // The record is the publish state, so a chosen picture travels with the project like the title does.
-    let mut publish = Publish::default();
-    publish.own = true;
-    publish.prompt = "the instruction that drew the last one".to_string();
-    publish.title = "an old title".to_string();
+    let publish = Publish {
+        own: true,
+        prompt: "the instruction that drew the last one".to_string(),
+        title: "an old title".to_string(),
+        ..Default::default()
+    };
     naivepost::publish::save(&publish, &tree).unwrap();
 
     let reopened = naivepost::publish::load(&tree).unwrap();

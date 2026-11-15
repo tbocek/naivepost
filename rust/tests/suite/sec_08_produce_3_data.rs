@@ -28,8 +28,6 @@ use adw::prelude::*;
 use naivepost::shell::Page;
 use naivepost::ui;
 
-/// The poster leg's stand-in type: `Rc` so one leg can be handed to several runs of the same test.
-
 /// The argv the scripted spawner was handed, one entry per spawned command.
 type SpawnedArgv = std::sync::Arc<std::sync::Mutex<Vec<Vec<String>>>>;
 

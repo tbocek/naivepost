@@ -82,8 +82,6 @@ fn cut_page(app: &adw::Application, seeded: &cut::Cut) -> adw::ApplicationWindow
     cut_page_taped(app, &tape_for(seeded), seeded)
 }
 
-/// Let the main context run what the widget emissions queued.
-
 fn button(window: &adw::ApplicationWindow, name: &str) -> gtk::Button {
     // Found inside the holder this item draws into, via the same accessor the page uses, so the widget a
     // check fires is the one THIS window owns. A tree-wide `find_widget_by_name` can hand back another
@@ -137,9 +135,10 @@ fn button(window: &adw::ApplicationWindow, name: &str) -> gtk::Button {
 /// recording, not from the segments — so the tape rides along as an insert marker over its own span:
 /// inserts lay no footage down, so it contributes no clip and no gap of its own.
 fn dropped() -> cut::Cut {
-    let mut fresh = cut::Cut::default();
-    fresh.segs = vec![clip(10.0, 30.0), clip(40.0, 60.0)];
-    fresh
+    cut::Cut {
+        segs: vec![clip(10.0, 30.0), clip(40.0, 60.0)],
+        ..Default::default()
+    }
 }
 
 /// The recordings the page would draw rows for: the session's tape over 0–120.
@@ -330,9 +329,11 @@ fn f2_11_s1_a_fold_is_saved_and_never_undone(app: &adw::Application) {
 /// S1: a gap narrower than `cut_fold::FOLD_MIN_PX` gets NO widget at all — not a greyed one, none —
 /// because the badge would be wider than the thing it folds.
 fn f2_11_s1_a_tiny_gap_gets_no_widget(app: &adw::Application) {
-    let mut tight = cut::Cut::default();
-    // 0.5 s of head at 4 px/s is 2 px: under the 20 px floor.
-    tight.segs = vec![clip(0.5, 30.0), clip(40.0, 60.0)];
+    let tight = cut::Cut {
+        // 0.5 s of head at 4 px/s is 2 px: under the 20 px floor.
+        segs: vec![clip(0.5, 30.0), clip(40.0, 60.0)],
+        ..Default::default()
+    };
     let window = cut_page(app, &tight);
     let gaps = ui::fold_gaps();
     assert!(

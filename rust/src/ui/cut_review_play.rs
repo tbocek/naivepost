@@ -44,7 +44,7 @@ pub fn answer_press(
         cut_review::Pressed::Started {
             status, seek_to, ..
         } => {
-            crate::ui::cut_cut_play::cue_running(window, seek_to.unwrap_or_else(|| playhead_of()));
+            crate::ui::cut_cut_play::cue_running(window, seek_to.unwrap_or_else(playhead_of));
             begin(cut_review::start(cut_, playhead_of()));
             status_line.set_text(status)
         }

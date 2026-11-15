@@ -59,8 +59,10 @@ fn project_in(tree: &Tree) -> Project {
 fn check_a_fold_that_cannot_be_saved_says_so(app: &adw::Application) {
     let tree = session("fold");
     let project = project_in(&tree);
-    let mut seeded = cut::Cut::default();
-    seeded.segs = vec![clip(10.0, 30.0), clip(40.0, 60.0)];
+    let seeded = cut::Cut {
+        segs: vec![clip(10.0, 30.0), clip(40.0, 60.0)],
+        ..Default::default()
+    };
     let window = ui::build_window(app, &project, "Prepare");
     window.present();
     ui::tab_button(&window, Page::Cut)

@@ -6,15 +6,6 @@
 use crate::project::{CutMode, MarkingPass};
 use crate::services::{AudioTask, Server};
 
-/// ASR chunk for the qwen3 family. P.machine.asrChunkQwenSeconds
-pub const ASR_CHUNK_QWEN_SECONDS: f64 = 60.0;
-
-/// ASR chunk for every other model. P.machine.asrChunkMaxSeconds
-pub const ASR_CHUNK_MAX_SECONDS: f64 = 300.0;
-
-/// Shortest ASR chunk: an out-of-memory answer halves the chunk down to here (300 → 150 → 75 → 37.5 → 20). P.machine.asrChunkMinSeconds
-pub const ASR_CHUNK_MIN_SECONDS: f64 = 20.0;
-
 /// The diarization window ladder, biggest first (measured: 90 passes, 150 fails).
 /// P.machine.diarWindowsSeconds
 pub const DIAR_WINDOWS_SECONDS: [f64; 3] = [90.0, 45.0, 25.0];

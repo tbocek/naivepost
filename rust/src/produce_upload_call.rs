@@ -410,8 +410,8 @@ impl State {
                         self.answers.push(picked.answer.clone());
                         if !self.publish.prompt.trim().is_empty() {
                             let answer = format!(
-                                "{} — the edit instruction ({}) still stands but nothing will be drawn; \
-                                 say set_thumbnail_instruction again to go back to drawing",
+                                "{} — the edit instruction ({}) is kept but nothing will be drawn: \
+                                 the picked frame is the thumbnail",
                                 picked.answer, self.publish.prompt
                             );
                             self.answers.pop();

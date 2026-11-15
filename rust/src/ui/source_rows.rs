@@ -215,17 +215,6 @@ fn session_roots() -> (PathBuf, PathBuf) {
     (root, crate::startup::open_dir())
 }
 
-pub fn audio_streams(source: &Source) -> Vec<TrackInfo> {
-    if !super::background::on_worker() {
-        PROBED_HERE.with(|count| count.set(count.get() + 1));
-    }
-    let Some(ffprobe) = ffprobe_now() else {
-        return vec![];
-    };
-    let file = resolved(source);
-    source_probe::audio_streams(&ffprobe, &file, &source_probe::run_ffprobe).unwrap_or_default()
-}
-
 fn ffprobe_now() -> Option<String> {
     let paths = crate::settings::from_environment()?;
     let conf = crate::settings::read(&paths).unwrap_or_default();
@@ -422,7 +411,7 @@ pub fn row_at(rows: &Rows, index: usize) -> gtk::ListBoxRow {
             &format!("ungroup-{index}"),
             sources::UNGROUP_TIP,
         );
-        let (rows_, name_) = (rows.clone(), name.clone());
+        let (rows_, name_) = (rows.clone(), name);
         ungroup.connect_clicked(move |_| {
             let left = sources::leave_group(&mut rows_.session.borrow_mut(), index);
             if let Some(group) = left {

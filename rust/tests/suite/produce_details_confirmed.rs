@@ -88,8 +88,10 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s4_mux_
         ("de", Path::new("produce/clips/final.de.srt")),
         ("nl", Path::new("produce/clips/final.nl.srt")),
     ];
-    let mut settings = Produce::default();
-    settings.subtitles = Subtitles::TrackInFile;
+    let settings = Produce {
+        subtitles: Subtitles::TrackInFile,
+        ..Default::default()
+    };
     let argv = render::mux_command(&video, &audio, &tracks, &settings, &out, &list);
     let line = argv.join(" ");
     // Two streams plus one input per track: indices append-only, so a later filter's [N:a] still points at its

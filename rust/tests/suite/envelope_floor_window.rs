@@ -195,10 +195,12 @@ fn p_eng_envelopewindowseconds_s5_the_window_clamps_at_the_file_and_is_not_its_n
         edge::TROUGH_REACH,
         "the room window is not the in-fence trough reach"
     );
-    assert!(
-        edge::ENVELOPE_WINDOW > edge::EDGE_REACH * 4.0,
-        "the room window is five times the walk's reach: room needs a stretch, an edge does not"
-    );
+    const {
+        assert!(
+            edge::ENVELOPE_WINDOW > edge::EDGE_REACH * 4.0,
+            "the room window is five times the walk's reach: room needs a stretch, an edge does not"
+        )
+    };
 
     // And this row points at the window, not at any neighbour's constant.
     assert_eq!(

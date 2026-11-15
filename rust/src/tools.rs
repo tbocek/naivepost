@@ -161,7 +161,7 @@ const SHARED: [Tool; 5] = [
 ];
 
 /// The tools this job is offered (§3: "Tools are offered per job"). The four audio jobs get none (one audio.cpp call). Every other job starts from [`SHARED`] plus its section's tools, except:
-/// * Describe reads `get_frames`, `get_events`, `get_context`, `speech_around` (§3.2) and drops `get_lines`.
+/// * Describe gets no read tool, only `finish`, `record_event` and `set_state`.
 /// * The cut ends with `finish_cut` instead of `finish` (§3.6).
 pub fn offered(job: Job) -> Vec<Tool> {
     let mut out: Vec<Tool> = match job {
@@ -404,6 +404,17 @@ pub fn mm_ss(seconds: f64) -> String {
     // A negative has no timeline reading; clamp rather than print "-00:03".
     let whole = seconds.max(0.0) as u64;
     format!("{:02}:{:02}", whole / 60, whole % 60)
+}
+
+/// Seconds as Prepare's logs spell them: up to two decimals, trailing zeros dropped, whole numbers bare
+/// (`3`, `2.5`, `0.25`).
+pub fn short_seconds(value: f64) -> String {
+    if value == value.trunc() {
+        return format!("{}", value as i64);
+    }
+    // Rounding can land on a whole number (1.999 -> "2.00"), which is spelled bare like any other.
+    let text = format!("{value:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// A length of seconds as the Cut page writes it: to a tenth (`8.0 s`).

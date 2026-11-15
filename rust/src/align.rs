@@ -572,7 +572,7 @@ pub fn run<F>(
     words: &[Word],
     transcript: &str,
     aligners: &[String],
-    mut ask: F,
+    ask: F,
 ) -> Result<Outcome, String>
 where
     F: FnMut(&str, &str, &str) -> Result<Value, String>,
@@ -594,31 +594,30 @@ where
             (spans, texts)
         }
     };
-    let mut picker = Picker::default();
+    let mut job = Aligning {
+        tree,
+        picker: Picker::default(),
+        all: aligners,
+        source,
+        language,
+        silences,
+        ask,
+        out,
+    };
     let mut placed: Vec<Placed> = Vec::new();
 
     for (index, (from, to)) in spans.iter().enumerate() {
-        out.steps.push(progress(index, spans.len()));
+        job.out.steps.push(progress(index, spans.len()));
         let text = texts.get(index).cloned().unwrap_or_default();
         // A piece the ASR heard nothing in has no word to place: no server is asked about it.
         if text.trim().is_empty() {
             continue;
         }
-        let windows = align_windows(
-            tree,
-            &mut picker,
-            aligners,
-            source,
-            *from,
-            *to,
-            &text,
-            language,
-            silences,
-            &mut ask,
-            &mut out,
-        )?;
-        placed.extend(windows);
+        placed.extend(job.windows(*from, *to, &text)?);
     }
+    let Aligning {
+        picker, mut out, ..
+    } = job;
 
     // S5: written whole, once, after the last window succeeded: a half-written `words.aligned.json` would read as "the times are the aligner's" (F1.3).
     let all: Vec<Word> = placed
@@ -629,7 +628,7 @@ where
     // §5 bullet 1: the scratch is gone once its answer is on disk; a failed window returns earlier, so `align/wNNNN.wav.plan` survives the failure it explains (as `asr/`).
     let _ = std::fs::remove_dir_all(tree.align_scratch(source));
 
-    out.model = picker.chosen.clone().unwrap_or_default();
+    out.model = picker.chosen.unwrap_or_default();
     // S4: the written form comes back from the transcript; the times are the aligner's.
     out.words = restore(&all, transcript);
     // S6: only worth measuring when something was placed.
@@ -648,171 +647,165 @@ pub fn progress(index: usize, total: usize) -> String {
     format!("aligning speech {}/{}", index + 1, total)
 }
 
-/// S3: one window asked about, halved and split until an answer came back.
-///
-/// The order is the spec's: trim to sound, split while over the limit and longer than [`MIN_PIECE`], and on an out-of-memory answer halve the limit,
-/// never under `MIN_PIECE`, where the piece goes up as it stands or the refusal reaches the caller.
-fn align_windows<F>(
-    tree: &Tree,
-    picker: &mut Picker,
-    all: &[String],
-    source: &str,
-    from: f64,
-    to: f64,
-    text: &str,
-    language: &str,
-    silences: &[Silence],
-    ask: &mut F,
-    out: &mut Outcome,
-) -> Result<Vec<Placed>, String>
-where
-    F: FnMut(&str, &str, &str) -> Result<Value, String>,
-{
-    let mut queue = vec![Span {
-        from,
-        to,
-        text: text.to_string(),
-    }];
-    let mut limit = WINDOW_WHOLE;
-    let mut done = Vec::new();
-
-    while let Some(span) = queue.pop() {
-        let window = match trim((span.from, span.to), silences) {
-            Some(window) => window,
-            // Nothing in it has sound: nothing to place, and no server asked. Words a split shared out to it were
-            // said in the next piece, so they go there; a chunk with no sound at all holds only what the ASR made up.
-            None => {
-                carry(&mut queue, &span.text);
-                continue;
-            }
-        };
-        if window.1 - window.0 > limit && window.1 - window.0 > MIN_PIECE {
-            let (left, right) = split_at(&span, silences);
-            queue.push(right);
-            queue.push(left);
-            continue;
-        }
-        // S3: the clip is the trimmed window, so its seconds are what a smaller retry is compared on.
-        let asked = window.1 - window.0;
-        match ask_span(
-            tree, picker, all, source, &window, &span.text, language, ask, out,
-        ) {
-            Ok(mut words) => {
-                // S3: words timed from past the clip's end were not heard in it. After a split that is the share
-                // being off, and they are said in the next piece: their text goes to the front of it (first rewrite:
-                // kept with made-up times, out of order; 07-webarch 20-16-01 "andere sprachen haben ihre mvc ...").
-                let end = to_sample(window.1);
-                let tokens: Vec<&str> = span.text.split_whitespace().collect();
-                let over = words
-                    .iter()
-                    .rev()
-                    .take_while(|w| w.start_sample >= end)
-                    .count();
-                if over > 0 && !queue.is_empty() && words.len() == tokens.len() {
-                    carry(&mut queue, &tokens[tokens.len() - over..].join(" "));
-                    words.truncate(words.len() - over);
-                }
-                done.push(Placed {
-                    from: span.from,
-                    to: span.to,
-                    words: within_clip(words, end),
-                })
-            }
-            Err(err) if asr::retryable(&err) || too_long(&err) => {
-                // The ceiling is what a *clip* may be: a piece is only too big while the audio actually sent exceeds it.
-                if asked > limit || asked <= MIN_PIECE {
-                    return Err(err);
-                }
-                let Halved { window: next, log } = halve(source, limit);
-                match log {
-                    Some(log) => {
-                        out.logs.push(log);
-                        limit = next;
-                        // Re-ask this span smaller: pushing it back keeps the order and its shared words.
-                        queue.push(span);
-                    }
-                    None => return Err(err),
-                }
-            }
-            Err(err) => return Err(err),
-        }
-    }
-    done.sort_by(|a, b| {
-        a.from
-            .partial_cmp(&b.from)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    Ok(done)
+/// One source's alignment as it runs: what every window is asked with, the aligner the run settled on, and the
+/// outcome so far.
+struct Aligning<'a, F> {
+    tree: &'a Tree,
+    picker: Picker,
+    all: &'a [String],
+    source: &'a str,
+    language: &'a str,
+    silences: &'a [Silence],
+    ask: F,
+    out: Outcome,
 }
 
-/// S1/S4: ask the aligners about one window until one answers; the first that answers serves the rest of the run.
-fn ask_span<F>(
-    tree: &Tree,
-    picker: &mut Picker,
-    all: &[String],
-    source: &str,
-    window: &(f64, f64),
-    text: &str,
-    language: &str,
-    ask: &mut F,
-    out: &mut Outcome,
-) -> Result<Vec<Word>, String>
+impl<F> Aligning<'_, F>
 where
     F: FnMut(&str, &str, &str) -> Result<Value, String>,
 {
-    let clip = clip(window.0);
-    let plan = clip_plan(window.0, window.1);
-    // S4: digits have no sound the aligner knows; it is asked with them said as words, and the answer folded back.
-    let (spoken, tokens) = crate::spoken_numbers::spell(text, language);
-    let text = spoken.as_str();
-    let mut last = String::from("no aligner served");
-    let candidates = picker.ask(all);
-    for model in &candidates {
-        // S3/S4: the scratch is kept when a window fails, so what was asked is recoverable (as in `asr`).
-        make_scratch(tree, source, &clip, &plan, &body(&clip, text, language))?;
-        let mut answer = ask(model, &clip, text);
-        // A server that fell over on this window is asked once more before the window counts as failed: the
-        // same request answers on a second try (05-tokens 16-56-25, "negative timestamp id", 1 window in 824
-        // recordings, fine on every re-ask).
-        if let Err(err) = &answer {
-            if transient(err) {
-                out.logs.push(transient_log(source, model, err));
-                answer = ask(model, &clip, text);
-            }
-        }
-        match answer {
-            Ok(answer) => {
-                let words = match parse_words(&answer) {
-                    Ok(words) => words,
-                    Err(err) => {
-                        // The shape is unknown until a server answers, so what came back is written down.
-                        out.logs.push(unreadable_log(&err, &answer.to_string()));
-                        last = err;
-                        continue;
-                    }
-                };
-                // S4: the answer timed the clip, so its seconds belong to the recording from here.
-                let offset = to_sample(window.0);
-                let words = crate::spoken_numbers::merge(words, &tokens)
-                    .into_iter()
-                    .map(|word| Word {
-                        word: word.word,
-                        start_sample: word.start_sample + offset,
-                        end_sample: word.end_sample + offset,
-                    })
-                    .collect();
-                if let Some(log) = picker.chose(model, &candidates) {
-                    out.logs.push(log);
+    /// S3: one window asked about, halved and split until an answer came back.
+    ///
+    /// The order is the spec's: trim to sound, split while over the limit and longer than [`MIN_PIECE`], and on an out-of-memory answer halve the limit,
+    /// never under `MIN_PIECE`, where the piece goes up as it stands or the refusal reaches the caller.
+    fn windows(&mut self, from: f64, to: f64, text: &str) -> Result<Vec<Placed>, String> {
+        let mut queue = vec![Span {
+            from,
+            to,
+            text: text.to_string(),
+        }];
+        let mut limit = WINDOW_WHOLE;
+        let mut done = Vec::new();
+
+        while let Some(span) = queue.pop() {
+            let window = match trim((span.from, span.to), self.silences) {
+                Some(window) => window,
+                // Nothing in it has sound: nothing to place, and no server asked. Words a split shared out to it were
+                // said in the next piece, so they go there; a chunk with no sound at all holds only what the ASR made up.
+                None => {
+                    carry(&mut queue, &span.text);
+                    continue;
                 }
-                return Ok(words);
+            };
+            if window.1 - window.0 > limit && window.1 - window.0 > MIN_PIECE {
+                let (left, right) = split_at(&span, self.silences);
+                queue.push(right);
+                queue.push(left);
+                continue;
             }
-            Err(err) => {
-                out.logs.push(refused_log(model, &err));
-                last = err;
+            // S3: the clip is the trimmed window, so its seconds are what a smaller retry is compared on.
+            let asked = window.1 - window.0;
+            match self.ask_span(&window, &span.text) {
+                Ok(mut words) => {
+                    // S3: words timed from past the clip's end were not heard in it. After a split that is the share
+                    // being off, and they are said in the next piece: their text goes to the front of it (first rewrite:
+                    // kept with made-up times, out of order; 07-webarch 20-16-01 "andere sprachen haben ihre mvc ...").
+                    let end = to_sample(window.1);
+                    let tokens: Vec<&str> = span.text.split_whitespace().collect();
+                    let over = words
+                        .iter()
+                        .rev()
+                        .take_while(|w| w.start_sample >= end)
+                        .count();
+                    if over > 0 && !queue.is_empty() && words.len() == tokens.len() {
+                        carry(&mut queue, &tokens[tokens.len() - over..].join(" "));
+                        words.truncate(words.len() - over);
+                    }
+                    done.push(Placed {
+                        from: span.from,
+                        to: span.to,
+                        words: within_clip(words, end),
+                    })
+                }
+                Err(err) if asr::retryable(&err) || too_long(&err) => {
+                    // The ceiling is what a *clip* may be: a piece is only too big while the audio actually sent exceeds it.
+                    if asked > limit || asked <= MIN_PIECE {
+                        return Err(err);
+                    }
+                    let Halved { window: next, log } = halve(self.source, limit);
+                    match log {
+                        Some(log) => {
+                            self.out.logs.push(log);
+                            limit = next;
+                            // Re-ask this span smaller: pushing it back keeps the order and its shared words.
+                            queue.push(span);
+                        }
+                        None => return Err(err),
+                    }
+                }
+                Err(err) => return Err(err),
             }
         }
+        done.sort_by(|a, b| {
+            a.from
+                .partial_cmp(&b.from)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        Ok(done)
     }
-    Err(last)
+
+    /// S1/S4: ask the aligners about one window until one answers; the first that answers serves the rest of the run.
+    fn ask_span(&mut self, window: &(f64, f64), text: &str) -> Result<Vec<Word>, String> {
+        let clip = clip(window.0);
+        let plan = clip_plan(window.0, window.1);
+        // S4: digits have no sound the aligner knows; it is asked with them said as words, and the answer folded back.
+        let (spoken, tokens) = crate::spoken_numbers::spell(text, self.language);
+        let text = spoken.as_str();
+        let mut last = String::from("no aligner served");
+        let candidates = self.picker.ask(self.all);
+        for model in &candidates {
+            // S3/S4: the scratch is kept when a window fails, so what was asked is recoverable (as in `asr`).
+            make_scratch(
+                self.tree,
+                self.source,
+                &clip,
+                &plan,
+                &body(&clip, text, self.language),
+            )?;
+            let mut answer = (self.ask)(model, &clip, text);
+            // A server that fell over on this window is asked once more before the window counts as failed: the
+            // same request answers on a second try (05-tokens 16-56-25, "negative timestamp id", 1 window in 824
+            // recordings, fine on every re-ask).
+            if let Err(err) = &answer {
+                if transient(err) {
+                    self.out.logs.push(transient_log(self.source, model, err));
+                    answer = (self.ask)(model, &clip, text);
+                }
+            }
+            match answer {
+                Ok(answer) => {
+                    let words = match parse_words(&answer) {
+                        Ok(words) => words,
+                        Err(err) => {
+                            // The shape is unknown until a server answers, so what came back is written down.
+                            self.out.logs.push(unreadable_log(&err, &answer.to_string()));
+                            last = err;
+                            continue;
+                        }
+                    };
+                    // S4: the answer timed the clip, so its seconds belong to the recording from here.
+                    let offset = to_sample(window.0);
+                    let words = crate::spoken_numbers::merge(words, &tokens)
+                        .into_iter()
+                        .map(|word| Word {
+                            word: word.word,
+                            start_sample: word.start_sample + offset,
+                            end_sample: word.end_sample + offset,
+                        })
+                        .collect();
+                    if let Some(log) = self.picker.chose(model, &candidates) {
+                        self.out.logs.push(log);
+                    }
+                    return Ok(words);
+                }
+                Err(err) => {
+                    self.out.logs.push(refused_log(model, &err));
+                    last = err;
+                }
+            }
+        }
+        Err(last)
+    }
 }
 
 /// S3: words carried to the next piece of a split, at the front of its text.

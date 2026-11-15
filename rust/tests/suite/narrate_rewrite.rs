@@ -38,7 +38,7 @@ fn narration() -> Narration {
 fn p_policy_narrationrewrite_s1_off_is_the_default() {
     // P.policy.narrationRewrite defaults to off, so an untouched project never rewrites a line the
     // user may have edited. Both spellings of the default are pinned against each other.
-    assert!(!rw::REWRITE_DEFAULT);
+    const { assert!(!rw::REWRITE_DEFAULT) };
     let policy = project::Policy::default();
     assert!(!policy.narration_rewrite.value);
     assert_eq!(policy.narration_rewrite.origin, project::Origin::Default);
@@ -175,13 +175,15 @@ fn p_policy_narrationrewrite_s6_rowed_as_off_and_absent_reads_as_off() {
     assert!(row.from.contains("narration_rewrite"), "{}", row.from);
 
     // Written out it carries the camelCase key the spec uses.
-    let mut policy = project::Policy::default();
-    policy.narration_rewrite = project::Field {
-        value: true,
-        origin: project::Origin::User,
-        // F0.7 S4: a hand-set field needs no reason of its own, and `because` is skipped when absent,
-        // so the stored key set stays what this test pins.
-        because: None,
+    let policy = project::Policy {
+        narration_rewrite: project::Field {
+            value: true,
+            origin: project::Origin::User,
+            // F0.7 S4: a hand-set field needs no reason of its own, and `because` is skipped when absent,
+            // so the stored key set stays what this test pins.
+            because: None,
+        },
+        ..Default::default()
     };
     let json = serde_json::to_string(&policy).unwrap();
     assert!(json.contains("\"narrationRewrite\""), "{json}");

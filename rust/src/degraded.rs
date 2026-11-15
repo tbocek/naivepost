@@ -8,9 +8,6 @@ pub const SILENCE_THRESHOLD_DB: f64 = -35.0;
 /// Shorter than this and it is a gap between words, not somewhere to cut. P.machine.silenceMinSeconds
 pub const SILENCE_MIN_SECONDS: f64 = 0.4;
 
-/// What the Settings test asks when sd.cpp's own route does not answer — see [`settings_test_path`].
-pub const SETTINGS_FALLBACK: &str = "/v1/models";
-
 /// `finish_reason` for a reply that ran into the token ceiling and was cut off mid-answer.
 pub const FINISH_LENGTH: &str = "length";
 
@@ -105,14 +102,6 @@ pub fn web_available(firefox: &str, flatpak: bool) -> bool {
     !firefox.is_empty() && !firefox.eq_ignore_ascii_case("off")
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RenderOutcome {
-    /// Video and thumbnail both there.
-    Complete,
-    /// The video is there; the thumbnail half did not happen. Carries why.
-    ThumbnailFailed(String),
-}
-
 pub fn tools_refused(error: &str) -> bool {
     let lower = error.to_ascii_lowercase();
     if lower.contains("stop") || lower.contains("end of turn") {
@@ -161,11 +150,4 @@ pub fn tools_fallback(error: &str, round: u32) -> ToolsFallback {
 
 pub fn cut_off(finish_reason: &str) -> bool {
     finish_reason == FINISH_LENGTH
-}
-
-/// What to do with a reply that was cut off.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AfterCutOff {
-    KeepCalls,
-    Retry(String),
 }

@@ -138,15 +138,6 @@ pub fn upload_reference(tree: &Tree) -> Result<ServerPath, String> {
         .ok_or_else(|| format!("the upload named {path:?}, which is not a server path"))
 }
 
-/// S4/S5: one `POST /v1/audio/speech`, answering the status and the reply BYTES.
-///
-/// Bytes, not a string: S5 counts them and a wav is not UTF-8, so a lossy read would measure the floor ([`narrate_tts::MIN_WAV_BYTES`]) against a different length. The session folder comes from [`hold_tree`], set first by [`speak`].
-pub fn post_speech(body: &serde_json::Value) -> Result<(u16, Vec<u8>), String> {
-    let tree = held_tree().expect("a speak sets its session tree before its speech leg runs");
-    let conf = current_conf();
-    speech_call(&tree, &endpoint(&conf), body)
-}
-
 /// The speech POST itself, tree explicit so [`speak`] can bind its session into the closure. Same endpoint rules, bearer header and cancel switch as every leg;
 /// dialled by hand rather than through `server_leg::send` because a wav is binary and `Sent.body` is a `String`.
 pub fn speech_call(
@@ -471,10 +462,6 @@ thread_local! {
 /// Remember the session for [`post_speech`]. Set by [`speak`] before it starts any leg.
 pub fn hold_tree(tree: &Tree) {
     SPEAK_TREE.with(|cell| *cell.borrow_mut() = Some(tree.clone()));
-}
-
-pub fn held_tree() -> Option<Tree> {
-    SPEAK_TREE.with(|cell| cell.borrow().clone())
 }
 
 /// A row for one of this module's calls: service audio, step [`STEP`], job [`JOB`]; only the model id travels here (the URL is in the timing columns).
