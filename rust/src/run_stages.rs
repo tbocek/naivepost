@@ -186,7 +186,8 @@ pub fn phase_of_stage(name: &str) -> Option<prepare_run::Phase> {
     match name {
         "separation" => Some(prepare_run::Phase::Separate),
         "sync" | "frames" | "speech" => Some(prepare_run::Phase::Ingest),
-        "textgate" | "describe" | "fix" | "who" => Some(prepare_run::Phase::Understand),
+        // Smoothing (F1.17) walks last and shares understand's slice, so the bar only moves forward into it.
+        "textgate" | "describe" | "fix" | "who" | "smooth" => Some(prepare_run::Phase::Understand),
         _ => None,
     }
 }

@@ -24,7 +24,7 @@ fn f1_1_s6_every_stage_has_its_phase() {
     for name in ["sync", "frames", "speech"] {
         assert_eq!(run_stages::phase_of_stage(name), Some(Phase::Ingest), "{name}");
     }
-    for name in ["textgate", "describe", "fix", "who"] {
+    for name in ["textgate", "describe", "fix", "who", "smooth"] {
         assert_eq!(run_stages::phase_of_stage(name), Some(Phase::Understand), "{name}");
     }
     assert_eq!(run_stages::phase_of_stage("separation"), Some(Phase::Separate));
@@ -58,4 +58,20 @@ fn f1_1_s6_a_stage_not_planned_leaves_its_share_to_the_others() {
     }
     let last = slices[2];
     assert!(close(last.0 + last.1, 1.0), "the bar is full when the last row of the last stage is done");
+}
+
+#[test]
+fn f1_1_s6_smoothing_takes_a_share_of_understand_and_ends_the_bar() {
+    let names = ["frames", "speech", "textgate", "describe", "fix", "who", "smooth"];
+    let stages: Vec<Stage> = names.iter().map(|name| stage(name)).collect();
+    let slices = run_stages::phase_slices(&stages, false);
+    let fifth = 0.70 / 5.0;
+    for (offset, index) in (2..7).enumerate() {
+        assert!(close(slices[index].0, 0.30 + fifth * offset as f64) && close(slices[index].1, fifth), "{}: {:?}", names[index], slices[index]);
+    }
+    let last = slices[6];
+    assert!(close(last.0 + last.1, 1.0), "smoothing ends the bar full");
+    for pair in slices.windows(2) {
+        assert!(pair[1].0 >= pair[0].0, "the bar never falls back: {slices:?}");
+    }
 }
