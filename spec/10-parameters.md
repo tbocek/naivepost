@@ -137,6 +137,7 @@ Those the chapters cite by name:
 | P.eng.preloadLeadSeconds | 3 | preview: how far ahead the next clip is opened (tolerance 0.01 s) |
 | P.eng.frameGridSeconds | 0.25 | extraction grid, restarted at every scene change: at the deepest zoom (240 px/s) one frame is 60 px, so the picture band has no black gaps (new) |
 | P.eng.audiocppUnloadSeconds | 20 | the only deadline on an audio.cpp call (`unload_all_models`) |
+| P.eng.breathVoiceDB | 17 | the breath after a full stop ends where sound within this much of the last word's peak comes back ([05 F2.14](05-cut.md) S2b) (new, 2026-11-15) |
 | P.eng.stutterPerMinute | 3 | visible freezes a minute from which a recording is said to stutter, and from which its fillable ones are smoothed ([04 F1.6](04-prepare.md#f16-frames-per-video) S7, F1.17) (new, 2026-11-15) |
 | P.eng.smoothMaxSeconds | 0.25 | the longest freeze the frame-interpolation service is asked to fill (F1.17 S2) (new, 2026-11-15) |
 | P.eng.freezeSeconds | 0.1 – 1 | a visible freeze's length: shorter is not seen, longer is a still picture (F1.6 S7) |

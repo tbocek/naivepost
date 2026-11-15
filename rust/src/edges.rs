@@ -84,6 +84,16 @@ pub const TAIL_DIP: i64 = 4;
 /// The least a level must come up from a trough's floor to count as the next sound, in envelope bytes.
 pub const TROUGH_RISE: u16 = 6;
 
+/// How far under the last word's own peak a sound after it still counts as a voice coming back (a mumble, a word
+/// the transcript never wrote) rather than breathing or the room. Measured on 09-rest's 15 breaths a voice would
+/// cut short: the 5 the person shortened by hand came back within 15 dB of the word, 7 of the 10 they kept at
+/// 19 to 27 dB under it.
+pub const BREATH_VOICE_DB: f64 = 17.0;
+
+/// Buckets in a row over the room's level that say the sound is back (5 ms each): one is a click of the
+/// envelope's own ripple, two are something heard.
+pub const SOUND_BACK_BUCKETS: i64 = 2;
+
 #[derive(Debug, Clone)]
 pub struct Lane {
     pub key: String,
@@ -459,6 +469,39 @@ impl Edges {
             floor
         };
         limit.max(padded.min(w.s))
+    }
+
+    /// How long the recording stays quiet after `word`, from `from` up to `limit`: the session second where a voice
+    /// comes back ([`SOUND_BACK_BUCKETS`] buckets in a row over the room's level, [`Self::floor`], and within
+    /// [`BREATH_VOICE_DB`] of the word's own peak, on the recording's own level), or `limit` when it does not. A
+    /// second outside this recording answers `from`: nothing is known of the sound there, so nothing is waited for.
+    pub fn quiet_until(&self, word: &AlignedWord, from: f64, limit: f64) -> f64 {
+        let (start, last) = (self.at(from), self.at(limit));
+        if start < 0 {
+            return from;
+        }
+        let last = if last < 0 { self.peaks().len() as i64 - 1 } else { last };
+        let peak = self.peak_between(word.s, word.e).unwrap_or(0);
+        let voice = (f64::from(peak) * 10f64.powf(-BREATH_VOICE_DB / 20.0)).round().clamp(0.0, 255.0) as u8;
+        let room = self.floor(from);
+        let loud = room.max(voice);
+        let mut run = 0;
+        for k in start..=last {
+            if self.sound(k, loud) {
+                run += 1;
+                if run >= SOUND_BACK_BUCKETS {
+                    // Back to where that voice rose out of the room: its onset is part of it.
+                    let mut onset = k + 1 - SOUND_BACK_BUCKETS;
+                    while onset > start && self.sound(onset - 1, room) {
+                        onset -= 1;
+                    }
+                    return (self.off + onset as f64 / self.wave.hz).clamp(from, limit);
+                }
+            } else {
+                run = 0;
+            }
+        }
+        limit
     }
 
     pub fn end_before(&self, t: f64) -> f64 {

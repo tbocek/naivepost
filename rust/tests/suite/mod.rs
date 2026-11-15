@@ -20,6 +20,7 @@ mod audio_task_dial;
 mod audit_gaps;
 mod band_hold_widgets;
 mod blur_sigma;
+mod breath_voice;
 mod cam_hearing_widgets;
 mod caption_text_widgets;
 mod captions_pass_widgets;
