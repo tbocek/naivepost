@@ -741,3 +741,46 @@ fn f5_6_s2_a_down_llm_is_named() {
         "a failed call writes no publish.json (S5 keeps the thinking, not the record)"
     );
 }
+
+/// A frame picked while an instruction stands: the answer says the frame wins and points at no call that would
+/// be refused (an instruction after a pick is refused, decision 33).
+#[test]
+fn f5_6_a_pick_over_an_instruction_points_at_no_refused_call() {
+    let rounds = vec![
+        tool_calls(&[(
+            "set_thumbnail_instruction",
+            serde_json::json!({ "text": "brighter" }),
+        )]),
+        tool_calls(&[("pick_frame", serde_json::json!({ "clip": 1, "offset": 1.0 }))]),
+        tool_calls(&[("finish", serde_json::json!({}))]),
+    ];
+    let llm = FakeLlm::start(rounds);
+    let scene = fixture("pick_over_instruction", &llm.url());
+    let moments = [1.0f64, 21.0];
+    let starts = [0.0f64, 20.0];
+    let frames = call::Frames {
+        moments: &moments,
+        starts: &starts,
+        interval: 1.0,
+        lines: &[],
+    };
+    let collected = call::call(
+        &scene.tree,
+        "",
+        "BRIEF",
+        &empty(),
+        &frames,
+        false,
+        &cancelled(),
+        silent,
+    )
+    .expect("the fake answers");
+    let picked = collected
+        .answers
+        .iter()
+        .find(|answer| answer.contains("frame taken at"))
+        .expect("pick_frame answered");
+    assert!(picked.contains("(brighter) is kept but nothing will be drawn"), "{picked}");
+    assert!(!picked.contains("set_thumbnail_instruction"), "names a call that is refused once a frame is picked: {picked}");
+    assert!(collected.publish.own);
+}
