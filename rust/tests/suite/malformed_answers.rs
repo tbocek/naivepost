@@ -42,6 +42,7 @@ fn a_video_job_answer_that_is_not_a_job_is_none() {
     assert!(smooth::parse_job("<html>502 Bad Gateway</html>").is_none());
     assert!(smooth::parse_job(r#"{"id": "j1"}"#).is_none(), "a job without its state says nothing about it");
     assert!(smooth::parse_job(r#"{"id": "j1", "state": 3}"#).is_none());
+    assert!(smooth::parse_job(r#"{"state": "running"}"#).is_none(), "a job without an id cannot be asked about again");
     assert_eq!(smooth::frame_rate(""), None);
     assert_eq!(smooth::frame_rate("0/0"), None);
 }

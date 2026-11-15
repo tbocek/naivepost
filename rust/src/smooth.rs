@@ -69,12 +69,18 @@ pub struct Job {
     pub last: String,
 }
 
+/// `None` unless the body names the job and its state: every later call is addressed by the id, so a job without
+/// one could only be polled at `api/jobs//`.
 pub fn parse_job(body: &str) -> Option<Job> {
     let value: serde_json::Value = serde_json::from_str(body).ok()?;
     let text = |key: &str| value.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
     let number = |key: &str| value.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
+    let id = text("id");
+    if id.is_empty() {
+        return None;
+    }
     Some(Job {
-        id: text("id"),
+        id,
         state: value.get("state")?.as_str()?.to_string(),
         received: number("received"),
         done: number("done"),
