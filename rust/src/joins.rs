@@ -298,8 +298,17 @@ pub fn said_once_before_restart(dropped: &[String], after: &[String]) -> usize {
             // An entry with no word of its own belongs to the one before it: no place to start from.
             !bare_words(&dropped[*at..=*at]).is_empty() && bare_words(&dropped[*at..]).starts_with(&again)
         })
+        // One word before the restart is a filler or the first word of the version given up, not something said
+        // once: 09-rest, "…einfacher. Gut, fassen wir zusammen…" [CUT] "Fassen wir zusammen…" kept "Gut," (cut by hand),
+        // and "Wie viele APIs dokumentieren nur den Erfolgsfall?" [CUT] "Viele APIs dokumentieren nur den Erfolgsweg."
+        // kept "Wie" in front of a statement.
+        .filter(|at| bare_words(&dropped[..*at]).len() >= SAID_ONCE_MIN_WORDS)
         .unwrap_or(0)
 }
+
+/// The fewest words in front of a restart that [`said_once_before_restart`] keeps. Counted, not judged by their
+/// meaning, so the rule holds in every language.
+pub const SAID_ONCE_MIN_WORDS: usize = 2;
 
 /// The fewest words said twice that count as a repeat rather than a coincidence: one shared word ("und", "the") is
 /// how two sentences meet as often as how a speaker starts again.
