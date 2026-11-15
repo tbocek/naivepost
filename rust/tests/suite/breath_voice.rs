@@ -8,13 +8,9 @@ const HZ: f64 = 200.0;
 /// A recording at 200 Hz: a word (peak 200) from 1.0 to 1.5 s, then `after` from 1.5 s, over a room of 4.
 fn recording(after: &[(f64, f64, u8)]) -> Edges {
     let mut peaks = vec![4u8; (4.0 * HZ) as usize];
-    for k in (1.0 * HZ) as usize..(1.5 * HZ) as usize {
-        peaks[k] = 200;
-    }
+    peaks[(1.0 * HZ) as usize..(1.5 * HZ) as usize].fill(200);
     for &(from, to, level) in after {
-        for k in (from * HZ) as usize..(to * HZ) as usize {
-            peaks[k] = level;
-        }
+        peaks[(from * HZ) as usize..(to * HZ) as usize].fill(level);
     }
     Edges::new(Wave { hz: HZ, chans: vec![peaks] }, 0.0)
 }
