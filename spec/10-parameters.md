@@ -64,7 +64,7 @@ How the servers are driven and how the passes are sized: request sizes, windows,
 | P.machine.refTakeMax | 3 | automatic voice reference: takes joined | refTakeMax |
 | P.machine.translateBatch | 150 | lines per translation request — new; prototype sent all |  |
 | P.machine.promptMaxChars | 120 000 | most characters of text one request may carry (images not counted); a request over it is refused, never sent ([09 §5](09-llm-and-tools.md#5-context-budgets-new)) | new |
-| P.machine.briefMaxChars | 120 000 | the upload brief's bound (F5.6 S1): over it every clip folds to its first lines and the model reads the rest with `get_lines` | new |
+| P.machine.briefMaxChars | 120 000 | the upload brief's bound (F5.6 S1), never more than the request has left beside the system message, the User Context and 24 000 characters for reads: over it every clip folds to its first lines, fewer until it fits, and the model reads the rest with `get_lines` | new |
 | P.machine.thumbnailLongSide | 1280 |  | pubLongSide |
 
 ## 2. Editing policy (project; derived from the User Context by F0.7; else defaults)

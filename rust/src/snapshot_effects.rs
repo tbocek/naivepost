@@ -212,6 +212,7 @@ pub fn paint(
                 start: 8.0,
                 end: 14.0,
                 gain: None,
+                ..Default::default()
             }],
         );
         let landed: Vec<String> = ui::window_preview::newest_review_cut()
@@ -308,6 +309,7 @@ pub fn paint(
                     start: 2.0,
                     end: 6.0,
                     gain: None,
+                    ..Default::default()
                 },
                 crate::cut_effects_pass::Call {
                     clip: 2,
@@ -315,6 +317,7 @@ pub fn paint(
                     start: 1.0,
                     end: 4.0,
                     gain: None,
+                    ..Default::default()
                 },
                 crate::cut_effects_pass::Call {
                     clip: 2,
@@ -322,6 +325,7 @@ pub fn paint(
                     start: 8.0,
                     end: 14.0,
                     gain: Some(0.25),
+                    ..Default::default()
                 },
             ],
         );

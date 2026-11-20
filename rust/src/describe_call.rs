@@ -350,8 +350,9 @@ fn run_chunk(
         model: &conf.model,
     };
     if let Some(answer) = resume_answer(tree, lane, &rows, batch, interval, &history, &stored) {
-        // Said for both no-wire shapes (see [`resume_answer`]); §10's `cache` row is filed only where stored text was read back.
-        log(&describe::cached_note(1));
+        // Silent for both no-wire shapes (see [`resume_answer`]), F1.7 S7: one ", 1 answered from the cache" per chunk
+        // filled the log of a resumed 95-recording Prepare (2026-11-20). §10's `cache` row is filed only where stored
+        // text was read back.
         return answer;
     }
     let mut refusal: Option<String> = None;
@@ -365,16 +366,14 @@ fn run_chunk(
     // Thrown away each round, a model answering one frame per reply failed Prepare (10-interview, the chunk at 880 s).
     let mut kept: Vec<(String, serde_json::Value)> = Vec::new();
     let mut kept_answers: Vec<(String, String)> = Vec::new();
-    let mut open_before = batch_of(batch, interval, &history)
-        .finish()
-        .iter()
-        .filter(|gap| gap.reason != MissingReason::FirstFrameWithNoHistory)
-        .count();
+    // Progress is a frame described that was not before, the cold batch's first frame included: a model that answers
+    // one `record_event` a reply, in frame order, starts at FRAME 1, and counted only by the open frames that reply
+    // spent the second attempt and failed Prepare (11-scaling 09-38-47, 2026-11-20: set_state, then FRAME 1).
+    let mut covered_before = 0usize;
     while attempt < crate::fix_transcripts::attempts() {
         if let Some(cached) = describe::cached_reply(tree, &key) {
             crate::request_timing::record_cached(tree, cache_row(&conf.model));
             let answered = apply_and_write(tree, lane, batch, interval, &history, &cached)?;
-            log(&describe::cached_note(1));
             return Ok(ChunkAnswer {
                 cached: true,
                 missing: answered,
@@ -450,6 +449,10 @@ fn run_chunk(
                 .iter()
                 .map(|event| (event.frame, event.text.clone()))
                 .collect();
+            let stand_in = held
+                .finish()
+                .iter()
+                .any(|gap| gap.reason == MissingReason::FirstFrameWithNoHistory);
             if !records && !answered.is_empty() && reads < READ_ROUNDS {
                 reads += 1;
                 // A read after a partial answer: say what is kept too, or the model starts again at FRAME 1.
@@ -460,16 +463,21 @@ fn run_chunk(
                         "{}
 {}",
                         read_back(&answered),
-                        still_open(&open, batch.len(), &recorded)
+                        still_open(&open, batch.len(), &recorded, stand_in)
                     )
                 });
                 continue;
             }
-            refusal = Some(still_open(&open, batch.len(), &recorded));
-            if open.len() >= open_before {
+            refusal = Some(still_open(&open, batch.len(), &recorded, stand_in));
+            let covered = recorded
+                .iter()
+                .map(|(frame, _)| *frame)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len();
+            if covered <= covered_before {
                 attempt += 1;
             }
-            open_before = open.len();
+            covered_before = covered;
             continue;
         }
         let (calls, answered) = (&kept, &kept_answers);
@@ -482,10 +490,33 @@ fn run_chunk(
             missing: answered,
         });
     }
-    Err(format!(
-        "{lane}: describe: the model answered {} attempts without an EVENT for every frame of the chunk starting {start:.1}s",
+    // Out of attempts: the chunk is written with what was recorded and the rest stands in ("same", the cold first frame's
+    // own line), said once, and Prepare goes on. One chunk of three frames failed a two-hour Prepare (11-scaling,
+    // 2026-11-20). Nothing is filed in the cache, so describing the recording again asks again.
+    let mut held = batch_of(batch, interval, &history);
+    for (name, args) in &kept {
+        describe::apply_tool(&mut held, name, args);
+    }
+    let missing = held
+        .finish()
+        .iter()
+        .filter(|gap| gap.reason != MissingReason::FirstFrameWithNoHistory)
+        .count();
+    write_batch(tree, lane, batch, interval, &history, &held);
+    log(&stood_in_log(lane, missing, batch.len(), start));
+    Ok(ChunkAnswer {
+        cached: false,
+        missing,
+    })
+}
+
+/// What a chunk the model never answered whole says: how many of its frames stand in, and where.
+pub fn stood_in_log(lane: &str, missing: usize, of: usize, start: f64) -> String {
+    format!(
+        "!!! [{lane}] describe: {missing} of the {of} frames of the chunk at {start:.1}s got no EVENT in {} attempts -- \
+         written as \"same\", Prepare goes on",
         crate::fix_transcripts::attempts()
-    ))
+    )
 }
 
 /// How many replies of one chunk may only read before a read counts as an attempt.
@@ -493,7 +524,15 @@ pub const READ_ROUNDS: u32 = 3;
 
 /// What the next message says after a reply that left frames without an EVENT: what is recorded already, word for
 /// word (the model sees no earlier reply of its own), and which frames are open, by number.
-pub fn still_open(open: &[usize], of: usize, recorded: &[(usize, String)]) -> String {
+///
+/// `stand_in`: the batch opens the recording and its FRAME 1 has no EVENT yet. It is not open (it is written
+/// [`Batch::SAME_WITHOUT_HISTORY`] without one) and is said to be, so a model is not left to guess why the list skips it.
+pub fn still_open(
+    open: &[usize],
+    of: usize,
+    recorded: &[(usize, String)],
+    stand_in: bool,
+) -> String {
     let numbers: Vec<String> = open.iter().map(|frame| format!("FRAME {frame}")).collect();
     let mut out = String::from("these events are recorded and kept, do not record them again:\n");
     for (frame, text) in recorded {
@@ -507,6 +546,12 @@ pub fn still_open(open: &[usize], of: usize, recorded: &[(usize, String)]) -> St
         open.len(),
         numbers.join(", ")
     ));
+    if stand_in {
+        out.push_str(&format!(
+            " FRAME 1, the recording's first picture, stands as \"{}\" without an EVENT, and may have one too.",
+            Batch::SAME_WITHOUT_HISTORY
+        ));
+    }
     out
 }
 

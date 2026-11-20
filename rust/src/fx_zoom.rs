@@ -184,7 +184,8 @@ pub fn place(marked: Option<(f64, f64)>, line: f64) -> (f64, f64) {
 
 /// F3.1 S3: the record a finished drag creates: clamped fractions, defaults for the rest, and the row it was drawn on (§06#1's `cam`).
 ///
-/// `ease` stays [`fx_record::LINEAR_EASE`] (no key written, so old files come back byte-identical); `wf` stays `None` (§06#1).
+/// `ease` is [`EASE_IN_OUT`] for a zoom that glides (2026-11-20), none for one that does not; a record with no `ease`
+/// key reads as Linear, so old files come back byte-identical; `wf` stays `None` (§06#1).
 pub fn new_zoom(centre: (f64, f64, f64), at: f64, dur: f64, stay: bool, row: usize) -> Fx {
     let (hf, cx, cy) = clamp_rect(centre.2, centre.0, centre.1);
     let (trans, tout) = fades(stay);
@@ -199,6 +200,13 @@ pub fn new_zoom(centre: (f64, f64, f64), at: f64, dur: f64, stay: bool, row: usi
         cy: Some(cy),
         hf: Some(hf),
         cam: row as i32,
+        // A zoom that glides eases; one that does not (a staying reframe, F3.2's shape at 0:00) has no glide to shape
+        // and writes no `ease` key, so its file stays byte-identical.
+        ease: if trans + tout > 0.0 {
+            EASE_IN_OUT.to_string()
+        } else {
+            String::new()
+        },
         ..Default::default()
     }
 }
@@ -239,15 +247,47 @@ pub fn fade_out_greyed(stay: bool) -> bool {
 /// F3.1 S4: that sentence, verbatim (spec/inventory/effects.md §A.1).
 pub const NO_WAY_BACK: &str = "A camera that stays has no way back, so no fade out.";
 
-/// F3.1 S4 (`Curve (Linear)`): one shape, because one is implemented (§A.1: "Straight is all there is so far…").
+/// F3.1 S4 (`Curve (Linear)`): the shapes the OTHER effects' fades travel in — one, because one is implemented there.
 pub const CURVE_CHOICES: [&str; 1] = ["Linear"];
 
-/// F3.1 S4: what the curve stores. "Linear" is [`fx_record::LINEAR_EASE`] (empty: no `ease` key, §06#1); a newer build's name is kept untouched.
+/// F3.1 S4 (2026-11-20): a zoom's glide has two shapes, the eased one first and the default for a new zoom. The person:
+/// "why zoom so slow?" — a constant-speed glide starts at full speed and stops dead, which reads as slow and mechanical;
+/// eased in and out it starts gently, is quickest in the middle and settles.
+pub const ZOOM_CURVES: [&str; 2] = ["Ease in-out", "Linear"];
+
+/// What "Ease in-out" stores in `ease`.
+pub const EASE_IN_OUT: &str = "inout";
+
+/// F3.1 S4: what the curve stores. "Linear" is [`fx_record::LINEAR_EASE`] (empty: no `ease` key, §06#1), "Ease in-out"
+/// is [`EASE_IN_OUT`]; a newer build's name is kept untouched.
 pub fn curve_stored(name: &str) -> &str {
     if name == CURVE_CHOICES[0] {
         return fx_record::LINEAR_EASE;
     }
+    if name == ZOOM_CURVES[0] {
+        return EASE_IN_OUT;
+    }
     name
+}
+
+/// The zoom form's name for a stored curve.
+pub fn curve_shown(stored: &str) -> &'static str {
+    if stored == EASE_IN_OUT || stored == ZOOM_CURVES[0] {
+        ZOOM_CURVES[0]
+    } else {
+        ZOOM_CURVES[1]
+    }
+}
+
+/// How far along a glide is at `share` of its time: as it goes for Linear, smoothstep for Ease in-out (no speed at
+/// either end, half again as fast as the straight line in the middle).
+pub fn eased(share: f64, ease: &str) -> f64 {
+    let share = share.clamp(0.0, 1.0);
+    if ease == EASE_IN_OUT {
+        share * share * (3.0 - 2.0 * share)
+    } else {
+        share
+    }
 }
 
 // The field help, verbatim from spec/inventory/effects.md §A.1: each is its field's tooltip.
@@ -266,7 +306,7 @@ pub const FADE_IN_HELP: &str = concat!(
 pub const FADE_OUT_HELP: &str =
     "how long it takes to come back off the region again: 0 cuts straight back";
 pub const CURVE_HELP: &str =
-    "the shape both fades travel in. Straight is all there is so far\u{2026}";
+    "the shape both fades travel in. Ease in-out starts gently, is quickest in the middle and settles; Linear goes at one speed";
 
 /// F3.1 S4: the form's footer, read off `spec/img/06-zoom.png` (§A.1 does not spell it).
 pub const FORM_FOOTER: &str = "Kept as you type \u{2014} \u{21b6} Undo takes the whole edit back.";
@@ -298,7 +338,7 @@ pub fn form_from_drag(
         stay,
         trans,
         tout,
-        curve: CURVE_CHOICES[0].to_string(),
+        curve: ZOOM_CURVES[0].to_string(),
         cx,
         cy,
         hf,
@@ -484,7 +524,7 @@ pub fn camera_at(fx: &[Fx], t: f64) -> Camera {
             .get(index)
             .expect("the filter just took it from this list");
         let share = (t - effect.t) / effect.trans;
-        return mix(start_of(index), rect_of(effect), share);
+        return mix(start_of(index), rect_of(effect), share, &effect.ease);
     }
 
     // The last zoom covering this second decides what is held and what glides back.
@@ -502,8 +542,10 @@ pub fn camera_at(fx: &[Fx], t: f64) -> Camera {
                 .expect("the filter just took it from this list");
             // A staying camera has no way back, so its fade-out is nought and this never runs for it.
             if !effect.stay && effect.tout > 0.0 && t > effect.spans().1 - effect.tout {
-                let share = (effect.spans().1 - t) / effect.tout;
-                return mix(rect_of(effect), start_of(index), share);
+                // The share of the way BACK, from the region to the frame before it (2026-11-20: this was the share
+                // still to go, so the preview jumped out to the wide frame, closed in again and jumped out at the end).
+                let share = (t - (effect.spans().1 - effect.tout)) / effect.tout;
+                return mix(rect_of(effect), start_of(index), share, &effect.ease);
             }
             rect_of(effect)
         }
@@ -529,13 +571,28 @@ pub fn rect_of(effect: &Fx) -> Camera {
     Camera { cx, cy, hf }
 }
 
-/// F3.1: `share` of the way from one camera to another, each number on its own (one shared distance would arc).
-fn mix(from: Camera, to: Camera, share: f64) -> Camera {
-    let step = |a: f64, b: f64| a + (b - a) * share;
+/// F3.1: `share` of a glide's time from one camera to another, along its curve ([`eased`]). The window's size goes
+/// evenly in how close the picture is (geometrically: each frame comes the same share closer; 2026-11-20 — the size
+/// went in a straight line, so the push started at its slowest, 1.9 px a frame on a test line, and ended at 3.3), and
+/// its centre moves in step with the size, so the window scales about one fixed point and a zoom that keeps the top
+/// keeps it all the way.
+fn mix(from: Camera, to: Camera, share: f64, ease: &str) -> Camera {
+    let along = eased(share, ease);
+    let hf = if from.hf > 0.0 && to.hf > 0.0 {
+        from.hf * (to.hf / from.hf).powf(along)
+    } else {
+        from.hf + (to.hf - from.hf) * along
+    };
+    let moved = if (to.hf - from.hf).abs() > 1e-9 {
+        (hf - from.hf) / (to.hf - from.hf)
+    } else {
+        along
+    };
+    let step = |a: f64, b: f64| a + (b - a) * moved;
     let camera = Camera {
         cx: step(from.cx, to.cx),
         cy: step(from.cy, to.cy),
-        hf: step(from.hf, to.hf),
+        hf,
     };
     // The clamp the rect was given applies to the path too: a mid-glide number is still a rect.
     let (hf, cx, cy) = clamp_rect(camera.hf, camera.cx, camera.cy);

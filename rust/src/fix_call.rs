@@ -121,7 +121,7 @@ pub fn stage_chunk(
             block.last().map(|line| line.end).unwrap_or(0.0),
         );
         let context = fix_transcripts::context_text(from, to, lane, &[], &every_line, &every_event);
-        // §F1.8 S3: a VALID block is stored under its own rows so a re-run costs nothing; a block that failed every try is re-asked.
+        // §F1.8 S3: a block is stored under its own rows so a re-run costs nothing, a block that failed every try as its ASR lines.
         let cached = fix_transcripts::cached_block(tree, &prompt, &block);
         let hit = cached.is_some();
         WIRE_FAILED.with(|failed| failed.set(false));
@@ -150,8 +150,9 @@ pub fn stage_chunk(
         fixed.extend(outcome.lines);
     }
     fix_transcripts::write_fixed(tree, lane, is_video, is_commentary, &fixed)?;
-    log(&fix_transcripts::cached_blocks_log(lane, from_cache));
-    let _ = asked;
+    // A recording's blocks answered from the cache say nothing (2026-11-20: one line a recording, "0 block(s)" too, filled
+    // the log of a 95-recording Prepare); `requests.tsv` files every cache hit.
+    let _ = (asked, from_cache);
     Ok(total)
 }
 

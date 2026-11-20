@@ -314,7 +314,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s4_reply_reasoning_folded_and_tool_calls_
     assert_eq!(message.parts.len(), 1);
     match &message.parts[0] {
         Part::Text(body) => assert_eq!(body, "1\tword"),
-        Part::Image(_) => panic!("a tool result is text"),
+        _ => panic!("a tool result is text"),
     }
 }
 

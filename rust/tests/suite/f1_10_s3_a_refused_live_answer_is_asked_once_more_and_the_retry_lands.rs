@@ -78,6 +78,7 @@ fn f1_10_s3_a_refused_live_answer_is_asked_once_more_and_the_retry_lands() {
         Outcome::Applied {
             before: gone,
             after: 0,
+            leave: 0,
         } => assert_eq!(gone, 3, "three off BEFORE"),
         other => panic!("the retry's answer must be applied, got {other:?}"),
     }

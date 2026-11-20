@@ -67,6 +67,44 @@ fn first_free(taken: &[Vec<(f64, f64)>], start: f64, end: f64) -> usize {
         .unwrap_or(taken.len())
 }
 
+/// The recording a scene shown from camera row `row` is cut from at session second `t` (05 F2.10): among the
+/// recordings [`rows_for`] puts on that row, the one holding `t`, else the nearest; a row holding none answers from
+/// every recording. The Cut page's picture and the render ask this one rule (2026-11-20: the render took the FIRST
+/// recording holding the second, so with two cameras over the same hour every scene came from the first camera).
+pub fn recording_on_row<'a>(
+    recordings: &'a [Recording],
+    cut: &Cut,
+    row: usize,
+    t: f64,
+) -> Option<&'a Recording> {
+    let rows = rows_for(recordings, cut);
+    let on_row: Vec<&Recording> = recordings
+        .iter()
+        .zip(rows)
+        .filter(|(_, at)| *at == row)
+        .map(|(recording, _)| recording)
+        .collect();
+    let pool: Vec<&Recording> = if on_row.is_empty() {
+        recordings.iter().collect()
+    } else {
+        on_row
+    };
+    let distance = |r: &Recording| {
+        if t < r.start {
+            r.start - t
+        } else if t > r.end {
+            t - r.end
+        } else {
+            0.0
+        }
+    };
+    pool.into_iter().min_by(|a, b| {
+        distance(a)
+            .partial_cmp(&distance(b))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    })
+}
+
 /// How many rows the page draws: what the colouring needed, floored by [`Cut::row_count`]'s `nrows`, so an emptied bottom row survives until its ✕ (§B).
 pub fn row_count(recordings: &[Recording], cut: &Cut) -> usize {
     let rows = rows_for(recordings, cut);

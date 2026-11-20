@@ -57,14 +57,14 @@ WHAT EACH JOB IS GIVEN, AND WHAT IT ANSWERS WITH -- nothing around the answer:
   cut: the footage range and the session timeline. Answers SEGMENTS, strict JSON and nothing else:
     {"segments":[{"start":<sec>,"end":<sec>}]}
     <sec> is session seconds, a number. Segments in order, never overlapping, and inside the range the request gives.
-  captions: a few clips, "CLIP n" with its length, then the lines said over it stamped as offsets from that clip's start. Answers CAPTIONS, strict JSON and nothing else:
+  captions: a few clips, "CLIP n" with its length, then the lines said over it stamped as offsets from that clip's start. Answers CAPTIONS: one add_caption call per caption, then finish, when the tools are offered; without tools, strict JSON and nothing else:
     {"clips":[{"i":<n>,"fx":[{"start":<sec>,"end":<sec>,"text":"<words>"}]}]}
     <n> is the clip's number exactly as the request gave it; <sec> is seconds from that clip's start, inside the clip. A clip with nothing to caption is left out, and {"clips":[]} is a whole answer.
-  speed: the clips with their lengths, what is spoken over each and which carry captions, the footage they come to, the target and the range. Answers SPEEDS, strict JSON and nothing else:
+  speed: the clips with their lengths, what is spoken over each and which carry captions, the footage they come to, the target and the range. Answers SPEEDS: one set_clip_speed call per clip, then finish, when the tools are offered; without tools, strict JSON and nothing else:
     {"speeds":[{"clip":<n>,"rate":<x>}]}
     <x> is the playback rate: 1 is the footage's own speed, above 1 runs fast, below 1 is slow motion. A clip left out plays at 1.
-  effects: every clip of the cut, "CLIP n" with its length, then what was said and shown over it stamped as offsets from that clip's start. Answers EFFECTS, strict JSON and nothing else:
-    {"fx":[{"clip":<n>,"kind":"zoom"|"stop"|"volume","start":<sec>,"end":<sec>,"gain":<x>}]}
+  effects: every clip of the cut, "CLIP n" with its length, then what was said and shown over it stamped as offsets from that clip's start. Answers EFFECTS: one add_effect call per effect, then finish, when the tools are offered; without tools, strict JSON and nothing else:
+    {"fx":[{"clip":<n>,"kind":"zoom"|"stop"|"volume","start":<sec>,"end":<sec>,"gain":<x>,"closer":<x>,"glide":<sec>,"keep":"middle"|"top"}]}
     <sec> is seconds from that clip's start, inside the clip. "gain" belongs to volume alone: 1 as recorded, 0 silent.
   narrate: one block per clip -- "CLIP n" with its start, end, length and word ceiling, then what happened over it stamped as offsets from that clip's start. Answers ENTRIES, strict JSON and nothing else:
     {"entries":[{"start":<sec>,"end":<sec>,"at":<sec>,"text":"<words>","emotion":"<name>=<0..1>"}]}

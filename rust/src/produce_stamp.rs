@@ -150,6 +150,9 @@ fn settings_text(settings: &Produce) -> String {
     text.push_str("vfr=false\n");
     // Frame-exact clips (08 §5): a video made before them drifted from the cut, so it is not up to date.
     text.push_str("clips=frame-exact\n");
+    // Each scene from its own camera (08 §5 S5, 2026-11-20): a video made before took every scene from the first camera
+    // listed, so with two cameras it is not up to date.
+    text.push_str("cameras=by-row\n");
     text.push_str(&format!("mono={}\n", settings.mono));
     text.push_str(&format!("audio_kbps={}\n", settings.audio_kbps));
     text.push_str(&format!("subtitles={:?}\n", settings.subtitles));

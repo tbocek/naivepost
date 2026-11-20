@@ -86,7 +86,7 @@ pub(crate) use crate::ui::window_trim_strip::{
 pub use crate::ui::cut_pass_gates::{
     land_pass, pass_inputs, run_captions_pass, run_captions_pass_with_reply,
     set_captions_pass_for_test, set_decorations_pass_for_test, set_speeds_pass_for_test,
-    walk_captions, CaptionBatch, PassInputs, PassOut,
+    walk_captions, walk_sync, CaptionBatch, PassInputs, PassOut,
 };
 pub(crate) use crate::ui::window_run_press::{
     live_transport, wire_play, wire_play_cut, wire_play_recording, wire_preview_volume, wire_stop,

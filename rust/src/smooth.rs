@@ -61,6 +61,9 @@ pub fn stage(project: &crate::project::Project) -> Stage {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Job {
     pub id: String,
+    /// What the service took the job as: `rife` from a frame-interpolation service, nothing (or another word) from one
+    /// that does something else with the pictures ([`not_interpolation`]).
+    pub mode: String,
     pub state: String,
     pub received: u64,
     pub done: u64,
@@ -87,6 +90,7 @@ pub fn parse_job(body: &str) -> Option<Job> {
     }
     Some(Job {
         id,
+        mode: text("mode"),
         state: value.get("state")?.as_str()?.to_string(),
         received: number("received"),
         done: number("done"),
@@ -94,6 +98,24 @@ pub fn parse_job(body: &str) -> Option<Job> {
         error: text("error"),
         last: text("last"),
     })
+}
+
+/// S4: a job the service did not take as `rife` is not this stage's: the server at the address does something else
+/// with pictures. 2026-11-20: the address of 11-scaling's server had become a deblur-only service ("Deblur a video"),
+/// which took the job with no mode and ran its generative LTX workflow over it; had its ComfyUI not been missing a
+/// node, the lecture's pictures would have been replaced by a deblur made for another video's prompt.
+pub fn not_interpolation(lane: &str, base: &str, job: &Job) -> Option<String> {
+    if job.mode == "rife" {
+        return None;
+    }
+    let took = match job.mode.as_str() {
+        "" => "a job with no mode".to_string(),
+        other => format!("a \"{other}\" job"),
+    };
+    Some(format!(
+        "{lane}: the video server at {base} does not smooth video -- it took the job as {took}, not \"rife\", \
+         so nothing was sent; point Settings \u{b7} Video at a frame-interpolation server, or clear it to skip smoothing"
+    ))
 }
 
 /// The body that opens a job: the whole video, on its own frame rate, repeated frames filled (the service's
@@ -340,11 +362,7 @@ pub fn run_task(
     let paths = settings::from_environment()
         .ok_or("nowhere to keep the settings -- neither XDG_CONFIG_HOME nor HOME is set")?;
     let conf = settings::read(&paths).unwrap_or_default();
-    let service = Service {
-        base: conf.video_server.trim().to_string(),
-        key: conf.video_key.clone(),
-    };
-    if service.base.is_empty() {
+    if conf.video_server.trim().is_empty() {
         return Ok(());
     }
     let session = crate::startup::open_dir();
@@ -355,8 +373,26 @@ pub fn run_task(
         .first()
         .cloned()
         .ok_or("the smooth row names no source")?;
-    let lane = crate::audio_task::source_lane(&source);
-    let path = crate::layout::resolve(tree.dir(), tree.dir(), &source);
+    smooth_source(&tree, &conf, &source, log, reached)
+}
+
+/// [`run_task`] once the settings and the project are read: one recording, `source` as the project names it.
+pub fn smooth_source(
+    tree: &Tree,
+    conf: &settings::Conf,
+    source: &str,
+    log: &mut impl FnMut(&str),
+    reached: &mut dyn FnMut(f64, &str),
+) -> Result<(), String> {
+    let service = Service {
+        base: conf.video_server.trim().to_string(),
+        key: conf.video_key.clone(),
+    };
+    if service.base.is_empty() {
+        return Ok(());
+    }
+    let lane = crate::audio_task::source_lane(source);
+    let path = crate::layout::resolve(tree.dir(), tree.dir(), source);
     if !path.exists() {
         return Err(format!(
             "{lane}: no video to smooth -- {} is not there",
@@ -369,7 +405,7 @@ pub fn run_task(
     }
     let ffmpeg = crate::separate_media::program(&conf.ffmpeg);
     let seconds = crate::run_stages::probe_duration(&conf.ffmpeg, &path, log)?;
-    let holds = crate::frames_run::scan_holds(&tree, &ffmpeg, &lane, &path, seconds, &mut |_| {})?;
+    let holds = crate::frames_run::scan_holds(tree, &ffmpeg, &lane, &path, seconds, &mut |_| {})?;
     if !crate::holds::worth_smoothing(&holds, seconds) {
         return Ok(());
     }
@@ -432,6 +468,12 @@ pub fn run_task(
         let _ = service.call("POST", &format!("api/jobs/{id}/cancel"), None);
         let _ = service.call("DELETE", &format!("api/jobs/{id}"), None);
     };
+    // Before a byte goes up: whatever else the service would do with the pictures, they are not to replace these.
+    if let Some(why) = not_interpolation(&lane, &service.base, &job) {
+        abandon(&service);
+        let _ = std::fs::remove_file(&upload);
+        return Err(why);
+    }
 
     let sent = (|| -> Result<(), String> {
         let mut file =
@@ -526,9 +568,9 @@ pub fn run_task(
     }
     // The sound's curve is kept under the file's size and time, and the size is new: without this the Cut page
     // finds no curve for a smoothed recording.
-    crate::wave_build::ensure(&tree, &lane, &path, &mut |_| {})?;
+    crate::wave_build::ensure(tree, &lane, &path, &mut |_| {})?;
     let _ = std::fs::remove_file(tree.frames_dir(&lane).join(crate::frames_run::HOLDS_FILE));
-    let after = crate::frames_run::scan_holds(&tree, &ffmpeg, &lane, &path, seconds, &mut |_| {})?;
+    let after = crate::frames_run::scan_holds(tree, &ffmpeg, &lane, &path, seconds, &mut |_| {})?;
     std::fs::write(&marker, marker_text(&path))
         .map_err(|why| format!("{}: {why}", marker.display()))?;
     log(&done_log(&lane, holds.len(), after.len()));

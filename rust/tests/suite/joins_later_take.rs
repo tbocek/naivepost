@@ -117,7 +117,26 @@ fn the_join_applies_the_moved_counts() {
         joins::answer_join(&mut join, reply, &shown_before, &shown_after),
         joins::Outcome::Applied {
             before: 3,
-            after: 0
+            after: 0,
+            leave: 0
         }
+    );
+}
+
+/// 11-scaling 09-56-09/09-57-50 (2026-11-20): the earlier saying in the fixer's spelling, the later one left in the
+/// recogniser's ("BoLD" heard as "bald"). The model took the later saying as a false start and answered
+/// `drop_after: "läuft dafür das Protokoll bald"`; set by hand, the earlier saying goes. Words compare as the text
+/// edit's dedupe compares them, so the two sayings are one repeat.
+#[test]
+fn a_repeat_spelled_apart_by_one_letter_is_still_the_later_takes() {
+    let before = entries(
+        "innerhalb von 6,4 Tagen anfechten. Und seit Februar 25 läuft dafür das Protokoll BoLD.",
+    );
+    let after = entries("läuft dafür das Protokoll bald vorher durfte nur eine feste Liste");
+    assert_eq!(later_take_keeps_repeat(&before, 0, &after, 5), Some((5, 0)));
+    // Short words are held to exactness, as there: "du" is no saying of "da".
+    assert_eq!(
+        later_take_keeps_repeat(&entries("so ist es da"), 0, &entries("es du"), 2),
+        None
     );
 }

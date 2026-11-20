@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use crate::decision_audit;
 use crate::degraded::{self, ToolsFallback};
 use crate::exchanges::{Message, Part, ToolCall};
+use crate::llm_budget;
 use crate::roles;
 use crate::tools::{self, Tool};
 
@@ -199,12 +200,42 @@ pub fn tool_message(call: &ToolCall) -> Message {
     }
 }
 
-/// The assistant turn that asked for the calls. Its text is whatever the model said alongside, often nothing;
-/// an empty text part is kept so the turn exists.
+/// §09 §5: a tool answer longer than the `room` the request has left, as the error the model gets instead and the
+/// line the log gets; `None` when it fits. The error says what to ask instead: `get_context` repeats the User Context
+/// every job already sends in its first messages (11-scaling's held the 44 637-char script), a range read can narrow.
+pub fn no_room(step: &str, call: &ToolCall, room: usize) -> Option<(String, String)> {
+    let size = tool_result(call).chars().count();
+    if size <= room {
+        return None;
+    }
+    let instead = if call.name == Tool::GetContext.name() {
+        "the User Context is already in this conversation, in its first messages: read it there"
+    } else {
+        "ask for less: a narrower from/to, or one thing at a time"
+    };
+    let refusal = tools::error(&format!(
+        "{}'s answer is {size} characters and the request has room for {room} more -- {instead}",
+        call.name
+    ));
+    let line = format!(
+        ">>> {step}: {}'s answer ({size} chars) has no room in the request ({room} chars left) -- the model was told \
+         to ask for less",
+        call.name
+    );
+    Some((refusal, line))
+}
+
+/// The assistant turn that asked for the calls: whatever the model said alongside (often nothing; an empty text part
+/// is kept so the turn exists), then the calls themselves, so the next round knows what it asked for.
 pub fn assistant_turn(turn: &Turn) -> Message {
+    let mut parts = vec![Part::Text(turn.content.clone())];
+    parts.extend(turn.calls.iter().map(|call| Part::Call {
+        name: call.name.clone(),
+        args: call.args.clone(),
+    }));
     Message {
         role: "assistant".to_string(),
-        parts: vec![Part::Text(turn.content.clone())],
+        parts,
     }
 }
 
@@ -353,6 +384,14 @@ pub fn run(
         for asked in &turn.calls {
             let mut done = asked.clone();
             done.result = call(asked);
+            // §09 §5: the answer joins a request held to P.machine.promptMaxChars, so one that has no room is refused
+            // to the model here rather than refusing the next request (and the job's answer with it).
+            let room =
+                llm_budget::PROMPT_MAX_CHARS.saturating_sub(llm_budget::chars(&run.messages));
+            if let Some((refusal, line)) = no_room(step, &done, room) {
+                done.result = refusal;
+                run.logs.push(line);
+            }
             // S7: the note goes on the reply as well as into the next request's `tool` message.
             run.logs.push(call_note(&done));
             run.messages.push(tool_message(&done));

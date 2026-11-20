@@ -28,6 +28,18 @@ pub const MISPLACED_GAP_SECONDS: f64 = 0.2;
 
 /// How finely the gap is walked for where the sound starts: the wave cache's own 5 ms bucket.
 const ONSET_STEP_SECONDS: f64 = 0.005;
+/// How long the pause between the stamped sound and the sound a first word is moved onto must be: a breath and the
+/// word after it are apart, a word's own syllables and the next word after a stop are not (11-scaling 09-52-00:
+/// "Ein" stamped on its own loudest 80 ms, "ZK" 40 ms after it; the move took "Ein" onto "ZK" and the cut began after it).
+pub const MISPLACED_PAUSE_SECONDS: f64 = 0.1;
+/// How far before a recording's first word the sound is looked at for a voice already speaking ([`late_first_word`]).
+pub const LATE_LOOK_SECONDS: f64 = 0.1;
+/// How far back that voice is followed to where it starts; a voice longer than this before the stamp is left alone.
+pub const LATE_REACH_SECONDS: f64 = 2.0;
+/// The quiet a voice starts out of, as a share of the words' level: under a sixteenth (24 dB down).
+const LATE_QUIET_SHARE: i32 = 16;
+/// How long that quiet must last, in 5 ms buckets: a dip inside a word is shorter (11-scaling 09-44-30, 15 ms).
+const LATE_QUIET_BUCKETS: usize = 8;
 /// How far either side of an aligned boundary between two touching words the place they part is looked for: one step
 /// of the aligner's 80 ms grid. `P.eng.partReachSeconds`; `params::prepare()` rows it from here.
 pub const PART_REACH: f64 = 0.08;
@@ -65,9 +77,72 @@ pub fn misplaced_first_word(
     let mut at = first.1;
     while at < next.0 {
         if peak(at, at + ONSET_STEP_SECONDS).is_some_and(|here| here * 2 >= in_gap) {
+            // Only across a pause: between the stamped sound and this one the sound must fall under half the stamp's
+            // for [`MISPLACED_PAUSE_SECONDS`]. Without it the sound after the stamp is the stamped word going on, or
+            // the next word after a stop, and the stamp is on its own word (08-dex: 380 ms between the breath and
+            // "Dass", moved; 11-scaling 09-52-00: 60 ms inside "Ein" and before "ZK", and 02-eth 18-00-42: none
+            // before "wie" rose, both left).
+            let (mut quiet, mut longest, mut t) = (0.0f64, 0.0f64, first.1);
+            while t < at {
+                if peak(t, t + ONSET_STEP_SECONDS).unwrap_or(0) * 2 < own {
+                    quiet += ONSET_STEP_SECONDS;
+                    longest = longest.max(quiet);
+                } else {
+                    quiet = 0.0;
+                }
+                t += ONSET_STEP_SECONDS;
+            }
+            if longest < MISPLACED_PAUSE_SECONDS - 1e-9 {
+                return None;
+            }
             return Some((at, next.0));
         }
         at += ONSET_STEP_SECONDS;
+    }
+    None
+}
+
+/// A recording's first word stamped late, inside a voice that was already speaking: where that voice starts, or `None`
+/// when the stamp is where it starts. 11-scaling 09-44-30: "Zero-Knowledge-Rollups" stamped at 2061.26, a second
+/// into its own sound; the cut began there and lost "Zero-Know". The voice is the words' own level less
+/// [`EDGE_TAIL_DB`] (a breath is not one), followed back over dips shorter than [`LATE_QUIET_BUCKETS`] to the quiet it
+/// rose out of, never before `from` and never further than [`LATE_REACH_SECONDS`].
+pub fn late_first_word(
+    words: &[(f64, f64)],
+    from: f64,
+    mut peak: impl FnMut(f64, f64) -> Option<i32>,
+) -> Option<f64> {
+    let first = *words.first()?;
+    let mut loud: Vec<i32> = words
+        .iter()
+        .take(9)
+        .filter_map(|(s, e)| peak(*s, *e))
+        .collect();
+    loud.sort_unstable();
+    let median = *loud.get(loud.len() / 2)?;
+    // What still counts as a word, as for a word's tail: the words' level less EDGE_TAIL_DB. A breath under that is no
+    // voice (05-tokens 17-02-33: a breath at 13 before "und", the words at 70, left; 11-scaling 09-44-30: 73 against
+    // 186, followed back).
+    let voice = (f64::from(median) * 10f64.powf(-EDGE_TAIL_DB / 20.0)).round() as i32;
+    let earliest = from.max(first.0 - LATE_REACH_SECONDS);
+    if peak((first.0 - LATE_LOOK_SECONDS).max(earliest), first.0)? < voice.max(1) {
+        return None;
+    }
+    let quiet = (median / LATE_QUIET_SHARE).max(1);
+    let (mut at, mut onset, mut run) = (first.0, first.0, 0usize);
+    while at - ONSET_STEP_SECONDS >= earliest {
+        if peak(at - ONSET_STEP_SECONDS, at).unwrap_or(0) < quiet {
+            run += 1;
+            if run >= LATE_QUIET_BUCKETS {
+                // Only a stamp later than the start edge's own walk back over a word's onset reaches
+                // ([`EDGE_TAIL_MAX`]): a few tens of ms are that walk's to place, and no word moves for them.
+                return (first.0 - onset > EDGE_TAIL_MAX).then_some(onset);
+            }
+        } else {
+            run = 0;
+            onset = at - ONSET_STEP_SECONDS;
+        }
+        at -= ONSET_STEP_SECONDS;
     }
     None
 }

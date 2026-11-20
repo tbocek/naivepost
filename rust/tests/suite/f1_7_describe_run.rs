@@ -180,7 +180,7 @@ impl Scene {
             std::fs::write(frames_dir.join(format!("{}.jpg", frame_name(*at))), b"jpeg")
                 .expect("the frame");
         }
-        // F1.6's marker, so a walk that reaches the frames stage says "already extracted" rather than
+        // F1.6's marker, so a walk that reaches the frames stage skips them rather than
         // failing over placeholder bytes: describe's own work is what these tests watch.
         std::fs::write(tree.frames_marker(LANE), "0.25|1.0\n").expect("the marker");
         Scene {
@@ -594,10 +594,11 @@ fn f1_7_s2_a_chunk_already_in_events_tsv_is_not_asked_again() {
     let (_drive, log) = walk(&scene);
     let asks = fake.waited(1);
     assert_eq!(asks.len(), 1, "only the second chunk was asked: {log:?}");
+    // F1.7 S7: the resumed chunk is not said (a line a chunk filled the log of a resumed Prepare, 2026-11-20).
     assert!(
-        log.iter()
+        !log.iter()
             .any(|line| line.contains("answered from the cache")),
-        "the ending counts the resumed chunk: {log:?}"
+        "the resumed chunk logs no line: {log:?}"
     );
     // The rows the earlier run wrote survive: a resume appends, it does not rewrite history.
     assert!(
@@ -656,9 +657,9 @@ fn f1_7_s4_an_unchanged_run_answers_from_the_cache() {
         "the second walk made no ask at all: {log:?}"
     );
     assert!(
-        log.iter()
+        !log.iter()
             .any(|line| line.contains("answered from the cache")),
-        "and said where the answer came from: {log:?}"
+        "and logged no line for it (F1.7 S7): {log:?}"
     );
     // The rows are BACK: the replay wrote one per frame while the wire stayed silent, each in the model's own
     // words. §6's forced line stands only where the first frame has none (`events_rows`); a cached answer that

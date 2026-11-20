@@ -389,7 +389,11 @@ fn split(text: &str) -> Vec<String> {
 
 /// Built so the enum's field names stay visible in the assertion without repeating the type path.
 fn applied(before: usize, after: usize) -> joins::Outcome {
-    joins::Outcome::Applied { before, after }
+    joins::Outcome::Applied {
+        before,
+        after,
+        leave: 0,
+    }
 }
 
 #[test]
@@ -1107,7 +1111,8 @@ fn f1_10_s3_words_before_the_restart_were_said_once_and_stay() {
         outcome,
         joins::Outcome::Applied {
             before: 13,
-            after: 5
+            after: 5,
+            leave: 0
         },
         "{outcome:?}"
     );
@@ -1146,5 +1151,59 @@ fn f1_10_s3_words_before_the_restart_were_said_once_and_stay() {
     assert_eq!(
         joins::said_once_before_restart(&english, &words("the first property matters most")),
         3
+    );
+}
+
+/// A restart in other words still has a place: AFTER's first word, and one of its next two soon after. 11-scaling
+/// (2026-11-20), both set by hand: "Und im März 24" and "wobei, wenn ihr Sepolia auf Ethereum verwendet," were said
+/// once and stay. A word-for-word place is still found first, and a match at the stretch's own start keeps nothing.
+#[test]
+fn f1_10_a_restart_in_other_words_keeps_what_was_said_once_before_it() {
+    let words =
+        |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
+    let march = words(
+        "Und im März 24 kam dann mit dem Ethereum Improvement Proposal das Proto-Danksharding oder Sharding.",
+    );
+    let after = words("Kam das Proto-Denk Sharding und das führte Blobs ein");
+    assert_eq!(
+        joins::said_once_before_restart(&march, &after),
+        4,
+        "\"Und im März 24\" stays"
+    );
+
+    let sepolia =
+        words("wobei, wenn ihr Sepolia auf Ethereum verwendet, einige Gruppen verwenden das.");
+    assert_eq!(
+        joins::said_once_before_restart(&sepolia, &words("Einige Studenten verwenden das dann.")),
+        7,
+        "up to \"einige\""
+    );
+
+    // The replayed joins that must not change. A place said word for word wins over an earlier near one ("wann" is
+    // one letter from "wenn"):
+    let mainnet = words(
+        "und wann es dann auf Mainnet kommt, ist noch offen, wenn es dann gut getestet wurde und es als",
+    );
+    assert_eq!(
+        joins::said_once_before_restart(
+            &mainnet,
+            &words("wenn es dann getestet wurde und es sich")
+        ),
+        10
+    );
+    // AFTER says the stretch's own first words again: it starts where the removal does, nothing is said once.
+    let billig =
+        words("Das Prüfen ist billig, das Berechnen ist aber teuer, und stellen Sie sich das vor");
+    assert_eq!(
+        joins::said_once_before_restart(
+            &billig,
+            &words("Das Prüfen ist billig, das Berechnen ist aber")
+        ),
+        0
+    );
+    // AFTER's first word alone, with neither of the next two after it, is no restart.
+    assert_eq!(
+        joins::said_once_before_restart(&march, &words("Kam irgendwann später noch")),
+        0
     );
 }

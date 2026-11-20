@@ -674,7 +674,6 @@ fn f1_7_s4_cache_round_trip_under_the_step_folder() {
     );
     // An unreadable file is a miss, not a failure: the step asks again rather than stopping.
     assert!(describe::cached_reply(&tree, "deadbeef").is_none());
-    assert_eq!(describe::cached_note(3), ", 3 answered from the cache");
     // §6: an empty reply is never stored, so a blank answer cannot become a permanent "nothing".
     let blank = describe::cache_key("", "ask about nothing", &[b"img".to_vec()], "qwen-vl");
     describe::store_reply(&tree, &blank, "   ").expect("a refused store is not a failed step");

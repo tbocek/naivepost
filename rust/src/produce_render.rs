@@ -122,6 +122,8 @@ pub struct Clip {
     /// F2.12 S5 (2026-11-19): a still laid OVER the footage replaces the picture only — the clip's sound is the
     /// footage's under it (the camera's, sought to the clip's second), never the silence a picture brings.
     pub under_sound: bool,
+    /// The camera row the scene is shown from (`Seg::cam`): which recording a footage clip is cut from.
+    pub cam: i32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -268,6 +270,7 @@ pub fn plan_clips(
             picture_lead: 0.0,
             picture_head: 0.0,
             under_sound: picture_over_footage(seg),
+            cam: seg.cam,
         });
     }
     (clips, logs)
@@ -1378,6 +1381,49 @@ pub fn mux_command(
         argv.extend([
             "-map".into(),
             format!("{}:0", first_track + index),
+            "-c:s".into(),
+            subtitle_codec(settings.container).into(),
+            format!("-metadata:s:s:{index}"),
+            format!("language={tag}"),
+            format!("-metadata:s:s:{index}"),
+            format!("title={name}"),
+        ]);
+    }
+    if settings.container == project::Container::Mp4 {
+        argv.extend(MP4_STREAM_FLAGS.iter().map(|flag| flag.to_string()));
+        argv.extend(MP4_START_FLAGS.iter().map(|flag| flag.to_string()));
+    }
+    argv.push(out.display().to_string());
+    argv
+}
+
+/// 08 F5.3 S2b (2026-11-20): the finished video with its subtitle tracks set again — picture and sound copied as they
+/// are (nothing encoded, so nothing is lost and it takes seconds), each track tagged as [`mux_command`] tags it.
+pub fn retrack_command(
+    video: &std::path::Path,
+    tracks: &[(&str, &std::path::Path)],
+    settings: &Produce,
+    out: &std::path::Path,
+    languages: &[crate::roles::Language],
+) -> Vec<String> {
+    let mut argv = vec!["ffmpeg".into(), "-i".into(), video.display().to_string()];
+    for (_, path) in tracks {
+        argv.extend(["-i".into(), path.display().to_string()]);
+    }
+    argv.extend([
+        "-map".into(),
+        "0:v".into(),
+        "-map".into(),
+        "0:a".into(),
+        "-c:v".into(),
+        "copy".into(),
+    ]);
+    argv.extend(["-c:a".into(), "copy".into()]);
+    for (index, (code, _)) in tracks.iter().enumerate() {
+        let (tag, name) = crate::produce_details::language_tag(code, languages);
+        argv.extend([
+            "-map".into(),
+            format!("{}:0", index + 1),
             "-c:s".into(),
             subtitle_codec(settings.container).into(),
             format!("-metadata:s:s:{index}"),

@@ -44,26 +44,115 @@ pub fn press_produce_run(window: &adw::ApplicationWindow) -> String {
     } else {
         Some(s.voice.as_str())
     };
-    let current = crate::produce_stamp::gate_stamp(
+    let shape = crate::ui::produce_snapshot::first_footage_shape(
         tree,
-        &settings,
-        &cut,
-        &project.sources,
-        voice,
-        crate::ui::produce_snapshot::first_footage_shape(
-            tree,
-            &crate::ui::cut_folds::page_recordings(),
-        ),
+        &crate::ui::cut_folds::page_recordings(),
     );
+    let stamp_of = |with: &crate::project::Produce| {
+        crate::produce_stamp::gate_stamp(tree, with, &cut, &project.sources, voice, shape)
+    };
+    let current = stamp_of(&settings);
+    let stored = crate::produce_stamp::read_stamp(tree);
     let gate = crate::produce_flow::gate(
-        crate::produce_stamp::skip_encode(
-            crate::produce_stamp::read_stamp(tree).as_deref(),
-            &current,
-        ),
+        crate::produce_stamp::skip_encode(stored.as_deref(), &current),
         tree.final_video(container_name(parse_container(&s.container)))
             .exists(),
     );
+    // F5.3 S2b (2026-11-20): only the ticked languages differ from the video's — translate and set the tracks, no encode.
+    if gate == crate::produce_flow::Gate::ConfirmOverwrite {
+        let languages = known_languages();
+        let carried = crate::produce_subtitles_only::carried(tree, &languages);
+        if crate::produce_subtitles_only::languages_only(
+            stored.as_deref(),
+            &settings,
+            &carried,
+            &stamp_of,
+        ) {
+            return subtitles_and_finish(window, &s, &project, &cut, &settings, carried, current);
+        }
+    }
     finish_produce(window, &s, &project, cut, settings, gate)
+}
+
+/// The subtitle languages the app knows, as the render tags its tracks with them.
+fn known_languages() -> Vec<crate::roles::Language> {
+    crate::roles::languages_or_built_in(
+        &crate::settings::from_environment()
+            .and_then(|paths| crate::settings::read(&paths).ok())
+            .map(|conf| conf.subtitle_languages)
+            .unwrap_or_default(),
+    )
+}
+
+/// F5.3 S2b: the words half as an up-to-date video gets it, then the subtitles brought to the ticked languages
+/// ([`crate::produce_subtitles_only::run`]), and the stamp these settings make written — on a worker.
+#[allow(clippy::too_many_arguments)] // the press's pieces, as `encode_and_finish` takes them
+fn subtitles_and_finish(
+    window: &adw::ApplicationWindow,
+    s: &ProduceState,
+    project: &crate::project::Project,
+    cut: &crate::cut::Cut,
+    settings: &crate::project::Produce,
+    carried: Vec<String>,
+    stamp: String,
+) -> String {
+    let language = project.policy.language.value.clone();
+    let (_, run) = snapshot_run(s, project, cut, settings);
+    crate::ui::window::log_line(crate::produce_subtitles_only::OPENING);
+    let carried_draw = crate::ui::produce_worker::Carried::take();
+    let settings = settings.clone();
+    let w = window.clone();
+    let open = std::rc::Rc::new(std::cell::Cell::new(true));
+    let still_open = std::rc::Rc::clone(&open);
+    crate::ui::produce_progress::follow(window, move || still_open.get());
+    crate::ui::background::run(
+        "produce",
+        move || {
+            carried_draw.load();
+            crate::exchange_leg::note_run_started();
+            if let Err(why) = words_half(&run) {
+                crate::ui::window::log_line(&crate::produce_flow::words_failed(&why));
+            }
+            let tree = session_tree();
+            let session = crate::roles::language_code(&language);
+            let said = crate::produce_subtitles_only::run(
+                &tree,
+                &settings,
+                &session,
+                &carried,
+                &known_languages(),
+                &crate::ui::produce_page_rows::translate_leg(),
+                &mut |line| crate::ui::window::log_line(line),
+                &crate::ui::produce_languages::spawn,
+            );
+            if said.is_ok() {
+                if let Err(why) = crate::produce_stamp::write_stamp(&tree, &stamp) {
+                    crate::ui::window::log_line(&crate::produce_details::stamp_unwritable_log(
+                        &why,
+                    ));
+                }
+            }
+            crate::ui::produce_languages::tag_page(&settings, &language);
+            crate::exchange_leg::note_run_ended();
+            said
+        },
+        move |said| {
+            open.set(false);
+            take_written_publish(&w);
+            let dir = crate::startup::open_dir();
+            if let Ok(project) = crate::project::load(&dir) {
+                crate::ui::window::paint_readouts_for(&w, &project, &dir);
+            }
+            crate::ui::run_close::close_window_run();
+            let line = match said {
+                Ok(line) => line,
+                Err(why) => format!("!!! subtitles: {why}"),
+            };
+            crate::ui::window::log_line(&line);
+            say(&w, &line);
+        },
+    );
+    String::new()
 }
 
 /// The S2 answer acted on, then S4–S6. A `ConfirmOverwrite` gate opens the dialog and the encode runs from its

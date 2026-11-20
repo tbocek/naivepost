@@ -46,7 +46,8 @@ fn sec_04_prepare_5_rules_b3_the_direction_of_the_match_keeps_the_later_saying()
         outcome,
         joins::Outcome::Applied {
             before: 2,
-            after: 0
+            after: 0,
+            leave: 0
         },
         "the doubled pair quoted from AFTER's head comes off BEFORE: the later saying stays"
     );
@@ -66,7 +67,8 @@ fn sec_04_prepare_5_rules_b3_the_direction_of_the_match_keeps_the_later_saying()
         joins::answer_join(&mut join, reply, &before, &after),
         joins::Outcome::Applied {
             before: 2,
-            after: 0
+            after: 0,
+            leave: 0
         },
         "the same words quoted as BEFORE's tail come off BEFORE"
     );
@@ -160,7 +162,8 @@ fn sec_04_prepare_5_rules_b3_a_quote_inside_an_entry_of_several_words_takes_it_w
         joins::answer_join(&mut join, reply, &before, &after),
         joins::Outcome::Applied {
             before: 5,
-            after: 0
+            after: 0,
+            leave: 0
         },
         "the entry the quote starts inside goes with it"
     );
@@ -176,7 +179,8 @@ fn sec_04_prepare_5_rules_b3_a_quote_inside_an_entry_of_several_words_takes_it_w
         joins::answer_join(&mut join, reply, &before, &shared),
         joins::Outcome::Applied {
             before: 0,
-            after: 2
+            after: 2,
+            leave: 0
         },
         "and on AFTER, the entry the quote ends inside"
     );

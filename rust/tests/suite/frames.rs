@@ -138,14 +138,6 @@ fn f1_6_s1_a_marker_matching_grid_and_threshold_skips_the_pass() {
         GRID,
         SCENE_THRESHOLD
     ));
-
-    let already = frames::already_log(BASE, GRID, SCENE_THRESHOLD);
-    // The exact sentence. Its parenthesised part is the spec's `…`, filled with the two numbers the
-    // marker holds: `P.eng.frameGridSeconds` and P.machine.sceneThreshold.
-    assert_eq!(
-        already,
-        ">>> [mic] frames already extracted (0.25 s grid, 1 scene threshold), skipping"
-    );
 }
 
 /// S1: a skip touches nothing — no extraction, no rewritten scenes, and the marker left as it was.
@@ -180,9 +172,10 @@ fn f1_6_s1_a_skip_rewrites_nothing() {
     .expect("a skip is not a failure");
 
     assert!(outcome.skipped);
-    assert_eq!(
-        outcome.logs,
-        vec![frames::already_log(BASE, GRID, SCENE_THRESHOLD)]
+    assert!(
+        outcome.logs.is_empty(),
+        "a skip is silent: {:?}",
+        outcome.logs
     );
     assert!(extract.calls().is_empty(), "the tool was asked anyway");
     assert!(extract.mid_run().is_empty());

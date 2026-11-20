@@ -110,22 +110,27 @@ fn press(ask: Ask, queue: Queue, note: &dyn Fn(Note)) -> Answer {
     Answer::Walked(drive, asked)
 }
 
-/// F1.7's plan, said as the run starts: one forwarder per footage source, what would be sent.
+/// F1.7's plan, said as the run starts: what would be sent, one line for all footage sources ([`crate::describe::plan_lines`]).
 fn say_describe_plan(tree: &Tree, asked: &Project) {
-    for source in asked.sources.iter().filter(|source| source.footage) {
-        // The lane Describe files a source's work under is its file name minus the extension, the same
-        // rule `prepare_run::lane` and `frames.rs` use.
-        let lane = source
-            .path
-            .rsplit('/')
-            .next()
-            .unwrap_or(&source.path)
-            .split_once('.')
-            .map(|(stem, _)| stem.to_string())
-            .unwrap_or_else(|| source.path.clone());
-        for line in crate::describe::stage_log_for(tree, &lane, &[]) {
-            crate::ui::window::log_line(&line);
-        }
+    let lanes: Vec<String> = asked
+        .sources
+        .iter()
+        .filter(|source| source.footage)
+        .map(|source| {
+            // The lane Describe files a source's work under is its file name minus the extension, the same
+            // rule `prepare_run::lane` and `frames.rs` use.
+            source
+                .path
+                .rsplit('/')
+                .next()
+                .unwrap_or(&source.path)
+                .split_once('.')
+                .map(|(stem, _)| stem.to_string())
+                .unwrap_or_else(|| source.path.clone())
+        })
+        .collect();
+    for line in crate::describe::plan_lines(tree, &lanes) {
+        crate::ui::window::log_line(&line);
     }
 }
 

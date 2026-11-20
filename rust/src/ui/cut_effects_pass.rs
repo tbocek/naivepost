@@ -47,13 +47,21 @@ fn ask_effects(
     // cannot disagree with the rules that read it. `effects_ask::user_message` lays the brief out.
     let rates = clip_rates(batch);
     let (rows, lanes) = clip_pass::rows_and_lanes(cut_);
-    let asked = crate::effects_ask::ask_named(
+    // Who each clip shows and what is said over it, so the User Context's "whose answers come closer" can be followed.
+    let people = crate::who::read(tree)
+        .map(|who| who.people)
+        .unwrap_or_default();
+    let said = crate::textfmt::read_session(&tree.session_tsv()).unwrap_or_default();
+    let notes =
+        crate::cut_effects_pass::clip_notes(batch, &cut_.segs, &inputs.cameras, &people, &said);
+    let asked = crate::effects_ask::ask_noted(
         tree,
         &inputs.context,
         batch,
         &rates,
         &rows,
         &lanes,
+        &notes,
         attempt,
         &crate::cancel_leg::cancel_check_now(),
     );
@@ -100,6 +108,8 @@ fn walk_effects_with(
                 "nothing proposed \u{2014} the cut stands as it is".to_string()
             } else {
                 placed_count = Some(effects.len());
+                let mut effects = effects;
+                crate::cut_effects_pass::fit_to_scenes(&mut effects, &cut_.segs);
                 cut_.fx.extend(effects.iter().cloned());
                 changed = true;
                 crate::cut_effects_pass::placed(effects.len())

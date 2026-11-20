@@ -23,11 +23,11 @@ pub fn print_words(
         let context = cairo::Context::new(&surface).map_err(|why| format!("{why}"))?;
         for text in texts.iter().filter(|t| !t.text.trim().is_empty()) {
             let (x, y, w, h) = box_px(text.cx, text.cy, text.wf, text.hf, wide, high);
-            draw_text_box(&context, &text.text, x, y, w, h, 1.0);
+            draw_thumbnail_words(&context, &text.text, x, y, w, h);
         }
         if !title.trim().is_empty() {
             let (x, y, w, h) = box_px(band.cx, band.cy, band.wf, band.hf, wide, high);
-            draw_text_box(&context, title.trim(), x, y, w, h, 1.0);
+            draw_thumbnail_words(&context, title.trim(), x, y, w, h);
         }
     }
     write_png(&surface, png_out)
@@ -42,6 +42,46 @@ fn box_px(cx: f64, cy: f64, wf: f64, hf: f64, wide: f64, high: f64) -> (f64, f64
 /// Edge then fill over all lines, so a descender never lands on the next line's edge.
 pub fn draw_text_box(cr: &cairo::Context, text: &str, x: f64, y: f64, w: f64, h: f64, alpha: f64) {
     let (size, lines) = crate::fx_text::fit(text, w, h);
+    draw_lines(cr, &lines, size, x, y, w, h, alpha);
+}
+
+/// The thumbnail's words (its title and marked texts, printed and on the page's plate alike): the Text effect's
+/// lettering, its size then brought down until the widest line, MEASURED in the font, fits the box with its edge.
+/// [`crate::fx_text::fit`] counts an average letter (0.58 em), and bold capitals run wider, so "WHO AUTHORIZED THE
+/// AGENT?" ran off the picture (2026-11-20). Captions keep the shared fit, which the render's text effect also uses.
+pub fn draw_thumbnail_words(cr: &cairo::Context, text: &str, x: f64, y: f64, w: f64, h: f64) {
+    let (size, lines) = crate::fx_text::fit(text, w, h);
+    if size <= 0.0 || lines.is_empty() {
+        return;
+    }
+    cr.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+    cr.set_font_size(size);
+    let widest = lines
+        .iter()
+        .filter_map(|line| cr.text_extents(line).ok())
+        .map(|extents| extents.x_advance())
+        .fold(0.0, f64::max);
+    let room = w - 2.0 * crate::fx_text::edge_radius(size);
+    let size = if widest > room && widest > 0.0 {
+        size * room / widest
+    } else {
+        size
+    };
+    draw_lines(cr, &lines, size, x, y, w, h, 1.0);
+}
+
+/// Lines already fitted, at `size`: bold sans, each centred in the box, the dark edge then the white letters.
+#[allow(clippy::too_many_arguments)]
+fn draw_lines(
+    cr: &cairo::Context,
+    lines: &[String],
+    size: f64,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    alpha: f64,
+) {
     if size <= 0.0 || lines.is_empty() || alpha <= 0.01 {
         return;
     }

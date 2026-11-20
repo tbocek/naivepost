@@ -164,20 +164,43 @@ pub fn thinking_on() -> bool {
 /// What one join's answer came to.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
-    /// The join is repaired: the words left out, and how many from each side.
-    Applied { before: usize, after: usize },
+    /// The join is repaired: the words left out, and how many from each side. `leave` is how many of BEFORE's last
+    /// words stand after the stretch taken from it: 0 when the stretch runs up to [CUT], more when only the words AFTER
+    /// opens with again were taken from inside BEFORE ([`said_again_inside`]).
+    Applied {
+        before: usize,
+        after: usize,
+        leave: usize,
+    },
     /// `keep_join` — the two takes belong together as they stand. A whole answer, not a refusal:
     /// a speaker who stopped to change a slide did not stumble.
     Kept,
     /// The answer breaks a rule. Nothing is removed at this join and the reason says which rule.
     Refused(String),
+    /// The answer goes against one of the person's rules where only a reading can tell what it should be: the later
+    /// saying is kept, a word said once stays when the sentence reads well with it. The model is asked once more to
+    /// pick one of `choices`, each shown as it reads (`reason`), and its pick stands ([`SECOND_LOOK`]); `choices[0]`
+    /// stands when no pick comes. Asked instead to answer the join again with the rule in hand, the model removed a
+    /// sentence from both takes at one 11-scaling join and kept a word of the abandoned version at another.
+    LookAgain {
+        reason: String,
+        choices: Vec<Choice>,
+    },
+}
+
+/// One way a join may end, as [`Outcome::LookAgain`] offers it: what it comes to, and the answer that says it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choice {
+    pub outcome: Outcome,
+    /// `{"drop_before":…,"drop_after":…}`, as the model is shown it and would copy it.
+    pub reply: String,
 }
 
 impl Outcome {
     /// How many words this outcome takes out. Zero for a kept join and for a refusal.
     pub fn removed(&self) -> usize {
         match self {
-            Outcome::Applied { before, after } => before + after,
+            Outcome::Applied { before, after, .. } => before + after,
             _ => 0,
         }
     }
@@ -186,8 +209,39 @@ impl Outcome {
     /// could be answered tomorrow into a permanent nothing, and the retry would be served straight
     /// back out of the cache it was supposed to escape.
     pub fn usable(&self) -> bool {
-        !matches!(self, Outcome::Refused(_))
+        !matches!(self, Outcome::Refused(_) | Outcome::LookAgain { .. })
     }
+}
+
+/// The mark a second answer carries in the reply it is judged and cached as: it was given with the reason in hand, so
+/// it stands, and a later run reading it from the cache does not ask again.
+pub const SECOND_LOOK: &str = "second_look";
+
+/// The reply marked as a second answer ([`SECOND_LOOK`]).
+pub fn marked_second_look(reply: &str) -> String {
+    if looked_again(reply) {
+        return reply.to_string();
+    }
+    match reply.find('{') {
+        Some(at) => format!(
+            "{}{{\"{SECOND_LOOK}\":true,{}",
+            &reply[..at],
+            &reply[at + 1..]
+        ),
+        None => reply.to_string(),
+    }
+}
+
+/// Whether this reply is a second answer.
+pub fn looked_again(reply: &str) -> bool {
+    let (Some(from), Some(to)) = (reply.find('{'), reply.rfind('}')) else {
+        return false;
+    };
+    reply
+        .get(from..=to)
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
+        .and_then(|value| value.get(SECOND_LOOK).and_then(serde_json::Value::as_bool))
+        .unwrap_or(false)
 }
 
 /// S3: read the words the answer removes and say what that comes to (§02 §3.5).
@@ -203,10 +257,21 @@ pub fn answer_join(
                 .to_string(),
         );
     };
-    let Some(drop_before) = quoted_tail(&quote_before, shown_before) else {
-        return Outcome::Refused(format!(
-            "\"{quote_before}\" is not how BEFORE ends -- quote its last words exactly as shown"
-        ));
+    let second_look = looked_again(reply);
+    // BEFORE's last words, or -- only where AFTER opens with those same words again -- a stretch from inside BEFORE:
+    // the words said twice go and the rest of BEFORE stands (11-scaling, 2026-11-20: "…für sich. Das passiert
+    // außerhalb des Channels. In Lightning steht der Hash in der Rechnung, der Invoice." [CUT] "das passiert außerhalb
+    // der channels Alice und Bob…" was answered `drop_before: "Das passiert außerhalb des Channels."` and refused).
+    let (drop_before, leave) = match quoted_tail(&quote_before, shown_before) {
+        Some(count) => (count, 0),
+        None => match said_again_inside(&quote_before, shown_before, shown_after) {
+            Some(found) => found,
+            None => {
+                return Outcome::Refused(format!(
+                    "\"{quote_before}\" is not how BEFORE ends -- quote its last words exactly as shown"
+                ))
+            }
+        },
     };
     let Some(drop_after) = quoted_head(&quote_after, shown_after) else {
         return Outcome::Refused(format!(
@@ -214,19 +279,32 @@ pub fn answer_join(
         ));
     };
     // The prompt's own rule, held to: where AFTER's first words were already said in BEFORE, the removal starts
-    // at exactly that point and nothing earlier goes.
-    let drop_before = drop_before
-        - said_once_before_restart(
-            &shown_before[shown_before.len() - drop_before..],
-            shown_after,
-        );
+    // at exactly that point and nothing earlier goes. One word in front of the restart is asked about instead: it
+    // stays when the sentence reads well with it ([`one_word_before_restart`]).
+    let removed_tail =
+        &shown_before[shown_before.len() - leave - drop_before..shown_before.len() - leave];
+    let lone_word = (leave == 0 && !second_look)
+        .then(|| one_word_before_restart(removed_tail, shown_after))
+        .flatten();
+    let drop_before = if leave == 0 {
+        drop_before - said_once_before_restart(removed_tail, shown_after)
+    } else {
+        drop_before
+    };
     // "BEFORE gives way first", held to as well: words said twice, at the kept end of BEFORE and at the end of what
     // the answer takes from AFTER, go from BEFORE, so the later take keeps them.
-    let (drop_before, drop_after) =
-        match later_take_keeps_repeat(shown_before, drop_before, shown_after, drop_after) {
-            Some(moved) if fits(join, moved) => moved,
-            _ => (drop_before, drop_after),
-        };
+    let (drop_before, drop_after) = match (leave == 0)
+        .then(|| later_take_keeps_repeat(shown_before, drop_before, shown_after, drop_after))
+        .flatten()
+    {
+        Some(moved) if fits(join, moved) => moved,
+        _ => (drop_before, drop_after),
+    };
+    // The later saying is kept where the words AFTER gives up were said inside BEFORE, not just at its end: whether
+    // only those words go or everything from them to [CUT] is a reading, so the model is asked to pick one.
+    let earlier_saying = (!second_look && drop_after > 0 && drop_before == 0 && leave == 0)
+        .then(|| said_inside_before(shown_before, &shown_after[..drop_after]))
+        .flatten();
     if drop_before == 0 && drop_after == 0 {
         // Nothing removed: the two takes belong together as they stand, a whole answer.
         join.keep_join();
@@ -234,6 +312,7 @@ pub fn answer_join(
     }
     // Hand the counts to the tool and let its ceilings speak. A refusal arrives as an error JSON carrying the
     // tool's own sentence, which is the sentence the log and the retry want.
+    let trial = join.clone();
     for (side, count) in [(Side::Before, drop_before), (Side::After, drop_after)] {
         if count > 0 {
             if let Some(reason) = tool_error(&join.drop_words(side, count)) {
@@ -241,10 +320,143 @@ pub fn answer_join(
             }
         }
     }
-    Outcome::Applied {
+    let applied = Outcome::Applied {
         before: join.dropped_count(Side::Before),
         after: join.dropped_count(Side::After),
+        leave,
+    };
+    let offer = |ways: Vec<(usize, usize, usize)>, head: String| -> Option<Outcome> {
+        let choices: Vec<Choice> = ways
+            .into_iter()
+            .filter(|(before, after, _)| fits(&trial, (*before, *after)))
+            .map(|(before, after, leave)| Choice {
+                outcome: Outcome::Applied {
+                    before,
+                    after,
+                    leave,
+                },
+                reply: quoted_answer(
+                    &shown_before[shown_before.len() - leave - before..shown_before.len() - leave]
+                        .join(" "),
+                    &shown_after[..after].join(" "),
+                ),
+            })
+            .collect();
+        (choices.len() > 1).then(|| Outcome::LookAgain {
+            reason: choice_reason(&head, &choices, shown_before, shown_after),
+            choices,
+        })
+    };
+    if let Some((start, end)) = earlier_saying {
+        let length = shown_before.len();
+        let head = later_saying_head(
+            &shown_after[..drop_after].join(" "),
+            &shown_before[start..end].join(" "),
+        );
+        // The hand cut first (51:41: from the earlier saying up to [CUT]), then only the words said twice.
+        if let Some(asked) = offer(
+            vec![(length - start, 0, 0), (end - start, 0, length - end)],
+            head,
+        ) {
+            return asked;
+        }
     }
+    if let Some((word, restart, entries)) = lone_word {
+        let head = lone_word_head(&word, &restart);
+        // Kept first: "if the sentence reads well, keep it". Only where nothing above moved the removal.
+        if drop_before == removed_tail.len() && entries < drop_before {
+            if let Some(asked) = offer(
+                vec![
+                    (drop_before - entries, drop_after, 0),
+                    (drop_before, drop_after, 0),
+                ],
+                head,
+            ) {
+                return asked;
+            }
+        }
+    }
+    applied
+}
+
+/// An answer as the prompt spells it, `drop_before` first.
+fn quoted_answer(drop_before: &str, drop_after: &str) -> String {
+    let quote = |text: &str| serde_json::to_string(text).unwrap_or_default();
+    format!(
+        "{{\"drop_before\":{},\"drop_after\":{}}}",
+        quote(drop_before),
+        quote(drop_after)
+    )
+}
+
+/// What the model is told when asked to pick: the rule, then each way as its answer and as it would read.
+fn choice_reason(head: &str, choices: &[Choice], before: &[String], after: &[String]) -> String {
+    let ways: Vec<String> = choices
+        .iter()
+        .map(|choice| {
+            let Outcome::Applied {
+                before: off_before,
+                after: off_after,
+                leave,
+            } = choice.outcome
+            else {
+                return choice.reply.clone();
+            };
+            format!(
+                "{} reads \"{}\"",
+                choice.reply,
+                reading(before, after, (off_before, off_after, leave))
+            )
+        })
+        .collect();
+    format!(
+        "{head} {} ways are left: {}. Answer with the one that reads as one piece of speech, copied exactly",
+        match ways.len() {
+            2 => "Two".to_string(),
+            n => n.to_string(),
+        },
+        ways.join(", or ")
+    )
+}
+
+/// How the speech runs across the join after one way: a few words before the stretch that goes, what stands of
+/// BEFORE after it, and AFTER's first words after its own removal.
+fn reading(
+    before: &[String],
+    after: &[String],
+    (off_before, off_after, leave): (usize, usize, usize),
+) -> String {
+    const AROUND: usize = 10;
+    let gone = before.len() - leave - off_before;
+    let lead = &before[gone.saturating_sub(AROUND)..gone];
+    let stands = &before[before.len() - leave..];
+    let next = &after[off_after.min(after.len())..(off_after + AROUND + 2).min(after.len())];
+    let words: Vec<&str> = lead
+        .iter()
+        .chain(stands)
+        .chain(next)
+        .map(String::as_str)
+        .filter(|word| !word_list::bare(word).is_empty())
+        .collect();
+    format!("\u{2026}{}\u{2026}", words.join(" "))
+}
+
+/// The rule an answer that took the later saying out of AFTER is asked about with. 11-scaling's 51:41, asked so with
+/// both ways shown, came back once each way: both read as one piece of speech, the first stands.
+pub fn later_saying_head(taken: &str, earlier: &str) -> String {
+    format!(
+        "it removed \"{taken}\" from the start of AFTER, but BEFORE already said that (\"{earlier}\"), and the later \
+         saying is the one kept: AFTER stays whole."
+    )
+}
+
+/// The rule an answer that took one word in front of the restart is asked about with (11-scaling's 30:13 "Und", kept
+/// by hand and by the model when asked so; "Alice," in front of "Schauen wir uns nun ein Beispiel an", taken).
+pub fn lone_word_head(word: &str, restart: &str) -> String {
+    format!(
+        "it removed \"{word}\" in front of \"{restart}\", where AFTER starts again; AFTER does not say \"{word}\", so it \
+         was said once and stays if the joined sentence reads well with it."
+    )
 }
 
 /// The words at the END of each recording that the transcript fix took out of the text ([`Word::dropped`]): by
@@ -282,20 +494,45 @@ pub fn fixed_out_log(words: usize, recordings: usize) -> String {
 pub const RESTART_MATCH_WORDS: usize = 3;
 
 /// How many entries at the FRONT of the stretch removed from BEFORE were said once and stay: those before the
-/// place where AFTER's first [`RESTART_MATCH_WORDS`] words were already said. 0 when AFTER starts where the removal
-/// does, when its first words are not in the stretch (a reworded restart, an abandoned tail), or when AFTER is
-/// shorter than the match.
+/// place where AFTER's first [`RESTART_MATCH_WORDS`] words were already said, word for word or in other words
+/// ([`reworded_restart`]). 0 when AFTER starts where the removal does, when its first words are not in the stretch (an
+/// abandoned tail), or when AFTER is shorter than the match.
 ///
 /// 10-htlc, 2026-11-13: "…ergeben. Und für HTLCs ist die erste Eigenschaft entscheidend. Nur wer den Hash kennt,
 /// kann das Secret" [CUT] "Ist die erste Eigenschaft entscheidend…". The speaker picked the sentence up at "ist";
 /// the model removed it from "Und", and "Und für HTLCs" was said nowhere in the cut.
 pub fn said_once_before_restart(dropped: &[String], after: &[String]) -> usize {
+    restart_point(dropped, after)
+        // One word before the restart is a filler or the first word of the version given up, not something said
+        // once: 09-rest, "…einfacher. Gut, fassen wir zusammen…" [CUT] "Fassen wir zusammen…" kept "Gut," (cut by hand),
+        // and "Wie viele APIs dokumentieren nur den Erfolgsfall?" [CUT] "Viele APIs dokumentieren nur den Erfolgsweg."
+        // kept "Wie" in front of a statement. Whether it reads well is asked instead ([`one_word_before_restart`]).
+        .filter(|at| bare_words(&dropped[..*at]).len() >= SAID_ONCE_MIN_WORDS)
+        .unwrap_or(0)
+}
+
+/// The one word a removal takes in front of the place AFTER starts again, and the words from that place on, when
+/// exactly one word stands in front of it: whether it was said once and stays is a reading ("Und" in front of
+/// "Zero-Knowledge-Rollups liefern…" reads well; "Wie" in front of the statement "Viele APIs dokumentieren…" does
+/// not), so it is asked about rather than counted.
+pub fn one_word_before_restart(
+    dropped: &[String],
+    after: &[String],
+) -> Option<(String, String, usize)> {
+    let at = restart_point(dropped, after)?;
+    let front = bare_words(&dropped[..at]);
+    (front.len() == 1).then(|| (dropped[..at].join(" "), dropped[at..].join(" "), at))
+}
+
+/// Where in the removed stretch AFTER's first [`RESTART_MATCH_WORDS`] words were already said, word for word or in
+/// other words ([`reworded_restart`]); `None` when AFTER is shorter than the match or they are nowhere in it.
+fn restart_point(dropped: &[String], after: &[String]) -> Option<usize> {
     let again: Vec<String> = bare_words(after)
         .into_iter()
         .take(RESTART_MATCH_WORDS)
         .collect();
     if again.len() < RESTART_MATCH_WORDS {
-        return 0;
+        return None;
     }
     (1..dropped.len())
         .find(|at| {
@@ -303,12 +540,45 @@ pub fn said_once_before_restart(dropped: &[String], after: &[String]) -> usize {
             !bare_words(&dropped[*at..=*at]).is_empty()
                 && bare_words(&dropped[*at..]).starts_with(&again)
         })
-        // One word before the restart is a filler or the first word of the version given up, not something said
-        // once: 09-rest, "…einfacher. Gut, fassen wir zusammen…" [CUT] "Fassen wir zusammen…" kept "Gut," (cut by hand),
-        // and "Wie viele APIs dokumentieren nur den Erfolgsfall?" [CUT] "Viele APIs dokumentieren nur den Erfolgsweg."
-        // kept "Wie" in front of a statement.
-        .filter(|at| bare_words(&dropped[..*at]).len() >= SAID_ONCE_MIN_WORDS)
-        .unwrap_or(0)
+        // Not said word for word: a restart in other words is found by its first word and one more of the next two.
+        .or_else(|| reworded_restart(dropped, &again))
+}
+
+/// How far after AFTER's first word, in words of the removed stretch, its next words are looked for.
+pub const RESTART_REACH_WORDS: usize = 8;
+
+/// Where in the removed stretch AFTER starts again in other words: the first entry that opens with AFTER's own first
+/// word, exactly, followed within [`RESTART_REACH_WORDS`] by at least one of its next two, in order and compared as the
+/// dedupe compares words. Asked only when the first words are nowhere said word for word, so a verbatim restart keeps
+/// its place; an entry 0 match means AFTER starts where the removal does.
+///
+/// 11-scaling, 2026-11-20, two joins set by hand: "…für diese Daten. Und im März 24 kam dann mit dem Ethereum
+/// Improvement Proposal das Proto-Danksharding oder Sharding." [CUT] "Kam das Proto-Denk Sharding und das führte Blobs
+/// ein…", removed from "Und" (the hand cut kept "Und im März 24"); "…noch nicht aktiv, wobei, wenn ihr Sepolia auf
+/// Ethereum verwendet, einige Gruppen verwenden das." [CUT] "Einige Studenten verwenden das dann…", removed from
+/// "wobei" (kept by hand up to "einige"). Replayed over the 195 joins of 7 projects that removed from BEFORE, those
+/// two changed, no other.
+fn reworded_restart(dropped: &[String], again: &[String]) -> Option<usize> {
+    let (first, next) = again.split_first()?;
+    (0..dropped.len()).find(|at| {
+        let words = bare_words(&dropped[*at..]);
+        if bare_words(&dropped[*at..=*at]).first() != Some(first) {
+            return false;
+        }
+        let reach = &words[1..words.len().min(1 + RESTART_REACH_WORDS)];
+        let mut from = 0;
+        let mut found = 1;
+        for word in next {
+            if let Some(k) = reach[from..]
+                .iter()
+                .position(|w| crate::prepare_decisions::same_word(w, word))
+            {
+                found += 1;
+                from += k + 1;
+            }
+        }
+        found >= REPEAT_MIN_WORDS
+    })
 }
 
 /// The fewest words in front of a restart that [`said_once_before_restart`] keeps. Counted, not judged by their
@@ -323,7 +593,7 @@ pub const REPEAT_MIN_WORDS: usize = 2;
 /// the speaker said them twice and the answer kept the older saying: the counts that keep the later one instead,
 /// `(from BEFORE, from AFTER)`. `None` when there is no such repeat of [`REPEAT_MIN_WORDS`] or more, or when it
 /// cannot be split on whole entries. Words are compared bare ([`word_list::bare`]: letters and digits of any
-/// script, lower case), so the rule holds in every language.
+/// script, lower case), so the rule holds in every language, and loosely, as the dedupe compares them.
 ///
 /// 09-rest, 2026-11-15, three joins set by hand: "…Tiefe und Kosten einer Abfrage begrenzen." [CUT] "einer Abfrage
 /// begrenzen. Dazu kommt…" was answered `drop_after: "einer Abfrage begrenzen."` (the person kept the second
@@ -343,19 +613,91 @@ pub fn later_take_keeps_repeat(
     let taken_after = &shown_after[..drop_after];
     let before_words = bare_words(kept_before);
     let after_words = bare_words(taken_after);
+    // Loosely, as the text edit's own dedupe and restart rules compare (`prepare_decisions::same_word`): the two
+    // sayings are transcribed apart, and one of them may be the fixer's spelling and the other the recogniser's
+    // (11-scaling 09-56-09/09-57-50: "…läuft dafür das Protokoll BoLD." [CUT] "läuft dafür das Protokoll bald vorher…",
+    // answered `drop_after: "läuft dafür das Protokoll bald"`; compared exactly the run ended at "bold"/"bald" and the
+    // older saying stayed, set by hand to the later one).
+    let alike = |a: &[String], b: &[String]| {
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(x, y)| crate::prepare_decisions::same_word(x, y))
+    };
     let longest = (1..=before_words.len().min(after_words.len()))
         .rev()
-        .find(|n| before_words[before_words.len() - n..] == after_words[after_words.len() - n..])?;
+        .find(|n| {
+            alike(
+                &before_words[before_words.len() - n..],
+                &after_words[after_words.len() - n..],
+            )
+        })?;
     if longest < REPEAT_MIN_WORDS {
         return None;
     }
-    let repeat = &after_words[after_words.len() - longest..];
     // The repeat in whole entries on both sides: an entry timed as one cannot be cut in two.
     let from_before = (1..=kept_before.len())
-        .find(|n| bare_words(&kept_before[kept_before.len() - n..]) == repeat)?;
+        .find(|n| bare_words(&kept_before[kept_before.len() - n..]).len() == longest)?;
     let from_after = (1..=taken_after.len())
-        .find(|n| bare_words(&taken_after[taken_after.len() - n..]) == repeat)?;
+        .find(|n| bare_words(&taken_after[taken_after.len() - n..]).len() == longest)?;
     Some((drop_before + from_before, drop_after - from_after))
+}
+
+/// The fewest words a stretch said twice -- inside BEFORE and again where AFTER opens -- must hold to count as one.
+pub const SAID_TWICE_MIN_WORDS: usize = 3;
+
+/// Whether `words` say again what `opening` says: the same first word, and at most one other word different (the
+/// two sayings are transcribed apart: "des Channels" / "der channels", "ihm" / "ihnen"). Compared as the dedupe
+/// compares words.
+fn says_again(words: &[String], opening: &[String]) -> bool {
+    words.len() >= SAID_TWICE_MIN_WORDS
+        && words.len() == opening.len()
+        && crate::prepare_decisions::same_word(&words[0], &opening[0])
+        && words
+            .iter()
+            .zip(opening)
+            .filter(|(a, b)| !crate::prepare_decisions::same_word(a, b))
+            .count()
+            <= 1
+}
+
+/// A `drop_before` quote that is not how BEFORE ends, taken as a stretch from INSIDE BEFORE when AFTER opens with
+/// those same words again: `(stretch, leave)`, the stretch's entries and how many of BEFORE's entries stand after it.
+/// The occurrence nearest [CUT]. Anything else out of BEFORE's middle stays refused: "der aktuellste Release" quoted
+/// out of "…Das ist der aktuellste Release und wurde…" would leave "Das ist und wurde".
+pub fn said_again_inside(
+    quote: &str,
+    shown: &[String],
+    after: &[String],
+) -> Option<(usize, usize)> {
+    let wanted = bare_words(&[quote.to_string()]);
+    let opening: Vec<String> = bare_words(after).into_iter().take(wanted.len()).collect();
+    if !says_again(&wanted, &opening) {
+        return None;
+    }
+    (1..shown.len()).find_map(|leave| {
+        let end = shown.len() - leave;
+        (1..=end)
+            .find(|n| bare_words(&shown[end - n..end]) == wanted)
+            .map(|n| (n, leave))
+    })
+}
+
+/// Where inside BEFORE, within the last [`BEFORE_WORDS`] entries the request shows, the words the answer took from
+/// AFTER's start were already said: `(start, end)` entries of `before`, the occurrence nearest [CUT]. At the very end
+/// of BEFORE the repeat is [`later_take_keeps_repeat`]'s and not asked about.
+fn said_inside_before(before: &[String], taken_after: &[String]) -> Option<(usize, usize)> {
+    let taken = bare_words(taken_after);
+    let from = before.len().saturating_sub(BEFORE_WORDS);
+    (from..before.len()).rev().find_map(|start| {
+        if bare_words(&before[start..=start]).is_empty() {
+            return None;
+        }
+        (start + 1..before.len()).find_map(|end| {
+            let words = bare_words(&before[start..end]);
+            (words.len() == taken.len() && says_again(&words, &taken)).then_some((start, end))
+        })
+    })
 }
 
 /// Would the join's ceilings take these counts? Asked of a copy, so a refusal leaves the join untouched.
@@ -440,6 +782,16 @@ fn quoted_head(quote: &str, shown: &[String]) -> Option<usize> {
 fn tool_error(reply: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(reply).ok()?;
     value.get("error")?.as_str().map(str::to_string)
+}
+
+/// The line for a join asked once more because its answer went against the person's rules ([`Outcome::LookAgain`]).
+pub fn look_again_line(k: usize, reason: &str) -> String {
+    format!(">>> text edit: join {k}: asking once more -- {reason}")
+}
+
+/// The line for a second look that picked none of the ways offered: the first of them stands.
+pub fn unpicked_line(k: usize) -> String {
+    format!("!!! text edit: join {k}: the second answer picked none of the ways offered -- the first stands")
 }
 
 /// S3: the refusal line, exactly as §F1.10 words it — the join numbered, the reason, and the tail

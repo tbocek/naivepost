@@ -335,6 +335,7 @@ fn sec_06_effects_9_where_recordings_overlap_s10_the_model_passes_know_no_camera
             start: 1.0,
             end: 4.0,
             gain: None,
+            ..Default::default()
         }],
     );
     let zoomed = &suggested_zoom.effects[0];
@@ -352,6 +353,7 @@ fn sec_06_effects_9_where_recordings_overlap_s10_the_model_passes_know_no_camera
             start: 1.0,
             end: 4.0,
             gain: Some(0.5),
+            ..Default::default()
         }],
     );
     let gained = &suggested_volume.effects[0];

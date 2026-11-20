@@ -165,6 +165,7 @@ pub mod produce_screen;
 pub mod produce_stamp;
 pub mod produce_subtitles;
 /// F5.4's write side: which clips are burned, what a cue-less run says, and the sentence naming the sheet.
+pub mod produce_subtitles_only;
 pub mod produce_subtitles_run;
 pub mod produce_tag_page;
 pub mod produce_translate;
@@ -245,6 +246,7 @@ pub mod still_image;
 pub mod stop_legs;
 pub mod subprocess;
 pub mod suggest;
+pub mod sync_check;
 pub mod sync_sound;
 pub mod tab_states;
 pub mod text_gate;

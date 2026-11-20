@@ -603,24 +603,10 @@ fn f1_6_s5_the_marker_is_written_last_and_a_second_walk_skips_the_pass() {
     // already says these scenes are these scenes — so `argv.log` must not gain one line.
     let before = scene.calls().len();
     let (_drive, log) = walk(&scene);
+    // And says nothing about it: a resumed Prepare of 95 recordings printed 95 skip lines (2026-11-20).
     assert!(
-        log.iter()
-            .any(|line| line.contains("frames already extracted") && line.contains("skipping")),
-        "the skip was never said: {log:?}"
-    );
-    assert_eq!(
-        log.iter()
-            .filter(|line| line.contains("frames already extracted"))
-            .count(),
-        1,
-        "exactly one skip line: {log:?}"
-    );
-    assert_eq!(
-        log.iter()
-            .find(|line| line.contains("frames already extracted"))
-            .map(String::as_str),
-        Some(frames::already_log(LANE, grid, threshold).as_str()),
-        "the skip names the grid and threshold it matched"
+        !log.iter().any(|line| line.contains("already extracted")),
+        "the skip is silent: {log:?}"
     );
     assert_eq!(
         scene.calls().len(),

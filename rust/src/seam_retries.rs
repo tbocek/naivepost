@@ -61,6 +61,11 @@ impl Asking {
         !more_coming(self.attempt, self.retries)
     }
 
+    /// Every ask is used up: nothing more may be asked at this join.
+    pub fn spent_all(&self) -> bool {
+        self.attempt >= attempts(self.retries)
+    }
+
     /// Record a refusal against the ask just made; returns the tail for the refusal line, or `None` once every ask is used up.
     pub fn refused(&mut self) -> Option<&'static str> {
         if self.attempt >= attempts(self.retries) {

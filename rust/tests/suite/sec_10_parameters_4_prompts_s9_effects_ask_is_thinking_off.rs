@@ -89,7 +89,8 @@ fn sec_10_parameters_4_prompts_s9_effects_ask_is_thinking_off() {
             kind: "zoom".into(),
             start: 2.0,
             end: 5.0,
-            gain: None
+            gain: None,
+            ..Default::default()
         }]
     );
 

@@ -66,6 +66,7 @@ fn call(clip: u32, start: f64, end: f64) -> Call {
         start,
         end,
         gain: None,
+        ..Default::default()
     }
 }
 

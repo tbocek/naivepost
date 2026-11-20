@@ -34,6 +34,11 @@ pub struct PassInputs {
     pub context: String,
     pub tree: Option<crate::layout::Tree>,
     pub sources: Vec<String>,
+    /// The recording on each camera row (index = row), read on the window thread: what the decorations brief names a
+    /// clip's camera by.
+    pub cameras: Vec<String>,
+    /// The cameras whose own sound is off, for the sync check (05 F2.16): each one's file, clock and row.
+    pub sync_cameras: Vec<crate::sync_check::Camera>,
 }
 
 /// Read [`PassInputs`] off the window, on the window thread.
@@ -43,7 +48,94 @@ pub fn pass_inputs() -> PassInputs {
         context: ui::user_context(),
         tree: ui::narrate_session_tree(),
         sources: ui::session_sources(),
+        cameras: camera_names(),
+        sync_cameras: sync_cameras(),
     }
+}
+
+/// 05 F2.16: every footage recording whose own sound is off — its picture plays against another recording's sound,
+/// which is where the two can run out of step — with its file, the session second its file starts at (less the hand
+/// shift that slides it) and the camera row it is shown from. Read on the window thread.
+fn sync_cameras() -> Vec<crate::sync_check::Camera> {
+    let Some((root, dir)) = crate::ui::cut_session::open_roots() else {
+        return Vec::new();
+    };
+    let project = crate::ui::window_narrate::live_project();
+    let recordings = crate::ui::cut_folds::page_recordings();
+    let cut_ = crate::ui::window_preview::newest_review_cut();
+    let rows = crate::timeline::rows_for(&recordings, &cut_);
+    project
+        .sources
+        .iter()
+        .filter(|source| source.footage && source.sound_off)
+        .filter_map(|source| {
+            let stem = crate::audio_task::source_lane(&source.path);
+            let (recording, row) = recordings
+                .iter()
+                .zip(&rows)
+                .find(|(recording, _)| recording.base == stem)?;
+            Some(crate::sync_check::Camera {
+                file: crate::layout::resolve(&root, &dir, &source.path),
+                start: recording.start - crate::timeline::shift_of(&cut_, &recording.base),
+                row: *row as i32,
+                stem,
+            })
+        })
+        .collect()
+}
+
+/// 05 F2.16: the sync check over `cut_`, on a worker: each camera measured, and an audio shift placed only where its
+/// picture is off its sound. One line per camera to the log; the status says how many were shifted.
+pub fn walk_sync(inputs: &PassInputs, cut_: &crate::cut::Cut) -> PassOut {
+    let Some(tree) = inputs.tree.as_ref() else {
+        return PassOut {
+            said: String::new(),
+            cut: None,
+        };
+    };
+    let people = crate::who::read(tree)
+        .map(|who| who.people)
+        .unwrap_or_default();
+    let said = crate::textfmt::read_session(&tree.session_tsv()).unwrap_or_default();
+    let ffmpeg = crate::produce_upload_media::ffmpeg_program();
+    let (checked, lines) = crate::sync_check::check(
+        tree,
+        cut_,
+        &inputs.sync_cameras,
+        &people,
+        &said,
+        &ffmpeg,
+        &crate::cancel_leg::cancel_check_now(),
+    );
+    for line in &lines {
+        ui::log_line(line);
+    }
+    let shifted = lines
+        .iter()
+        .filter(|line| line.contains(" — shifted "))
+        .count();
+    PassOut {
+        said: crate::sync_check::summary(inputs.sync_cameras.len(), shifted),
+        cut: (checked != *cut_).then_some(checked),
+    }
+}
+
+/// The recording each camera row shows (row = index), by the page's own row rule; a row with none is "".
+fn camera_names() -> Vec<String> {
+    let recordings = crate::ui::cut_folds::page_recordings();
+    let cut_ = crate::ui::window_preview::newest_review_cut();
+    let rows = crate::timeline::rows_for(&recordings, &cut_);
+    let count = rows.iter().max().map_or(0, |row| row + 1);
+    (0..count)
+        .map(|row| {
+            recordings
+                .iter()
+                .zip(&rows)
+                .find(|(_, on)| **on == row)
+                .map(|(recording, _)| recording.base.clone())
+                .unwrap_or_default()
+        })
+        .collect()
 }
 
 /// Where a pass's walk ended: the sentence for the status line, and the cut to write when it placed something.

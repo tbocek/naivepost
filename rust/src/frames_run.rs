@@ -97,11 +97,8 @@ pub fn stage_pass(
         frames::GRID,
         frames::SCENE_THRESHOLD,
     ) {
-        log(&frames::already_log(
-            lane,
-            frames::GRID,
-            frames::SCENE_THRESHOLD,
-        ));
+        // Already extracted: nothing to say (2026-11-20: one "frames already extracted …, skipping" a recording filled the
+        // log of a resumed 95-recording Prepare).
         let renamed = rename_session_named(tree, lane, session_zero(tree))?;
         if renamed > 0 {
             log(&format!(

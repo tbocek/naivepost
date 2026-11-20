@@ -62,6 +62,18 @@ pub fn walk_after_cut(
 ) -> Vec<crate::ui::window::PassOut> {
     let mut cut_ = cut_.clone();
     let mut outs = Vec::new();
+    // 05 F2.16: the cameras' pictures are brought into step with their sound first, so the passes see the cut as it
+    // will play.
+    if !inputs.sync_cameras.is_empty() && !crate::cancel_leg::cancelled() {
+        let out = crate::ui::window::walk_sync(inputs, &cut_);
+        if !out.said.is_empty() {
+            log(&out.said);
+        }
+        if let Some(placed) = &out.cut {
+            cut_ = placed.clone();
+        }
+        outs.push(out);
+    }
     for pass in order(&inputs.policy) {
         let out = match pass {
             Pass::Captions => crate::ui::window::walk_captions(inputs, &cut_),

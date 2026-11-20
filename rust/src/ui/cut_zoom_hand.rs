@@ -598,11 +598,42 @@ pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
     let curve_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let curve_key = gtk::Label::new(Some(fx_zoom::FORM_FIELDS[4]));
     curve_key.set_xalign(0.0);
-    let curve_value = gtk::Label::new(Some(fx_zoom::CURVE_CHOICES[0]));
+    // 2026-11-20: a choice of the zoom's two curves, the record's own showing (it was a label reading "Linear").
+    let curve_value = gtk::DropDown::from_strings(&fx_zoom::ZOOM_CURVES);
     curve_value.set_widget_name("zoom-field-curve");
     curve_value.set_tooltip_text(Some(fx_zoom::CURVE_HELP));
+    let shown = fx_zoom::curve_shown(&form.curve);
+    curve_value.set_selected(
+        fx_zoom::ZOOM_CURVES
+            .iter()
+            .position(|name| *name == shown)
+            .unwrap_or(0) as u32,
+    );
     curve_row.append(&curve_key);
     curve_row.append(&curve_value);
+    {
+        let owner = window.clone();
+        curve_value.connect_selected_notify(move |choice| {
+            if CUT_PAGE.with(
+                |CutPage {
+                     zoom_form_refresh: cell,
+                     ..
+                 }| cell.get(),
+            ) || !ui::zoom_form_owner(&owner)
+            {
+                return;
+            }
+            let Some(name) = fx_zoom::ZOOM_CURVES.get(choice.selected() as usize) else {
+                return;
+            };
+            if let Some(mut form) = zoom_form_open() {
+                form.curve = name.to_string();
+                set_zoom_form(Some(form));
+            }
+            // The curve is an answer like any other: it lands at once (F3.8 S5).
+            let _ = ui::land_zoom_form(&owner);
+        });
+    }
 
     // No Apply and no Cancel (F3.8 S5): every answer lands as it is given, and ↶ Undo is the way back.
     let footer = super::cut_form_buttons::form_note("zoom");

@@ -50,10 +50,11 @@ pub fn for_clip(clip: &Clip, fx: &[Fx], src: (i32, i32), scratch: &Path) -> Buil
                 ..*sample
             })
             .collect();
-        built.video.extend(render_fx::camera_chain(
+        built.video.extend(render_fx::camera_chain_on(
             &on_clip_clock,
             clip.frame,
             clip.frame,
+            clip.fps,
         ));
     }
 

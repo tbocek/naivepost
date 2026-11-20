@@ -84,6 +84,58 @@ pub fn ask(
     )
 }
 
+/// [`ask`] for a second look: the answer is marked as one ([`joins::marked_second_look`]) before it is judged and
+/// cached, so it stands now and on every later run.
+#[allow(clippy::too_many_arguments)]
+pub fn ask_looking_again(
+    tree: &Tree,
+    user_context: &str,
+    k: usize,
+    n: usize,
+    wide: &str,
+    before: &[String],
+    after: &[String],
+    attempt: u32,
+    refused: Option<&str>,
+    cancelled: &dyn Fn() -> bool,
+) -> Answered {
+    let conf = settings::from_environment()
+        .as_ref()
+        .and_then(|paths| settings::read(paths).ok())
+        .unwrap_or_default();
+    ask_with(
+        tree,
+        &conf,
+        user_context,
+        (k, n),
+        (wide, before, after),
+        attempt,
+        refused,
+        cancelled,
+        true,
+    )
+}
+
+/// An answer filed as final under the join's input, marked as a second look, so the next run applies it without
+/// asking: the way that stands when the second look picked none of those offered.
+fn file_answer(
+    tree: &Tree,
+    user_context: &str,
+    (k, n): (usize, usize),
+    (wide, before, after): (&str, &[String], &[String]),
+    reply: &str,
+) {
+    let model = settings::from_environment()
+        .as_ref()
+        .and_then(|paths| settings::read(paths).ok())
+        .unwrap_or_default()
+        .model;
+    let system = join_system(user_context);
+    let first = joins::request(user_context, k, n, wide, before, after, None);
+    let parts = seam_parts(&system, &first, &model, 0);
+    llm_cache::store(tree, joins::STEP, &parts, &joins::marked_second_look(reply));
+}
+
 /// A join refused on every try keeps its words, and that outcome is filed under the join's input like an answer, so the next run asks nothing about an unchanged join.
 /// Only a refused ANSWER settles this way: a call that never reached the model ([`Answered::failed`]) is asked again next run.
 #[allow(clippy::too_many_arguments)]
@@ -126,6 +178,32 @@ pub fn ask_at(
     attempt: u32,
     refused: Option<&str>,
     cancelled: &dyn Fn() -> bool,
+) -> Answered {
+    ask_with(
+        tree,
+        conf,
+        user_context,
+        (k, n),
+        (wide, before, after),
+        attempt,
+        refused,
+        cancelled,
+        false,
+    )
+}
+
+/// [`ask_at`], saying whether this ask is a second look ([`ask_looking_again`]).
+#[allow(clippy::too_many_arguments)]
+fn ask_with(
+    tree: &Tree,
+    conf: &Conf,
+    user_context: &str,
+    (k, n): (usize, usize),
+    (wide, before, after): (&str, &[String], &[String]),
+    attempt: u32,
+    refused: Option<&str>,
+    cancelled: &dyn Fn() -> bool,
+    second_look: bool,
 ) -> Answered {
     let model = conf.model.clone();
     let system = join_system(user_context);
@@ -190,6 +268,11 @@ pub fn ask_at(
         }
     };
     let reply = answer_of(&sent.content_type, &sent.body);
+    let reply = if second_look {
+        joins::marked_second_look(&reply)
+    } else {
+        reply
+    };
     let outcome = judge(&reply, before, after);
     if outcome.usable() {
         let first = joins::request(user_context, k, n, wide, before, after, None);
@@ -384,8 +467,35 @@ pub fn run_seams(
         }
         let mut asking = Asking::start(retries);
         let mut last_refusal: Option<String> = None;
+        // A second look ([`Outcome::LookAgain`]): the ways the next ask may pick from. Its pick stands; anything else,
+        // and no answer at all, leaves the first of them standing, filed so the next run asks nothing.
+        let mut offered: Option<Vec<joins::Choice>> = None;
+        let mut take =
+            |outcome: Outcome, from_cached: bool, pass: &mut Pass, kept: &mut Vec<bool>| {
+                if from_cached {
+                    from_cache += 1;
+                }
+                match outcome {
+                    Outcome::Applied {
+                        before: off_before,
+                        after: off_after,
+                        leave,
+                    } => {
+                        take_off_end_leaving(kept, *seam, off_before, leave);
+                        take_off_start(kept, *seam, off_after);
+                        applied += 1;
+                        pass.logs.push(applied_log(k, n, off_before, off_after));
+                    }
+                    _ => pass.logs.push(kept_log(k, n)),
+                }
+            };
         loop {
-            let answered = ask(
+            let ask_now = if offered.is_some() {
+                ask_looking_again
+            } else {
+                ask
+            };
+            let answered = ask_now(
                 tree,
                 &project.context,
                 k,
@@ -397,26 +507,53 @@ pub fn run_seams(
                 last_refusal.as_deref(),
                 &cancelled,
             );
-            match answered.outcome {
-                Outcome::Applied {
-                    before: off_before,
-                    after: off_after,
-                } => {
-                    take_off_end(&mut kept, *seam, off_before);
-                    take_off_start(&mut kept, *seam, off_after);
-                    applied += 1;
-                    if answered.from_cache {
-                        from_cache += 1;
+            // The second look's answer counts only as one of the ways it was offered.
+            if let Some(ways) = offered.take() {
+                let picked = ways
+                    .iter()
+                    .find(|way| way.outcome == answered.outcome)
+                    .cloned();
+                let way = match picked {
+                    Some(way) => way,
+                    // A server that did not answer picked nothing either; the first way stands this run, unfiled.
+                    None if answered.failed => ways[0].clone(),
+                    None => {
+                        let first = ways[0].clone();
+                        pass.logs.push(joins::unpicked_line(k));
+                        file_answer(
+                            tree,
+                            &project.context,
+                            (k, n),
+                            (&wide, &before, &after),
+                            &first.reply,
+                        );
+                        first
                     }
-                    pass.logs.push(applied_log(k, n, off_before, off_after));
+                };
+                take(way.outcome, answered.from_cache, &mut pass, &mut kept);
+                break;
+            }
+            match answered.outcome {
+                outcome @ (Outcome::Applied { .. } | Outcome::Kept) => {
+                    take(outcome, answered.from_cache, &mut pass, &mut kept);
                     break;
                 }
-                Outcome::Kept => {
-                    if answered.from_cache {
-                        from_cache += 1;
+                Outcome::LookAgain { reason, choices } => {
+                    if asking.refused().is_none() || asking.spent_all() {
+                        let first = choices[0].clone();
+                        file_answer(
+                            tree,
+                            &project.context,
+                            (k, n),
+                            (&wide, &before, &after),
+                            &first.reply,
+                        );
+                        take(first.outcome, answered.from_cache, &mut pass, &mut kept);
+                        break;
                     }
-                    pass.logs.push(kept_log(k, n));
-                    break;
+                    pass.logs.push(joins::look_again_line(k, &reason));
+                    offered = Some(choices);
+                    last_refusal = Some(reason);
                 }
                 Outcome::Refused(reason) => {
                     if answered.failed {
@@ -584,6 +721,28 @@ pub fn take_off_end(kept: &mut [bool], seam: usize, count: usize) {
             Some(index) => kept[index] = false,
             None => break,
         }
+    }
+}
+
+/// Take `count` surviving words off the run before `seam`, past the last `leave` survivors, which stand: a stretch
+/// taken from inside BEFORE ([`Outcome::Applied`]'s `leave`). `leave` 0 is [`take_off_end`].
+pub fn take_off_end_leaving(kept: &mut [bool], seam: usize, count: usize, leave: usize) {
+    let edge = seam.min(kept.len());
+    let mut skipped = 0usize;
+    let mut taken = 0usize;
+    for index in (0..edge).rev() {
+        if taken == count {
+            break;
+        }
+        if !kept[index] {
+            continue;
+        }
+        if skipped < leave {
+            skipped += 1;
+            continue;
+        }
+        kept[index] = false;
+        taken += 1;
     }
 }
 

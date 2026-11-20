@@ -83,6 +83,7 @@ flowchart LR
 | [F2.13](05-cut.md#f213-undo-redo-revert-clear) | Undo, Redo, Revert, Clear | [05](05-cut.md) |
 | [F2.14](05-cut.md#f214-suggest-a-cut) | Suggest a cut | [05](05-cut.md) |
 | [F2.15](05-cut.md#f215-the-camera-follows-the-speaker-new) | The camera follows the speaker (new) | [05](05-cut.md) |
+| [F2.16](05-cut.md#f216-sync-check-new) | Sync check (new) | [05](05-cut.md) |
 | [F3.1](06-effects.md#f31-zoom-by-hand) | Zoom by hand | [06](06-effects.md) |
 | [F3.2](06-effects.md#f32-aspect-ratio) | Aspect ratio | [06](06-effects.md) |
 | [F3.3](06-effects.md#f33-speed-and-stop-by-hand) | Speed and stop by hand | [06](06-effects.md) |

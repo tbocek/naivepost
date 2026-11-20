@@ -70,6 +70,8 @@ struct Fake {
     /// The reply it gives, read at ask time so a test can answer the size of the batch it was actually
     /// sent — which is what `events_answer` is for.
     answer: std::sync::Arc<Mutex<String>>,
+    /// Replies given one per ask, in order, before `answer` is used ([`Fake::script`]).
+    script: std::sync::Arc<Mutex<std::collections::VecDeque<String>>>,
 }
 
 #[derive(Default)]
@@ -95,13 +97,18 @@ impl Fake {
         let recorder = asks.clone();
         let held = std::sync::Arc::new(Mutex::new(answer));
         let replies = held.clone();
+        let script = std::sync::Arc::new(Mutex::new(std::collections::VecDeque::new()));
+        let scripted = script.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { continue };
                 let recorder = recorder.clone();
                 let replies = replies.clone();
+                // Taken on the accept thread, so the asks get the script in the order they arrived.
+                let next: Option<String> = scripted.lock().expect("the script lock").pop_front();
                 std::thread::spawn(move || {
-                    let answer = replies.lock().expect("the reply lock").clone();
+                    let answer =
+                        next.unwrap_or_else(|| replies.lock().expect("the reply lock").clone());
                     if let Some(ask) = serve(stream, &answer) {
                         if let Ok(mut row) = recorder.lock() {
                             row.bodies.push(ask);
@@ -114,7 +121,13 @@ impl Fake {
             url: format!("http://127.0.0.1:{port}"),
             asks,
             answer: held,
+            script,
         }
+    }
+
+    /// Answer the next asks with `replies`, one each in order; after them, the answer the fake started with.
+    fn script(&self, replies: Vec<String>) {
+        self.script.lock().expect("the script lock").extend(replies);
     }
 
     /// Reply sizes: when set, each ask is answered with a `record_event` for exactly the frames THAT ask
@@ -721,7 +734,8 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s5_what_is_on_scree
 }
 
 /// §01's resume rule for this stage: a chunk already answered costs no request. The second walk asks
-/// nothing and says so — the cached count is what distinguishes its line from the first run's.
+/// nothing and says nothing about it (F1.7 S7: a resumed 95-recording Prepare printed ", 1 answered from the
+/// cache" once a chunk, 2026-11-20).
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s5_what_is_on_screen_costs_nothing_when_nothing_changed(
 ) {
@@ -744,11 +758,8 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s5_what_is_on_scree
     let asks = fake.asks.lock().expect("the record lock").bodies.len();
     assert_eq!(asks, 1, "the second pass made no ask at all: {asks}");
     assert!(
-        second
-            .iter()
-            .any(|line| line.contains("1 answered from the cache")
-                || line.contains("from the cache")),
-        "the pass said the answer came from the cache: {second:?}"
+        !second.iter().any(|line| line.contains("from the cache")),
+        "a cached chunk logs no line: {second:?}"
     );
     assert_eq!(
         scene
@@ -801,9 +812,11 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s5_what_is_on_scree
     );
 }
 
-/// A chunk the model would not answer whole is not written half: `finish` reporting a frame with no
-/// EVENT is put in front of the model on the next try, and only a complete answer reaches disk. Named
-/// for the row it proves, because "one EVENT per frame" is the row's own wording.
+/// A chunk the model would not answer whole is refused into the retries: `finish` reporting a frame with no
+/// EVENT is put in front of the model on the next try. When the tries run out the chunk is written with what was
+/// recorded and "same" for the rest, said with "!!!", and the stage goes on (F1.7 S5, 2026-11-20: one such chunk
+/// failed a two-hour Prepare of 11-scaling). Named for the row it proves, because "one EVENT per frame" is the row's
+/// own wording.
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s5_what_is_on_screen_refuses_a_chunk_missing_an_event(
 ) {
@@ -815,21 +828,34 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s5_what_is_on_scree
             .to_string(),
     );
     let scene = Scene::new("missing", 4, &fake.url);
-    let walked = walk(&scene, &mut |_line| {});
-    let asks = fake.waited(1).len();
-    assert!(
-        walked.is_err(),
-        "a chunk with three frames unanswered is a failure, not a quiet short file"
+    let mut log = Vec::new();
+    let walked = walk(&scene, &mut |line| log.push(line.to_string()));
+    // FRAME 1 is new the first time (free), then the same answer twice spends the two attempts.
+    let asks = fake.waited(1 + naivepost::fix_transcripts::attempts() as usize);
+    assert_eq!(
+        asks.len(),
+        1 + naivepost::fix_transcripts::attempts() as usize,
+        "the model was asked again while it made no progress"
     );
     assert!(
-        asks >= 1,
-        "the model was asked, and told what was missing on each try: {asks}"
+        asks[1]
+            .body
+            .contains("have no EVENT yet: FRAME 2, FRAME 3, FRAME 4"),
+        "and told what was missing"
     );
+    walked.expect("a stubborn chunk does not stop the stage");
     assert!(
-        !Path::new(&scene.session())
-            .join("prepare/describe/lecture/events.tsv")
-            .exists(),
-        "an incomplete answer writes no event log"
+        log.contains(&naivepost::describe_call::stood_in_log(
+            "lecture", 3, 4, 0.0
+        )),
+        "said once, with \"!!!\": {log:?}"
+    );
+    let events = scene.events();
+    let rows: Vec<&str> = events.lines().filter(|line| !line.is_empty()).collect();
+    assert_eq!(rows.len(), 4, "one row a frame: {events}");
+    assert!(
+        rows[0].ends_with("\ta slide") && rows[1..].iter().all(|row| row.ends_with("\tsame")),
+        "what was recorded, and \"same\" for the rest: {events}"
     );
 }
 
@@ -1431,14 +1457,26 @@ fn f1_7_a_reply_that_only_reads_is_answered_and_spends_no_attempt() {
     );
 }
 
-/// Reads are bounded: a model that does nothing but read still ends the chunk with a failure, after
-/// READ_ROUNDS free reads and then the usual attempts.
+/// Reads are bounded: a model that does nothing but read ends the chunk on stand-ins, after READ_ROUNDS free reads
+/// and then the usual attempts.
 #[test]
-fn f1_7_a_model_that_only_ever_reads_still_fails_the_chunk() {
+fn f1_7_a_model_that_only_ever_reads_ends_the_chunk_on_stand_ins() {
     let fake = Fake::start(only_a_read());
     let scene = Scene::new("readonly", 4, &fake.url);
-    let walked = walk(&scene, &mut |_line| {});
-    assert!(walked.is_err(), "nothing was ever recorded");
+    let mut log = Vec::new();
+    let walked = walk(&scene, &mut |line| log.push(line.to_string()));
+    walked.expect("nothing was ever recorded, and the stage still goes on");
+    assert!(
+        log.contains(&naivepost::describe_call::stood_in_log(
+            "lecture", 3, 4, 0.0
+        )),
+        "{log:?}"
+    );
+    let events = scene.events();
+    assert!(
+        events.contains("Calm; same view.") && events.contains("\tsame"),
+        "the cold first frame's line and \"same\": {events}"
+    );
     let asked = fake.waited(1).len();
     assert_eq!(
         asked,
@@ -1506,15 +1544,68 @@ fn f1_7_a_partial_reply_is_kept_and_the_open_frames_are_named() {
     }
 }
 
-/// Kept records are bounded too: a model that never closes another frame spends the attempts and fails the chunk.
+/// A model that makes one call a reply, in frame order, from FRAME 1. 11-scaling 09-38-47 (2026-11-20): the first
+/// chunk of a recording got `set_state` alone, then `record_event` FRAME 1; FRAME 1 was not one of the open frames, so
+/// that reply was no progress, spent the second attempt and failed Prepare.
 #[test]
-fn f1_7_a_model_that_never_closes_the_open_frames_still_fails_the_chunk() {
+fn f1_7_s5_a_model_that_records_one_frame_a_reply_from_frame_1_gets_there() {
+    let fake = Fake::start(only_frames(&[4]));
+    let state = r#"{"choices":[{"message":{"content":"","tool_calls":[{"function":{"name":"set_state","arguments":"{\"text\":\"a lecture on scaling\"}"}}]}}]}"#;
+    fake.script(vec![
+        state.to_string(),
+        only_frames(&[1]),
+        only_frames(&[2]),
+        only_frames(&[3]),
+    ]);
+    let scene = Scene::new("onecall", 4, &fake.url);
+    let mut log = Vec::new();
+    walk(&scene, &mut |line| log.push(line.to_string())).expect("described, not failed");
+    let asks = fake.waited(5);
+    assert_eq!(
+        asks.len(),
+        5,
+        "one ask a reply, the last one closing the chunk"
+    );
+    assert!(
+        !log.iter().any(|line| line.contains("got no EVENT")),
+        "every frame described, nothing stands in: {log:?}"
+    );
+    let events = scene.events();
+    for frame in 1..=4 {
+        assert!(
+            events.contains(&format!("frame {frame} of the take")),
+            "{events}"
+        );
+    }
+    // The retry says why FRAME 1 is not in its list, and that it may be recorded.
+    assert!(
+        asks[1]
+            .body
+            .contains("FRAME 1, the recording's first picture, stands as")
+            && asks[1].body.contains("FRAME 2, FRAME 3, FRAME 4"),
+        "{}",
+        asks[1].body
+    );
+    // Once recorded, FRAME 1 is kept and said back, so the next reply goes on to FRAME 2.
+    assert!(asks[2].body.contains("FRAME 1: frame 1 of the take"));
+}
+
+/// Kept records are bounded too: a model that never closes another frame spends the attempts, and the chunk is
+/// written with the frame it did record and "same" for frames 3 and 4.
+#[test]
+fn f1_7_a_model_that_never_closes_the_open_frames_is_written_with_stand_ins() {
     let fake = Fake::start(only_frames(&[2]));
     let scene = Scene::new("stuck", 4, &fake.url);
+    let mut log = Vec::new();
+    walk(&scene, &mut |line| log.push(line.to_string()))
+        .expect("frames 3 and 4 never got an event, and the stage goes on");
     assert!(
-        walk(&scene, &mut |_line| {}).is_err(),
-        "frames 3 and 4 never got an event"
+        log.contains(&naivepost::describe_call::stood_in_log(
+            "lecture", 2, 4, 0.0
+        )),
+        "{log:?}"
     );
+    assert!(scene.events().contains("frame 2 of the take"));
     assert_eq!(
         fake.waited(1).len(),
         1 + naivepost::fix_transcripts::attempts() as usize,

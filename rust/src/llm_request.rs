@@ -81,9 +81,61 @@ pub fn data_url(bytes: &[u8], mime: &str) -> String {
 pub fn message_parts(parts: &[Part]) -> Vec<Value> {
     parts
         .iter()
-        .map(|part| match part {
-            Part::Text(text) => json!({ "type": "text", "text": text }),
-            Part::Image(url) => json!({ "type": "image_url", "image_url": { "url": url } }),
+        .filter_map(|part| match part {
+            Part::Text(text) => Some(json!({ "type": "text", "text": text })),
+            Part::Image(url) => Some(json!({ "type": "image_url", "image_url": { "url": url } })),
+            Part::Call { .. } => None,
+        })
+        .collect()
+}
+
+/// The messages as the wire carries them. An assistant turn's [`Part::Call`]s go out as its `tool_calls`, each with
+/// an id, and every `tool` message after it carries the id of the next call in order: without them the model reads
+/// anonymous answers to calls it was never shown making.
+pub fn wire_messages(messages: &[Message]) -> Vec<Value> {
+    let mut waiting: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+    messages
+        .iter()
+        .enumerate()
+        .map(|(index, message)| {
+            let mut out = json!({
+                "role": message.role,
+                "content": message_parts(&message.parts),
+            });
+            let calls: Vec<Value> = message
+                .parts
+                .iter()
+                .filter_map(|part| match part {
+                    Part::Call { name, args } => Some((name, args)),
+                    _ => None,
+                })
+                .enumerate()
+                .map(|(k, (name, args))| {
+                    let id = format!("call_{index}_{k}");
+                    waiting.push_back(id.clone());
+                    json!({
+                        "id": id,
+                        "type": "function",
+                        "function": { "name": name, "arguments": args },
+                    })
+                })
+                .collect();
+            if !calls.is_empty() {
+                out["tool_calls"] = json!(calls);
+                let said = message
+                    .parts
+                    .iter()
+                    .any(|part| matches!(part, Part::Text(text) if !text.trim().is_empty()));
+                if !said {
+                    out["content"] = json!("");
+                }
+            }
+            if message.role == "tool" {
+                if let Some(id) = waiting.pop_front() {
+                    out["tool_call_id"] = json!(id);
+                }
+            }
+            out
         })
         .collect()
 }
@@ -106,10 +158,7 @@ pub fn body(
     };
     let mut body = json!({
         "model": model,
-        "messages": messages.iter().map(|message| json!({
-            "role": message.role,
-            "content": message_parts(&message.parts),
-        })).collect::<Vec<Value>>(),
+        "messages": wire_messages(messages),
         "top_p": TOP_P,
         "top_k": TOP_K,
         "min_p": MIN_P,

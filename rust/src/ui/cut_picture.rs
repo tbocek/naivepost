@@ -345,32 +345,7 @@ pub fn recording_at(
     row: usize,
     t: f64,
 ) -> Option<&timeline::Recording> {
-    let rows = timeline::rows_for(recordings, &ui::window::newest_review_cut());
-    let on_row: Vec<&timeline::Recording> = recordings
-        .iter()
-        .zip(rows)
-        .filter(|(_, at)| *at == row)
-        .map(|(recording, _)| recording)
-        .collect();
-    let pool: Vec<&timeline::Recording> = if on_row.is_empty() {
-        recordings.iter().collect()
-    } else {
-        on_row
-    };
-    let distance = |r: &timeline::Recording| {
-        if t < r.start {
-            r.start - t
-        } else if t > r.end {
-            t - r.end
-        } else {
-            0.0
-        }
-    };
-    pool.into_iter().min_by(|a, b| {
-        distance(a)
-            .partial_cmp(&distance(b))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    })
+    timeline::recording_on_row(recordings, &ui::window::newest_review_cut(), row, t)
 }
 
 fn session_tree() -> Option<layout::Tree> {

@@ -161,20 +161,19 @@ pub fn merge_publish(held: Option<Publish>, on_disk: &Publish) -> Publish {
     }
 }
 
-/// The file a footage clip at session second `at` is cut from, and the second inside it to seek to: the
-/// recording whose span holds `at`, resolved against the project, `at` counted from that recording's start
-/// (plus the cut's hand shift for it). Several recordings must not all come from the first footage row.
-fn footage_file(snap: &Snapshot, at: f64) -> Option<(String, f64)> {
+/// The file a footage clip at session second `at` shown from camera row `cam` is cut from, and the second inside it
+/// to seek to: the recording on that row holding `at` ([`crate::timeline::recording_on_row`], the Cut page's own
+/// rule), resolved against the project, `at` counted from that recording's start (plus the cut's hand shift for it).
+/// Several recordings must not all come from the first footage row (2026-11-20: two cameras over one hour rendered
+/// every scene from the first camera listed).
+fn footage_file(snap: &Snapshot, at: f64, cam: i32) -> Option<(String, f64)> {
     let resolve = |stored: &str| {
         crate::layout::resolve(snap.tree.dir(), snap.tree.dir(), stored)
             .to_string_lossy()
             .to_string()
     };
-    let recording = snap
-        .recordings
-        .iter()
-        .find(|rec| rec.start <= at + 1e-6 && at < rec.end)
-        .or_else(|| snap.recordings.iter().rfind(|rec| rec.start <= at));
+    let recording =
+        crate::timeline::recording_on_row(&snap.recordings, &snap.cut, cam.max(0) as usize, at);
     if let Some(rec) = recording {
         if let Some(source) = snap
             .sources
@@ -255,7 +254,8 @@ pub fn render_half(
                     .as_ref()
                     .and_then(|wav| crate::voice_ref::wav_seconds(std::path::Path::new(wav)))
             },
-            // S5's picture input: an insert reads its own asset; footage and a `copy:` stretch read the first footage recording.
+            // S5's picture input: an insert reads its own asset; footage and a `copy:` stretch read the recording on the
+            // scene's camera row.
             source_file: &|clip| {
                 if clip.source.is_empty() || clip.source.starts_with("copy:") {
                     let from = clip
@@ -263,7 +263,7 @@ pub fn render_half(
                         .strip_prefix("copy:")
                         .and_then(|second| second.parse().ok())
                         .unwrap_or(clip.seg_s);
-                    return footage_file(snap, from);
+                    return footage_file(snap, from, clip.cam);
                 }
                 // `Seg::insert_asset` is the one path rule of §1; the clip carries the same spelling.
                 Some(
@@ -283,7 +283,7 @@ pub fn render_half(
             base_of: &|seg: &crate::cut::Seg| {
                 // Footage is named by the recording the clip starts in, the file its encode opens.
                 let path = if seg.ins.is_empty() || seg.ins.starts_with("copy:") {
-                    footage_file(snap, seg.s)
+                    footage_file(snap, seg.s, seg.cam)
                         .map(|(path, _)| path)
                         .unwrap_or_default()
                 } else {

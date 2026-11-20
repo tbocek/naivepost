@@ -150,6 +150,18 @@ pub fn retimed(
             ));
             words[first].start = from;
             words[first].end = to;
+        } else if let Some(onset) =
+            crate::edges::late_first_word(&spans, f64::NEG_INFINITY, |a, b| {
+                peak(source.as_str(), a, b)
+            })
+        {
+            let first = mine[0];
+            logs.push(format!(
+                ">>> words: \u{201c}{}\u{201d} was placed after its sound had started -- moved to where the sound starts ({})",
+                words[first].written,
+                mm_ss(onset)
+            ));
+            words[first].start = onset;
         }
         for row in 1..mine.len() {
             let this = mine[row];

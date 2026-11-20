@@ -430,7 +430,7 @@ fn draw_words(cr: &cairo::Context, boxes: &[PaintedBox]) {
         if text.is_empty() {
             continue;
         }
-        crate::produce_upload_print::draw_text_box(cr, text, *x, *y, *bw, *bh, 1.0);
+        crate::produce_upload_print::draw_thumbnail_words(cr, text, *x, *y, *bw, *bh);
     }
 }
 
@@ -635,9 +635,11 @@ fn session_frames(tree: &crate::layout::Tree) -> Option<SessionFrames> {
     // A paint asks this once per slot: a look at each folder's stamp says whether the frames can have changed, where
     // walking every recording's frames again took 65 ms a paint on a 24,000-frame lecture.
     let stamps = crate::ui::cut_picture_cache::folder_stamps(tree, &stems);
+    let cut = crate::ui::window_preview::newest_review_cut();
+    let cameras_now = scene_cameras(&cut);
     let held = PAGE.with(|ProducePage { session_frames, .. }| session_frames.borrow().clone());
-    if let Some((at, frames)) = held {
-        if at == stamps {
+    if let Some((at, shown_from, frames)) = held {
+        if at == stamps && shown_from == cameras_now {
             return Some(frames);
         }
     }
@@ -648,7 +650,7 @@ fn session_frames(tree: &crate::layout::Tree) -> Option<SessionFrames> {
         .map(|source| source.path.rsplit('/').next().unwrap_or(&source.path))
         .collect();
     let zero = crate::clock::clock(&names).zero;
-    let mut frames = Vec::new();
+    let mut cameras: Vec<(String, Vec<(f64, std::path::PathBuf)>)> = Vec::new();
     let mut complete = true;
     // Every folder is asked in this one pass: stopping at the first still coming listed them one per repaint.
     for stem in &stems {
@@ -656,6 +658,7 @@ fn session_frames(tree: &crate::layout::Tree) -> Option<SessionFrames> {
             complete = false;
             continue;
         };
+        let mut frames = Vec::new();
         for path in paths {
             let Some(name) = path.file_stem().and_then(|n| n.to_str()) else {
                 continue;
@@ -664,15 +667,33 @@ fn session_frames(tree: &crate::layout::Tree) -> Option<SessionFrames> {
                 frames.push((seconds, path));
             }
         }
+        frames.sort_by(|a, b| a.0.total_cmp(&b.0));
+        cameras.push((stem.clone(), frames));
     }
     if !complete {
         return None;
     }
+    // Inside a scene, the camera the cut shows there: the run's own rule, so the plate is the picture the run prints on.
+    let frames = crate::produce_upload_media::shown_frames(&cut, &cameras);
     let frames: SessionFrames = std::rc::Rc::new(frames);
     PAGE.with(|ProducePage { session_frames, .. }| {
-        *session_frames.borrow_mut() = Some((stamps, frames.clone()))
+        *session_frames.borrow_mut() = Some((stamps, cameras_now, frames.clone()))
     });
     Some(frames)
+}
+
+/// Which camera each kept scene is shown from, and the rows pinned: what decides whose frame a second shows.
+fn scene_cameras(cut: &crate::cut::Cut) -> String {
+    let mut key: String = cut
+        .segs
+        .iter()
+        .filter(|seg| !seg.is_insert())
+        .map(|seg| format!("{}-{}@{};", seg.s, seg.e, seg.cam))
+        .collect();
+    let mut pins: Vec<_> = cut.rows.iter().collect();
+    pins.sort();
+    key.push_str(&format!("{pins:?}"));
+    key
 }
 
 /// A frame listing landed: the page's plates paint again.

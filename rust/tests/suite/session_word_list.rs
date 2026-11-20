@@ -46,6 +46,33 @@ fn envelope(buckets: &[(f64, f64, i32)]) -> impl Fn(&str, f64, f64) -> Option<i3
     }
 }
 
+/// F1.13 S2 with F2.14 S2a's late first word: a recording's first word stamped inside a voice already speaking starts
+/// where that voice does, said once. 11-scaling 09-44-30's shape: the voice from 0.28, the stamp at 1.26.
+#[test]
+fn f1_13_s2_a_first_word_stamped_after_its_voice_started_starts_with_it() {
+    let mut list = glued_from(&[
+        ("Zero-Knowledge-Rollups", 1.26, 1.74),
+        ("liefern", 1.74, 2.14),
+        ("zu", 2.14, 2.30),
+    ]);
+    let loud = envelope(&[(0.0, 0.28, 0), (0.28, 1.26, 120), (1.26, 2.30, 200)]);
+    let logs = words::retimed(&mut list, loud);
+    assert!(
+        (list[0].start - 0.28).abs() < 0.011,
+        "from where the voice starts: {}",
+        list[0].start
+    );
+    assert_eq!(list[0].end, 1.74, "its end stands");
+    assert_eq!(
+        logs,
+        vec![format!(
+            ">>> words: \u{201c}Zero-Knowledge-Rollups\u{201d} was placed after its sound had started -- moved to where \
+             the sound starts ({})",
+            mm_ss(list[0].start)
+        )]
+    );
+}
+
 // --- S1: tokens become words -----------------------------------------------------------------------
 
 #[test]
@@ -128,7 +155,8 @@ fn f1_13_s2_a_word_on_almost_no_sound_is_timed_at_the_end_of_the_word_before() {
     ]);
     // The median is over every word of this recording: peaks 120, 120, 10 and 130 put the middle at 120,
     // and "Geld." peaks at a tenth of that.
-    let loud = envelope(&[(9.0, 13.9, 120), (13.9, 14.2, 10), (19.5, 21.0, 130)]);
+    // The sound starts with the first word: a voice already speaking before it would move it (F2.14 S2a).
+    let loud = envelope(&[(10.0, 13.9, 120), (13.9, 14.2, 10), (19.5, 21.0, 130)]);
     let logs = words::retimed(&mut list, loud);
 
     let geld = &list[2];

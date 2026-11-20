@@ -94,7 +94,7 @@ pub struct Materials<'a> {
     /// F4.3 step 1 ("grow the clip … never past the footage"): footage seconds left past this segment. `0.0` means unknown, so only the ceiling applies.
     pub footage_left: &'a dyn Fn(&Seg) -> f64,
     /// S5: the file one clip reads its picture from, and the second inside it the encode seeks to. Footage and a `copy:`
-    /// stretch read the first footage recording; an insert its asset. `None` skips the encode rather than giving ffmpeg no input.
+    /// stretch read the recording on the clip's camera row (`Clip::cam`); an insert its asset. `None` skips the encode rather than giving ffmpeg no input.
     pub source_file: &'a dyn Fn(&render::Clip) -> Option<(String, f64)>,
     /// §8 bullet 4: does this session have tape at all? A join is dipped only where sound can be read off a recording.
     pub on_recording: bool,
@@ -197,7 +197,7 @@ pub fn video_stem() -> &'static str {
     "final"
 }
 
-fn container_ext(settings: &Produce) -> &'static str {
+pub fn container_ext(settings: &Produce) -> &'static str {
     match settings.container {
         Container::Mp4 => "mp4",
         Container::Mkv => "mkv",
@@ -428,6 +428,10 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         .filter(|code| is_track_code(code.trim()))
         .collect(),
         // The walk re-reads this through `plan.translated`; the stale sweep must use the SAME answer.
+        // The session's own language rides along: the mux tags the original track with it and the translation leg
+        // never translates into it (2026-11-20: left at its default, empty, the interview's English track went out
+        // tagged `und`, with no name).
+        session_language: mats.cues.session_language.clone(),
         ..Default::default()
     };
     for (clip, (start, _len)) in clips.iter().zip(render::produced_clocks(&clips).iter()) {

@@ -359,20 +359,29 @@ fn f5_6_s1_a_long_brief_folds_and_points_at_get_lines() {
         folded.contains("get_lines"),
         "the fold tells the model where to read more"
     );
-    // Folding keeps FOLDED_LINES per side per clip rather than all ten, so the brief sheds most of what it
-    // would have carried. The bound itself is only the trigger to fold, not a ceiling on the result: with
-    // 10 kB lines kept, a folded brief is still long, and that is the model's problem to read, not the
-    // app's to truncate mid-sentence.
+    // The bound is a ceiling, not only the trigger: a request over the budget is refused before the model sees it
+    // (11-scaling, 2026-11-20: 164 270 characters, no upload text). So the fold goes from FOLDED_LINES a clip down
+    // to the clip headings alone, and lines are never cut mid-sentence: 1 000 characters hold no 10 kB line.
     let would_have = 20 * 2 * 10 * 10_000;
     assert!(
         folded.len() * 2 < would_have,
         "folding shed less than half of the {would_have} chars: {}",
         folded.len()
     );
-    // Each clip kept only FOLDED_LINES of each side.
-    let seen_count = folded.matches("SEEN:").count();
+    assert_eq!(folded.matches("SEEN").count(), 0, "headings alone");
     assert_eq!(
-        seen_count,
+        folded.matches("CLIP ").count(),
+        20,
+        "every clip still named"
+    );
+    // With room for three lines a clip, each clip keeps FOLDED_LINES of each side.
+    let three = up::brief(
+        &many,
+        &[line(0.0, "a line")],
+        20 * 2 * up::FOLDED_LINES * 10_100 + 5_000,
+    );
+    assert_eq!(
+        three.matches("SEEN:").count(),
         20 * up::FOLDED_LINES,
         "each clip folded to FOLDED_LINES events"
     );
@@ -1649,6 +1658,65 @@ fn f5_6_s1_what_a_clip_saw_is_on_the_session_clock() {
     assert!(
         !brief.contains("SAID: EVENT"),
         "an EVENT row is not something said:\n{brief}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// f5_6_s7_capitals_stay_inside_their_box — the thumbnail's words are measured in the font, not counted at an
+/// average letter: an all-capitals title in a box half the picture wide prints wholly inside it. 2026-11-20: "WHO
+/// AUTHORIZED THE AGENT?" in the right half of the interview's thumbnail ran off the picture's edge, because the
+/// shared fit counts 0.58 em a letter and bold capitals run wider.
+#[test]
+fn f5_6_s7_capitals_stay_inside_their_box() {
+    let dir = std::env::temp_dir().join(format!("np-caps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (plain, out) = (dir.join("plain.png"), dir.join("printed.png"));
+    naivepost::produce_upload_print::flat_png_for_test(&plain, 1280, 720, 0.5)
+        .expect("a grey picture");
+    // The interview's own band: the right half, from x 614 to 1254 px.
+    let band = naivepost::project::TitleBox {
+        cx: 0.73,
+        cy: 0.27,
+        wf: 0.5,
+        hf: 0.4,
+    };
+    naivepost::produce_upload_print::print_words(
+        &plain,
+        &out,
+        &[],
+        "WHO AUTHORIZED THE AGENT?",
+        &band,
+    )
+    .expect("printed");
+    let mut file = std::fs::File::open(&out).expect("the printed picture");
+    let mut printed = cairo::ImageSurface::create_from_png(&mut file).expect("a PNG");
+    let (wide, high, stride) = (printed.width(), printed.height(), printed.stride());
+    let data = printed.data().expect("pixels").to_vec();
+    let box_right = ((band.cx + band.wf / 2.0) * f64::from(wide)).ceil() as i32;
+    let box_left = ((band.cx - band.wf / 2.0) * f64::from(wide)).floor() as i32;
+    let (mut inside, mut outside) = (0, 0);
+    for row in 0..high {
+        for col in 0..wide {
+            let at = (row * stride + col * 4) as usize;
+            let (b, g, r) = (data[at], data[at + 1], data[at + 2]);
+            let inked = (r > 240 && g > 240 && b > 240) || (r < 40 && g < 40 && b < 40);
+            if !inked {
+                continue;
+            }
+            if col < box_left || col >= box_right {
+                outside += 1;
+            } else {
+                inside += 1;
+            }
+        }
+    }
+    assert!(
+        inside > 500,
+        "the words are printed: {inside} inked pixels in the box"
+    );
+    assert_eq!(
+        outside, 0,
+        "and not one letter or edge leaves the box ({box_left}..{box_right} px)"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

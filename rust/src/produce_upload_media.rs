@@ -326,6 +326,50 @@ pub fn jpeg_ladder(
     sizes
 }
 
+/// The extracted frames the cut SHOWS, oldest first (05 F2.10): `cameras` is each footage source's frames, named by
+/// its stem. Inside a kept scene only the frames of the camera it is shown from (`Seg::cam`) stand — each camera's row
+/// is the Cut page's ([`crate::timeline::rows_for`], pins first) over the span its frames cover; a row no camera is on
+/// keeps them all. A second outside every kept scene keeps every camera's frames, as before. One rule for the run's
+/// thumbnail, the page's plates and Set Thumbnail (2026-11-20: every camera's frames stood at every second, so a
+/// `frame:` entry inside the guest's scene showed the host, the first camera listed).
+pub fn shown_frames(
+    cut: &crate::cut::Cut,
+    cameras: &[(String, Vec<(f64, PathBuf)>)],
+) -> Vec<(f64, PathBuf)> {
+    let spans: Vec<crate::timeline::Recording> = cameras
+        .iter()
+        .map(|(stem, frames)| crate::timeline::Recording {
+            base: stem.clone(),
+            start: frames.first().map_or(0.0, |(at, _)| *at),
+            end: frames.last().map_or(0.0, |(at, _)| *at),
+        })
+        .collect();
+    let rows = crate::timeline::rows_for(&spans, cut);
+    let mut scenes: Vec<(f64, f64, usize)> = cut
+        .segs
+        .iter()
+        .filter(|seg| !seg.is_insert() && seg.e > seg.s)
+        .map(|seg| (seg.s, seg.e, seg.cam.max(0) as usize))
+        .collect();
+    scenes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let shown_row = |at: f64| -> Option<usize> {
+        let after = scenes.partition_point(|(s, _, _)| *s <= at);
+        let (_, e, row) = *scenes.get(after.checked_sub(1)?)?;
+        (at < e && rows.contains(&row)).then_some(row)
+    };
+    let mut out: Vec<(f64, PathBuf)> = Vec::new();
+    for ((_, frames), on) in cameras.iter().zip(&rows) {
+        out.extend(
+            frames
+                .iter()
+                .filter(|(at, _)| shown_row(*at).is_none_or(|row| row == *on))
+                .cloned(),
+        );
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
 /// Every frame this session has on disk, as `(produced-clock moment, path)` pairs for `entry_file`; `listed` is [`listed_frames`] per source with each moment already moved onto the produced clock by the caller.
 /// Duplicates collapse: the moment makes an instant, not the file name a second source writes it into.
 pub fn frame_files(listed: &[(f64, PathBuf)]) -> Vec<(f64, PathBuf)> {

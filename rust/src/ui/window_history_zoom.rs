@@ -560,7 +560,9 @@ pub fn land_zoom_form(window: &adw::ApplicationWindow) -> String {
         stay,
         trans: read("zoom-field-fade-in", stored.trans),
         tout: read("zoom-field-fade-out", stored.tout),
-        curve: fx_zoom::CURVE_CHOICES[0].to_string(),
+        // The curve the form holds (its choice stores it as it is made; 2026-11-20: this read "Linear" whatever the
+        // record had, so any answer in the form flattened an eased zoom).
+        curve: stored.curve.clone(),
         // The box came from the drag; it is carried through untouched, never re-derived here.
         cx: stored.cx,
         cy: stored.cy,

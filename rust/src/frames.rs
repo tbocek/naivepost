@@ -43,11 +43,6 @@ pub fn marker_matches(found: Option<(f64, f64)>, grid: f64, threshold: f64) -> b
     }
 }
 
-/// S1: the skip, said out loud.
-pub fn already_log(base: &str, grid: f64, threshold: f64) -> String {
-    format!(">>> [{base}] frames already extracted ({grid} s grid, {threshold} scene threshold), skipping")
-}
-
 /// S2: ffmpeg's arguments for the whole-video scene pass.
 pub fn scene_pass_plan() -> Vec<String> {
     // The threshold is deliberately not passed to ffmpeg: `scdet=threshold=0` reports every frame's
@@ -242,8 +237,8 @@ where
 
     let found = requests::read_frames_marker(tree, source)?;
     if marker_matches(found, grid, threshold) {
+        // A recording extracted before says nothing (2026-11-20; see `frames_run`).
         out.skipped = true;
-        out.logs.push(already_log(base, grid, threshold));
         return Ok(out);
     }
 

@@ -190,7 +190,10 @@ pub fn ask_at_over(
             tools: clip_pass_ask::offered_with(Tool::SetClipSpeed),
             model: &conf.model,
             system: &speeds_system(context),
-            user: &user_message_over(clips, captioned, total, rows, lanes),
+            user: &clip_pass_ask::with_context(
+                context,
+                &user_message_over(clips, captioned, total, rows, lanes),
+            ),
             attempt,
             batch,
             parse: &parse_speeds,
@@ -212,7 +215,7 @@ pub fn cache_file_for_test(
         tree,
         STEP,
         &speeds_system(context),
-        &user_message(clips, captioned, total),
+        &clip_pass_ask::with_context(context, &user_message(clips, captioned, total)),
         model,
         attempt,
     )

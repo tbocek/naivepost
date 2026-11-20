@@ -99,9 +99,9 @@ fn f3_1_s3_defaults() {
     );
     assert_eq!(placed.cam, 1);
     assert!(!placed.stay);
-    // §06#1: a zoom has no width field, and linear ease writes no key.
+    // §06#1: a zoom has no width field. A new zoom eases in and out (2026-11-20); a record with no `ease` key is Linear.
     assert_eq!(placed.wf, None);
-    assert_eq!(placed.ease, naivepost::fx_record::LINEAR_EASE);
+    assert_eq!(placed.ease, zoom::EASE_IN_OUT);
     // Staying arrives with no glides.
     let staying = zoom::new_zoom((0.5, 0.5, 1.0), 30.0, 2.0, true, 0);
     assert!((staying.trans + staying.tout) == 0.0);
@@ -224,7 +224,7 @@ fn f3_1_s4_the_form() {
     );
     assert_eq!(
         zoom::CURVE_HELP,
-        "the shape both fades travel in. Straight is all there is so far\u{2026}"
+        "the shape both fades travel in. Ease in-out starts gently, is quickest in the middle and settles; Linear goes at one speed"
     );
     // The footer is read off spec/img/06-zoom.png; §A.1 does not spell it.
     assert_eq!(
@@ -423,7 +423,11 @@ fn f3_1_s3c_form_from_drag_carries_the_defaults() {
     assert!(!plain.stay, "no shape chosen means nothing to reframe into");
     // The line it was armed at, not the box's position or midnight.
     assert_eq!(plain.at, 81.0);
-    assert_eq!(plain.curve, zoom::CURVE_CHOICES[0]);
+    assert_eq!(
+        plain.curve,
+        zoom::ZOOM_CURVES[0],
+        "a new zoom eases in and out (2026-11-20)"
+    );
     // Half the source in each direction: the centre lands mid-frame, hf half the height.
     assert!((plain.cx - 0.5).abs() < 1e-9, "{}", plain.cx);
     assert!((plain.cy - 0.5).abs() < 1e-9, "{}", plain.cy);

@@ -11,17 +11,19 @@ use crate::produce_runs as runs;
 use crate::ui::produce_page;
 use crate::ui::produce_page_state::{ProducePage, PAGE};
 
-/// [`session_frame_files`] over stems already taken: the folder listing, which a worker may do.
-fn frames_of(stems: &[String]) -> Vec<(f64, std::path::PathBuf)> {
+/// [`session_frame_files`] over stems already taken: the folder listing, which a worker may do; inside a scene only
+/// the camera the cut shows there ([`crate::produce_upload_media::shown_frames`]).
+fn frames_of(stems: &[String], cut: &crate::cut::Cut) -> Vec<(f64, std::path::PathBuf)> {
     let tree = crate::ui::produce_languages::session_tree();
-    let mut out: Vec<(f64, std::path::PathBuf)> = Vec::new();
     let zero = crate::frames_run::session_zero(&tree);
-    for base in stems {
-        out.extend(crate::produce_upload_media::listed_frames(
-            &tree.frames_dir(base),
-            zero,
-        ));
-    }
+    let cameras: Vec<(String, Vec<(f64, std::path::PathBuf)>)> = stems
+        .iter()
+        .map(|base| {
+            let frames = crate::produce_upload_media::listed_frames(&tree.frames_dir(base), zero);
+            (base.clone(), frames)
+        })
+        .collect();
+    let out = crate::produce_upload_media::shown_frames(cut, &cameras);
     // One rule for "the same picture twice": two cameras showing the same instant is one image to send.
     crate::produce_upload_media::frame_files(&out)
 }
@@ -50,11 +52,12 @@ pub fn set_thumbnail_from_button(window: &adw::ApplicationWindow, index: usize) 
     produce_page::refresh(window);
     // The stems and the size read the live cut, so they are taken here; the folders are listed on the worker.
     let stems = frame_source_stems();
+    let cut = crate::ui::window_preview::newest_review_cut();
     let size = thumb_size();
     on_worker(
         window,
         "",
-        move |legs| set_thumbnail_walk(&path, &frames_of(&stems), size, legs),
+        move |legs| set_thumbnail_walk(&path, &frames_of(&stems, &cut), size, legs),
         land_outcome,
     );
 }

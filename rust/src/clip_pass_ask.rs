@@ -52,7 +52,12 @@ impl<C> Asked<C> {
     }
 }
 
-pub fn run<C>(tree: &Tree, conf: &Conf, cancel: &dyn Fn() -> bool, pass: &Pass<C>) -> Asked<C> {
+pub fn run<C: PartialEq>(
+    tree: &Tree,
+    conf: &Conf,
+    cancel: &dyn Fn() -> bool,
+    pass: &Pass<C>,
+) -> Asked<C> {
     let (model, system, user) = (pass.model, pass.system, pass.user);
     // A retry asks with the same two messages, so it needs its own cache slot: without one the second round
     // would be served the reply that was just rejected (§6).
@@ -161,6 +166,76 @@ pub fn run<C>(tree: &Tree, conf: &Conf, cancel: &dyn Fn() -> bool, pass: &Pass<C
     }
     // §2's loop from here: each call is RUN against the batch, so a refusal comes back as the tool's own sentence and is SAID.
     let mut batch = pass.batch.clone();
+    // A call repeated in one answer is the same work asked twice: it is placed once.
+    let mut placed: Vec<C> = Vec::new();
+    for call in calls_of(&reply) {
+        if !placed.contains(&call) {
+            placed.push(call);
+        }
+    }
+    let finished = reply
+        .tool_calls
+        .iter()
+        .any(|call| call.name == Tool::Finish.name());
+    if placed.is_empty() && !finished {
+        // Only reads (2026-11-20: the decorations model asked `get_frames` for two clips first, and the pass ended
+        // there with nothing placed): the calls are answered and the model asked on, through the captions' own loop,
+        // until it places its work or calls `finish`. An answer that places something still ends the ask in one
+        // request (§F3.11 counts them).
+        let first = crate::tool_loop::Turn {
+            content: reply.content.clone(),
+            calls: reply.tool_calls.clone(),
+            finish: false,
+        };
+        let mut collected: Vec<C> = Vec::new();
+        // The write calls as they came, so the cache keeps an answer a replay reads the same way.
+        let mut answered: Vec<crate::exchanges::ToolCall> = Vec::new();
+        let looped = crate::clip_rules_tools_leg::run_over_batch_from(
+            pass.step,
+            &first,
+            two_messages(system, user),
+            &offered,
+            &mut batch,
+            &mut |conversation, tools| {
+                let body = conversation_body(pass.step, model, conversation, Some(tools))?;
+                let sent = chat(&body)?;
+                let round = llm_request::reply_from(&sent.content_type, &sent.body)
+                    .map_err(|reason| format!("{}: {reason}", pass.step))?;
+                // A call repeated in a later round is the same work asked twice (the decorations model re-sent one
+                // zoom twice after the finish nudge): it is placed once.
+                for (call, raw) in round
+                    .tool_calls
+                    .iter()
+                    .filter(|call| call.name == pass.tool.name())
+                    .filter_map(|raw| {
+                        let args = serde_json::from_str::<serde_json::Value>(&raw.args).ok()?;
+                        Some(((pass.call_of_args)(&args)?, raw))
+                    })
+                {
+                    if !collected.contains(&call) {
+                        collected.push(call);
+                        answered.push(raw.clone());
+                    }
+                }
+                Ok(crate::tool_loop::Turn {
+                    content: round.content.clone(),
+                    calls: round.tool_calls.clone(),
+                    finish: round
+                        .tool_calls
+                        .iter()
+                        .any(|call| call.name == Tool::Finish.name()),
+                })
+            },
+        );
+        for line in &looped.run.logs {
+            crate::ui::window::log_line(line);
+        }
+        keep(&llm_request::Reply {
+            tool_calls: answered,
+            ..Default::default()
+        });
+        return Asked::answered(collected);
+    }
     // The frames a model may aim at are only this far apart: §3.7's `get_frames` walks the batch's
     // grid, and a default 1 s spread would name pictures this session never extracted.
     for line in crate::clip_rules_tools_leg::answer_calls(&reply.tool_calls, &mut batch) {
@@ -169,7 +244,7 @@ pub fn run<C>(tree: &Tree, conf: &Conf, cancel: &dyn Fn() -> bool, pass: &Pass<C
     keep(&reply);
     // A call this pass can already answer ENDS the ask: the model has its result, so no second request goes out
     // (§F3.11 counts batches by rows in `requests.tsv`).
-    Asked::answered(calls_of(&reply))
+    Asked::answered(placed)
 }
 
 /// The SYSTEM for one job: the house rules cut to its section, its wording, and the precedence rule only when
@@ -330,6 +405,16 @@ pub fn cache_file(
 ) -> PathBuf {
     let key = llm_cache::key(&cache_parts(system, user, model, attempt)).unwrap_or_default();
     tree.cache_llm(step, &key)
+}
+
+/// The User Context ahead of a pass's brief, as the captions message and every other job carry it (the system
+/// message's precedence rule announces it and ends in a colon). 2026-11-20: the decorations and speeds briefs left it
+/// out, so the rule pointed at nothing and an Interview's "zooms come 1.3 closer …" never reached the model.
+pub fn with_context(context: &str, user: &str) -> String {
+    if context.trim().is_empty() {
+        return user.to_string();
+    }
+    format!("{}\n\n{user}", context.trim())
 }
 
 pub fn two_messages(system: &str, user: &str) -> Vec<Message> {
