@@ -61,6 +61,9 @@ pub fn stage(project: &crate::project::Project) -> Stage {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Job {
     pub id: String,
+    /// What the service took the job as: `rife` from a frame-interpolation service, nothing (or another word) from one
+    /// that does something else with the pictures ([`not_interpolation`]).
+    pub mode: String,
     pub state: String,
     pub received: u64,
     pub done: u64,
@@ -73,7 +76,13 @@ pub struct Job {
 /// one could only be polled at `api/jobs//`.
 pub fn parse_job(body: &str) -> Option<Job> {
     let value: serde_json::Value = serde_json::from_str(body).ok()?;
-    let text = |key: &str| value.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let text = |key: &str| {
+        value
+            .get(key)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
     let number = |key: &str| value.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
     let id = text("id");
     if id.is_empty() {
@@ -81,6 +90,7 @@ pub fn parse_job(body: &str) -> Option<Job> {
     }
     Some(Job {
         id,
+        mode: text("mode"),
         state: value.get("state")?.as_str()?.to_string(),
         received: number("received"),
         done: number("done"),
@@ -88,6 +98,24 @@ pub fn parse_job(body: &str) -> Option<Job> {
         error: text("error"),
         last: text("last"),
     })
+}
+
+/// S4: a job the service did not take as `rife` is not this stage's: the server at the address does something else
+/// with pictures. 2026-11-20: the address of 11-scaling's server had become a deblur-only service ("Deblur a video"),
+/// which took the job with no mode and ran its generative LTX workflow over it; had its ComfyUI not been missing a
+/// node, the lecture's pictures would have been replaced by a deblur made for another video's prompt.
+pub fn not_interpolation(lane: &str, base: &str, job: &Job) -> Option<String> {
+    if job.mode == "rife" {
+        return None;
+    }
+    let took = match job.mode.as_str() {
+        "" => "a job with no mode".to_string(),
+        other => format!("a \"{other}\" job"),
+    };
+    Some(format!(
+        "{lane}: the video server at {base} does not smooth video -- it took the job as {took}, not \"rife\", \
+         so nothing was sent; point Settings \u{b7} Video at a frame-interpolation server, or clear it to skip smoothing"
+    ))
 }
 
 /// The body that opens a job: the whole video, on its own frame rate, repeated frames filled (the service's
@@ -219,7 +247,12 @@ impl Service {
             Some(bytes) => request.send(bytes),
             None => request.send_empty(),
         }
-        .map_err(|why| format!("the video server at {} is not reachable -- {why}", self.base))?;
+        .map_err(|why| {
+            format!(
+                "the video server at {} is not reachable -- {why}",
+                self.base
+            )
+        })?;
         let status = response.status().as_u16();
         let text = response
             .into_body()
@@ -227,14 +260,24 @@ impl Service {
             .map_err(|why| format!("{url}: {why}"))?;
         // 409 is the service's "already that far" on an upload: its body still says where it stands.
         if status >= 400 && status != 409 {
-            return Err(format!("the video server at {} answered {status}: {}", self.base, text.trim()));
+            return Err(format!(
+                "the video server at {} answered {status}: {}",
+                self.base,
+                text.trim()
+            ));
         }
         Ok(text)
     }
 
     fn job(&self, method: &str, path: &str, body: Option<&[u8]>) -> Result<Job, String> {
         let text = self.call(method, path, body)?;
-        parse_job(&text).ok_or_else(|| format!("the video server at {} answered no job: {}", self.base, text.trim()))
+        parse_job(&text).ok_or_else(|| {
+            format!(
+                "the video server at {} answered no job: {}",
+                self.base,
+                text.trim()
+            )
+        })
     }
 
     fn download(&self, id: &str, to: &Path) -> Result<(), String> {
@@ -249,40 +292,63 @@ impl Service {
         }
         let response = request.call().map_err(|why| format!("{url}: {why}"))?;
         if response.status().as_u16() >= 400 {
-            return Err(format!("{url}: the video server answered {}", response.status().as_u16()));
+            return Err(format!(
+                "{url}: the video server answered {}",
+                response.status().as_u16()
+            ));
         }
         let mut reader = response.into_body().into_reader();
-        let mut file = std::fs::File::create(to).map_err(|why| format!("{}: {why}", to.display()))?;
+        let mut file =
+            std::fs::File::create(to).map_err(|why| format!("{}: {why}", to.display()))?;
         let mut chunk = vec![0u8; 1 << 20];
         loop {
-            let read = reader.read(&mut chunk).map_err(|why| format!("{url}: {why}"))?;
+            let read = reader
+                .read(&mut chunk)
+                .map_err(|why| format!("{url}: {why}"))?;
             if read == 0 {
                 return Ok(());
             }
-            file.write_all(&chunk[..read]).map_err(|why| format!("{}: {why}", to.display()))?;
+            file.write_all(&chunk[..read])
+                .map_err(|why| format!("{}: {why}", to.display()))?;
         }
     }
 }
 
 /// The Settings test: is the service there, and does it speak the job API?
 pub fn test(server: &str, key: &str) -> Result<String, String> {
-    let service = Service { base: server.trim().to_string(), key: key.to_string() };
+    let service = Service {
+        base: server.trim().to_string(),
+        key: key.to_string(),
+    };
     if service.base.is_empty() {
         return Err("no video server set".to_string());
     }
     let text = service.call("GET", "api/state", None)?;
-    let value: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|_| format!("{} did not answer as the frame-interpolation service does", service.base))?;
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|_| {
+        format!(
+            "{} did not answer as the frame-interpolation service does",
+            service.base
+        )
+    })?;
     let jobs = value.get("jobs").and_then(|v| v.as_array()).map(Vec::len);
     let problems: Vec<String> = value
         .get("problems")
         .and_then(|v| v.as_array())
-        .map(|list| list.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
+        .map(|list| {
+            list.iter()
+                .filter_map(|p| p.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default();
     match (jobs, problems.is_empty()) {
-        (Some(jobs), true) => Ok(format!("the frame-interpolation service answers, {jobs} job(s) on it")),
+        (Some(jobs), true) => Ok(format!(
+            "the frame-interpolation service answers, {jobs} job(s) on it"
+        )),
         (Some(_), false) => Err(format!("the service reports: {}", problems.join("; "))),
-        (None, _) => Err(format!("{} did not answer as the frame-interpolation service does", service.base)),
+        (None, _) => Err(format!(
+            "{} did not answer as the frame-interpolation service does",
+            service.base
+        )),
     }
 }
 
@@ -296,17 +362,42 @@ pub fn run_task(
     let paths = settings::from_environment()
         .ok_or("nowhere to keep the settings -- neither XDG_CONFIG_HOME nor HOME is set")?;
     let conf = settings::read(&paths).unwrap_or_default();
-    let service = Service { base: conf.video_server.trim().to_string(), key: conf.video_key.clone() };
-    if service.base.is_empty() {
+    if conf.video_server.trim().is_empty() {
         return Ok(());
     }
     let session = crate::startup::open_dir();
-    let tree = Tree::new(&session).map_err(|_| format!("{}: not a project folder", session.display()))?;
-    let source = task.args.first().cloned().ok_or("the smooth row names no source")?;
-    let lane = crate::audio_task::source_lane(&source);
-    let path = crate::layout::resolve(tree.dir(), tree.dir(), &source);
+    let tree =
+        Tree::new(&session).map_err(|_| format!("{}: not a project folder", session.display()))?;
+    let source = task
+        .args
+        .first()
+        .cloned()
+        .ok_or("the smooth row names no source")?;
+    smooth_source(&tree, &conf, &source, log, reached)
+}
+
+/// [`run_task`] once the settings and the project are read: one recording, `source` as the project names it.
+pub fn smooth_source(
+    tree: &Tree,
+    conf: &settings::Conf,
+    source: &str,
+    log: &mut impl FnMut(&str),
+    reached: &mut dyn FnMut(f64, &str),
+) -> Result<(), String> {
+    let service = Service {
+        base: conf.video_server.trim().to_string(),
+        key: conf.video_key.clone(),
+    };
+    if service.base.is_empty() {
+        return Ok(());
+    }
+    let lane = crate::audio_task::source_lane(source);
+    let path = crate::layout::resolve(tree.dir(), tree.dir(), source);
     if !path.exists() {
-        return Err(format!("{lane}: no video to smooth -- {} is not there", path.display()));
+        return Err(format!(
+            "{lane}: no video to smooth -- {} is not there",
+            path.display()
+        ));
     }
     // Only a copy inside the project is ever written over.
     if !path.starts_with(tree.dir()) {
@@ -314,7 +405,7 @@ pub fn run_task(
     }
     let ffmpeg = crate::separate_media::program(&conf.ffmpeg);
     let seconds = crate::run_stages::probe_duration(&conf.ffmpeg, &path, log)?;
-    let holds = crate::frames_run::scan_holds(&tree, &ffmpeg, &lane, &path, seconds, &mut |_| {})?;
+    let holds = crate::frames_run::scan_holds(tree, &ffmpeg, &lane, &path, seconds, &mut |_| {})?;
     if !crate::holds::worth_smoothing(&holds, seconds) {
         return Ok(());
     }
@@ -329,12 +420,25 @@ pub fn run_task(
     let shown = path.display().to_string();
     let rate = subprocess::run(
         &ffprobe,
-        &["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "default=nw=1:nk=1", &shown],
+        &[
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=r_frame_rate",
+            "-of",
+            "default=nw=1:nk=1",
+            &shown,
+        ],
         |_| {},
     )?;
     let fps = frame_rate(&rate).ok_or_else(|| format!("{lane}: ffprobe answered no frame rate"))?;
 
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     // What goes up is the picture alone, in an MP4: the service counts the frames it owes from the file's
     // length, and a recording whose sound outlasts its picture by a few frames (every OBS recording here)
     // failed its last check ("the joined video is not 1343 frames from time 0 (… 1340)"). The sound is not
@@ -344,8 +448,14 @@ pub fn run_task(
     let plan = picture_only_args(&path, &upload);
     let owned: Vec<&str> = plan.iter().map(String::as_str).collect();
     subprocess::run(&ffmpeg, &owned, |_| {})?;
-    let size = std::fs::metadata(&upload).map_err(|why| format!("{}: {why}", upload.display()))?.len();
-    let opened = service.job("POST", "api/jobs", Some(job_request(&name, size, fps).as_bytes()));
+    let size = std::fs::metadata(&upload)
+        .map_err(|why| format!("{}: {why}", upload.display()))?
+        .len();
+    let opened = service.job(
+        "POST",
+        "api/jobs",
+        Some(job_request(&name, size, fps).as_bytes()),
+    );
     let mut job = match opened {
         Ok(job) => job,
         Err(why) => {
@@ -358,9 +468,16 @@ pub fn run_task(
         let _ = service.call("POST", &format!("api/jobs/{id}/cancel"), None);
         let _ = service.call("DELETE", &format!("api/jobs/{id}"), None);
     };
+    // Before a byte goes up: whatever else the service would do with the pictures, they are not to replace these.
+    if let Some(why) = not_interpolation(&lane, &service.base, &job) {
+        abandon(&service);
+        let _ = std::fs::remove_file(&upload);
+        return Err(why);
+    }
 
     let sent = (|| -> Result<(), String> {
-        let mut file = std::fs::File::open(&upload).map_err(|why| format!("{}: {why}", upload.display()))?;
+        let mut file =
+            std::fs::File::open(&upload).map_err(|why| format!("{}: {why}", upload.display()))?;
         let mut at = job.received;
         while at < size && job.state == "uploading" {
             if cancelled() {
@@ -368,9 +485,15 @@ pub fn run_task(
             }
             let take = UPLOAD_SLICE.min(size - at) as usize;
             let mut slice = vec![0u8; take];
-            file.seek(SeekFrom::Start(at)).map_err(|why| format!("{}: {why}", upload.display()))?;
-            file.read_exact(&mut slice).map_err(|why| format!("{}: {why}", upload.display()))?;
-            job = service.job("PUT", &format!("api/jobs/{id}/upload?offset={at}"), Some(&slice))?;
+            file.seek(SeekFrom::Start(at))
+                .map_err(|why| format!("{}: {why}", upload.display()))?;
+            file.read_exact(&mut slice)
+                .map_err(|why| format!("{}: {why}", upload.display()))?;
+            job = service.job(
+                "PUT",
+                &format!("api/jobs/{id}/upload?offset={at}"),
+                Some(&slice),
+            )?;
             at = job.received.max(at + take as u64).min(size);
             reached(0.05 * at as f64 / size as f64, "sending");
         }
@@ -387,9 +510,15 @@ pub fn run_task(
         match job.state.as_str() {
             "done" => break,
             "failed" | "cancelled" => {
-                let why = if job.error.is_empty() { job.last.clone() } else { job.error.clone() };
+                let why = if job.error.is_empty() {
+                    job.last.clone()
+                } else {
+                    job.error.clone()
+                };
                 let _ = service.call("DELETE", &format!("api/jobs/{id}"), None);
-                return Err(format!("{lane}: the video server could not smooth it -- {why}"));
+                return Err(format!(
+                    "{lane}: the video server could not smooth it -- {why}"
+                ));
             }
             _ => {}
         }
@@ -405,7 +534,9 @@ pub fn run_task(
     let result = path.with_extension("smooth.part.mp4");
     let muxed = path.with_extension(format!(
         "smooth.part.{}",
-        path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "mkv".into())
+        path.extension()
+            .map(|e| e.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "mkv".into())
     ));
     service.download(&id, &result)?;
     let _ = service.call("DELETE", &format!("api/jobs/{id}"), None);
@@ -416,8 +547,12 @@ pub fn run_task(
     made?;
 
     // The recording as it was is kept, once; the smoothed one takes its name and its time.
-    let before_dir = path.parent().map(|dir| dir.join(BEFORE_DIR)).unwrap_or_else(|| PathBuf::from(BEFORE_DIR));
-    std::fs::create_dir_all(&before_dir).map_err(|why| format!("{}: {why}", before_dir.display()))?;
+    let before_dir = path
+        .parent()
+        .map(|dir| dir.join(BEFORE_DIR))
+        .unwrap_or_else(|| PathBuf::from(BEFORE_DIR));
+    std::fs::create_dir_all(&before_dir)
+        .map_err(|why| format!("{}: {why}", before_dir.display()))?;
     let kept = before_dir.join(&name);
     let stamped = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
     if kept.exists() {
@@ -433,10 +568,11 @@ pub fn run_task(
     }
     // The sound's curve is kept under the file's size and time, and the size is new: without this the Cut page
     // finds no curve for a smoothed recording.
-    crate::wave_build::ensure(&tree, &lane, &path, &mut |_| {})?;
+    crate::wave_build::ensure(tree, &lane, &path, &mut |_| {})?;
     let _ = std::fs::remove_file(tree.frames_dir(&lane).join(crate::frames_run::HOLDS_FILE));
-    let after = crate::frames_run::scan_holds(&tree, &ffmpeg, &lane, &path, seconds, &mut |_| {})?;
-    std::fs::write(&marker, marker_text(&path)).map_err(|why| format!("{}: {why}", marker.display()))?;
+    let after = crate::frames_run::scan_holds(tree, &ffmpeg, &lane, &path, seconds, &mut |_| {})?;
+    std::fs::write(&marker, marker_text(&path))
+        .map_err(|why| format!("{}: {why}", marker.display()))?;
     log(&done_log(&lane, holds.len(), after.len()));
     Ok(())
 }

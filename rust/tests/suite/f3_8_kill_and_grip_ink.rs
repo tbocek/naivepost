@@ -1,15 +1,13 @@
-// F3.8 S1/S3 — the two press affordances a lane bar has to SHOW, not only answer.
+// F3.8 S1/S3 — the press affordances an effect's bar has to SHOW, not only answer.
 //
-// §A.9 states both against the bar's DRAWN width: end grips when it is ≥ `fx_band::GRIP_MIN_PX` (30) and the ✕
-// in its MIDDLE when ≥ `fx_band::KILL_MIN_PX` (32). The rules were answered on press all along; what was missing
-// was the ink — `cut_lane_paint::paint_bar` drew a wash, an edge, a mark and a caption and no cross at all, so
-// `shots/06-lane.png` (which is painted by that same door through `cut_tracks`) showed bars with nothing to
-// press, and in the widget lane the ✕ button sat AFTER the full-width ink in a horizontal box, so GTK laid it
-// out past the bar's right edge instead of over its middle.
+// §A.9 states both against the bar's DRAWN width: end grips when it is ≥ `fx_band::GRIP_MIN_PX` (30), a ✕ when it is
+// ≥ `fx_band::KILL_MIN_PX` (32). Since 2026-11-20 the ✕ is not ink in the bar's middle any more (that was the strip
+// under the preview, which is gone): it is a ROUND ✕ on the band at the bar's right end, clear of the end's grip, a
+// badge like the selection's and a scene's — ringed under the pointer, a click takes the effect out. The bar's own
+// caption stops short of it.
 //
-// So these checks read PIXELS off the shared painter (`painted_surface_for_test`, the door built for exactly
-// this) and, in the wire check, measure where the kill button actually lands inside its bar. One application,
-// one entry `#[test]`, no sleeps — the shape `band_hold_widgets.rs` uses.
+// So these checks read PIXELS off the shared painters (`painted_surface_for_test` for a bar, `cut_tracks::paint` for
+// the band) and press the ✕ through the band's own click. One application, one entry `#[test]`, no sleeps.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::LazyLock;
@@ -20,9 +18,10 @@ use naivepost::cut::{Cut, EffectKind, Fx, Seg};
 use naivepost::fx_band;
 use naivepost::fx_lane;
 use naivepost::ui;
+use naivepost::ui::cut_band_marks::Mark;
 
 use crate::common;
-use common::{release_last_window, settle, status_text, widget_in};
+use common::{release_last_window, settle, status_text};
 
 /// A row tall, the height the lane lays every bar at.
 const ROW_H: f64 = 26.0;
@@ -81,17 +80,6 @@ fn any_white_in(data: &[u8], width: i32, row: i32, from: i32, to: i32) -> bool {
     (from.max(0)..to.min(width)).any(|x| whiteish(rgb(data, width, x, row)))
 }
 
-/// The bar's own mark glyph, asked of the same door the painter uses so a check never hardcodes "⊕" and drifts
-/// when the marks change: the mark is white ink too, and naming it says WHERE the white pixels a narrow bar is
-/// allowed to carry actually are.
-fn mark_of_zoom() -> String {
-    naivepost::ui::cut_lane_paint::mark_of(&Fx {
-        kind: "zoom".into(),
-        ..Default::default()
-    })
-    .to_string()
-}
-
 fn zoom_view(width: f64) -> naivepost::ui::cut_lane_paint::BarView {
     let effect = Fx {
         kind: "zoom".into(),
@@ -102,57 +90,37 @@ fn zoom_view(width: f64) -> naivepost::ui::cut_lane_paint::BarView {
     naivepost::ui::cut_lane_paint::view_for(&effect, width, ROW_H)
 }
 
-/// S3 (`The ✕ in the band's middle (≥ 32 px)`): a wide bar draws its cross CENTRED, not merely somewhere.
-fn f3_8_s3_a_wide_bar_draws_its_cross_in_the_middle() {
-    let view = zoom_view(200.0);
-    let (data, width, height) = paint(&view);
-    let middle = height / 2;
-    let centre = width / 2;
-    assert!(
-        any_white_in(&data, width, middle, centre - 3, centre + 4),
-        "no white cross within 3 px of the bar's middle ({centre}) on row {middle}"
-    );
-    // And it is the MIDDLE that carries it: far from the centre of a zoom bar there is only wash and the mark.
-    assert!(
-        !any_white_in(&data, width, middle, centre + 40, centre + 70),
-        "white pixels 40-70 px right of centre mean the glyph is not centred"
-    );
-}
-
-/// S3: under `killMinPx` there is no cross to find, and the drawn rule cannot drift from the threshold.
-fn f3_8_s3_a_bar_under_killminpx_draws_no_cross() {
+/// S3 (2026-11-20): a wide bar carries NO cross in its middle — the ✕ is the band's round badge at its right end — and
+/// its caption stops short of that badge's room.
+fn f3_8_s3_a_wide_bar_has_no_cross_in_its_middle() {
     assert_eq!(fx_band::KILL_MIN_PX, 32.0);
     assert!(fx_band::kill_open(32.0), "32 px opens the kill");
     assert!(!fx_band::kill_open(31.9), "and 31.9 does not");
-
-    let narrow = fx_band::KILL_MIN_PX - 1.0;
-    let view = zoom_view(narrow);
-    let (_, width, _) = paint(&view);
+    let view = zoom_view(200.0);
+    let (data, width, height) = paint(&view);
+    let (middle, centre) = (height / 2, width / 2);
     assert!(
-        !fx_band::kill_open(view.width),
-        "the door opened for a {} px bar",
-        view.width
+        !any_white_in(&data, width, middle, centre - 6, centre + 7),
+        "white ink in the bar's middle: the old cross is still drawn"
     );
-    // A bar under the threshold gets no cross of its own. It IS too narrow to print a caption (§A.8 uses
-    // `GRIP_MIN_PX`), but its MARK glyph is white ink and on a 31 px bar it reaches past the middle — so what is
-    // pinned is measured, not assumed: the same width with NO mark and no text (so nothing but wash and edge) may
-    // not be white at its centre, while the wide bar must be.
-    let bare = paint(&naivepost::ui::cut_lane_paint::BarView {
-        mark: "",
-        text: String::new(),
-        ..zoom_view(narrow)
-    });
+    // A caption long enough to reach the end is cut before the round ✕'s room.
+    let words = Fx {
+        kind: "text".into(),
+        t: 0.0,
+        dur: 50.0,
+        text: "WWWWWWWWWWWWWWWWWWWWWW".into(),
+        ..Default::default()
+    };
+    let long = naivepost::ui::cut_lane_paint::view_for(&words, 120.0, ROW_H);
+    let (data, width, height) = paint(&long);
+    let room = naivepost::ui::cut_band_marks::CROSS_ROOM_PX as i32;
     assert!(
-        !any_white_in(&bare.0, bare.1, bare.2 / 2, width / 2 - 2, width / 2 + 3),
-        "a {} px bar carrying only its wash shows white at its middle, where {:?} would have to be blamed",
-        narrow as i32,
-        mark_of_zoom()
+        any_white_in(&data, width, height / 2, 20, width - room),
+        "the caption is drawn"
     );
-    // And the wide bar proves the cross really is there where this one has none.
-    let wide = paint(&zoom_view(200.0));
     assert!(
-        any_white_in(&wide.0, wide.1, wide.2 / 2, wide.1 / 2 - 3, wide.1 / 2 + 4),
-        "the 200 px bar has no cross to compare against"
+        (0..height).all(|row| !any_white_in(&data, width, row, width - room + 1, width - 3)),
+        "the caption runs under the round ✕ at the bar's right end"
     );
 }
 
@@ -188,10 +156,10 @@ fn f3_8_s1_a_bar_with_grips_shows_two_end_ticks() {
         at_left < 400,
         "the left grip column reads as untouched wash: {at_left}"
     );
-    // The ticks are AT THE ENDS: the middle of such a bar carries the cross, not a tick.
+    // The ticks are AT THE ENDS: the middle of such a bar is wash, neither a tick nor a cross.
     assert!(
-        whiteish(rgb(&data, width, width / 2, middle)),
-        "the middle row should hold the cross, not bare wash"
+        !whiteish(rgb(&data, width, width / 2, middle)),
+        "the middle row should be bare wash"
     );
 
     // Under the grip threshold neither end is grabbable, so neither is marked.
@@ -262,59 +230,65 @@ fn two_records() -> Cut {
     }
 }
 
-/// S3 through the page: the ✕ a person SEES is the ink in the bar's middle, and the button that answers the
-/// press sits over that same middle — then removing takes the record out and one ↶ puts it back.
+/// The band's pixel at `(x, y)` as the page paints it now.
+fn band_rgb(x: f64, y: f64) -> (u8, u8, u8) {
+    let scene = ui::cut_view::band_scene_for();
+    let (w, h) = (x as i32 + 20, y as i32 + 20);
+    let mut surface =
+        gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, w, h).expect("surface");
+    {
+        let cr = gtk::cairo::Context::new(&surface).expect("context");
+        ui::cut_tracks::paint(&cr, &scene, f64::from(w), f64::from(h));
+    }
+    surface.flush();
+    let stride = surface.stride();
+    let data = surface.data().expect("pixels");
+    rgb(&data, stride / 4, x.round() as i32, y.round() as i32)
+}
+
+/// S3 through the page: the round ✕ a person SEES at the bar's right end is the mark that removes it — then one ↶
+/// puts it back.
 fn f3_8_s3_the_cross_in_a_bar_is_the_button_that_removes_it(app: &adw::Application) {
     let cut = two_records();
     let window = common::cut_page(app, &cut);
     ui::refresh_effects_lane(&window);
     settle();
 
-    let bar = common::widget(&window, "fx-bar-0");
+    let bar =
+        common::band_mark(&window, |mark| matches!(mark, Mark::Bar(0))).expect("the zoom's bar");
+    let (x, y, w, h) = bar.rect.expect("a bar is a box");
+    let cross = common::band_mark(&window, |mark| matches!(mark, Mark::EffectCross(0)))
+        .expect("the wide bar carries its round ✕");
     assert!(
-        widget_in(&window, "fx-remove-0").is_some(),
-        "the 200 px bar carries no kill target"
+        cross.x > x + w - 26.0 && cross.x < x + w - 6.0 && (cross.y - (y + h / 2.0)).abs() <= 1.0,
+        "the ✕ stands at the bar's right end, clear of its grip: bar {:?}, ✕ at {}",
+        bar.rect,
+        cross.x
     );
-    assert!(
-        widget_in(&window, "fx-remove-1").is_none(),
-        "the 20 px bar offered a kill the rules refuse"
-    );
-    // The ink is the bar's main child, so the overlay is exactly as wide as the wash (the ✕ overlaps, never adds).
+    let narrow = common::band_mark(&window, |mark| matches!(mark, Mark::Bar(1)))
+        .and_then(|placed| placed.rect)
+        .map(|(_, _, w, _)| w)
+        .unwrap_or(0.0);
     assert_eq!(
-        bar.first_child()
-            .map(|child| child.widget_name().to_string()),
-        Some("fx-bar-paint-0".to_string()),
-        "the bar lost its ink when it became an overlay"
+        common::band_mark(&window, |mark| matches!(mark, Mark::EffectCross(1))).is_some(),
+        fx_band::kill_open(narrow),
+        "the {narrow} px bar offers a ✕ exactly when the rule does"
     );
-
-    // Where the kill target actually landed, measured in the window's own coordinates. Headless and unallocated
-    // these rects can come back empty, and then the alignment is asked of the layout property instead — both say
-    // the same thing: the target is centred over its bar, which a Box could not do.
-    let kill = common::widget(&window, "fx-remove-0");
-    // Both widgets live in this window's tree, so their bounds — each relative to its own nearest surface
-    // ancestor — are directly comparable. Unallocated headless they can come back empty, and then the centring is
-    // asked of the layout property instead: same claim, one of the two always answers.
-    let bar_rect = bar.compute_bounds(&window);
-    let kill_rect = kill.compute_bounds(&window);
-    if let (Some(b), Some(k)) = (bar_rect, kill_rect) {
-        let bar_mid = b.x() + b.width() / 2.0;
-        let kill_mid = k.x() + k.width() / 2.0;
-        assert!(
-            (bar_mid - kill_mid).abs() <= 3.0,
-            "the kill target sits {:.1} px off its bar's middle ({bar_mid} vs {kill_mid})",
-            (bar_mid - kill_mid).abs()
-        );
-    } else {
-        assert_eq!(
-            kill.halign(),
-            gtk::Align::Center,
-            "unallocated headless, and the kill target is not centred either"
-        );
-    }
+    // Painted: white ink on the cross's arm, a dark round plate just inside its rim.
+    let arm = band_rgb(cross.x + 2.0, cross.y + 2.0);
+    let plate = band_rgb(
+        cross.x,
+        cross.y - naivepost::ui::cut_band_marks::PLATE_R + 1.5,
+    );
+    assert!(whiteish(arm), "the ✕'s white arm: {arm:?}");
+    assert!(
+        u32::from(plate.0) + u32::from(plate.1) + u32::from(plate.2) < 360,
+        "its round dark plate: {plate:?}"
+    );
 
     // Press it: the state the logic test checks, not a painted pixel.
     let before = ui::window_preview::newest_review_cut().fx.len();
-    common::click(&window, "fx-remove-0");
+    common::band_click(cross.x, cross.y);
     assert_eq!(
         ui::window_preview::newest_review_cut().fx.len(),
         before - 1,
@@ -330,14 +304,6 @@ fn f3_8_s3_the_cross_in_a_bar_is_the_button_that_removes_it(app: &adw::Applicati
         ui::window_preview::newest_review_cut().fx.len(),
         before,
         "one ↶ did not bring it back"
-    );
-    // And the bar survived the round trip with its ink still its own.
-    assert_eq!(
-        common::widget(&window, "fx-bar-0")
-            .first_child()
-            .map(|child| child.widget_name().to_string()),
-        Some("fx-bar-paint-0".to_string()),
-        "after undo the bar no longer carries its ink"
     );
     RAN_WIRE.store(true, Ordering::SeqCst);
     window.close();
@@ -358,8 +324,7 @@ fn f3_8_s3_the_lane_draws_the_targets_it_answers() {
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");
 
-    f3_8_s3_a_wide_bar_draws_its_cross_in_the_middle();
-    f3_8_s3_a_bar_under_killminpx_draws_no_cross();
+    f3_8_s3_a_wide_bar_has_no_cross_in_its_middle();
     f3_8_s1_a_bar_with_grips_shows_two_end_ticks();
     f3_8_s3_a_label_tag_draws_neither();
     common::one_app_round(round);

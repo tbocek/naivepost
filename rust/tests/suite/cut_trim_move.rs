@@ -1,9 +1,7 @@
 // F2.8 (Trim and move) — spec/05-cut.md F2.8.
-// One test per step: dragging a clip's border and what the drop joins back to (S1), what the right button
-// picks up and how far it may go (S2), and what an unmoved press is (S3). Every rule is a plain function in
-// naivepost::cut_trim, so nothing here needs a widget or a display.
-
-use std::collections::BTreeMap;
+// One test per step: dragging a clip's border and what the drop joins back to (S1), and the slide rule a held
+// clip's frame nudge moves by (F2.4). Every rule is a plain function in naivepost::cut_trim, so nothing here
+// needs a widget or a display. (The right-drag slide was removed 2026-11-19.)
 
 use naivepost::cut::Seg;
 use naivepost::cut_select;
@@ -230,93 +228,10 @@ fn f2_8_s1_a_join_never_crosses_a_camera_or_takes_an_insert() {
     );
 }
 
-/// F2.8 (Trim and move) S2: the right button takes the first thing the flowchart finds — recording, then wave
-/// strip, then the marked seconds, then one scene, then the row.
+/// F2.4 (a held clip nudged by the frame keys): a scene slides along its recording — length kept, clear of
+/// neighbours, flush within eight pixels.
 #[test]
-fn f2_8_s2_the_right_press_takes_the_first_thing_it_finds() {
-    let everything = trim::Press {
-        recorders_band: Some("2026-09-16 17-26-20"),
-        wave_strip: Some("own"),
-        selection: Some((12.0, 20.0)),
-        selected: vec![3],
-        inside_selection: true,
-        on_border: false,
-        scene: Some(3),
-        row: 1,
-    };
-    assert_eq!(
-        trim::slide_for(&everything),
-        trim::Slide::Recording("2026-09-16 17-26-20".into()),
-        "the recorders' band outranks everything"
-    );
-
-    let strip = trim::Press {
-        recorders_band: None,
-        ..everything.clone()
-    };
-    assert_eq!(
-        trim::slide_for(&strip),
-        trim::Slide::Recording("own".into()),
-        "then the wave strip under the pointer"
-    );
-
-    let marked = trim::Press {
-        recorders_band: None,
-        wave_strip: None,
-        ..everything.clone()
-    };
-    assert_eq!(
-        trim::slide_for(&marked),
-        trim::Slide::Selection(vec![3]),
-        "the marked seconds, even over a green bar"
-    );
-
-    let on_border = trim::Press {
-        on_border: true,
-        ..marked.clone()
-    };
-    assert_eq!(
-        trim::slide_for(&on_border),
-        trim::Slide::Scene(3),
-        "unless the press is on a border, which trims"
-    );
-
-    let one = trim::Press {
-        selection: None,
-        selected: vec![],
-        inside_selection: false,
-        ..marked.clone()
-    };
-    assert_eq!(
-        trim::slide_for(&one),
-        trim::Slide::Scene(3),
-        "then the scene under the pointer"
-    );
-
-    let row = trim::Press {
-        scene: None,
-        ..one.clone()
-    };
-    assert_eq!(
-        trim::slide_for(&row),
-        trim::Slide::Row(1),
-        "else the whole camera row along the clock"
-    );
-
-    // A selection with nothing in it is not a press inside one: falling through to the row would move
-    // footage nobody marked.
-    let empty = trim::Press {
-        selected: vec![],
-        scene: None,
-        ..marked.clone()
-    };
-    assert_eq!(trim::slide_for(&empty), trim::Slide::Row(1));
-}
-
-/// F2.8 (Trim and move) S2: a scene slides along its recording — length kept, clear of neighbours, flush within
-/// eight pixels.
-#[test]
-fn f2_8_s2_a_scene_slides_along_its_keeping_its_length_and_flushes() {
+fn f2_4_a_held_clip_slides_along_its_recording_keeping_its_length_and_flushes() {
     // P.eng.minPieceSeconds' cousin SNAP_PX is the 8 px reach; at 40 px/s that is 0.2 s.
     let segs = neighbours();
     let reach = cut_select::SNAP_PX / 40.0;
@@ -372,10 +287,9 @@ fn f2_8_s2_a_scene_slides_along_its_keeping_its_length_and_flushes() {
     );
 }
 
-/// F2.8 (Trim and move) S2: one Undo per gesture, and a shift that reads its opening state so a storm of drag
-/// updates is still one edit.
+/// §7 ("one Undo per drag"): the first real move of a hold opens the step, nothing after it does.
 #[test]
-fn f2_8_s2_one_undo_per_gesture_and_no_compounding_shift() {
+fn sec_05_cut_7_one_undo_per_drag() {
     assert!(
         trim::pushes_undo(true, false),
         "the first real move opens the step"
@@ -388,136 +302,20 @@ fn f2_8_s2_one_undo_per_gesture_and_no_compounding_shift() {
         !trim::pushes_undo(false, false),
         "and a press that has not moved pushes nothing"
     );
-
-    let mut opening = BTreeMap::new();
-    opening.insert("cam A".to_string(), 1.0);
-    opening.insert("cam B".to_string(), -0.5);
-
-    let slid = trim::slide_shift(&opening, &["cam A".to_string()], 1.23);
-    assert_eq!(
-        slid.get("cam A"),
-        Some(&2.23),
-        "the row's clock corrected by what the hand travelled"
-    );
-    assert_eq!(
-        slid.get("cam B"),
-        Some(&-0.5),
-        "every other source is untouched"
-    );
-
-    // Ten drag updates of one gesture, each asked of the OPENING map, are one correction — not ten.
-    let twice = trim::slide_shift(&opening, &["cam A".to_string()], 1.23);
-    assert_eq!(
-        slid, twice,
-        "the same travel from the same opening gives the same map"
-    );
-
-    let fresh = trim::slide_shift(&opening, &["recorder mic".to_string()], -0.25);
-    assert_eq!(
-        fresh.get("recorder mic"),
-        Some(&-0.25),
-        "a source not in the map was at 0"
-    );
 }
 
-/// F2.8 (Trim and move) S2: the folds this gesture travels through open for the drag, and no others.
+/// F2.8 S1: the tooltip carries the reach, so a person reads the rule before touching.
 #[test]
-fn f2_8_s2_folds_near_the_grab_open_for_the_drag() {
-    let folds = [[0.0, 5.0], [10.0, 20.0], [30.0, 40.0]];
-    assert_eq!(
-        trim::folds_to_open(&folds, 12.0, 0.0),
-        vec![1],
-        "the fold the press landed in"
+fn f2_8_s1_the_tooltip_names_the_reach() {
+    // layout.edgeGrabPx
+    assert!(trim::TRIM_TIP.contains("6 px"), "{}", trim::TRIM_TIP);
+    assert!(trim::TRIM_TIP.contains("border"));
+    assert!(
+        !trim::TRIM_TIP.contains("either button"),
+        "the right button no longer drags a border: {}",
+        trim::TRIM_TIP
     );
-    assert_eq!(
-        trim::folds_to_open(&folds, 12.0, 19.0),
-        vec![1, 2],
-        "everything the drag travelled through"
-    );
-    assert_eq!(
-        trim::folds_to_open(&folds, 25.0, 0.0),
-        Vec::<usize>::new(),
-        "a fold elsewhere is untouched"
-    );
-    // A slide leftwards asks the same question about the stretch it travelled: from 12 back to 4 that is the
-    // fold at 10–20 and the one at 0–5, and never the one at 30–40.
-    assert_eq!(
-        trim::folds_to_open(&folds, 12.0, -8.0),
-        vec![0, 1],
-        "the stretch travelled, whichever way"
-    );
-}
-
-/// F2.8 (Trim and move) S2: the status says which way the clock moved — signed, to two decimals — or says
-/// nothing changed.
-#[test]
-fn f2_8_s2_the_status_says_which_way_the_clock_moved() {
-    assert_eq!(
-        trim::shift_label("the recording", 1.234),
-        "the recording moved +1.23 s"
-    );
-    assert_eq!(
-        trim::shift_label("the recording", -1.234),
-        "the recording moved -1.23 s"
-    );
-    assert_eq!(
-        trim::shift_label("the recording", 0.0),
-        "the recording is back where it started"
-    );
-
-    assert_eq!(
-        trim::row_status("the recording", 2),
-        "the recording moved to row 3 \u{2014} its kept scenes came along",
-        "rows are numbered from 0 in the map and counted from 1 in the sentence"
-    );
-}
-
-// --- F2.8 S2: the strip's bands, read from the press's y -----------------------------------------------
-// The flowchart asks "on the recorders' band? on a wave strip?" BEFORE it looks at scenes, so these
-// answers come from geometry (`band_at`/`press_targets`) rather than from a seam the page primes. That is
-// what makes the wave-strip branch reachable from a real press at all.
-
-/// F2.8 S2: every band of the placeholder strip maps to itself, top to bottom.
-#[test]
-fn f2_8_s2_band_at_maps_the_strips_bands() {
-    let b = trim::PLACEHOLDER_STRIP_BANDS;
-    // Ruler occupies the top `RULER_H` px (16), exactly as the painter draws it.
-    assert_eq!(
-        trim::band_at(2.0, &b),
-        trim::Band::Ruler,
-        "the top band is the ruler"
-    );
-    assert_eq!(trim::band_at(0.0, &b), trim::Band::Ruler, "even y=0");
-    // Recorders' band: RULER_H .. RULER_H + BAR_H/2  = 16 .. 24.
-    assert_eq!(
-        trim::band_at(trim::RULER_H + 1.0, &b),
-        trim::Band::Recorders,
-        "just under the ruler is the recorders' band"
-    );
-    assert_eq!(
-        trim::band_at(b.recorders.1 - 0.5, &b),
-        trim::Band::Recorders,
-        "and it runs to its own bottom edge"
-    );
-    // Wave strip below it: 24 .. 48.
-    assert_eq!(
-        trim::band_at(b.wave.0 + 1.0, &b),
-        trim::Band::Wave,
-        "under the recorders' band comes the wave strip"
-    );
-    assert_eq!(
-        trim::band_at(b.wave.1 - 0.5, &b),
-        trim::Band::Wave,
-        "to the bottom of the drawn strip"
-    );
-    // The bands are contiguous and cover everything below the ruler -- no dead y between them.
-    assert_eq!(
-        b.recorders.1, b.wave.0,
-        "recorders end where the wave starts"
-    );
-    assert_eq!(
-        b.wave.1,
-        trim::RULER_H + trim::BAR_H,
-        "and reach the strip's bottom"
-    );
+    let grab = trim::EDGE_GRAB_PX;
+    let snap = cut_select::SNAP_PX;
+    assert!(grab < snap, "the grab is tighter than the snap");
 }

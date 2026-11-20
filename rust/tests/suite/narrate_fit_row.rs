@@ -450,6 +450,11 @@ fn f4_3_s11_a_line_without_a_wav_takes_no_room() {
         voice_files: Vec::new(),
         frames: 0,
         fps: 0.0,
+        audio_shift: Vec::new(),
+        picture_lead: 0.0,
+        picture_head: 0.0,
+        under_sound: false,
+        cam: 0,
         // Both lines as `plan_clips` leaves them before any wav is measured: length 0.
         lines: vec![
             r::Placed {

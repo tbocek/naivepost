@@ -24,6 +24,7 @@ use crate::diarize;
 use crate::edges;
 use crate::frames;
 use crate::fx_aspect;
+use crate::fx_audio_shift;
 use crate::fx_band;
 use crate::fx_lane;
 use crate::fx_record;
@@ -724,6 +725,17 @@ pub fn cut() -> Vec<Param> {
             num(fx_volume::MIN_SECONDS),
             "fx_volume::MIN_SECONDS",
         ),
+        // --- F3.13's audio shift (new): no `P.` row, bare prefix ---
+        param(
+            "effects.audioShiftMaxMs",
+            fx_audio_shift::MAX_MS.to_string(),
+            "fx_audio_shift::MAX_MS",
+        ),
+        param(
+            "effects.audioShiftMarkSeconds",
+            num(fx_audio_shift::MARK_SECONDS),
+            "fx_audio_shift::MARK_SECONDS",
+        ),
         // §06-effects#4's render numbers: no `P.` id, bare prefix.
         param(
             "effects.renderZoomFps",
@@ -765,7 +777,7 @@ pub fn cut() -> Vec<Param> {
             "preview::PRELOAD_LEAD_SECONDS",
         ),
         param("preview.cardFps", num(cut_insert::PREVIEW_FPS), "cut_insert::PREVIEW_FPS"),
-        // §6's preview group: the rate-seek floor (read by `cut_play_back::set_rate`) and the thumbnail batch.
+        // §6's preview group: the rate-seek floor (the rule `cut_play_back::rate_seek_action`) and the thumbnail batch.
         param(
             "P.eng.talkPadSeconds",
             num(suggest::TALK_PAD_SECONDS),

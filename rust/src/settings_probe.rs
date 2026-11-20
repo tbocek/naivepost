@@ -10,9 +10,8 @@ use crate::ui::settings::Provider;
 
 pub fn live_over(fallback: Provider) -> Provider {
     std::sync::Arc::new(move |key: &str, typed: &str| match key {
-        "llm" | "llm-vision" | "decision" | "tts" | "asr" | "diar" | "sep" | "aligner" | "timing" => {
-            probe(key, typed)
-        }
+        "llm" | "llm-vision" | "decision" | "tts" | "asr" | "diar" | "sep" | "aligner"
+        | "timing" => probe(key, typed),
         "ffmpeg" => settings_probe_rows::ffmpeg_row(typed),
         "firefox" => settings_probe_rows::firefox_row(typed),
         // §9's list job. Not the fallback's to answer: a real session pressing Fetch models has to get
@@ -315,7 +314,9 @@ pub fn fire_unload(kind: Kind) {
         };
         crate::cancel_leg::leg_finished();
     });
-    *UNLOADING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(handle);
+    *UNLOADING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(handle);
 }
 
 /// The end-of-run housekeeping thread, kept so a stop can say whether one is still out there rather

@@ -10,23 +10,43 @@ use serde_json::json;
 #[test]
 fn the_narrations_get_lines_asks_for_its_clip() {
     let offered = narrate_live::offered_tools();
-    let mut body = llm::body("narrate", "qwen3", &[], Mode::Execute, Some(&offered), false).expect("a body");
+    let mut body = llm::body(
+        "narrate",
+        "qwen3",
+        &[],
+        Mode::Execute,
+        Some(&offered),
+        false,
+    )
+    .expect("a body");
     narrate_live::with_clip_on_get_lines(&mut body);
     let tools = body["tools"].as_array().expect("tools");
     let lines = tools
         .iter()
         .find(|tool| tool["function"]["name"] == "get_lines")
         .expect("get_lines is offered");
-    assert_eq!(lines["function"]["parameters"]["required"], json!(["clip", "from", "to"]));
-    assert_eq!(lines["function"]["parameters"]["properties"]["clip"]["type"], "integer");
+    assert_eq!(
+        lines["function"]["parameters"]["required"],
+        json!(["clip", "from", "to"])
+    );
+    assert_eq!(
+        lines["function"]["parameters"]["properties"]["clip"]["type"],
+        "integer"
+    );
     // Nothing else is touched.
-    let finish = tools.iter().find(|tool| tool["function"]["name"] == "finish").expect("finish");
+    let finish = tools
+        .iter()
+        .find(|tool| tool["function"]["name"] == "finish")
+        .expect("finish");
     assert_eq!(finish["function"]["parameters"], Tool::Finish.parameters());
 }
 
 #[test]
 fn other_jobs_keep_the_shared_read() {
-    assert_eq!(Tool::GetLines.parameters()["required"], json!(["from", "to"]));
+    assert_eq!(
+        Tool::GetLines.parameters()["required"],
+        json!(["from", "to"])
+    );
 }
 
 #[test]

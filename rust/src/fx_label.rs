@@ -96,7 +96,7 @@ pub const NAME_HELP: &str = "what you call this moment -- \"the reveal\", \"boss
 pub const LENGTH_HELP: &str =
     "how wide the marked moment is \u{2014} the stretch a clip must overlap";
 
-/// F3.7 S3: what the form holds when Apply is pressed — the name as typed (in characters, the field's unit) and
+/// F3.7 S3: what the form holds when an answer lands — the name as typed (in characters, the field's unit) and
 /// the seconds as typed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Form {

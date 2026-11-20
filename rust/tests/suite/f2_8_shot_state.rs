@@ -25,7 +25,6 @@ use common::{fixture_dir, hold_last_window, release_last_window, settle, status_
 
 static RAN_SHOT: AtomicBool = AtomicBool::new(false);
 static RAN_DRAG: AtomicBool = AtomicBool::new(false);
-static RAN_LINE: AtomicBool = AtomicBool::new(false);
 
 /// The fixture the shot starts from: two clips with a hole, matching `snapshot_trim::seeded`.
 fn fixture_cut() -> Cut {
@@ -320,59 +319,6 @@ fn check_real_drag(app: &adw::Application) {
     window.close();
 }
 
-/// S3: a right-drag that takes a border trims it and never moves the red line.
-fn check_line_never_moves(app: &adw::Application) {
-    let window = shot_window(app, "line");
-    ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 25.0 });
-    let mover = ui::move_gesture().expect("the Cut page wired a move drag");
-    let pps = deepened_pps(&window);
-    let boxes = cut_trim::clip_boxes(&ui::review_cut_segs(), pps);
-    // The press goes on the DRAWN end border (60 s here, not the fixture's 40 s start): §S1's "either button
-    // drags that border" is answered from the press position, so pressing mid-clip would take the slide path
-    // instead and this check would say nothing about the border rule.
-    let grab_px = boxes[SHOT_CLIP].x + boxes[SHOT_CLIP].w;
-    assert!(
-        cut_trim::border_at(&boxes, grab_px) == Some((SHOT_CLIP, Border::End)),
-        "the right press must land on clip {}'s end border",
-        SHOT_CLIP + 1
-    );
-    mover.emit_by_name::<()>("drag-begin", &[&grab_px, &0.0f64]);
-    settle();
-    wait_past_scrub_gate();
-    // ONE tick, and it is the release that lands the edge: GTK hands `drag-end` the OFFSET from the press, so
-    // `-2 s` of travel from a border drawn at 60 s means 58 s. A second write would be a second gesture; §S1's
-    // "one Undo per drag" is exactly why the update only scrubs and the end writes.
-    let travel_px = -2.0 * pps;
-    mover.emit_by_name::<()>("drag-update", &[&travel_px, &0.0f64]);
-    settle();
-    mover.emit_by_name::<()>("drag-end", &[&travel_px, &0.0f64]);
-    settle();
-    // The release lands the final edge. Note what GTK actually hands `drag-end`: the OFFSET from the press, not
-    // an absolute second (the strip's own comment on `connect_drag_end` says as much) — so this is `-2 s` of
-    // travel from a press drawn at 60 s, i.e. 58 s. Asking for an absolute here would ask for 58 + 60 seconds and
-    // the clamp would stop it at the tape's end, which is the bug this line used to have.
-    let travel_px = -2.0 * pps;
-    mover.emit_by_name::<()>("drag-end", &[&travel_px, &0.0f64]);
-    settle();
-    let second = seg_at(SHOT_CLIP);
-    println!(
-        "RIGHT DRAG left clip {} at {:?}, line at {}",
-        SHOT_CLIP + 1,
-        (second.s, second.e),
-        ui::line_position().t
-    );
-    assert!(
-        (second.e - 58.0).abs() < 0.01,
-        "a right press on a border trims it by exactly the travel (§S1's either button): {second:?}"
-    );
-    assert!(
-        (ui::line_position().t - 25.0).abs() < 1e-9,
-        "§S3: a right click never moves the line"
-    );
-    RAN_LINE.store(true, Ordering::SeqCst);
-    window.close();
-}
-
 fn round() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     let failures = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
@@ -387,7 +333,6 @@ fn round() {
             for (name, check) in [
                 ("shot", check_shot as fn(&adw::Application)),
                 ("drag", check_real_drag),
-                ("line", check_line_never_moves),
             ] {
                 if let Err(panic) =
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(app)))
@@ -401,8 +346,7 @@ fn round() {
                 } else {
                     match name {
                         "shot" => RAN_SHOT.store(true, Ordering::SeqCst),
-                        "drag" => RAN_DRAG.store(true, Ordering::SeqCst),
-                        _ => RAN_LINE.store(true, Ordering::SeqCst),
+                        _ => RAN_DRAG.store(true, Ordering::SeqCst),
                     }
                 }
             }
@@ -433,14 +377,5 @@ fn f2_8_s1_a_real_border_drag_trims_and_lands_the_picture_on_the_edge() {
     assert!(
         RAN_DRAG.load(Ordering::SeqCst),
         "the real-drag check never ran"
-    );
-}
-
-#[test]
-fn f2_8_s3_a_right_drag_that_trims_never_moves_the_line() {
-    round();
-    assert!(
-        RAN_LINE.load(Ordering::SeqCst),
-        "the line-never-moves check never ran"
     );
 }

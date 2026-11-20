@@ -211,10 +211,10 @@ fn sec_04_prepare_5_rules_b1_marker_written_last_after_the_frames() {
     )
     .expect("a skip is not a failure");
     assert!(again.skipped, "the next run skips off the marker");
-    assert_eq!(
-        again.logs,
-        vec![frames::already_log(BASE, GRID, SCENE_THRESHOLD)],
-        "and says so, naming the two numbers it matched"
+    assert!(
+        again.logs.is_empty(),
+        "and says nothing: a skip is no news: {:?}",
+        again.logs
     );
 }
 

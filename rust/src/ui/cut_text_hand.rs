@@ -1,4 +1,4 @@
-//! F3.4 ✐ Text (caption) by hand — the page half of the flow: the arm, the form drawer, the Apply —
+//! F3.4 ✐ Text (caption) by hand — the page half of the flow: the arm, the form drawer, the live answers —
 //! plus F3.2's Aspect-ratio dropdown door, which reads and repaints the same readout row.
 
 use adw::prelude::*;
@@ -15,11 +15,10 @@ use crate::shell::Page;
 use crate::ui::cut_label_hand::label_entry_of as text_entry_of;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::window::{
-    find_status, find_widget_by_name, line_step_button, live_form_refused, log_line,
-    preview_picture_px, record_edit, refresh_effects_lane, refresh_selection_readout, trim_seconds,
-    zoom_field_row, PREVIEW_PANEL_H, PREVIEW_PANEL_W,
+    find_widget_by_name, log_line, record_edit, refresh_effects_lane, refresh_selection_readout,
+    trim_seconds, zoom_field_row,
 };
-use crate::ui::{cut_form_buttons, cut_form_frame};
+use crate::ui::{cut_form_buttons, cut_form_frame, cut_form_live};
 
 pub fn press_text_item(window: &adw::ApplicationWindow) -> String {
     // A marked stretch outranks the line for the tail's wording; a band under every effect's floor for "marked"
@@ -52,10 +51,16 @@ fn text_form_box_raw(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
 }
 
 pub(crate) fn close_text_form(window: &adw::ApplicationWindow) {
+    cut_form_live::end("text");
     set_text_form(None);
     if let Some(holder) = text_form_box_raw(window) {
         holder.set_visible(false);
     }
+    // The form is gone, so the pinned heading goes with it and the readings come back (as the zoom's does).
+    crate::ui::cut_form_frame::set_pinned(
+        window,
+        crate::ui::cut_form_frame::open_form_title().as_deref(),
+    );
 }
 
 pub(crate) fn show_text_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
@@ -141,8 +146,7 @@ pub(crate) fn show_text_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     curve_row.append(&curve_key);
     curve_row.append(&curve_value);
 
-    let buttons = super::cut_form_buttons::form_buttons_row("text");
-
+    // No Apply and no Cancel (F3.8 S5): every answer lands as it is given, and ↶ Undo is the way back.
     let footer = super::cut_form_buttons::form_note("text");
 
     holder.append(&heading);
@@ -150,14 +154,17 @@ pub(crate) fn show_text_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     holder.append(&length);
     holder.append(&fades);
     holder.append(&curve_row);
-    holder.append(&buttons);
     holder.append(&footer);
     holder.set_visible(true);
     // Stored only now that the widgets exist and belong to THIS window: `text_form_open()` then always means
     // "there is a form on screen behind it", never "a value was parked somewhere".
     set_text_form(Some(caption_form_of(fx)));
-    // Buttons wired after the widgets are in the tree, so the lookup by name finds them.
-    wire_text_buttons(window);
+    cut_form_live::begin(window, "text");
+    // Wired after the widgets are in the tree, so the lookup by name finds them: the words and the three numbers
+    // land after their pause (F3.8 S5).
+    cut_form_buttons::wire_live_fields(window, "text", |win| {
+        let _ = land_text_form(win);
+    });
 }
 
 fn caption_form_of(fx: &cut::Fx) -> fx_text::Form {
@@ -238,15 +245,18 @@ fn text_form_owner(window: &adw::ApplicationWindow) -> bool {
     )
 }
 
-pub fn press_text_apply(window: &adw::ApplicationWindow) -> String {
+/// F3.4 S3: one answer. Reads the words, the three numbers and the box back into an [`fx_text::Form`], hands it to
+/// [`fx_text::apply`] (no words is a refusal) and lands the caption through [`cut_form_live::land`] — in place on
+/// the caption the form was opened on, or as the new one the first valid answer creates.
+pub fn land_text_form(window: &adw::ApplicationWindow) -> String {
     if !text_form_owner(window) {
         return "no caption form on this page \u{2014} press \u{275d} Text first".to_string();
     }
     let Some(stored) = text_form_open() else {
-        return "no caption to apply \u{2014} press \u{275d} Text first".to_string();
+        return "no caption form open \u{2014} press \u{275d} Text first".to_string();
     };
     // A non-parsing entry keeps what the form already held rather than becoming zero, so a half-typed number
-    // cannot silently place a 0-second caption -- the same rule `press_speed_apply` holds to.
+    // cannot silently place a 0-second caption -- the same rule `land_speed_form` holds to.
     let read = |name: &str, keep: f64| -> f64 {
         text_entry(name)
             .map(|entry| entry.text().trim().to_string())
@@ -262,23 +272,23 @@ pub fn press_text_apply(window: &adw::ApplicationWindow) -> String {
         words: text_words().unwrap_or(stored.words.clone()),
         on: stored.on,
     };
-    let fx = match fx_text::apply(&form) {
-        Ok(fx) => fx,
-        Err(reason) => {
-            // Verbatim, form still open. No record, no history write: nothing happened yet.
-            log_line(&reason);
-            live_form_refused();
-            return reason;
+    set_text_form(Some(form.clone()));
+    match fx_text::apply(&form) {
+        Ok(fx) => {
+            // The sentence is `fx_record`'s own ("Text recorded — ↶ Undo takes it back"), reused rather than
+            // composed here: a hand-placed caption and a dropdown-recorded one are the same news about the same kind.
+            let said = fx_record::recorded_status(cut::EffectKind::Text);
+            cut_form_live::land(window, "text", fx, &said);
+            // The box is on the picture now; the arm has done its work (as Apply took it down).
+            set_text_armed(false);
+            said
         }
-    };
-    cut_form_buttons::land_new_effect(window, fx);
-    close_text_form(window);
-    set_text_armed(false);
-    // The sentence is `fx_record`'s own ("Text recorded — ↶ Undo takes it back"), reused rather than composed
-    // here: a hand-placed caption and a dropdown-recorded one are the same news about the same kind.
-    let said = fx_record::recorded_status(cut::EffectKind::Text);
-    log_line(&said);
-    said
+        Err(reason) => {
+            // Verbatim, form still open. No record, no history write.
+            cut_form_live::refuse(window, "text", &reason);
+            reason
+        }
+    }
 }
 
 pub fn text_type_words(window: &adw::ApplicationWindow, words: &str) -> String {
@@ -314,62 +324,20 @@ fn text_words() -> Option<String> {
     )
 }
 
-pub fn press_text_cancel(window: &adw::ApplicationWindow) -> String {
-    close_text_form(window);
-    set_text_armed(false);
-    "left as it was \u{2014} no caption placed".to_string()
-}
-
+/// Esc releases the arm or closes an open caption form; the caption stays as last written.
 pub fn press_text_esc(window: &adw::ApplicationWindow) -> Option<String> {
-    if !text_form_owner(window) || (text_form_open().is_none() && !text_armed()) {
-        return None;
+    if text_form_open().is_some() && text_form_owner(window) {
+        let said = cut_form_live::closed_words("text");
+        close_text_form(window);
+        set_text_armed(false);
+        return Some(said);
     }
-    Some(press_text_cancel(window))
-}
-
-fn wire_text_buttons(window: &adw::ApplicationWindow) {
-    for (name, door) in [("text-apply-button", true), ("text-cancel-button", false)] {
-        if let Some(button) = line_step_button(window, name) {
-            let win = window.clone();
-            button.connect_clicked(move |_| {
-                let said = if door {
-                    press_text_apply(&win)
-                } else {
-                    press_text_cancel(&win)
-                };
-                if let Some(status_line) = find_status(win.upcast_ref()) {
-                    status_line.set_text(&said);
-                }
-            });
-        }
+    if text_armed() {
+        // An arm with no form of this window's behind it: Esc takes the arm alone down.
+        set_text_armed(false);
+        return Some("text released \u{2014} no box was drawn".to_string());
     }
-    // F3.8 S5: the entries land on a pause, not per character. The commit re-reads THIS form's three number fields
-    // into the stored form (so Apply later reads back what was typed even if Apply is pressed between two bursts,
-    // and so a field that does not parse keeps what the form held, exactly as Apply's own `read` does) and prints the
-    // kept length. It deliberately does not touch the cut — see `wire_live_fields`.
-    crate::ui::cut_form_buttons::wire_live_fields(window, "text", |win| {
-        let Some(stored) = text_form_open() else {
-            return;
-        };
-        let read = |name: &str, keep: f64| -> f64 {
-            text_entry_of(win, name)
-                .map(|entry| entry.text().trim().to_string())
-                .and_then(|text| text.parse::<f64>().ok())
-                .unwrap_or(keep)
-        };
-        let dur = read("text-field-length", stored.dur);
-        let form = fx_text::Form {
-            dur,
-            trans: read("text-field-fade-in", stored.trans),
-            tout: read("text-field-fade-out", stored.tout),
-            ..stored
-        };
-        set_text_form(Some(form));
-        crate::ui::cut_form_buttons::say_kept(
-            win,
-            &format!("{} \u{2014} kept as you type", trim_seconds(dur)),
-        );
-    });
+    None
 }
 
 pub(crate) fn wire_text_esc(window: &adw::ApplicationWindow) {
@@ -390,7 +358,7 @@ pub fn text_drag_ended_with_source(
         Some(fx) => {
             show_text_form(window, &fx);
             format!(
-                "{} \u{2014} type the words and \u{25b8} Apply puts them on the picture",
+                "{} \u{2014} type the words; they land on the picture as you type",
                 fx_text::form_title(fx.t)
             )
         }
@@ -402,14 +370,16 @@ pub fn text_drag_ended_with_source(
     }
 }
 
-/// The app-side door: same seam, source size read off the pinned preview frame.
+/// The gesture's door: `from`/`to` are pointer positions on the preview panel, mapped onto the picture
+/// ([`crate::ui::cut_preview_frame::drag_on_picture`]) exactly as a zoom's box is, so the drawn box is stored as
+/// fractions of the picture it was drawn on.
 pub fn text_drag_ended(
     window: &adw::ApplicationWindow,
     from: (f64, f64),
     to: (f64, f64),
 ) -> String {
-    let source = preview_picture_px();
-    text_drag_ended_with_source(window, from, to, source)
+    let (from, to, picture) = crate::ui::cut_preview_frame::drag_on_picture(window, from, to);
+    text_drag_ended_with_source(window, from, to, picture)
 }
 
 pub fn nudge_text_box(
@@ -417,7 +387,8 @@ pub fn nudge_text_box(
     target: Option<usize>,
     delta: (f64, f64),
 ) -> String {
-    let frame = (PREVIEW_PANEL_W, PREVIEW_PANEL_H);
+    // The picture as the preview shows it, the frame a pointer's px are measured on (§F3.8 S3).
+    let frame = crate::ui::cut_preview_frame::picture_on_panel(window).1;
     if let Some(index) = target {
         return match placed_text_box(index) {
             Some(mut record) => {
@@ -438,6 +409,7 @@ pub fn nudge_text_box(
     let moved = fx_text::move_box(form.on, delta, frame);
     form.on = moved;
     set_text_form(Some(form));
+    let _ = land_text_form(window);
     let said =
         format!(
         "caption box at {:.3}, {:.3} \u{2014} snapped to the finished frame's lines within {} px",
@@ -475,11 +447,28 @@ fn record_box(record: &cut::Fx) -> fx_text::Box_ {
     }
 }
 
-fn write_text_record(window: &adw::ApplicationWindow, index: usize, record: &cut::Fx) {
+/// F3.4 S5 / F3.8 S3: a caption's box moved or sized on the preview. With the caption form open on that record the
+/// new box is the form's answer and lands through its door ([`land_text_form`], the visit's one ↶, the form holding
+/// the box); with none, the gesture is a step of its own. A box that moved nowhere writes nothing.
+pub(crate) fn write_text_record(window: &adw::ApplicationWindow, index: usize, record: &cut::Fx) {
     let mut edited = crate::ui::window_preview::newest_review_cut();
-    if let Some(slot) = edited.fx.get_mut(index) {
-        *slot = record.clone();
+    let Some(was) = edited.fx.get(index).cloned() else {
+        return;
+    };
+    if was == *record {
+        return;
     }
+    let aimed = cut_form_live::target()
+        .filter(|target| target.kind == "text")
+        .and_then(|target| target.record)
+        .is_some_and(|aimed| aimed == was);
+    if let Some(mut form) = text_form_open().filter(|_| aimed && text_form_owner(window)) {
+        form.on = record_box(record);
+        set_text_form(Some(form));
+        let _ = land_text_form(window);
+        return;
+    }
+    edited.fx[index] = record.clone();
     record_edit(window, &edited);
     refresh_effects_lane(window);
 }
@@ -490,7 +479,7 @@ pub fn drag_text_edge(
     edge: fx_text::Edge,
     to_px: f64,
 ) -> String {
-    let frame = (PREVIEW_PANEL_W, PREVIEW_PANEL_H);
+    let frame = crate::ui::cut_preview_frame::picture_on_panel(window).1;
     if let Some(index) = target {
         return match placed_text_box(index) {
             Some(mut record) => {
@@ -510,9 +499,10 @@ pub fn drag_text_edge(
     let Some(mut form) = text_form_open() else {
         return no_box_to_resize();
     };
-    let resized = fx_text::resize_box(form.on, edge, to_px, (PREVIEW_PANEL_W, PREVIEW_PANEL_H));
+    let resized = fx_text::resize_box(form.on, edge, to_px, frame);
     form.on = resized;
     set_text_form(Some(form));
+    let _ = land_text_form(window);
     let said = format!(
         "caption box {:.3} wide by {:.3} tall \u{2014} the other axis untouched, floor {} px",
         resized.wf,

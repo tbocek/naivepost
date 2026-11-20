@@ -313,7 +313,9 @@ impl Tool {
             ),
             Self::AddEffect => schema(
                 json!({"clip": integer(), "kind": {"type": "string", "enum": ["zoom", "stop", "volume"]},
-                    "start": number(), "end": number(), "gain": number()}),
+                    "start": number(), "end": number(), "gain": number(),
+                    "closer": number(), "glide": number(),
+                    "keep": {"type": "string", "enum": ["middle", "top"]}}),
                 &["clip", "kind", "start", "end"],
             ),
             Self::WriteLine => schema(

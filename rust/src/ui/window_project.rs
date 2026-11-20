@@ -578,9 +578,7 @@ fn copy_files(
                 ffmpeg: &ffmpeg,
                 run: &crate::source_probe::run_ffprobe,
             };
-            said = add_sources::copy_one(file, dir, Some(&repair))
-                ?
-                .said(&name);
+            said = add_sources::copy_one(file, dir, Some(&repair))?.said(&name);
         }
         done_bytes += size;
         // The bar means bytes on disk, not task count: three tiny files beside one long recording are not mostly copied.
@@ -612,8 +610,27 @@ fn draw_new_rows(
     else {
         return;
     };
-    // With a group in the list a new file may belong under a header drawn earlier: the list is drawn again.
-    if session.borrow().sources.iter().any(|source| !source.group.is_empty()) {
+    let drawn = list
+        .observe_children()
+        .iter::<glib::Object>()
+        .filter_map(|child| child.ok())
+        .filter(|child| child.downcast_ref::<gtk::ListBoxRow>().is_some())
+        .count();
+    // With a group in the list a new file may belong under a header drawn earlier, and a new sound recording
+    // changes the videos drawn earlier (their 🔈 goes to auto, their chooser gains a tick): the list is drawn
+    // again.
+    let regrouped = session
+        .borrow()
+        .sources
+        .iter()
+        .any(|source| !source.group.is_empty());
+    let new_sound = session
+        .borrow()
+        .sources
+        .iter()
+        .skip(drawn)
+        .any(|source| !crate::add_sources::is_video(std::path::Path::new(&source.path)));
+    if regrouped || new_sound {
         source_rows::repaint(&source_rows::Rows {
             session: Rc::clone(session),
             status: status.clone(),
@@ -621,13 +638,6 @@ fn draw_new_rows(
         });
         return;
     }
-    // Rows are counted with the same widget-tree walk the rest of this module uses.
-    let drawn = list
-        .observe_children()
-        .iter::<glib::Object>()
-        .filter_map(|child| child.ok())
-        .filter(|child| child.downcast_ref::<gtk::ListBoxRow>().is_some())
-        .count();
     for index in drawn..total_rows {
         list.append(&source_rows::row_at(
             &source_rows::Rows {

@@ -15,13 +15,12 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
-use gtk4 as gtk;
 use naivepost::cut::{Cut, Seg};
 use naivepost::cut_effects_pass::{self as pass, Call};
 use naivepost::ui;
 
 use crate::common;
-use common::{cut_page, settle, status_text, widget_in};
+use common::{cut_page, settle, status_text};
 
 static RAN_AT_CAP: AtomicBool = AtomicBool::new(false);
 static RAN_OVER_CAP: AtomicBool = AtomicBool::new(false);
@@ -67,6 +66,7 @@ fn call(clip: u32, start: f64, end: f64) -> Call {
         start,
         end,
         gain: None,
+        ..Default::default()
     }
 }
 
@@ -103,10 +103,10 @@ fn cap_round(app: &adw::Application) {
         "the pass said it placed them: {said:?}"
     );
     // And they reached the lane the user counts bars on, not only the model.
-    let bars = lane_bars(&window);
+    let bars = common::effects_on_band(&window);
     assert!(
         bars.len() >= small,
-        "the effects lane drew a bar per placed decoration -- {} bars for {small} effects",
+        "the band's effects lane drew a bar per placed decoration -- {} bars for {small} effects",
         bars.len()
     );
     assert_eq!(
@@ -158,7 +158,7 @@ fn cap_round(app: &adw::Application) {
     );
     // The lane drew one bar per placed decoration, which is where the user would count them.
     assert!(
-        lane_bars(&window).len() > small,
+        common::effects_on_band(&window).len() > small,
         "the lane drew a bar for every placed decoration"
     );
     RAN_OVER_CAP.store(true, Ordering::SeqCst);
@@ -243,29 +243,6 @@ fn density_round(app: &adw::Application) {
     eprintln!("DENSITY block (b) (inside the guide) done: {said}");
     window.close();
     settle();
-}
-
-/// Every `fx-bar-*` name under the effects lane: what the view actually drew, read out rather than tallied by hand.
-fn lane_bars(window: &adw::ApplicationWindow) -> Vec<String> {
-    fn gather(node: &gtk::Widget, out: &mut Vec<String>) {
-        let name = node.widget_name().to_string();
-        if name.starts_with("fx-bar-") {
-            out.push(name);
-        }
-        if let Some(child) = node.first_child() {
-            let mut cursor = Some(child);
-            while let Some(current) = cursor {
-                gather(&current, out);
-                cursor = current.next_sibling();
-            }
-        }
-    }
-    let mut out = Vec::new();
-    let Some(lane) = widget_in(window, "effects-lane") else {
-        return out;
-    };
-    gather(&lane, &mut out);
-    out
 }
 
 fn window_round() {

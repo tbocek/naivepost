@@ -107,8 +107,27 @@ fn message_of(value: &Value) -> Option<Message> {
                 _ => None,
             })
             .collect(),
+        Value::Null => Vec::new(),
         _ => return None,
     };
+    // The calls an assistant turn made, sent back with it ([`crate::llm_request::wire_messages`]).
+    let calls = value
+        .get("tool_calls")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|call| {
+            let function = call.get("function")?;
+            Some(Part::Call {
+                name: function.get("name")?.as_str()?.to_string(),
+                args: function
+                    .get("arguments")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            })
+        });
+    let parts = parts.into_iter().chain(calls).collect();
     Some(Message { role, parts })
 }
 

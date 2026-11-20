@@ -1,15 +1,13 @@
 //! F2.8 (Trim and move), `spec/05-cut.md` F2.8.
-//! Left or right button on a clip border drags it (an end stops at a scene's worth of length, the next clip and the recording's end; on release a landed-against neighbour merges). The right button elsewhere moves one recording, the selected scenes, one scene along its recording, or a whole camera row (the shift correction). An unmoved press is a click; a right click never moves the red line.
+//! The left button on a clip border drags it (an end stops at a scene's worth of length, the next clip and the recording's end; on release a landed-against neighbour merges). The right-drag slide is gone (2026-11-19): a recording is placed by its name and lined up by ▶ Prepare's sound sync.
 //! Shared §10 numbers are read from [`crate::cut_select`]: [`crate::cut_select::SNAP_PX`] (flush within 8 px), [`crate::cut_select::MIN_SECONDS`] (0.04 s counts as touching), [`crate::cut_select::MIN_SCENE_SECONDS`] (shortest scene a border may leave).
 //! No UI is wired here; the widget layer reports pixels and draws what these return.
-
-use std::collections::BTreeMap;
 
 use crate::cut::Seg;
 use crate::cut_select::{MIN_SCENE_SECONDS, MIN_SECONDS, SNAP_PX};
 use crate::tools;
 
-/// F2.8 S1: how near a clip border the pointer must be for either button to take it (`spec/inventory/cut.md` "Trim: edges within 6 px (own side first)"), the shortest of §10's grab reaches.
+/// F2.8 S1: how near a clip border the pointer must be for the left button to take it (`spec/inventory/cut.md` "Trim: edges within 6 px (own side first)"), the shortest of §10's grab reaches.
 pub const EDGE_GRAB_PX: f64 = 6.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,89 +174,7 @@ pub fn joined_status(start: f64, end: f64) -> String {
     )
 }
 
-/// F2.8 S2: which horizontal band of the strip a press fell on, from y, in the flowchart's order (recorders' band, wave strip, then pictures/green bar); geometry, not a primed seam, makes the wave-strip branch reachable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Band {
-    Ruler,
-    Recorders,
-    Bar,
-    Wave,
-}
-
-/// F2.8 S2: the vertical bands of the strip as three explicit spans, so painter and press read the same numbers.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct StripBands {
-    pub recorders: (f64, f64),
-    pub bar: (f64, f64),
-    pub wave: (f64, f64),
-}
-
-/// F2.8 S2: the placeholder band layout from the painter's heights: [`RULER_H`] (16 px) on top; [`BAR_H`] (32 px) split between the green bar and its wave strip, as one camera row needs both reachable by y. Real bands come through [`StripBands`]/[`band_at`] with F2.10/F2.11 (as `cut_select::PLACEHOLDER_BANDS`).
-pub const PLACEHOLDER_STRIP_BANDS: StripBands = StripBands {
-    recorders: (RULER_H, RULER_H + BAR_H / 2.0),
-    // The bar's span is the FULL row under the ruler and the wave strip takes its lower half ([`band_at`] tests wave first); the painter draws one row of `BAR_H`.
-    bar: (RULER_H + BAR_H / 2.0, RULER_H + BAR_H),
-    // No room under the bar on the placeholder, so the wave band overlaps its lower half.
-    wave: (RULER_H + BAR_H / 2.0, RULER_H + BAR_H),
-};
-
-/// F2.8 S2: the band a press's y falls in. Unknown y answers [`Band::Bar`] (the flowchart's last resort) rather than panic. NOTE: the WAVE band is tested BEFORE the bar since on the placeholder they share a span ([`PLACEHOLDER_STRIP_BANDS`]); with real disjoint bands the order stops mattering.
-pub fn band_at(y: f64, bands: &StripBands) -> Band {
-    if y < RULER_H {
-        return Band::Ruler;
-    }
-    if y >= bands.recorders.0 && y < bands.recorders.1 {
-        return Band::Recorders;
-    }
-    if y >= bands.wave.0 && y < bands.wave.1 {
-        return Band::Wave;
-    }
-    if y >= bands.bar.0 && y < bands.bar.1 {
-        return Band::Bar;
-    }
-    Band::Bar
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Slide {
-    Recording(String),
-    Selection(Vec<usize>),
-    Scene(usize),
-    Row(usize),
-}
-
-/// F2.8 S2: everything about a right-press that decides what it takes, as a struct rather than eight arguments.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Press<'a> {
-    pub recorders_band: Option<&'a str>,
-    pub wave_strip: Option<&'a str>,
-    pub selection: Option<(f64, f64)>,
-    pub selected: Vec<usize>,
-    pub inside_selection: bool,
-    pub on_border: bool,
-    pub scene: Option<usize>,
-    pub row: usize,
-}
-
-/// F2.8 S2: what this right-press moves, in order: a recording on the recorders' band; the recording under the wave strip; the selected scenes when the press falls inside a footage selection (even over a green bar) unless on a border, which is a trim; one scene along its recording; else the whole camera row. A selection with no scenes is not a press inside one.
-pub fn slide_for(press: &Press) -> Slide {
-    if let Some(recording) = press.recorders_band {
-        return Slide::Recording(recording.to_string());
-    }
-    if let Some(recording) = press.wave_strip {
-        return Slide::Recording(recording.to_string());
-    }
-    let inside = press.selection.is_some() && press.inside_selection && !press.on_border;
-    if inside && !press.selected.is_empty() {
-        return Slide::Selection(press.selected.clone());
-    }
-    match press.scene {
-        Some(scene) => Slide::Scene(scene),
-        None => Slide::Row(press.row),
-    }
-}
-
-/// F2.8 S2 ("the scene slides along its recording · length kept · clear of neighbours · flush within 8 px"): where the scene's start lands when slid to `to`. Bounded by its recording and the nearest clips, then snapped flush to a bound within [`crate::cut_select::SNAP_PX`] pixels (the near one first). Pixels because the reach is the hand's. Footage and cards share one geometry.
+/// F2.4 (a held clip nudged by the keys, `window_line_step`): where the scene's start lands when slid to `to`, length kept. Bounded by its recording and the nearest clips, then snapped flush to a bound within [`crate::cut_select::SNAP_PX`] pixels (the near one first). Pixels because the reach is the hand's. Footage and cards share one geometry.
 pub fn slide_scene(
     segs: &[Seg],
     index: usize,
@@ -284,207 +200,13 @@ pub fn slide_scene(
     to.clamp(lo, hi)
 }
 
-/// F2.8 S2 ("sideways travel counts from 3 px"): how far the pointer must go sideways before a right-press is a drag. Shorter than the left button's 4 px since a stray slide is undone by one key.
-pub const ROW_TRAVEL_PX: f64 = 3.0;
-
-/// F2.8 S2: does this press open a gesture? Sideways travel from [`ROW_TRAVEL_PX`]; a move to another row needs none.
-pub fn opens_gesture(travel_px: f64, row_change: bool) -> bool {
-    travel_px >= ROW_TRAVEL_PX || row_change
-}
-
-/// F2.8 S2 ("one Undo per gesture"): push only on the first real move of a hold.
+/// §7 ("one Undo per drag"): push only on the first real move of a hold.
 pub fn pushes_undo(moved: bool, already_pushed: bool) -> bool {
     moved && !already_pushed
 }
 
-/// F2.8 S2 (the shift correction): the map after `sources` slid by `d`. A source not in the map was at 0. Read from the gesture's OPENING map: asking the live one each mouse-move would compound the nudges, and this makes one Undo enough.
-pub fn slide_shift(
-    from: &BTreeMap<String, f64>,
-    sources: &[String],
-    d: f64,
-) -> BTreeMap<String, f64> {
-    let mut shifted = from.clone();
-    for source in sources {
-        let start = shifted.get(source).copied().unwrap_or(0.0);
-        shifted.insert(source.clone(), start + d);
-    }
-    shifted
-}
-
-/// F2.8 S2 ("folds near the grab open for the drag, refold after"): indices into `folds` the gesture travels through: from the press's column to where the drag has got to. A fold elsewhere is untouched.
-pub fn folds_to_open(folds: &[[f64; 2]], grab: f64, travel: f64) -> Vec<usize> {
-    let (from, to) = if travel >= 0.0 {
-        (grab, grab + travel)
-    } else {
-        (grab + travel, grab)
-    };
-    folds
-        .iter()
-        .enumerate()
-        .filter(|(_, [start, end])| *end >= from && *start <= to)
-        .map(|(index, _)| index)
-        .collect()
-}
-
 /// F2.8 S1: the tooltip saying a border is grabbable; the reach is [`EDGE_GRAB_PX`] (`// layout.edgeGrabPx`).
-pub const TRIM_TIP: &str =
-    "press within 6 px of a clip border to drag that border \u{2014} either button";
-
-pub const MOVE_TIP: &str =
-    "right-drag moves what is under the pointer \u{2014} a recording, the selected scenes, one scene along its recording, or the whole row";
-
-/// F2.8 S2/S3: the whole right-press gesture answered at once: nothing moved (a click, S3) or something slid (S2) with the corrected shift map, any row change and the folds to open.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Gesture {
-    Click,
-    /// S2: something slid. `what` names it, `status` IS the sentence, `shift` is the corrected map, `row` the new row for a row change, `open` the folds to open.
-    Slid {
-        what: String,
-        status: String,
-        shift: BTreeMap<String, f64>,
-        row: Option<usize>,
-        open: Vec<usize>,
-        /// F2.10: WHICH recording this drag took, if one; the page pins that one only (`cut_cam::pin_for_drag`) so an overlap gets its own row. `None` for scenes or a whole row.
-        dragged: Option<String>,
-        /// The scenes after the slide: a scene or selection slides along its recording by moving its own start and end. Unchanged for a recording or a row (they slide the shift).
-        segs: Vec<Seg>,
-    },
-}
-
-/// What the page calls each thing the right button can take, in its status sentences' words.
-fn slide_noun(slide: &Slide) -> &'static str {
-    match slide {
-        Slide::Recording(_) => "the recording",
-        Slide::Selection(_) => "the selected scenes",
-        Slide::Scene(_) => "the scene",
-        Slide::Row(_) => "the camera row",
-    }
-}
-
-/// F2.8 S2/S3: one right gesture on one cut, answered whole. `d_seconds` is the hand's travel; `travel_px` and `row_change` say whether it counts as a drag ([`opens_gesture`]). `shift_at_open` and `already_pushed` come from the press's start, else each update compounds ([`slide_shift`]). A gesture that changed nothing answers [`Gesture::Click`] even if it travelled (a pinned scene has nowhere to go).
-pub fn right_gesture(
-    press: &Press,
-    travel_px: f64,
-    row_change: bool,
-    d_seconds: f64,
-    segs: &[Seg],
-    rec_start: f64,
-    rec_end: f64,
-    pps: f64,
-    folds: &[[f64; 2]],
-    shift_at_open: &BTreeMap<String, f64>,
-    sources: &[String],
-    already_pushed: bool,
-) -> Gesture {
-    if !opens_gesture(travel_px, row_change) {
-        return Gesture::Click;
-    }
-
-    let slide = slide_for(press);
-    let grab = match &slide {
-        Slide::Scene(index) => segs.get(*index).map(|seg| seg.s).unwrap_or(0.0),
-        _ => press.selection.map(|(start, _)| start).unwrap_or(0.0),
-    };
-
-    let mut shift = shift_at_open.clone();
-    let mut slid = segs.to_vec();
-    let mut moved = 0.0_f64;
-    match &slide {
-        Slide::Recording(base) => {
-            shift = slide_shift(&shift, std::slice::from_ref(base), d_seconds);
-            moved = d_seconds;
-        }
-        Slide::Selection(scenes) => {
-            // The marked scenes move together by ONE amount; each is bounded by the neighbours that stay put and the shortest landing any allows is taken by all.
-            let staying: Vec<usize> = (0..segs.len()).filter(|i| !scenes.contains(i)).collect();
-            let mut together: Option<f64> = None;
-            for scene in scenes {
-                let Some(seg) = segs.get(*scene) else {
-                    continue;
-                };
-                let mut fence: Vec<Seg> = staying.iter().map(|i| segs[*i].clone()).collect();
-                fence.push(seg.clone());
-                let own = fence.len() - 1;
-                let delta =
-                    slide_scene(&fence, own, seg.s + d_seconds, rec_start, rec_end, pps) - seg.s;
-                together = Some(match together {
-                    Some(held) if held.abs() <= delta.abs() => held,
-                    _ => delta,
-                });
-            }
-            moved = together.unwrap_or(0.0);
-            for scene in scenes {
-                if let Some(seg) = slid.get_mut(*scene) {
-                    seg.s += moved;
-                    seg.e += moved;
-                }
-            }
-        }
-        Slide::Scene(index) => {
-            if let Some(seg) = segs.get(*index) {
-                let landed = slide_scene(segs, *index, seg.s + d_seconds, rec_start, rec_end, pps);
-                moved = landed - seg.s;
-                slid[*index].s = landed;
-                slid[*index].e = landed + (seg.e - seg.s);
-            }
-        }
-        Slide::Row(_) => {
-            shift = slide_shift(shift_at_open, sources, d_seconds);
-            moved = d_seconds;
-        }
-    }
-
-    if !pushes_undo(moved != 0.0, false) && !(row_change && moved == 0.0) {
-        return Gesture::Click;
-    }
-
-    let what = slide_noun(&slide).to_string();
-    let new_row = match (&slide, row_change) {
-        (Slide::Scene(_), true) | (Slide::Recording(_), true) => Some(press.row),
-        _ => None,
-    };
-    let status = match new_row {
-        Some(row) => row_status(&what, row),
-        None => shift_label(&what, moved),
-    };
-
-    let open = folds_to_open(folds, grab, d_seconds);
-
-    // A repeat update of an already-pushed hold only decides click-vs-slid on a no-op.
-    if already_pushed && moved == 0.0 && new_row.is_none() {
-        return Gesture::Click;
-    }
-
-    Gesture::Slid {
-        what,
-        status,
-        shift,
-        row: new_row,
-        open,
-        // Only a press that took ONE recording can pin one.
-        dragged: match &slide {
-            Slide::Recording(base) => Some(base.clone()),
-            _ => None,
-        },
-        segs: slid,
-    }
-}
-
-/// F2.8 S2: the status for a slide: signed seconds to two decimals (so a shift is repeatable for the same two devices); zero says so.
-pub fn shift_label(what: &str, d: f64) -> String {
-    if d == 0.0 {
-        return format!("{what} is back where it started");
-    }
-    format!("{what} moved {d:+.2} s")
-}
-
-/// F2.8 S2: what a row change says. The sentence counts rows from 1, `Cut::rows` from 0.
-pub fn row_status(what: &str, row: usize) -> String {
-    format!(
-        "{what} moved to row {} \u{2014} its kept scenes came along",
-        row + 1
-    )
-}
+pub const TRIM_TIP: &str = "press within 6 px of a clip border to drag that border";
 
 /// F2.8 S1: strip row heights in px: ruler on top, kept bar the rest, shared by painter and size request.
 pub const RULER_H: f64 = 16.0;
@@ -523,7 +245,9 @@ pub struct Box_ {
     /// Width in px, never negative.
     pub w: f64,
     pub index: usize,
-    /// True for an insert (`Seg::is_insert`): violet, outside every trim reach (rule 8).
+    /// True for an insert, spliced or laid over ([`is_card`]): violet, outside every trim reach (rule 8). An
+    /// over-insert's own edges resize it instead (`ui::cut_insert_edge`, 2026-11-19); taken as a clip's, a drag
+    /// inward dropped the footage it uncovered from the cut.
     pub insert: bool,
 }
 
@@ -535,7 +259,7 @@ pub fn clip_boxes(segs: &[Seg], pps: f64) -> Vec<Box_> {
             x: seg.s.max(0.0) * pps,
             w: ((seg.e - seg.s).max(0.0)) * pps,
             index,
-            insert: seg.is_insert(),
+            insert: is_card(seg),
         })
         .collect()
 }

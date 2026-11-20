@@ -4,8 +4,9 @@
 //! `2.0`, not at P.policy.insertDefaultSeconds, because ffprobe reads an SVG as one frame and cannot answer this.
 //!
 //! Widgets fired by name: `insert-seconds` (the offered length), `insert-field-title` (a declared hole filled from
-//! the path) and `insert-apply-button` (whose status line is compared with [`naivepost::cut_insert::status_line`] so
-//! the drawn sentence and the logic's cannot drift apart).
+//! the path, its typed answer landing after the pause). The form is live (2026-11-19): choosing the file places it,
+//! and the status line that says so is compared with [`naivepost::cut_insert::status_line`] so the drawn sentence
+//! and the logic's cannot drift apart.
 //!
 //! One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared state (this
 //! window's cut slot, its line, the status line), so they run once in sequence and report through flags the test
@@ -24,10 +25,7 @@ use naivepost::timeline::Recording;
 use naivepost::ui;
 
 use crate::common;
-use common::{
-    clip, cut_button as button, fixture_dir, hold_last_window, release_last_window, settle,
-    status_text, tape,
-};
+use common::{clip, fixture_dir, hold_last_window, release_last_window, settle, status_text, tape};
 
 static RAN_LENGTH: AtomicBool = AtomicBool::new(false);
 static RAN_FIELD: AtomicBool = AtomicBool::new(false);
@@ -186,9 +184,9 @@ fn the_paths_argument_lands_in_its_field(app: &adw::Application) {
     window.close();
 }
 
-/// S5: Apply writes the card and says §G's sentence — compared against [`ins::status_line`] called directly, so
-/// the drawn line and the logic's line are the same string rather than two guesses.
-fn apply_says_what_the_logic_would_say(app: &adw::Application) {
+/// S4/S5 (live): choosing the card places it and says §G's sentence — compared against [`ins::status_line`] called
+/// directly, so the drawn line and the logic's line are the same string rather than two guesses.
+fn placing_says_what_the_logic_would_say(app: &adw::Application) {
     let seeded = cut::Cut {
         segs: vec![clip(0.0, 90.0)],
         ..Default::default()
@@ -198,8 +196,6 @@ fn apply_says_what_the_logic_would_say(app: &adw::Application) {
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 20.0 });
     let path = timed_card("spliced.svg");
     ui::insert_chosen_with_length(&window, std::path::Path::new(&path), 20.0, None);
-    settle();
-    button(&window, "insert-apply-button").emit_by_name::<()>("clicked", &[]);
     settle();
 
     let after = cut_of();
@@ -256,8 +252,18 @@ fn typed_answers_land_on_the_paths_arguments(app: &adw::Application) {
     ui::insert_chosen_with_length(&window, std::path::Path::new(&plain), 20.0, Some(4.0));
     settle();
     field_entry(&window, "insert-field-title").set_text("Best maps");
-    button(&window, "insert-apply-button").emit_by_name::<()>("clicked", &[]);
-    settle();
+    // The typed answer lands after the forms' pause, re-placing the same card.
+    common::wait_until("the typed title lands on the card's path", || {
+        cut_of()
+            .segs
+            .iter()
+            .any(|seg| seg.is_insert() && seg.ins.contains("title="))
+    });
+    assert_eq!(
+        cut_of().segs.iter().filter(|seg| seg.is_insert()).count(),
+        1,
+        "one card, rewritten in place"
+    );
     let placed = cut_of()
         .segs
         .into_iter()
@@ -317,8 +323,6 @@ fn typed_answers_land_on_the_paths_arguments(app: &adw::Application) {
     );
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 20.0 });
     ui::insert_chosen_with_length(&window, std::path::Path::new(&plain), 20.0, Some(4.0));
-    settle();
-    button(&window, "insert-apply-button").emit_by_name::<()>("clicked", &[]);
     settle();
     let bare = cut_of()
         .segs
@@ -437,7 +441,7 @@ fn window_round() {
         RAN_LENGTH.store(true, Ordering::SeqCst);
         the_paths_argument_lands_in_its_field(app);
         RAN_FIELD.store(true, Ordering::SeqCst);
-        apply_says_what_the_logic_would_say(app);
+        placing_says_what_the_logic_would_say(app);
         RAN_APPLY.store(true, Ordering::SeqCst);
         typed_answers_land_on_the_paths_arguments(app);
         RAN_ANSWER.store(true, Ordering::SeqCst);

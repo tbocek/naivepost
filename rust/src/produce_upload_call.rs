@@ -105,6 +105,20 @@ pub fn system(paths: Option<&Paths>, context: &str) -> String {
     )
 }
 
+/// Room left in the request for what the model reads back on later rounds of the same conversation: about three
+/// `get_lines` answers of `narrate_pass::GET_LINES_MAX_ROWS` rows.
+pub const READ_ROOM_CHARS: usize = 24_000;
+
+/// What the brief may take of the request ([`crate::llm_budget::PROMPT_MAX_CHARS`]): the bound less the system message,
+/// the User Context the user message carries ahead of it, and [`READ_ROOM_CHARS`]. 11-scaling's context holds its
+/// 45 000-character script, and a brief measured against the whole bound took the request to 164 270 characters.
+pub fn brief_budget(system: &str, context: &str) -> usize {
+    let around = system.chars().count() + user(context, "x").chars().count();
+    crate::llm_budget::PROMPT_MAX_CHARS
+        .saturating_sub(around + READ_ROOM_CHARS)
+        .min(crate::produce_upload::BRIEF_MAX_CHARS)
+}
+
 /// The user message: the User Context block ahead of the brief. The context is what says "pick a frame" or
 /// "draw it", what the title should carry and how the description reads, so the call is not made without it.
 pub fn user(context: &str, brief: &str) -> String {
@@ -150,9 +164,10 @@ pub struct Frames<'a> {
     /// Each kept clip's start on the produced clock, 1-based `clip` numbers index into this.
     pub starts: &'a [f64],
     pub interval: f64,
-    /// The session's spoken rows, the same ones [`crate::produce_upload::brief`] was built from:
-    /// `get_lines` reads back through these what the brief's fold left out.
-    pub lines: &'a [crate::textfmt::SessionLine],
+    /// The clips [`crate::produce_upload::brief`] was built from, and the narration over them: `get_lines` reads back
+    /// through these what the brief's fold left out, stamped as the brief stamps it.
+    pub clips: &'a [crate::produce_upload::BriefClip],
+    pub narration: &'a [crate::narration::Entry],
 }
 
 pub fn call<FLog>(
@@ -178,7 +193,8 @@ where
         frames_moments: frames.moments.to_vec(),
         starts: frames.starts.to_vec(),
         interval: frames.interval,
-        lines: frames.lines.to_vec(),
+        clips: frames.clips.to_vec(),
+        narration: frames.narration.to_vec(),
         edited_by_hand,
     };
     let offered = crate::tools::offered(Job::UploadText);
@@ -357,11 +373,25 @@ where
         &state.starts,
         &state.frames_moments,
     );
+    // A run that ended with the model still asking (§2 S4) and nothing written is no answer: handed on as an empty
+    // one, the walk filled the gap with three frames off the cut and made the first the thumbnail (11-scaling,
+    // 2026-11-20, a slide where the context asked for the title slide).
+    if run.outcome == tool_loop::Outcome::Exhausted && !state.wrote {
+        return Err(no_answer_reason());
+    }
     Ok(Collected {
         publish: state.publish,
         wrote: state.wrote,
         answers: state.answers,
     })
+}
+
+/// Why a call that ran out of rounds with nothing written fails.
+pub fn no_answer_reason() -> String {
+    format!(
+        "{STEP}: the model gave no upload text -- it was still asking for tools after {} rounds",
+        crate::roles::TOOL_ROUNDS
+    )
 }
 
 struct State {
@@ -371,7 +401,8 @@ struct State {
     frames_moments: Vec<f64>,
     starts: Vec<f64>,
     interval: f64,
-    lines: Vec<crate::textfmt::SessionLine>,
+    clips: Vec<crate::produce_upload::BriefClip>,
+    narration: Vec<crate::narration::Entry>,
     edited_by_hand: bool,
     /// The User Context, which `get_context` hands back (§3.1).
     context: String,
@@ -477,7 +508,7 @@ impl State {
             n if n == Tool::GetLines.name() => {
                 let from = number_of(&args, "from").unwrap_or(0.0);
                 let to = number_of(&args, "to").unwrap_or(f64::MAX);
-                let answer = upload::read_back(&self.lines, from, to);
+                let answer = upload::read_back(&self.clips, &self.narration, from, to);
                 self.answers.push(answer.clone());
                 answer
             }
@@ -521,7 +552,7 @@ impl State {
                     .iter()
                     .map(|part| match part {
                         Part::Text(text) => text.as_str(),
-                        Part::Image(_) => "",
+                        Part::Image(_) | Part::Call { .. } => "",
                     })
                     .collect::<String>()
             })

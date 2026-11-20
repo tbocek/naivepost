@@ -108,7 +108,10 @@ fn f1_11_s2_nothing_said_between_lets_the_whole_gap_go() {
     let (marks, notes) = edge::place_edges(vec![mark(1.0, 4.0, 5.0, 4.0)], &words, lookup, &[]);
     // The first trough before the word is the silence right in front of it, and the cut resumes a pad
     // (0.05 s) ahead of that: next to the word that stays, not 0.4 s of room earlier.
-    assert_eq!(marks[0].to, 4.945, "a pad ahead of the word, in the quiet before it");
+    assert_eq!(
+        marks[0].to, 4.945,
+        "a pad ahead of the word, in the quiet before it"
+    );
     assert_eq!(
         notes,
         vec![

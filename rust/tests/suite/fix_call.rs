@@ -634,11 +634,10 @@ fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_and_replays_it_wit
         1,
         "the replay made no ask: {again:?}"
     );
-    // The stage's own count of blocks answered from the cache, not a test's guess about it.
-    assert_eq!(
-        again.last().map(String::as_str),
-        Some(naivepost::fix_transcripts::cached_blocks_log(LANE, 1).as_str()),
-        "the second pass says it answered its block from the cache: {again:?}"
+    // A recording answered from the cache says nothing: no line a recording (2026-11-20, 95 of them on a resume).
+    assert!(
+        !again.iter().any(|line| line.contains("from the cache")),
+        "the second pass logs no cache line: {again:?}"
     );
     let cached_rows = naivepost::requests::read(&tree)
         .expect("requests.tsv")
@@ -752,10 +751,9 @@ fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_by_input_whichever
         1,
         "the replay cost no ask: {replay:?}"
     );
-    assert_eq!(
-        replay.last().map(String::as_str),
-        Some(naivepost::fix_transcripts::cached_blocks_log(LANE, 1).as_str()),
-        "and the stage says it answered from the cache: {replay:?}"
+    assert!(
+        !replay.iter().any(|line| line.contains("from the cache")),
+        "and logs no cache line for it: {replay:?}"
     );
 }
 

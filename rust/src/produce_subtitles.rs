@@ -294,6 +294,51 @@ pub fn onto_measured(cues: &[Cue], planned: &[(f64, f64)], actual: &[f64]) -> Ve
         .collect()
 }
 
+/// [`srt_text`] read back: each block's two timecodes and its text (its rows joined by a line break, kept as written),
+/// a leading `{\an8}`/`{\an5}` read as the placement it writes. A block that does not read is skipped.
+pub fn parse_srt(text: &str) -> Vec<Cue> {
+    let stamp = |field: &str| -> Option<f64> {
+        let (clock, millis) = field.trim().split_once(',')?;
+        let mut parts = clock.split(':');
+        let (h, m, s) = (parts.next()?, parts.next()?, parts.next()?);
+        Some(
+            h.parse::<f64>().ok()? * 3600.0
+                + m.parse::<f64>().ok()? * 60.0
+                + s.parse::<f64>().ok()?
+                + millis.parse::<f64>().ok()? / 1000.0,
+        )
+    };
+    let normalised = text.replace("\r\n", "\n");
+    let mut out = Vec::new();
+    for block in normalised.split("\n\n") {
+        let mut rows = block.lines().skip_while(|row| row.trim().is_empty());
+        let (Some(_index), Some(times)) = (rows.next(), rows.next()) else {
+            continue;
+        };
+        let Some((from, to)) = times.split_once("-->") else {
+            continue;
+        };
+        let (Some(s), Some(e)) = (stamp(from), stamp(to)) else {
+            continue;
+        };
+        let mut words = rows.collect::<Vec<_>>().join("\n");
+        let mut pos = String::new();
+        for (tag, place) in [(r"{\an8}", "top"), (r"{\an5}", "center")] {
+            if let Some(rest) = words.strip_prefix(tag) {
+                words = rest.to_string();
+                pos = place.to_string();
+            }
+        }
+        out.push(Cue {
+            s,
+            e,
+            text: words,
+            pos,
+        });
+    }
+    out
+}
+
 pub fn srt_text(cues: &[Cue]) -> String {
     let mut out = String::new();
     for (index, cue) in cues.iter().enumerate() {

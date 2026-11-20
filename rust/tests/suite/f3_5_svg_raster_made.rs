@@ -181,7 +181,7 @@ fn placed_drawing_window(app: &adw::Application, t: f64, src: &str) -> adw::Appl
     ui::set_line_position(&window, cut_line::LinePos { t });
     ui::svg_chosen(&window, Some(src));
     ui::svg_drag_ended(&window, (30.0, 30.0), (150.0, 96.0));
-    let said = ui::press_svg_apply(&window);
+    let said = ui::land_svg_form(&window);
     settle();
     let held_cut = ui::window_preview::newest_review_cut();
     assert_eq!(
@@ -363,9 +363,9 @@ fn round(app: &adw::Application) {
         RAN_PICTURE.store(true, Ordering::SeqCst);
 
         // --- 6 + 7: the preview paints the ink inside the box, and dashes an unfinished one. ---------------------
-        // The SAME window's placed drawing: chosen, landed and Applied through the real doors, so the record's
+        // The SAME window's placed drawing: chosen and landed through the real doors, so the record's
         // seconds and box are the app's arithmetic, not a fixture handed to the painter.
-        ui::press_svg_apply(&window);
+        ui::land_svg_form(&window);
         settle();
         // The painted second is the LINE, and a placed drawing fades in over `trans` (§06#1's table): at the line
         // itself its alpha is nought, so the line moves just past the fade before anything is asked of the pixels.
@@ -536,11 +536,9 @@ fn round(app: &adw::Application) {
             ui::svg_armed(),
             "a drawing that cannot be previewed is still a drawing"
         );
-        // And it still places: the box lands, the form opens, Apply writes the record.
-        ui::svg_drag_ended(&window, (30.0, 30.0), (140.0, 100.0));
-        settle();
+        // And it still places: the box lands and writes the record, the form opens on it.
         let before = ui::window_preview::newest_review_cut().fx.len();
-        ui::press_svg_apply(&window);
+        ui::svg_drag_ended(&window, (30.0, 30.0), (140.0, 100.0));
         settle();
         assert_eq!(
             ui::window_preview::newest_review_cut().fx.len(),

@@ -1,4 +1,7 @@
-//! F3.5 SVG drawing by hand (`spec/06-effects.md` F3.5 S1–S5, `spec/inventory/effects.md` §A.5).
+//! F3.5 \u{25a8} Image by hand — an SVG drawing or a raster picture laid over the video (`spec/06-effects.md` F3.5 S1–S5,
+//! `spec/inventory/effects.md` §A.5). The record keeps its kind `svg` on disk; since 2026-11-19 its `src` may be a
+//! raster (png, jpg, jpeg, webp, gif, bmp: [`crate::still_image::RASTER_EXTENSIONS`]) as well as a drawing, and the
+//! kind is called Image on the page.
 //! A drawing is a text with ink, so most of it is [`crate::fx_text`]'s (box, 0.3 s fades and floor, `clampFades`). Differences: ▨ SVG asks for the file FIRST, before arming, and an untouched drawing lands in the middle. The widget layer holds no rule: `window.rs` routes ▨ SVG via `press_svg_item` (→ [`press`]), the dialog via `svg_chosen` (→ [`chose`]), the drag via `svg_drag_ended_with_source` (→ [`place`]), the form via `show_svg_form` and `press_svg_apply` (→ [`apply`] + `record_edit`, one ↶).
 
 use std::collections::HashMap;
@@ -13,12 +16,22 @@ use crate::tools;
 pub const NO_LINE: &str = "click a track first \u{2014} the drawing needs a moment to appear at";
 
 /// F3.5 S1: the chooser's title, spoken before the arm since the arm sentence names the file.
-pub const CHOOSE_TITLE: &str = "Choose a drawing to lay over the video";
+pub const CHOOSE_TITLE: &str = "Choose a picture or drawing to lay over the video";
 
-/// F3.5 S1 (§A.5 `filter svg`): the chooser filter name; only suffix `svg` (prototype `extFilter("SVG drawing", "svg")`).
-pub const CHOOSE_FILTER: &str = "SVG drawing";
+/// F3.5 S1 (§A.5): the chooser filter name. 2026-11-19: an svg drawing and the raster kinds
+/// ([`CHOOSE_PATTERNS`]); the prototype's filter took `svg` alone.
+pub const CHOOSE_FILTER: &str = "Pictures and drawings";
 
-/// F3.5 S1: what pressing ▨ SVG did. No `Armed` (unlike [`fx_zoom::Press`]): nothing is picked yet, so it opens a dialog or refuses.
+/// F3.5 S1: the suffixes the chooser offers: a drawing, then every raster kind a still is made of.
+pub const CHOOSE_PATTERNS: [&str; 7] = ["svg", "png", "jpg", "jpeg", "webp", "gif", "bmp"];
+
+/// F3.5 S5: whether this image's file is a raster picture (decoded as it is) rather than a drawing (rasterised by
+/// ffmpeg's librsvg first).
+pub fn is_raster(path: &str) -> bool {
+    crate::still_image::is_raster(path)
+}
+
+/// F3.5 S1: what pressing ▨ Image did. No `Armed` (unlike [`fx_zoom::Press`]): nothing is picked yet, so it opens a dialog or refuses.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Press {
     OpenChooser,
@@ -33,8 +46,8 @@ pub fn press(line: Option<f64>) -> Press {
     }
 }
 
-/// F3.5 S2 (`a file chosen? → no → "choose a drawing and it goes on the picture"`): cancelling places nothing.
-pub const NO_FILE: &str = "choose a drawing and it goes on the picture";
+/// F3.5 S2 (`a file chosen? → no → "choose a picture or drawing and it goes on the video"`): cancelling places nothing.
+pub const NO_FILE: &str = "choose a picture or drawing and it goes on the video";
 
 /// F3.5 S2: what the chooser answered. `Chose::Armed` carries the file because the arm sentence prints it and the record's `src` is that same string.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +66,7 @@ pub fn chose(file: Option<&str>) -> Chose {
 
 /// F3.5 S2 (`arms ("Drag the box <file> goes in — ...")`): the gesture sentence with the file named; one constant with a hole so a test compares the whole sentence. The semicolon is §A.5's punctuation.
 pub const ARM_WORDS: &str =
-    "Drag the box {} goes in \u{2014} anywhere on the picture, any shape; the drawing keeps \
+    "Drag the box {} goes in \u{2014} anywhere on the picture, any shape; the image keeps \
                              its own shape inside it. A click puts one across the middle. ";
 
 /// F3.5 S2: the arm's whole paragraph: this gesture with the file named, then [`fx_zoom::arm_tail`] shared with F3.4.
@@ -74,9 +87,54 @@ pub const MIDDLE: Box_ = Box_ {
     hf: 0.6,
 };
 
-/// F3.5 S4 (`Form "SVG at m:ss"`): titled via [`tools::mm_ss`], the one spelling of a second.
+/// F3.5 (2026-11-19, a logo laid ON the picture by Insert, F2.12 S5): the box it opens in — the top-right corner, a
+/// fifth of the frame's width ([`CORNER_WIDTH`]), [`CORNER_MARGIN`] of the width clear of both edges, as tall as the
+/// picture's own shape asks (`aspect` width over height, 0 unknown and read as square) on a frame of `frame_aspect`
+/// (0 unknown and read as 16:9). A picture too tall for that height is narrowed instead, so it still fits.
+pub fn corner_box(aspect: f64, frame_aspect: f64) -> Box_ {
+    let frame_aspect = if frame_aspect > 0.0 {
+        frame_aspect
+    } else {
+        16.0 / 9.0
+    };
+    let aspect = if aspect > 0.0 { aspect } else { 1.0 };
+    // The margin is the same number of pixels on both edges: as a share of the height it is that of the width
+    // times the frame's shape.
+    let (mx, my) = (CORNER_MARGIN, CORNER_MARGIN * frame_aspect);
+    let mut wf = CORNER_WIDTH;
+    let mut hf = wf * frame_aspect / aspect;
+    let most = (1.0 - 2.0 * my).max(fx_text::MIN_HEIGHT_FRACTION);
+    if hf > most {
+        wf *= most / hf;
+        hf = most;
+    }
+    Box_ {
+        cx: 1.0 - mx - wf / 2.0,
+        cy: my + hf / 2.0,
+        wf,
+        hf,
+    }
+    .clamp()
+}
+
+/// F3.5 + F2.12 S5 (2026-11-19): the box of a still that FILLS the frame: the whole picture. With [`Fx::fill`] the
+/// still is fitted inside it and the rest of the box is black, so the camera's picture does not show past its edges.
+pub const FULL_FRAME: Box_ = Box_ {
+    cx: 0.5,
+    cy: 0.5,
+    wf: 1.0,
+    hf: 1.0,
+};
+
+/// F3.5: [`corner_box`]'s width, a share of the frame's width.
+pub const CORNER_WIDTH: f64 = 0.2;
+
+/// F3.5: [`corner_box`]'s margin from the top and the right edge, a share of the frame's width.
+pub const CORNER_MARGIN: f64 = 0.03;
+
+/// F3.5 S4 (`Form "Image at m:ss"`): titled via [`tools::mm_ss`], the one spelling of a second.
 pub fn form_title(t: f64) -> String {
-    format!("SVG at {}", tools::mm_ss(t))
+    format!("Image at {}", tools::mm_ss(t))
 }
 
 /// F3.5 S4 (`file name + Choose…, Length, fades, Curve`): the fields in the order the form reads them; the file first because it can be changed here.
@@ -85,7 +143,7 @@ pub const FORM_FIELDS: [&str; 5] = ["File", "Length (s)", "Fade in (s)", "Fade o
 /// F3.5 S4 (`+ Choose…`): re-opens [`CHOOSE_TITLE`]'s dialog; a drawing is the one effect whose form changes what it is made of.
 pub const CHOOSE_BUTTON: &str = "Choose\u{2026}";
 
-/// F3.5 S4: what the form holds on Apply: seconds and fades as typed, the curve's display name, the file (maybe re-chosen) and the box the gesture left.
+/// F3.5 S4: what the form holds when an answer lands: seconds and fades as typed, the curve's display name, the file (maybe re-chosen) and the box the gesture left.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Form {
     pub t: f64,
@@ -95,6 +153,9 @@ pub struct Form {
     pub curve: String,
     pub file: String,
     pub on: Box_,
+    /// The record's [`Fx::fill`]: the box painted black behind the picture (a full-frame still, F2.12 S5). The
+    /// form does not show it; an answer keeps what the record had.
+    pub fill: bool,
 }
 
 /// F3.5 S4 (`No file → not placed`): the record the form writes back. An empty `src` (judged on `trim()`) is refused with §F3.5's words, else the lane gets a bar that draws nothing.
@@ -105,7 +166,7 @@ pub fn apply(form: &Form) -> Result<Fx, String> {
     }
     if form.dur < fx_text::MIN_SECONDS {
         return Err(format!(
-            "a drawing on screen for {:.2} s is shorter than the shortest one this form takes ({}) s",
+            "an image on screen for {:.2} s is shorter than the shortest one this form takes ({}) s",
             form.dur, fx_text::MIN_SECONDS
         ));
     }
@@ -123,6 +184,7 @@ pub fn apply(form: &Form) -> Result<Fx, String> {
         wf: Some(wf),
         src: form.file.trim().to_string(),
         ease: fx_zoom::curve_stored(&form.curve).to_string(),
+        fill: form.fill,
         ..Default::default()
     })
 }
@@ -155,6 +217,7 @@ pub fn place(
         curve: fx_zoom::CURVE_CHOICES[0].to_string(),
         file: file.to_string(),
         on,
+        fill: false,
     })
     .ok()
 }
@@ -167,7 +230,7 @@ pub fn base(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_string()
 }
 
-/// F3.5 S5 (`Preview raster via ffmpeg, 512 px`): bigger than any preview box, small enough to keep. §10 has no `P.` row (`svgPreviewPx`), so it takes the bare prefix `effects.previewRasterPx`, catalogued once in `params::cut()`.
+/// F3.5 S5 (`Preview raster via ffmpeg, 512 px`; a raster picture scaled by gdk-pixbuf to the same size): bigger than any preview box, small enough to keep. §10 has no `P.` row (`svgPreviewPx`), so it takes the bare prefix `effects.previewRasterPx`, catalogued once in `params::cut()`.
 pub const PREVIEW_RASTER_PX: f64 = 512.0;
 
 /// F3.5 S5 (`Preview raster via ffmpeg … transparent`): ffmpeg's arguments for a drawing's preview as an argument vector (running stays with [`crate::subprocess`]).
@@ -255,6 +318,16 @@ impl Rasters {
         }
         entry.busy = true;
         Slot::NeedsRaster
+    }
+
+    /// Where this file's copy stands, taking on no job: [`Slot::NeedsRaster`] when nobody has asked yet.
+    pub fn state(&self, path: &str) -> Slot {
+        match self.entries.get(path) {
+            Some(entry) if entry.ready => Slot::Ready,
+            Some(entry) if entry.failed => Slot::Failed,
+            Some(entry) if entry.busy => Slot::Busy,
+            _ => Slot::NeedsRaster,
+        }
     }
 
     pub fn done(&mut self, path: &str) {

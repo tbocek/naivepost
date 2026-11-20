@@ -4,7 +4,10 @@ use naivepost::describe;
 use serde_json::json;
 
 fn event(frame: u64, text: &str) -> (String, serde_json::Value) {
-    ("record_event".to_string(), json!({"frame": frame, "text": text, "calm": true}))
+    (
+        "record_event".to_string(),
+        json!({"frame": frame, "text": text, "calm": true}),
+    )
 }
 
 #[test]
@@ -18,7 +21,10 @@ fn f1_7_an_answer_naming_frame_zero_moves_up_by_one() {
     assert_eq!(read[0].1["frame"], 1);
     assert_eq!(read[0].1["text"], "outdoor shot");
     assert_eq!(read[1].1["frame"], 2);
-    assert_eq!(read[2], ("set_state".to_string(), json!({"text": "started"})));
+    assert_eq!(
+        read[2],
+        ("set_state".to_string(), json!({"text": "started"}))
+    );
 }
 
 #[test]

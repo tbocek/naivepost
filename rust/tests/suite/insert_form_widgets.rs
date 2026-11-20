@@ -5,7 +5,8 @@
 // cut's own segments, the lane list, the plan behind the drawn form — rather than a painted pixel.
 //
 // Widgets fired by name: `insert-button` (S1 refusal, S6 Edit), `insert-mode-between` / `-over` / `-lane`,
-// `insert-seconds`, `insert-sound-tick` (S4) and `insert-apply-button` (S5).
+// `insert-seconds` and `insert-sound-tick` (S4). The form is live (2026-11-19): the chooser's answer places the file
+// with its opening answers, and every radio or tick re-places that same insert (S5) — there is no "Insert it".
 //
 // One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared state
 // (this window's cut slot, its line, its held clip and the status line), so they run once in sequence and
@@ -362,9 +363,9 @@ fn write_card(name: &str) -> String {
     path.to_string_lossy().to_string()
 }
 
-/// S5: Apply on BETWEEN splices — `s == e` with a `dur`, the video longer by the card's own seconds, and
-/// the status line carrying §G's whole sentence including the undo clause.
-fn f2_12_s5_apply_between_splices_a_card(app: &adw::Application) {
+/// S5: choosing a card with nothing marked splices it at once — `s == e` with a `dur`, the video longer by the
+/// card's own seconds, and the status line carrying §G's whole sentence including the undo clause.
+fn f2_12_s5_choosing_a_card_splices_it_at_once(app: &adw::Application) {
     let seeded = cut::Cut {
         segs: vec![clip(0.0, 90.0)],
         ..Default::default()
@@ -375,11 +376,10 @@ fn f2_12_s5_apply_between_splices_a_card(app: &adw::Application) {
     let path = write_card("splice-card.svg");
     ui::insert_chosen_with_length(&window, std::path::Path::new(&path), 20.0, Some(4.0));
     settle();
-    radio(&window, "insert-mode-between").set_active(true);
-    settle();
-
-    button(&window, "insert-apply-button").emit_by_name::<()>("clicked", &[]);
-    settle();
+    assert!(
+        radio(&window, "insert-mode-between").is_active(),
+        "BETWEEN is the card's opening answer"
+    );
 
     let after = cut_of();
     let placed = after
@@ -399,13 +399,16 @@ fn f2_12_s5_apply_between_splices_a_card(app: &adw::Application) {
     assert!(line.contains("inserted at 00:20 for 4.0 s"), "{line}");
     assert!(line.contains("the cut is now 01:34 (was 01:30)"), "{line}");
     assert!(line.contains("\u{21b6} Undo takes it back"), "{line}");
-    assert!(ui::insert_open().is_none(), "Apply closes the form");
+    assert!(
+        ui::insert_open().is_some(),
+        "the form stays open on what it placed"
+    );
     window.close();
 }
 
-/// S5: Apply on OVER takes exactly those seconds — the card spans them and carries NO `dur`, and the footage
-/// under it is gone from the cut.
-fn f2_12_s5_apply_over_replaces_those_seconds(app: &adw::Application) {
+/// S5: the OVER radio re-places the spliced card over exactly those seconds — the card spans them and carries NO
+/// `dur`, the footage under it is gone from the cut, and it is still ONE card.
+fn f2_12_s5_over_replaces_those_seconds(app: &adw::Application) {
     let seeded = cut::Cut {
         segs: vec![clip(0.0, 90.0)],
         ..Default::default()
@@ -418,10 +421,13 @@ fn f2_12_s5_apply_over_replaces_those_seconds(app: &adw::Application) {
     radio(&window, "insert-mode-over").set_active(true);
     settle();
 
-    button(&window, "insert-apply-button").emit_by_name::<()>("clicked", &[]);
-    settle();
-
     let after = cut_of();
+    assert_eq!(
+        after.segs.iter().filter(|seg| !seg.ins.is_empty()).count(),
+        1,
+        "the spliced card became the over card, not a second one: {:?}",
+        after.segs
+    );
     let placed = after
         .segs
         .iter()
@@ -488,7 +494,8 @@ fn f2_12_s6_a_held_card_makes_insert_edit(app: &adw::Application) {
     window.close();
 }
 
-/// S5/S4: LANE adds a row and cuts nothing — no new segment, one more lane, and the lane carries the file.
+/// S5/S4: the LANE radio turns the placed video into a row and cuts nothing — no insert segment, one lane, and the
+/// lane carries the file.
 fn f2_12_s5_lane_adds_a_row_and_cuts_nothing(app: &adw::Application) {
     let seeded = cut::Cut {
         segs: vec![clip(0.0, 90.0)],
@@ -500,9 +507,6 @@ fn f2_12_s5_lane_adds_a_row_and_cuts_nothing(app: &adw::Application) {
     ui::insert_chosen_with_length(&window, std::path::Path::new(&path), 20.0, Some(6.0));
     settle();
     radio(&window, "insert-mode-lane").set_active(true);
-    settle();
-
-    button(&window, "insert-apply-button").emit_by_name::<()>("clicked", &[]);
     settle();
 
     let after = cut_of();
@@ -567,8 +571,6 @@ fn f2_12_s4_the_sound_tick_decides_whether_the_insert_is_heard(app: &adw::Applic
             .expect("a video's form carries the sound tick");
         tick.set_active(ticked);
         settle();
-        button(&window, "insert-apply-button").emit_by_name::<()>("clicked", &[]);
-        settle();
         let placed = cut_of()
             .segs
             .into_iter()
@@ -576,7 +578,7 @@ fn f2_12_s4_the_sound_tick_decides_whether_the_insert_is_heard(app: &adw::Applic
             .expect("the video was spliced in");
         assert_eq!(
             placed.mute, ticked,
-            "the tick, read at Apply, is whether the insert is silent (ticked: {ticked})"
+            "the tick, landing at once, is whether the insert is silent (ticked: {ticked})"
         );
         window.close();
     }
@@ -645,9 +647,9 @@ fn window_round() {
         RAN_LIVE.store(true, Ordering::SeqCst);
         f2_12_s4_the_form_offers_modes_seconds_and_the_sound_tick(app);
         RAN_FORM.store(true, Ordering::SeqCst);
-        f2_12_s5_apply_between_splices_a_card(app);
+        f2_12_s5_choosing_a_card_splices_it_at_once(app);
         RAN_SPLICE.store(true, Ordering::SeqCst);
-        f2_12_s5_apply_over_replaces_those_seconds(app);
+        f2_12_s5_over_replaces_those_seconds(app);
         RAN_OVER.store(true, Ordering::SeqCst);
         f2_12_s6_a_held_card_makes_insert_edit(app);
         RAN_EDIT.store(true, Ordering::SeqCst);

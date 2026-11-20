@@ -44,8 +44,18 @@ fn everything_fits(_: &[naivepost::narrate_run::Written]) -> Vec<u32> {
 #[test]
 fn f4_2_s16_an_echo_within_the_tolerance_lands_and_one_outside_it_is_refused_by_name() {
     // 0.4 is inside 0.5; both bounds of clip 1 shift together so only the closeness varies.
-    const { assert!(0.4 <= ENTRY_MATCH_TOLERANCE_SECONDS, "the near miss is inside the bound") };
-    const { assert!(0.6 > ENTRY_MATCH_TOLERANCE_SECONDS, "the far miss is outside it") };
+    const {
+        assert!(
+            0.4 <= ENTRY_MATCH_TOLERANCE_SECONDS,
+            "the near miss is inside the bound"
+        )
+    };
+    const {
+        assert!(
+            0.6 > ENTRY_MATCH_TOLERANCE_SECONDS,
+            "the far miss is outside it"
+        )
+    };
 
     let clips = two_clips();
     let near = entries(&[

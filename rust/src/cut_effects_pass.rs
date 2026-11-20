@@ -21,6 +21,17 @@ pub fn brief_over(
     rows: &[String],
     lanes: &[String],
 ) -> String {
+    brief_with(clips, speeds, rows, lanes, &[])
+}
+
+/// [`brief_over`] with each clip's notes ([`clip_notes`]) under its line: who is on screen and what is said.
+pub fn brief_with(
+    clips: &Clips,
+    speeds: &[(u32, f64)],
+    rows: &[String],
+    lanes: &[String],
+    notes: &[(u32, Vec<String>)],
+) -> String {
     let mut lines = crate::effect_overlap::brief_lines(rows, lanes)
         .into_iter()
         .collect::<Vec<_>>();
@@ -34,8 +45,92 @@ pub fn brief_over(
             }
         }
         lines.push(line);
+        if let Some((_, under)) = notes.iter().find(|(n, _)| *n == clip.n) {
+            lines.extend(under.iter().cloned());
+        }
     }
     lines.join("\n")
+}
+
+/// F3.11 S1 (2026-11-20): what the model is told under each clip, so a zoom can follow a User Context that says WHOSE
+/// answers come closer and when: the camera the clip is shown from (numbered as the brief's SHOWN FROM line, named by
+/// its recording and, when `prepare/who.json` says, by the person on it), then each transcript line over the clip, at
+/// its offset from the clip's start, by speaker. Until then a clip was only its number and length.
+/// `cameras[row]` is the recording on camera row `row`; `said` the session's rows (each camera's copy of a line is
+/// said once).
+pub fn clip_notes(
+    clips: &Clips,
+    segs: &[crate::cut::Seg],
+    cameras: &[String],
+    people: &[crate::who::Person],
+    said: &[crate::textfmt::SessionLine],
+) -> Vec<(u32, Vec<String>)> {
+    let name_of_speaker = |label: &str| {
+        people
+            .iter()
+            .find(|person| person.speaker == label && !person.name.trim().is_empty())
+            .map_or(label.to_string(), |person| person.name.clone())
+    };
+    let person_on = |recording: &str| {
+        people
+            .iter()
+            .find(|person| {
+                !person.camera.is_empty()
+                    && (recording == person.camera
+                        || recording.starts_with(&format!("{}.", person.camera)))
+            })
+            .map(|person| person.name.clone())
+    };
+    let mut out = Vec::new();
+    for clip in clips.clips() {
+        let (from, to) = (clip.start, clip.start + clip.length);
+        let mut lines = Vec::new();
+        if let Some(scene) = segs
+            .iter()
+            .find(|seg| !seg.is_insert() && (seg.s - from).abs() < 1e-6)
+        {
+            let row = crate::cut_cam::scene_row(scene).max(0) as usize;
+            let mut shown = format!("  SHOWN: camera {}", row + 1);
+            if let Some(recording) = cameras.get(row).filter(|name| !name.is_empty()) {
+                shown.push_str(&format!(" ({recording})"));
+                if let Some(person) = person_on(recording) {
+                    shown.push_str(&format!(" \u{2014} {person}"));
+                }
+            }
+            lines.push(shown);
+        }
+        // Each camera's transcript carries the line, spelled its own way ("Yeah, you can …" / "yeah you can …"): one is said.
+        let mut seen: Vec<(i64, String)> = Vec::new();
+        for line in said
+            .iter()
+            .filter(|line| crate::who::is_speaker(&line.who) && line.start < to && line.end > from)
+        {
+            let plain: String = line
+                .text
+                .to_lowercase()
+                .chars()
+                .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+                .collect::<String>()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let key = ((line.start * 10.0).round() as i64, plain);
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+            lines.push(format!(
+                "  [+{:.1}s] {}: {}",
+                (line.start - from).max(0.0),
+                name_of_speaker(&line.who),
+                opening_words(line.text.trim())
+            ));
+        }
+        if !lines.is_empty() {
+            out.push((clip.n, lines));
+        }
+    }
+    out
 }
 
 /// A number with no trailing zeros and no `.0` — what `{:%g}` prints, spelled here because Rust has no `%g`. Used for
@@ -53,14 +148,45 @@ fn trim_number(value: f64) -> String {
     text
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Call {
     pub clip: u32,
     pub kind: String,
     pub start: f64,
     pub end: f64,
     pub gain: Option<f64>,
+    /// A zoom's style, as the User Context asks it (2026-11-20): how much closer, how long it takes to come in, and
+    /// which part of the picture it keeps ([`ZoomStyle`]). Left out, the app's defaults.
+    pub closer: Option<f64>,
+    pub glide: Option<f64>,
+    pub keep: Option<String>,
 }
+
+/// A proposed zoom's style (2026-11-20, the person: "I like this style" — 1.3 closer, the face kept and the table lost,
+/// two seconds coming in, close until the cut). `None`/false is the app's default: centred, [`ZOOM_HEIGHT`] tall,
+/// [`glide`]'s seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ZoomStyle {
+    /// How much closer the camera comes: 1.3 shows the middle 1/1.3 of the picture.
+    pub closer: Option<f64>,
+    /// Seconds the camera takes to come in (and, ending inside its scene, to go back out).
+    pub glide: Option<f64>,
+    /// Keep the top of the picture (heads) and lose the bottom (the table, the hands).
+    pub keep_top: bool,
+}
+
+impl ZoomStyle {
+    pub fn of(call: &Call) -> Self {
+        ZoomStyle {
+            closer: call.closer,
+            glide: call.glide,
+            keep_top: call.keep.as_deref().map(str::trim) == Some("top"),
+        }
+    }
+}
+
+/// How far a proposed zoom may come: from barely (1.05) to three times closer.
+pub const CLOSER_RANGE: (f64, f64) = (1.05, 3.0);
 
 /// F3.11 S2–S5: the reply turned into effects.
 pub fn place(clips: &Clips, calls: &[Call]) -> Reply {
@@ -91,7 +217,7 @@ fn place_one(batch: &mut Clips, call: &Call) -> Answer {
         .find(|c| c.n == call.clip)
         .expect("S2 checked membership")
         .start;
-    Answer::Placed(defaults(kind, at, span, gain))
+    Answer::Placed(defaults_styled(kind, at, span, gain, &ZoomStyle::of(call)))
 }
 
 /// F3.11 S3 (`gain of 1 or none ignored`): does this volume ask for a change at all? Asked before the tool runs so the
@@ -133,14 +259,36 @@ pub fn ramp(dur: f64) -> f64 {
 }
 
 pub fn defaults(kind: &str, at: f64, span: (f64, f64), gain: Option<f64>) -> Fx {
+    defaults_styled(kind, at, span, gain, &ZoomStyle::default())
+}
+
+/// [`defaults`] with a zoom's [`ZoomStyle`] applied: `closer` sets the height (1/closer, in [`CLOSER_RANGE`]),
+/// `keep_top` hangs the window from the picture's top edge, `glide` sets both glides (each at most half the zoom).
+pub fn defaults_styled(
+    kind: &str,
+    at: f64,
+    span: (f64, f64),
+    gain: Option<f64>,
+    style: &ZoomStyle,
+) -> Fx {
     let dur = span.1 - span.0;
     let t = at + span.0;
     match kind {
         "zoom" => {
-            let glide = glide(dur);
+            let glide = style
+                .glide
+                .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+                .map_or(glide(dur), |seconds| seconds.min(dur / 2.0));
             // §9's model-pass clause is the source of the framing, so a suggestion and what
             // is placed from it cannot drift into two numbers.
             let (cx, cy, hf) = crate::effect_overlap::suggested_zoom_is_centred();
+            let hf = style
+                .closer
+                .filter(|closer| closer.is_finite())
+                .map_or(hf, |closer| {
+                    1.0 / closer.clamp(CLOSER_RANGE.0, CLOSER_RANGE.1)
+                });
+            let cy = if style.keep_top { hf / 2.0 } else { cy };
             Fx {
                 kind: "zoom".into(),
                 t,
@@ -151,6 +299,7 @@ pub fn defaults(kind: &str, at: f64, span: (f64, f64), gain: Option<f64>) -> Fx 
                 cam: crate::effect_overlap::SUGGESTED_ROW,
                 trans: glide,
                 tout: glide,
+                ease: fx_zoom::EASE_IN_OUT.to_string(),
                 ..Default::default()
             }
         }
@@ -186,6 +335,50 @@ pub fn defaults(kind: &str, at: f64, span: (f64, f64), gain: Option<f64>) -> Fx 
             placed
         }
     }
+}
+
+/// F3.11 S4 / §9 (2026-11-20): each proposed zoom is set on the camera of the scene it starts in (until then every one
+/// took row 0, so on a two-camera cut a zoom on the second camera's scenes was never drawn), and one that runs to its
+/// scene's end where the picture cuts away — to another camera, or to footage that does not follow on — stays close
+/// into the cut instead of gliding back out in its last second. A scene that carries on in the same camera keeps the
+/// glide, or the cut would jump.
+pub fn fit_to_scenes(effects: &mut [Fx], segs: &[crate::cut::Seg]) {
+    let mut scenes: Vec<&crate::cut::Seg> = segs.iter().filter(|seg| !seg.is_insert()).collect();
+    scenes.sort_by(|a, b| a.s.total_cmp(&b.s));
+    for fx in effects
+        .iter_mut()
+        .filter(|fx| fx.effect_kind() == Some(crate::cut::EffectKind::Zoom))
+    {
+        let Some(at) = scenes
+            .iter()
+            .position(|seg| seg.s <= fx.t + 1e-6 && fx.t < seg.e)
+        else {
+            continue;
+        };
+        let scene = scenes[at];
+        let row = crate::cut_cam::scene_row(scene);
+        fx.cam = row;
+        let ends_with_scene = fx.t + fx.dur >= scene.e - 0.05;
+        let carries_on = scenes.get(at + 1).is_some_and(|next| {
+            (next.s - scene.e).abs() < 1e-6 && crate::cut_cam::scene_row(next) == row
+        });
+        if ends_with_scene && !carries_on {
+            fx.tout = 0.0;
+        }
+    }
+}
+
+/// How much of a transcript line the decorations brief quotes: where a sentence starts is what a zoom is placed by, and
+/// an hour's lines whole ran past the request budget (139 kB against 120 kB on the interview).
+pub const NOTE_WORDS: usize = 10;
+
+/// A line's first [`NOTE_WORDS`] words, "…" marking the rest.
+fn opening_words(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.len() <= NOTE_WORDS {
+        return words.join(" ");
+    }
+    format!("{} \u{2026}", words[..NOTE_WORDS].join(" "))
 }
 
 /// P.machine.maxProposedEffects — the ceiling on how many effects one cut reply may propose.

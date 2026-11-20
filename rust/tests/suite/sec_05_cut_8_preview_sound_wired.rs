@@ -207,20 +207,13 @@ fn check_the_build_reset_the_stream_volume(app: &adw::Application) {
     RAN_RESET.store(true, Ordering::SeqCst);
 }
 
-/// The failing-pipeline half: a cue against a player program that is not there logs the reason and the status
-/// row says where to find it. `NAIVEPOST_PLAYER` is the seam the program itself resolves through
-/// (`play_back::player_program`), so this is the real leg pointed at a missing binary, not a stand-in.
+/// The failing-pipeline half: a cue the built-in player cannot make (the fixture's footage is not on disk here)
+/// logs the reason and the status row says where to find it.
 fn check_a_failing_pipeline_says_so(app: &adw::Application) {
-    std::env::set_var("NAIVEPOST_PLAYER", "/nonexistent/naivepost-fake-player");
-    assert_eq!(
-        naivepost::play_back::player_program(),
-        "/nonexistent/naivepost-fake-player",
-        "the leg resolves the program through the same door this test points at"
-    );
     let window = cut_window(app);
     ui::window::clear_logs_for_test();
     let cued = naivepost::ui::cut_cut_play::cue_running(&window, 1.0);
-    assert!(!cued, "a player that is not there cannot be cued");
+    assert!(!cued, "footage that is not there cannot be cued");
     let lines = log();
     assert!(
         lines
@@ -234,7 +227,6 @@ fn check_a_failing_pipeline_says_so(app: &adw::Application) {
         preview::playback_status("Cut"),
         "the status row points at the log with the spec's own sentence"
     );
-    std::env::remove_var("NAIVEPOST_PLAYER");
     drop(window);
     RAN_FAILURE.store(true, Ordering::SeqCst);
 }

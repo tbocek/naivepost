@@ -84,13 +84,7 @@ pub fn upload_legs(tree: &crate::layout::Tree, run: &crate::produce_flow::Run) -
     // Nothing here answers for the model — a test replaces the SERVER (the settings' address
     // pointed at a loopback fake), never this leg, so every green test goes through the request,
     // its tools and the prose fallback exactly as a live server drives them.
-    let ask_model = upload_ask(
-        tree,
-        &publish,
-        extracted_frames(tree, run),
-        starts_of(run),
-        edited_by_hand,
-    );
+    let ask_model = upload_ask(tree, run, &publish, edited_by_hand);
     Owned {
         save_publish: Box::new({
             let tree = tree.clone();
@@ -203,6 +197,20 @@ pub fn publish_of_run(run: &crate::produce_flow::Run) -> crate::project::Publish
 
 /// F5.6 S1: the upload brief for this run, from the session's rows on disk.
 pub fn upload_brief_for(tree: &crate::layout::Tree, run: &crate::produce_flow::Run) -> String {
+    let clips = upload_clips_for(tree, run);
+    // Bounded by what the request has left beside the system message and the User Context it is sent with.
+    let context = context_for(tree);
+    let system =
+        crate::produce_upload_call::system(crate::settings::from_environment().as_ref(), &context);
+    let budget = crate::produce_upload_call::brief_budget(&system, &context);
+    crate::produce_upload::brief(&clips, &run.lines, budget)
+}
+
+/// The clips the upload brief lists, from the session's rows on disk; `get_lines` reads back through the same ones.
+pub fn upload_clips_for(
+    tree: &crate::layout::Tree,
+    run: &crate::produce_flow::Run,
+) -> Vec<crate::produce_upload::BriefClip> {
     let all = crate::textfmt::read_session(&tree.session_tsv()).unwrap_or_default();
     // What was seen comes from the session's EVENT rows, already on the session clock the clips are cut on. Each
     // recording's own events.tsv counts from that recording's first second: read as it stood, every clip listed what
@@ -217,29 +225,36 @@ pub fn upload_brief_for(tree: &crate::layout::Tree, run: &crate::produce_flow::R
             text: row.text,
         })
         .collect();
-    let clips = brief_clips(run, &rows, &events);
-    crate::produce_upload::brief(&clips, &run.lines, crate::produce_upload::BRIEF_MAX_CHARS)
+    brief_clips(run, &rows, &events)
 }
 
-/// Every extracted JPEG this session has, as `(produced-clock moment, file)` pairs.
+/// Every extracted JPEG the kept scenes SHOW, as `(produced-clock moment, file)` pairs: inside each scene, the frames
+/// of the camera it is shown from ([`crate::produce_upload_media::shown_frames`]).
 pub fn frame_images(
     tree: &crate::layout::Tree,
     run: &crate::produce_flow::Run,
 ) -> Vec<(f64, std::path::PathBuf)> {
-    let mut out: Vec<(f64, std::path::PathBuf)> = Vec::new();
     let zero = crate::frames_run::session_zero(tree);
-    for seg in run.cut.segs.iter().filter(|seg| seg.ins.is_empty()) {
-        for source in run.sources.footage.iter() {
-            let dir = tree.frames_dir(&stem_of(source));
-            for (seconds, path) in crate::produce_upload_media::listed_frames(&dir, zero) {
-                if seconds >= seg.s && seconds < seg.e {
-                    out.push((seconds, path));
-                }
-            }
-        }
-    }
-    out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    out
+    let cameras: Vec<(String, Vec<(f64, std::path::PathBuf)>)> = run
+        .sources
+        .footage
+        .iter()
+        .map(|source| {
+            let stem = stem_of(source);
+            let frames = crate::produce_upload_media::listed_frames(&tree.frames_dir(&stem), zero);
+            (stem, frames)
+        })
+        .collect();
+    let kept: Vec<&crate::cut::Seg> = run
+        .cut
+        .segs
+        .iter()
+        .filter(|seg| seg.ins.is_empty())
+        .collect();
+    crate::produce_upload_media::shown_frames(&run.cut, &cameras)
+        .into_iter()
+        .filter(|(seconds, _)| kept.iter().any(|seg| *seconds >= seg.s && *seconds < seg.e))
+        .collect()
 }
 
 /// F5.6: the run's WORDS half, driven from the page.
@@ -330,13 +345,7 @@ pub fn redraw_half(
         frames: Vec::new(),
         ..found.clone()
     };
-    let ask = upload_ask(
-        &tree,
-        &unchosen,
-        extracted_frames(&tree, run),
-        starts_of(run),
-        false,
-    );
+    let ask = upload_ask(&tree, run, &unchosen, false);
     let reply = ask(&upload_brief_for(&tree, run))?;
     let answered = answers_from(&reply, starts_of(run), |at| nearest_frame(&tree, run, at));
     let answers = crate::produce_upload::Answers {
@@ -511,37 +520,12 @@ fn string_field(value: &serde_json::Value, key: &str) -> Option<String> {
         .filter(|s| !s.trim().is_empty())
 }
 
-/// The frames actually on disk for this session, as produced-clock moments.
+/// The frames actually on disk for this session, as produced-clock moments: [`frame_images`]' seconds.
 fn extracted_frames(tree: &crate::layout::Tree, run: &crate::produce_flow::Run) -> Vec<f64> {
-    let mut out = Vec::new();
-    let zero = crate::frames_run::session_zero(tree);
-    for seg in &run.cut.segs {
-        if !seg.ins.is_empty() {
-            continue;
-        }
-        for source in run.sources.footage.iter() {
-            let dir = tree.frames_dir(&source_stem(source));
-            let Ok(entries) = std::fs::read_dir(&dir) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                // The one naming rule (`clock::frame_session_seconds`): a frame is named by its
-                // real instant, read back as a session second against the session's zero.
-                let Some(seconds) = name
-                    .strip_suffix(".jpg")
-                    .and_then(|stem| crate::clock::frame_session_seconds(stem, zero))
-                else {
-                    continue;
-                };
-                // On the session clock, as the frame is named and as every `frame:` entry is read.
-                if seconds >= seg.s && seconds < seg.e {
-                    out.push(seconds);
-                }
-            }
-        }
-    }
-    out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let mut out: Vec<f64> = frame_images(tree, run)
+        .into_iter()
+        .map(|(at, _)| at)
+        .collect();
     out.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
     out
 }
@@ -754,24 +738,27 @@ fn context_for(tree: &crate::layout::Tree) -> String {
 
 pub fn upload_ask(
     tree: &crate::layout::Tree,
+    run: &crate::produce_flow::Run,
     publish: &crate::project::Publish,
-    moments: Vec<f64>,
-    starts: Vec<f64>,
     edited_by_hand: bool,
 ) -> Box<crate::produce_upload::AskModel> {
     let tree = tree.clone();
     let publish = publish.clone();
+    let moments = extracted_frames(&tree, run);
+    let starts = starts_of(run);
+    // The clips the brief is built from, so `get_lines` reads back what the fold dropped in the brief's own form and
+    // on its clock (read over `session.tsv` it answered on the session clock, with no `SEEN +s` stamp to copy).
+    let clips = upload_clips_for(&tree, run);
+    let narration = run.lines.clone();
     Box::new(move |brief: &str| {
-        // Read at call time, like the interval below: these are the rows the brief was built from,
-        // so `get_lines` answers with the same lines the fold dropped rather than a stale copy.
-        let rows = crate::textfmt::read_session(&tree.session_tsv()).unwrap_or_default();
         let frames = crate::produce_upload_call::Frames {
             moments: &moments,
             starts: &starts,
             // Read at call time, from the session folder this tree names: Freq is a project field,
             // so a run that started before a Freq change still answers on the grid in force now.
             interval: crate::prepare::MODEL_FRAME_STEP,
-            lines: &rows,
+            clips: &clips,
+            narration: &narration,
         };
         let cancelled = || false;
         let context = context_for(&tree);

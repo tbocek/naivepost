@@ -60,54 +60,49 @@ pub struct BriefClip {
 /// S1: the upload brief. No `CAPTION` lines (the writer places no subtitles), but decorations as `MARKED:`
 /// lines and the clip's rate in its header: §12 #30 overrides F5.6 S1 on that.
 pub fn brief(clips: &[BriefClip], lines: &[crate::narration::Entry], max_chars: usize) -> String {
+    // Fold over every clip at once rather than clipping the tail, where the last clips would vanish: FOLDED_LINES a
+    // clip, then fewer, down to the clip headings alone, until the brief is inside the bound. A fixed fold of 3 was
+    // still 80 000 characters for 11-scaling's 82 clips, over the budget beside its 45 000-character script
+    // (2026-11-20: "youtube: prompt is over the budget: 164270 chars against 120000").
+    // Measured on the brief as printed: an estimate of it fell under the printed length, and a brief over the bound
+    // went out unfolded.
+    let whole = render_brief(clips, lines, None);
+    if whole.chars().count() <= max_chars {
+        return whole;
+    }
+    (0..=FOLDED_LINES)
+        .rev()
+        .map(|keep| render_brief(clips, lines, Some(keep)))
+        .find(|text| text.chars().count() <= max_chars)
+        .unwrap_or_else(|| render_brief(clips, lines, Some(0)))
+}
+
+/// [`brief`] with each clip and the narration kept to `keep` lines of each kind (`None`: all of them).
+fn render_brief(
+    clips: &[BriefClip],
+    lines: &[crate::narration::Entry],
+    keep: Option<usize>,
+) -> String {
     let total = clips.iter().map(|c| c.seconds.max(0.0)).sum::<f64>();
     let mut out = format!(
         "{BRIEF_HEAD}: {} clips, {} long.\n\nWHAT IS IN EACH CLIP:\n",
         clips.len(),
         crate::tools::mm_ss(total)
     );
-    // Fold over every clip at once rather than clipping the tail, where the last clips would vanish.
-    let folded = unbounded_length(clips, lines) > max_chars;
+    let folded = keep.is_some();
+    let keep = keep.unwrap_or(usize::MAX);
     for clip in clips {
         // Its own line: the first SEEN line ran on from the header and lost its place in the clip's list.
         out.push_str(&clip_head(clip));
         out.push('\n');
-        let seen_owned: Vec<String> = if folded {
-            clip.seen.iter().take(FOLDED_LINES).cloned().collect()
-        } else {
-            Vec::new()
-        };
-        let said_owned: Vec<String> = if folded {
-            clip.said.iter().take(FOLDED_LINES).cloned().collect()
-        } else {
-            Vec::new()
-        };
-        let marked_owned: Vec<String> = if folded {
-            clip.marked.iter().take(FOLDED_LINES).cloned().collect()
-        } else {
-            Vec::new()
-        };
-        let seen: &[String] = if folded { &seen_owned } else { &clip.seen };
-        let said: &[String] = if folded { &said_owned } else { &clip.said };
-        let marked: &[String] = if folded { &marked_owned } else { &clip.marked };
-        for (index, event) in seen.iter().enumerate() {
-            match clip.seen_at.get(index) {
-                Some(at) => out.push_str(&format!("  SEEN +{at:.1}: {event}\n")),
-                None => out.push_str(&format!("  SEEN: {event}\n")),
-            }
+        for line in block_lines(clip, keep) {
+            out.push_str(&line);
+            out.push('\n');
         }
-        for spoken in said {
-            out.push_str(&format!("  SAID: {spoken}\n"));
-        }
-        for decoration in marked {
-            out.push_str(&format!("  MARKED: {decoration}\n"));
-        }
-        if folded
-            && (clip.seen.len() > FOLDED_LINES
-                || clip.said.len() > FOLDED_LINES
-                || clip.marked.len() > FOLDED_LINES)
+        if folded && (clip.seen.len() > keep || clip.said.len() > keep || clip.marked.len() > keep)
         {
-            out.push_str("  (folded \u{2014} read the rest with get_lines)\n");
+            out.push_str(&fold_note(clip));
+            out.push('\n');
         }
     }
     out.push_str("\nTHE NARRATION SPOKEN OVER IT, at its time in the finished video:\n");
@@ -122,55 +117,118 @@ pub fn brief(clips: &[BriefClip], lines: &[crate::narration::Entry], max_chars: 
     for (index, line) in spoken.iter().enumerate() {
         // Output seconds: the brief speaks one clock (01 §4).
         let at = crate::narration::output_seconds(line.at, 1.0);
-        if !folded || index < FOLDED_LINES {
+        if !folded || index < keep {
             out.push_str(&format!("  {}: {}\n", crate::tools::mm_ss(at), line.text));
         }
     }
-    if folded && spoken.len() > FOLDED_LINES {
+    if folded && spoken.len() > keep {
         out.push_str("(folded \u{2014} read the rest with get_lines)\n");
     }
     out
 }
 
-/// S1's escape hatch: `get_lines(from, to)` over the rows the brief was built from, in produced-clock
-/// seconds, stamped like the brief's own lines. Truncation and an empty window are both said.
-pub fn read_back(rows: &[crate::textfmt::SessionLine], from: f64, to: f64) -> String {
-    let mut hits: Vec<&crate::textfmt::SessionLine> = rows
+/// One clip's lines as the brief prints them under its head, `keep` of each kind: SEEN (with the `+s` stamp a
+/// `frame: clip n +s` answer copies, where it has one), SAID, MARKED.
+fn block_lines(clip: &BriefClip, keep: usize) -> Vec<String> {
+    let mut out: Vec<String> = clip
+        .seen
         .iter()
-        .filter(|row| row.end > from && row.start < to)
+        .take(keep)
+        .enumerate()
+        .map(|(index, event)| match clip.seen_at.get(index) {
+            Some(at) => format!("  SEEN +{at:.1}: {event}"),
+            None => format!("  SEEN: {event}"),
+        })
         .collect();
-    hits.sort_by(|a, b| a.start.total_cmp(&b.start));
-    let truncated = hits.len() > crate::narrate_pass::GET_LINES_MAX_ROWS;
-    hits.truncate(crate::narrate_pass::GET_LINES_MAX_ROWS);
-    if hits.is_empty() {
+    out.extend(
+        clip.said
+            .iter()
+            .take(keep)
+            .map(|spoken| format!("  SAID: {spoken}")),
+    );
+    out.extend(
+        clip.marked
+            .iter()
+            .take(keep)
+            .map(|decoration| format!("  MARKED: {decoration}")),
+    );
+    out
+}
+
+/// S1's escape hatch: `get_lines(from, to)` answers with what the fold left out -- the WHOLE block of every clip
+/// whose stretch of the finished video overlaps `from`..`to` (video seconds, the clock of the clip heads' "at m:ss in
+/// the video"), printed exactly as the unfolded brief prints it, so a `SEEN +s` line read here is one a frame answer
+/// may copy. Read over the session's own rows instead, it answered on the session clock with no stamps to copy, and
+/// the 11-scaling model could not name its title slide (2026-11-20).
+///
+/// Whole clips, up to `narrate_pass::GET_LINES_MAX_ROWS` lines; the first clip always whole, so asking again from
+/// `next_from` always moves on. An empty window is said.
+pub fn read_back(
+    clips: &[BriefClip],
+    narration: &[crate::narration::Entry],
+    from: f64,
+    to: f64,
+) -> String {
+    let spoken: Vec<String> = narration
+        .iter()
+        .filter(|line| !line.text.trim().is_empty())
+        .map(|line| (crate::narration::output_seconds(line.at, 1.0), line))
+        .filter(|(at, _)| *at >= from && *at < to)
+        .map(|(at, line)| format!("  {}: {}", crate::tools::mm_ss(at), line.text))
+        .collect();
+    let hits: Vec<&BriefClip> = clips
+        .iter()
+        .filter(|clip| clip.at_output + clip.seconds.max(0.0) > from && clip.at_output < to)
+        .collect();
+    if hits.is_empty() && spoken.is_empty() {
         return crate::tools::ok(&serde_json::json!({
             "from": from,
             "to": to,
             "lines": [],
             "note": format!(
-                "nothing was said between {} and {} of the finished video",
+                "no clip of the finished video lies between {} and {}",
                 crate::tools::mm_ss(from),
                 crate::tools::mm_ss(to)
             ),
         }));
     }
-    let lines: Vec<String> = hits
-        .iter()
-        .map(|row| {
-            format!(
-                "{} {}: {}",
-                crate::tools::mm_ss(row.start),
-                row.who,
-                row.text
-            )
-        })
-        .collect();
-    crate::tools::ok(&serde_json::json!({
+    let mut lines: Vec<String> = Vec::new();
+    let mut rows = 0usize;
+    let mut next_from: Option<f64> = None;
+    for clip in hits {
+        let block = block_lines(clip, usize::MAX);
+        if rows > 0 && rows + block.len() > crate::narrate_pass::GET_LINES_MAX_ROWS {
+            next_from = Some(clip.at_output);
+            break;
+        }
+        rows += block.len();
+        lines.push(clip_head(clip));
+        lines.extend(block);
+    }
+    if !spoken.is_empty() {
+        lines.push("THE NARRATION SPOKEN OVER IT:".to_string());
+        lines.extend(spoken);
+    }
+    let mut answer = serde_json::json!({
         "from": from,
         "to": to,
         "lines": lines,
-        "truncated": truncated,
-    }))
+        "truncated": next_from.is_some(),
+    });
+    if let Some(next) = next_from {
+        answer["next_from"] = serde_json::json!(next);
+    }
+    crate::tools::ok(&answer)
+}
+
+/// The mark on a folded clip: the `get_lines` window that reads it whole, so the model asks for the clip it means
+/// rather than guessing a clock.
+pub fn fold_note(clip: &BriefClip) -> String {
+    format!(
+        "  (folded \u{2014} get_lines from {:.1} to {:.1} reads this clip whole)",
+        clip.at_output,
+        clip.at_output + clip.seconds.max(0.0)
+    )
 }
 
 fn clip_head(clip: &BriefClip) -> String {
@@ -188,18 +246,6 @@ fn clip_head(clip: &BriefClip) -> String {
         ));
     }
     head
-}
-
-fn unbounded_length(clips: &[BriefClip], lines: &[crate::narration::Entry]) -> usize {
-    let mut chars = 128;
-    for clip in clips {
-        chars += clip_head(clip).len()
-            + clip.seen.iter().map(|s| s.len() + 8).sum::<usize>()
-            + clip.said.iter().map(|s| s.len() + 8).sum::<usize>()
-            + clip.marked.iter().map(|s| s.len() + 11).sum::<usize>();
-    }
-    chars += lines.iter().map(|l| l.text.len() + 16).sum::<usize>();
-    chars
 }
 
 /// A rate of nought is a stop, which leaves the source running at 1× under a still (as `produce_render::plan_clips`).

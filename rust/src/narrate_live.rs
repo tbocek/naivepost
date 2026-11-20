@@ -123,7 +123,8 @@ pub fn ask_round(
         let offered = crate::llm_tools_offer::tools_for(&endpoint.url, tools);
         // §4: every chat call is streamed; the reply is read by response content type
         // (`llm_request::reply_from`), so a plain-JSON fake still answers correctly.
-        let mut body = llm_request::body(STEP, &model, conversation, mode, offered.as_deref(), true)?;
+        let mut body =
+            llm_request::body(STEP, &model, conversation, mode, offered.as_deref(), true)?;
         with_clip_on_get_lines(&mut body);
         let body = body.to_string();
         let base = base_row(&model, attempt);

@@ -121,7 +121,6 @@ fn button(window: &adw::ApplicationWindow, name: &str) -> gtk4::Button {
 #[test]
 fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
     common::pin_private_cwd();
-    std::env::remove_var("NAIVEPOST_PLAYER");
     let root = common::temp_dir("cut-real-input-rest");
     let dir = project(&root);
     common::one_app_round(move |app| {

@@ -650,7 +650,8 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s8_the_filters_reach_t
     );
     let seen = std::fs::read_to_string(&log).expect("the stub logged its argv");
     for needle in [
-        "zoompan",
+        // The gliding zoom on the render's 30-a-second grid is a `perspective` warp (2026-11-20; `zoompan` shook).
+        "perspective=",
         "loop=loop=-1",
         "alpha=1",
         "volume=volume='if(between(t,4.000,10.000)",

@@ -37,8 +37,14 @@ fn video_in(tag: &str) -> String {
 
 #[test]
 fn the_scratch_keeps_the_container() {
-    assert_eq!(runs::transcode_scratch("produce/final.mp4"), "produce/final.transcoding.mp4");
-    assert_eq!(runs::transcode_scratch("produce/final.webm"), "produce/final.transcoding.webm");
+    assert_eq!(
+        runs::transcode_scratch("produce/final.mp4"),
+        "produce/final.transcoding.mp4"
+    );
+    assert_eq!(
+        runs::transcode_scratch("produce/final.webm"),
+        "produce/final.transcoding.webm"
+    );
 }
 
 #[test]
@@ -47,7 +53,10 @@ fn an_encode_onto_itself_replaces_the_video_once_it_succeeds() {
     let seen = video.clone();
     let legs = legs(Box::new(move |args| {
         let to = output(args);
-        assert_ne!(to, seen, "ffmpeg is never asked to write onto its own input");
+        assert_ne!(
+            to, seen,
+            "ffmpeg is never asked to write onto its own input"
+        );
         assert!(args.iter().any(|arg| arg == &seen), "it reads the video");
         std::fs::write(&to, b"new").map_err(|why| why.to_string())
     }));
@@ -55,7 +64,10 @@ fn an_encode_onto_itself_replaces_the_video_once_it_succeeds() {
     assert_eq!(out.error, None, "{out:?}");
     assert_eq!(out.status, runs::transcode_finished(&video));
     assert_eq!(std::fs::read(&video).unwrap(), b"new");
-    assert!(!Path::new(&runs::transcode_scratch(&video)).exists(), "no scratch left behind");
+    assert!(
+        !Path::new(&runs::transcode_scratch(&video)).exists(),
+        "no scratch left behind"
+    );
 }
 
 #[test]
@@ -68,5 +80,8 @@ fn a_failed_encode_leaves_the_video_as_it_was() {
     let out = presses::press_transcode(&video, &video, &Default::default(), &legs, |_| {});
     assert!(out.error.is_some());
     assert_eq!(std::fs::read(&video).unwrap(), b"old");
-    assert!(!Path::new(&runs::transcode_scratch(&video)).exists(), "the half-written scratch is removed");
+    assert!(
+        !Path::new(&runs::transcode_scratch(&video)).exists(),
+        "the half-written scratch is removed"
+    );
 }

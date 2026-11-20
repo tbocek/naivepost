@@ -2,7 +2,7 @@
 
 use crate::cut::{Cut, Seg};
 use crate::cut_play_back::signal;
-use crate::{cut_hear, layout, narrate_preview, play_back, preview, project};
+use crate::{cut_hear, layout, narrate_preview, preview, project};
 
 /// The footage list the picture plays: one entry per kept clip, in cut order, each resolved to a
 /// file that exists.
@@ -168,7 +168,30 @@ pub fn bed_gain(cut: &Cut, at: f64, line_speaking: bool, game_volume: f64, volum
 pub fn shown_at(cut: &Cut, at: f64) -> Option<(String, f64)> {
     let scene = scene_at(cut, at).filter(|scene| !scene.is_insert())?;
     let recording = recording_under(cut, scene, at)?;
-    Some((recording.base, footage_second(cut, at)))
+    Some((recording.base, shown_second(cut, at)))
+}
+
+/// F3.13 (2026-11-20): the shift at session second `at` as a player answers it, `(lead, delay)`, on the camera of the
+/// scene there ([`crate::fx_audio_shift::player_at`]): the picture read `lead` seconds on in its file, its sound
+/// `delay` seconds behind the picture. Nothing over an insert or where no scene runs.
+pub fn shift_at(cut: &Cut, at: f64) -> (f64, f64) {
+    scene_at(cut, at)
+        .filter(|scene| scene.ins.is_empty())
+        .map_or((0.0, 0.0), |scene| {
+            crate::fx_audio_shift::player_at(
+                &cut.segs,
+                &cut.fx,
+                crate::cut_cam::scene_row(scene),
+                at,
+            )
+        })
+}
+
+/// The second of its file the PICTURE shows at `at`: [`footage_second`], read on by a shift that moves the picture
+/// (never before the file's first second). The built-in player and the paused still read this; the sound follows
+/// through the moved-sound pipeline ([`crate::play_shift`]).
+pub fn shown_second(cut: &Cut, at: f64) -> f64 {
+    (footage_second(cut, at) + shift_at(cut, at).0).max(0.0)
 }
 
 fn recording_under(cut: &Cut, scene: &Seg, at: f64) -> Option<crate::timeline::Recording> {
@@ -188,11 +211,19 @@ fn scene_at(cut: &Cut, at: f64) -> Option<&Seg> {
 }
 
 /// The argv the picture's player is asked for: `--volume` first (the one number [`bed_gain`] answered — a
-/// hushed second arrives as `0.000`, which is muting by property), then the Cut page's flags so both players
-/// are addressed the same way, then the files.
+/// hushed second arrives as `0.000`, which is muting by property), then quiet, gapless and the second, then the
+/// files.
 pub fn bed_argv(files: &[String], at: f64, gain: f64) -> Vec<String> {
-    let mut args = vec![format!("--volume={:.3}", gain.clamp(0.0, 1.0))];
-    args.extend(play_back::command_for(files, at));
+    // Quiet (`--no-position` prints a position line forever), gapless between files, `-s` for the second, to a
+    // tenth: the flags the Cut page's footage player took before the footage moved to the built-in player.
+    let mut args = vec![
+        format!("--volume={:.3}", gain.clamp(0.0, 1.0)),
+        "--no-position".to_string(),
+        "--gapless".to_string(),
+        "-s".to_string(),
+        format!("{:.1}", (at * 10.0).round() / 10.0),
+    ];
+    args.extend(files.iter().cloned());
     args
 }
 

@@ -5,14 +5,20 @@ use naivepost::retime;
 use serde_json::json;
 
 fn word(text: &str, s: f64, e: f64) -> AlignedWord {
-    AlignedWord { word: text.into(), s, e }
+    AlignedWord {
+        word: text.into(),
+        s,
+        e,
+    }
 }
 
 /// Ten words at 0.07 s a letter, then "vierhunderteins" stretched over the start of "heißt" (squeezed to 80 ms).
 fn session() -> Vec<AlignedWord> {
     let mut words = Vec::new();
     let mut at = 0.0;
-    for text in ["eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn"] {
+    for text in [
+        "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn",
+    ] {
         let length = 0.07 * text.chars().count() as f64;
         words.push(word(text, at, at + length));
         at += length + 0.1;
@@ -60,12 +66,22 @@ fn the_recognizers_words_come_back_on_the_session_clock() {
     let (start, end) = retime::heard_at("heißt", "401", "offiziell", &heard, 2239.97).unwrap();
     assert!((start.unwrap() - 2239.64).abs() < 1e-6 && (end.unwrap() - 2239.96).abs() < 1e-6);
     // Glued to the word before it, only the side that is its own is known.
-    assert_eq!(retime::heard_at("401", "JSON", "heißt", &heard, 2239.0).map(|(s, e)| (s.is_some(), e.is_some())), Some((false, true)));
+    assert_eq!(
+        retime::heard_at("401", "JSON", "heißt", &heard, 2239.0)
+            .map(|(s, e)| (s.is_some(), e.is_some())),
+        Some((false, true))
+    );
     // Not heard at all.
-    assert_eq!(retime::heard_at("London", "gebunden", "und", &heard, 2239.0), None);
+    assert_eq!(
+        retime::heard_at("London", "gebunden", "und", &heard, 2239.0),
+        None
+    );
     // A heard word that only ends like it is another word: "herausfinden finden", heard as "herausfinden".
     let one = vec![("herausfinden".to_string(), 1626.9, 1627.55)];
-    assert_eq!(retime::heard_at("finden", "herausfinden", "wie", &one, 1627.55), None);
+    assert_eq!(
+        retime::heard_at("finden", "herausfinden", "wie", &one, 1627.55),
+        None
+    );
 }
 
 #[test]
@@ -88,16 +104,29 @@ fn the_timing_check_box_chooses_the_model() {
         family: family.into(),
         task: task.into(),
     };
-    let served = vec![model("qwen3-asr", "qwen3_asr", "asr"), model("parakeet-tdt", "parakeet_tdt", "asr")];
+    let served = vec![
+        model("qwen3-asr", "qwen3_asr", "asr"),
+        model("parakeet-tdt", "parakeet_tdt", "asr"),
+    ];
     // Empty: any model of the Parakeet-TDT family, whatever its id.
-    assert_eq!(retime::chosen("", &served), Ok(Some("parakeet-tdt".to_string())));
+    assert_eq!(
+        retime::chosen("", &served),
+        Ok(Some("parakeet-tdt".to_string()))
+    );
     // A typed id served for asr is used as typed; one not served is said.
-    assert_eq!(retime::chosen("qwen3-asr", &served), Ok(Some("qwen3-asr".to_string())));
+    assert_eq!(
+        retime::chosen("qwen3-asr", &served),
+        Ok(Some("qwen3-asr".to_string()))
+    );
     assert!(retime::chosen("kroko", &served).is_err());
     // `none` turns the check off, in any case.
     assert_eq!(retime::chosen("None", &served), Ok(None));
     // Nothing of the family served: no model, which the Test answers as a success.
     assert_eq!(retime::chosen("", &served[..1]), Ok(None));
-    assert!(retime::timing_verdict("", &served[..1]).unwrap().contains("none is a success"));
-    assert!(retime::timing_verdict("", &served).unwrap().starts_with("parakeet-tdt is served"));
+    assert!(retime::timing_verdict("", &served[..1])
+        .unwrap()
+        .contains("none is a success"));
+    assert!(retime::timing_verdict("", &served)
+        .unwrap()
+        .starts_with("parakeet-tdt is served"));
 }

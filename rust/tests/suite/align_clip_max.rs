@@ -174,7 +174,12 @@ fn p_eng_alignclipmaxseconds_s4_no_legitimate_second_reaches_the_ceiling() {
             "the longest clip is under the ceiling: … < …"
         )
     };
-    const { assert!(align::MIN_PIECE < align::PLAIN_AS_SAMPLES, "and so is the halved floor") };
+    const {
+        assert!(
+            align::MIN_PIECE < align::PLAIN_AS_SAMPLES,
+            "and so is the halved floor"
+        )
+    };
     assert_eq!(
         align::PLAIN_AS_SAMPLES / align::WINDOW,
         2.0,

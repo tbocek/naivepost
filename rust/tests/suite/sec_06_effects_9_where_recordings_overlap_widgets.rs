@@ -50,17 +50,17 @@ fn round(app: &adw::Application) {
             .iter()
             .position(|choice| speed::sound_stored(choice) == "own")
             .expect("the form offers the own-clock answer");
-        choose(&window, "speed-field-sound", own_row);
+        // The pick is an answer: it lands at once (F3.8 S5, no Apply).
         let before = ui::window::window_logs().len();
-        click(&window, "speed-apply-button");
+        choose(&window, "speed-field-sound", own_row);
         let cut_ = ui::window_preview::newest_review_cut();
-        assert_eq!(cut_.fx.len(), 1, "Apply placed exactly one record");
+        assert_eq!(cut_.fx.len(), 1, "the pick placed exactly one record");
         assert_eq!(
             cut_.fx[0].snd, "own",
             "the sound answer the dropdown was left on"
         );
         // The notice is its OWN line in the log: the placement sentence stays what §F3.3 fixes
-        // and §9's promise is said beside it, not instead of it. Among the lines since Apply, not
+        // and §9's promise is said beside it, not instead of it. Among the lines since the pick, not
         // the last: the autosave writes its own line whenever its beat comes.
         let notice = effect_overlap::says_render_only("own").expect("§9 spells the sentence");
         let said = ui::window::window_logs()[before..].to_vec();
@@ -86,9 +86,8 @@ fn round(app: &adw::Application) {
         let window = common::cut_page(app, &seeded);
         mark_band(&window, 20.0, 24.0);
         click(&window, "effect-item-speed");
-        choose(&window, "speed-field-rate", speed::rate_index(0.0));
         let before = ui::window::window_logs().len();
-        click(&window, "speed-apply-button");
+        choose(&window, "speed-field-rate", speed::rate_index(0.0));
         let said = ui::window::window_logs()[before..].to_vec();
         assert!(
             said.iter()

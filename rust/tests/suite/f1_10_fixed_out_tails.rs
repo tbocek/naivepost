@@ -25,12 +25,37 @@ fn line(source: &str, text: &str, from: f64) -> Vec<Word> {
 
 #[test]
 fn f1_10_words_left_over_after_a_line_that_matched_are_marked_taken_out() {
-    let mut words = line("a", "on behalf of travelers and its reason to book an agent", 0.0);
-    assert!(word_list::respelled(&mut words, &["on", "behalf", "of", "travelers."]));
+    let mut words = line(
+        "a",
+        "on behalf of travelers and its reason to book an agent",
+        0.0,
+    );
+    assert!(word_list::respelled(
+        &mut words,
+        &["on", "behalf", "of", "travelers."]
+    ));
     let written: Vec<&str> = words.iter().map(|w| w.written.as_str()).collect();
-    assert_eq!(written, ["on", "behalf", "of", "travelers.", "", "", "", "", "", "", ""]);
+    assert_eq!(
+        written,
+        [
+            "on",
+            "behalf",
+            "of",
+            "travelers.",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            ""
+        ]
+    );
     let dropped: Vec<bool> = words.iter().map(|w| w.dropped).collect();
-    assert_eq!(dropped, [false, false, false, false, true, true, true, true, true, true, true]);
+    assert_eq!(
+        dropped,
+        [false, false, false, false, true, true, true, true, true, true, true]
+    );
 }
 
 #[test]

@@ -341,23 +341,22 @@ fn column_opens_at_top(window: adw::ApplicationWindow, where_: &str) {
 /// whose own edge sat at y=82, and the shot opened on 'Aspect ratio:'.
 fn check_the_preview_ask_cannot_open_past_the_split(app: &adw::Application) {
     let _ = app;
-    let lane = naivepost::fx_lane::lane_height_px(1) as i32;
+    // The picture is alone in its pane (the strip of effect bars under it is gone, 2026-11-20).
     // A pane bigger than §A's opening: the ceiling, not the pane, decides.
-    let grown = naivepost::ui::cut_page_layout::preview_ask_ceiling(500, lane);
+    let grown = naivepost::ui::cut_page_layout::preview_ask_ceiling(500);
     assert!(
-        grown + lane <= naivepost::ui::cut_page_layout::SELF_SPLIT_TOP_PX,
-        "an over-large pane cannot ask the picture taller than \u{a7}A's 380 px opening: {grown} + {lane}"
+        grown <= naivepost::ui::cut_page_layout::SELF_SPLIT_TOP_PX,
+        "an over-large pane cannot ask the picture taller than \u{a7}A's 380 px opening: {grown}"
     );
     // A pane smaller than the opening: the pane's own room decides, nothing is padded up.
-    let tight = naivepost::ui::cut_page_layout::preview_ask_ceiling(240, lane);
+    let tight = naivepost::ui::cut_page_layout::preview_ask_ceiling(240);
     assert_eq!(
-        tight + lane,
-        240,
-        "a short pane keeps its own room, not \u{a7}A's number: {tight} + {lane}"
+        tight, 240,
+        "a short pane keeps its own room, not \u{a7}A's number: {tight}"
     );
-    // Never zero or negative: a pane no taller than the lane still gets a picture.
+    // Never zero or negative: a degenerate pane still gets a picture.
     assert!(
-        naivepost::ui::cut_page_layout::preview_ask_ceiling(lane, lane) >= 1,
+        naivepost::ui::cut_page_layout::preview_ask_ceiling(0) >= 1,
         "a degenerate pane still asks for at least one pixel of picture"
     );
     RAN_CEILING.store(true, Ordering::SeqCst);

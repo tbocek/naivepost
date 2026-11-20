@@ -18,6 +18,7 @@ pub fn chars(messages: &[Message]) -> usize {
                 .map(|part| match part {
                     Part::Text(text) => text.chars().count(),
                     Part::Image(_) => 0,
+                    Part::Call { name, args } => name.chars().count() + args.chars().count(),
                 })
                 .sum::<usize>()
         })

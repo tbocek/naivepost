@@ -15,6 +15,17 @@ pub fn make(program: &str, path: &str, dir: &Path, log: &dyn Fn(&str)) -> Result
         return Ok(out);
     }
     std::fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+    // A raster picture (2026-11-19: ▨ Image takes png, jpg, …) needs no drawing step: its 512 px copy is the
+    // picture scaled with its shape and its alpha kept, so the preview never decodes a full-size screenshot a frame.
+    if fx_svg::is_raster(path) {
+        let px = fx_svg::PREVIEW_RASTER_PX as i32;
+        let pixbuf = gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(path, px, px, true)
+            .map_err(|err| format!("{path}: {err}"))?;
+        pixbuf
+            .savev(&out, "png", &[])
+            .map_err(|err| format!("{}: {err}", out.display()))?;
+        return Ok(out);
+    }
     let argv = fx_svg::ffmpeg_raster(program, path, &out.display().to_string());
     let refs: Vec<&str> = argv.iter().map(String::as_str).skip(1).collect();
     // This box has no svg decoder (Alpine ffmpeg without librsvg), so a real .svg fails here; reporting that is the honest outcome.

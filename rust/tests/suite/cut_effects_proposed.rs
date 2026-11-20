@@ -43,6 +43,7 @@ fn call(clip: u32, kind: &str, start: f64, end: f64, gain: Option<f64>) -> Call 
         start,
         end,
         gain,
+        ..Default::default()
     }
 }
 

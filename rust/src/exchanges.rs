@@ -46,6 +46,14 @@ impl Mode {
 pub enum Part {
     Text(String),
     Image(String),
+    /// A tool the model called in this (assistant) turn, sent back with the turn so the next round knows what it
+    /// asked for and which answer is whose: `tool_calls` on the wire, each `tool` message after the turn answering
+    /// the next of them in order ([`crate::llm_request::body`]). Sent as an empty turn, the model saw anonymous
+    /// answers and asked for the same read six times (11-scaling's upload text, 2026-11-20).
+    Call {
+        name: String,
+        args: String,
+    },
 }
 
 impl Part {
@@ -53,6 +61,7 @@ impl Part {
         match self {
             Self::Text(text) => text.len(),
             Self::Image(_) => 0,
+            Self::Call { name, args } => name.len() + args.len(),
         }
     }
 }
@@ -346,6 +355,11 @@ fn section_in_state(seq: usize, call: &Call, answered: bool) -> String {
             match part {
                 Part::Text(text) => html.push_str(&format!("\n<pre>{}</pre>", esc(text))),
                 Part::Image(url) => html.push_str(&format!("\n<img src=\"{}\">", esc(url))),
+                Part::Call { name, args } => html.push_str(&format!(
+                    "\n<pre>[called {}({})]</pre>",
+                    esc(name),
+                    esc(args)
+                )),
             }
         }
         html.push_str("</div>\n");

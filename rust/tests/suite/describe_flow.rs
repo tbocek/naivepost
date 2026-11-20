@@ -674,7 +674,6 @@ fn f1_7_s4_cache_round_trip_under_the_step_folder() {
     );
     // An unreadable file is a miss, not a failure: the step asks again rather than stopping.
     assert!(describe::cached_reply(&tree, "deadbeef").is_none());
-    assert_eq!(describe::cached_note(3), ", 3 answered from the cache");
     // §6: an empty reply is never stored, so a blank answer cannot become a permanent "nothing".
     let blank = describe::cache_key("", "ask about nothing", &[b"img".to_vec()], "qwen-vl");
     describe::store_reply(&tree, &blank, "   ").expect("a refused store is not a failed step");
@@ -977,11 +976,19 @@ fn f1_7_s5_working_notes_with_labels_inside_are_not_an_event() {
     assert_eq!(calls[1].1["text"], "Slide 18 is up.");
 
     // A labelled line that is notes all the same: marked up, or far longer than a description.
-    assert!(!describe::reads_as_an_event("** - The frame shows the lecturer"));
+    assert!(!describe::reads_as_an_event(
+        "** - The frame shows the lecturer"
+    ));
     assert!(!describe::reads_as_an_event(&"word ".repeat(100)));
-    assert!(describe::reads_as_an_event("Calm; slide 18 shows the HTLC bullet."));
+    assert!(describe::reads_as_an_event(
+        "Calm; slide 18 shows the HTLC bullet."
+    ));
     let marked = "EVENT [+0.0s]: **Drafting** the lecturer stands\nSTATE: Slide 18 is up.";
     let calls = describe::prose_calls(marked, &[0.0]);
-    assert_eq!(calls.len(), 1, "the state stands, the marked-up event is not taken: {calls:?}");
+    assert_eq!(
+        calls.len(),
+        1,
+        "the state stands, the marked-up event is not taken: {calls:?}"
+    );
     assert_eq!(calls[0].0, "set_state");
 }

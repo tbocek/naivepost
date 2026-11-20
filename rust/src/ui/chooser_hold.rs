@@ -29,5 +29,15 @@ pub fn show(chooser: &gtk::FileChooserNative) {
 
 /// Whether every chooser now up is tied to a window (a test's reading of the rule in [`show`]).
 pub fn every_held_has_a_parent() -> bool {
-    HELD.with(|held| held.borrow().iter().all(|each| each.transient_for().is_some()))
+    HELD.with(|held| {
+        held.borrow()
+            .iter()
+            .all(|each| each.transient_for().is_some())
+    })
+}
+
+/// The chooser raised last and not yet answered: what a test answers, as the person would, with
+/// `set_file` and a "response". The program never asks.
+pub fn newest_for_test() -> Option<gtk::FileChooserNative> {
+    HELD.with(|held| held.borrow().last().cloned())
 }

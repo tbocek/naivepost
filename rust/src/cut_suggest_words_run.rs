@@ -86,6 +86,11 @@ pub fn runs_of(tree: &Tree, cut: &Cut) -> Vec<SpokenRun> {
                 crate::edges::misplaced_first_word(&inside, |a, b| sound.peak_between(a, b))
             {
                 inside[0] = moved;
+            } else if let Some(onset) =
+                crate::edges::late_first_word(&inside, span.0, |a, b| sound.peak_between(a, b))
+            {
+                // And one stamped after its voice started begins where the voice does (`edges::late_first_word`).
+                inside[0].0 = onset;
             }
         }
         let earliest = inside.iter().map(|word| word.0).reduce(f64::min);
@@ -183,6 +188,11 @@ pub fn press_words(window: &adw::ApplicationWindow) -> String {
     let project = crate::ui::window::session_handle().borrow().clone();
     let made = run_words(window, &tree, &project);
     crate::ui::window::log_line(&made.log);
+    // §S2b's second half runs after this cut too (2026-11-20): the policy's passes — the Interview's zooms — were
+    // asked only after the model's cut, so a words cut never got the decorations its context asked for.
+    if made.wrote {
+        crate::ui::cut_suggest_land::passes_after_words(window, &made.status);
+    }
     made.status
 }
 
@@ -213,7 +223,11 @@ pub fn run_words(
     // placed, F1.11), not the aligner's: the aligner often ends a word before its sound has faded.
     let quiet_until = |word: &crate::suggest::StopWord, limit: f64| {
         sound_at(word.end).map_or(limit, |edges| {
-            let aligned = crate::edges::AlignedWord { word: String::new(), s: word.start, e: word.end };
+            let aligned = crate::edges::AlignedWord {
+                word: String::new(),
+                s: word.start,
+                e: word.end,
+            };
             let faded = edges.end_after(&aligned, limit);
             edges.quiet_until(&aligned, faded, limit)
         })

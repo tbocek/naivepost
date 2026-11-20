@@ -94,7 +94,7 @@ pub struct Materials<'a> {
     /// F4.3 step 1 ("grow the clip … never past the footage"): footage seconds left past this segment. `0.0` means unknown, so only the ceiling applies.
     pub footage_left: &'a dyn Fn(&Seg) -> f64,
     /// S5: the file one clip reads its picture from, and the second inside it the encode seeks to. Footage and a `copy:`
-    /// stretch read the first footage recording; an insert its asset. `None` skips the encode rather than giving ffmpeg no input.
+    /// stretch read the recording on the clip's camera row (`Clip::cam`); an insert its asset. `None` skips the encode rather than giving ffmpeg no input.
     pub source_file: &'a dyn Fn(&render::Clip) -> Option<(String, f64)>,
     /// §8 bullet 4: does this session have tape at all? A join is dipped only where sound can be read off a recording.
     pub on_recording: bool,
@@ -197,7 +197,7 @@ pub fn video_stem() -> &'static str {
     "final"
 }
 
-fn container_ext(settings: &Produce) -> &'static str {
+pub fn container_ext(settings: &Produce) -> &'static str {
     match settings.container {
         Container::Mp4 => "mp4",
         Container::Mkv => "mkv",
@@ -325,7 +325,13 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         segs: crate::cut::spliced(run.cut.segs.clone()),
         ..run.cut.clone()
     };
-    let sped = crate::cut_speed_split::sped_cut(&opened);
+    // F3.13 (2026-11-20): a clip reads its picture at one lead, so a shift that moves the picture cuts the list where it
+    // starts or ends inside a piece.
+    let sped = crate::fx_audio_shift::split_at_leads(
+        &opened.segs,
+        &opened.fx,
+        crate::cut_speed_split::sped_cut(&opened),
+    );
     let (clips, plan_logs) = render::plan_clips(
         &sped,
         mats.fx_for,
@@ -353,6 +359,15 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
     );
 
     let mut clips = clips;
+    // F3.13: where each clip's camera sound is moved, on the cut before the speed split (a split keeps its shift).
+    for clip in clips.iter_mut() {
+        if let Some(piece) = sped.get(clip.no.wrapping_sub(1)) {
+            clip.audio_shift =
+                crate::fx_audio_shift::steps_for_piece(&opened.segs, &opened.fx, piece);
+            clip.picture_lead =
+                crate::fx_audio_shift::lead_for_piece(&opened.segs, &opened.fx, piece);
+        }
+    }
     fill_speech(&mut clips, &run.lines, mats.wav_seconds);
     let mut plan_logs = plan_logs;
     plan_logs.extend(fit_spoken(&mut clips, mats.footage_left));
@@ -413,6 +428,10 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         .filter(|code| is_track_code(code.trim()))
         .collect(),
         // The walk re-reads this through `plan.translated`; the stale sweep must use the SAME answer.
+        // The session's own language rides along: the mux tags the original track with it and the translation leg
+        // never translates into it (2026-11-20: left at its default, empty, the interview's English track went out
+        // tagged `und`, with no name).
+        session_language: mats.cues.session_language.clone(),
         ..Default::default()
     };
     for (clip, (start, _len)) in clips.iter().zip(render::produced_clocks(&clips).iter()) {
@@ -503,6 +522,16 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
             } else {
                 source
             };
+            // F2.12 S5 (2026-11-19): a still laid over the footage keeps the camera's sound — read from the footage
+            // under the clip, as a sound insert reads its picture from there.
+            let under = (insert && clip.under_sound && sound_file.is_none())
+                .then(|| {
+                    (mats.source_file)(&render::Clip {
+                        source: String::new(),
+                        ..clip.clone()
+                    })
+                })
+                .flatten();
             let picture_kind = if insert {
                 match crate::cut_insert::kind(&clip.source) {
                     crate::cut_insert::Kind::Still => "image",
@@ -514,14 +543,23 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
             // A card or picture brings no sound and a video insert may not, but the graph needs one.
             let silent = insert
                 && sound_file.is_none()
+                && under.is_none()
                 && source.as_ref().is_some_and(|(path, _)| {
                     picture_kind == "image"
                         || is_card_source(&clip.source)
                         || !crate::produce_probe::has_sound(std::path::Path::new(path))
                 });
-            clip.sound_input = usize::from(silent || sound_file.is_some());
+            clip.sound_input = usize::from(silent || sound_file.is_some() || under.is_some());
+            if let Some((_, seek)) = &under {
+                // The footage's own second: `soundfile` is sought by the clip's `ss`.
+                clip.ss = *seek;
+            }
+            // F3.13 (2026-11-20): a shift that moves the picture reads it `picture_lead` seconds on in its file; before
+            // the file's first second the first frame is held (`picture_head`), past its last the last one.
+            let read = source.as_ref().map_or(clip.seg_s, |(_, seek)| *seek) + clip.picture_lead;
+            clip.picture_head = (-read).max(0.0);
             let clip = &clip;
-            let seek = source.as_ref().map_or(clip.seg_s, |(_, seek)| *seek);
+            let seek = read.max(0.0);
             let mut inputs: Vec<(&str, Option<&str>)> = match source.as_ref() {
                 Some((path, _)) => vec![(picture_kind, Some(path.as_str()))],
                 None => Vec::new(),
@@ -553,6 +591,9 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
             }
             if let Some(file) = sound_file.as_deref() {
                 inputs.push(("soundfile", Some(file)));
+            }
+            if let Some((file, _)) = under.as_ref() {
+                inputs.push(("soundfile", Some(file.as_str())));
             }
             // Last: `video_graph` counts the overlays' inputs back from here.
             for (kind, path) in built.inputs.iter() {

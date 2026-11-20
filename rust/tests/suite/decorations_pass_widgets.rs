@@ -17,13 +17,12 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
-use gtk4 as gtk;
 use naivepost::cut::{Cut, Fx};
 use naivepost::cut_effects_pass::{self as pass, Call};
 use naivepost::ui;
 
 use crate::common;
-use common::{cut_page, settle, status_text, widget_in};
+use common::{cut_page, settle, status_text};
 
 static RAN_DOOR_JOBS: AtomicBool = AtomicBool::new(false);
 static RAN_CLICK: AtomicBool = AtomicBool::new(false);
@@ -32,30 +31,6 @@ static RAN_LANE: AtomicBool = AtomicBool::new(false);
 static RAN_UNDO: AtomicBool = AtomicBool::new(false);
 static RAN_GATE: AtomicBool = AtomicBool::new(false);
 static RAN_NO_ANSWER: AtomicBool = AtomicBool::new(false);
-
-/// Every `fx-bar-*` name under the effects lane. Which kinds earn a bar is `fx_lane::paused_scene`'s decision
-/// (a volume is heard, not drawn), so this collects what the view drew rather than tallying a number by hand.
-fn lane_bar_names(window: &adw::ApplicationWindow) -> Vec<String> {
-    fn gather(node: &gtk::Widget, out: &mut Vec<String>) {
-        let name = node.widget_name().to_string();
-        if name.starts_with("fx-bar-") {
-            out.push(name);
-        }
-        if let Some(child) = node.first_child() {
-            let mut cursor = Some(child);
-            while let Some(current) = cursor {
-                gather(&current, out);
-                cursor = current.next_sibling();
-            }
-        }
-    }
-    let Some(lane) = widget_in(window, "effects-lane") else {
-        return Vec::new();
-    };
-    let mut names = Vec::new();
-    gather(&lane, &mut names);
-    names
-}
 
 // F3.11 has no control to find by name any more: the passes are jobs of the run after the cut, so each block
 // drives the program's own door (`run_effects_pass`, `run_after_cut`) instead of emitting a click.
@@ -69,6 +44,7 @@ fn call(clip: u32, kind: &str, start: f64, end: f64, gain: Option<f64>) -> Call 
         start,
         end,
         gain,
+        ..Default::default()
     }
 }
 
@@ -224,10 +200,10 @@ fn decorations_round(app: &adw::Application) {
     eprintln!("DECO block 3 (placed) done");
 
     // --- (4) the lane drew them ---------------------------------------------------------------
-    let drawn = lane_bar_names(&window);
+    let drawn = common::effects_on_band(&window);
     assert!(
         !drawn.is_empty(),
-        "the lane drew the placed decorations -- got {drawn:?}"
+        "the band's effects lane drew the placed decorations -- got {drawn:?}"
     );
     RAN_LANE.store(true, Ordering::SeqCst);
     eprintln!("DECO block 4 (lane) done");

@@ -93,7 +93,6 @@ fn assert_clock_follows(window: &adw::ApplicationWindow, after: &str) {
 #[test]
 fn sec_07_narrate_every_surface_answers_real_input() {
     common::pin_private_cwd();
-    std::env::remove_var("NAIVEPOST_PLAYER");
     let root = common::temp_dir_tagged("narrate-real-input");
     let dir = project(&root);
     common::one_app_round(move |app| {

@@ -12,11 +12,21 @@ fn envelope(runs: &[(f64, u8)]) -> Edges {
     for (seconds, level) in runs {
         peaks.extend(std::iter::repeat_n(*level, (seconds * HZ).round() as usize));
     }
-    Edges::new(Wave { hz: HZ, chans: vec![peaks] }, 0.0)
+    Edges::new(
+        Wave {
+            hz: HZ,
+            chans: vec![peaks],
+        },
+        0.0,
+    )
 }
 
 fn word(s: f64, e: f64) -> AlignedWord {
-    AlignedWord { word: String::new(), s, e }
+    AlignedWord {
+        word: String::new(),
+        s,
+        e,
+    }
 }
 
 #[test]
@@ -25,10 +35,10 @@ fn f1_11_the_edge_stays_in_the_first_trough_after_the_kept_word() {
     // then, just before the dropped word's stamped start, the quietest instant of the reach.
     let edges = envelope(&[
         (1.0, 0),
-        (1.0, 200),  // the kept word, 1.0 to 2.0
-        (0.05, 20),  // its trough
-        (0.25, 90),  // the dropped word's onset, ahead of its stamp
-        (0.05, 0),   // quieter than the trough, 0.3 s on
+        (1.0, 200), // the kept word, 1.0 to 2.0
+        (0.05, 20), // its trough
+        (0.25, 90), // the dropped word's onset, ahead of its stamp
+        (0.05, 0),  // quieter than the trough, 0.3 s on
         (1.0, 200),
     ]);
     let placed = edges.end_after(&word(1.0, 2.0), 2.35);
@@ -41,14 +51,17 @@ fn f1_11_the_edge_stays_in_the_first_trough_after_the_kept_word() {
     // The same toward the front: before a kept word the cut resumes in the trough next to it.
     let edges = envelope(&[
         (1.0, 200),
-        (0.05, 0),   // quietest, 0.3 s before the word
-        (0.25, 90),  // the dropped word's last sound
-        (0.05, 20),  // the trough next to the kept word
-        (1.0, 200),  // the kept word, 1.35 on
+        (0.05, 0),  // quietest, 0.3 s before the word
+        (0.25, 90), // the dropped word's last sound
+        (0.05, 20), // the trough next to the kept word
+        (1.0, 200), // the kept word, 1.35 on
         (1.0, 0),
     ]);
     let placed = edges.start_before(&word(1.35, 2.35), 1.0);
-    assert!(placed > 1.35 - 0.05 - EDGE_PAD - 0.011 && placed <= 1.35, "{placed}");
+    assert!(
+        placed > 1.35 - 0.05 - EDGE_PAD - 0.011 && placed <= 1.35,
+        "{placed}"
+    );
 }
 
 #[test]
@@ -65,5 +78,8 @@ fn f1_11_a_tail_is_followed_over_its_ripple() {
     ]);
     let placed = edges.end_after(&word(1.0, 2.0), 2.4);
     assert!(placed >= 2.065, "past the tail, not on the stamp: {placed}");
-    assert!(placed <= 2.065 + 0.06 + 0.011, "and not far into the silence: {placed}");
+    assert!(
+        placed <= 2.065 + 0.06 + 0.011,
+        "and not far into the silence: {placed}"
+    );
 }

@@ -1,193 +1,191 @@
-//! F3.8 Hold, move, resize, edit, remove — `spec/06-effects.md` F3.8 S1/S2/S3, the LANE side.
+//! F3.8 Hold, move, resize, edit, remove — `spec/06-effects.md` F3.8 S1/S2, the middle of an effect's bar on the
+//! BAND (2026-11-20; until then on the bar's own widget in the strip under the preview, which is gone).
 //!
-//! The rules live in [`crate::fx_band`] and the writes behind [`crate::ui::window`]'s seams (`press_effect_bar`, `drag_held_band`). This file is the bar's gesture: it decides WHEN to ask, reads the pixels the page draws with, and forwards.
-//! No threshold is restated: click-vs-pick-up, grip-vs-middle and the length floor are `fx_band`'s.
-
-use adw::prelude::*;
-use gtk4 as gtk;
+//! The rules live in [`crate::fx_band`] and the writes behind [`crate::ui::window`]'s seams (`press_effect_bar`,
+//! `drag_held_band`). This file is the press's memory between the band gesture's three signals
+//! (`cut_band_trim`): a press on a bar's middle is a click until it travels past the slop
+//! ([`cut_select::is_drag`]) — the click opens the form through the band's mark — and from there it picks the effect
+//! up and slides it, snapped, one ↶ for the whole drag. The bar's two ends are `cut_effect_edge`'s.
 
 use crate::cut_select;
 use crate::fx_band;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
-use crate::ui::{cut_trim_press, window as ui};
+use crate::ui::cut_select_press::Geometry;
+use crate::ui::{cut_trim_press, cut_view, window as ui};
 
-/// One drag of one bar, remembered between the toolkit's three signals. GTK gives `drag_begin` the absolute press and the others only the OFFSET, so the press position must survive for `fx_band::grab_at`.
+/// One press on one bar's middle, remembered between the gesture's signals. GTK gives `drag_begin` the absolute
+/// press and the others only the OFFSET, so the press must survive.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BarDrag {
-    /// Which record this bar stands for (`fx-bar-<index>`).
+    /// Which record the bar stands for (its index in `fx`).
     index: usize,
-    /// Where inside the bar the press landed, px from its left edge.
+    /// The band pixel the press landed on.
+    press_x: f64,
+    /// Where inside the bar the press landed, px from its left edge, and the bar's drawn width.
     bar_x_px: f64,
-    /// The bar's drawn width, read off the widget at the press: §A.9 states the grip (30) and ✕ (32) thresholds against it.
     width_px: f64,
-    travel_px: f64,
-    /// Has this gesture picked the band up yet? Until `Hold`, the seam is asked on every update (a press under the slop may still be a click).
+    /// Has the press picked the effect up yet? Until then a release is a click.
     took_hold: bool,
-    /// The band's start when this gesture picked it up: `drag-update` offsets are measured from the press, so the target is measured from there, or each tick would recount the last one's travel.
+    /// The effect's start when it was picked up: every tick measures the hand's travel from there.
     anchor_t: f64,
 }
 
-/// Attach ONE drag gesture to one effects-lane bar, from the build-once closure that creates it, so a refresh never stacks a second controller (the ✕ follows the same rule). Left button only: the right belongs to trim/move (F2.8).
-pub fn wire_bar(window: &adw::ApplicationWindow, index: usize, bar: &gtk::Widget) {
-    let slot = BarSlot {
-        window: window.clone(),
-        index,
-    };
-    let gesture = gtk::GestureDrag::new();
-    gesture.set_button(1);
-    let holder = bar.clone();
-    let upd = slot.window.clone();
-    let done = slot.window.clone();
-    let tagged = slot.clone();
-    gesture.connect_drag_begin(move |_g, x, _y| {
-        CUT_PAGE
-            .with(|CutPage { active: cell, .. }| *cell.borrow_mut() = Some(slot.window.clone()));
-        // The bar's DRAWN width is its size request (`refresh_effects_lane`, floored at 48 px); an unallocated bar reports 0 for `width()`.
-        let width_px = f64::from(holder.size_request().0).max(1.0);
-        CUT_PAGE.with(
-            |CutPage {
-                 band_press_drags: cell,
-                 ..
-             }| {
-                *cell.borrow_mut() = Some(BarDrag {
-                    index: slot.index,
-                    bar_x_px: x,
-                    width_px,
-                    travel_px: 0.0,
-                    took_hold: false,
-                    anchor_t: 0.0,
-                })
-            },
-        );
-        CUT_PAGE.with(
-            |CutPage {
-                 history_spent: cell,
-                 ..
-             }| cell.set(false),
-        );
-        begin_in_flight();
-    });
-    gesture.connect_drag_update(move |_g, dx, dy| {
-        // Only the NEWEST window's gestures answer: `common::release_last_window` closes a check's window but GTK does not destroy it.
-        if !CUT_PAGE.with(|CutPage { active: cell, .. }| {
-            cell.borrow().as_ref().is_some_and(|live| live == &upd)
-        }) {
-            return;
+/// The effect bar whose MIDDLE is under band pixel `(x, y)` (its ends are `cut_effect_edge`'s, its ✕ a badge's):
+/// the record's index, where in the bar the press is, and the bar's width.
+pub(crate) fn middle_under(x: f64, y: f64) -> Option<(usize, f64, f64)> {
+    let scene = cut_view::band_scene_for();
+    let rows = crate::ui::cut_tracks::rows_for_press(&scene);
+    if crate::ui::cut_effect_edge::edge_under(x, y).is_some() {
+        return None;
+    }
+    match crate::ui::cut_band_marks::mark_at(&scene, rows, x, y) {
+        Some(crate::ui::cut_band_marks::Mark::Bar(index)) => {
+            let tape_x = x + scene.origin;
+            crate::ui::cut_tracks_draw::effect_bar_boxes(&scene, rows)
+                .into_iter()
+                .find(|(found, _)| *found == index)
+                .map(|(_, (left, _, width, _))| (index, tape_x - left, width))
         }
-        update(&upd, dx, dy);
-    });
-    gesture.connect_drag_end(move |_g, _dx, _dy| {
-        if !CUT_PAGE.with(|CutPage { active: cell, .. }| {
-            cell.borrow().as_ref().is_some_and(|live| live == &done)
-        }) {
-            return;
-        }
-        end();
-    });
-    bar.add_controller(gesture.clone());
-    CUT_PAGE.with(|CutPage { gestures: cell, .. }| cell.borrow_mut().push((tagged, gesture)));
+        _ => None,
+    }
 }
 
-/// Which record a wired gesture stands for, so a test can ask for THE gesture of one bar (every bar shares this thread-local list).
-#[derive(Clone)]
-pub(crate) struct BarSlot {
-    window: adw::ApplicationWindow,
-    index: usize,
+/// A press landed on a bar's middle: remember it. Nothing is taken yet; a release without travel is a click.
+pub(crate) fn begin(index: usize, press_x: f64, bar_x_px: f64, width_px: f64) {
+    CUT_PAGE.with(
+        |CutPage {
+             band_press_drags, ..
+         }| {
+            *band_press_drags.borrow_mut() = Some(BarDrag {
+                index,
+                press_x,
+                bar_x_px,
+                width_px,
+                took_hold: false,
+                anchor_t: 0.0,
+            })
+        },
+    );
 }
 
-/// S1/S2/S3 of one update: ask the seam what this press turned out to be, and once it is a hold, move the band by the pixels travelled at the lane's zoom.
-fn update(window: &adw::ApplicationWindow, dx: f64, dy: f64) {
+/// Whether a press on a bar's middle is remembered (a click or a move in progress).
+pub(crate) fn held() -> bool {
+    CUT_PAGE.with(
+        |CutPage {
+             band_press_drags, ..
+         }| band_press_drags.borrow().is_some(),
+    )
+}
+
+/// The hand moved `(dx, dy)` from the press. Under the slop nothing happens (it may still be a click); past it the
+/// effect is picked up ([`ui::press_effect_bar`]) and slides with the hand. Answers whether the press is a move now,
+/// so the gesture claims it (the click that would open the form is then not one).
+pub(crate) fn update(window: &adw::ApplicationWindow, dx: f64, dy: f64) -> bool {
     let Some(mut drag) = CUT_PAGE.with(
         |CutPage {
-             band_press_drags: cell,
-             ..
-         }| *cell.borrow(),
+             band_press_drags, ..
+         }| *band_press_drags.borrow(),
     ) else {
-        return;
+        return false;
     };
-    drag.travel_px = (dx * dx + dy * dy).sqrt();
     if !drag.took_hold {
-        // The one door that answers click-vs-pick-up: under the slop it opens the form, past it it puts the band in hand and walks the line to its start. Asked on EVERY update, so the 4 px boundary is the one the logic tests pin.
+        let travel = (dx * dx + dy * dy).sqrt();
+        if !cut_select::is_drag(travel) {
+            return false;
+        }
+        // The one door that answers click-vs-pick-up; past the slop it puts the effect in hand and the line on its
+        // start.
         let answer = ui::press_effect_bar(
             window,
             drag.index,
             drag.bar_x_px,
             drag.width_px,
-            drag.travel_px,
+            travel,
             false,
         );
         let fx_band::Press::Hold { t, .. } = answer else {
-            CUT_PAGE.with(
-                |CutPage {
-                     band_press_drags: cell,
-                     ..
-                 }| *cell.borrow_mut() = Some(drag),
-            );
-            return;
+            return false;
         };
         drag.took_hold = true;
-        // The pick-up tells us where the band started; every later tick measures its travel from there.
         drag.anchor_t = t;
+        begin_in_flight();
     }
     CUT_PAGE.with(
         |CutPage {
-             band_press_drags: cell,
-             ..
-         }| *cell.borrow_mut() = Some(drag),
+             band_press_drags, ..
+         }| *band_press_drags.borrow_mut() = Some(drag),
     );
     move_held(window, dx, drag);
+    true
 }
 
-/// S2: carry the held band along with the pointer. Middle → the whole band slides (snapped); an end grip → that end moves. Both go through `ui::drag_held_band`.
+/// S2: carry the held effect with the pointer: its start where it was picked up plus the seconds the hand crossed on
+/// the band (folds and gaps counted as the band draws them), snapped against the band's marks.
 fn move_held(window: &adw::ApplicationWindow, dx: f64, drag: BarDrag) {
     let Some(held) = crate::ui::cut_hand::held_effect() else {
         return;
     };
-    let pps = ui::SELECT_SURFACE_PPS;
-    if pps <= 0.0 {
+    let geo = Geometry::of();
+    let to = drag.anchor_t + geo.second_at(drag.press_x + dx) - geo.second_at(drag.press_x);
+    let cut_ = crate::ui::window_preview::newest_review_cut();
+    let session_end = crate::ui::window_trim_strip::session_wall().max(
+        cut_.segs
+            .iter()
+            .map(|seg| seg.e)
+            .fold(held.t + held.dur, f64::max),
+    );
+    let marks = effect_snap_marks(&held);
+    ui::drag_held_band(window, to, &marks, geo.pps, session_end, None);
+    cut_view::repaint_page(window);
+}
+
+/// The release: a press that never travelled was a click (its mark opened the form) and leaves nothing; a move gets
+/// the file's ONE write (§7's one writer; mid-drag ticks were refused) and one log line. The hand keeps its hold (S2:
+/// it drops only when the line walks off the effect, or Esc).
+pub(crate) fn end(window: &adw::ApplicationWindow) {
+    let Some(drag) = CUT_PAGE.with(
+        |CutPage {
+             band_press_drags, ..
+         }| band_press_drags.take(),
+    ) else {
+        return;
+    };
+    if !drag.took_hold {
         return;
     }
-    let from_end = fx_band::grab_at(drag.bar_x_px, drag.width_px);
-    let cut_ = crate::ui::window_preview::newest_review_cut();
-    // The second under the pointer: where the band started plus the hand's travel at the lane's rate. The bar's pixels are `t * pps` with NO gutter and NO scroll (the effects lane is a box of its own, as `cut_strip_view`), unlike the painted band.
-    let to = match from_end {
-        // A middle grab slides: the band follows the pointer's travel from where it was at the pick-up.
-        None => drag.anchor_t + dx / pps,
-        // An end grab is aimed at THAT end: the record's start plus how far inside the bar the press landed, not the pointer's absolute pixel.
-        Some(_) => drag.anchor_t + drag.bar_x_px / pps + dx / pps,
-    };
-    let session_end = cut_
-        .segs
-        .iter()
-        .map(|seg| seg.e)
-        .fold(held.t + held.dur, f64::max);
-    let marks = band_snap_marks(&held);
-    ui::drag_held_band(window, to, &marks, pps, session_end, from_end);
-}
-
-/// The release: the file gets its ONE write (§7's one writer; mid-drag ticks were refused), the gesture ends, and the hand keeps its hold (S2: it drops only when the line walks off the band or Esc).
-fn end() {
-    CUT_PAGE.with(
-        |CutPage {
-             band_press_drags: cell,
-             ..
-         }| *cell.borrow_mut() = None,
-    );
     end_in_flight();
+    if let Some(held) = crate::ui::cut_hand::held_effect() {
+        let label =
+            crate::fx_record::label_of(held.effect_kind().unwrap_or(crate::cut::EffectKind::Zoom));
+        ui::log_line(&fx_band::moved(label));
+    }
+    ui::refresh_effects_lane(window);
+    cut_view::repaint_page(window);
 }
 
-/// F3.8 S2 (`both ends offered to snap marks ... 8 px`): the landmarks a slid band lands on, from the selection drag's builder, minus the HELD effect's own two ends (a band snapping to itself cannot be dragged; `fx_band::move_whole`).
-fn band_snap_marks(held: &crate::cut::Fx) -> Vec<f64> {
+/// F3.8 S2 (`both ends offered to snap marks ... 8 px`): the landmarks a moved effect, or one end of it, lands on —
+/// the selection drag's (every scene border, every lane's ends, every other effect's ends, the red line) and the
+/// marked selection's two edges (2026-11-20: "it does not snap to selection borders") — minus the effect's OWN two
+/// ends: an effect snapping to itself cannot be dragged (`fx_band::move_whole`). The band's move and its ends
+/// (`cut_effect_edge`) ask the same list.
+pub(crate) fn effect_snap_marks(own: &crate::cut::Fx) -> Vec<f64> {
     let cut_ = crate::ui::window_preview::newest_review_cut();
     let playhead = ui::preview_playhead();
-    cut_select::snap_marks(&cut_, &cut_.lanes, playhead)
-        .into_iter()
-        .filter(|mark| (*mark - held.t).abs() > 1e-9 && (*mark - (held.t + held.dur)).abs() > 1e-9)
-        .collect()
+    let mut marks = cut_select::snap_marks(&cut_, &cut_.lanes, playhead);
+    if let Some(marked) = ui::selection() {
+        marks.push(marked.start);
+        marks.push(marked.end);
+    }
+    let (from, to) = (own.t, own.t + own.dur);
+    marks.retain(|mark| (*mark - from).abs() > 1e-9 && (*mark - to).abs() > 1e-9);
+    marks.sort_by(f64::total_cmp);
+    marks.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    marks
 }
 
 // --- one Undo per drag ---------------------------------------------------------------------------------------
-// §7's rule (`fx_band::undo_pushed` / `cut_trim::pushes_undo`): the FIRST real move of a hold spends the history entry and later ticks ride on it. A direct call to `ui::drag_held_band` (no gesture) records every time.
+// §7's rule (`fx_band::undo_pushed` / `cut_trim::pushes_undo`): the FIRST real move of a hold spends the history entry
+// and later ticks ride on it. A direct call to `ui::drag_held_band` (no gesture) records every time.
 
 /// Is a bar drag in flight? Read by `ui::drag_held_band`.
 pub fn band_drag_in_flight() -> bool {
@@ -214,7 +212,7 @@ pub fn take_history_step() -> bool {
     )
 }
 
-/// Begin of a gesture: `cut.json` waits for the release, and the history starts unspent.
+/// The move begins: `cut.json` waits for the release, and the history starts unspent.
 fn begin_in_flight() {
     crate::cut_save::begin_gesture();
     CUT_PAGE.with(
@@ -230,7 +228,8 @@ fn begin_in_flight() {
     );
 }
 
-/// Release: allow writes again and let the file have the state the hand LEFT, via the trim release's door (`end_release` = `cut_save::end_gesture()` + one `save_insert_cut`).
+/// Release: allow writes again and let the file have the state the hand LEFT, via the trim release's door
+/// (`end_release` = `cut_save::end_gesture()` + one `save_insert_cut`).
 fn end_in_flight() {
     CUT_PAGE.with(
         |CutPage {
@@ -244,19 +243,4 @@ fn end_in_flight() {
          }| cell.set(false),
     );
     cut_trim_press::end_release();
-}
-
-/// The gesture of THIS window's bar for record `index`, found ON the widget ([`wire_bar]), so a test can fire it the way GTK does; naming the window live keeps an earlier check's closed window from answering. Test-only.
-pub fn bar_gesture_for_test(
-    window: &adw::ApplicationWindow,
-    index: usize,
-) -> Option<gtk::GestureDrag> {
-    CUT_PAGE.with(|CutPage { active: cell, .. }| *cell.borrow_mut() = Some(window.clone()));
-    CUT_PAGE.with(|CutPage { gestures: cell, .. }| {
-        cell.borrow()
-            .iter()
-            .rev()
-            .find(|(slot, _)| slot.index == index && slot.window == *window)
-            .map(|(_, gesture)| gesture.clone())
-    })
 }

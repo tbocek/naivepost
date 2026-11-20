@@ -63,8 +63,8 @@ fn land_form(app: &adw::Application, t: f64) -> adw::ApplicationWindow {
 /// Leave the arm and the form down so the next block starts clean (same tidy the sibling file uses).
 fn disarm(window: &adw::ApplicationWindow) {
     if ui::text_armed() {
-        let said = ui::press_text_cancel(window);
-        assert_eq!(said, "left as it was \u{2014} no caption placed");
+        let said = ui::press_text_esc(window).expect("Esc takes the arm and the form down");
+        assert!(!said.is_empty());
     }
     assert!(!ui::text_armed());
 }

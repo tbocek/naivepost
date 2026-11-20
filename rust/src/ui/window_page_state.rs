@@ -99,12 +99,6 @@ pub(crate) struct WindowPage {
     /// The trim drag in flight; `None` means the press fell where no border was in reach.
     pub(crate) trim_drags: std::cell::RefCell<Option<crate::ui::window_trim_strip::TrimDrag>>,
     pub(crate) trim_gestures: std::cell::RefCell<Option<gtk4::GestureDrag>>,
-    pub(crate) move_gestures: std::cell::RefCell<Option<gtk4::GestureDrag>>,
-    /// F2.8 S2: where the move drag was PRESSED, (x, y) in strip px, newest window first. Fixed at the press
-    /// so a pointer wandering off the band mid-drag cannot change what was picked up.
-    pub(crate) move_pressed: crate::ui::window_trim_strip::MovePressed,
-    pub(crate) press_band: std::cell::RefCell<Option<String>>,
-    pub(crate) press_scene: std::cell::RefCell<Option<usize>>,
     /// The copy in hand (F2.9 S1): one app-wide, so ⧉ Paste has one answer.
     pub(crate) copy_hand: std::cell::RefCell<Option<crate::cut_copy::Hand>>,
     pub(crate) copy_esc_keys: std::cell::RefCell<Option<gtk4::EventControllerKey>>,
@@ -170,10 +164,6 @@ thread_local! {
         band_line_clicks: std::cell::RefCell::new(None),
         trim_drags: std::cell::RefCell::new(None),
         trim_gestures: std::cell::RefCell::new(None),
-        move_gestures: std::cell::RefCell::new(None),
-        move_pressed: std::cell::RefCell::new(Vec::new()),
-        press_band: std::cell::RefCell::new(None),
-        press_scene: std::cell::RefCell::new(None),
         copy_hand: std::cell::RefCell::new(None),
         copy_esc_keys: std::cell::RefCell::new(None),
         delete_keys: std::cell::RefCell::new(None),

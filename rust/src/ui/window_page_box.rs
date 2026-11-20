@@ -290,23 +290,17 @@ pub(crate) fn page_box(
         let zoom = cut_tool_group("zoom", &cut_screen::ZOOM_BUTTONS, false);
         put_group(zoom);
 
-        let (form, insert_footer) =
-            cut_form_frame::frame_parts(&cut_form_column().upcast::<gtk::Widget>());
+        let form = cut_form_frame::frame(&cut_form_column().upcast::<gtk::Widget>());
         box_.insert_child_after(&form, Some(&previous));
         previous = form.upcast();
 
         // F2.12: the insert form's own box, because §A puts an open form INSTEAD of the idle readings; filled by
-        // `show_insert_form` from a `cut_insert::FormPlan`.
+        // `show_insert_form` from a `cut_insert::FormPlan`. Live like every effect form, so it has no buttons and no
+        // footer box of its own (2026-11-19: its "Insert it" sat in a box below the band and was never seen).
         let insert_form = gtk::Box::new(gtk::Orientation::Vertical, 4);
         insert_form.set_widget_name("insert-form");
         insert_form.set_visible(false);
         box_.insert_child_after(&insert_form, Some(&previous));
-        // Under its own form: inside the scrolling body the buttons fell below the painted frame (§05#1).
-        box_.insert_child_after(
-            &insert_footer,
-            Some(&insert_form.clone().upcast::<gtk::Widget>()),
-        );
-        previous = insert_footer.upcast();
 
         // F3.1 S4: the zoom's form, hidden until a drag lands a box; filled by `show_zoom_form` from `fx_zoom::Form`.
         let zoom_form = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -343,6 +337,12 @@ pub(crate) fn page_box(
         label_form.set_widget_name(&format!("label-form-{page}"));
         label_form.set_visible(false);
         box_.insert_child_after(&label_form, Some(&volume_form.upcast::<gtk::Widget>()));
+        // F3.13 Audio shift form holder: filled by `show_audio_shift_form`.
+        let audio_shift_form = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        audio_shift_form.set_widget_name(&format!("audioshift-form-{page}"));
+        audio_shift_form.set_visible(false);
+        box_.insert_child_after(&audio_shift_form, Some(&label_form.upcast::<gtk::Widget>()));
+        previous = audio_shift_form.upcast();
 
         let strip = gtk::DrawingArea::new();
         strip.set_widget_name("track-strip");
@@ -351,11 +351,7 @@ pub(crate) fn page_box(
         // `set_visible(false)` would remove the strip from the layout, so §1's "every part has pixels" check finds no
         // box and its gestures have no allocation. It stays in the layout at its size request and never draws.
         strip.set_opacity(0.0);
-        strip.set_tooltip_text(Some(&format!(
-            "{} / {}",
-            cut_trim::TRIM_TIP,
-            cut_trim::MOVE_TIP
-        )));
+        strip.set_tooltip_text(Some(cut_trim::TRIM_TIP));
         box_.insert_child_after(&surface_group, Some(&previous));
         previous = surface_group.upcast();
         // §05-cut#1-screen: `cut_tracks::install` builds the band, the red playhead layer and the scrollbar.
@@ -477,7 +473,13 @@ pub(crate) fn cut_effect_menu(window: &adw::ApplicationWindow) -> gtk::Popover {
     for item in cut_screen::EFFECT_ITEMS {
         let row = gtk::Button::with_label(item.label);
         row.set_widget_name(item.name);
-        row.set_tooltip_text(Some(&format!("add a {} effect", item.tip)));
+        // "audioshift" is the kind's id, not a word: its tooltip reads the menu's own words (F3.13).
+        let tip = if item.tip == "audioshift" {
+            "add an audio shift effect".to_string()
+        } else {
+            format!("add a {} effect", item.tip)
+        };
+        row.set_tooltip_text(Some(&tip));
         let owner = window.clone();
         let kind_id = item.tip.to_string();
         row.connect_clicked(move |row| {
@@ -492,6 +494,14 @@ pub(crate) fn cut_effect_menu(window: &adw::ApplicationWindow) -> gtk::Popover {
                 return;
             };
             let say = press_effect_item(&owner, kind);
+            // A form the pick opened takes the column under its pinned heading, as an edited one does; before,
+            // a new effect's form was stacked under the readings and ran out of the pane, Apply out of reach.
+            if crate::ui::window_selection::any_effect_form_open() {
+                crate::ui::cut_form_frame::set_pinned(
+                    &owner,
+                    Some(&format!("new {}", crate::fx_record::label_of(kind))),
+                );
+            }
             if let Some(status) = find_widget_by_name(owner.upcast_ref(), "status-line")
                 .and_then(|w| w.downcast::<gtk::Label>().ok())
             {

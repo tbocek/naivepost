@@ -223,6 +223,8 @@ pub fn add_rows_grouped(
         }
     }
 
+    hear_the_separate_recording(project, &paths);
+
     let added = paths.len();
     let asked = files.len();
     let status = status(added, already);
@@ -233,6 +235,30 @@ pub fn add_rows_grouped(
         paths,
         progress,
         status,
+    }
+}
+
+/// 04 F1.15 S1: a video starts on "auto" (its own sound off, hearing the separate recording) once the list
+/// holds a sound recording: a camera filmed beside a recorder is the case the button exists for, and auto
+/// falls back to the video's own sound where no recording runs over it (S5). A video added now starts so;
+/// when `added` brings the list its first sound recording, the videos already in go to auto too, since
+/// their 🔈 was no choice while there was nothing else to hear. A video someone set later keeps its setting.
+fn hear_the_separate_recording(project: &mut Project, added: &[String]) {
+    let is_sound = |path: &str| !is_video(Path::new(path));
+    let sounds_added = added.iter().filter(|path| is_sound(path)).count();
+    let sounds = project
+        .sources
+        .iter()
+        .filter(|row| is_sound(&row.path))
+        .count();
+    if sounds == 0 {
+        return;
+    }
+    let first_sound = sounds == sounds_added;
+    for row in &mut project.sources {
+        if !is_sound(&row.path) && (first_sound || added.contains(&row.path)) {
+            row.sound_off = true;
+        }
     }
 }
 

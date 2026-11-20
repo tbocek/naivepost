@@ -30,8 +30,6 @@ pub const SLATE: Rgb = (0.25, 0.26, 0.29);
 pub const LANE_GROUND: Rgb = (0.2, 0.21, 0.25);
 pub const LANE_BORDER: Rgb = (0.35, 0.35, 0.4);
 
-/// The seconds an OVER card took from the footage: the dropped-gap grey.
-pub const OVER_EATEN: Rgb = (0.1, 0.1, 0.11);
 /// A recording's striped edge, where its tape starts and ends (§1's "amber striped").
 pub const EDGE_AMBER: Rgb = (0.9, 0.7, 0.2);
 /// A take the join pass removed whole: "flagged for a look, not an error" (F1.10), so a yellow wash and frame, not red.

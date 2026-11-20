@@ -227,35 +227,40 @@ fn f3_11_s4_live_effects_answer_is_cached_so_the_next_identical_ask_opens_no_soc
                 kind: "zoom".into(),
                 start: 3.0,
                 end: 9.0,
-                gain: None
+                gain: None,
+                ..Default::default()
             },
             Call {
                 clip: 2,
                 kind: "stop".into(),
                 start: 5.0,
                 end: 7.0,
-                gain: None
+                gain: None,
+                ..Default::default()
             },
             Call {
                 clip: 3,
                 kind: "volume".into(),
                 start: 0.0,
                 end: 8.0,
-                gain: Some(0.0)
+                gain: Some(0.0),
+                ..Default::default()
             },
             Call {
                 clip: 3,
                 kind: "volume".into(),
                 start: 10.0,
                 end: 14.0,
-                gain: Some(1.0)
+                gain: Some(1.0),
+                ..Default::default()
             },
             Call {
                 clip: 3,
                 kind: "volume".into(),
                 start: 15.0,
                 end: 18.0,
-                gain: None
+                gain: None,
+                ..Default::default()
             },
         ][..],
         "gain stays an Option: absent and 1.0 are the same ask, 0.0 is silence"

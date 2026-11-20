@@ -356,19 +356,33 @@ fn round(app: &adw::Application) {
         "the debounced commit moved the typed length into the caption form",
         || ui::text_form_open().is_some_and(|form| (form.dur - 45.0).abs() < 1e-9),
     );
-    // The cut is untouched: the form keeps the edit, Apply writes it (§S5's one-Undo-for-the-whole-edit).
+    // The caption has no words yet, so the burst's ONE answer is refused: nothing lands in the cut, and the refusal
+    // stands inside the form where its note was, and on the status row (F3.8 S5, 2026-11-19: no Apply).
     assert_eq!(
         ui::window_preview::newest_review_cut().fx.len(),
         2,
-        "a keystroke never places a record \u{2014} Apply does"
+        "a caption without words is never placed"
     );
-    assert!(
-        status_text(&window).contains("45"),
-        "the status row shows the kept reading: {}",
-        status_text(&window)
+    assert_eq!(
+        status_text(&window),
+        naivepost::fx_text::NO_WORDS,
+        "the status row says the refusal"
     );
-    // The footer and the two buttons, in the order §S5 spells, on the same form the commit just kept.
     let footer = widget_in(&window, "text-form-footer").expect("the form drew its note");
+    assert_eq!(
+        footer
+            .downcast_ref::<gtk::Label>()
+            .expect("the note is a label")
+            .text()
+            .as_str(),
+        naivepost::fx_text::NO_WORDS,
+        "the refusal took the note's place inside the form"
+    );
+    // The words make it a caption: the next answer lands, and the note comes back.
+    ui::text_type_words(&window, "hello");
+    common::wait_until("the typed words placed the caption", || {
+        ui::window_preview::newest_review_cut().fx.len() == 3
+    });
     assert_eq!(
         footer
             .downcast_ref::<gtk::Label>()
@@ -377,20 +391,11 @@ fn round(app: &adw::Application) {
             .as_str(),
         fx_band::KEPT_AS_YOU_TYPE
     );
-    let row = widget_in(&window, "form-buttons-text").expect("the shared button row");
-    let names: Vec<String> = row
-        .downcast_ref::<gtk::Box>()
-        .expect("the row is a box")
-        .observe_children()
-        .iter::<glib::Object>()
-        .flatten()
-        .filter_map(|child| child.downcast::<gtk::Widget>().ok())
-        .map(|w| w.widget_name().to_string())
-        .collect();
-    assert_eq!(
-        names,
-        vec!["text-apply-button", "text-cancel-button"],
-        "Apply then Cancel, left to right, in one row"
+    assert!(
+        widget_in(&window, "form-buttons-text").is_none()
+            && widget_in(&window, "text-apply-button").is_none()
+            && widget_in(&window, "text-cancel-button").is_none(),
+        "no Apply, no Cancel: every answer lands"
     );
     RAN_DEBOUNCE.store(true, Ordering::SeqCst);
     window.close();

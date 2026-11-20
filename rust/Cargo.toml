@@ -21,6 +21,9 @@ gtk4 = { version = "0.11", features = ["v4_14"] }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
 gsk = { package = "gsk4", version = "0.11" }
 cairo = { package = "cairo-rs", version = "0.22", features = ["png"] }
+# The effects lane writes its marks (⊕ ⏩ 🔊 ⇆ …) through Pango: cairo's own text call uses one font and no fallback,
+# and the UI font has none of those glyphs, so every mark was drawn as an empty box.
+pangocairo = "0.22"
 gio = "0.22"
 glib = "0.22"
 serde = { version = "1", features = ["derive"] }

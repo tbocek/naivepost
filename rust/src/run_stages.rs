@@ -497,7 +497,11 @@ where
         let total = stage.tasks.len();
         // The change of stage is what the log is read for; a stage with nothing to do changes nothing.
         if total > 0 {
-            log(&crate::log_shown::stage_line(stage.name, stage.phase, stage.of));
+            log(&crate::log_shown::stage_line(
+                stage.name,
+                stage.phase,
+                stage.of,
+            ));
         }
         // The walk's own position. A stop reports THIS, not an arithmetic guess off the loop index:
         // a run stopped between two tasks leaves exactly the tasks that were never reached.

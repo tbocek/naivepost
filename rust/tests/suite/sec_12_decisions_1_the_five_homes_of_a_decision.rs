@@ -58,7 +58,7 @@ fn fed_back(run: &tool_loop::Run) -> Vec<String> {
         .flat_map(|message| message.parts.iter())
         .map(|part| match part {
             naivepost::exchanges::Part::Text(text) => text.clone(),
-            naivepost::exchanges::Part::Image(_) => String::new(),
+            _ => String::new(),
         })
         .collect()
 }

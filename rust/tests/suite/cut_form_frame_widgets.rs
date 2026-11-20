@@ -100,20 +100,22 @@ fn check_the_pinned_cross_closes_the_open_form(app: &adw::Application) {
         .and_then(|w| w.downcast::<gtk::Label>().ok())
         .expect("the heading carries a title label");
     assert!(heading.is_visible(), "an open form pins its heading");
-    assert!(
-        title.text().contains("sting.mp4"),
-        "the heading names what is being placed: {:?}",
-        title.text()
+    assert_eq!(
+        title.text().as_str(),
+        "edit Insert",
+        "the heading says what the form stands on: the insert its choice placed"
     );
-    // An insert's buttons sit in the INSERT's own pinned footer (`insert-form-footer`, the box under its form);
-    // the frame's `cut-form-footer` is what every other form pins, so exactly one of the two is shown.
+    // The form is live (2026-11-19): it has no buttons, so the column pins no footer for it; its note ends it.
     let column_footer =
         common::find_named(&window, "cut-form-footer").expect("the column pins a footer");
-    let insert_footer = common::find_named(&window, "insert-form-footer")
-        .expect("the insert has its own pinned footer for its buttons");
     assert!(
-        column_footer.is_visible() || insert_footer.is_visible(),
-        "an open form pins the footer its buttons sit in"
+        !column_footer.is_visible(),
+        "no buttons, so no footer is shown"
+    );
+    assert!(
+        common::find_named(&window, "insert-form-footer")
+            .is_some_and(|note| note.downcast_ref::<gtk::Label>().is_some() && note.is_visible()),
+        "the form ends with its note"
     );
 
     // The cross, fired the way GTK fires a click.
@@ -137,9 +139,9 @@ fn check_the_pinned_cross_closes_the_open_form(app: &adw::Application) {
         .expect("the footer")
         .is_visible());
     let said = status_text(&window);
-    assert!(
-        said.contains("insert") && said.contains("cancelled"),
-        "the press said what it did: {said}"
+    assert_eq!(
+        said, "insert kept \u{2014} \u{21b6} Undo takes the whole edit back",
+        "the ✕ closed the form and kept what it placed"
     );
     RAN_CLOSE.store(true, std::sync::atomic::Ordering::SeqCst);
 }

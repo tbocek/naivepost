@@ -16,7 +16,8 @@ use crate::ui::produce_words_press::Hold;
 
 pub(crate) struct ProducePage {
     /// The session's frames as last walked, and the folder stamps they were walked at.
-    pub(crate) session_frames: RefCell<Option<(FolderStamps, SessionFrames)>>,
+    /// The frames the cut shows, kept against the frame folders and the scenes' cameras they were listed for.
+    pub(crate) session_frames: RefCell<Option<(FolderStamps, String, SessionFrames)>>,
     /// The path the save door last answered with; `None` means nobody typed anything.
     pub(crate) asked_path: RefCell<Option<String>>,
     pub(crate) state: RefCell<ProduceState>,

@@ -24,10 +24,23 @@ pub fn user_message_over(
     rows: &[String],
     lanes: &[String],
 ) -> String {
+    user_message_with(clips, speeds, rows, lanes, &[])
+}
+
+/// [`user_message_over`] with each clip's notes under it ([`cut_effects_pass::clip_notes`]).
+pub fn user_message_with(
+    clips: &Clips,
+    speeds: &[(u32, f64)],
+    rows: &[String],
+    lanes: &[String],
+    notes: &[(u32, Vec<String>)],
+) -> String {
     let total: f64 = clips.clips().iter().map(|clip| clip.length).sum();
     let mut lines = vec![clip_pass_ask::footage_line(total, clips.clips().len())];
     lines.push(String::new());
-    lines.push(cut_effects_pass::brief_over(clips, speeds, rows, lanes));
+    lines.push(cut_effects_pass::brief_with(
+        clips, speeds, rows, lanes, notes,
+    ));
     lines.push(String::new());
     lines.push(
         "Decorate only what needs it, and answer with those decorations and nothing else \u{2014} a cut that \
@@ -37,13 +50,21 @@ pub fn user_message_over(
     lines.push("- Few and deliberate: about three or four across five minutes of finished video, each with a \
                 reason you could say out loud. The User Context outranks that count."
                 .to_string());
-    lines.push("- A zoom runs two to four seconds. One stop per video, a second or two on the beat the video \
-                is about.".to_string());
+    lines.push("- A zoom runs two to four seconds, unless the User Context describes its zooms: then place them \
+                as it says. A zoom may say how: `closer` is how much closer the camera comes (1.3 is 30 % closer; \
+                left out, about 1.7), `glide` the seconds it takes to come in, and `keep: \"top\"` keeps the top of \
+                the picture (the face) and loses the bottom (the table, the hands). A zoom that ends where its clip \
+                ends stays close until the picture cuts away. One stop per video, a second or two on the beat the \
+                video is about.".to_string());
     lines.push("- volume sets how loud those seconds are: 1 as recorded, 0 silent. Use it for a stretch \
                 recorded too quiet or too loud, for ducking a background under a line that matters, and for \
                 muting what the context says is not to be heard.".to_string());
     lines.push("- Every effect names its clip and its seconds FROM THAT CLIP'S START, inside the clip. Never \
                 a session timestamp.".to_string());
+    lines.push(
+        "- Make every add_effect call in ONE answer, all of them together, then call finish."
+            .to_string(),
+    );
     lines.push("- A clip marked \"captions\" has words the viewer is reading: do not zoom past them. A clip \
                 that plays at a rate was kept to be skipped through \u{2014} nothing to zoom onto there.".to_string());
     lines.join("\n")
@@ -78,6 +99,12 @@ pub fn call_of_args(value: &serde_json::Value) -> Option<Call> {
         start: clip_pass_ask::number(value, "start")?,
         end: clip_pass_ask::number(value, "end")?,
         gain: clip_pass_ask::number(value, "gain"),
+        closer: clip_pass_ask::number(value, "closer"),
+        glide: clip_pass_ask::number(value, "glide"),
+        keep: value
+            .get("keep")
+            .and_then(|keep| keep.as_str())
+            .map(|keep| keep.trim().to_string()),
     })
 }
 
@@ -106,9 +133,35 @@ pub fn ask_named(
     attempt: u32,
     cancel: &dyn Fn() -> bool,
 ) -> Asked {
+    ask_noted(
+        tree,
+        context,
+        clips,
+        speeds,
+        rows,
+        lanes,
+        &[],
+        attempt,
+        cancel,
+    )
+}
+
+/// [`ask_named`] with each clip's notes in the brief ([`cut_effects_pass::clip_notes`]).
+#[allow(clippy::too_many_arguments)] // the brief's rows, lanes and notes ride along
+pub fn ask_noted(
+    tree: &Tree,
+    context: &str,
+    clips: &Clips,
+    speeds: &[(u32, f64)],
+    rows: &[String],
+    lanes: &[String],
+    notes: &[(u32, Vec<String>)],
+    attempt: u32,
+    cancel: &dyn Fn() -> bool,
+) -> Asked {
     match clip_pass_ask::settings_with_address() {
-        Ok(conf) => ask_at_over(
-            tree, &conf, context, clips, speeds, rows, lanes, attempt, cancel,
+        Ok(conf) => ask_at_noted(
+            tree, &conf, context, clips, speeds, rows, lanes, notes, attempt, cancel,
         ),
         Err(reason) => Asked::failed(reason),
     }
@@ -149,6 +202,33 @@ pub fn ask_at_over(
     attempt: u32,
     cancel: &dyn Fn() -> bool,
 ) -> Asked {
+    ask_at_noted(
+        tree,
+        conf,
+        context,
+        clips,
+        speeds,
+        rows,
+        lanes,
+        &[],
+        attempt,
+        cancel,
+    )
+}
+
+#[allow(clippy::too_many_arguments)] // as [`ask_noted`]
+pub fn ask_at_noted(
+    tree: &Tree,
+    conf: &Conf,
+    context: &str,
+    clips: &Clips,
+    speeds: &[(u32, f64)],
+    rows: &[String],
+    lanes: &[String],
+    notes: &[(u32, Vec<String>)],
+    attempt: u32,
+    cancel: &dyn Fn() -> bool,
+) -> Asked {
     if clips.clips().is_empty() {
         // Nothing to ask about is not a failure and not worth a request.
         return Asked::answered(Vec::new());
@@ -163,7 +243,10 @@ pub fn ask_at_over(
             tools: clip_pass_ask::offered_with(Tool::AddEffect),
             model: &conf.model,
             system: &effects_system(context),
-            user: &user_message_over(clips, speeds, rows, lanes),
+            user: &clip_pass_ask::with_context(
+                context,
+                &user_message_with(clips, speeds, rows, lanes, notes),
+            ),
             attempt,
             batch: clips.clone(),
             parse: &parse_effects,
@@ -184,7 +267,7 @@ pub fn cache_file_for_test(
         tree,
         STEP,
         &effects_system(context),
-        &user_message(clips, speeds),
+        &clip_pass_ask::with_context(context, &user_message(clips, speeds)),
         model,
         attempt,
     )

@@ -36,6 +36,7 @@ fn name(kind: EffectKind) -> &'static str {
         EffectKind::Svg => "svg",
         EffectKind::Volume => "volume",
         EffectKind::Label => "label",
+        EffectKind::AudioShift => "audioshift",
     }
 }
 
@@ -96,9 +97,9 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_menu_order() {
         "the image opens with ⊕ Zoom"
     );
     assert_eq!(
-        lane::MENU_ORDER[lane::MENU_ORDER.len() - 1],
+        lane::MENU_ORDER[lane::MENU_ORDER.len() - 2],
         EffectKind::Label,
-        "and ends with 🏷 Label"
+        "the image ends with 🏷 Label, and F3.13's ⇆ Audio shift (new) comes under it"
     );
     // Every kind once: the menu cannot gain a row or lose one.
     for kind in KINDS {
@@ -121,7 +122,8 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_menu_order() {
             EffectKind::Svg,
             EffectKind::Speed,
             EffectKind::Volume,
-            EffectKind::Label
+            EffectKind::Label,
+            EffectKind::AudioShift
         ]
     );
 }

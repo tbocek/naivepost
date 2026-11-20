@@ -161,14 +161,9 @@ pub fn tick_once(window: &adw::ApplicationWindow) {
         Outcome::SeekTo { to, status } => {
             // The real player jumps to the run-up. With the built-in player the line's move IS the seek
             // (`cut_picture::refresh` cues the picture there, swapping the prerolled spare in when it holds that
-            // second); cueing again on top of it would reload what was just swapped in. A subprocess media leg has
-            // no picture to follow the line, so for it a seek is a re-cue at that second.
+            // second); cueing again on top of it would reload what was just swapped in.
             ui::set_playhead(window, to);
-            if crate::play_built_in::in_use() {
-                crate::ui::cut_record_play::follow_in_video(window, to);
-            } else {
-                crate::ui::cut_cut_play::cue_running(window, to);
-            }
+            crate::ui::cut_record_play::follow_in_video(window, to);
             crate::ui::cut_cut_play::forget_review_arm();
             say(window, &status);
             *held().lock().expect("the review slot") = Some(review);

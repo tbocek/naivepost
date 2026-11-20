@@ -4,11 +4,11 @@
 // play (tests/suite/cut_hear_mix.rs pins that arithmetic). This file pins the hand that matches processes to the
 // answer: a heard lane gets its OWN pipeline at its OWN second of the same instant, a silenced one is never
 // started whatever the gain, a lane started under a scene boundary stops AT the boundary, a paused preview
-// holds no sound, and the footage's own sound moves by property rather than by stopping a stream.
+// holds no sound, and the footage's own sound is asked of the built-in player's volume property.
 //
 // Pure logic on purpose: no GTK, no application, and NO `set_current_dir` — every door here takes its root
 // and its player program explicitly (`apply_for_test`, `start_lane_for_test`), so nothing in this binary
-// depends on the process cwd or on `NAIVEPOST_PLAYER`, which other test binaries share. Tests run in
+// depends on the process cwd or on `lane_hear::LANE_PLAYER` being installed. Tests run in
 // threads over ONE process, and the live-pipeline table is process-wide, so each test speaks about lanes
 // under its own names and removes its own temp root.
 
@@ -393,67 +393,6 @@ fn f2_5_s7_a_pause_leaves_no_lane_holding_sound() {
     );
 }
 
-/// F2.5 S2 (`the footage's own sound: muted by property when the scene silences it`): the ask is a SEEK at
-/// the same second carrying a volume property, never a stop. In argv terms: identical apart from the number.
-///
-/// The stamp that makes a repeated ask cost nothing is process-wide and shared with every other test in this
-/// binary, so each of its two halves gets its OWN second: one pins what an ask looks like, the other pins
-/// that the second time it is nothing at all.
-#[test]
-fn f2_5_s2_the_footages_own_sound_moves_by_property_not_by_stopping() {
-    // The volume stamp is process-wide like the lane table, and `f2_5_s1_the_tick_drives_the_mix…` clears
-    // it too while holding this lock: without it two threads rewrite one stamp and either can lose.
-    let _serial = stage_lock()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let tape = ["lecture.mkv".to_string()];
-    // The stamp is process-wide and shared with every other test in this binary, so each ask below starts
-    // from a clean one: the rule under test is what a REPEAT costs, not what an earlier test left behind.
-    play_back::forget_volume_for_test();
-    let at = 12.3;
-    let muted = play_back::volume_ask(&tape, 0.0, at).expect("a change is asked for");
-    let head: Vec<&str> = muted.iter().map(String::as_str).take(5).collect();
-    assert_eq!(
-        head.as_slice(),
-        &["--no-position", "-s", "12.3", "--volume", "0.000"][..],
-        "a seek back to the SAME second at volume 0 — a stream torn down and rebuilt would be a stop, \
-         and the spec draws exactly that line"
-    );
-    assert_eq!(
-        muted.last().map(String::as_str),
-        Some("lecture.mkv"),
-        "over the same file the run was cued with"
-    );
-
-    // Same second, not muted: the ONLY difference is the property's value, which is what makes it a mute
-    // rather than a different position in the recording.
-    let heard = play_back::volume_ask(&tape, 0.8, at).expect("a change is asked for");
-    assert_eq!(heard.len(), muted.len(), "same shape of ask");
-    for (index, (quiet, loud)) in muted.iter().zip(&heard).enumerate() {
-        if index != 4 {
-            assert_eq!(
-                quiet, loud,
-                "argument {index} must match: {muted:?} vs {heard:?}"
-            );
-        }
-    }
-    assert_eq!(heard[4], "0.800", "and the fifth is the volume property");
-
-    // Asking the same thing twice is not an ask: ten ticks out of ten repeat their answer. The stamp records
-    // (gain, second), so only a repeat of BOTH settles — and `volume_ask` reads it without spawning anything,
-    // which is what lets this be checked at all.
-    let again = 47.6;
-    assert!(
-        play_back::volume_ask(&tape, 0.8, again).is_some(),
-        "a first ask at a second has to be made before it can be repeated"
-    );
-    play_back::note_ask(0.8, again);
-    assert!(
-        play_back::volume_ask(&tape, 0.8, again).is_none(),
-        "and once that ask has been made, the same one settles to nothing instead of re-seeking every tick"
-    );
-}
-
 /// F2.5 S1 through the tick's own wiring: the mix follows the LINE, so a tick that moves the line drives
 /// the pipelines for the second it reached — boundaries first, then the lanes, then the footage's own sound.
 /// `lane_hear::tick` is that sequence in one call; this pins all three of its steps on one instant.
@@ -494,12 +433,11 @@ fn f2_5_s1_the_tick_drives_the_mix_for_the_second_the_line_reached() {
         bed_silenced: false,
         sound_needs_two_clocks: false,
     };
-    // The footage ask goes through `play_back`, whose "already asked" stamp is process-wide: cleared first,
-    // and answered against nothing cued, so this step's ask is its own and not another test's answer.
-    play_back::forget_volume_for_test();
+    // The footage ask goes through `play_back` to the built-in player, whose pipeline is per thread: none on
+    // this test's thread, so the ask is answered against nothing cued.
     assert!(
-        !play_back::set_muted(mix.footage_muted, mix.gain, 38.1),
-        "with no footage process running there is nothing to mute — the ask is refused, not faked"
+        !play_back::set_muted(mix.footage_muted, mix.gain),
+        "with no footage pipeline playing there is nothing to mute — the ask is refused, not faked"
     );
 
     lane_hear::tick_for_test(
@@ -585,8 +523,7 @@ fn f2_5_s1_the_preview_tick_hands_its_mix_to_the_lane_leg() {
     };
     cut_record_tick::step(&page, &[(0.0, 120.0)], 0.1);
     assert_eq!(page.playhead(), Some(38.1), "the line walked one tick");
-    // `step` resolves the live player program (`NAIVEPOST_PLAYER` here is unset, so the bare
-    // `gst-play-1.0`), which may or may not exist on this box — what the tick owes is the ASK, and the plan
+    // `step` starts lanes through `lane_hear::LANE_PLAYER` (`gst-play-1.0`), which may or may not exist on this box — what the tick owes is the ASK, and the plan
     // it acted on is checkable without a spawn:
     let files = [(name.to_string(), stage.file(name))]
         .into_iter()

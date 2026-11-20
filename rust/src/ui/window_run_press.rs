@@ -304,10 +304,8 @@ pub(crate) fn wire_play(
                 // context asks no model (F0.7 S1), so those are derived here and the press keeps its opening line.
                 if !super::window_policy::answerer_installed() && !crate::policy::is_empty(&context)
                 {
-                    derive_on_worker = Some((
-                        context,
-                        crate::ui::window_policy::live_session_policy(),
-                    ));
+                    derive_on_worker =
+                        Some((context, crate::ui::window_policy::live_session_policy()));
                 } else {
                     let derived = ui::derive_policy();
                     if !derived.used_defaults {
@@ -591,6 +589,7 @@ pub(crate) fn wire_stop(
         });
         // Only write a sentence when there is one: S2's "nothing more" must not blank the status.
         if matches!(stopped, run::Stopped::RunStopped { .. }) {
+            crate::ui::window_logs::log_line(run::STOP_LOGGED);
             if let Some(stage) = stage_status.as_deref() {
                 status.set_text(stage);
             } else {
@@ -622,7 +621,7 @@ pub(crate) fn wire_play_recording(button: &gtk::Button, window: &adw::Applicatio
         // The filmed stretches come from the page's own recordings (`cut_record_play::runs_now`), which also decides what to start or stop.
         let runs = crate::ui::cut_record_play::runs_now();
         let pressed = ui::press_play_recording(&window, &runs);
-        crate::ui::cut_record_play::after_press(&window, &pressed, &runs);
+        crate::ui::cut_record_play::after_press(&window, &pressed);
     });
 }
 /// F2.5 S6: hand the slider's number to [`set_preview_volume`] and nothing else: the one volume is owned by `cut_hear::PreviewVolume`.

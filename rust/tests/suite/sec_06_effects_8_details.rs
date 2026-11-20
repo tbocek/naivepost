@@ -60,9 +60,10 @@ fn sec_06_effects_8_details_confirmed_against_the_code_verification_pass_s1b_no_
         fx_svg::NO_LINE,
         "click a track first \u{2014} the drawing needs a moment to appear at"
     );
+    // 2026-11-19: ▨ Image takes a picture as well as a drawing, and says so.
     assert_eq!(
         fx_svg::NO_FILE,
-        "choose a drawing and it goes on the picture"
+        "choose a picture or drawing and it goes on the video"
     );
     // A cancelled chooser answers `Refused(NO_FILE)` — nothing armed, nothing placed; the enum
     // has no third variant, so a refusal always carries its own sentence.

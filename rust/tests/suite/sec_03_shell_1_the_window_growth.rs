@@ -109,19 +109,13 @@ fn check_the_preview_grows_with_the_room(app: &adw::Application) {
         big_w > shell::WINDOW_MIN_W as f64 / 2.0,
         "and it keeps its share of the width too: {big_w} px"
     );
-    // The lane under the frame and the tape under the pane both still have pixels: the leftover height is
-    // shared, not spent on the picture alone. The window's own box is read off the widget rather than the
+    // The picture and the tape under the pane both still have pixels: the leftover height is shared, not spent on
+    // the picture alone (the strip of effect bars under the picture is gone, 2026-11-20). The window's own box is read off the widget rather than the
     // allocation asked for: under xvfb the headless WM reports a few px more than §1's number (the same
     // reason the band check below measures `window.height()`), and a control near the bottom edge would
     // otherwise fail a comparison against a size the window was never given.
     let (win_w, win_h) = (window.width() as f64, window.height() as f64);
-    for name in [
-        "preview-panel",
-        "cut-preview-stack",
-        "effects-lane",
-        "track-layers",
-        "cut-bottom",
-    ] {
+    for name in ["preview-panel", "track-layers", "cut-bottom"] {
         let (x, y, w, h) = drawn(&window, name);
         assert!(
             w > 0.0 && h > 0.0 && x >= -0.5 && y >= -0.5 && x < win_w && y < win_h,

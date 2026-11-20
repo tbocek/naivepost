@@ -26,6 +26,10 @@ pub enum Field {
     Source,
     Cam,
     Lane,
+    /// F3.13 (new): an audio shift's seconds.
+    Delay,
+    /// F3.13 (new): an audio shift's reach — every scene of its camera, or one.
+    Global,
 }
 
 /// §06-effects#1-record — does this kind read this field? §1 is normative for the answer and this function is
@@ -36,7 +40,7 @@ pub fn uses(kind: EffectKind, field: Field) -> bool {
     match field {
         // `t` is not in the table because it needs no row: every effect happens at a session second.
         F::Dur => true,
-        F::Trans | F::Tout | F::Ease => !matches!(kind, K::Label),
+        F::Trans | F::Tout | F::Ease => !matches!(kind, K::Label | K::AudioShift),
         F::Cx | F::Cy | F::Hf => matches!(kind, K::Zoom | K::Text | K::Svg),
         F::Wf => matches!(kind, K::Text | K::Svg),
         F::Stay => matches!(kind, K::Zoom),
@@ -44,8 +48,9 @@ pub fn uses(kind: EffectKind, field: Field) -> bool {
         F::Gain => matches!(kind, K::Volume),
         F::Words => matches!(kind, K::Text | K::Label),
         F::Source => matches!(kind, K::Svg),
-        F::Cam => matches!(kind, K::Zoom),
+        F::Cam => matches!(kind, K::Zoom | K::AudioShift),
         F::Lane => matches!(kind, K::Volume),
+        F::Delay | F::Global => matches!(kind, K::AudioShift),
     }
 }
 
@@ -116,6 +121,7 @@ fn spell(kind: EffectKind) -> &'static str {
         EffectKind::Svg => "svg",
         EffectKind::Volume => "volume",
         EffectKind::Label => "label",
+        EffectKind::AudioShift => crate::fx_audio_shift::KIND,
     }
 }
 
@@ -126,9 +132,10 @@ pub fn label_of(kind: EffectKind) -> &'static str {
         EffectKind::Zoom => "Zoom",
         EffectKind::Speed => "Speed",
         EffectKind::Text => "Text",
-        EffectKind::Svg => "SVG",
+        EffectKind::Svg => "Image",
         EffectKind::Volume => "Volume",
         EffectKind::Label => "Label",
+        EffectKind::AudioShift => "Audio shift",
     }
 }
 

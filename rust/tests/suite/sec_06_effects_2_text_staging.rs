@@ -101,9 +101,9 @@ fn staged_text_shot_has_its_form_open(app: &adw::Application) {
         "the staged shot left the words field empty -- the picture would show a form with no caption"
     );
 
-    // Tidy: take the arm and the form back down (`press_text_cancel` writes no history).
-    let said = ui::press_text_cancel(&window);
-    assert!(said.contains("no caption placed"), "cancel said {said}");
+    // Tidy: Esc takes the form back down; the staged caption stays as it was.
+    let said = ui::press_text_esc(&window).expect("Esc closes the caption form");
+    assert!(said.contains("caption form closed"), "Esc said {said}");
     RAN_TEXT_STAGE.store(true, Ordering::SeqCst);
     window.close();
     settle();

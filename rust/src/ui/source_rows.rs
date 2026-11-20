@@ -51,7 +51,11 @@ pub fn group_row(rows: &Rows, group: &str, files: usize) -> gtk::ListBoxRow {
     let box_ = gtk::Box::new(gtk::Orientation::Horizontal, 12);
 
     let fold = icon_button(
-        if sources::is_folded(&session.borrow(), group) { "pan-end-symbolic" } else { "pan-down-symbolic" },
+        if sources::is_folded(&session.borrow(), group) {
+            "pan-end-symbolic"
+        } else {
+            "pan-down-symbolic"
+        },
         &format!("group-fold-{group}"),
         sources::GROUP_FOLD_TIP,
     );
@@ -67,7 +71,11 @@ pub fn group_row(rows: &Rows, group: &str, files: usize) -> gtk::ListBoxRow {
 
     let has_video = sources::group_any(&session.borrow(), group, sources::is_video_row);
     if has_video {
-        let footage = icon_toggle(FOOTAGE_ICON, &format!("group-footage-{group}"), sources::FOOTAGE_TIP);
+        let footage = icon_toggle(
+            FOOTAGE_ICON,
+            &format!("group-footage-{group}"),
+            sources::FOOTAGE_TIP,
+        );
         footage.set_active(sources::group_all(&session.borrow(), group, |source| {
             sources::is_video_row(source).then_some(source.footage)
         }));
@@ -84,7 +92,11 @@ pub fn group_row(rows: &Rows, group: &str, files: usize) -> gtk::ListBoxRow {
         });
         box_.append(&footage);
 
-        let sound = icon_toggle(SOUND_ICON, &format!("group-sound-{group}"), sources::SOUND_TIP);
+        let sound = icon_toggle(
+            SOUND_ICON,
+            &format!("group-sound-{group}"),
+            sources::SOUND_TIP,
+        );
         sound.set_active(sources::group_all(&session.borrow(), group, |source| {
             sources::is_video_row(source).then_some(!source.sound_off)
         }));
@@ -105,7 +117,11 @@ pub fn group_row(rows: &Rows, group: &str, files: usize) -> gtk::ListBoxRow {
         box_.append(&sound);
     }
 
-    let voice = icon_button("", &format!("group-narrator-{group}"), sources::NARRATOR_TIP);
+    let voice = icon_button(
+        "",
+        &format!("group-narrator-{group}"),
+        sources::NARRATOR_TIP,
+    );
     let face = gtk::Box::new(gtk::Orientation::Horizontal, 3);
     face.append(&gtk::Image::from_icon_name(NARRATOR_ICON));
     let voice_face = gtk::Label::new(Some(&sources::group_voice_face(sources::group_voice(
@@ -120,7 +136,8 @@ pub fn group_row(rows: &Rows, group: &str, files: usize) -> gtk::ListBoxRow {
         voice.connect_clicked(move |_| {
             let slot = sources::group_cycle_voice(&mut rows.session.borrow_mut(), &group);
             repaint(&rows);
-            rows.status.set_text(&format!("group {group}: narrator {slot}"));
+            rows.status
+                .set_text(&format!("group {group}: narrator {slot}"));
         });
     }
     box_.append(&voice);
@@ -134,7 +151,11 @@ pub fn group_row(rows: &Rows, group: &str, files: usize) -> gtk::ListBoxRow {
     box_.append(&label);
 
     if sources::group_any(&session.borrow(), group, sources::separable) {
-        let separate = icon_toggle(SEPARATE_ICON, &format!("group-separate-{group}"), sources::SEPARATE_TIP);
+        let separate = icon_toggle(
+            SEPARATE_ICON,
+            &format!("group-separate-{group}"),
+            sources::SEPARATE_TIP,
+        );
         separate.set_active(sources::group_all(&session.borrow(), group, |source| {
             sources::separable(source).then_some(source.sepvoice)
         }));
@@ -145,7 +166,11 @@ pub fn group_row(rows: &Rows, group: &str, files: usize) -> gtk::ListBoxRow {
             repaint(&rows);
             rows.status.set_text(&format!(
                 "group {group}: {set} file(s), {}",
-                if on { "voice split off on \u{25b6}" } else { "used as they stand" }
+                if on {
+                    "voice split off on \u{25b6}"
+                } else {
+                    "used as they stand"
+                }
             ));
         });
         box_.append(&separate);
@@ -416,7 +441,8 @@ pub fn row_at(rows: &Rows, index: usize) -> gtk::ListBoxRow {
             let left = sources::leave_group(&mut rows_.session.borrow_mut(), index);
             if let Some(group) = left {
                 repaint(&rows_);
-                rows_.status
+                rows_
+                    .status
                     .set_text(&format!("{name_}: out of group {group}"));
             }
         });
@@ -442,8 +468,7 @@ pub fn row_at(rows: &Rows, index: usize) -> gtk::ListBoxRow {
                     popover_.popdown();
                     if sources::join_group(&mut rows_.session.borrow_mut(), index, &group) {
                         repaint(&rows_);
-                        rows_.status
-                            .set_text(&format!("{name_}: in group {group}"));
+                        rows_.status.set_text(&format!("{name_}: in group {group}"));
                     }
                 });
                 list.append(&pick);

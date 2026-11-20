@@ -20,7 +20,7 @@ use naivepost::tools::clips::CAPTION_MIN_SECONDS; // P.policy.captionMinSeconds
 use naivepost::ui;
 
 use crate::common;
-use common::{cut_page, settle, status_text, widget_in};
+use common::{cut_page, settle, status_text};
 
 static RAN_CLICK_PLACES: AtomicBool = AtomicBool::new(false);
 static RAN_REJECTED_WHOLE_REPLY: AtomicBool = AtomicBool::new(false);
@@ -114,8 +114,8 @@ fn captions_round(app: &adw::Application) {
     );
     assert_eq!(fx[0].tout, 0.3, "fades are 0.3 for a 2 s caption");
     assert!(
-        widget_in(&window, "fx-bar-0").is_some(),
-        "the placed caption drew its bar on the lane"
+        common::effects_on_band(&window).contains(&0),
+        "the placed caption stands on the band's effects lane"
     );
     RAN_REJECTED_WHOLE_REPLY.store(true, Ordering::SeqCst);
     window.close();

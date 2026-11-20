@@ -1,5 +1,12 @@
-//! F2.12 Insert — the form's half: its holder, what is open, the drawing of the plan and Apply.
+//! F2.12 Insert — the form's half: its holder, what is open, the drawing of the form and its live answers.
 //! Split out of `window.rs`, which is past its size budget.
+//!
+//! 2026-11-19: the form is LIVE, through the one door every effect form writes through
+//! ([`crate::ui::cut_form_live`]): the chosen file is placed at once with its defaults, and every answer — a mode, the
+//! sound tick, Seconds and the card's fields after their pause — takes the insert out and puts the new answer in its
+//! place. No "Insert it", no Cancel: ✕ and Esc close the form with the insert as last written, ↶ takes the visit back.
+//! (The form had its own "Insert it" after every effect form had gone live; the user picked a logo, saw no button and
+//! nothing was placed.)
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -10,6 +17,7 @@ use crate::cut_select;
 use crate::startup;
 pub use crate::ui::cut_folds::save_folds as save_insert_cut;
 use crate::ui::cut_form_frame;
+use crate::ui::cut_form_live::{self, INSERT};
 use crate::ui::window as ui;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
@@ -43,51 +51,79 @@ pub fn visible_insert_form(window: &adw::ApplicationWindow) -> Option<gtk::Widge
     walk(window.upcast_ref())
 }
 
-/// What the open form stands for, so Apply can place the file the chooser returned at the second
-/// the page read when Insert was pressed. Held per window because two windows may each have an
-/// insert half-finished.
+/// Whether `window` drew the insert form now standing: its holder marked shown and filled. Not
+/// [`visible_insert_form`]'s question, which also asks every ancestor and so says no while the page is not on screen.
+fn form_drawn(window: &adw::ApplicationWindow) -> bool {
+    insert_form_box(window)
+        .is_some_and(|holder| holder.get_visible() && holder.observe_children().n_items() > 0)
+}
+
+/// What the open form stands for: the file the chooser returned (or the edited insert's), the second the page read
+/// when Insert was pressed, and what every answer is read against. Held per window because two windows may each
+/// have an insert form open.
 #[derive(Debug, Clone)]
 pub(crate) struct InsertOpen {
     pub(crate) path: String,
     pub(crate) at: f64,
+    /// The length the form last landed (the one it opened with until then): what Seconds keeps while its text is
+    /// not a number.
     pub(crate) seconds: f64,
     pub(crate) fields: Vec<cut_insert::Field>,
+    /// A still's own size and whether it is see-through ([`crate::still_image::read`]), for an overlay's box.
+    pub(crate) still: Option<crate::still_image::Still>,
 }
 
-pub fn insert_open() -> Option<(String, f64, f64)> {
+fn open_state() -> Option<InsertOpen> {
     WINDOW_PAGE.with(
         |WindowPage {
              insert_open: cell, ..
-         }| {
-            cell.borrow()
-                .as_ref()
-                .map(|open| (open.path.clone(), open.at, open.seconds))
-        },
+         }| cell.borrow().clone(),
     )
 }
 
-/// F2.12 S4: draw the form from a [`cut_insert::FormPlan`].
+fn set_open_state(open: Option<InsertOpen>) {
+    WINDOW_PAGE.with(
+        |WindowPage {
+             insert_open: cell, ..
+         }| *cell.borrow_mut() = open,
+    );
+}
+
+pub fn insert_open() -> Option<(String, f64, f64)> {
+    open_state().map(|open| (open.path, open.at, open.seconds))
+}
+
+/// What a press says when no insert form stands open in this window.
+const NO_FORM: &str = "no insert form is open \u{2014} press Insert and choose a file first";
+
+/// F2.12 S4: draw the form from a [`cut_insert::FormPlan`], with what the chooser's probes found about a still and
+/// the sound answer it opens with (`silent`, an edited insert's own). Nothing is landed here: the caller lands the
+/// opening answer ([`land_insert_form`]) or aims the form at the insert it was opened on.
 pub(crate) fn show_insert_form(
     window: &adw::ApplicationWindow,
     plan: &cut_insert::FormPlan,
     path: &str,
     at: f64,
     fields: Vec<cut_insert::Field>,
+    still: Option<crate::still_image::Still>,
+    silent: bool,
 ) {
     let Some(holder) = insert_form_box(window) else {
         return;
     };
     cut_form_frame::clear_children(&holder);
 
+    // The file and where it goes; the pinned heading above says "edit Insert", as an effect form's says "edit Image".
+    // 2026-11-20 ("less text"): no remark on why a still opened where it did — the lit radio says it.
     let heading = gtk::Label::new(Some(&format!(
-        "{} \u{2014} {}",
-        cut_insert::edit_verb(cut_insert::hold(
-            crate::ui::cut_hand::held_clip_or_edge().as_ref()
-        )),
-        cut_insert::base_name(path)
+        "{} at {}",
+        cut_insert::base_name(path),
+        crate::tools::mm_ss(at)
     )));
     heading.set_widget_name("insert-heading");
     heading.set_xalign(0.0);
+    heading.set_wrap(true);
+    heading.set_max_width_chars(WRAP_CHARS);
     holder.append(&heading);
 
     // One entry per declared card field, in the order the card asked (S4).
@@ -116,40 +152,53 @@ pub(crate) fn show_insert_form(
         holder.append(&row);
     }
 
-    // The three modes (§G's labels verbatim), BETWEEN first as the default for no selection.
-    let between = gtk::CheckButton::with_label(cut_insert::BETWEEN_LABEL);
-    between.set_widget_name("insert-mode-between");
-    let over = gtk::CheckButton::with_label(cut_insert::OVER_LABEL);
-    over.set_widget_name("insert-mode-over");
-    over.set_group(Some(&between));
-    holder.append(&between);
-    holder.append(&over);
-    if plan.lane_shown {
-        let lane = gtk::CheckButton::with_label(cut_insert::LANE_LABEL);
-        lane.set_widget_name("insert-mode-lane");
-        lane.set_group(Some(&between));
-        holder.append(&lane);
-    }
-    match plan.mode {
-        cut_insert::Mode::Between => between.set_active(true),
-        cut_insert::Mode::Over => over.set_active(true),
-        cut_insert::Mode::Lane => {
-            if let Some(lane) = ui::find_widget_by_name(window.upcast_ref(), "insert-mode-lane")
-                .and_then(|w| w.downcast::<gtk::CheckButton>().ok())
-            {
-                lane.set_active(true);
-            } else {
-                between.set_active(true);
-            }
+    // The modes, short (2026-11-20: "less text"), in this order; a still offers only Over the footage (filling the
+    // frame) and Overlay. The radios are one group under whichever is drawn first.
+    let mut radios: Vec<gtk::CheckButton> = Vec::new();
+    let mut radio = |shown: bool, label: &str, name: &str| -> Option<gtk::CheckButton> {
+        if !shown {
+            return None;
         }
+        let button = wrapped_check(label);
+        button.set_widget_name(name);
+        if let Some(first) = radios.first() {
+            button.set_group(Some(first));
+        }
+        holder.append(&button);
+        radios.push(button.clone());
+        Some(button)
+    };
+    let between = radio(
+        plan.between_shown,
+        cut_insert::BETWEEN_LABEL,
+        "insert-mode-between",
+    );
+    let over = radio(plan.over_shown, cut_insert::OVER_LABEL, "insert-mode-over");
+    let full = radio(plan.full_shown, cut_insert::FULL_LABEL, "insert-mode-full");
+    let lane = radio(plan.lane_shown, cut_insert::LANE_LABEL, "insert-mode-lane");
+    let overlay = radio(
+        plan.overlay_shown,
+        cut_insert::OVERLAY_LABEL,
+        "insert-mode-overlay",
+    );
+    let lit = match plan.mode {
+        cut_insert::Mode::Between => between.as_ref(),
+        // A still's scene laid over (an older cut, read before it was turned into its frame) lights the frame.
+        cut_insert::Mode::Over | cut_insert::Mode::Full => over.as_ref().or(full.as_ref()),
+        cut_insert::Mode::Lane => lane.as_ref(),
+        cut_insert::Mode::Overlay => overlay.as_ref(),
+    };
+    if let Some(lit) = lit.or(radios.first()) {
+        lit.set_active(true);
     }
 
-    if plan.sound_shown {
-        let tick = gtk::CheckButton::with_label(plan.sound_label);
+    let tick = plan.sound_shown.then(|| {
+        let tick = wrapped_check(plan.sound_label);
         tick.set_widget_name("insert-sound-tick");
-        tick.set_sensitive(!matches!(plan.mode, cut_insert::Mode::Lane));
+        tick.set_active(silent);
         holder.append(&tick);
-    }
+        tick
+    });
 
     // Seconds, opening at the plan's length (S3).
     let sec_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
@@ -161,78 +210,72 @@ pub(crate) fn show_insert_form(
     seconds.set_width_chars(6);
     seconds.set_text(&format!("{:.1}", plan.seconds));
     seconds.set_tooltip_text(Some(&format!(
-        "at least {:.1} s \u{2014} shorter keeps the length it opened with",
+        "how long the insert runs; at least {:.1} s \u{2014} it lands after a pause in the typing",
         cut_select::MIN_SCENE_SECONDS
     )));
     sec_row.append(&seconds);
     holder.append(&sec_row);
 
-    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    let apply = gtk::Button::with_label(
-        if cut_insert::hold(crate::ui::cut_hand::held_clip_or_edge().as_ref()) {
-            "Apply"
-        } else {
-            "Insert it"
-        },
-    );
-    apply.set_widget_name("insert-apply-button");
-    let cancel = gtk::Button::with_label("Cancel");
-    cancel.set_widget_name("insert-cancel-button");
-    buttons.append(&apply);
-    buttons.append(&cancel);
-    // §05#1's PINNED footer, not the end of the scrolling body: a footer inside `cut-form-scroller`
-    // fell below the painted frame and the step that places the insert was never on screen.
-    cut_form_frame::set_footer(window, Some(&buttons));
+    // No "Insert it" and no Cancel (F3.8 S5, F2.12 S4): every answer lands as it is given, ↶ Undo is the way back.
+    holder.append(&crate::ui::cut_form_buttons::form_note(INSERT));
     // §S4: the form replaces the idle readings while it is open.
     cut_form_frame::set_readings(window, false);
 
-    WINDOW_PAGE.with(
-        |WindowPage {
-             insert_open: cell, ..
-         }| {
-            *cell.borrow_mut() = Some(InsertOpen {
-                path: path.to_string(),
-                at,
-                seconds: plan.seconds,
-                fields,
-            })
-        },
-    );
+    set_open_state(Some(InsertOpen {
+        path: path.to_string(),
+        at,
+        seconds: plan.seconds,
+        fields,
+        still,
+    }));
     holder.set_visible(true);
+    cut_form_live::begin(window, INSERT);
+    refresh_insert_tick(window);
 
-    let win = window.clone();
-    apply.connect_clicked(move |_| {
-        let status = press_insert_apply(&win);
-        if let Some(status_line) = ui::find_status(win.upcast_ref()) {
-            status_line.set_text(&status);
-        }
-        ui::refresh_copy_buttons(&win);
-    });
-    let win = window.clone();
-    cancel.connect_clicked(move |_| {
-        let status = close_insert_form(&win);
-        if let Some(status_line) = ui::find_status(win.upcast_ref()) {
-            status_line.set_text(&status);
-        }
-    });
-    for radio in [&between, &over] {
+    // Wired only now, with every widget at its opening answer: setting them above landed nothing.
+    for radio in radios {
         let win = window.clone();
         radio.connect_toggled(move |button| {
+            // The radio that went dark says nothing; the one that lit is the answer.
             if button.is_active() {
                 refresh_insert_tick(&win);
+                let _ = land_insert_form(&win);
             }
         });
     }
-    if let Some(lane) = ui::find_widget_by_name(window.upcast_ref(), "insert-mode-lane")
-        .and_then(|w| w.downcast::<gtk::CheckButton>().ok())
-    {
+    if let Some(tick) = tick {
         let win = window.clone();
-        lane.connect_toggled(move |button| {
-            if button.is_active() {
-                refresh_insert_tick(&win);
-            }
+        tick.connect_toggled(move |_| {
+            let _ = land_insert_form(&win);
         });
     }
+    crate::ui::cut_form_buttons::wire_live_fields(window, INSERT, |win| {
+        let _ = land_insert_form(win);
+    });
+    crate::ui::cut_form_buttons::wire_live_entry(window, INSERT, &seconds, |win| {
+        let _ = land_insert_form(win);
+    });
+}
+
+/// Where a radio's sentence wraps: about the column's opening width.
+const WRAP_CHARS: i32 = 44;
+
+/// A radio or tick whose sentence wraps inside the column instead of running out of it: §G's labels are long, and
+/// the column is a third of the page. The sentence stays the button's own label.
+fn wrapped_check(label: &str) -> gtk::CheckButton {
+    let check = gtk::CheckButton::with_label(label);
+    let mut child = check.first_child();
+    while let Some(widget) = child {
+        if let Some(text) = widget.downcast_ref::<gtk::Label>() {
+            text.set_wrap(true);
+            text.set_xalign(0.0);
+            // A bounded natural width, so the column's scroller asks the height the wrapped sentence really takes
+            // (asked at an unbounded width it reserved one line and cut Seconds off under it).
+            text.set_max_width_chars(WRAP_CHARS);
+        }
+        child = widget.next_sibling();
+    }
+    check
 }
 
 /// Read the mode the radios hold right now. No lane widget means no lane was offered, so the answer
@@ -244,6 +287,10 @@ pub(crate) fn insert_mode_now(window: &adw::ApplicationWindow) -> cut_insert::Mo
     };
     if radio("insert-mode-lane").is_some_and(|b| b.is_active()) {
         cut_insert::Mode::Lane
+    } else if radio("insert-mode-full").is_some_and(|b| b.is_active()) {
+        cut_insert::Mode::Full
+    } else if radio("insert-mode-overlay").is_some_and(|b| b.is_active()) {
+        cut_insert::Mode::Overlay
     } else if radio("insert-mode-over").is_some_and(|b| b.is_active()) {
         cut_insert::Mode::Over
     } else {
@@ -263,21 +310,46 @@ pub(crate) fn refresh_insert_tick(window: &adw::ApplicationWindow) {
     tick.set_label(Some(cut_insert::tick_label(
         mode == cut_insert::Mode::Between,
     )));
-    tick.set_sensitive(!matches!(mode, cut_insert::Mode::Lane));
+    tick.set_sensitive(!matches!(
+        mode,
+        cut_insert::Mode::Lane | cut_insert::Mode::Overlay | cut_insert::Mode::Full
+    ));
 }
 
+/// F2.12 S4 (2026-11-19): ✕ and Esc. The form goes and the insert stays as its last answer placed it; the sentence
+/// is every live form's ([`cut_form_live::closed_words`]): "insert kept — ↶ Undo takes the whole edit back".
 pub fn close_insert_form(window: &adw::ApplicationWindow) -> String {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             insert_open: cell, ..
-         }| *cell.borrow_mut() = None,
-    );
+    let said = cut_form_live::closed_words(INSERT);
+    drop_insert_form(window);
+    cut_form_frame::set_readings(window, true);
+    said
+}
+
+/// The form's widgets and its target go, nothing else: what [`close_insert_form`] does, and what another form taking
+/// the door does to a standing insert form ([`cut_form_live::begin`]) before it draws itself in the column.
+pub(crate) fn drop_insert_form(window: &adw::ApplicationWindow) {
+    cut_form_live::end(INSERT);
+    set_open_state(None);
     if let Some(holder) = insert_form_box(window) {
         holder.set_visible(false);
     }
-    cut_form_frame::set_footer(window, None);
-    cut_form_frame::set_readings(window, true);
-    "the insert was cancelled".to_string()
+}
+
+/// F2.12 S4: Esc closes an open insert form, as ✕ does; `None` (the key travels on) when none is open in `window`.
+pub fn press_insert_esc(window: &adw::ApplicationWindow) -> Option<String> {
+    insert_open()?;
+    if !form_drawn(window) {
+        return None;
+    }
+    let said = close_insert_form(window);
+    cut_form_frame::set_pinned(window, None);
+    cut_form_frame::scroll_to_top(window);
+    Some(said)
+}
+
+/// Esc goes to [`press_insert_esc`], wired after `set_content` like every other form's.
+pub(crate) fn wire_insert_esc(window: &adw::ApplicationWindow) {
+    crate::ui::cut_form_buttons::wire_esc(window, press_insert_esc);
 }
 
 /// §8's arrival sentence for the answers typed into the form, said now rather than left to the render: `filled in`
@@ -293,27 +365,40 @@ fn card_arrival(path: &str, answers: &[(String, String)]) -> Option<String> {
         .then_some(cut_cards::FILLED_IN.to_string())
 }
 
-/// F2.12 S5: Apply / Insert it. Reads the form's own widgets, hands the answers to
-/// [`cut_insert::FormAnswer::from_form`] and [`cut_insert::place`], saves the cut through the same door the
-/// folds use, and returns [`cut_insert::Placed::status`] (or the refusal). No rule lives here.
-pub fn press_insert_apply(window: &adw::ApplicationWindow) -> String {
-    let Some(open) = WINDOW_PAGE.with(
-        |WindowPage {
-             insert_open: cell, ..
-         }| cell.borrow().clone(),
+/// F2.12 S4/S5 (2026-11-19): ONE answer of the live form. Reads the form's own widgets — mode, sound tick, Seconds,
+/// the card's fields — takes the insert the form stands on out of the cut ([`cut_insert::take_placement`]) and puts
+/// the answer in its place ([`cut_insert::place_answer`]): a splice, pieces over the footage, a lane or an ▨ Image
+/// overlay, by the mode. It lands through [`cut_form_live::land_placed`], so the visit's first answer takes one ↶ and
+/// every later one rides on it. A refusal (a length under the floor, OVER where the cut keeps no footage) writes
+/// nothing and says why inside the form. Answers the status line.
+pub fn land_insert_form(window: &adw::ApplicationWindow) -> String {
+    let (Some(open), Some(target)) = (
+        open_state(),
+        cut_form_live::target().filter(|target| target.kind == INSERT),
     ) else {
-        return cut_insert::NO_LINE_YET.to_string();
+        return NO_FORM.to_string();
     };
-    let fallback = open.seconds;
+    if !form_drawn(window) {
+        return NO_FORM.to_string();
+    }
     let text = ui::find_widget_by_name(window.upcast_ref(), "insert-seconds")
         .and_then(|w| w.downcast::<gtk::Entry>().ok())
         .map(|entry| entry.text().to_string())
         .unwrap_or_default();
+    let length = match cut_insert::seconds_answer(&text, open.seconds) {
+        Ok(length) => length,
+        Err(reason) => {
+            cut_form_live::refuse(window, INSERT, &reason);
+            return reason;
+        }
+    };
+    set_open_state(Some(InsertOpen {
+        seconds: length,
+        ..open.clone()
+    }));
     let silent = ui::find_widget_by_name(window.upcast_ref(), "insert-sound-tick")
         .and_then(|w| w.downcast::<gtk::CheckButton>().ok())
         .is_some_and(|tick| tick.is_active());
-    let answer =
-        cut_insert::FormAnswer::from_form(insert_mode_now(window), &text, fallback, silent);
     // §G: what was typed into the card's own fields goes ONTO THE PATH, because that is where the
     // render reads its arguments from.
     let answers: Vec<(String, String)> = open
@@ -330,44 +415,264 @@ pub fn press_insert_apply(window: &adw::ApplicationWindow) -> String {
             (field.key.clone(), typed)
         })
         .collect();
-    let said = card_arrival(&open.path, &answers);
-    let mut cut_ = ui::newest_review_cut();
-    match cut_insert::place(
-        &mut cut_,
-        &cut_insert::answer_path(&open.path, &answers),
-        open.at,
-        answer.mode,
-        answer.seconds,
-        answer.silent,
-    ) {
-        Ok(placed) => {
-            ui::record_edit(window, &cut_);
-            save_insert_cut(&cut_);
-            WINDOW_PAGE.with(
-                |WindowPage {
-                     insert_open: cell, ..
-                 }| *cell.borrow_mut() = None,
-            );
-            if let Some(holder) = insert_form_box(window) {
-                holder.set_visible(false);
+    let current = ui::newest_review_cut();
+    let (sw, sh) = crate::ui::cut_picture::plate_shape();
+    let (fw, fh) = crate::render_fx::frame_box(&current.aspect, sw.max(1), sh.max(1));
+    let answer = cut_insert::Answer {
+        path: cut_insert::answer_path(&open.path, &answers),
+        at: open.at,
+        mode: insert_mode_now(window),
+        length,
+        silent,
+        aspect: open.still.map_or(0.0, |still| still.aspect()),
+        frame_aspect: if fh > 0 {
+            f64::from(fw) / f64::from(fh)
+        } else {
+            0.0
+        },
+        transparent: open.still.is_some_and(|still| still.transparent),
+    };
+    // The insert as it stands comes out first; while the page still shows this visit's last write, the answer goes
+    // into the cut that write was placed into, so nothing taking it out could lose (a camera's footage given back
+    // whole, its marks kept).
+    let mut next = current.clone();
+    let taken = target
+        .placed
+        .as_ref()
+        .and_then(|placed| cut_insert::take_placement(&mut next, placed));
+    if target.written.as_ref() == Some(&current) {
+        if let Some(base) = &target.base {
+            next = base.clone();
+        }
+    }
+    let base = next.clone();
+    match cut_insert::place_answer(&mut next, &answer, taken.as_ref()) {
+        Ok((placed, status)) => {
+            let said = match card_arrival(&open.path, &answers) {
+                Some(note) => format!("{note} \u{2014} {status}"),
+                None => status,
+            };
+            let overlay = matches!(placed, cut_insert::Placement::Overlay(_));
+            cut_form_live::land_placed(window, INSERT, &next, base, placed, &said);
+            if overlay {
+                crate::ui::cut_svg::request_svg_raster(&answer.path);
             }
-            cut_form_frame::set_footer(window, None);
-            cut_form_frame::set_readings(window, true);
-            match said {
-                Some(note) => format!("{note} \u{2014} {}", placed.status),
-                None => placed.status,
+            crate::ui::cut_folds::refresh_fold_badges(window);
+            crate::ui::cut_cameras::refresh_camera_rows(window);
+            refresh_insert_button(window);
+            crate::ui::cut_preview_frame::repaint(window);
+            // "new Insert" becomes "edit Insert" once something stands in the cut.
+            cut_form_frame::set_pinned(window, cut_form_frame::open_form_title().as_deref());
+            said
+        }
+        Err(reason) => {
+            cut_form_live::refuse(window, INSERT, &reason);
+            reason
+        }
+    }
+}
+
+/// §06 §2: the effect at `effect` or the lane at `lane` is being taken out (a right-click, its ✕, ⌦). An Insert form
+/// standing on it — a picture laid on as an overlay, a video on its lane — closes first, as an effect's own form does:
+/// left open, its next answer would put the item back.
+pub(crate) fn close_insert_form_on(
+    window: &adw::ApplicationWindow,
+    effect: Option<usize>,
+    lane: Option<usize>,
+) {
+    let Some(placed) = cut_form_live::target()
+        .filter(|target| target.kind == INSERT)
+        .and_then(|target| target.placed)
+    else {
+        return;
+    };
+    let mut probe = ui::newest_review_cut();
+    let standing_on = match cut_insert::take_placement(&mut probe, &placed) {
+        Some(cut_insert::Taken::Overlay(_, index)) => Some(index) == effect,
+        Some(cut_insert::Taken::Lane(index)) => Some(index) == lane,
+        _ => false,
+    };
+    if standing_on && insert_open().is_some() {
+        close_insert_form(window);
+        cut_form_frame::set_pinned(window, None);
+    }
+}
+
+/// An over-insert's edge was taken on the band (`cut_insert_edge`, 2026-11-19): an Insert form standing on that insert
+/// closes first, as for a right-click — left open, its next answer would lay the insert back where it was.
+pub(crate) fn close_insert_form_on_segs(
+    window: &adw::ApplicationWindow,
+    placement: &cut_insert::Placement,
+) {
+    let Some(placed) = cut_form_live::target()
+        .filter(|target| target.kind == INSERT)
+        .and_then(|target| target.placed)
+    else {
+        return;
+    };
+    let standing_on = match (&placed, placement) {
+        (
+            cut_insert::Placement::Segs { ins, from, to },
+            cut_insert::Placement::Segs {
+                ins: other,
+                from: other_from,
+                to: other_to,
+            },
+        ) => ins == other && from <= other_to && other_from <= to,
+        _ => false,
+    };
+    if standing_on && insert_open().is_some() {
+        close_insert_form(window);
+        cut_form_frame::set_pinned(window, None);
+    }
+}
+
+/// §06 §2 (2026-11-19, a right-click on an insert's plate): take the insert at `index` out of the cut through
+/// [`cut_insert::take_out`] — a spliced card goes, one laid over gives its seconds back to the camera's footage — as
+/// one ↶ step, closing an insert form standing open first. Answers the status line.
+pub fn remove_insert_at(window: &adw::ApplicationWindow, index: usize) -> String {
+    if insert_open().is_some() {
+        close_insert_form(window);
+        cut_form_frame::set_pinned(window, None);
+    }
+    let mut cut_ = ui::newest_review_cut();
+    // One laid over the footage goes whole, every piece of it (2026-11-19: its plate stands for all of them).
+    let taken = match crate::cut_over_span::span_of(&cut_.segs, index) {
+        Some(span) => {
+            let whole = crate::cut::Seg {
+                s: span.from,
+                e: span.to,
+                ..cut_.segs[span.first()].clone()
+            };
+            let placement = span.placement(&cut_.segs);
+            cut_insert::take_placement(&mut cut_, &placement).map(|_| whole)
+        }
+        None => cut_insert::take_out(&mut cut_, index),
+    };
+    let Some(taken) = taken else {
+        return cut_insert::GONE.to_string();
+    };
+    ui::record_edit(window, &cut_);
+    save_insert_cut(&cut_);
+    if crate::ui::cut_hand::held_clip_or_edge()
+        .is_some_and(|held| held.ins == taken.ins && held.s >= taken.s && held.s <= taken.e)
+    {
+        crate::ui::cut_hand::clear_all();
+    }
+    crate::ui::cut_folds::refresh_fold_badges(window);
+    crate::ui::cut_cameras::refresh_camera_rows(window);
+    crate::ui::refresh_effects_lane(window);
+    refresh_insert_button(window);
+    let said = cut_insert::taken_out_status(&taken);
+    ui::log_line(&said);
+    said
+}
+
+/// F2.12 S6 / §06 §2 (2026-11-19): a click on an insert's plate (or ✎ Edit with its card in hand) re-opens the form
+/// on that card: its mode lit by its shape (spliced or over), its seconds, its fields and its sound answer. The form
+/// is live: every answer takes the card out (its footage given back) and places itself in its stead, so switching
+/// modes gives back or takes footage, and the visit is one ↶. ✕ leaves it as last written.
+pub fn press_edit_insert(window: &adw::ApplicationWindow, index: usize) -> String {
+    let cut_ = ui::newest_review_cut();
+    let Some(seg) = cut_
+        .segs
+        .get(index)
+        .filter(|seg| !seg.ins.is_empty())
+        .cloned()
+    else {
+        return cut_insert::GONE.to_string();
+    };
+    if let Some(from) = seg.copy_seconds() {
+        return format!(
+            "the copy of {} is footage pasted in \u{2014} it has no form; a right-click takes it out",
+            crate::tools::mm_ss(from)
+        );
+    }
+    // One laid over the footage is edited whole: from its first piece's start to its last one's end (2026-11-19).
+    let span = crate::cut_over_span::span_of(&cut_.segs, index);
+    let placement = match &span {
+        Some(span) => span.placement(&cut_.segs),
+        None => cut_insert::Placement::of_seg(&seg),
+    };
+    let seg = match &span {
+        Some(span) => crate::cut::Seg {
+            s: span.from,
+            e: span.to,
+            ..seg
+        },
+        None => seg,
+    };
+    let raw = seg.ins.clone();
+    let file = cut_cards::split_path(&raw).file;
+    let kind = cut_insert::kind(&raw);
+    let spliced = seg.s == seg.e;
+    let length = if spliced { seg.dur } else { seg.e - seg.s };
+    let mode = if spliced {
+        cut_insert::Mode::Between
+    } else {
+        cut_insert::Mode::Over
+    };
+    let mut plan = cut_insert::form_plan_with(&raw, None, Some(length), false, false, None);
+    plan.mode = mode;
+    plan.seconds = length;
+    // No probe on the window thread: a video may bring a sound, and the card's own answer is what it says.
+    let may_sound = matches!(kind, cut_insert::Kind::Video);
+    plan.sound_shown = cut_insert::sound_open(kind, mode, may_sound || seg.mute, false);
+    plan.sound_label = cut_insert::tick_label(spliced);
+    let mut fields = Vec::new();
+    if kind == cut_insert::Kind::Svg {
+        if let Ok(doc) = std::fs::read_to_string(&file) {
+            fields = cut_insert::card_fields(doc.as_bytes());
+            for field in fields.iter_mut() {
+                if let Some(value) = plan.values.iter().find_map(|(key, value)| {
+                    key.eq_ignore_ascii_case(&field.key)
+                        .then_some(value.clone())
+                }) {
+                    field.value = value;
+                }
             }
         }
-        Err(refusal) => refusal,
     }
+    let still = (kind == cut_insert::Kind::Still)
+        .then(|| crate::still_image::size_of(std::path::Path::new(&file)))
+        .flatten()
+        .map(|(width, height)| crate::still_image::Still {
+            width,
+            height,
+            transparent: false,
+        });
+    // The declared holes' values are in their fields now; left on the path too, a field emptied by hand would keep
+    // the old value (a blank answer writes nothing onto the path).
+    let mut split = cut_cards::split_path(&raw);
+    split.args.retain(|(key, _)| {
+        !fields
+            .iter()
+            .any(|field| field.key.eq_ignore_ascii_case(key))
+    });
+    let path = cut_cards::join_path(&split);
+    crate::ui::window_selection::close_any_effect_form(window);
+    show_insert_form(window, &plan, &path, seg.s, fields, still, seg.mute);
+    cut_form_live::aim_at_placed(placement);
+    cut_form_frame::set_pinned(window, cut_form_frame::open_form_title().as_deref());
+    format!(
+        "editing {} \u{2014} {}, {:.1} s \u{2014} {}",
+        cut_insert::base_name(&raw),
+        mode_word(mode),
+        length,
+        crate::fx_band::KEPT_AS_YOU_TYPE
+    )
 }
 
 /// F2.12 S1 + S2: ⧉ Insert.
 pub fn press_insert(window: &adw::ApplicationWindow) -> String {
     if let Some(held) = crate::ui::cut_hand::held_clip_or_edge() {
         let cut_ = ui::newest_review_cut();
-        if held.is_insert() && cut_insert::find_card(&cut_, &held.ins, held.s).is_none() {
-            return cut_insert::GONE.to_string();
+        if held.is_insert() {
+            // S6: Edit re-opens the form on the card in hand.
+            return match cut_insert::find_card(&cut_, &held.ins, held.s) {
+                Some(index) => press_edit_insert(window, index),
+                None => cut_insert::GONE.to_string(),
+            };
         }
     }
     // S1: the placement question is answered BEFORE any chooser opens.
@@ -483,11 +788,14 @@ pub(crate) fn open_insert_chooser(
         }
     } else {
         filter.set_name(Some("clips, images, animations and sounds"));
+        // By suffix, so `LOGO.PNG` is offered too; every raster kind a still comes as (2026-11-19: webp, gif, bmp).
         for ext in [
-            "mp4", "mkv", "mov", "webm", "avi", "svg", "svgz", "png", "jpg", "jpeg", "mp3", "wav",
-            "ogg", "flac", "m4a",
-        ] {
-            filter.add_pattern(&format!("*.{}", ext));
+            "mp4", "mkv", "mov", "webm", "avi", "svg", "svgz", "mp3", "wav", "ogg", "flac", "m4a",
+        ]
+        .into_iter()
+        .chain(crate::still_image::RASTER_EXTENSIONS)
+        {
+            filter.add_suffix(ext);
         }
     }
     chooser.add_filter(&filter);
@@ -524,21 +832,29 @@ pub fn insert_chosen_with_length(
     insert_with_probes(window, file, at, file_seconds, probes)
 }
 
-fn probe_chosen(raw: &str) -> (Option<f64>, bool) {
+/// What the chooser's file is, asked on a worker: its length, whether it brings a sound, and — for a still — its size
+/// and whether its pixels are see-through (F2.12 S3's default mode reads that).
+type Probes = (Option<f64>, bool, Option<crate::still_image::Still>);
+
+fn probe_chosen(raw: &str) -> Probes {
+    let still = (cut_insert::kind(raw) == cut_insert::Kind::Still)
+        .then(|| crate::still_image::read(std::path::Path::new(raw)))
+        .flatten();
     (
         crate::ui::cut_card_preview::probe_seconds(crate::ui::cut_card_preview::FFPROBE, raw),
         file_has_sound(raw),
+        still,
     )
 }
 
-/// The form for a chosen file, from its probes: everything [`insert_chosen_with_length`] does after
-/// asking.
+/// The chosen file, from its probes: the form drawn and the file placed by its opening answers — everything
+/// [`insert_chosen_with_length`] does after asking. Answers the status line (the placement, or why not).
 fn insert_with_probes(
     window: &adw::ApplicationWindow,
     file: &std::path::Path,
     at: f64,
     file_seconds: Option<f64>,
-    (probed, file_has_sound): (Option<f64>, bool),
+    (probed, file_has_sound, still): Probes,
 ) -> String {
     let raw = file.to_string_lossy().to_string();
     let band = ui::selection();
@@ -550,13 +866,13 @@ fn insert_with_probes(
     let file_seconds = file_seconds
         .or(probed)
         .or_else(|| crate::produce_cards::offer_seconds(&raw));
-    let plan = cut_insert::form_plan(
+    let plan = cut_insert::form_plan_with(
         &raw,
         band.as_ref(),
         file_seconds,
-        false,
         carries_sound,
         false,
+        still.map(|still| still.transparent),
     );
     let mut fields: Vec<cut_insert::Field> = Vec::new();
     if plan.kind == cut_insert::Kind::Svg {
@@ -572,14 +888,14 @@ fn insert_with_probes(
             }
         }
     }
-    show_insert_form(window, &plan, &raw, at, fields);
+    // One form at a time; then the file is placed at once with the form's opening answers — its first answer, one ↶
+    // — and the form stands on what it placed (2026-11-19: it waited for an "Insert it" that was never seen).
+    crate::ui::window_selection::close_any_effect_form(window);
+    show_insert_form(window, &plan, &raw, at, fields, still, false);
+    let said = land_insert_form(window);
     cut_form_frame::set_pinned(window, cut_form_frame::open_form_title().as_deref());
-    format!(
-        "{} \u{2014} {:.1} s, {} \u{2014} the form is open",
-        cut_insert::base_name(&raw),
-        plan.seconds,
-        mode_word(plan.mode)
-    )
+    ui::refresh_copy_buttons(window);
+    said
 }
 
 /// Whether the file brings a sound of its own (§S4's tick question). ffprobe through the project's
@@ -606,6 +922,8 @@ pub(crate) fn mode_word(mode: cut_insert::Mode) -> &'static str {
         cut_insert::Mode::Between => "spliced between the footage",
         cut_insert::Mode::Over => "over the footage",
         cut_insert::Mode::Lane => "on a lane of its own",
+        cut_insert::Mode::Overlay => "on the picture as an \u{25a8} Image overlay",
+        cut_insert::Mode::Full => "filling the frame as an \u{25a8} Image, black around it",
     }
 }
 

@@ -63,6 +63,7 @@ fn sec_06_effects_8_details_confirmed_against_the_code_verification_pass_s1_the_
         curve: "Linear".into(),
         file: "/x/assets/map.svg".into(),
         on: fx_svg::MIDDLE,
+        fill: false,
     };
     assert!(
         fx_svg::apply(&form).is_ok(),

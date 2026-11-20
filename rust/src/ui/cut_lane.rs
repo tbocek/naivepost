@@ -122,7 +122,12 @@ fn probe_file_seconds(file: &str) -> Result<f64, String> {
     let configured = crate::settings::from_environment()
         .map(|paths| crate::settings::read(&paths).unwrap_or_default().ffmpeg)
         .unwrap_or_default();
-    match crate::cut_lanes::probe_duration(&configured, file, &mut |line| window::log_line(line)) {
+    // The row keeps the project's written path (`project:sources/…`, resolved when it plays); ffprobe needs the
+    // file itself (first rewrite: handed the written path, "Protocol not found", 10-interview 2026-11-19).
+    let root = std::env::current_dir().unwrap_or_default();
+    let path = crate::layout::resolve(&root, &crate::startup::open_dir(), file);
+    let path = path.display().to_string();
+    match crate::cut_lanes::probe_duration(&configured, &path, &mut |line| window::log_line(line)) {
         Ok(seconds) if seconds > 0.0 => Ok(seconds),
         Ok(_) => Err(crate::cut_lanes::no_probe_status(
             file,

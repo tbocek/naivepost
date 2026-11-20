@@ -93,7 +93,9 @@ pub fn paint_live() {
     ) else {
         return;
     };
-    let running = bar.borrow().running.is_some();
+    // After ⏹ the line keeps "stopping…" until the run has unwound: the stage's own progress, painted on the
+    // worker's next line, read as if the press had done nothing (F0.3 S3).
+    let running = bar.borrow().running.is_some() && !bar.borrow().stop_flag;
     crate::ui::window_bench::paint_progress(
         &progress,
         &log,

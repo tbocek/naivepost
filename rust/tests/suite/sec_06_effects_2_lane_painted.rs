@@ -23,7 +23,7 @@ use naivepost::timeline::Recording;
 use naivepost::ui::{self, cut_lane_paint as paint};
 
 use crate::common;
-use common::{cut_page_settled_first as cut_page, settle, widget};
+use common::{cut_page_settled_first as cut_page, settle};
 
 static RAN_WORDS: AtomicBool = AtomicBool::new(false);
 static RAN_INK: AtomicBool = AtomicBool::new(false);
@@ -46,6 +46,7 @@ fn fx(kind: EffectKind, t: f64, dur: f64) -> Fx {
         EffectKind::Svg => "svg",
         EffectKind::Volume => "volume",
         EffectKind::Label => "label",
+        EffectKind::AudioShift => "audioshift",
     };
     Fx {
         kind: key.to_string(),
@@ -249,9 +250,8 @@ fn the_wash_and_the_ink_are_on_the_pixels() {
     let view = paint::view_for(&zoom, WIDE, ROW_H);
     let (bytes, stride, w, h) = painted(&view);
     let wash = expected_wash(EffectKind::Zoom, false);
-    // F3.8 S3 moved what sits at the bar's exact middle: a bar wide enough for a kill now wears its ✕ there
-    // (`fx_band::KILL_MIN_PX`), so the WASH is sampled a third of the way along the bar instead — clear of the
-    // mark and the caption at the left and of the cross in the middle.
+    // The WASH is sampled a third of the way along the bar — clear of the mark and the caption at the left and of
+    // the round ✕ the band stands at the right end (2026-11-20).
     let (wash_x, wash_y) = (w / 3, h - 3);
     assert!(
         near(pixel(&bytes, stride, wash_x, wash_y), wash, 3),
@@ -330,7 +330,39 @@ fn the_wash_and_the_ink_are_on_the_pixels() {
     RAN_INK.store(true, Ordering::SeqCst);
 }
 
-// --- S21: the page wires the ink to the bars --------------------------------------------------------------
+// --- S21: the page paints every bar on the band --------------------------------------------------------
+
+/// Where the band draws record `index` as a bar, in its own pixels.
+fn bar_rect(window: &adw::ApplicationWindow, index: usize) -> Option<(f64, f64, f64, f64)> {
+    ui::cut_view::repaint_page(window);
+    settle();
+    naivepost::ui::cut_band_marks::placed_on()
+        .into_iter()
+        .find(|placed| matches!(placed.mark, naivepost::ui::cut_band_marks::Mark::Bar(i) if i == index))
+        .and_then(|placed| placed.rect)
+}
+
+/// The band's pixel at `(x, y)` as the page paints `cut` (seeded first).
+fn band_pixel(cut: &Cut, window: &adw::ApplicationWindow, (x, y): (f64, f64)) -> (u8, u8, u8) {
+    ui::seed_review_cut(cut);
+    ui::refresh_effects_lane(window);
+    ui::cut_view::repaint_page(window);
+    settle();
+    let scene = ui::cut_view::band_scene_for();
+    let (sx, sy) = (x.round() as i32, y.round() as i32);
+    let mut surface =
+        gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, sx + 20, sy + 20)
+            .expect("surface");
+    {
+        let cr = gtk::cairo::Context::new(&surface).expect("context");
+        ui::cut_tracks::paint(&cr, &scene, f64::from(sx + 20), f64::from(sy + 20));
+    }
+    surface.flush();
+    let stride = surface.stride() as usize;
+    let data = surface.data().expect("pixels");
+    let at = sy as usize * stride + sx as usize * 4;
+    (data[at + 2], data[at + 1], data[at])
+}
 
 /// The step also carries the span-floor guard (§2's 0.4 s floor seen through the widgets): see the `floor_pair`
 /// block inside the step, which seeds through the same door rather than being a test of its own.
@@ -361,41 +393,29 @@ fn the_page_paints_every_placed_bar(app: &adw::Application) {
     ui::refresh_effects_lane(&window);
     settle();
 
+    // Every record is a bar on the band's effects lane, and the band's pixel inside it is the bar's ink, not the
+    // empty lane (the strip of bars under the preview is gone, 2026-11-20).
+    let bare = Cut {
+        segs: cut.segs.clone(),
+        ..Default::default()
+    };
     for index in 0..cut.fx.len() {
-        let bar = widget(&window, &format!("fx-bar-{index}"));
-        let ink = widget(&window, &format!("fx-bar-paint-{index}"));
-        assert!(
-            ink.parent().as_ref().is_some_and(|parent| parent == &bar),
-            "bar #{index} carries its own painted surface, so the lane is inked and not merely tinted"
-        );
-        assert!(
-            bar.first_child().is_some_and(|first| first.widget_name() == format!("fx-bar-paint-{index}")),
-            "the surface is the bar's first child, leaving the \u{2715} the last child a press reaches"
+        ui::seed_review_cut(&cut);
+        let (x, y, w, h) = bar_rect(&window, index)
+            .unwrap_or_else(|| panic!("record #{index} is a bar on the band"));
+        let spot = (x + w / 3.0, y + h - 3.0);
+        let inked = band_pixel(&cut, &window, spot);
+        let lane = band_pixel(&bare, &window, spot);
+        assert_ne!(
+            inked, lane,
+            "bar #{index} is painted on the band at {spot:?}: the same pixel without it is the empty lane"
         );
     }
-    // A refresh must not stack a second surface on the same bar (build-once, like every other refresh path).
-    ui::refresh_effects_lane(&window);
-    settle();
-    let surfaces = widget(&window, "fx-bar-0")
-        .observe_children()
-        .iter::<glib::Object>()
-        .filter_map(|child| child.ok())
-        .filter(|child| {
-            child
-                .downcast_ref::<gtk::Widget>()
-                .is_some_and(|w| w.widget_name() == "fx-bar-paint-0")
-        })
-        .count();
-    assert_eq!(
-        surfaces, 1,
-        "one painted surface per bar, however many refreshes run"
-    );
-
-    // §2's span floor, seen through the WIDGETS the page builds: a zoom whose `dur` is exactly
-    // `fx_lane::PACK_MIN_SECONDS` at `t = 1.0`, where recomputing its span as `(t + dur) - t` answers
-    // 0.3999999999999999 — under the floor. The packing used to test the floor that way while the bar tested it
-    // on `dur`, so the bar claimed a row the packer had never given it and both bars were laid out in
-    // `fx-lane-row-0`, one printed over the other.
+    ui::seed_review_cut(&cut);
+    // §2's span floor, seen on the band: a zoom whose `dur` is exactly `fx_lane::PACK_MIN_SECONDS` at `t = 1.0`,
+    // where recomputing its span as `(t + dur) - t` answers 0.3999999999999999 — under the floor. The packing used
+    // to test the floor that way while the bar tested it on `dur`, so both bars were laid on one row, one printed
+    // over the other.
     let floor_pair = Cut {
         segs: cut.segs.clone(),
         fx: vec![
@@ -413,47 +433,44 @@ fn the_page_paints_every_placed_bar(app: &adw::Application) {
     ui::seed_review_cut(&floor_pair);
     ui::refresh_effects_lane(&window);
     settle();
-    // Each bar lives in the row box named after the row `fx_lane` packed it on, so two effects over one another
-    // cannot share a box: §2 first-fit puts the caption over those seconds on the row BELOW.
     assert_eq!(
         fx_lane::row_count(&floor_pair.fx),
         2,
         "the floor bar reserves a row, so the lane is two rows deep"
     );
-    let mut homes = Vec::new();
-    for index in 0..floor_pair.fx.len() {
-        let home = widget(&window, &format!("fx-bar-{index}"))
-            .parent()
-            .and_then(|p| p.downcast::<gtk::Widget>().ok())
-            .unwrap_or_else(|| panic!("bar #{index} is not in a lane row box"))
-            .widget_name()
-            .to_string();
-        assert!(
-            home.starts_with("fx-lane-row-"),
-            "bar #{index} sits in {home}, not in one of the lane's numbered row boxes"
-        );
-        homes.push(home);
-    }
-    println!("floor pair homes: {homes:?}");
-    assert_eq!(
-        homes,
-        vec!["fx-lane-row-0", "fx-lane-row-1"],
-        "the floor bar fits the topmost row and the caption over its seconds takes the row below; both \
-         landed in \"{}\"",
-        homes[0]
+    let rows: Vec<f64> = (0..floor_pair.fx.len())
+        .map(|index| {
+            ui::cut_view::repaint_page(&window);
+            settle();
+            naivepost::ui::cut_band_marks::placed_on()
+                .into_iter()
+                .find(|placed| {
+                    matches!(
+                        placed.mark,
+                        naivepost::ui::cut_band_marks::Mark::Bar(i)
+                            | naivepost::ui::cut_band_marks::Mark::Effect(i) if i == index
+                    )
+                })
+                .map(|placed| placed.y)
+                .unwrap_or_else(|| panic!("record #{index} is on the band"))
+        })
+        .collect();
+    assert!(
+        rows[0] < rows[1],
+        "the floor bar fits the topmost row and the caption over its seconds takes the row below: {rows:?}"
     );
 
-    // And the ink follows the record: drop the label through the page's own door and its surface goes with it.
+    // And the bar follows the record: drop the label and its bar goes with it.
     cut.fx.remove(1);
     ui::seed_review_cut(&cut);
     ui::refresh_effects_lane(&window);
     settle();
     assert!(
-        ui::find_source_widget(&window, "fx-bar-paint-1").is_none(),
-        "a record that went away takes its ink with it"
+        bar_rect(&window, 1).is_none(),
+        "a record that went away takes its bar with it"
     );
     assert!(
-        ui::find_source_widget(&window, "fx-bar-paint-0").is_some(),
+        bar_rect(&window, 0).is_some(),
         "and the record that stayed keeps its own"
     );
     window.close();

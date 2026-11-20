@@ -238,7 +238,7 @@ fn held_drag() -> Option<Drag> {
 pub fn begin(window: &adw::ApplicationWindow, x_px: f64, y_px: f64) -> Press {
     let scene = crate::ui::cut_view::band_scene_for();
     let rows = crate::ui::cut_tracks::rows_for_press(&scene);
-    if crate::ui::cut_band_marks::mark_at(&scene, rows, x_px, y_px).is_some() {
+    if crate::ui::cut_band_marks::pressed_mark_at(&scene, rows, x_px, y_px).is_some() {
         *current_drag().borrow_mut() = None;
         return Press::Click;
     }
@@ -248,6 +248,29 @@ pub fn begin(window: &adw::ApplicationWindow, x_px: f64, y_px: f64) -> Press {
     match &press {
         Press::Draws { from, surface } => {
             if *surface == Surface::FxLane {
+                // A click on an effect's bar or icon opens its form;
+                // with an effect in hand the press puts it down instead (F2.6 S1).
+                if crate::ui::cut_hand::held_effect().is_none() {
+                    if let Some(index) =
+                        crate::ui::cut_tracks_draw::effect_at(&scene, rows, x_px, y_px)
+                    {
+                        if let Some(fx) = scene.fx.get(index) {
+                            crate::ui::window_selection::close_any_effect_form(window);
+                            crate::ui::window_selection::open_effect_form(window, fx);
+                            crate::ui::cut_form_frame::set_pinned(
+                                window,
+                                Some(&format!(
+                                    "edit {}",
+                                    crate::fx_record::label_of(
+                                        fx.effect_kind().unwrap_or(crate::cut::EffectKind::Zoom)
+                                    )
+                                )),
+                            );
+                        }
+                        *current_drag().borrow_mut() = None;
+                        return press;
+                    }
+                }
                 ui::press_fx_lane(window);
                 *current_drag().borrow_mut() = None;
                 return press;

@@ -83,7 +83,8 @@ fn json(reply: &str) -> serde_json::Value {
 #[test]
 fn sec_06_effects_7_rules_s1_one_list_one_owner() {
     let order = fx_lane::MENU_ORDER;
-    assert_eq!(order.len(), 6);
+    // Six kinds of the prototype's menu and F3.13's audio shift (new).
+    assert_eq!(order.len(), 7);
     for kind in order {
         assert_eq!(
             order.iter().filter(|other| **other == kind).count(),

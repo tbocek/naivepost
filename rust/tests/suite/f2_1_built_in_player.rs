@@ -76,7 +76,6 @@ fn line() -> f64 {
 #[test]
 fn f2_1_s5_play_runs_the_recording_in_the_preview_and_the_line_follows_it() {
     common::pin_private_cwd();
-    std::env::remove_var("NAIVEPOST_PLAYER");
     let root = common::temp_dir("built-in-player");
     let dir = project(&root);
     common::one_app_round(move |app| {
@@ -85,7 +84,7 @@ fn f2_1_s5_play_runs_the_recording_in_the_preview_and_the_line_follows_it() {
         window.present();
         common::settle();
         assert!(
-            naivepost::play_built_in::in_use(),
+            naivepost::play_built_in::available(),
             "this box has GStreamer with playbin and gtk4paintablesink, so \u{25b6} plays in the preview"
         );
         assert_eq!(line(), 1.0, "the line was restored at 1 s");
@@ -101,11 +100,6 @@ fn f2_1_s5_play_runs_the_recording_in_the_preview_and_the_line_follows_it() {
         assert!(
             ui::cut_picture::video_shown(),
             "and the preview's picture is the player's"
-        );
-        assert_eq!(
-            naivepost::play_back::playing_pid(),
-            None,
-            "no player process: nothing opens a window of its own"
         );
 
         // ▶ again pauses on the frame: the line stands still.

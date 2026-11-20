@@ -110,7 +110,7 @@ First rewrite: `drop_words(side, count)`, `keep_join`, `get_words` offered as to
 |---|---|---|
 | `add_caption` | `clip`, `start`, `end` (offsets), `text` | ok with the caption as placed — clamped into the clip, with its fades — or error (clip not in this batch; under P.policy.captionMinSeconds; no words) |
 | `set_clip_speed` | `clip`, `rate` | ok with the rate as applied and the on-screen length; error when the clip has a caption and the rate is over 1 — the prompt's own rule, enforced again: it MUST be said, not silently dropped |
-| `add_effect` | `clip`, `kind` (zoom/stop/volume), `start`, `end`, `gain?` | ok with the effect as placed (clamped into the clip, the app's fades, for a zoom the box used: the model has no box to name, so it is always the frame's middle); error when the kind is not one of the three, the span is empty, or a volume gain of 1 would do nothing |
+| `add_effect` | `clip`, `kind` (zoom/stop/volume), `start`, `end`, `gain?`, `closer?`, `glide?`, `keep?` (middle/top) | ok with the effect as placed (clamped into the clip, the app's fades, for a zoom the box used: the model names no box, so it is the frame's middle; the decorations pass then applies a zoom's `closer`, `glide` and `keep`, F3.11); error when the kind is not one of the three, the span is empty, or a volume gain of 1 would do nothing |
 | `get_frames` | `clip`, `at?` | the clip's frames — the prototype shows this pass no pictures, and a zoom it proposes is a centred punch-in, as here |
 
 ### 3.8 Narration

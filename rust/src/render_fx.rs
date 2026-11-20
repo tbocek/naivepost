@@ -147,18 +147,41 @@ pub struct Sample {
     pub hf: f64,
 }
 
+/// §4 (2026-11-20): how far apart a glide is sampled. A glide is a curve (eased, and even in how close the picture
+/// is: `fx_zoom::camera_at`), so the straight lines between samples must be short to follow it: one frame at 30.
+pub const GLIDE_SAMPLE_SECONDS: f64 = 1.0 / 30.0;
+
+/// How long before a breakpoint its "just before" sample stands: well inside one frame, and more than the 1 ms two
+/// samples are merged within.
+pub const JUMP_SECONDS: f64 = 0.002;
+
 /// §4 (`sampled at clip ends and every zoom's breakpoints, straight lines between`): a zoom has four moments (arriving, parked, letting go, gone); missing one makes a hold drift.
+/// Inside each glide the camera is sampled every [`GLIDE_SAMPLE_SECONDS`] too, so the render moves on the preview's
+/// curve rather than in a straight line between the glide's ends.
 pub fn camera_samples(fx: &[Fx], sess_s: f64, span: f64) -> Vec<Sample> {
     let mut at = vec![sess_s, sess_s + span];
+    let glide = |from: f64, to: f64, at: &mut Vec<f64>| {
+        let steps = ((to - from) / GLIDE_SAMPLE_SECONDS).ceil() as usize;
+        for step in 1..steps {
+            at.push(from + (to - from) * step as f64 / steps as f64);
+        }
+    };
     for zoom in fx
         .iter()
         .filter(|e| e.effect_kind() == Some(EffectKind::Zoom))
     {
         let (tin, tout) = glides(zoom);
         let end = zoom.t + zoom.dur.max(0.0);
-        at.extend([zoom.t, zoom.t + tin]);
+        // Each breakpoint also sampled a hair before it, so a camera that JUMPS there (a zoom with no glide in, or held
+        // to its end with none out) jumps between those two samples instead of being drawn as one straight line from
+        // the breakpoint before (2026-11-20: a push-in held to its scene's end was wide at its end second, so the
+        // render crept back out across the whole hold — "slowly up/down like staircases").
+        for point in [zoom.t, zoom.t + tin, end - tout, end] {
+            at.extend([point - JUMP_SECONDS, point]);
+        }
+        glide(zoom.t, zoom.t + tin, &mut at);
         if !zoom.stay {
-            at.extend([end - tout, end]);
+            glide(end - tout, end, &mut at);
         }
     }
     at.retain(|t| *t >= sess_s - 1e-6 && *t <= sess_s + span + 1e-6);
@@ -203,6 +226,53 @@ pub fn is_static(samples: &[Sample]) -> bool {
 
 fn near(a: &Sample, b: &Sample) -> bool {
     (a.cx - b.cx).abs() < 1e-9 && (a.cy - b.cy).abs() < 1e-9 && (a.hf - b.hf).abs() < 1e-9
+}
+
+/// §4 (2026-11-20): the camera on the clip's own frame grid (`fps` frames a second enter it): a moving camera whose
+/// rectangles stay inside the picture is ONE `perspective` warp, its four corners the rectangle's at every frame,
+/// sampled between pixels (cubic). `zoompan` places its window on whole source pixels, so a glide stalled on every
+/// fifth frame and jumped (measured on a line: steps of 0.0, 2.5, 2.0, 2.5, 2.6, 0.0 px a frame where 2.0 … 2.4 was
+/// asked) — the person saw the picture shake sideways and climb in stairs, never in the preview. A still camera, a
+/// rectangle reaching off the picture (black padding) and an unknown grid keep [`camera_chain`].
+pub fn camera_chain_on(
+    samples: &[Sample],
+    src: (i32, i32),
+    frame: (i32, i32),
+    fps: f64,
+) -> Vec<String> {
+    let out_a = frame.0 as f64 / frame.1 as f64;
+    if fps <= 0.0
+        || samples.is_empty()
+        || is_static(samples)
+        || pad_box(samples, src, out_a).is_some()
+    {
+        return camera_chain(samples, src, frame);
+    }
+    // `perspective` counts the frame it is drawing from 1, so the clip's first frame is `in` 1: its second is (in−1)/fps
+    // (read as `in/fps`, every frame was drawn one frame early and a zoom held to its end let go on the last frame).
+    let clock = format!("((in-1)/{fps})");
+    let ts: Vec<f64> = samples.iter().map(|s| s.t).collect();
+    let along = |pick: fn(&Sample) -> f64| {
+        let vs: Vec<f64> = samples.iter().map(pick).collect();
+        piece_expr_on(&ts, &vs, &clock)
+    };
+    let (cx, cy, hf) = (along(|s| s.cx), along(|s| s.cy), along(|s| s.hf));
+    // The rectangle in the picture's own pixels (`W`, `H`), as [`rect_px`] measures it: `hf` of the height, the
+    // output's shape wide, centred on (cx, cy).
+    let high = format!("(({hf})*H)");
+    let wide = format!("({high}*{out_a:.6})");
+    let left = format!("(({cx})*W-{wide}/2)");
+    let top = format!("(({cy})*H-{high}/2)");
+    let right = format!("({left}+{wide})");
+    let bottom = format!("({top}+{high})");
+    let mut chain = vec![format!(
+        "perspective=x0={left}:y0={top}:x1={right}:y1={top}:x2={left}:y2={bottom}:x3={right}:y3={bottom}\
+         :interpolation=cubic:sense=source:eval=frame"
+    )];
+    if src != frame {
+        chain.push(format!("scale={}:{}", frame.0, frame.1));
+    }
+    chain
 }
 
 /// §4: the filters that realise the camera. A still camera is two; a moving one pads black where a rectangle reaches past the source, crops to the union of every rectangle grown to the output shape, and runs `zoompan` on piecewise-linear expressions of input time.
@@ -269,7 +339,15 @@ fn pad_box(samples: &[Sample], src: (i32, i32), out_a: f64) -> Option<(i32, i32,
         right = right.max(x + w);
         bottom = bottom.max(y + h);
     }
-    if left >= 0.0 && top >= 0.0 && right <= src.0 as f64 && bottom <= src.1 as f64 {
+    // Within half a pixel of the edge is inside: a box stored to six places (the interview's `cy` 0.384615 with `hf`
+    // 0.769231, the top kept) reaches 0.0005 px past it, and taking that for "off the picture" sent every such zoom down
+    // the padded `zoompan` path that shakes (2026-11-20).
+    let slack = 0.5;
+    if left >= -slack
+        && top >= -slack
+        && right <= src.0 as f64 + slack
+        && bottom <= src.1 as f64 + slack
+    {
         return None;
     }
     let l = (-left).max(0.0).ceil() as i32;
@@ -290,6 +368,12 @@ fn clip_int(v: f64, max: i32) -> i32 {
 
 /// §4 (`piecewise-linear expressions`): a value over input time as nested `if`s, flat past either end; exact because the camera is a straight lerp between breakpoints, as in the preview.
 pub fn piece_expr(ts: &[f64], vs: &[f64]) -> String {
+    piece_expr_on(ts, vs, "it")
+}
+
+/// [`piece_expr`] over any clock: `clock` is the expression that gives the clip's second (`it` for `zoompan`,
+/// `((in-1)/30)` — the frame number on the clip's 30-a-second grid, counted from 1 — for `perspective`).
+pub fn piece_expr_on(ts: &[f64], vs: &[f64], clock: &str) -> String {
     let n = ts.len().min(vs.len());
     if n == 0 {
         return "0".into();
@@ -301,12 +385,12 @@ pub fn piece_expr(ts: &[f64], vs: &[f64]) -> String {
             format!("{v1:.4}")
         } else {
             format!(
-                "{v0:.4}+{:.4}*clip((it-{t0:.4})/{:.4}\\,0\\,1)",
+                "{v0:.4}+{:.4}*clip(({clock}-{t0:.4})/{:.4}\\,0\\,1)",
                 v1 - v0,
                 t1 - t0
             )
         };
-        expr = format!("if(lt(it\\,{t1:.4})\\,{seg}\\,{expr})");
+        expr = format!("if(lt({clock}\\,{t1:.4})\\,{seg}\\,{expr})");
     }
     expr
 }
@@ -402,6 +486,64 @@ pub fn overlay(enable: (f64, f64), fades: (f64, f64), box_px: (i32, i32, i32, i3
             box_px.0, box_px.1, enable.0, enable.1
         ),
     }
+}
+
+/// §4 (2026-11-19): an ▨ Image keeps its own shape inside its box, as the preview draws it
+/// ([`crate::fx_svg::fit_inside`]): scaled to the largest size the box holds and centred in it, never stretched to
+/// the box's shape. [`overlay`] with the scale and the place told so.
+pub fn overlay_kept_shape(
+    enable: (f64, f64),
+    fades: (f64, f64),
+    box_px: (i32, i32, i32, i32),
+) -> Overlay {
+    let mut kept = overlay(enable, fades, box_px);
+    if let Some(scale) = kept.prep.iter_mut().find(|step| step.starts_with("scale=")) {
+        *scale = format!(
+            "scale={}:{}:force_original_aspect_ratio=decrease:force_divisible_by=2",
+            box_px.2, box_px.3
+        );
+    }
+    kept.place = format!(
+        "overlay=x={x}+({w}-overlay_w)/2:y={y}+({h}-overlay_h)/2:shortest=1:enable=between(t\\,{}\\,{})",
+        enable.0,
+        enable.1,
+        x = box_px.0,
+        y = box_px.1,
+        w = box_px.2,
+        h = box_px.3,
+    );
+    kept
+}
+
+/// §4 + 05-cut.md F2.12 S5 (2026-11-19): an ▨ Image whose box is painted black behind it ([`crate::cut::Fx::fill`],
+/// a still that fills the frame): fitted inside its box as [`overlay_kept_shape`], then padded to the whole box with
+/// black and laid on black where it is see-through, so no camera picture shows inside the box. Its fades fade the
+/// box, black included, as the preview draws it.
+pub fn overlay_filled(
+    enable: (f64, f64),
+    fades: (f64, f64),
+    box_px: (i32, i32, i32, i32),
+) -> Overlay {
+    let mut filled = overlay(enable, fades, box_px);
+    if let Some(at) = filled
+        .prep
+        .iter()
+        .position(|step| step.starts_with("scale="))
+    {
+        let (w, h) = (box_px.2, box_px.3);
+        filled.prep.splice(
+            at..=at,
+            [
+                format!("scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2"),
+                format!("pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black"),
+                // See-through pixels go black (premultiplied), then the box is made opaque again for the fades.
+                "premultiply=inplace=1".to_string(),
+                "format=rgb24".to_string(),
+                "format=rgba".to_string(),
+            ],
+        );
+    }
+    filled
 }
 
 /// §4 (`title: generated transparent frame-sized SVG, black round-joined stroke then white fill`) and F3.4 S4 (`same function for preview and render`): the sheet is laid out by [`crate::fx_text`] (size, line breaks, baselines, edge thickness), as the preview ([`crate::ui::cut_preview_caption`]), so wrapping matches. `w`/`h` are the BOX in px ([`crate::produce_fx_chain::box_px`]); `overlay_chain` scales the sheet into it. Stroke is written before fill (SVG paints in document order), or the letters eat their edge.

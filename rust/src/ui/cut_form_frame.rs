@@ -20,20 +20,14 @@ pub const NOTHING_OPEN: &str = "nothing is open \u{2014} the timeline shows the 
 pub const BODY_NAME: &str = "cut-form-body";
 
 pub fn frame(body: &gtk::Widget) -> gtk::Box {
-    let (column, _footer) = frame_parts(body);
-    column
-}
-
-/// The §A column and its footer as two handles. `frame` hands out only the column because that is all a page
-/// needs to place; the insert flow also needs the footer itself, so it gets this instead.
-pub fn frame_parts(body: &gtk::Widget) -> (gtk::Box, gtk::Box) {
     let column = gtk::Box::new(gtk::Orientation::Vertical, 4);
     column.set_widget_name("cut-form-frame");
     let heading = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     heading.set_widget_name("cut-form-heading");
     // §A's own pinned footer, inside the column so GTK keeps it at the column's bottom edge under the
-    // scrolling body. It is the footer every non-insert form ends with; the insert takes the separate box
-    // `frame_parts` hands out instead, because its form is drawn BELOW this frame (§S4).
+    // scrolling body. No form puts buttons in it any more (F3.8 S5, F2.12 S4: every form is live and ends with its
+    // note); it stays hidden while it holds nothing. (2026-11-19: the Insert form had a footer box of its own,
+    // below the band, and its "Insert it" was never seen.)
     let idle_footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     idle_footer.set_widget_name("cut-form-footer");
     idle_footer.set_visible(false);
@@ -81,14 +75,10 @@ pub fn frame_parts(body: &gtk::Widget) -> (gtk::Box, gtk::Box) {
         hold.set(false);
     });
 
-    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    footer.set_widget_name("insert-form-footer");
-    footer.set_visible(false);
-
     column.append(&heading);
     column.append(&scroller);
     column.append(&idle_footer);
-    (column, footer)
+    column
 }
 
 pub fn scroll_to_top_of(scroller: &gtk::ScrolledWindow) {
@@ -127,25 +117,6 @@ pub(crate) fn clear_children(holder: &gtk::Box) {
     }
 }
 
-/// §A's pinned FOOTER: the buttons that finish the form live here, not at the end of the scrolling body.
-pub fn set_footer(window: &adw::ApplicationWindow, buttons: Option<&gtk::Box>) -> bool {
-    // The footer belongs to the PAGE (`page_box` runs once per tab), not to the form, and it is named apart
-    // from §A's `cut-form-footer` (see [`frame_parts`]) so the one in the open page's tree is also the insert's
-    // own. It is emptied before anything new goes in: a box that already has a parent cannot be appended again.
-    let Some(footer) = live_footer(window) else {
-        return false;
-    };
-    clear_children(&footer);
-    match buttons {
-        Some(widget) => {
-            footer.append(widget);
-            footer.set_visible(true);
-        }
-        None => footer.set_visible(false),
-    }
-    true
-}
-
 pub fn set_readings(window: &adw::ApplicationWindow, show: bool) -> bool {
     let Some(grid) = named(window, "cut-form") else {
         return false;
@@ -154,14 +125,7 @@ pub fn set_readings(window: &adw::ApplicationWindow, show: bool) -> bool {
     true
 }
 
-fn live_footer(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
-    named(window, "insert-form-footer")?
-        .downcast::<gtk::Box>()
-        .ok()
-}
-
-/// The column's OWN pinned footer (§A's), inside the frame under its scroller. `frame` keeps it; only the
-/// insert flow takes the separate box `frame_parts` hands out.
+/// The column's OWN pinned footer (§A's), inside the frame under its scroller.
 fn column_footer(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
     named(window, "cut-form-footer")?
         .downcast::<gtk::Box>()
@@ -169,17 +133,13 @@ fn column_footer(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
 }
 
 pub fn set_pinned(window: &adw::ApplicationWindow, heading: Option<&str>) -> bool {
-    // The column's own pinned parts. An INSERT is not one of them: its form and its footer are their own boxes
-    // below the frame (§S4 draws the form in place of the readings), so `set_footer` owns that pair and this
-    // door must not hide it while a form is drawing.
-    let insert_open = ui::visible_insert_form(window).is_some();
     let (Some(title), Some(head)) = (
         named(window, "cut-form-title").and_then(|w| w.downcast::<gtk::Label>().ok()),
         named(window, "cut-form-heading"),
     ) else {
         return false;
     };
-    if named(window, "cut-form-footer").is_none() && named(window, "insert-form-footer").is_none() {
+    if named(window, "cut-form-footer").is_none() {
         return false;
     }
     match heading {
@@ -190,24 +150,19 @@ pub fn set_pinned(window: &adw::ApplicationWindow, heading: Option<&str>) -> boo
             // under the readings, so a form opened with the eight rows still showing stacked both, the
             // column outgrew its pane and the heading with its ✕ was painted above the window's top edge.
             set_readings(window, false);
-            if !insert_open {
-                if let Some(footer) = column_footer(window) {
-                    // Only show a footer that actually holds something: a form that puts no buttons here (zoom,
-                    // label, the ✕ path) would otherwise paint a bare 4 px box.
-                    footer
-                        .set_visible(footer.observe_children().iter::<glib::Object>().count() > 0);
-                }
+            if let Some(footer) = column_footer(window) {
+                // Only show a footer that actually holds something: a form that puts no buttons here (every live
+                // form, the ✕ path) would otherwise paint a bare 4 px box.
+                footer.set_visible(footer.observe_children().iter::<glib::Object>().count() > 0);
             }
         }
         None => {
             title.set_text("");
             head.set_visible(false);
-            if !insert_open {
-                // A closed form leaves no buttons behind: an empty footer would still paint its 4 px box.
-                if let Some(footer) = column_footer(window) {
-                    clear_children(&footer);
-                    footer.set_visible(false);
-                }
+            // A closed form leaves no buttons behind: an empty footer would still paint its 4 px box.
+            if let Some(footer) = column_footer(window) {
+                clear_children(&footer);
+                footer.set_visible(false);
             }
             set_readings(window, true);
         }
@@ -216,12 +171,13 @@ pub fn set_pinned(window: &adw::ApplicationWindow, heading: Option<&str>) -> boo
 }
 
 pub fn open_form_title() -> Option<String> {
-    if let Some((path, _, _)) = ui::insert_open() {
-        let base = std::path::Path::new(&path)
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or(path);
-        return Some(format!("insert {base}"));
+    if ui::insert_open().is_some() {
+        // F2.12 S4 (2026-11-19): the form stands on the insert it placed, as an effect form on its record ("edit
+        // Image"); "new" only while no answer of it has landed (a refused first placement).
+        let placed = ui::cut_form_live::target().is_some_and(|target| {
+            target.kind == ui::cut_form_live::INSERT && target.placed.is_some()
+        });
+        return Some(format!("{} Insert", if placed { "edit" } else { "new" }));
     }
     if ui::zoom_form_open().is_some() {
         return Some("place the zoom".to_string());
@@ -236,15 +192,30 @@ pub fn open_form_title() -> Option<String> {
 }
 
 pub fn press_close(window: &adw::ApplicationWindow) -> String {
+    // F2.12 S4 (2026-11-19): the Insert form closes like every live form, with its record as last written.
     if ui::insert_open().is_some() {
         let said = ui::close_insert_form(window);
         set_pinned(window, None);
+        scroll_to_top(window);
+        return said;
+    }
+    // F3.8 S5: an effect form closes with the record as its last answer wrote it; ↶ Undo is the way back.
+    if let Some(target) = ui::cut_form_live::target() {
+        let said = ui::cut_form_live::closed_words(&target.kind);
+        ui::window_selection::close_any_effect_form(window);
+        // The arm a caption or drawing box left up goes with its form, as Esc takes it (F3.4/F3.5).
+        ui::cut_text_hand::release_text_arm_only();
+        ui::release_svg_arm_only();
+        // A record still in hand goes down with its form, as a ✕ on the hold alone would put it.
+        let _ = ui::press_band_esc(window);
+        set_pinned(window, None);
+        scroll_to_top(window);
         return said;
     }
     if ui::zoom_form_open().is_some() {
-        let said = ui::press_zoom_cancel(window);
+        ui::close_zoom_form(window);
         set_pinned(window, None);
-        return said;
+        return "zoom form closed \u{2014} nothing placed".to_string();
     }
     if let Some(said) = ui::press_band_esc(window) {
         set_pinned(window, None);

@@ -16,18 +16,17 @@ type ByFile<T> = RefCell<HashMap<PathBuf, (SystemTime, T)>>;
 pub(crate) struct CutPage {
     pub(crate) whole:
         std::cell::RefCell<Option<(std::path::PathBuf, std::time::SystemTime, Vec<String>)>>,
+    /// A press on the middle of an effect's bar on the band (F3.8 S1/S2): a click until it travels, then a move.
     pub(crate) band_press_drags: std::cell::RefCell<Option<crate::ui::cut_band_press::BarDrag>>,
-    /// The window the CURRENT gesture belongs to: a closed GTK window survives and its controllers keep answering, so an old gesture must not be read against another window's cut.
-    pub(crate) active: std::cell::RefCell<Option<adw::ApplicationWindow>>,
-    /// This window's bar gestures, newest last, each tagged with the record its bar stands for.
-    pub(crate) gestures:
-        std::cell::RefCell<Vec<(crate::ui::cut_band_press::BarSlot, gtk4::GestureDrag)>>,
     /// Is a bar drag in flight, so the whole gesture costs ONE history entry?
     pub(crate) in_flight: std::cell::Cell<bool>,
     /// Has this drag already spent its single Undo step?
     pub(crate) history_spent: std::cell::Cell<bool>,
     pub(crate) left: std::cell::RefCell<Option<crate::ui::cut_band_trim::BorderDrag>>,
-    pub(crate) right: std::cell::RefCell<Option<crate::ui::cut_band_trim::RightPress>>,
+    /// An over-insert's edge in hand (F2.12 S5, 2026-11-19): the drag resizes the insert, the footage following.
+    pub(crate) insert_edge: std::cell::RefCell<Option<crate::ui::cut_insert_edge::InsertEdge>>,
+    /// An effect bar's end in hand on the band's effects lane (F3.8, 2026-11-20): the drag resizes the effect.
+    pub(crate) effect_edge: std::cell::RefCell<Option<crate::ui::cut_effect_edge::EffectEdge>>,
     /// The thumbnail-size grip in hand (§1 badge 2): how many rows sit above the edge taken, and the height the
     /// thumbnails had at the press.
     pub(crate) grip: std::cell::Cell<Option<(usize, u32)>>,
@@ -38,6 +37,10 @@ pub(crate) struct CutPage {
     pub(crate) shown: std::cell::Cell<Option<&'static str>>,
     /// The band's left-button drag, kept so a test can fire the grip and the border drags the way GTK does.
     pub(crate) left_gesture: std::cell::RefCell<Option<gtk4::GestureDrag>>,
+    /// The band's right-click (§06 §2 Badges: an effect badge's removal).
+    pub(crate) right_gesture: std::cell::RefCell<Option<gtk4::GestureClick>>,
+    /// The band's pointer follower (the cursor, the hovered mark's ring and tooltip).
+    pub(crate) band_motion: std::cell::RefCell<Option<gtk4::EventControllerMotion>>,
     pub(crate) cam_watches:
         std::cell::RefCell<Vec<std::rc::Rc<std::cell::RefCell<crate::cut_cam::Watch>>>>,
     /// The watched-row frame's CSS, installed on the first refresh that needs it and never again.
@@ -71,6 +74,9 @@ pub(crate) struct CutPage {
     /// arms the timer, the rest only move the stamp.
     pub(crate) form_stamps:
         std::cell::RefCell<std::collections::HashMap<String, (std::time::Instant, bool)>>,
+    /// F3.8 S5: the record the open effect form writes into — the one it was opened on, or the one its first
+    /// answer created. `None` while no effect form is open.
+    pub(crate) form_target: std::cell::RefCell<Option<crate::ui::cut_form_live::Target>>,
     /// The window's one hold. `None` = nothing picked up, also what a release leaves behind.
     pub(crate) held: std::cell::RefCell<Option<crate::ui::cut_hand::Hand>>,
     pub(crate) label_form: std::cell::RefCell<Option<crate::fx_label::Form>>,
@@ -187,15 +193,6 @@ pub(crate) struct CutPage {
     pub(crate) thumb_px: std::cell::Cell<u32>,
     /// The sound strip's height as the grip left it; session only, like the thumbnail height.
     pub(crate) wave_px: std::cell::Cell<f64>,
-    /// Has this gesture's hold already spent its Undo step? One act of the hand is one step
-    /// (`cut_trim::pushes_undo`). Reset at `drag-begin`.
-    pub(crate) move_pushed: std::cell::Cell<bool>,
-    /// The cut as the hold's press found it, set at `drag-begin`, dropped at the release; `None` with no hold open.
-    pub(crate) move_open: std::cell::RefCell<Option<crate::cut::Cut>>,
-    /// The folds THIS drag opened, as spans, so the release refolds exactly those.
-    pub(crate) drag_folds: std::cell::RefCell<Vec<[f64; 2]>>,
-    /// The folds the gesture in flight asked to open, newest write last: what `ui::open_folds` reads.
-    pub(crate) drag_open: std::cell::RefCell<Vec<usize>>,
     /// The border this hold has moved, settled by [`land_trim`].
     pub(crate) trimmed: std::cell::Cell<Option<(usize, crate::cut_trim::Border)>>,
     pub(crate) verb_hand: std::cell::RefCell<Option<crate::cut_select::Selection>>,
@@ -223,7 +220,7 @@ pub(crate) struct CutPage {
     pub(crate) zoom_line_known: std::cell::RefCell<Option<bool>>,
     /// Whether ⊕ Zoom is armed, waiting for a box. Read by the drag area's tooltip and `zoom_drag_ended`.
     pub(crate) zoom_armed: std::cell::Cell<bool>,
-    /// The form a finished drag left before Apply; `None` hides `zoom-form`. Held by value, as the cut keeps moving under it.
+    /// The zoom form open on the page; `None` hides `zoom-form`. Held by value, as the cut keeps moving under it.
     pub(crate) zoom_form: std::cell::RefCell<Option<crate::fx_zoom::Form>>,
     pub(crate) zoom_form_refresh: std::cell::Cell<bool>,
     /// The window whose form was last shown, so readers look in THIS window's tree.
@@ -234,16 +231,17 @@ thread_local! {
     pub(crate) static PAGE: CutPage = CutPage {
         whole: std::cell::RefCell::new(None),
         band_press_drags: std::cell::RefCell::new(None),
-        active: std::cell::RefCell::new(None),
-        gestures: std::cell::RefCell::new(Vec::new()),
         in_flight: std::cell::Cell::new(false),
         history_spent: std::cell::Cell::new(false),
         left: std::cell::RefCell::new(None),
-        right: std::cell::RefCell::new(None),
+        insert_edge: std::cell::RefCell::new(None),
+        effect_edge: std::cell::RefCell::new(None),
         grip: std::cell::Cell::new(None),
         wave_grip: std::cell::Cell::new(None),
         shown: std::cell::Cell::new(None),
         left_gesture: std::cell::RefCell::new(None),
+        right_gesture: std::cell::RefCell::new(None),
+        band_motion: std::cell::RefCell::new(None),
         cam_watches: std::cell::RefCell::new(Vec::new()),
         watched_css_loaded: std::cell::Cell::new(false),
         camera_refresh: std::cell::Cell::new(false),
@@ -258,6 +256,7 @@ thread_local! {
         session_declared: std::cell::RefCell::new(Vec::new()),
         fold_tables: std::cell::RefCell::new(Vec::new()),
         form_stamps: std::cell::RefCell::new(std::collections::HashMap::new()),
+        form_target: std::cell::RefCell::new(None),
         held: std::cell::RefCell::new(None),
         label_form: std::cell::RefCell::new(None),
         last_label_window: std::cell::RefCell::new(None),
@@ -316,10 +315,6 @@ thread_local! {
         last_text_window: std::cell::RefCell::new(None),
         thumb_px: std::cell::Cell::new(crate::ui::cut_tracks::THUMB_DEFAULT_PX),
         wave_px: std::cell::Cell::new(crate::ui::cut_tracks::ROW_WAVE_PX),
-        move_pushed: std::cell::Cell::new(false),
-        move_open: std::cell::RefCell::new(None),
-        drag_folds: std::cell::RefCell::new(Vec::new()),
-        drag_open: std::cell::RefCell::new(Vec::new()),
         trimmed: std::cell::Cell::new(None),
         verb_hand: std::cell::RefCell::new(None),
         fits_the_band: std::cell::Cell::new(false),

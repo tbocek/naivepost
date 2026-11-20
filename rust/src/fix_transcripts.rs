@@ -287,6 +287,121 @@ pub const GARBAGE: &str = "cannot be made out";
 pub const NO_LINES: &str =
     "the answer held no lines -- answer with the lines asked, start, end, speaker and text separated by tabs";
 
+/// What a model is told when it answered the cleaned text as one paragraph and the paragraph could not be laid back
+/// over the lines: the retry asks for the CLEANED lines, since told only to send the lines with their tabs, a model
+/// sent them back exactly as asked, raw (11-scaling, 2026-11-20).
+pub const ONE_PARAGRAPH: &str =
+    "the answer was one paragraph -- answer with the lines asked, each line's start, end \
+     and speaker as given and its own part of the cleaned text, separated by tabs";
+
+/// A block answered with its cleaned text alone, no times and no speakers: each line gets its own stretch of it.
+fn bare_rows(lines: &[Line], reply: &[Reply]) -> Option<Vec<AnsweredRow>> {
+    match lines {
+        [_] => bare_row(lines, reply).map(|row| vec![row]),
+        _ => spread_paragraph(lines, reply),
+    }
+}
+
+/// Whether a bare answer is the block's text (at least half its words are the block's) rather than a remark about it
+/// ("Sure, I can clean these lines for you."): only the text is told it came back as one paragraph.
+fn of_the_block(lines: &[Line], text: &str) -> bool {
+    let heard: std::collections::HashSet<String> = lines
+        .iter()
+        .flat_map(|line| line.text.split_whitespace().map(plain))
+        .collect();
+    let said: Vec<String> = text
+        .split_whitespace()
+        .map(plain)
+        .filter(|word| !word.is_empty())
+        .collect();
+    !said.is_empty() && said.iter().filter(|word| heard.contains(*word)).count() * 2 >= said.len()
+}
+
+/// A word as the two sides are compared: lower case, letters and digits only ("Periode," is "periode").
+fn plain(word: &str) -> String {
+    word.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// A block of several lines answered as one paragraph (11-scaling 2026-11-20: two lines came back as one clean
+/// sentence and the block kept its ASR text). The paragraph's words are matched in order against the lines' words
+/// (the longest common run of them), and each line takes the paragraph from where its own words start to where the
+/// next line's start, punctuation and capitals as the model wrote them. Taken only when every line finds at least
+/// half its words, and no stretch runs past twice its line's length: otherwise nobody can say which words are whose.
+fn spread_paragraph(lines: &[Line], reply: &[Reply]) -> Option<Vec<AnsweredRow>> {
+    let [Reply::Bare(text)] = reply else {
+        return None;
+    };
+    let said: Vec<&str> = text.split_whitespace().collect();
+    let heard: Vec<(usize, String)> = lines
+        .iter()
+        .enumerate()
+        .flat_map(|(index, line)| {
+            line.text
+                .split_whitespace()
+                .map(plain)
+                .filter(|word| !word.is_empty())
+                .map(move |word| (index, word))
+        })
+        .collect();
+    let plain_said: Vec<String> = said.iter().map(|word| plain(word)).collect();
+    // The longest common subsequence, filled from the end so the walk below reads it front to back.
+    let (n, m) = (heard.len(), said.len());
+    let mut run = vec![vec![0u16; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            run[i][j] = if !plain_said[j].is_empty() && heard[i].1 == plain_said[j] {
+                run[i + 1][j + 1] + 1
+            } else {
+                run[i + 1][j].max(run[i][j + 1])
+            };
+        }
+    }
+    // For every line: how many of its words were found, and the last paragraph word one of them matched.
+    let mut found = vec![0usize; lines.len()];
+    let mut last = vec![None::<usize>; lines.len()];
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if !plain_said[j].is_empty() && heard[i].1 == plain_said[j] {
+            found[heard[i].0] += 1;
+            last[heard[i].0] = Some(j);
+            i += 1;
+            j += 1;
+        } else if run[i + 1][j] >= run[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    let mut rows = Vec::with_capacity(lines.len());
+    let mut from = 0;
+    for (index, line) in lines.iter().enumerate() {
+        let asked = line
+            .text
+            .split_whitespace()
+            .filter(|word| !plain(word).is_empty())
+            .count();
+        let to = match index + 1 == lines.len() {
+            true => m,
+            false => last[index]? + 1,
+        };
+        let stretch = said.get(from..to)?;
+        if stretch.is_empty() || found[index] * 2 < asked || stretch.len() > asked.max(1) * 2 {
+            return None;
+        }
+        rows.push(AnsweredRow {
+            start: line.start,
+            end: line.end,
+            speaker: line.speaker.clone(),
+            text: stretch.join(" "),
+        });
+        from = to;
+    }
+    Some(rows)
+}
+
 /// A one-line block answered with the sentence alone: the time and speaker can only be its own.
 fn bare_row(lines: &[Line], reply: &[Reply]) -> Option<AnsweredRow> {
     let [line] = lines else { return None };
@@ -357,10 +472,11 @@ where
             None => message.clone(),
         };
         let mut reply = ask(&ask_with)?;
-        if let Some(row) = bare_row(lines, &reply) {
-            reply = vec![Reply::Row(row)];
+        if let Some(rows) = bare_rows(lines, &reply) {
+            reply = rows.into_iter().map(Reply::Row).collect();
         }
         if let Some(why) = reply.iter().find_map(|call| match call {
+            Reply::Bare(text) if of_the_block(lines, text) => Some(ONE_PARAGRAPH),
             Reply::Bare(_) => Some(NO_LINES),
             _ => None,
         }) {
@@ -457,11 +573,6 @@ fn apply(block: &Block, lines: &[Line]) -> Vec<Line> {
         .collect()
 }
 
-/// S3: how many of this source's blocks were read back from `cache/llm/fix` rather than asked again.
-pub fn cached_blocks_log(base: &str, cached: usize) -> String {
-    format!(">>> [{base}] {cached} block(s) answered from the cache")
-}
-
 /// S3: the cache key for a block — §6's digest over its own rows, times and text included, and over `prompt`,
 /// the wording and User Context the block is asked under ([`crate::fix_call::cache_prompt`]).
 pub fn block_key(prompt: &str, lines: &[Line]) -> String {
@@ -542,7 +653,7 @@ pub fn apply_reply(block: &mut Block, reply: &[Reply]) -> Vec<String> {
             Reply::Row(_) => {
                 crate::tools::error("an answered row was not checked against its block")
             }
-            Reply::Bare(_) => crate::tools::error(NO_LINES),
+            Reply::Bare(_) => crate::tools::error(ONE_PARAGRAPH),
             Reply::Unreadable(why) => crate::tools::error(why),
         })
         .collect()

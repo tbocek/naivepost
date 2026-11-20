@@ -1,12 +1,10 @@
 //! §05-cut#7-rules bullet 7 — `cut.json is written by ONE function`, from every edit: the WIRE.
 //!
 //! `rust/tests/suite/cut_rules.rs` proves the sentences inside [`naivepost::cut_rules`]; this file proves the file
-//! on disk follows the page. Three checks:
+//! on disk follows the page. Two of its checks:
 //!
 //! * **s7_a** — a － Remove through the real widget leaves a `cut.json` whose `segs` are the ones on screen,
 //!   read back with [`naivepost::cut::load`] rather than trusted from memory.
-//! * **s7_b** — a trim's three drag updates plus the release leave the RELEASED edge in the file: the mid-drag
-//!   writes never reach disk (that is why §7 names one writer), the gesture end does.
 //! * **s7_c** — [`naivepost::cut_save::exists`] answers false before the first edit and true after, which is the
 //!   gate §7 says unlocks Narrate and Produce.
 //!
@@ -26,7 +24,6 @@ use crate::common;
 use common::{cut_page, release_last_window, settle};
 
 static RAN_REMOVE: AtomicBool = AtomicBool::new(false);
-static RAN_TRIM: AtomicBool = AtomicBool::new(false);
 static RAN_EXISTS: AtomicBool = AtomicBool::new(false);
 static RAN_NOT_A_SEAM: AtomicBool = AtomicBool::new(false);
 
@@ -94,64 +91,6 @@ fn round(app: &adw::Application) {
         release_last_window();
     }
 
-    // --- (b) a trim writes its released edge, not a mid-drag one --------------------------------------
-    {
-        // SAME session as (a): the file is REMOVED rather than sought in a second temp folder, because
-        // `cut_page` loads its project from the working directory and moving cwd mid-round makes the next window
-        // build against a project with no footage (which aborts inside `app.run()`).
-        std::fs::remove_file(tree().cut_json()).expect("(a) left a cut.json to remove");
-        let window = cut_page(app, &three_clips());
-        // Plant a file by hand so "the file did not change" is a checkable fact mid-drag: §7's rule is that a
-        // tick never reaches disk, which only shows up against something already there to leave alone.
-        crate::suite::sec_05_cut_7_rules_cut_json::cut_save::write_cut(&three_clips())
-            .expect("a baseline cut.json planted through the one writer");
-        let planted = std::fs::read(tree().cut_json()).expect("the planted file is readable");
-        // The seam pair the strip's own gesture calls: `drag-begin` runs `begin_move`, which opens §7's write
-        // gate; each update runs the same door `drag-update` runs; `end_move` is what `drag-end` runs, and it
-        // closes the gate and writes. Driving the seams (rather than emitting GTK signals, which cannot arm the
-        // trim hand without the strip's real allocation) keeps this deterministic.
-        naivepost::ui::cut_trim_press::begin_move();
-        assert!(
-            cut_save::gesture_in_flight(),
-            "`begin_move` is what the strip's drag-begin calls, and opening §7's write gate is its job"
-        );
-        for to in [9.0, 8.0, 7.0] {
-            let landed = ui::press_trim_border(&window, 0, naivepost::cut_trim::Border::End, to);
-            let edge = ui::window_preview::newest_review_cut().segs[0].e;
-            // The file must be EXACTLY what it was before the tick — byte for byte — which is a stronger and
-            // more honest statement than "no file": §7's rule is that a mid-drag update never reaches disk.
-            let bytes = std::fs::read(tree().cut_json()).unwrap_or_default();
-            assert_eq!(
-                bytes, planted,
-                "§7's `cut.json is written by one function`: a mid-drag tick moves the page (edge={edge}) but \
-                 leaves the file exactly as it found it"
-            );
-            assert!(
-                (landed - to).abs() < 1e-6 || (edge - to).abs() < 1e-6,
-                "the tick reports where it landed: asked {to}, landed {landed}, on screen {edge}"
-            );
-        }
-        naivepost::ui::cut_trim_press::end_move(&window);
-        settle();
-        let on_disk = cut::load(&tree()).expect("the release wrote cut.json");
-        assert!(
-                !cut_save::gesture_in_flight(),
-                "the release closed §7's write gate — an open gate would leave every later edit unsaved"
-            );
-        assert!(
-            on_disk.segs != three_clips().segs,
-            "the release DID write: the file moved off what it held before the drag — {:?}",
-            on_disk.segs[0]
-        );
-        assert!(
-                on_disk.segs[0].e <= 9.5,
-                "the FILE holds an edge the drag produced ({:?}), not the untouched value it started at",
-                on_disk.segs[0]
-            );
-        RAN_TRIM.store(true, Ordering::Relaxed);
-        release_last_window();
-    }
-
     // --- (c) the gate: false before an edit, true after ---------------------------------------------------
     {
         // A cut already on disk is overwritten by the edit; what §7 gates on is the file BEING there, so this
@@ -199,7 +138,7 @@ fn round(app: &adw::Application) {
     }
 }
 
-/// The test's own name carries §7 bullet 7 and its `s7` case; the checks inside are labelled (a)-(d).
+/// The test's own name carries §7 bullet 7 and its `s7` case; the checks inside are labelled (a), (c) and (d) ((b), the right-drag's mid-drag write gate, went with the right-drag on 2026-11-19).
 #[test]
 fn sec_05_cut_7_rules_s7_cut_json_written_by_one_function() {
     // Pin cwd BEFORE anything builds: `startup::session_dir(current_dir())` is where every write lands, and
@@ -226,12 +165,10 @@ fn sec_05_cut_7_rules_s7_cut_json_written_by_one_function() {
 
     assert!(
         RAN_REMOVE.load(Ordering::Relaxed)
-            && RAN_TRIM.load(Ordering::Relaxed)
             && RAN_EXISTS.load(Ordering::Relaxed)
             && RAN_NOT_A_SEAM.load(Ordering::Relaxed),
-        "all four checks run in one round: remove={:?} trim={:?} exists={:?} not_a_seam={:?}",
+        "all three checks run in one round: remove={:?} exists={:?} not_a_seam={:?}",
         RAN_REMOVE.load(Ordering::Relaxed),
-        RAN_TRIM.load(Ordering::Relaxed),
         RAN_EXISTS.load(Ordering::Relaxed),
         RAN_NOT_A_SEAM.load(Ordering::Relaxed)
     );

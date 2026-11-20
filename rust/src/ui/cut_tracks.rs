@@ -754,7 +754,8 @@ pub fn clip_boxes_shifted(
                 x: moved,
                 w: ((seg.e - seg.s).max(0.0)) * pps,
                 index,
-                insert: seg.is_insert(),
+                // Any insert, spliced or laid over: its edges are no clip's to trim (2026-11-19).
+                insert: !seg.ins.is_empty(),
             }
         })
         .collect()

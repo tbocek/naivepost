@@ -9,12 +9,11 @@ use gtk4 as gtk;
 use crate::cut::{self, Cut};
 use crate::cut_delete;
 use crate::cut_line::{self, Hit};
-use crate::cut_play_back;
 use crate::cut_select::{self, Surface};
 use crate::play_back;
 use crate::ui::{self, cut_picture, cut_tracks, cut_view};
 
-/// One press on the PLACEHOLDER strip (`select-surface`), which is not the painted band: one picture row at `SELECT_SURFACE_PPS` and no gutter (geometry in `cut_trim::PLACEHOLDER_STRIP_BANDS`).
+/// One press on the PLACEHOLDER strip (`select-surface`), which is not the painted band: one picture row at `SELECT_SURFACE_PPS` and no gutter.
 /// The y is read through `surface_at`, so a click on the strip's ruler is a ruler click; scene, playing state and loaded sources are read from live state by [`press`].
 pub fn press_strip(
     window: &adw::ApplicationWindow,
@@ -134,11 +133,9 @@ fn scene_on_row(
         && cut_delete::scene_under(&cut_.segs, at).is_some_and(|seg| seg.cam.max(0) as usize == row)
 }
 
-/// Is anything playing? The transport's own flag covers a preview the app drives; the two media legs cover a player process the transport was not told about (F2.1/F2.2).
+/// Is anything playing? The transport's own flag covers a preview the app drives; the media leg covers a player the transport was not told about (F2.1/F2.2).
 fn something_playing() -> bool {
-    ui::preview_player().transport.playing
-        || play_back::running()
-        || cut_play_back::playing_pid().is_some()
+    ui::preview_player().transport.playing || play_back::running()
 }
 
 /// S1b on the drawn geometry: nearest edge within [`cut_line::EDGE_REACH_PX`] → the edge; else inside a box → its border; else the whole clip. Boxes are the ones the band paints

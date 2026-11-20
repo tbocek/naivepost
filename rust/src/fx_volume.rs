@@ -107,7 +107,7 @@ pub const FADE_IN_HELP: &str = "0 is the hard step, which on a big change is aud
 pub const FADE_OUT_HELP: &str =
     "how long it takes to come back to the recorded loudness at the end, on the same terms";
 
-/// F3.6 S3: what the form holds when Apply is pressed — the percent as typed (the field's unit, not the record's),
+/// F3.6 S3: what the form holds when an answer lands — the percent as typed (the field's unit, not the record's),
 /// the seconds and fades as typed, and the curve's display name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Form {

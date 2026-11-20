@@ -120,8 +120,7 @@ fn land_model(window: &adw::ApplicationWindow, made: crate::ui::cut_suggest_mode
     land(window, &made.applied);
     // §S2b's `M2` node: the cut landed, so now the passes that work over a cut are asked.
     let inputs = crate::ui::window::pass_inputs();
-    if crate::cut_suggest_passes::order(&inputs.policy).is_empty() || crate::cancel_leg::cancelled()
-    {
+    if nothing_after(&inputs) || crate::cancel_leg::cancelled() {
         end_run(window, &made.said);
         return;
     }
@@ -139,6 +138,36 @@ fn land_model(window: &adw::ApplicationWindow, made: crate::ui::cut_suggest_mode
             end_run(&held, &made.said);
         },
     );
+}
+
+/// F2.14 S2a (2026-11-20): the words cut landed; the passes the policy switches on are asked over it, on a worker, as
+/// after the model's cut ([`land_model`]). None on: nothing is asked and no run opens.
+pub(crate) fn passes_after_words(window: &adw::ApplicationWindow, said: &str) {
+    let inputs = crate::ui::window::pass_inputs();
+    if nothing_after(&inputs) || crate::cancel_leg::cancelled() {
+        return;
+    }
+    open_run();
+    let cut_ = crate::ui::window::newest_review_cut();
+    let held = window.clone();
+    let said = said.to_string();
+    crate::ui::background::run(
+        "suggest passes",
+        move || {
+            crate::cut_suggest_passes::walk_after_cut(&inputs, &cut_, crate::ui::window::log_line)
+        },
+        move |outs| {
+            for line in crate::cut_suggest_passes::land_after_cut(&held, &outs) {
+                crate::ui::window::log_line(&line);
+            }
+            end_run(&held, &said);
+        },
+    );
+}
+
+/// Nothing to do after the cut: no pass switched on and no camera to check for sync (05 F2.16).
+fn nothing_after(inputs: &crate::ui::window::PassInputs) -> bool {
+    crate::cut_suggest_passes::order(&inputs.policy).is_empty() && inputs.sync_cameras.is_empty()
 }
 
 fn end_run(window: &adw::ApplicationWindow, said: &str) {

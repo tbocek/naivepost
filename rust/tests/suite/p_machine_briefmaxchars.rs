@@ -20,7 +20,6 @@ use naivepost::produce_upload as up;
 use naivepost::produce_upload_call as call;
 use naivepost::project::Publish;
 use naivepost::settings::{self, Conf};
-use naivepost::textfmt::SessionLine;
 use naivepost::tools;
 use serde_json::Value;
 
@@ -181,17 +180,6 @@ fn offered_names(body: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every message role in a request body, as `role` strings.
-fn roles_of(body: &str) -> Vec<String> {
-    let value: Value = serde_json::from_str(body).expect("the chat body is JSON");
-    value["messages"]
-        .as_array()
-        .expect("the body carries messages")
-        .iter()
-        .map(|m| m["role"].as_str().unwrap_or("?").to_string())
-        .collect()
-}
-
 // ---- the scenario folder -------------------------------------------------------------
 
 struct Fixture {
@@ -275,16 +263,6 @@ fn clips_with(n: usize, lines: usize) -> Vec<up::BriefClip> {
         .collect()
 }
 
-fn row(start: f64, end: f64, who: &str, text: &str) -> SessionLine {
-    SessionLine {
-        start,
-        end,
-        source: "cam.mp4".to_string(),
-        who: who.to_string(),
-        text: text.to_string(),
-    }
-}
-
 fn entry(at: f64, text: &str) -> Entry {
     Entry {
         s: at,
@@ -304,7 +282,7 @@ fn count(haystack: &str, needle: &str) -> usize {
 /// The bound that forces a fold: one character under the length `brief` would need with nothing
 /// folded. Derived from the printed brief rather than guessed.
 fn unbounded_estimate(clips: &[up::BriefClip], lines: &[Entry]) -> usize {
-    up::brief(clips, lines, usize::MAX).len()
+    up::brief(clips, lines, usize::MAX).chars().count()
 }
 
 // ---- S1: the bound and the fold it drives --------------------------------------------
@@ -357,18 +335,18 @@ fn p_machine_briefmaxchars_s1_a_brief_under_the_bound_is_not_folded() {
 #[test]
 fn p_machine_briefmaxchars_s1_over_the_bound_each_clip_folds_to_its_first_lines() {
     let clips = clips_with(4, 6);
-    // `brief` decides the fold on `unbounded_length`, an estimate of the whole brief — so "no fold" is
-    // shown by asking for a bound above that estimate (the app's real one) and the fold is forced by
-    // asking for one character less than the estimate needs. No size of this fixture is hard-coded.
+    // `brief` decides the fold on the brief as printed, in characters — so "no fold" is shown by asking for a
+    // bound above it and the fold is forced by asking for one character less than the whole needs. No size of
+    // this fixture is hard-coded.
     let full = up::brief(&clips, &[], up::BRIEF_MAX_CHARS * 2);
     assert_eq!(
         count(&full, "  SAID: "),
         24,
         "nothing folded when nothing has to be"
     );
-    // A bound of 1 is "this session's brief cannot fit in anything": every clip folds. The point the
+    // One character under the whole: the fold's first step, FOLDED_LINES a clip, already fits. The point the
     // test pins is HOW it folds (first FOLDED_LINES, and the sentence naming get_lines), not the size.
-    let folded = up::brief(&clips, &[], 1);
+    let folded = up::brief(&clips, &[], unbounded_estimate(&clips, &[]) - 1);
     assert_eq!(
         count(&folded, "  SAID: "),
         4 * up::FOLDED_LINES,
@@ -381,9 +359,20 @@ fn p_machine_briefmaxchars_s1_over_the_bound_each_clip_folds_to_its_first_lines(
         "and the same for events"
     );
     assert_eq!(
-        count(&folded, "  (folded \u{2014} read the rest with get_lines)"),
+        count(&folded, "  (folded \u{2014} get_lines from "),
         4,
         "every folded clip says so"
+    );
+    for clip in &clips {
+        assert!(
+            folded.contains(&up::fold_note(clip)),
+            "clip {} names the window that reads it whole: {folded}",
+            clip.number
+        );
+    }
+    assert!(
+        folded.contains("  (folded \u{2014} get_lines from 12.0 to 24.0 reads this clip whole)"),
+        "on the video clock of its head (clip 2 is at 0:12, 12 s long): {folded}"
     );
     assert!(
         folded.contains("get_lines"),
@@ -429,69 +418,168 @@ fn p_machine_briefmaxchars_s1_the_fold_says_so_on_the_narration_side_too() {
 
 // ---- S2: reading back what the fold dropped ------------------------------------------
 
-/// `read_back` answers over the SAME rows the brief was built from, stamped like the brief's own
-/// lines, and bounds itself at the one row cap the app already has.
-#[test]
-fn p_machine_briefmaxchars_s2_read_back_returns_what_the_fold_dropped() {
-    let rows = vec![
-        row(0.0, 2.0, "Ann", "the opening"),
-        row(21.0, 23.0, "Ann", "inside the window"),
-        row(25.0, 26.0, "Ben", "also inside"),
-        row(28.5, 30.0, "Ann", "right at the edge"),
-        row(60.0, 61.0, "Ben", "far outside"),
-    ];
-    let answer = up::read_back(&rows, 20.0, 30.0);
-    let parsed: Value = serde_json::from_str(&answer).expect("the answer is JSON");
-    let lines = parsed["lines"]
+/// 11-scaling's first clip as the brief knew it: 92 s at the head of the video, cut from session 00:01, with the
+/// title slide third among what was seen -- the line a one-line fold drops.
+fn scaling_clips() -> Vec<up::BriefClip> {
+    let clip =
+        |number: usize, at: f64, seconds: f64, seen: &[(f64, &str)], said: &[&str]| up::BriefClip {
+            number,
+            at_output: at,
+            seconds,
+            session: format!(
+                "{}\u{2013}{}",
+                tools::mm_ss(at + 1.0),
+                tools::mm_ss(at + 1.0 + seconds)
+            ),
+            seen: seen.iter().map(|(_, text)| text.to_string()).collect(),
+            seen_at: seen.iter().map(|(at, _)| *at).collect(),
+            said: said.iter().map(|text| text.to_string()).collect(),
+            rate: 1.0,
+            marked: Vec::new(),
+        };
+    vec![
+        clip(
+            1,
+            0.0,
+            92.0,
+            &[
+                (
+                    2.6,
+                    "New scene: outdoor shot, lecturer in front of a building",
+                ),
+                (6.6, "Lower-third gone; he looks down and begins speaking"),
+                (
+                    14.4,
+                    "Title slide fades in over the video: \"Scaling and Payment Channels\"",
+                ),
+            ],
+            &["SPEAKER_00: Guten Tag, ich begrüsse Sie ganz herzlich"],
+        ),
+        clip(
+            2,
+            92.0,
+            8.0,
+            &[(3.0, "Learning Goals slide")],
+            &["SPEAKER_00: Schauen wir uns zuerst die Lernziele an."],
+        ),
+        clip(3, 100.0, 10.0, &[(4.0, "Scalability Solutions slide")], &[]),
+    ]
+}
+
+fn lines_of(answer: &str) -> Vec<String> {
+    let parsed: Value = serde_json::from_str(answer).expect("the answer is JSON");
+    parsed["lines"]
         .as_array()
-        .expect("the answer carries lines");
-    assert_eq!(
-        lines.len(),
-        3,
-        "exactly the three rows in the window: {answer}"
+        .expect("the answer carries lines")
+        .iter()
+        .map(|line| line.as_str().expect("a line is text").to_string())
+        .collect()
+}
+
+/// `read_back` answers with what the fold dropped in the brief's own form: the whole block of each clip in the window,
+/// on the video clock its head gives, with the `SEEN +s` stamps a frame answer copies. Read over the session's rows it
+/// answered on the session clock with no stamp to copy, and the 11-scaling model could not name its title slide.
+#[test]
+fn p_machine_briefmaxchars_s2_read_back_returns_the_folded_clips_whole_and_stamped() {
+    let clips = scaling_clips();
+    let folded = up::brief(&clips, &[], 300);
+    assert!(
+        !folded.contains("Title slide"),
+        "the fold dropped the title slide: {folded}"
     );
-    assert_eq!(parsed["from"], serde_json::json!(20.0));
-    assert_eq!(parsed["to"], serde_json::json!(30.0));
+    let answer = up::read_back(&clips, &[], 0.0, 92.0);
     assert_eq!(
-        lines[0].as_str().unwrap(),
-        format!("{} {}: {}", tools::mm_ss(21.0), "Ann", "inside the window"),
-        "stamped the way the brief stamps its own narration lines"
+        lines_of(&answer),
+        [
+            "CLIP 1 (at 00:00 in the video, 92.0 s): session 00:01\u{2013}01:33",
+            "  SEEN +2.6: New scene: outdoor shot, lecturer in front of a building",
+            "  SEEN +6.6: Lower-third gone; he looks down and begins speaking",
+            "  SEEN +14.4: Title slide fades in over the video: \"Scaling and Payment Channels\"",
+            "  SAID: SPEAKER_00: Guten Tag, ich begrüsse Sie ganz herzlich",
+        ],
+        "clip 1 whole, as the unfolded brief prints it: {answer}"
     );
+    let parsed: Value = serde_json::from_str(&answer).expect("JSON");
     assert_eq!(parsed["truncated"], serde_json::json!(false));
+    let unfolded = up::brief(&clips, &[], usize::MAX);
+    for line in lines_of(&answer) {
+        assert!(
+            unfolded.contains(&line),
+            "word for word the brief's line: {line}"
+        );
+    }
+
+    // The window is on the video clock: 95 s is inside clip 2 (01:32-01:40), whatever the session says.
+    let second = lines_of(&up::read_back(&clips, &[], 95.0, 96.0));
+    assert_eq!(
+        second[0],
+        "CLIP 2 (at 01:32 in the video, 8.0 s): session 01:33\u{2013}01:41"
+    );
+    assert!(
+        !second
+            .iter()
+            .any(|line| line.contains("CLIP 1") || line.contains("CLIP 3")),
+        "{second:?}"
+    );
+
+    // Narration in the window comes with it, stamped as the brief stamps it.
+    let narration = [entry(96.0, "the voice over clip two")];
+    let spoken = lines_of(&up::read_back(&clips, &narration, 95.0, 99.0));
+    assert!(
+        spoken.contains(&format!(
+            "  {}: the voice over clip two",
+            tools::mm_ss(96.0)
+        )),
+        "{spoken:?}"
+    );
 
     // An empty window is said, not left ambiguous.
-    let none: Value = serde_json::from_str(&up::read_back(&rows, 40.0, 50.0)).expect("JSON");
+    let none: Value =
+        serde_json::from_str(&up::read_back(&clips, &[], 200.0, 210.0)).expect("JSON");
     assert_eq!(none["lines"].as_array().expect("lines").len(), 0);
     let note = none["note"].as_str().expect("a note naming the window");
     assert!(
-        note.contains(&tools::mm_ss(40.0)) && note.contains(&tools::mm_ss(50.0)),
+        note.contains(&tools::mm_ss(200.0)) && note.contains(&tools::mm_ss(210.0)),
         "the note names the seconds it looked between: {note}"
-    );
-
-    // Past the cap the answer says it cut rows off rather than answering less than it was asked.
-    let many: Vec<SessionLine> = (0..(naivepost::narrate_pass::GET_LINES_MAX_ROWS + 5))
-        .map(|i| row(i as f64, i as f64 + 0.5, "Ann", &format!("line {i}")))
-        .collect();
-    let capped: Value = serde_json::from_str(&up::read_back(&many, 0.0, 1e6)).expect("JSON");
-    assert_eq!(
-        capped["lines"].as_array().expect("lines").len(),
-        naivepost::narrate_pass::GET_LINES_MAX_ROWS,
-        "one row cap, the one narrate_pass already sets"
-    );
-    assert_eq!(
-        capped["truncated"],
-        serde_json::json!(true),
-        "and it is admitted: {capped}"
     );
 }
 
-/// THE wire proof: the live `youtube` call answers `get_lines` itself. The fake LLM asks for the
-/// window on round 1, the program answers from the rows it was handed, and the SECOND request the
-/// fake receives carries that answer back — so the folded brief's instruction leads somewhere.
+/// Whole clips up to the row cap the app already has, and where to ask next; one clip longer than the cap still comes
+/// whole, so asking again from `next_from` always moves on.
+#[test]
+fn p_machine_briefmaxchars_s2_read_back_stops_at_a_clip_and_says_where_to_go_on() {
+    let max = naivepost::narrate_pass::GET_LINES_MAX_ROWS;
+    let clips = clips_with(10, 5); // ten lines a clip: four clips fit in forty
+    let answer = up::read_back(&clips, &[], 0.0, 1e6);
+    let parsed: Value = serde_json::from_str(&answer).expect("JSON");
+    let lines = lines_of(&answer);
+    assert_eq!(count(&lines.join("\n"), "CLIP "), max / 10, "{answer}");
+    assert_eq!(parsed["truncated"], serde_json::json!(true));
+    assert_eq!(
+        parsed["next_from"],
+        serde_json::json!(clips[max / 10].at_output)
+    );
+    let onward = lines_of(&up::read_back(&clips, &[], clips[max / 10].at_output, 1e6));
+    assert!(
+        onward[0].starts_with(&format!("CLIP {} ", max / 10 + 1)),
+        "{onward:?}"
+    );
+
+    let long = clips_with(2, max);
+    let first = lines_of(&up::read_back(&long, &[], 0.0, 1e6));
+    assert_eq!(
+        first.len(),
+        1 + 2 * max,
+        "the first clip whole, though over the cap"
+    );
+}
+
+/// THE wire proof: the live `youtube` call answers `get_lines` itself, in the brief's own form, and the next request
+/// shows the model the call it made and ties the answer to it.
 #[test]
 fn p_machine_briefmaxchars_s2_the_live_upload_call_answers_get_lines_over_the_wire() {
     let llm = FakeLlm::start(vec![
-        tool_calls(&[("get_lines", serde_json::json!({ "from": 20.0, "to": 30.0 }))]),
+        tool_calls(&[("get_lines", serde_json::json!({ "from": 0.0, "to": 92.0 }))]),
         tool_calls(&[
             (
                 "set_title",
@@ -505,24 +593,20 @@ fn p_machine_briefmaxchars_s2_the_live_upload_call_answers_get_lines_over_the_wi
         tool_calls(&[("finish", serde_json::json!({}))]),
     ]);
     let scene = fixture("get_lines", &llm.url());
-    let rows = vec![
-        row(2.0, 4.0, "Ann", "before the window"),
-        row(21.0, 22.0, "Ann", "the line the fold dropped"),
-        row(29.0, 29.5, "Ben", "the last one asked for"),
-        row(80.0, 81.0, "Ben", "well past it"),
-    ];
+    let clips = scaling_clips();
     let moments = [1.0f64];
-    let starts = [0.0f64];
+    let starts = [0.0f64, 92.0, 100.0];
     let frames = call::Frames {
         moments: &moments,
         starts: &starts,
         interval: 1.0,
-        lines: &rows,
+        clips: &clips,
+        narration: &[],
     };
     let collected = call::call(
         &scene.tree,
         "",
-        "THE FINISHED VIDEO: 1 clips, 0:12 long. (folded \u{2014} read the rest with get_lines)",
+        &up::brief(&clips, &[], 300),
         &empty(),
         &frames,
         false,
@@ -531,31 +615,11 @@ fn p_machine_briefmaxchars_s2_the_live_upload_call_answers_get_lines_over_the_wi
     )
     .expect("the fake answers");
 
-    // (a) the read was ANSWERED, not refused as an unknown tool.
+    // (a) the read was ANSWERED with the stamped line the fold dropped.
     let said = collected.answers.join("\n");
     assert!(
-        !said.contains("no such tool"),
-        "the fold's escape hatch fell through: {said}"
-    );
-    let expected = format!(
-        "{} {}: {}",
-        tools::mm_ss(21.0),
-        "Ann",
-        "the line the fold dropped"
-    );
-    assert!(
-        collected
-            .answers
-            .iter()
-            .any(|answer| answer.contains(&expected)),
+        said.contains("SEEN +14.4: Title slide fades in"),
         "the read-back carries the stamped line: {said}"
-    );
-    assert!(
-        !collected
-            .answers
-            .iter()
-            .any(|answer| answer.contains("well past it")),
-        "the window bounded the answer: {said}"
     );
     assert_eq!(
         collected.publish.thumb_title, "A title that fits",
@@ -563,28 +627,46 @@ fn p_machine_briefmaxchars_s2_the_live_upload_call_answers_get_lines_over_the_wi
     );
     assert_eq!(collected.publish.description, "the description body");
 
-    // (b) the second request carried the tool result back, and still offered the tool. The fake
-    // records every request in order and the call is synchronous, so all rounds are recorded by now.
+    // (b) the second request carried the tool result back, tied to the call the model made, and still offered it.
     let bodies: Vec<String> = drain_bodies(&llm);
     assert!(
         bodies.len() >= 2,
         "the call made at least two requests: {}",
         bodies.len()
     );
-    let second = &bodies[1];
-    assert!(
-        roles_of(second).contains(&"tool".to_string()),
-        "the follow-up request carried no tool result back: {:?}",
-        roles_of(second)
+    let second: Value = serde_json::from_str(&bodies[1]).expect("JSON");
+    let messages = second["messages"].as_array().expect("messages");
+    let asked = messages
+        .iter()
+        .find(|m| m["role"] == "assistant")
+        .expect("the model's own turn went back");
+    let call_sent = &asked["tool_calls"][0];
+    assert_eq!(call_sent["function"]["name"], "get_lines", "{asked}");
+    assert_eq!(
+        serde_json::from_str::<Value>(call_sent["function"]["arguments"].as_str().unwrap())
+            .unwrap(),
+        serde_json::json!({ "from": 0.0, "to": 92.0 })
+    );
+    let answer = messages
+        .iter()
+        .find(|m| m["role"] == "tool")
+        .expect("the follow-up request carried the tool result back");
+    assert_eq!(
+        answer["tool_call_id"], call_sent["id"],
+        "the answer is tied to its call"
     );
     assert!(
-        second.contains("the line the fold dropped"),
-        "the answer the model was owed is missing from its next request: {second}"
+        answer
+            .to_string()
+            .contains("SEEN +14.4: Title slide fades in"),
+        "the answer the model was owed is in its next request: {answer}"
     );
     assert!(
-        offered_names(second).iter().any(|name| name == "get_lines"),
+        offered_names(&bodies[1])
+            .iter()
+            .any(|name| name == "get_lines"),
         "get_lines stopped being offered mid-conversation: {:?}",
-        offered_names(second)
+        offered_names(&bodies[1])
     );
     assert_eq!(llm.served(), 3, "read, write, finish — three rounds");
 }
@@ -597,4 +679,55 @@ fn drain_bodies(llm: &FakeLlm) -> Vec<String> {
         out.push(seen.body);
     }
     out
+}
+
+/// The fold goes on until the brief fits: FOLDED_LINES a clip, then fewer, down to the clip headings alone. A fixed
+/// fold of 3 left 11-scaling's 79 clips at about 80 000 characters, over the budget beside a 45 000-character script
+/// (2026-11-20, "youtube: prompt is over the budget: 164270 chars against 120000").
+#[test]
+fn p_machine_briefmaxchars_s1_the_fold_goes_on_until_the_brief_fits() {
+    let clips = clips_with(4, 6);
+    let three = up::brief(&clips, &[], unbounded_estimate(&clips, &[]) - 1);
+    assert_eq!(count(&three, "  SAID: "), 4 * up::FOLDED_LINES);
+    // A bound just under the three-line fold: two lines a clip, and still inside the bound.
+    let bound = three.chars().count() - 1;
+    let two = up::brief(&clips, &[], bound);
+    assert_eq!(count(&two, "  SAID: "), 4 * 2, "{two}");
+    assert!(two.chars().count() <= bound);
+    // Nothing fits: the clip headings alone, each still saying where the rest is.
+    let heads = up::brief(&clips, &[], 1);
+    assert_eq!(count(&heads, "  SAID: "), 0, "{heads}");
+    assert_eq!(count(&heads, "  SEEN"), 0);
+    assert_eq!(count(&heads, "CLIP "), 4, "every clip is still named");
+    assert_eq!(count(&heads, "  (folded \u{2014} get_lines from "), 4);
+}
+
+/// The brief's bound is what the request has left: the prompt's budget less the system message, the User Context
+/// sent ahead of the brief, and room for the reads that come back on later rounds.
+#[test]
+fn p_machine_briefmaxchars_s1_the_brief_is_bounded_by_what_the_request_has_left() {
+    use naivepost::produce_upload_call::{brief_budget, user, READ_ROOM_CHARS};
+    let system = "s".repeat(7_000);
+    let context = "c".repeat(45_000);
+    let around = system.len() + user(&context, "x").chars().count();
+    assert_eq!(
+        brief_budget(&system, &context),
+        naivepost::llm_budget::PROMPT_MAX_CHARS - around - READ_ROOM_CHARS
+    );
+    // A brief built to that bound and sent with them is inside the budget, with the room for reads to spare.
+    let budget = brief_budget(&system, &context);
+    assert!(
+        system.len() + user(&context, &"b".repeat(budget)).chars().count() + READ_ROOM_CHARS
+            <= naivepost::llm_budget::PROMPT_MAX_CHARS + 1
+    );
+    // Never more than the brief's own bound, and nothing at all when the context alone fills the request.
+    assert_eq!(
+        brief_budget("", ""),
+        up::BRIEF_MAX_CHARS.min(
+            naivepost::llm_budget::PROMPT_MAX_CHARS
+                - READ_ROOM_CHARS
+                - user("", "x").chars().count()
+        )
+    );
+    assert_eq!(brief_budget("", &"c".repeat(200_000)), 0);
 }

@@ -49,7 +49,6 @@ fn project(root: &Path) -> PathBuf {
 #[test]
 fn sec_03_shell_every_surface_answers_real_clicks() {
     common::pin_private_cwd();
-    std::env::remove_var("NAIVEPOST_PLAYER");
     let root = common::temp_dir("shell-real-input");
     let dir = project(&root);
     common::one_app_round(move |app| {

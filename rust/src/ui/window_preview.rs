@@ -137,6 +137,8 @@ pub fn set_preview_state(cut_only: bool, reviewing: bool, transport: run::Transp
 /// `runs` are [`crate::timeline::filmed_runs`]; nothing filmed means nothing to start at.
 /// The player's `Transport` is deliberately NOT pushed into [`run::RunBar`], which tracks a *run*, not a preview transport.
 pub fn press_play_recording(window: &adw::ApplicationWindow, runs: &[(f64, f64)]) -> Press {
+    // F3.8 S5: what is typed and still inside its pause lands first, so the preview plays the edited value.
+    crate::ui::cut_form_live::flush(window);
     let Some(status) = find_status(window.upcast_ref()) else {
         panic!("the window has no status line");
     };
@@ -174,6 +176,9 @@ pub fn preview_volume_scale(window: &adw::ApplicationWindow) -> Option<gtk::Scal
 /// The seam F2.2's ▶✂ calls: [`cut_play::pressed`] decides whether the press switches to the cut, ends a review or toggles; this forwards it and paints only what the answer says.
 /// `segs` ([`crate::cut::Cut::segs`]) are not yet reachable from the window, so an empty list is what the button knows: the S1 refusal.
 pub fn press_play_cut(window: &adw::ApplicationWindow, cut: &cut::Cut) -> cut_play::Pressed {
+    // F3.8 S5: a typed answer still inside its pause lands first; the cut handed in was read before it did.
+    let landed = crate::ui::cut_form_live::flush(window).then(newest_review_cut);
+    let cut = landed.as_ref().unwrap_or(cut);
     let Some(status) = find_status(window.upcast_ref()) else {
         panic!("the window has no status line");
     };
@@ -187,7 +192,7 @@ pub fn press_play_cut(window: &adw::ApplicationWindow, cut: &cut::Cut) -> cut_pl
     }
     // A row release already printed above keeps the line; otherwise this press's sentence goes there.
     match &pressed {
-        // S2/S3: both change what the clock means or what is playing, so both get a sentence, and ▶✂ owns the sound player, so the press starts it (`cut_play_back::cue_clips` has no other door).
+        // S2/S3: both change what the clock means or what is playing, so both get a sentence, and ▶✂ owns the player, so the press starts it (`cut_cut_play::cue_running` has no other door).
         cut_play::Pressed::SwitchedToCut { status: line, .. } => {
             crate::ui::cut_cut_play::cue_running(window, preview_playhead());
             if released.is_none() {
@@ -245,6 +250,9 @@ pub fn newest_review_cut() -> cut::Cut {
 
 /// The seam F2.3's ▶✂✂ calls: [`cut_review::pressed`] decides start, refusal or pause-and-end; the answer goes to `cut_review_play::answer_press`. Every sentence comes from `cut_review`.
 pub fn press_review_cuts(window: &adw::ApplicationWindow, cut_: &cut::Cut) -> cut_review::Pressed {
+    // F3.8 S5: a typed answer still inside its pause lands first; the cut handed in was read before it did.
+    let landed = crate::ui::cut_form_live::flush(window).then(newest_review_cut);
+    let cut_ = landed.as_ref().unwrap_or(cut_);
     let Some(status_line) = find_status(window.upcast_ref()) else {
         panic!("the window has no status line");
     };

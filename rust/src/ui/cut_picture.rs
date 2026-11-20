@@ -225,17 +225,18 @@ pub fn refresh(window: &adw::ApplicationWindow) -> bool {
     };
     // The frames on disk carry the FILE's own stamps, so the line's session second has to be
     // converted before it can pick one.
+    // Same rule one door down: under a stop the panel shows the held frame, so that is the second asked for; a shift
+    // that moves the picture reads it on in the file, as the playing preview does (F3.13, 2026-11-20).
+    let shown = crate::cut_speed_play::picture_second(
+        &ui::window::newest_review_cut().fx,
+        ui::line_position().t,
+    );
     let at = timeline::local_at(
-        // Same rule one door down: under a stop the panel shows the held frame, so that is the
-        // second asked for.
-        crate::cut_speed_play::picture_second(
-            &ui::window::newest_review_cut().fx,
-            ui::line_position().t,
-        ),
+        shown,
         recording.start,
         0.0,
         timeline::shift_of(&ui::window::newest_review_cut(), &base),
-    );
+    ) + picture_lead(shown);
     CUT_PAGE.with(
         |CutPage {
              preview_asked: slot,
@@ -324,37 +325,27 @@ pub fn picture_source(t: f64) -> Option<(timeline::Recording, f64)> {
     Some((recording, local))
 }
 
+/// F3.13 (2026-11-20): how far the preview's camera picture is read ahead of the session clock at `t` — a shift
+/// that moves the picture ([`crate::fx_audio_shift::lead_at`]), on the row [`picture_source`] shows.
+pub fn picture_lead(t: f64) -> f64 {
+    let cut_ = ui::window::newest_review_cut();
+    crate::fx_audio_shift::lead_at(&cut_.segs, &cut_.fx, ui::preview_row() as i32, t)
+}
+
+/// [`picture_source`] as the preview SHOWS it: the second of the recording's file its picture is read at, moved on by
+/// [`picture_lead`] (never before the file's first second), and that lead.
+pub fn shown_source(t: f64) -> Option<(timeline::Recording, f64, f64)> {
+    let (recording, local) = picture_source(t)?;
+    let lead = picture_lead(t);
+    Some((recording, (local + lead).max(0.0), lead))
+}
+
 pub fn recording_at(
     recordings: &[timeline::Recording],
     row: usize,
     t: f64,
 ) -> Option<&timeline::Recording> {
-    let rows = timeline::rows_for(recordings, &ui::window::newest_review_cut());
-    let on_row: Vec<&timeline::Recording> = recordings
-        .iter()
-        .zip(rows)
-        .filter(|(_, at)| *at == row)
-        .map(|(recording, _)| recording)
-        .collect();
-    let pool: Vec<&timeline::Recording> = if on_row.is_empty() {
-        recordings.iter().collect()
-    } else {
-        on_row
-    };
-    let distance = |r: &timeline::Recording| {
-        if t < r.start {
-            r.start - t
-        } else if t > r.end {
-            t - r.end
-        } else {
-            0.0
-        }
-    };
-    pool.into_iter().min_by(|a, b| {
-        distance(a)
-            .partial_cmp(&distance(b))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    })
+    timeline::recording_on_row(recordings, &ui::window::newest_review_cut(), row, t)
 }
 
 fn session_tree() -> Option<layout::Tree> {

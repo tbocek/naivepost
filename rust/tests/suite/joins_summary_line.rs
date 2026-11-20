@@ -250,7 +250,8 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_s
         answered.outcome,
         naivepost::joins::Outcome::Applied {
             before: 2,
-            after: 0
+            after: 0,
+            leave: 0
         },
         "and it repaired the seam by taking take-a's last two words"
     );

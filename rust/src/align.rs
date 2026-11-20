@@ -778,7 +778,9 @@ where
                         Ok(words) => words,
                         Err(err) => {
                             // The shape is unknown until a server answers, so what came back is written down.
-                            self.out.logs.push(unreadable_log(&err, &answer.to_string()));
+                            self.out
+                                .logs
+                                .push(unreadable_log(&err, &answer.to_string()));
                             last = err;
                             continue;
                         }

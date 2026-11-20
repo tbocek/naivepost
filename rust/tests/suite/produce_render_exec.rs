@@ -1380,7 +1380,9 @@ fn f5_2_s8_the_mux_reads_every_track_sheet_it_names() {
         subtitles: Subtitles::TrackInFile,
         ..Default::default()
     };
-    let cues = common::produce_cues_for_test(vec!["German".to_string()]);
+    let mut cues = common::produce_cues_for_test(vec!["German".to_string()]);
+    // The session is spoken in English: the original track is tagged as English (2026-11-20: it went out `und`).
+    cues.session_language = "en".to_string();
     let (tree, run) = run_over(
         "s8-tracks",
         vec![common::seg(0.0, 10.0)],
@@ -1412,6 +1414,11 @@ fn f5_2_s8_the_mux_reads_every_track_sheet_it_names() {
         mux.windows(2)
             .any(|w| w == ["-metadata:s:s:1", "language=deu"]),
         "and tagged as German: {mux:?}"
+    );
+    assert!(
+        mux.windows(2)
+            .any(|w| w == ["-metadata:s:s:0", "language=eng"]),
+        "the original track is tagged with the session's own language: {mux:?}"
     );
 }
 
@@ -1824,6 +1831,111 @@ fn f5_2_s5_a_footage_clip_is_cut_from_its_own_recording() {
             "with no lane and no line there is nothing to mix, so no mix: {graph}"
         );
     }
+}
+
+/// f5_2_s5_each_scene_is_cut_from_its_own_camera — two cameras film the SAME hour (05 F2.10), the second listed first
+/// in the project as in the interview (`cam2` before `cam1.deblurred`), and the cut pins each to its row. Each clip's
+/// encode opens the camera its scene is shown from (`Seg::cam`), as the Cut page's picture does
+/// (`timeline::recording_on_row`). 2026-11-20: the render took the first recording holding the second, so the whole
+/// interview came out from one camera.
+#[test]
+fn f5_2_s5_each_scene_is_cut_from_its_own_camera() {
+    let (_root, tree) = common::tree_in("s5-own-camera");
+    let (host, guest) = ("cam2", "cam1.deblurred");
+    let project = naivepost::project::Project {
+        sources: [host, guest]
+            .iter()
+            .map(|name| Source {
+                path: format!("project:sources/{name}.mkv"),
+                footage: true,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let shown_from = |s: f64, e: f64, cam: i32| Seg {
+        cam,
+        ..common::seg(s, e)
+    };
+    let mut cut = cut_of(vec![
+        shown_from(10.0, 20.0, 1),
+        shown_from(20.0, 30.0, 0),
+        shown_from(30.0, 40.0, 1),
+    ]);
+    cut.rows.insert(guest.to_string(), 0);
+    cut.rows.insert(host.to_string(), 1);
+    let recordings: Vec<naivepost::timeline::Recording> = [host, guest]
+        .iter()
+        .map(|name| naivepost::timeline::Recording {
+            base: name.to_string(),
+            start: 0.0,
+            end: 100.0,
+        })
+        .collect();
+    let snap = naivepost::ui::produce_snapshot::gather(
+        &tree,
+        &cut,
+        &Default::default(),
+        &project,
+        &recordings,
+        Default::default(),
+    );
+    let run = flow::snapshot(
+        Some(cut),
+        &tree,
+        vec![],
+        Default::default(),
+        &project,
+        None,
+        String::new(),
+    );
+    let seen: std::sync::Arc<std::sync::Mutex<Vec<exec::Command>>> = Default::default();
+    let held = seen.clone();
+    naivepost::produce_translate::set_spawn_for_test(std::sync::Arc::new(
+        move |command: &exec::Command| {
+            held.lock().unwrap().push(command.clone());
+            let out = command
+                .argv
+                .iter()
+                .position(|arg| arg == "-o")
+                .and_then(|at| command.argv.get(at + 1))
+                .or(command.argv.last());
+            if let Some(out) = out {
+                let path = Path::new(out);
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = std::fs::write(path, b"a rendered file of some length");
+            }
+            Ok(())
+        },
+    ));
+    let made = naivepost::ui::produce_snapshot::render_half(&run, &snap);
+    assert!(made.ok, "the press came back clean: {made:?}");
+    let commands = seen.lock().unwrap().clone();
+    let opened: Vec<String> = commands
+        .iter()
+        .filter(|c| c.step == "clip")
+        .map(|command| {
+            let input = command
+                .argv
+                .iter()
+                .position(|a| a == "-i")
+                .expect("an input");
+            command.argv[input + 1].clone()
+        })
+        .collect();
+    let file_of = |name: &str| {
+        tree.dir()
+            .join(format!("sources/{name}.mkv"))
+            .to_string_lossy()
+            .to_string()
+    };
+    assert_eq!(
+        opened,
+        vec![file_of(host), file_of(guest), file_of(host)],
+        "each scene is cut from the camera it is shown from, not from the first camera listed"
+    );
 }
 
 /// f5_2_s5_a_heard_lane_is_mixed_into_the_bed — §S5's "lane bed": a separate recording running under the clip (a

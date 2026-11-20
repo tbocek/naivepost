@@ -157,38 +157,96 @@ fn f2_12_s5_a_lane_adds_a_row_to_the_band() {
     );
 }
 
-/// F2.12 S5 (`overwriting → replaces those seconds`): an OVER card's seconds are GONE from the footage, and
-/// the band says so — the ink under the card is the dropped-stretch grey, not the footage green.
+/// F2.12 S5 (2026-11-19, the user: "make only the box around the text, not the whole violet"): a card laid OVER the
+/// footage is drawn as a violet FRAME round its seconds with its name plate along the top — nothing is filled inside
+/// it, so the thumbnails it stands over show through. One laid over two scenes is ONE frame across both, with no
+/// edge where the scenes meet. (First rewrite: a violet block over a dark "eaten" ground hid the pictures.)
 #[test]
-fn f2_12_s5_an_over_card_eats_the_footage_it_covers() {
+fn f2_12_s5_an_over_card_is_a_frame_with_its_name_not_a_filled_block() {
     let plain = scene();
-    let mut eaten = scene();
-    eaten.segs.push(over_card(40.0, 45.0, "assets/tier.svg"));
-    let y = head_px(&plain) + 20;
-    // 40..45 s; sample the middle of the eaten stretch.
-    let kept = rgb(&painted(&plain).0, painted(&plain).1, x_at(42.5), y);
-    let gone = rgb(&painted(&eaten).0, painted(&eaten).1, x_at(42.5), y);
-    assert_ne!(
-        gone, kept,
-        "the same second reads differently once a card replaced it: {kept:?} -> {gone:?}"
-    );
-    // The eaten stretch is the dropped-stretch grey with the card's violet laid over it at 0.6 alpha: the
-    // result is neither the footage green nor the plain card violet, and that mixture IS the claim "these
-    // seconds are gone and something else is on them".
+    // The cut as Insert writes it: the card's seconds replace the footage's, one piece per scene it covers.
+    let mut over = scene();
+    over.segs = vec![
+        Seg {
+            s: 0.0,
+            e: 40.0,
+            ..Default::default()
+        },
+        over_card(40.0, 50.0, "assets/tier.svg"),
+        Seg {
+            cam: 0,
+            split: true,
+            ..over_card(50.0, 60.0, "assets/tier.svg")
+        },
+        Seg {
+            s: 60.0,
+            e: 100.0,
+            ..Default::default()
+        },
+    ];
+    // The same seconds with nothing kept on them: the row's own ground, which the frame must leave alone inside it.
+    let mut bare_row = scene();
+    bare_row.segs = vec![over.segs[0].clone(), over.segs[3].clone()];
+    let (plain_px, plain_stride, _) = painted(&plain);
+    let (bare_px, bare_stride, _) = painted(&bare_row);
+    let (over_px, over_stride, height) = painted(&over);
+    let top = head_px(&over);
+    let plate_y = top + 7;
+    let body_y = top + 30;
+    assert!(body_y < height, "the sample sits on the picture row");
+    let violet = |(r, g, b): (u8, u8, u8)| r > g + 30 && b > g + 50;
+    // Inside the frame, away from its edges and under its plate: the picture row itself — not filled, not tinted as
+    // the camera's kept footage (it is not a section), and no scene edge where its two pieces meet at 50 s.
+    for t in [43.0, 45.0, 50.0, 55.0, 57.0] {
+        let inside = rgb(&over_px, over_stride, x_at(t), body_y);
+        let bare = rgb(&bare_px, bare_stride, x_at(t), body_y);
+        assert_eq!(
+            inside, bare,
+            "no fill inside the frame at {t} s: {inside:?} where the row is {bare:?}"
+        );
+        assert!(!violet(inside), "not violet inside at {t} s: {inside:?}");
+    }
+    // Its two side edges are violet, top to bottom of the row; the scene boundary at 50 s inside it is not an edge.
+    for x in [x_at(40.0) + 1, x_at(60.0) - 2] {
+        let edge = rgb(&over_px, over_stride, x, body_y);
+        assert!(violet(edge), "a violet edge at x {x}: {edge:?}");
+    }
+    let middle = rgb(&over_px, over_stride, x_at(50.0), body_y);
     assert!(
-        gone.0 > gone.1 && gone.2 > gone.1,
-        "grey under violet, not footage green: {gone:?}"
+        !violet(middle),
+        "one frame across the two scenes: {middle:?}"
     );
+    // The name plate along the top: violet, from its start, with the file's name in white on it.
+    let plate = rgb(&over_px, over_stride, x_at(40.0) + 30, plate_y - 4);
+    assert!(violet(plate), "the plate is violet: {plate:?}");
+    let lettered = (x_at(40.0) + 4..x_at(40.0) + 40)
+        .flat_map(|x| (plate_y - 5..plate_y + 5).map(move |y| (x, y)))
+        .filter(|&(x, y)| {
+            let (r, g, b) = rgb(&over_px, over_stride, x, y);
+            r > 220 && g > 220 && b > 220
+        })
+        .count();
+    assert!(lettered > 10, "white letters on the plate: {lettered} px");
+    // On the kept bar its seconds are one violet bar, not a green section of their own, and no grip where its two
+    // pieces meet ("the violet part has a green marking, but this is not a section").
+    let bar_y = (naivepost::cut_trim::RULER_H + tracks::SELECTION_BAND_PX / 2.0) as i32;
+    let green = |(r, g, b): (u8, u8, u8)| g > r + 20 && g > b + 20;
     assert!(
-        gone.0 < 240 && gone.2 < 240,
-        "not bare white — the gap is painted: {gone:?}"
+        green(rgb(&plain_px, plain_stride, x_at(45.0), bar_y)),
+        "a kept scene is green on the bar"
     );
-    // Footage outside the card is untouched by the card's presence.
-    let outside_kept = rgb(&painted(&plain).0, painted(&plain).1, x_at(10.0), y);
-    let outside_gone = rgb(&painted(&eaten).0, painted(&eaten).1, x_at(10.0), y);
+    for t in [43.0, 49.8, 50.0, 50.2, 57.0] {
+        let bar = rgb(&over_px, over_stride, x_at(t), bar_y);
+        assert!(
+            violet(bar) && !green(bar),
+            "violet on the bar at {t} s: {bar:?}"
+        );
+    }
+    // Footage outside the frame is untouched by it.
     assert_eq!(
-        outside_gone, outside_kept,
-        "only the covered seconds changed"
+        rgb(&over_px, over_stride, x_at(10.0), body_y),
+        rgb(&plain_px, plain_stride, x_at(10.0), body_y),
+        "only the frame and its plate were drawn"
     );
 }
 

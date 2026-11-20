@@ -8,6 +8,7 @@ pub mod chooser_hold;
 /// §05-cut#1-screen — the Cut page's two drawing areas: the track band that paints every §1 mark,
 /// and the playhead's own layer.
 pub mod cut_colours;
+pub mod cut_effect_edge;
 /// §05-cut#1-screen "Pictures" — the film strip's pictures cut on the fly from the recording,
 /// cached in temp.
 pub mod cut_film_cache;
@@ -15,6 +16,7 @@ pub mod cut_film_cache;
 /// rule (`One thing held at a time`) binds across an edge, a clip and an effect instead of three
 /// independent slots.
 pub mod cut_hand;
+pub mod cut_insert_edge;
 pub mod cut_sound_plate;
 pub mod cut_tracks;
 pub mod cut_tracks_draw;
@@ -120,11 +122,11 @@ pub mod wave_snap;
 /// §05-cut#1-screen "Tracks" — the marks a hand presses on the band (each ✕, the fold badges, the
 /// gutter's switches, the scene's lens and speaker), drawn there and answered by a press there.
 pub mod cut_band_marks;
-/// F3.8 S1/S2/S3 — the effects-lane bar's own drag gesture: when a press is a click, when it picks
-/// the band up, and how far the hand may take it.
+/// F3.8 S1/S2 — a press on the middle of an effect's bar on the band: when it is a click, when it
+/// picks the effect up, and how far the hand may take it.
 pub mod cut_band_press;
 pub mod cut_band_rows;
-/// F2.8 on the painted band: left drags a border, right drags a border or moves.
+/// F2.8 on the painted band: the left button drags a border.
 mod cut_band_trim;
 /// F2.10 cameras and hearing: the page half of the flow, split out of `window.rs`.
 mod cut_cameras;
@@ -135,10 +137,11 @@ pub mod cut_card_preview;
 /// §06-effects#2-the-lane-and-the-preview — whether a lane bar earns its dashed debt tail, and the
 /// class it wears.
 pub mod cut_debt_tail;
-/// §F3.8 S5: the one closing row every effect form ends with — Apply, Cancel, and the note under
-/// them.
+/// §F3.8 S5: what every effect form shares — the note at its foot, the typing pause, the Esc door.
 pub mod cut_form_buttons;
 pub mod cut_form_frame;
+/// §F3.8 S5: the one door every effect form's answers write through, in place and with one Undo per visit.
+pub mod cut_form_live;
 /// §06-effects#2-the-lane-and-the-preview — the ink ON a lane bar: the wash, the kind's mark and
 /// its short line, painted by one pure cairo function so a test can sample the pixels without a
 /// window.
@@ -250,14 +253,11 @@ mod window_run_press;
 /// row's free width.
 pub mod window_run_scroller;
 mod window_selection;
-mod window_session;
-/// §1's tab row: why the four tab words never ellipsize at the minimum window size.
-pub(crate) mod window_tabs;
-/// §F2.8 — trim and move on the track strip, the copy/paste hand and the lane press.
-pub mod window_trim_strip;
-// F3.8 S5: `say_kept` in `cut_form_buttons` logs the kept reading through the same window log the forms' Apply
-// sentences use, so the module that draws the footer also writes what the debounced commit says.
+/// F3.8 S1: the one door from a placed effect to its form, which then edits that record in place.
+pub use window_selection::open_effect_form;
 mod clip_pass;
+/// F3.13 ⇆ Audio shift by hand — the press, the form, the live answers.
+pub mod cut_audio_shift_hand;
 /// F2.2 ▶✂'s page half: the button's grey (S1) and ⏸ face, and the ✂ clock's tooltip.
 pub mod cut_cut_play;
 /// F3.11 ✨ Decorations: the pass's own half of the shell — read the page, telephone, write back.
@@ -279,7 +279,7 @@ pub mod cut_record_play;
 pub mod cut_review_play;
 /// F2.10: the session's recordings — stamped names, hand shifts and probed lengths.
 pub mod cut_session;
-/// F3.5 ▨ SVG drawing by hand: the page half of the flow, split out of `window.rs`.
+/// F3.5 ▨ Image (drawing or picture) by hand: the page half of the flow, split out of `window.rs`.
 mod cut_speed_hand;
 /// F3.10 ⏩ Speeds: the pass's own half of the shell — read the page, telephone, write back.
 pub mod cut_speeds_pass;
@@ -296,6 +296,8 @@ mod cut_volume_hand;
 /// F3.6 S5: the door that hands a PAUSED second's gain to the footage leg, so a parked line inside
 /// a raised passage is heard at that loudness.
 pub mod cut_volume_hear;
+/// F3.13's time stepper: an entry with − and +, banded steps.
+pub mod ms_stepper;
 mod narrate_lines;
 /// F4.7 (**Text**) — the row's text box: what a typed tag does to the line, and when it reaches
 /// disk.
@@ -331,17 +333,22 @@ mod window_project;
 mod window_review;
 /// F0.8's Save door — where a press of Save goes and the dialog that names the project.
 mod window_save;
+mod window_session;
 /// §1's bottom band: how tall the run-bar row + log header are, and where those controls get drawn.
 pub mod window_shot;
 mod window_surfaces;
+/// §1's tab row: why the four tab words never ellipsize at the minimum window size.
+pub(crate) mod window_tabs;
+/// §F2.8 — trim and move on the track strip, the copy/paste hand and the lane press.
+pub mod window_trim_strip;
 
 pub use settings::badge;
-// F3.5 ▨ SVG drawing by hand: the doors this shell and the widget tests call, under the `ui::`
+// F3.5 ▨ Image (drawing or picture) by hand: the doors this shell and the widget tests call, under the `ui::`
 // names they always had (they lived in `window.rs` until they moved to `cut_svg`).
 pub use cut_svg::{
-    press_svg_apply, raster_of, release_svg_arm_only, svg_armed, svg_chooser_asks_for_test,
-    svg_chosen, svg_chosen_file, svg_drag_ended, svg_drag_ended_with_source, svg_form_open,
-    svg_raster_state, swap_svg_file,
+    land_svg_form, press_svg_esc, raster_of, release_svg_arm_only, svg_armed,
+    svg_chooser_asks_for_test, svg_chosen, svg_chosen_file, svg_drag_ended,
+    svg_drag_ended_with_source, svg_form_open, svg_raster_state, swap_svg_file,
 };
 // §07-narrate#1-screen — the page's seams: the state it renders, the refresh that paints it, and
 // one function per press so a widget test can compare what the click printed with what the rule
@@ -420,7 +427,10 @@ pub use window::{switch_latch, tab_info_parts, view_stack};
 pub use window_policy::live_session_policy;
 // F3.12: the clamp seam, so a test can run "effects held to the cut as applied" by name and read
 // the same cut state `tests/suite/cut_clamped_to_cut.rs` checks.
-pub use cut_band_trim::{band_left_gesture_for_test, cursor_at as band_cursor_at};
+pub use cut_band_trim::{
+    band_left_gesture_for_test, band_motion_for_test, band_right_gesture_for_test,
+    cursor_at as band_cursor_at,
+};
 pub use cut_select_press::band_selection_gesture_for_test;
 pub use window::apply_mix;
 pub use window::clamp_effects_to_cut;
@@ -482,19 +492,22 @@ pub use window::delete_key_controller;
 pub use window::line_click_gesture;
 // F2.12: the insert button's wire, the form's seams and its read-back for tests.
 /// F3.7 Label by hand — the form's doors, so a test can press them the way the dropdown row does.
-pub use cut_label_hand::{label_form_open, press_label_item};
+pub use cut_label_hand::{label_form_open, land_label_form, press_label_esc, press_label_item};
 pub use cut_speed_hand::{
-    band_esc_controller, press_speed_item, speed_custom_rate_visible, speed_form_open,
+    band_esc_controller, land_speed_form, press_speed_esc, press_speed_item,
+    speed_custom_rate_visible, speed_form_open,
 };
 /// F3.6 Volume by hand — the form's doors, so a test can press them the way the dropdown row does.
-pub use cut_volume_hand::{paused_preview_gain, press_volume_item, volume_form_open};
+pub use cut_volume_hand::{
+    land_volume_form, paused_preview_gain, press_volume_esc, press_volume_item, volume_form_open,
+};
 pub use window::note_place;
 pub use window::press_effect_item;
 pub use window::press_zoom;
 pub use window::press_zoom_item;
 pub use window_insert::{
     answer_logos, close_insert_form, insert_asks_for_test, insert_chosen_with_length, insert_open,
-    logo_asks_for_test, press_insert, press_insert_apply, refresh_insert_button,
+    land_insert_form, logo_asks_for_test, press_insert, press_insert_esc, refresh_insert_button,
     visible_insert_form,
 };
 // F3.9 Captions proposed by the model: the pass's seams.
@@ -511,10 +524,11 @@ pub use cut_effects_pass::run_effects_pass_with_reply;
 /// F3.4 Text (caption) by hand, and F3.2's aspect door — the same seams, so a test presses them by
 /// name.
 pub use cut_text_hand::{
-    drag_text_edge, nudge_text_box, press_aspect, press_text_apply, press_text_cancel,
-    press_text_item, text_armed, text_drag_ended, text_drag_ended_with_source, text_form_open,
-    text_type_words,
+    drag_text_edge, land_text_form, nudge_text_box, press_aspect, press_text_esc, press_text_item,
+    text_armed, text_drag_ended, text_drag_ended_with_source, text_form_open, text_type_words,
 };
+pub use window::close_zoom_form;
+pub use window::land_zoom_form;
 pub use window::narrate_pulsed;
 pub use window::narrate_script_loaded;
 pub use window::narrate_stage;
@@ -522,8 +536,6 @@ pub use window::narrate_stages;
 pub use window::narrate_wrote;
 pub use window::note_zoom_place;
 pub use window::press_narrate_run;
-pub use window::press_zoom_apply;
-pub use window::press_zoom_cancel;
 pub use window::press_zoom_esc;
 pub use window::refresh_effects_lane;
 pub use window::refuse_narrate_run;
@@ -539,7 +551,6 @@ pub use window::PREVIEW_PANEL_H;
 pub use window::PREVIEW_PANEL_W;
 // F3.1's module-level seams: the press on the paused preview, and the plate beside the rect.
 pub use cut_verb_press::{press_add, press_delete_key, press_remove, press_split};
-pub use window::effects_lane_box;
 pub use window::history_key_controller;
 pub use window::note_edit;
 pub use window::press_clear_cut;
@@ -548,29 +559,20 @@ pub use window::press_undo;
 pub use window::reopen_history_on;
 pub use window::set_held_clip;
 pub use window::set_held_effect;
-// F2.8: the trim/move strip, its two gestures, and the seams that feed a right-press's ground.
+// F2.8: the trim strip and its gesture.
 pub use window::inputs_readout;
 pub use window::mark_narration_owed;
-pub use window::move_gesture;
-pub use window::open_folds;
 pub use window::outputs_folder_button;
 pub use window::outputs_label;
 pub use window::outputs_readout;
 pub use window::outputs_sentence;
-pub use window::press_move;
-pub use window::press_move_at;
-pub use window::press_scene;
 pub use window::press_trim_border;
 pub use window::preview_player;
 pub use window::publish_preview_transport;
 pub use window::register_preview_player_slot;
 pub use window::review_cut_shift;
-pub use window::right_press_took;
 pub use window::select_surface;
 pub use window::set_playhead;
-pub use window::set_press_band;
-pub use window::set_press_scene;
-pub use window::set_press_x;
 pub use window::set_preview_state;
 pub use window::tab_button;
 pub use window::tab_dimmed;
@@ -583,9 +585,6 @@ pub use window::APP_ID;
 pub use window::SELECT_SURFACE_PPS;
 // F3.8 Hold, move, resize, edit, remove: the lane's seams, so a test can fire a band press by name
 // and read the effect back through the same state the logic tests check.
-/// F3.8: the bar gesture's own doors — `wire_bar` is called from `refresh_effects_lane`, and the
-/// two state readers are what `drag_held_band` asks about the drag in flight.
-pub use cut_band_press::bar_gesture_for_test;
 pub use window::cut_bar_width_px;
 pub use window::drag_held_band;
 pub use window::live_form_answer_is_undo;

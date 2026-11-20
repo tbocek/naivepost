@@ -342,11 +342,6 @@ pub fn store_reply(tree: &Tree, key: &str, reply: &str) -> Result<(), String> {
     }
 }
 
-/// S4: how many were answered from the cache, phrased for S7.
-pub fn cached_note(cached: usize) -> String {
-    format!(", {cached} answered from the cache")
-}
-
 // ---- S5: the tools, through one door ---------------------------------------
 
 /// §3.2's prose floor: a reply written as the shipped prompt shows it ("EVENT [+14.2s]: …" lines and a
@@ -682,6 +677,39 @@ pub fn stage_log_for(tree: &Tree, lane: &str, alongside: &[(String, f64)]) -> Ve
         (crate::text_gate::HEARTBEAT_S, longest_heartbeat(tree, lane)),
         alongside,
     )
+}
+
+/// S1 at ▶ for every footage source at once: a refusal stays on its own line, and the plans are summed into
+/// one (a line a recording was 95 lines at the press of a resumed 11-scaling, 2026-11-20). A project with one
+/// planned source keeps that source's own line.
+pub fn plan_lines(tree: &Tree, lanes: &[String]) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut plans: Vec<(String, usize)> = Vec::new();
+    for lane in lanes {
+        let said = stage_log_for(tree, lane, &[]);
+        if let [only] = said.as_slice() {
+            let picked = picked_for(tree, lane, &frames_on_disk(&tree.frames_dir(lane)));
+            if *only == pick_log(base_of_lane(lane), &picked) {
+                plans.push((only.clone(), picked.len()));
+                continue;
+            }
+        }
+        lines.extend(said);
+    }
+    match plans.as_slice() {
+        [] => {}
+        [(line, _)] => lines.push(line.clone()),
+        _ => lines.push(format!(
+            ">>> describe: {} recordings, {} frames -> {} requests",
+            plans.len(),
+            plans.iter().map(|(_, frames)| frames).sum::<usize>(),
+            plans
+                .iter()
+                .map(|(_, frames)| crate::roles::vision_batches(*frames))
+                .sum::<usize>()
+        )),
+    }
+    lines
 }
 
 fn base_of_lane(lane: &str) -> &str {

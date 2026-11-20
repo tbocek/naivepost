@@ -70,6 +70,7 @@ fn name(kind: EffectKind) -> &'static str {
         EffectKind::Svg => "svg",
         EffectKind::Volume => "volume",
         EffectKind::Label => "label",
+        EffectKind::AudioShift => "audioshift",
     }
 }
 
@@ -122,7 +123,7 @@ fn caption(at: f64, words: &str) -> Fx {
 
 /// §2 (`Preview (paused)`): the panel carries a painted surface, and what that surface paints is
 /// `fx_lane::paused_scene`'s answer for the SAME cut the page holds — after a caption arrives through the
-/// caption's own Apply door and the line moves through the page's line door.
+/// caption form's own typed answers and the line moves through the page's line door.
 fn the_frame_paints_the_paused_scene(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     tape();
@@ -131,7 +132,7 @@ fn the_frame_paints_the_paused_scene(app: &adw::Application) {
         "the preview panel carries a painted surface, not four CSS plates"
     );
 
-    // Land a caption the way the widget does: arm ❝ Text, drop a box, type, Apply.
+    // Land a caption the way the widget does: arm ❝ Text, drop a box, type (the answers land, F3.8 S5).
     ui::note_place(true);
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 12.0 });
     click(&window, "effect-item-text");
@@ -152,13 +153,10 @@ fn the_frame_paints_the_paused_scene(app: &adw::Application) {
             entry.set_text("2.0");
         }
     }
-    settle();
-    click(&window, "text-apply-button");
-    assert_eq!(
-        ui::window_preview::newest_review_cut().fx.len(),
-        1,
-        "Apply placed the caption"
-    );
+    common::wait_until("the typed words and fade placed the caption", || {
+        let cut_ = ui::window_preview::newest_review_cut();
+        cut_.fx.len() == 1 && (cut_.fx[0].trans - 2.0).abs() < 1e-9
+    });
 
     // Stand the line ONE second into a caption that fades in over two (t 12.0, trans 2.0), so its own alpha
     // is halfway up. `paused_scene` is asked at the SAME seconds the painter reads off the page (13.0), or
@@ -525,18 +523,17 @@ fn only_the_scene_end_sound_gets_a_tail(app: &adw::Application) {
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 12.0 });
     ui::refresh_effects_lane(&window);
     settle();
-    let bar = widget(&window, "fx-bar-0");
     assert!(
-        bar.has_css_class("fx-debt-tail"),
-        "the scene-end bar wears the dashed tail"
+        ui::cut_debt_tail::on_band().contains(&0),
+        "the scene-end bar on the band wears the dashed tail"
     );
     seeded.fx[0].snd = "own".into();
     ui::seed_review_cut(&seeded);
     ui::refresh_effects_lane(&window);
     settle();
     assert!(
-        !widget(&window, "fx-bar-0").has_css_class("fx-debt-tail"),
-        "the class is REMOVED when the sound answer changes — a stale tail would be a claim about paid-off sound"
+        !ui::cut_debt_tail::on_band().contains(&0),
+        "the tail goes when the sound answer changes — a stale tail would be a claim about paid-off sound"
     );
     RAN_TAIL.store(true, Ordering::SeqCst);
     window.close();
@@ -548,45 +545,14 @@ fn cut_preview_frame_tail(cut: &Cut, index: usize, t: f64, tape: &[Recording]) -
     naivepost::ui::cut_debt_tail::tail_open(cut, index, t, tape)
 }
 
-// §2 / `spec/img/06-lane.png`: the lane sits directly beneath the preview frame — in the page's own child
-// order, `effects-lane` comes after `preview-panel`. That check lives in `lane_preview_widgets.rs`, whose
-// binary finishes; it is not run here.
-
-// §2 / `spec/img/06-lane.png`: the lane sits directly beneath the preview frame — in the page's own child
-// order, `effects-lane` comes after `preview-panel`. `lane_preview_widgets.rs` pins the same order from the
-// holder side; the check below pins it from the page box, which is the door `page_box` actually writes.
-
-/// §2's seat, seen from the page box rather than from the lane's own parent: walk the Cut page column's
-/// children and the lane is one step behind the panel it belongs under.
+/// §2 (2026-11-20): nothing is packed under the preview panel any more — the strip of effect bars that stood there
+/// is gone, and every effect is on the band's effects lane.
 fn the_lane_sits_under_the_panel(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     tape();
-    let lane_box = widget(&window, "effects-lane");
-    let page_box = lane_box
-        .parent()
-        .expect("the lane is packed in the page box");
-    let mut order: Vec<String> = Vec::new();
-    let mut child = page_box.first_child();
-    while let Some(node) = child {
-        order.push(node.widget_name().to_string());
-        child = node.next_sibling();
-    }
-    let panel_at = order
-        .iter()
-        .position(|n| n == "preview-panel")
-        .expect("the page drew the preview panel");
-    let lane_at = order
-        .iter()
-        .position(|n| n == "effects-lane")
-        .expect("effects-lane is in the page box");
     assert!(
-        lane_at > panel_at,
-        "the lane comes after the frame, got order {order:?}"
-    );
-    assert_eq!(
-        lane_at,
-        panel_at + 1,
-        "and immediately after it, got order {order:?}"
+        common::widget_in(&window, "effects-lane").is_none(),
+        "no strip of effect bars under the preview"
     );
     RAN_SEAT.store(true, Ordering::SeqCst);
     window.close();
@@ -734,12 +700,13 @@ fn the_two_sounds_wear_different_tails(app: &adw::Application) {
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 12.0 });
     ui::refresh_effects_lane(&window);
     settle();
+    let tails = ui::cut_debt_tail::on_band();
     assert!(
-        widget(&window, "fx-bar-0").has_css_class("fx-debt-tail"),
+        tails.contains(&0),
         "the scene-end bar wears the dashed tail"
     );
     assert!(
-        !widget(&window, "fx-bar-1").has_css_class("fx-debt-tail"),
+        !tails.contains(&1),
         "the effect-end neighbour never does: its sound closes on the record's last frame (§2)"
     );
     // Walk the line to the record's last frame: the debt is gone, so the tail has to go with it.
@@ -747,7 +714,7 @@ fn the_two_sounds_wear_different_tails(app: &adw::Application) {
     ui::refresh_effects_lane(&window);
     settle();
     assert!(
-        !widget(&window, "fx-bar-0").has_css_class("fx-debt-tail"),
+        !ui::cut_debt_tail::on_band().contains(&0),
         "a paid-off sound must not keep a tail claiming otherwise"
     );
     RAN_PAIR.store(true, Ordering::SeqCst);

@@ -5,7 +5,10 @@ use naivepost::audio_task::source_lane;
 
 #[test]
 fn a_lane_is_the_name_without_its_extension() {
-    assert_eq!(source_lane("sources/2026-11-14 13-19-04.mkv"), "2026-11-14 13-19-04");
+    assert_eq!(
+        source_lane("sources/2026-11-14 13-19-04.mkv"),
+        "2026-11-14 13-19-04"
+    );
     assert_eq!(source_lane("project:sources/lecture.mkv"), "lecture");
     assert_eq!(source_lane("talk.v2.mkv"), "talk.v2");
     assert_eq!(source_lane("noext"), "noext");
@@ -19,5 +22,8 @@ fn split_halves_get_folders_of_their_own() {
         source_lane("stems/lecture.split-voice.wav"),
         source_lane("stems/lecture.split-novoice.mkv"),
     ];
-    assert_eq!(lanes, ["lecture", "lecture.split-voice", "lecture.split-novoice"]);
+    assert_eq!(
+        lanes,
+        ["lecture", "lecture.split-voice", "lecture.split-novoice"]
+    );
 }

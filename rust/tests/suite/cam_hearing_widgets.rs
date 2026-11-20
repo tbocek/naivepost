@@ -69,7 +69,6 @@ fn seeded_cut() -> cut::Cut {
 
 /// This window's cut as a whole, read back through the same accessors the page draws from.
 fn cut_of() -> cut::Cut {
-    
     cut::Cut {
         segs: ui::review_cut_segs(),
         lanes: ui::review_lanes(),

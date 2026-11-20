@@ -276,7 +276,8 @@ fn f5_6_s2_the_youtube_call_offers_thinking_and_the_six_tools() {
         moments: &moments,
         starts: &starts,
         interval: 1.0,
-        lines: &[],
+        clips: &[],
+        narration: &[],
     };
     let collected = call::call(
         &scene.tree,
@@ -379,7 +380,8 @@ fn f5_6_s2_each_tool_answers_as_3_9_promises() {
         moments: &moments,
         starts: &starts,
         interval: 1.0,
-        lines: &[],
+        clips: &[],
+        narration: &[],
     };
     let collected = call::call(
         &scene.tree,
@@ -472,7 +474,8 @@ fn f5_6_s2_finish_names_what_is_still_missing() {
         moments: &moments,
         starts: &starts,
         interval: 1.0,
-        lines: &[],
+        clips: &[],
+        narration: &[],
     };
     let mut previous = empty();
     previous.description = "last run's description".to_string();
@@ -533,7 +536,8 @@ fn f5_6_s2_prose_after_a_read_tool_is_the_answer() {
         moments: &moments,
         starts: &starts,
         interval: 1.0,
-        lines: &[],
+        clips: &[],
+        narration: &[],
     };
     let collected = call::call(
         &scene.tree,
@@ -595,7 +599,8 @@ fn f5_6_s2_prose_after_a_picked_frame_is_still_the_answer() {
         moments: &moments,
         starts: &starts,
         interval: 1.0,
-        lines: &[],
+        clips: &[],
+        narration: &[],
     };
     let collected = call::call(
         &scene.tree,
@@ -652,7 +657,8 @@ fn f5_6_s2_the_finish_tool_answers_ok_or_names_what_is_missing() {
         moments: &moments,
         starts: &starts,
         interval: 1.0,
-        lines: &[],
+        clips: &[],
+        narration: &[],
     };
     let collected = call::call(
         &scene.tree,
@@ -713,7 +719,8 @@ fn f5_6_s2_a_down_llm_is_named() {
         moments: &moments,
         starts: &starts,
         interval: 1.0,
-        lines: &[],
+        clips: &[],
+        narration: &[],
     };
     let err = call::call(
         &scene.tree,
@@ -751,7 +758,10 @@ fn f5_6_a_pick_over_an_instruction_points_at_no_refused_call() {
             "set_thumbnail_instruction",
             serde_json::json!({ "text": "brighter" }),
         )]),
-        tool_calls(&[("pick_frame", serde_json::json!({ "clip": 1, "offset": 1.0 }))]),
+        tool_calls(&[(
+            "pick_frame",
+            serde_json::json!({ "clip": 1, "offset": 1.0 }),
+        )]),
         tool_calls(&[("finish", serde_json::json!({}))]),
     ];
     let llm = FakeLlm::start(rounds);
@@ -762,7 +772,8 @@ fn f5_6_a_pick_over_an_instruction_points_at_no_refused_call() {
         moments: &moments,
         starts: &starts,
         interval: 1.0,
-        lines: &[],
+        clips: &[],
+        narration: &[],
     };
     let collected = call::call(
         &scene.tree,
@@ -780,7 +791,49 @@ fn f5_6_a_pick_over_an_instruction_points_at_no_refused_call() {
         .iter()
         .find(|answer| answer.contains("frame taken at"))
         .expect("pick_frame answered");
-    assert!(picked.contains("(brighter) is kept but nothing will be drawn"), "{picked}");
-    assert!(!picked.contains("set_thumbnail_instruction"), "names a call that is refused once a frame is picked: {picked}");
+    assert!(
+        picked.contains("(brighter) is kept but nothing will be drawn"),
+        "{picked}"
+    );
+    assert!(
+        !picked.contains("set_thumbnail_instruction"),
+        "names a call that is refused once a frame is picked: {picked}"
+    );
     assert!(collected.publish.own);
+}
+
+/// A model that is still asking for tools when the rounds run out has given no upload text: the call FAILS, by name,
+/// rather than handing the walk an empty answer -- which it filled with three frames off the cut and made the first
+/// one the thumbnail (11-scaling, 2026-11-20: a slide, where the context asked for the title slide).
+#[test]
+fn f5_6_s2_a_model_still_asking_when_the_rounds_run_out_gave_no_answer() {
+    let asking = tool_calls(&[("get_context", serde_json::json!({}))]);
+    let llm = FakeLlm::start(vec![asking; naivepost::roles::TOOL_ROUNDS as usize + 1]);
+    let scene = fixture("still_asking", &llm.url());
+    let moments = [1.0f64];
+    let starts = [0.0f64];
+    let frames = call::Frames {
+        moments: &moments,
+        starts: &starts,
+        interval: 1.0,
+        clips: &[],
+        narration: &[],
+    };
+    let err = call::call(
+        &scene.tree,
+        "",
+        "BRIEF",
+        &empty(),
+        &frames,
+        false,
+        &cancelled(),
+        silent,
+    )
+    .expect_err("nine rounds of asking are no answer");
+    assert_eq!(err, call::no_answer_reason());
+    assert!(err.contains(call::STEP), "the step is named: {err}");
+    assert!(
+        !naivepost::publish::is_written(&scene.tree),
+        "nothing is written"
+    );
 }

@@ -60,7 +60,10 @@ fn sec_03_shell_1_the_log_pane_only_ever_grows_at_its_end() {
         let longer = log_shown::shown(&record[..upto + 1]);
         assert_eq!(&longer[..shorter.len()], &shorter[..], "at {upto}");
     }
-    assert_eq!(log_shown::stage_line("describe", 4, 6), ">>> describe \u{2014} stage 4 of 6");
+    assert_eq!(
+        log_shown::stage_line("describe", 4, 6),
+        ">>> describe \u{2014} stage 4 of 6"
+    );
     assert!(log_shown::is_command("    ffmpeg -y -i a b"));
     assert!(log_shown::is_progress("extracting frames 3/8"));
     assert!(!log_shown::is_progress("!!! describe failed at 3/8"));

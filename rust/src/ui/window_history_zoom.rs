@@ -72,6 +72,9 @@ pub fn reopen_history_on(cut_: &cut::Cut) {
 }
 
 pub fn press_undo(window: &adw::ApplicationWindow) -> String {
+    // F3.8 S5: an answer still inside its typing pause lands first, joining the form's step, so this ↶ takes the
+    // whole edit back with it and its timer cannot bring it back after.
+    crate::ui::cut_form_live::flush(window);
     let history = cut_history(window);
     let back = history.borrow_mut().undo();
     match back {
@@ -95,6 +98,8 @@ pub fn press_undo(window: &adw::ApplicationWindow) -> String {
 
 /// Redo (§1 item 19): put back what Undo took away.
 pub fn press_redo(window: &adw::ApplicationWindow) -> String {
+    // F3.8 S5: a typed answer still in its pause is forgotten; landing it would throw away the step this redoes.
+    crate::ui::cut_form_live::drop_pending(window);
     let history = cut_history(window);
     let forward = history.borrow_mut().redo();
     match forward {
@@ -117,6 +122,8 @@ pub fn press_redo(window: &adw::ApplicationWindow) -> String {
 }
 
 pub fn press_revert(window: &adw::ApplicationWindow) -> String {
+    // F3.8 S5: nothing typed lands after the cut went back to its base.
+    crate::ui::cut_form_live::drop_pending(window);
     let history = cut_history(window);
     let already_base = history
         .borrow()
@@ -139,6 +146,8 @@ pub fn press_revert(window: &adw::ApplicationWindow) -> String {
 
 /// Clear (§1 item 21): every kept stretch and every effect off the timeline, recordings as loaded.
 pub fn press_clear_cut(window: &adw::ApplicationWindow) -> String {
+    // F3.8 S5: nothing typed lands into the cleared cut (an answer whose record is gone would place it anew).
+    crate::ui::cut_form_live::drop_pending(window);
     let had = ui::newest_review_cut();
     if had.segs.is_empty() && had.fx.is_empty() {
         let said = cut::NOTHING_TO_CLEAR.to_string();
@@ -425,13 +434,18 @@ pub(crate) fn wire_zoom_drag(window: &adw::ApplicationWindow) {
         // door answers `None` for every other press (anything armed or held, no travel, no box under the pointer),
         // so an armed drag still gets only the box the flow that owns it draws.
         let at = crate::ui::cut_lane::paste_line();
-        let fit =
-            crate::ui::cut_preview_frame::fit_size_of(ui::PREVIEW_PANEL_W, ui::PREVIEW_PANEL_H);
-        if let Some(box_) =
-            crate::ui::cut_preview_press::box_edit_preview(at, fit, (sx, sy), (sx + dx, sy + dy))
+        // Measured on the picture, as the release is (F3.8 S3); the shown box goes back into the panel's px.
+        let (from, to, fit) = crate::ui::cut_preview_frame::drag_on_picture(
+            &win_update,
+            (sx, sy),
+            (sx + dx, sy + dy),
+        );
+        if let Some((x, y, w, h)) =
+            crate::ui::cut_preview_press::box_edit_preview(at, fit, from, to)
         {
+            let ((ox, oy), _) = crate::ui::cut_preview_frame::picture_on_panel(&win_update);
             crate::ui::cut_preview_frame::note_edit(true);
-            crate::ui::cut_preview_frame::note_box(Some(box_), &win_update);
+            crate::ui::cut_preview_frame::note_box(Some((x + ox, y + oy, w, h)), &win_update);
             return;
         }
         crate::ui::cut_preview_frame::note_box(Some((sx, sy, dx, dy)), &win_update);
@@ -448,23 +462,19 @@ pub(crate) fn wire_zoom_drag(window: &adw::ApplicationWindow) {
             // placed caption's box edits that caption, and only a release clear of every box is F3.1's framing
             // question. The door refuses anything armed or held, and any press without travel (that is the
             // play/pause toggle), so nothing above or below it changes its answer.
+            // Every placed box (caption, drawing, zoom) is measured on the PICTURE: the pointer is carried past the
+            // letterbox bars and read against the picture's displayed size, the one mapping drawing, moving and
+            // sizing share (F3.1, F3.4 S5, F3.5, F3.8 S3).
             let at = crate::ui::cut_lane::paste_line();
-            let fit =
-                crate::ui::cut_preview_frame::fit_size_of(ui::PREVIEW_PANEL_W, ui::PREVIEW_PANEL_H);
-            match crate::ui::cut_preview_press::box_edit_on_release(
+            let (from, to, fit) = crate::ui::cut_preview_frame::drag_on_picture(
                 &win_end,
-                at,
-                fit,
                 (sx, sy),
                 (sx + dx, sy + dy),
-            ) {
+            );
+            match crate::ui::cut_preview_press::box_edit_on_release(&win_end, at, fit, from, to) {
                 Some(said) => said,
                 None => match crate::ui::cut_zoom_hand::zoom_box_edit_on_release(
-                    &win_end,
-                    at,
-                    fit,
-                    (sx, sy),
-                    (sx + dx, sy + dy),
+                    &win_end, at, fit, from, to,
                 ) {
                     Some(said) => said,
                     None => zoom_drag_ended(&win_end, (sx, sy), (sx + dx, sy + dy)),
@@ -525,14 +535,17 @@ pub(crate) fn zoom_form_owner(window: &adw::ApplicationWindow) -> bool {
     )
 }
 
-pub fn press_zoom_apply(window: &adw::ApplicationWindow) -> String {
+/// F3.1 S4: one answer of the zoom form. Reads the fields back, hands them to [`fx_zoom::apply`] and lands the
+/// camera move through [`crate::ui::cut_form_live::land`] — in place on the zoom the form was opened on, or as the
+/// new one the drawn box created. A refusal (under the floor) writes nothing and shows inside the form.
+pub fn land_zoom_form(window: &adw::ApplicationWindow) -> String {
     if !zoom_form_owner(window) {
         return "no zoom form on this page \u{2014} drag a box first".to_string();
     }
     let Some(stored) = zoom_form_open() else {
-        return "no zoom to apply \u{2014} drag a box first".to_string();
+        return "no zoom form open \u{2014} drag a box first".to_string();
     };
-    // Read the six fields back. An entry that does not parse keeps what the form already held rather than
+    // Read the fields back. An entry that does not parse keeps what the form already held rather than
     // becoming zero, so a half-typed number cannot silently place a 0-second camera move.
     let read = |name: &str, keep: f64| -> f64 {
         zoom_entry(name)
@@ -540,30 +553,33 @@ pub fn press_zoom_apply(window: &adw::ApplicationWindow) -> String {
             .and_then(|text| text.parse::<f64>().ok())
             .unwrap_or(keep)
     };
-    let stay = zoom_check("zoom-end-stay-on-it").is_some_and(|check| check.is_active());
+    let stay = zoom_check("zoom-end-stay-on-it").map_or(stored.stay, |check| check.is_active());
     let form = fx_zoom::Form {
         at: stored.at,
         dur: read("zoom-field-length", stored.dur),
         stay,
         trans: read("zoom-field-fade-in", stored.trans),
         tout: read("zoom-field-fade-out", stored.tout),
-        curve: fx_zoom::CURVE_CHOICES[0].to_string(),
+        // The curve the form holds (its choice stores it as it is made; 2026-11-20: this read "Linear" whatever the
+        // record had, so any answer in the form flattened an eased zoom).
+        curve: stored.curve.clone(),
         // The box came from the drag; it is carried through untouched, never re-derived here.
         cx: stored.cx,
         cy: stored.cy,
         hf: stored.hf,
         row: stored.row,
     };
+    set_zoom_form(Some(form.clone()));
     let mut effect = match fx_zoom::apply(&form) {
         Ok(effect) => effect,
         // S4's floor: refuse with the module's own sentence and leave the form open to be corrected.
         Err(reason) => {
-            // F3.8 S5: a refusal wrote nothing, so it gives the visit's Undo entry back rather than spending it.
-            ui::live_form_refused();
+            crate::ui::cut_form_live::refuse(window, "zoom", &reason);
             return reason;
         }
     };
-    let mut cut_ = ui::newest_review_cut();
+    let cut_ = ui::newest_review_cut();
+    let mut said = fx_zoom::placed_status(effect.t, effect.stay);
     // §9 (`A zoom does not cross into a clip from another camera`): the band ends at the lens
     // switch rather than jumping onto the next camera's frame, and the person is told which
     // camera it was framed on. Inside THIS edit — one ↶ still takes the whole placement back.
@@ -571,20 +587,15 @@ pub fn press_zoom_apply(window: &adw::ApplicationWindow) -> String {
         crate::effect_overlap::trim_at_lens_switch(&effect, &cut_.segs)
     {
         effect.dur = trimmed;
-        let said = crate::effect_overlap::lens_switch(effect.t, effect.cam);
-        ui::log_line(&said);
-        if let Some(status) = ui::find_status(window.upcast_ref()) {
-            status.set_text(&said);
-        }
+        said = crate::effect_overlap::lens_switch(effect.t, effect.cam);
     }
-    // A zoom placed by a drag is new: one push of the applied record. `fx_record::record_into` is not the
-    // path here because it lays down a fresh record of its own width, and this one's width was just typed.
-    cut_.fx.push(effect.clone());
-    ui::save_insert_cut(&cut_);
-    // `record_edit`, NOT `seed_review_cut`: the addition must sit on the history so F2.13's ↶ takes it back.
-    ui::live_form_answer_is_undo(window);
-    record_edit(window, &cut_);
-    ui::refresh_effects_lane(window);
+    crate::ui::cut_form_live::land(window, "zoom", effect, &said);
+    said
+}
+
+/// Close the zoom form; the record stays as last written.
+pub fn close_zoom_form(window: &adw::ApplicationWindow) {
+    crate::ui::cut_form_live::end("zoom");
     set_zoom_form(None);
     if let Some(holder) = zoom_form_box(window) {
         holder.set_visible(false);
@@ -594,7 +605,6 @@ pub fn press_zoom_apply(window: &adw::ApplicationWindow) -> String {
         window,
         crate::ui::cut_form_frame::open_form_title().as_deref(),
     );
-    fx_zoom::placed_status(effect.t, effect.stay)
 }
 
 /// Read one of the ending checks back from THIS window's tree.
@@ -612,20 +622,14 @@ pub(crate) fn zoom_check(name: &str) -> Option<gtk::CheckButton> {
     )
 }
 
-pub fn press_zoom_cancel(window: &adw::ApplicationWindow) -> String {
-    set_zoom_form(None);
-    if let Some(holder) = zoom_form_box(window) {
-        holder.set_visible(false);
-    }
-    crate::ui::cut_form_frame::set_pinned(
-        window,
-        crate::ui::cut_form_frame::open_form_title().as_deref(),
-    );
-    "left as it was \u{2014} no zoom placed".to_string()
-}
-
 pub fn press_zoom_esc(window: &adw::ApplicationWindow) -> Option<String> {
     if !zoom_armed() {
+        // No arm up: Esc closes an open zoom form this window drew, as ✕ does; the record stays as last written.
+        if zoom_form_open().is_some() && zoom_form_owner(window) {
+            let said = crate::ui::cut_form_live::closed_words("zoom");
+            close_zoom_form(window);
+            return Some(said);
+        }
         return None;
     }
     set_zoom_armed(false);

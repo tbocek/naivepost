@@ -1080,7 +1080,8 @@ fn sec_03_shell_4_the_sound_chooser_links_a_video_to_recordings() {
     assert!(project.sources[0].sound_from.is_empty());
 }
 
-/// §4 (new) the sound button: only on a video, pressed in by default, and its press reaches the session.
+/// §4 (new) the sound button: only on a video, pressed in on a row made by hand (adding beside a recording
+/// starts it on auto, add_sources.rs), and its press reaches the session.
 #[test]
 fn sec_03_shell_4_the_sound_button_is_a_videos_and_stores_its_state() {
     common::pin_private_cwd();

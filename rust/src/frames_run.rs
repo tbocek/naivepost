@@ -97,11 +97,8 @@ pub fn stage_pass(
         frames::GRID,
         frames::SCENE_THRESHOLD,
     ) {
-        log(&frames::already_log(
-            lane,
-            frames::GRID,
-            frames::SCENE_THRESHOLD,
-        ));
+        // Already extracted: nothing to say (2026-11-20: one "frames already extracted …, skipping" a recording filled the
+        // log of a resumed 95-recording Prepare).
         let renamed = rename_session_named(tree, lane, session_zero(tree))?;
         if renamed > 0 {
             log(&format!(
@@ -388,12 +385,20 @@ pub fn scan_holds(
     log: &mut impl FnMut(&str),
 ) -> Result<Vec<crate::holds::Hold>, String> {
     let file = tree.frames_dir(lane).join(HOLDS_FILE);
-    let modified = |path: &Path| std::fs::metadata(path).and_then(|meta| meta.modified()).ok();
+    let modified = |path: &Path| {
+        std::fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .ok()
+    };
     let fresh = match (modified(&file), modified(source_path)) {
         (Some(made), Some(recorded)) => made >= recorded,
         _ => false,
     };
-    let kept = if fresh { std::fs::read_to_string(&file).ok() } else { None };
+    let kept = if fresh {
+        std::fs::read_to_string(&file).ok()
+    } else {
+        None
+    };
     let holds = if let Some(text) = kept.filter(|text| crate::holds::tsv_is_current(text)) {
         crate::holds::parse_tsv(&text)
     } else {
@@ -402,8 +407,10 @@ pub fn scan_holds(
         let owned: Vec<&str> = plan.iter().map(String::as_str).collect();
         let out = subprocess::run(ffmpeg, &owned, &mut *log)?;
         let holds = crate::holds::holds(&crate::holds::parse_scan(&out));
-        std::fs::create_dir_all(tree.frames_dir(lane)).map_err(|why| format!("{}: {why}", file.display()))?;
-        std::fs::write(&file, crate::holds::tsv(&holds)).map_err(|why| format!("{}: {why}", file.display()))?;
+        std::fs::create_dir_all(tree.frames_dir(lane))
+            .map_err(|why| format!("{}: {why}", file.display()))?;
+        std::fs::write(&file, crate::holds::tsv(&holds))
+            .map_err(|why| format!("{}: {why}", file.display()))?;
         holds
     };
     if crate::holds::stutters(&holds, duration) {

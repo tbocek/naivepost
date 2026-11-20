@@ -522,3 +522,164 @@ fn f2_14_s2a_the_envelope_of_a_second_does_not_depend_on_the_order_of_the_source
         "before the first take nothing plays"
     );
 }
+
+/// 20 ms envelope maxima from `from` on, as `sound_of`'s stretches (leaked: the helper holds them for the test).
+fn every_20ms(from: f64, levels: &[i32], more: &[(f64, f64, i32)]) -> &'static [(f64, f64, i32)] {
+    let mut out: Vec<(f64, f64, i32)> = levels
+        .iter()
+        .enumerate()
+        .map(|(i, level)| (from + i as f64 * 0.02, from + (i + 1) as f64 * 0.02, *level))
+        .collect();
+    out.extend_from_slice(more);
+    Box::leak(out.into_boxed_slice())
+}
+
+/// 11-scaling 09-52-00 (2026-11-20), the cut's own envelope: "Ein" stamped 2509.74..2509.82 on its loudest 80 ms (90),
+/// the rest of it in the "gap" (to 85), a 40 ms stop, then "ZK" (239). The move took "Ein" onto "ZK" and the cut
+/// began after "Ein". A sound that follows a stop is the next word: the first word stays.
+#[test]
+fn f2_14_s2a_a_first_word_on_its_own_sound_is_not_moved_onto_the_next() {
+    use naivepost::edges::misplaced_first_word as moved;
+    let words = [
+        (2509.74, 2509.82),
+        (2510.30, 2510.62),
+        (2510.62, 2510.86),
+        (2510.86, 2510.94),
+    ];
+    let sound = every_20ms(
+        2509.20,
+        &[
+            0, 0, 0, 1, 3, 3, 3, 5, 7, 7, 7, 8, 8, 8, 9, 9, 11, 8, 7, 5, 5, 3, 3, 3, 0, 1, 8, 57,
+            90, 90, 55, 44, 42, 25, 39, 61, 76, 85, 71, 48, 12, 7, 50, 30, 147, 212, 239, 200, 192,
+            164, 134, 131, 74, 75, 29, 40, 128, 144, 152, 135,
+        ],
+        &[
+            (2510.40, 2510.62, 146),
+            (2510.62, 2510.86, 255),
+            (2510.86, 2510.94, 41),
+        ],
+    );
+    assert_eq!(
+        moved(&words, sound_of(sound)),
+        None,
+        "\"Ein\" is on its own sound"
+    );
+    assert_eq!(
+        naivepost::edges::late_first_word(&words, 2509.0, sound_of(sound)),
+        None,
+        "nor stamped late: before it is a breath, under the voice's level"
+    );
+}
+
+/// 11-scaling 09-44-30 (2026-11-20): "Zero-Knowledge-Rollups" stamped 2061.26, a second into its own sound, which rises
+/// at 2060.28 out of 80 ms of silence after a breath. The cut began at the stamp and lost "Zero-Know"; by hand it was
+/// moved to 2060.22. The start goes back to where the voice starts, over the dips inside the word, not past the quiet.
+#[test]
+fn f2_14_s2a_a_first_word_stamped_after_its_voice_started_starts_with_it() {
+    use naivepost::edges::late_first_word;
+    let words = [
+        (2061.26, 2061.74),
+        (2061.74, 2062.14),
+        (2062.14, 2062.30),
+        (2062.30, 2062.62),
+    ];
+    let sound = every_20ms(
+        2059.80,
+        &[
+            0, 0, 0, 0, 12, 106, 7, 24, 13, 13, 12, 13, 14, 14, 15, 19, 15, 9, 8, 4, 2, 1, 0, 1, 9,
+            17, 26, 28, 53, 115, 115, 107, 104, 104, 89, 73, 114, 141, 173, 173, 153, 137, 149,
+            150, 118, 62, 45, 45, 36, 24, 33, 44, 44, 44, 76, 219, 232, 216, 213, 231, 199, 109,
+            177, 184, 174, 120, 26, 16, 27, 67, 73, 60, 46, 18, 21, 79, 147, 189, 209, 204, 160,
+            173, 172, 204, 255, 237,
+        ],
+        &[
+            (2061.52, 2061.74, 200),
+            (2061.74, 2062.14, 70),
+            (2062.14, 2062.30, 64),
+            (2062.30, 2062.62, 123),
+        ],
+    );
+    let onset = late_first_word(&words, 2059.0, sound_of(sound))
+        .expect("the voice was speaking before the stamp");
+    assert!(
+        (onset - 2060.28).abs() < 0.011,
+        "where the voice rises out of the silence: {onset}"
+    );
+    assert_eq!(
+        late_first_word(&words, 2061.0, sound_of(sound)),
+        None,
+        "a voice running back to where the recording may start has no onset to move to"
+    );
+    assert_eq!(
+        late_first_word(&words, 2059.0, |_, _| None),
+        None,
+        "nothing measured moves nothing"
+    );
+}
+
+/// The same two rules on the other first words they touched across 32 projects (2026-11-20), real envelopes:
+/// 08-dex's "Dass" stamped on a breath 380 ms before it still moves onto it; 02-eth's "wie", whose voice rises
+/// straight out of the stamp, stays (the old rule cut its first 100 ms); 05-tokens' "und", after a breath at 13 with
+/// the words at 70, is not stamped late.
+#[test]
+fn f2_14_s2a_the_first_word_rules_on_three_more_recordings() {
+    use naivepost::edges::{late_first_word, misplaced_first_word as moved};
+    let dex = every_20ms(
+        69.38,
+        &[
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 91, 64, 45, 25, 25, 16, 16, 13, 15, 26, 14,
+            14, 15, 12, 15, 15, 6, 3, 1, 0, 0, 3, 33, 200, 229, 229, 89, 85, 72, 30, 51, 74, 129,
+            125, 139, 40, 11, 14,
+        ],
+        &[],
+    );
+    let dass = moved(
+        &[(69.578, 69.738), (70.298, 70.378), (70.378, 70.858)],
+        sound_of(dex),
+    )
+    .expect("the breath and the word are apart");
+    assert!(
+        (dass.0 - 70.11).abs() < 0.02,
+        "onto where \"Dass\" sounds: {dass:?}"
+    );
+
+    let eth = every_20ms(
+        2136.92,
+        &[
+            2, 1, 0, 0, 0, 0, 0, 0, 0, 6, 27, 48, 47, 50, 78, 152, 152, 166, 169, 169, 62, 13, 10,
+            10, 7, 4, 3, 2, 2, 16, 49, 46, 17, 32, 183, 241,
+        ],
+        &[(2137.64, 2138.56, 200)],
+    );
+    assert_eq!(
+        moved(
+            &[
+                (2137.118, 2137.198),
+                (2137.518, 2138.158),
+                (2138.158, 2138.558)
+            ],
+            sound_of(eth)
+        ),
+        None,
+        "\"wie\" rises out of its own stamp"
+    );
+
+    let tokens = every_20ms(
+        1045.00,
+        &[
+            1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 16, 7, 11, 11, 7, 10, 14, 12, 20, 15, 13, 13, 9,
+            9, 4, 4, 1, 1, 12, 23, 38, 62, 66, 70, 56, 36, 36, 16, 39, 39, 14, 7, 23, 50, 134, 195,
+            167, 160,
+        ],
+        &[(1046.0, 1046.52, 112), (1046.52, 1046.76, 57)],
+    );
+    assert_eq!(
+        late_first_word(
+            &[(1045.56, 1045.88), (1045.88, 1046.52), (1046.52, 1046.76)],
+            1040.0,
+            sound_of(tokens)
+        ),
+        None,
+        "a breath before the stamp is no voice"
+    );
+}
