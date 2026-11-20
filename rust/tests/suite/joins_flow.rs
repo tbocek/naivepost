@@ -1092,7 +1092,8 @@ fn f1_10_s3_a_seam_the_rules_answer_themselves() {
 /// words the retake never says again.
 #[test]
 fn f1_10_s3_words_before_the_restart_were_said_once_and_stay() {
-    let words = |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
+    let words =
+        |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
     let before = words("zu finden, die denselben Hashwert ergeben. Und für HTLCs ist die erste Eigenschaft entscheidend. Nur wer den Hash kennt, kann das Secret");
     let after = words("Ist die erste Eigenschaft entscheidend?");
     let mut join = naivepost::tools::textedit::Join::new(
@@ -1102,23 +1103,48 @@ fn f1_10_s3_words_before_the_restart_were_said_once_and_stay() {
     let reply = r#"{"drop_before":"Und für HTLCs ist die erste Eigenschaft entscheidend. Nur wer den Hash kennt, kann das Secret","drop_after":"Ist die erste Eigenschaft entscheidend?"}"#;
     let outcome = joins::answer_join(&mut join, reply, &before, &after);
     // 16 words were quoted; the first three were said once and stay.
-    assert_eq!(outcome, joins::Outcome::Applied { before: 13, after: 5 }, "{outcome:?}");
+    assert_eq!(
+        outcome,
+        joins::Outcome::Applied {
+            before: 13,
+            after: 5
+        },
+        "{outcome:?}"
+    );
 
     let dropped = words("Und für HTLCs ist die erste Eigenschaft entscheidend.");
     assert_eq!(joins::said_once_before_restart(&dropped, &after), 3);
     // The retake starts where the removal does: nothing to keep.
     assert_eq!(joins::said_once_before_restart(&dropped[3..], &after), 0);
     // A reworded restart: its first words are not in the stretch, and the model's removal stands.
-    assert_eq!(joins::said_once_before_restart(&dropped, &words("Entscheidend ist dabei die erste")), 0);
+    assert_eq!(
+        joins::said_once_before_restart(&dropped, &words("Entscheidend ist dabei die erste")),
+        0
+    );
     // Too short a retake to tell where it starts.
-    assert_eq!(joins::said_once_before_restart(&dropped, &words("ist die")), 0);
+    assert_eq!(
+        joins::said_once_before_restart(&dropped, &words("ist die")),
+        0
+    );
     // One word in front of the restart is a filler or the first word of the version given up: it goes with the
     // rest (09-rest "Gut, fassen wir zusammen" / "Fassen wir zusammen", "Wie viele APIs" / "Viele APIs").
     let filler = words("Gut, fassen wir zusammen: REST ist ein Architekturstil");
-    assert_eq!(joins::said_once_before_restart(&filler, &words("Fassen wir zusammen: REST ist")), 0);
+    assert_eq!(
+        joins::said_once_before_restart(&filler, &words("Fassen wir zusammen: REST ist")),
+        0
+    );
     let question = words("Wie viele APIs dokumentieren nur den Erfolgsfall?");
-    assert_eq!(joins::said_once_before_restart(&question, &words("Viele APIs dokumentieren nur den Erfolgsweg.")), 0);
+    assert_eq!(
+        joins::said_once_before_restart(
+            &question,
+            &words("Viele APIs dokumentieren nur den Erfolgsweg.")
+        ),
+        0
+    );
     // Two words carry something said once, in any language.
     let english = words("And for HTLCs the first property matters");
-    assert_eq!(joins::said_once_before_restart(&english, &words("the first property matters most")), 3);
+    assert_eq!(
+        joins::said_once_before_restart(&english, &words("the first property matters most")),
+        3
+    );
 }

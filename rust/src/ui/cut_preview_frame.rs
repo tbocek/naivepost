@@ -115,7 +115,7 @@ pub fn held_frame(cut: &Cut, box_px: Option<(f64, f64, f64, f64)>) -> Held {
             .iter()
             .position(|effect| effect.kind == held.kind && effect.t == held.t)
     });
-    // §2's "a box being drawn dashed": only while an arm that DRAWS one is up (⊕ Zoom, ▨ SVG, ❝ Text); after the drag the record is placed.
+    // §2's "a box being drawn dashed": only while an arm that DRAWS one is up (⊕ Zoom, ▨ Image, ❝ Text); after the drag the record is placed.
     let box_px = if crate::ui::zoom_armed()
         || crate::ui::cut_svg::svg_armed()
         || crate::ui::cut_text_hand::text_armed()
@@ -137,7 +137,62 @@ pub fn fit_size_of(width: f64, height: f64) -> (f64, f64) {
     } else {
         (w, h)
     };
-    fit_size(w, h, width.max(w), height.max(h))
+    // The floor is the panel's pinned shape, never the footage's: flooring at the source's own size made a 1920 x 1080
+    // plate "fit" a 660 px panel at 1920 px, so the painter and the pointer measured a picture larger than the panel.
+    let (floor_w, floor_h) = crate::ui::window::preview_picture_px();
+    fit_size(w, h, width.max(floor_w), height.max(floor_h))
+}
+
+/// F3.1 / F3.8 S3: this window's painted surface's size in px, as [`install_draw`]'s draw func is handed it; the
+/// pinned panel shape while it is not allocated yet.
+pub fn panel_px(window: &adw::ApplicationWindow) -> (f64, f64) {
+    frame_of(window)
+        .map(|frame| (f64::from(frame.width()), f64::from(frame.height())))
+        .filter(|(w, h)| *w > 0.0 && *h > 0.0)
+        .unwrap_or_else(crate::ui::window::preview_picture_px)
+}
+
+/// F3.1 / F3.8 S3: where the picture stands on the panel: its top-left corner in panel px (past the letterbox bars)
+/// and its displayed size, the same two numbers the painter draws with ([`fit_size_of`], [`picture_offset`]).
+pub fn picture_on_panel(window: &adw::ApplicationWindow) -> ((f64, f64), (f64, f64)) {
+    let panel = panel_px(window);
+    let fit = fit_size_of(panel.0, panel.1);
+    (picture_offset(panel, fit), fit)
+}
+
+/// A drag's two pointer positions on this window's preview panel, mapped onto the picture by
+/// [`pointer_on_picture`], with the picture's displayed size: what every box drawn on the preview (zoom, caption,
+/// drawing) is measured in.
+pub fn drag_on_picture(
+    window: &adw::ApplicationWindow,
+    from: (f64, f64),
+    to: (f64, f64),
+) -> ((f64, f64), (f64, f64), (f64, f64)) {
+    let panel = window
+        .content()
+        .and_then(|content| crate::ui::window::find_widget_by_name(&content, "preview-panel"));
+    let (from, fit) = pointer_on_picture(window, panel.as_ref(), from);
+    let (to, _) = pointer_on_picture(window, panel.as_ref(), to);
+    (from, to, fit)
+}
+
+/// F3.1 / F3.8 S3 (2026-11-19): a pointer position on the preview panel (a gesture's coordinates) in the picture's
+/// own px, with the picture's displayed size: the ONE mapping drawing, moving and sizing a zoom's box share. The
+/// point is carried onto the painted surface first, so a surface offset inside the panel cannot shift it.
+pub fn pointer_on_picture(
+    window: &adw::ApplicationWindow,
+    panel: Option<&gtk::Widget>,
+    at: (f64, f64),
+) -> ((f64, f64), (f64, f64)) {
+    let on_frame = match (panel, frame_of(window)) {
+        (Some(panel), Some(frame)) => panel
+            .compute_point(&frame, &gtk::graphene::Point::new(at.0 as f32, at.1 as f32))
+            .map(|p| (f64::from(p.x()), f64::from(p.y())))
+            .unwrap_or(at),
+        _ => at,
+    };
+    let ((ox, oy), fit) = picture_on_panel(window);
+    ((on_frame.0 - ox, on_frame.1 - oy), fit)
 }
 
 /// The frame the page paints, handed to [`install_draw`]'s draw func: the held effect's index (identity is `kind` + `t`), whether a box is under the hand, and where, via [`Held`] and [`held_frame`]. `None` index means no overlay in hand.
@@ -550,8 +605,13 @@ fn paint_overlay(cr: &cairo::Context, frame: &Frame, index: usize, alpha: f64, o
     // F3.5 S5: a drawing is its FILE, so paint the ffmpeg raster into `fx_svg::fit_inside`. With no raster (§A.5 failure path) the ink is missing but the box is still outlined.
     if effect.effect_kind() == Some(cut::EffectKind::Svg) {
         let box_ = svg_box_px(effect, frame.fit);
-        let raster = crate::ui::cut_svg::raster_of(&effect.src)
-            .and_then(|file| gtk::gdk_pixbuf::Pixbuf::from_file(file).ok());
+        let copy = crate::ui::cut_svg::raster_of(&effect.src);
+        if copy.is_none() && !effect.src.trim().is_empty() {
+            // A record the page never chose a file for (a loaded project, an Insert): its copy is asked for once,
+            // on a worker, and the frame repaints when it lands.
+            crate::ui::cut_svg::request_svg_raster(&effect.src);
+        }
+        let raster = copy.and_then(|file| gtk::gdk_pixbuf::Pixbuf::from_file(file).ok());
         // The png's width over height is the svg's shape (`-keep_ar 1`); no raster, no known shape, and `fit_inside` answers the box.
         let aspect = raster
             .as_ref()
@@ -559,6 +619,13 @@ fn paint_overlay(cr: &cairo::Context, frame: &Frame, index: usize, alpha: f64, o
             .unwrap_or(0.0);
         let (dx, dy, dw, dh) = fx_svg::fit_inside(box_.2, box_.3, aspect);
         let drawn = (box_.0 + dx, box_.1 + dy, dw, dh);
+        if effect.fill {
+            // F2.12 S5 (2026-11-19): a still that fills the frame hides the camera — its box is black behind it,
+            // at the image's own alpha, as the render pads it ([`crate::render_fx::overlay_filled`]).
+            cr.set_source_rgba(0.0, 0.0, 0.0, alpha);
+            cr.rectangle(box_.0, box_.1, box_.2, box_.3);
+            let _ = cr.fill();
+        }
         if let Some(pixbuf) = raster.filter(|_| dw > 0.0 && dh > 0.0) {
             // gdk-pixbuf gives RGBA; cairo ARgb32 is native BGRA with PREMULTIPLIED alpha, converted per pixel so a transparent card stays transparent (§S5). gtk4-rs 0.11 lacks `set_source_pixbuf`, so via [`raster_surface`]. An unreadable png costs the ink, not the placement.
             if let Some(surface) = raster_surface(&pixbuf) {

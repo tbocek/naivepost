@@ -30,6 +30,7 @@ fn key(kind: EffectKind) -> &'static str {
         EffectKind::Svg => "svg",
         EffectKind::Volume => "volume",
         EffectKind::Label => "label",
+        EffectKind::AudioShift => "audioshift",
     }
 }
 

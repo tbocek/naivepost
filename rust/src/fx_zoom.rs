@@ -130,6 +130,16 @@ pub fn clamp_rect(hf: f64, cx: f64, cy: f64) -> (f64, f64, f64) {
     )
 }
 
+/// F3.1 S2 / F3.8 S3 (2026-11-19): a box drawn, moved or sized ON THE PREVIEW stays inside the picture. Its height
+/// is at most the picture's (and at least [`HF_MIN`]); its width is the same share of the picture's width (the
+/// window keeps the cut's shape, `zoompan`'s `iw/zoom`), so the centre is held half a box from every edge.
+/// [`clamp_rect`] stays the reader's clamp for hand-edited files, which may still hang off the source.
+pub fn keep_inside(hf: f64, cx: f64, cy: f64) -> (f64, f64, f64) {
+    let hf = hf.clamp(HF_MIN, 1.0);
+    let half = hf / 2.0;
+    (hf, cx.clamp(half, 1.0 - half), cy.clamp(half, 1.0 - half))
+}
+
 // --- S3: the defaults ------------------------------------------------------------------------------------------
 
 /// F3.1 S3 (`glide 1 s in and out`; `// P.policy.effectDefaultFades`, whose row reads zoom 1).
@@ -263,7 +273,7 @@ pub const FORM_FOOTER: &str = "Kept as you type \u{2014} \u{21b6} Undo takes the
 
 /// F3.1 S2 → S3: the form a finished drag opens, carrying every default §S3 gives rather than a blank sheet.
 ///
-/// The box arrives in picture pixels and leaves as source fractions ([`to_fractions`], [`clamp_rect`]). `at` is the arm's line, the length
+/// The box arrives in picture pixels and leaves as source fractions ([`to_fractions`], kept inside by [`keep_inside`]). `at` is the arm's line, the length
 /// comes from [`place`], `stay` from [`stays_by_default`] read against this cut, and the fades from [`fades`].
 ///
 /// `marked` is handed in because the window has no marking seam yet (the UI passes `None`); the marked branch is proven logic-side only.
@@ -281,7 +291,7 @@ pub fn form_from_drag(
     let stay = stays_by_default(aspect_set, a_staying_zoom_exists(fx));
     let (trans, tout) = fades(stay);
     let (cx, cy, hf) = to_fractions(box_, source_w, source_h);
-    let (hf, cx, cy) = clamp_rect(hf, cx, cy);
+    let (hf, cx, cy) = keep_inside(hf, cx, cy);
     Form {
         at,
         dur,
@@ -296,11 +306,11 @@ pub fn form_from_drag(
     }
 }
 
-/// F3.1 S4 (`Apply: dur ≥ 0.4`): `// effects.zoomFloorSeconds` — §06 §6's form floor, no `P.` row in §10.
+/// F3.1 S4 (`dur ≥ 0.4`): `// effects.zoomFloorSeconds` — §06 §6's form floor, no `P.` row in §10.
 /// [`crate::cut_insert::seconds_accepts`] is the insert's sibling, with its own floor.
 pub const MIN_SECONDS: f64 = 0.4;
 
-/// F3.1 S4: what the form holds when Apply is pressed: seconds as typed, ending as chosen, and the clamped box in source fractions.
+/// F3.1 S4: what the form holds when an answer lands: seconds as typed, ending as chosen, and the clamped box in source fractions.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Form {
     pub at: f64,
@@ -316,7 +326,7 @@ pub struct Form {
     pub row: usize,
 }
 
-/// F3.1 S4 (`Apply: dur ≥ 0.4, clampFades`): the record the form writes back.
+/// F3.1 S4 (`dur ≥ 0.4, clampFades`): the record the form writes back.
 ///
 /// Below [`MIN_SECONDS`] it refuses, naming the floor (the sentence is ours; §F3.1 gives none).
 ///

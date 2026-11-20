@@ -130,6 +130,26 @@ pub struct Fx {
     pub lane: String,
     #[serde(skip_serializing_if = "is_false", default)]
     pub mute: bool,
+    /// audio shift (new): seconds the camera's sound is moved against its picture, + later, − earlier
+    /// (06-effects.md F3.13). Absent on every other kind, so older files load and save unchanged.
+    #[serde(skip_serializing_if = "is_zero_f64", default)]
+    pub delay: f64,
+    /// audio shift (new): what of the camera it covers, starting at `t`: `"on"` to the end of the video, `"scene"` the
+    /// whole scene at `t` (or the next one), `"rest"` to that scene's end; older `"all"`/`"start"`/`"end"` read as
+    /// `"on"`, `""` as `"scene"` (06-effects.md F3.13).
+    #[serde(skip_serializing_if = "String::is_empty", default)]
+    pub reach: String,
+    /// audio shift (2026-11-20): what is moved to bring the two together — `""` the camera's PICTURE (read `delay`
+    /// seconds on in its file, so its sound stays on the session clock and a cut to or from this camera keeps every
+    /// sound in step), `"sound"` the camera's sound (the first build's only way: its sound jumped at every cut) —
+    /// (06-effects.md F3.13). Written only for `"sound"`.
+    #[serde(skip_serializing_if = "String::is_empty", default)]
+    pub moves: String,
+    /// svg (2026-11-19): the box is painted black behind the picture, so no camera picture shows past the image's
+    /// edges inside it — the full-frame still Insert places (05-cut.md F2.12 S5: box {0.5, 0.5, 1, 1}, the still
+    /// fitted inside, black around). Absent on every other record, so older files load and save unchanged.
+    #[serde(skip_serializing_if = "is_false", default)]
+    pub fill: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,6 +160,8 @@ pub enum EffectKind {
     Svg,
     Volume,
     Label,
+    /// F3.13: a camera's sound moved against its picture.
+    AudioShift,
 }
 
 impl EffectKind {
@@ -153,6 +175,7 @@ impl EffectKind {
             "svg" => Some(Self::Svg),
             "volume" => Some(Self::Volume),
             "label" => Some(Self::Label),
+            "audioshift" => Some(Self::AudioShift),
             _ => None,
         }
     }
@@ -308,6 +331,8 @@ impl Fx {
         if self.kind == "view" {
             self.kind = "zoom".to_string();
         }
+        // F3.13: the older reaches ("all", "start", "end", "") in the three spellings written now.
+        crate::fx_audio_shift::migrate(self);
         // The stop's old silence tick: a bool, because a stop was the only rate with a question
         // about its sound.
         if self.mute {
@@ -323,10 +348,20 @@ impl Fx {
 pub const NO_CUT_YET: &str = "no cut yet — build one on the Cut step first";
 
 pub fn load(tree: &layout::Tree) -> Result<Cut, String> {
+    load_noted(tree).map(|(cut, _)| cut)
+}
+
+/// [`load`], with the one line to log when reading changed the cut's shape: a still laid OVER the footage as a scene
+/// (until 2026-11-19) is read as the full-frame ▨ Image effect it now is, its footage given back
+/// ([`crate::cut_still_frame::stills_to_frames`]). Every reader goes through [`load`], so the Cut page, Narrate and
+/// Produce see the same cut; the window that opens the project logs the line.
+pub fn load_noted(tree: &layout::Tree) -> Result<(Cut, Option<String>), String> {
     let file = tree.cut_json();
     let text = match fs::read_to_string(&file) {
         Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Cut::default()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((Cut::default(), None))
+        }
         Err(err) => return Err(format!("{}: {err}", file.display())),
     };
     serde_json::from_str::<Cut>(&text)
@@ -335,7 +370,16 @@ pub fn load(tree: &layout::Tree) -> Result<Cut, String> {
             // Legacy spellings are resolved here, once, so nothing downstream has to know `view` or
             // a per-effect `mute` ever existed (§1).
             cut.migrate_fx();
-            cut
+            // An image's file is named as its chooser gives it; a scene's by the one path rule (`project:…`).
+            let root = std::env::current_dir().unwrap_or_default();
+            let path_of = |seg: &Seg| {
+                seg.insert_asset(&root, tree.dir())
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| seg.ins.clone())
+            };
+            let converted = crate::cut_still_frame::stills_to_frames(&mut cut, &path_of);
+            let note = crate::cut_still_frame::converted_note(&converted);
+            (cut, note)
         })
 }
 

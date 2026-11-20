@@ -272,7 +272,7 @@ fn p_eng_minanchoroverlap_s5_neighbours_sharing_the_number_are_different_rules()
     const {
         assert!(
             diarize::ANCHOR_CUT_SECONDS < diarize::MIN_ANCHOR_OVERLAP
-            && diarize::MIN_ANCHOR_OVERLAP < diarize::ANCHOR_MIN_SECONDS,
+                && diarize::MIN_ANCHOR_OVERLAP < diarize::ANCHOR_MIN_SECONDS,
             "cut floor < claim bound < voice threshold"
         )
     };

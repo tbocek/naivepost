@@ -106,9 +106,15 @@ pub fn for_clip(clip: &Clip, fx: &[Fx], src: (i32, i32), scratch: &Path) -> Buil
             }
             _ => {}
         }
-        built
-            .overlays
-            .push(render_fx::overlay(window, fades, box_px));
+        // A caption's sheet is made the box's size; an image keeps its own shape inside the box (preview = render).
+        built.overlays.push(match effect.effect_kind() {
+            // A still that fills the frame: black around it inside its box (05-cut.md F2.12 S5).
+            Some(EffectKind::Svg) if effect.fill => {
+                render_fx::overlay_filled(window, fades, box_px)
+            }
+            Some(EffectKind::Svg) => render_fx::overlay_kept_shape(window, fades, box_px),
+            _ => render_fx::overlay(window, fades, box_px),
+        });
     }
 
     // `snd` is stored on the speed effect; a stop carries rate 0 and its own sound, so the first sped effect with a spelling wins.

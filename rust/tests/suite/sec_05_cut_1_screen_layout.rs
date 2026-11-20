@@ -251,40 +251,24 @@ fn check_the_preview_outranks_the_reading_column(app: &adw::Application) {
     RAN_WIDTHS.store(true, Ordering::SeqCst);
 }
 
-/// §06-effects#2, seen from this item's page: the effects lane travels WITH the frame it marks --
-/// same parent, the child immediately after it, and BELOW it on screen (not beside it in the paned).
+/// §06-effects#2, seen from this item's page (2026-11-20): nothing stands under the preview frame. The strip of effect
+/// bars that sat there is gone; the picture is its pane's whole start child, and every effect is on the band.
 fn check_the_lane_sits_under_the_frame(app: &adw::Application) {
     let window = cut_page(app);
     let panel = common::find_named(&window, "preview-panel")
         .expect("\u{a7}A's preview panel is on the page");
-    let lane =
-        common::find_named(&window, "effects-lane").expect("the Cut page drew the effects lane");
-    let parent = lane.parent().expect("the lane is packed somewhere");
-    let mut order: Vec<String> = Vec::new();
-    let mut child = parent.first_child();
-    while let Some(node) = child {
-        order.push(node.widget_name().to_string());
-        child = node.next_sibling();
-    }
-    let panel_at = order
-        .iter()
-        .position(|name| name == "preview-panel")
-        .unwrap_or_else(|| panic!("the lane's parent holds no preview panel: {order:?}"));
-    let lane_at = order
-        .iter()
-        .position(|name| name == "effects-lane")
-        .expect("the lane is a child of its own parent");
-    assert_eq!(
-        lane_at, panel_at + 1,
-        "the lane is the frame's next sibling, so every reader that walks from the frame finds it: {order:?}"
-    );
-    // And UNDER it, not beside it: the lane's top edge is at or below the panel's bottom edge.
-    let (_, panel_bottom) = edges(&panel);
-    let (lane_top, _) = edges(&lane);
-    println!("LANE panel bottom y={panel_bottom}, lane top y={lane_top}");
     assert!(
-        lane_top >= panel_bottom,
-        "the lane sits under the picture it marks: lane top {lane_top} vs panel bottom {panel_bottom}"
+        common::find_named(&window, "effects-lane").is_none(),
+        "no strip of effect bars under the preview"
+    );
+    let pane = panel
+        .parent()
+        .and_then(|parent| parent.downcast::<gtk::Paned>().ok())
+        .expect("the preview sits straight in its paned");
+    assert_eq!(
+        pane.start_child().as_ref(),
+        Some(&panel),
+        "the picture is the pane's whole start child"
     );
     RAN_LANE.store(true, Ordering::SeqCst);
 }

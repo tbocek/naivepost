@@ -25,11 +25,23 @@ fn screen_page(screen: &str) -> Option<&'static str> {
         "04-prepare" | "04-prompt-picker" => Some("Prepare"),
         "05-cut" | "05-add" | "05-fold" | "05-rows" | "05-split" | "05-trim" | "05-remove"
         | "05-lanes" | "05-copy" | "05-insert" | "05-suggest" | "05-words" => Some("Cut"),
-        "06-preview" | "06-zoom" | "06-speed" | "06-text" | "06-volume" | "06-label"
-        | "06-speeds" | "06-decorations" | "06-lane" | "06-svg" | "06-effect-menu" | "06-flows" => {
-            Some("Cut")
-        }
-        "05-insert-form" => Some("Cut"),
+        "06-preview"
+        | "06-zoom"
+        | "06-speed"
+        | "06-text"
+        | "06-volume"
+        | "06-audioshift"
+        | "06-audioshift-lane"
+        | "06-audioshift-hover"
+        | "06-label"
+        | "06-speeds"
+        | "06-decorations"
+        | "06-lane"
+        | "06-svg"
+        | "06-image"
+        | "06-effect-menu"
+        | "06-flows" => Some("Cut"),
+        "05-insert-form" | "05-insert-still" | "05-as-is" => Some("Cut"),
         "07-narrate" | "07-take" => Some("Narrate"),
         "08-produce" | "08-words" => Some("Produce"),
         _ => None,
@@ -234,6 +246,20 @@ pub fn run(
             assert!(busy.2, "and there is still something to stop");
             // A 16 px glyph is illegible in a full-window shot, so the face goes to `shots/03-runbar-busy.face.png`.
             println!("snapshot: 03-runbar-busy face = {} {:?}, stop sensitive = {}", busy.0, busy.1, busy.2);
+        }
+        // F2.12 (2026-11-20): an opaque still's insert form — two choices, short words.
+        if screen == "05-insert-still" {
+            let still = dir.join("assets").join("slide.png");
+            let _ = std::fs::create_dir_all(dir.join("assets"));
+            let _ = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x3060c0:s=320x180", "-frames:v", "1"])
+                .arg(&still)
+                .status();
+            ui::note_place(true);
+            ui::set_line_position(&window, crate::cut_line::LinePos { t: 20.0 });
+            let said = ui::insert_chosen_with_length(&window, &still, 20.0, None);
+            println!("snapshot: 05-insert-still | {said}");
+            ui::cut_view::repaint_page(&window);
         }
         // Staged in `snapshot_insert`.
         if screen == "05-insert" || screen == "05-insert-form" {
@@ -582,11 +608,10 @@ pub fn run(
                     .start_child()
                     .map(|child| child.height().max(1))
                     .unwrap_or(1);
-                let lane_h = crate::fx_lane::lane_height_px(1) as i32;
                 // Pass the panel's own width: `grow_to` floors it at the declared 1280 (nothing ffprobes headless).
                 let panel_w = panel.width().max(1);
                 // Ceiled at §A's opening: feeding the pane's current height back unceiled loops, and the pane overflows the divider.
-                let tall = crate::ui::cut_page_layout::preview_ask_ceiling(top_h, lane_h);
+                let tall = crate::ui::cut_page_layout::preview_ask_ceiling(top_h);
                 crate::ui::cut_preview_panel::grow_to(&panel, panel_w as f64, tall as f64);
                 crate::ui::cut_preview_frame::repaint(&window);
                 // No divider re-ask here: it would undo `rest_page_splits`, which runs after the final size request.
@@ -594,7 +619,7 @@ pub fn run(
             }
         }
 
-/// Room below the caption form in the Cut column: Apply/Cancel row, footer, and the bottom band.
+/// Room below the caption form in the Cut column: the footer note and the bottom band.
 /// Overshoot only leaves white space; undershoot hides the row the screen shows.
 const FORM_UNDER_PX: i32 = 380;
 
@@ -675,6 +700,29 @@ const FORM_UNDER_PX: i32 = 380;
                     );
                     eprintln!("snapshot: {why}");
                     OUT.with(|e| *e.borrow_mut() = Some(why));
+                }
+            }
+            // A project's own cut as it stands, nothing staged: what a person sees on opening it. `NP_SHOT_AT`
+            // (seconds) puts the line there and zooms the band in on it, to look at one place of a real cut.
+            if screen == "05-as-is" {
+                if let Some(at) = std::env::var("NP_SHOT_AT").ok().and_then(|v| v.parse::<f64>().ok()) {
+                    ui::set_line_position(&window, cut_line::LinePos { t: at });
+                    for _ in 0..16 {
+                        if crate::ui::cut_view::pps() >= 24.0 {
+                            break;
+                        }
+                        ui::press_zoom(&window, true);
+                    }
+                    let (total, view) =
+                        crate::ui::cut_view::extents(crate::ui::cut_view::surface_width(&window));
+                    let x = crate::ui::cut_select_press::Geometry::of().px_of(at) + crate::ui::cut_view::origin();
+                    crate::ui::cut_view::set_origin(x - view / 2.0, total, view);
+                    // `NP_SHOT_OPEN=audioshift`: the ⇆ Audio shift form opened there, as the menu opens it.
+                    if std::env::var("NP_SHOT_OPEN").as_deref() == Ok("audioshift") {
+                        ui::note_place(true);
+                        let said = crate::ui::cut_audio_shift_hand::press_audio_shift_item(&window);
+                        println!("snapshot: 05-as-is | {said}");
+                    }
                 }
             }
             crate::ui::cut_view::repaint_page(&window);

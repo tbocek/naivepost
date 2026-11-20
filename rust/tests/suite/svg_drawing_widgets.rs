@@ -1,5 +1,5 @@
 // F3.5 SVG drawing by hand — the wire: a click on ▨ SVG refuses for want of a line, asks for the file, arms with
-// the file named in its sentence, lands the middle box on a click, and Apply puts ONE record on the cut that one
+// the file named in its sentence, lands the middle box on a click, and that box puts ONE record on the cut that one
 // ↶ takes back.
 //
 // `naivepost::fx_svg` holds the rules (proven by tests/suite/cut_svg_drawing.rs, which this file does not touch);
@@ -87,7 +87,8 @@ fn arm_with(window: &adw::ApplicationWindow, file: &str) -> String {
     said
 }
 
-/// Land a middle-box drawing form via a zero-travel press at the line, ready for the field/Apply checks.
+/// Land a middle-box drawing via a zero-travel press at the line: the box with a file in hand IS the first answer,
+/// so the drawing is on the cut and its form open, ready for the field checks (F3.8 S5: no Apply).
 fn land_click_form(app: &adw::Application, t: f64) -> adw::ApplicationWindow {
     let window = cut_page(app, &Cut::default());
     set_line(&window, t);
@@ -98,8 +99,11 @@ fn land_click_form(app: &adw::Application, t: f64) -> adw::ApplicationWindow {
         "a landed box titles its form by the second: {said}"
     );
     assert!(form_visible(&window), "a landed box opens the form");
-    // The arm is left exactly as the landing left it -- live. Releasing it means `press_svg_cancel`, which drops
-    // the FORM too (`close_svg_form` clears SVG_FORM), destroying what every caller came to read or Apply.
+    assert_eq!(
+        ui::window_preview::newest_review_cut().fx.len(),
+        1,
+        "the landed box placed the drawing"
+    );
     window
 }
 
@@ -120,9 +124,9 @@ fn round(app: &adw::Application) {
     f3_5_s4_the_form_buttons_answer_once_through_the_widgets(app);
 }
 
-/// §F3.5 S4 through the real buttons of a form a drag landed: ⋯ Choose raises ONE chooser, ▸ Apply places ONE
-/// drawing (one ↶ takes it back), Cancel places nothing. The first rewrite wired these buttons twice on the drag
-/// path, so one press applied twice and opened two choosers.
+/// §F3.5 S4 through the real buttons of a form a drag landed: ⋯ Choose raises ONE chooser; the landed box is ONE
+/// drawing (one ↶ takes it back); Esc closes the form and keeps the drawing (F3.8 S5, 2026-11-19: no Apply, no
+/// Cancel). The first rewrite wired these buttons twice on the drag path, so one press opened two choosers.
 fn f3_5_s4_the_form_buttons_answer_once_through_the_widgets(app: &adw::Application) {
     let window = land_click_form(app, 30.0);
     let asks = ui::svg_chooser_asks_for_test();
@@ -132,14 +136,8 @@ fn f3_5_s4_the_form_buttons_answer_once_through_the_widgets(app: &adw::Applicati
         1,
         "one ⋯ Choose, one chooser"
     );
-    click(&window, "svg-apply-button");
     let cut_ = ui::window_preview::newest_review_cut();
-    assert_eq!(cut_.fx.len(), 1, "one ▸ Apply, one drawing");
-    assert_eq!(
-        common::status_text(&window),
-        fx_record::recorded_status(naivepost::cut::EffectKind::Svg),
-        "the status is Apply's own sentence, not a second press's refusal over it"
-    );
+    assert_eq!(cut_.fx.len(), 1, "one landed box, one drawing");
     click(&window, "undo-button");
     assert!(
         ui::window_preview::newest_review_cut().fx.is_empty(),
@@ -149,10 +147,16 @@ fn f3_5_s4_the_form_buttons_answer_once_through_the_widgets(app: &adw::Applicati
     settle();
 
     let window = land_click_form(app, 40.0);
-    click(&window, "svg-cancel-button");
     assert!(
-        ui::window_preview::newest_review_cut().fx.is_empty(),
-        "Cancel places nothing"
+        common::widget_in(&window, "svg-apply-button").is_none()
+            && common::widget_in(&window, "svg-cancel-button").is_none(),
+        "the form has no Apply and no Cancel"
+    );
+    let said = ui::press_svg_esc(&window).expect("Esc closes the drawing form");
+    assert_eq!(
+        ui::window_preview::newest_review_cut().fx.len(),
+        1,
+        "Esc keeps the drawing as written: {said}"
     );
     assert!(!form_visible(&window), "and closes the form");
     RAN_BUTTONS_ONCE.store(true, Ordering::SeqCst);
@@ -308,9 +312,10 @@ fn f3_5_s3_a_click_lands_the_middle_box_not_the_lower_third(app: &adw::Applicati
     );
     assert_eq!(form.trans, fx_text::FADE_SECONDS, "fade in 0.3");
     assert_eq!(form.tout, fx_text::FADE_SECONDS, "fade out 0.3");
-    assert!(
-        ui::window_preview::newest_review_cut().fx.is_empty(),
-        "landing a box records nothing: the file was chosen, the length not yet answered"
+    assert_eq!(
+        ui::window_preview::newest_review_cut().fx.len(),
+        1,
+        "the landed box with a file in hand IS the first answer: the drawing is placed (F3.8 S5)"
     );
     ui::release_svg_arm_only();
     RAN_CLICK.store(true, Ordering::SeqCst);
@@ -352,6 +357,9 @@ fn f3_5_s3_a_drag_keeps_its_box_and_a_selection_gives_the_seconds(app: &adw::App
 
     // THE DISPATCH PROOF: the panel carries ONE left-button GestureDrag (F3.1's). Fired while SVG is armed its
     // drag-end must route to F3.5 and open neither the zoom nor the caption flow.
+    // The landed box placed the drawing and took the arm down (F3.8 S5), so the drawing is chosen again to arm.
+    ui::svg_chosen(&window, Some("assets/logo.svg"));
+    assert!(ui::svg_armed(), "choosing a drawing arms again");
     drag_panel((150.0, 10.0), (220.0, 60.0));
     assert!(
         ui::svg_form_open().is_some(),
@@ -467,8 +475,8 @@ fn f3_5_s4_no_file_is_not_placed(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     set_line(&window, 30.0);
     // Start from no arm and no file at all, so "did not arm" cannot be confused with "an earlier arm survives".
-    // `release_svg_arm_only` clears just those two: `press_svg_cancel` would also take down whatever form a
-    // previous block left open, which is right for Cancel and wrong for tidying between checks.
+    // `release_svg_arm_only` clears just those two: `press_svg_esc` would also take down whatever form a
+    // previous block left open, which is right for Esc and wrong for tidying between checks.
     ui::release_svg_arm_only();
     assert!(
         !ui::svg_armed() && ui::svg_chosen_file().is_none(),
@@ -486,15 +494,23 @@ fn f3_5_s4_no_file_is_not_placed(app: &adw::Application) {
     // the row would. Direct door call: see the note above about stale button handlers.
     let boxed = land_click_form(app, 45.0);
     ui::swap_svg_file(&boxed, "   ");
-    let said = ui::press_svg_apply(&boxed);
+    let said = ui::land_svg_form(&boxed);
     assert_eq!(
         said,
         fx_svg::NO_FILE,
-        "Apply with a blanked file answers `NO_FILE` verbatim, got {said}"
+        "an answer with a blanked file is refused with `NO_FILE` verbatim, got {said}"
+    );
+    assert_eq!(
+        ui::cut_form_live::refusal_shown(&boxed, "svg").as_deref(),
+        Some(fx_svg::NO_FILE),
+        "and says so inside the form"
     );
     assert!(
-        ui::window_preview::newest_review_cut().fx.is_empty(),
-        "a drawing with no ink is not placed"
+        ui::window_preview::newest_review_cut()
+            .fx
+            .iter()
+            .all(|fx| fx.src == "assets/logo.svg"),
+        "a drawing with no ink is not written over the drawn one"
     );
     assert!(
         form_visible(&boxed),
@@ -512,8 +528,8 @@ fn f3_5_s4_a_length_under_the_floor_is_refused_naming_it(app: &adw::Application)
     let window = land_click_form(app, 30.0);
     entry(&window, "svg-field-length").set_text("0.1");
     settle();
-    // Direct door call: see the note in `f3_5_s4_no_file_is_not_placed`.
-    let said = ui::press_svg_apply(&window);
+    // Direct door call: the one the typing pause fires.
+    let said = ui::land_svg_form(&window);
     assert_ne!(
         said,
         fx_svg::NO_FILE,
@@ -529,8 +545,11 @@ fn f3_5_s4_a_length_under_the_floor_is_refused_naming_it(app: &adw::Application)
         "and quotes the value too short, got {said}"
     );
     assert!(
-        ui::window_preview::newest_review_cut().fx.is_empty(),
-        "a refused Apply places nothing"
+        ui::window_preview::newest_review_cut()
+            .fx
+            .iter()
+            .all(|fx| (fx.dur - 0.1).abs() > 1e-9),
+        "a refused answer writes nothing of 0.1 s"
     );
     assert!(
         ui::svg_form_open().is_some() && form_visible(&window),
@@ -542,18 +561,18 @@ fn f3_5_s4_a_length_under_the_floor_is_refused_naming_it(app: &adw::Application)
     settle();
 }
 
-/// §F3.5 S4: Apply places ONE drawing that one ↶ takes back.
+/// §F3.5 S4: the landed box places ONE drawing that one ↶ takes back.
 fn f3_5_s4_apply_places_one_drawing_and_one_undo_takes_it_back(app: &adw::Application) {
     let window = land_click_form(app, 30.0);
-    // Direct door call: see the note in `f3_5_s4_no_file_is_not_placed`.
-    let said = ui::press_svg_apply(&window);
+    // The answer door the typing pause fires: nothing changed, so it says the drawing's own sentence again.
+    let said = ui::land_svg_form(&window);
     assert_eq!(
         said,
         fx_record::recorded_status(naivepost::cut::EffectKind::Svg),
-        "the door behind `svg-apply-button` answers with `fx_record`'s own sentence for the kind"
+        "the form's answer says `fx_record`'s own sentence for the kind"
     );
     let cut_ = ui::window_preview::newest_review_cut();
-    assert_eq!(cut_.fx.len(), 1, "one Apply, one record");
+    assert_eq!(cut_.fx.len(), 1, "one box, one record");
     let fx = &cut_.fx[0];
     assert_eq!(fx.kind, "svg", "of kind svg");
     assert_eq!(
@@ -571,13 +590,19 @@ fn f3_5_s4_apply_places_one_drawing_and_one_undo_takes_it_back(app: &adw::Applic
         ),
         "on the middle box the click chose"
     );
-    assert!(!form_visible(&window), "Apply closes the form");
-    assert!(!ui::svg_armed(), "and releases the arm");
+    assert!(
+        form_visible(&window),
+        "the form stays open for the next answer"
+    );
+    assert!(
+        !ui::svg_armed(),
+        "and the arm is released: the box is on the picture"
+    );
 
     click(&window, "undo-button");
     assert!(
         ui::window_preview::newest_review_cut().fx.is_empty(),
-        "ONE ↶ takes the drawing back -- proof Apply went through record_edit, not seed_review_cut"
+        "ONE ↶ takes the drawing back -- proof the answer went through record_edit, not seed_review_cut"
     );
     RAN_APPLY_UNDO.store(true, Ordering::SeqCst);
     window.close();

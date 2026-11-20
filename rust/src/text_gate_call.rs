@@ -137,11 +137,7 @@ fn judge_args(model: &str, content_type: &str, body: &str) -> Result<String, Str
 
 /// The Decision row's Test (§03-shell §5): the gate's own request, prompt, tool and all, with the
 /// probe's red square as both FIRST and SECOND.
-pub fn probe(
-    conf: &Conf,
-    paths: Option<&Paths>,
-    ask: Ask<'_>,
-) -> Result<String, String> {
+pub fn probe(conf: &Conf, paths: Option<&Paths>, ask: Ask<'_>) -> Result<String, String> {
     let model = conf.decider();
     if model.is_empty() {
         return Err(

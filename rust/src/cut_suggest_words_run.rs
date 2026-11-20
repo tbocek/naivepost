@@ -213,7 +213,11 @@ pub fn run_words(
     // placed, F1.11), not the aligner's: the aligner often ends a word before its sound has faded.
     let quiet_until = |word: &crate::suggest::StopWord, limit: f64| {
         sound_at(word.end).map_or(limit, |edges| {
-            let aligned = crate::edges::AlignedWord { word: String::new(), s: word.start, e: word.end };
+            let aligned = crate::edges::AlignedWord {
+                word: String::new(),
+                s: word.start,
+                e: word.end,
+            };
             let faded = edges.end_after(&aligned, limit);
             edges.quiet_until(&aligned, faded, limit)
         })

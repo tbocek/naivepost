@@ -144,7 +144,8 @@ pub fn ask_at(
         };
     }
     // No model configured: asking again answers the same way, so this settles; checked before dialling since a body cannot be built without one.
-    if let Err(reason) = chat_body_with(&model, &crate::clip_pass_ask::two_messages(&system, &user)) {
+    if let Err(reason) = chat_body_with(&model, &crate::clip_pass_ask::two_messages(&system, &user))
+    {
         return Answered {
             outcome: Outcome::Refused(reason),
             settled: true,
@@ -215,9 +216,12 @@ fn judge(reply: &str, before: &[String], after: &[String]) -> Outcome {
 
 /// The body a seam's ask sends, for a test that pins its shape: thinking on, and no tools offered (§3.5).
 pub fn body_for_test(shown: &[String]) -> String {
-    chat_body_with("test-model", &crate::clip_pass_ask::two_messages("system wording", &shown.join(" ")))
-        .map(|v| v.to_string())
-        .unwrap_or_default()
+    chat_body_with(
+        "test-model",
+        &crate::clip_pass_ask::two_messages("system wording", &shown.join(" ")),
+    )
+    .map(|v| v.to_string())
+    .unwrap_or_default()
 }
 
 /// SYSTEM for a join call: house rules cut to textedit's sections, the job's wording, and the precedence rule only with a User Context (§09 §8).
@@ -348,9 +352,13 @@ pub fn run_seams(
     let seams = joins::seams(words);
     let n = seams.len();
     if !tails.is_empty() {
-        let mut recordings: Vec<&str> = tails.iter().map(|index| words[*index].source.as_str()).collect();
+        let mut recordings: Vec<&str> = tails
+            .iter()
+            .map(|index| words[*index].source.as_str())
+            .collect();
         recordings.dedup();
-        pass.logs.push(joins::fixed_out_log(tails.len(), recordings.len()));
+        pass.logs
+            .push(joins::fixed_out_log(tails.len(), recordings.len()));
     }
     let retries = seam_retries::SEAM_RETRIES;
     let cancelled = cancel_leg::cancel_check_now();
@@ -464,7 +472,15 @@ pub fn run_seams(
         .collect();
     // F1.11: a word the aligner squeezed is timed again by the speech recognizer before an edge is placed beside it.
     let mut times = times.to_vec();
-    crate::retime::retime(tree, project, words, &mut times, &mut aligned, &kept, &mut |line| pass.logs.push(line));
+    crate::retime::retime(
+        tree,
+        project,
+        words,
+        &mut times,
+        &mut aligned,
+        &kept,
+        &mut |line| pass.logs.push(line),
+    );
     let times = &times[..];
     // The project's stored source paths, as the words cut reads them (`hand_edit::session_lanes`): the word list's
     // `source` is a bare recording name, never a path, so stat-ing it found no recording and every join edge was

@@ -82,7 +82,6 @@ fn near(a: f64, b: f64, by: f64) -> bool {
 #[test]
 fn sec_05_cut_every_surface_answers_real_input() {
     common::pin_private_cwd();
-    std::env::remove_var("NAIVEPOST_PLAYER");
     let root = common::temp_dir("cut-real-input");
     let dir = project(&root);
     common::one_app_round(move |app| {
@@ -154,8 +153,8 @@ fn sec_05_cut_every_surface_answers_real_input() {
         assert!(ui::selection().is_none(), "a click clears the selection");
 
         // F2.8 S1: the pointer shows what a press would take. Near clip 1's end border (6 s), on the pictures and
-        // on its green bar, the resize arrow; over the middle of the bar, the open hand (a drag moves the scene);
-        // over plain picture ground, the page's own pointer. The first rewrite never changed it.
+        // on its green bar, the resize arrow; over the middle of the bar and over plain picture ground, the page's
+        // own pointer (the open hand went with the right-drag slide, 2026-11-19). The first rewrite never changed it.
         let bar_y = (bands.selection.0 + bands.selection.1) / 2.0;
         let cursor =
             |band: &gtk4::Widget| band.cursor().and_then(|c| c.name()).map(|n| n.to_string());
@@ -180,7 +179,7 @@ fn sec_05_cut_every_surface_answers_real_input() {
             Some("col-resize"),
             "near a border on the sound strip"
         );
-        // The bar's ✕ sits in its middle: a button, so the pointing hand; the bar beside it, the open hand.
+        // The bar's ✕ sits in its middle: a button, so the pointing hand; the bar beside it, the page's pointer.
         crate::common::real_input::real_hover(&band, x_of(3.5), bar_y);
         assert_eq!(
             cursor(&band).as_deref(),
@@ -190,8 +189,8 @@ fn sec_05_cut_every_surface_answers_real_input() {
         crate::common::real_input::real_hover(&band, x_of(2.0), bar_y);
         assert_eq!(
             cursor(&band).as_deref(),
-            Some("grab"),
-            "over the green bar beside its ✕"
+            None,
+            "over the green bar beside its ✕: no drag moves the scene there"
         );
         crate::common::real_input::real_hover(&band, x_of(3.5), picture_y);
         assert_eq!(cursor(&band), None, "over plain picture ground");
@@ -223,27 +222,17 @@ fn sec_05_cut_every_surface_answers_real_input() {
         real_key(&window, "ctrl+z");
         assert!(near(segs()[0].1, 6.0, 0.01), "Ctrl+Z: {:?}", segs());
 
-        // F2.8 S2: a right drag in the middle of clip 2 slides it, length kept.
-        let pps = ui::cut_view::band_scene_for().pps;
+        // F2.8 (removed 2026-11-19): a right drag in the middle of clip 2 slides nothing — no clip moves.
         let box_before = ui::cut_view::band_clip_boxes_for_test()[1];
+        let segs_before = segs();
         real_drag(&band, (x_of(10.5), picture_y), (x_of(11.5), picture_y), 3);
-        // A slide is a placement on the session clock (the cut's shift), the clip's own in and out unchanged.
         let box_after = ui::cut_view::band_clip_boxes_for_test()[1];
         assert!(
-            near(box_after.x - box_before.x, pps, pps * 0.2) && near(box_after.w, box_before.w, 0.5),
-            "a right drag slid clip 2 by one second, length kept: {box_before:?} -> {box_after:?} (status \"{}\")",
+            near(box_after.x, box_before.x, 0.5) && near(box_after.w, box_before.w, 0.5),
+            "a right drag moves no clip: {box_before:?} -> {box_after:?} (status \"{}\")",
             status(&window)
         );
-        // One Undo for the whole slide, and Redo brings back where the hand left it, not its first tick.
-        real_key(&window, "ctrl+z");
-        let undone = ui::cut_view::band_clip_boxes_for_test()[1];
-        real_key(&window, "ctrl+y");
-        let redone = ui::cut_view::band_clip_boxes_for_test()[1];
-        assert!(
-            near(undone.x, box_before.x, 0.5) && near(redone.x, box_after.x, 0.5),
-            "Ctrl+Z put clip 2 back ({undone:?}) and Ctrl+Y slid it again ({redone:?})"
-        );
-        real_key(&window, "ctrl+z");
+        assert_eq!(segs(), segs_before, "and changes no scene");
 
         // F2.4 S1/S2: a click on a clip puts it in hand, and `.` then nudges THAT clip one frame (the line
         // stays); Esc puts it down, and from then on `.` steps the line one frame forward and `,` one back.

@@ -593,7 +593,6 @@ pub fn entry_span(s: f64, e: f64, text: &str) -> naivepost::narration::Entry {
 
 /// [`entry_span`] built through `default()` so every other field is whatever the type starts at.
 pub fn entry_span_default(s: f64, e: f64, text: &str) -> naivepost::narration::Entry {
-    
     naivepost::narration::Entry {
         s,
         e,
@@ -604,7 +603,6 @@ pub fn entry_span_default(s: f64, e: f64, text: &str) -> naivepost::narration::E
 
 /// A narration line with its spoken position set as well.
 pub fn entry_at(s: f64, e: f64, at: f64, text: &str) -> naivepost::narration::Entry {
-    
     naivepost::narration::Entry {
         s,
         e,
@@ -1253,4 +1251,53 @@ pub fn park_env(name: &str) {
         });
     let _ = std::fs::create_dir_all(&own);
     std::env::set_var(name, own);
+}
+
+/// Where the band draws the first mark `pick` accepts, in the band's own pixels, the page repainted first.
+pub fn band_mark(
+    window: &adw::ApplicationWindow,
+    pick: impl Fn(&naivepost::ui::cut_band_marks::Mark) -> bool,
+) -> Option<naivepost::ui::cut_band_marks::Placed> {
+    ui::cut_view::repaint_page(window);
+    settle();
+    naivepost::ui::cut_band_marks::placed_on()
+        .into_iter()
+        .find(|placed| pick(&placed.mark))
+}
+
+/// A click on the band at `(x, y)` through its own click gesture (its release answers a mark's press).
+pub fn band_click(x: f64, y: f64) {
+    let gesture = ui::window::band_line_gesture_for_test().expect("the band takes clicks");
+    gesture.emit_by_name::<()>("released", &[&1i32, &x, &y]);
+    settle();
+}
+
+/// A click on the round ✕ at the right end of effect `index`'s bar on the band (§06 §2, 2026-11-20).
+pub fn click_effect_cross(window: &adw::ApplicationWindow, index: usize) {
+    let cross = band_mark(
+        window,
+        |mark| matches!(mark, naivepost::ui::cut_band_marks::Mark::EffectCross(i) if *i == index),
+    )
+    .unwrap_or_else(|| {
+        panic!(
+            "effect #{index} has no ✕ on the band: {:?}",
+            naivepost::ui::cut_band_marks::placed_on()
+        )
+    });
+    band_click(cross.x, cross.y);
+}
+
+/// The effects the band's effects lane shows, as a bar or a badge: their indices in the cut's `fx`, in the band's
+/// order (2026-11-20: the strip of bars under the preview, where tests used to count them, is gone).
+pub fn effects_on_band(window: &adw::ApplicationWindow) -> Vec<usize> {
+    use naivepost::ui::cut_band_marks::Mark;
+    ui::cut_view::repaint_page(window);
+    settle();
+    naivepost::ui::cut_band_marks::placed_on()
+        .into_iter()
+        .filter_map(|placed| match placed.mark {
+            Mark::Bar(index) | Mark::Effect(index) => Some(index),
+            _ => None,
+        })
+        .collect()
 }

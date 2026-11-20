@@ -66,7 +66,6 @@ const FIRST_WAV: &str = "narrate/tts/the first line.wav";
 const SECOND_WAV: &str = "narrate/tts/the second.wav";
 
 fn seg(s: f64, e: f64) -> Seg {
-    
     Seg {
         s,
         e,
@@ -76,7 +75,6 @@ fn seg(s: f64, e: f64) -> Seg {
 }
 
 fn source(path: &str, footage: bool) -> project::Source {
-    
     project::Source {
         path: path.to_string(),
         footage,

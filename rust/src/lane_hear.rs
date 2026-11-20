@@ -32,8 +32,11 @@ pub fn lane_command(file: &str, from_secs: f64, gain: f64) -> Vec<String> {
     ]
 }
 
-/// Start one lane's pipeline and remember its pid, through the program the app resolves
-/// ([`play_back::player_program`]: Settings, then `NAIVEPOST_PLAYER`, then the bare name). Anything already
+/// The program a lane's pipeline plays through: `gst-play-1.0`, the one media player the container ships (the
+/// spec names none). The footage itself plays in the built-in player ([`crate::play_built_in`]), never here.
+pub const LANE_PLAYER: &str = "gst-play-1.0";
+
+/// Start one lane's pipeline and remember its pid, through [`LANE_PLAYER`]. Anything already
 /// running for that lane is stopped first: a re-place under a new scene replaces the run rather than
 /// doubling the sound.
 pub fn start_lane(
@@ -44,16 +47,12 @@ pub fn start_lane(
     log: &dyn Fn(&str),
 ) -> Result<u32, String> {
     stop_lane(name);
-    let program = play_back::player_program();
+    let program = LANE_PLAYER;
     let args = lane_command(file, from_secs, gain);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    log(&crate::subprocess::log_line(&program, &refs));
-    let child = crate::subprocess::spawn_piped(&program, &refs).map_err(|err| {
-        format!(
-            "{} failed: {err}",
-            crate::subprocess::shown(&program, &refs)
-        )
-    })?;
+    log(&crate::subprocess::log_line(program, &refs));
+    let child = crate::subprocess::spawn_piped(program, &refs)
+        .map_err(|err| format!("{} failed: {err}", crate::subprocess::shown(program, &refs)))?;
     let pid = child.id();
     held()
         .lock()
@@ -64,8 +63,7 @@ pub fn start_lane(
 }
 
 /// The same ask through a program the CALLER names, so a test can point a lane at a fake player
-/// script without touching `NAIVEPOST_PLAYER`, which the footage leg shares with every other press
-/// in the same binary (one process-wide env var, two legs wanting different answers).
+/// script instead of [`LANE_PLAYER`].
 fn start_lane_with(
     program: &str,
     name: &str,
@@ -291,8 +289,7 @@ fn apply_with(
 }
 
 /// A test's way to drive one lane's real pipeline through a program IT names, so a lane can be
-/// aimed at a fake player script without touching `NAIVEPOST_PLAYER`, which the footage leg shares
-/// with every other press in the same test binary.
+/// aimed at a fake player script instead of [`LANE_PLAYER`].
 pub fn start_lane_for_test(
     program: &str,
     name: &str,
@@ -346,7 +343,7 @@ pub fn tick(
 ) {
     stop_past_boundary(mix, at_session_s, lanes);
     apply(mix, lanes, root, mix.gain, log);
-    play_back::set_muted(mix.footage_muted, mix.gain, at_session_s);
+    play_back::set_muted(mix.footage_muted, mix.gain);
 }
 
 pub fn tick_for_test(
@@ -359,5 +356,5 @@ pub fn tick_for_test(
 ) {
     stop_past_boundary(mix, at_session_s, lanes);
     apply_with(mix, lanes, root, mix.gain, log, Some(program));
-    play_back::set_muted(mix.footage_muted, mix.gain, at_session_s);
+    play_back::set_muted(mix.footage_muted, mix.gain);
 }

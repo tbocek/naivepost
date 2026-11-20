@@ -110,6 +110,18 @@ pub struct Clip {
     pub frames: usize,
     /// The frame grid those frames are counted on, frames a second.
     pub fps: f64,
+    /// F3.13: where the clip's own camera sound is moved against its picture, as `(clip second, delay)` steps
+    /// ([`crate::fx_audio_shift::steps_for_piece`]: + later, − earlier, each running to the next step or the clip's
+    /// end); empty leaves the sound where it was filmed.
+    pub audio_shift: Vec<(f64, f64)>,
+    /// F3.13 (2026-11-20): how far the clip's picture is read ahead of the session clock in its file, by a shift that
+    /// moves the picture ([`crate::fx_audio_shift::lead_for_piece`]); its sound is brought back by [`Self::audio_shift`].
+    pub picture_lead: f64,
+    /// F3.13: the seconds of that read falling before the file's first second, held on its first frame.
+    pub picture_head: f64,
+    /// F2.12 S5 (2026-11-19): a still laid OVER the footage replaces the picture only — the clip's sound is the
+    /// footage's under it (the camera's, sought to the clip's second), never the silence a picture brings.
+    pub under_sound: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -252,9 +264,20 @@ pub fn plan_clips(
             voice_files: Vec::new(),
             frames: 0,
             fps: 0.0,
+            audio_shift: Vec::new(),
+            picture_lead: 0.0,
+            picture_head: 0.0,
+            under_sound: picture_over_footage(seg),
         });
     }
     (clips, logs)
+}
+
+/// F2.12 S5 (2026-11-19): a still laid OVER the footage, its sound not silenced: the camera's sound plays on under it.
+pub fn picture_over_footage(seg: &Seg) -> bool {
+    seg.is_overwrite_insert()
+        && !seg.mute
+        && crate::cut_insert::kind(&seg.ins) == crate::cut_insert::Kind::Still
 }
 
 /// The lines on a clip being dropped, counted for S3's "lost narration named". Every touching line counts, since a clip
@@ -585,6 +608,9 @@ pub fn video_chain(clip: &Clip, settings: &Produce, burned: Option<&str>) -> Vec
     // §4: camera under the burned cues, printed things after them (`picture_order()`); `produce_fx_chain` builds both halves.
     let built = crate::produce_fx_chain::for_clip(clip, &clip.fx, clip.src, &clip.scratch);
     let mut chain = Vec::new();
+    if let Some(pad) = lead_pad(clip) {
+        chain.push(pad);
+    }
     if (clip.rate - 1.0).abs() > f64::EPSILON {
         if let Some(filter) = render_fx::setpts(clip.rate) {
             chain.push(filter);
@@ -618,6 +644,33 @@ pub fn video_chain(clip: &Clip, settings: &Produce, burned: Option<&str>) -> Vec
     chain.extend(built.video);
     chain
 }
+/// F3.13 (2026-11-20): a picture read ahead of (or behind) the session clock can reach past its file's last (or before
+/// its first) second: the frame there is held, and the padded picture is cut back to the seconds the clip reads
+/// ([`file_seconds`]), so the clip keeps its length whatever caps its output (first build: a 2 s clip came out 3 s
+/// long, the held frame's second added to a picture that never ran out). `None` for a clip whose picture is not moved.
+pub fn lead_pad(clip: &Clip) -> Option<String> {
+    let mut pads = Vec::new();
+    if clip.picture_head > 1e-6 {
+        pads.push(format!(
+            "start_mode=clone:start_duration={:.3}",
+            clip.picture_head
+        ));
+    }
+    if clip.picture_lead > 1e-6 {
+        pads.push(format!(
+            "stop_mode=clone:stop_duration={:.3}",
+            clip.picture_lead
+        ));
+    }
+    (!pads.is_empty()).then(|| {
+        format!(
+            "tpad={},trim=duration={:.3},setpts=PTS-STARTPTS",
+            pads.join(":"),
+            file_seconds(clip)
+        )
+    })
+}
+
 /// The frame rate as a filter, the in-graph half of [`frame_rate_args`]: nothing for `source`; a moving camera brings its
 /// own grid (`zoompan`'s `fps`).
 fn frame_rate_filter(frame_rate: &str) -> Vec<String> {
@@ -710,6 +763,97 @@ fn audio_parts(
     }
 }
 
+/// How many seconds of its file the clip's picture reads (the input's `-t`): what its own sound is cut back to
+/// after an audio shift.
+pub fn file_seconds(clip: &Clip) -> f64 {
+    let margin = if clip.frames > 0 { FRAME_MARGIN } else { 0.0 };
+    (clip.on_screen + margin) * clip.rate.max(0.0)
+}
+
+/// F3.13 (§4 `Audio shift`): one stretch of a clip's camera sound read from where the shift moves it. The sound
+/// heard at the clip's file second x is the file's x − d: `read_from` the file second the input is seeked to,
+/// `head` the silence before the file's first second (only when x − d < 0), `length` the stretch's exact seconds;
+/// past the file's end the input runs out and silence fills the rest.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShiftPiece {
+    pub read_from: f64,
+    pub head: f64,
+    pub length: f64,
+}
+
+/// F3.13: the clip's camera sound as moved pieces, one per [`Clip::audio_shift`] step, on its file's clock (`seek`
+/// is the file second the clip's picture starts at), covering the seconds its picture reads ([`file_seconds`]).
+/// Empty when there is no shift, or the sound is not the clip's own footage.
+pub fn shift_pieces(clip: &Clip, seek: f64) -> Vec<ShiftPiece> {
+    let footage = clip.source.is_empty() || clip.source.starts_with("copy:");
+    if clip.audio_shift.is_empty() || clip.sound_input != 0 || !footage {
+        return Vec::new();
+    }
+    let total = file_seconds(clip);
+    // The picture's read as asked, before a read before the file's first second was clamped to it (`picture_head`).
+    let seek = seek - clip.picture_head;
+    let mut out = Vec::new();
+    for (k, (at, delay)) in clip.audio_shift.iter().enumerate() {
+        let from = at.max(0.0);
+        let to = clip
+            .audio_shift
+            .get(k + 1)
+            .map_or(total, |(next, _)| next.min(total));
+        if to - from < 1e-6 {
+            continue;
+        }
+        let wanted = seek + from - delay;
+        out.push(ShiftPiece {
+            read_from: wanted.max(0.0),
+            head: (-wanted).max(0.0).min(to - from),
+            length: to - from,
+        });
+    }
+    out
+}
+
+/// F3.13: the input arguments of the moved pieces, appended after every other input: the clip's own file seeked to
+/// each piece's `read_from`, read for what of the piece the file can give.
+fn shift_inputs(pieces: &[ShiftPiece], file: &str) -> Vec<String> {
+    let mut argv = Vec::new();
+    for piece in pieces {
+        argv.extend([
+            SEEK_FLAG.into(),
+            format!("{:.3}", piece.read_from),
+            "-t".into(),
+            format!("{:.3}", (piece.length - piece.head).max(0.001)),
+            "-vn".into(),
+            "-i".into(),
+            file.to_string(),
+        ]);
+    }
+    argv
+}
+
+/// F3.13: the graph that joins the moved pieces (inputs from `base` on) into `[cam]`, the clip's camera sound: each
+/// piece silent only before the file's first second, padded past its end, held to its exact length.
+pub fn shift_graph(pieces: &[ShiftPiece], base: usize) -> String {
+    let mut graph = String::new();
+    let mut joined = String::new();
+    for (k, piece) in pieces.iter().enumerate() {
+        let mut chain = vec!["asetpts=PTS-STARTPTS".to_string()];
+        let head = (piece.head * 1000.0).round() as i64;
+        if head > 0 {
+            chain.push(format!("adelay=delays={head}:all=1"));
+        }
+        chain.push("apad".into());
+        chain.push(format!("atrim=end={:.3}", piece.length));
+        graph.push_str(&format!("[{}:a]{}[sh{k}];", base + k, chain.join(",")));
+        joined.push_str(&format!("[sh{k}]"));
+    }
+    if pieces.len() == 1 {
+        graph.push_str("[sh0]anull[cam];");
+    } else {
+        graph.push_str(&format!("{joined}concat=n={}:v=0:a=1[cam];", pieces.len()));
+    }
+    graph
+}
+
 fn mix(inputs: usize) -> String {
     format!("amix=inputs={inputs}:duration=first:normalize=0")
 }
@@ -747,6 +891,18 @@ pub fn lane_chain(lane: &LaneFile, clip: &Clip, settings: &Produce) -> Vec<Strin
 
 /// The clip's sound as `-filter_complex` wires it, ending in `[a]`: lanes join the bed at inputs `lane_base + k` and spoken lines the narration mix at `voice_base + k`.
 pub fn audio_graph(clip: &Clip, settings: &Produce, lane_base: usize, voice_base: usize) -> String {
+    audio_graph_from(clip, settings, lane_base, voice_base, None)
+}
+
+/// [`audio_graph`], the clip's camera sound taken from the moved pieces (F3.13, [`shift_graph`]) at inputs from
+/// `shifted.0` on instead of the clip's own input, when there are any.
+fn audio_graph_from(
+    clip: &Clip,
+    settings: &Produce,
+    lane_base: usize,
+    voice_base: usize,
+    shifted: Option<(usize, &[ShiftPiece])>,
+) -> String {
     let voices: Vec<&Placed> = spoken_lines(clip)
         .into_iter()
         .take(clip.voice_files.len())
@@ -754,6 +910,10 @@ pub fn audio_graph(clip: &Clip, settings: &Produce, lane_base: usize, voice_base
     let parts = audio_parts(clip, settings, clip.lane_files.len(), voices.len(), &[]);
     let mut graph = String::new();
     let mut current = format!("{}:a", clip.sound_input);
+    if let Some((base, pieces)) = shifted.filter(|(_, pieces)| !pieces.is_empty()) {
+        graph.push_str(&shift_graph(pieces, base));
+        current = "cam".to_string();
+    }
     let step = |graph: &mut String, current: &mut String, filters: &[String], to: &str| {
         if !filters.is_empty() {
             graph.push_str(&format!("[{current}]{}[{to}];", filters.join(",")));
@@ -944,6 +1104,11 @@ pub fn encode_command_with(
                 if *kind == "soundfile" && clip.ss > 0.0 {
                     argv.extend([SEEK_FLAG.into(), format!("{:.3}", clip.ss)]);
                 }
+                // A raster read as a still (an `image` insert, an ▨ Image of a png): the image2 reader, which loops
+                // any of them; a `.gif` would otherwise open in the gif reader, which has no `-loop`.
+                if matches!(*kind, "svg" | "image") && crate::still_image::is_raster(path) {
+                    argv.extend(["-f".into(), "image2".into()]);
+                }
                 if matches!(*kind, "text" | "svg" | "image") {
                     argv.extend([
                         "-loop".into(),
@@ -977,8 +1142,26 @@ pub fn encode_command_with(
     for take in &clip.voice_files {
         argv.extend(["-i".into(), take.clone()]);
     }
+    // F3.13: the moved camera sound reads the clip's own file again, once per piece, after everything else.
+    let shift_base = voice_base + clip.voice_files.len();
+    let own_file = inputs
+        .first()
+        .and_then(|(_, path)| *path)
+        .unwrap_or_default();
+    let pieces = if own_file.is_empty() {
+        Vec::new()
+    } else {
+        shift_pieces(clip, seek)
+    };
+    argv.extend(shift_inputs(&pieces, own_file));
     let video = video_graph(clip, settings, burned, lane_base);
-    let audio = audio_graph(clip, settings, lane_base, voice_base);
+    let audio = audio_graph_from(
+        clip,
+        settings,
+        lane_base,
+        voice_base,
+        Some((shift_base, &pieces)),
+    );
     argv.extend([
         "-filter_complex".into(),
         format!("{video};{audio}"),

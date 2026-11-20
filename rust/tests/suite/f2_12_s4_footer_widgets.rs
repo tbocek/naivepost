@@ -1,15 +1,12 @@
-// F2.12 S4/S5, THE FORM'S OWN PINNED FOOTER — what this round's fix added: the buttons that finish an insert
-// are no longer the last rows of the scrolling body (where they fell below the painted frame and could not be
-// seen or clicked), they go into the page's pinned footer through `cut_form_frame::set_footer`, and while a
-// form is open the idle readings step aside (`cut_form_frame::set_readings`, §S4's "in place of the idle
-// readings"). The rules behind the form stay `src/cut_insert.rs`'s; `insert_form_widgets.rs` proves the doors
-// and `f2_12_s4_form_column_widgets.rs` proves the row order. This file proves only the footer: where the
-// buttons sit, and that clicking them does what Apply and Cancel do.
+// F2.12 S4, THE FORM'S FOOT (2026-11-19): the Insert form is live like every effect form, so it ends with the note
+// "Kept as you type — ↶ Undo takes the whole edit back." and has no buttons at all. Before, its "Insert it" and
+// Cancel sat in a footer box of their own that the page laid out BELOW THE BAND, away from the form; the user picked
+// a logo, saw no button, and nothing was placed. While the form is open the idle readings step aside
+// (`cut_form_frame::set_readings`, §S4's "in place of the idle readings") and they come back when ✕ closes it.
+// The rules behind the form stay `src/cut_insert.rs`'s; `f2_12_insert_form_is_live.rs` proves the live answers.
 //
-// Widgets fired by name: `insert-apply-button`, `insert-cancel-button`; widgets asserted on:
-// `insert-form-footer` (the page's own footer box under the insert holder), `cut-form` (the idle grid),
-// `insert-heading`, `insert-seconds`. The footer is named apart from §A's `cut-form-footer` because the frame's
-// footer would sit ABOVE the insert form, not under it.
+// Widgets asserted on: `insert-form-footer` (the note label at the form's foot), `cut-form` (the idle grid),
+// `cut-form-close` (fired), `insert-heading`, `insert-seconds`.
 //
 // One application, one `connect_activate`, exactly one `#[test]`: like its siblings, these checks mutate
 // process-shared state (this window's insert slot, its held clip, the status line), so they run once in
@@ -120,7 +117,7 @@ fn cut_of() -> cut::Cut {
 }
 
 /// §S4: opening a form puts it IN PLACE OF the idle readings — the eight-row grid is not drawn while the
-/// form is, and comes back when the form closes.
+/// form is, and comes back when the pinned ✕ closes it.
 fn check_the_form_replaces_the_idle_readings(app: &adw::Application) {
     let window = cut_page(app, "readings");
     let readings =
@@ -142,8 +139,8 @@ fn check_the_form_replaces_the_idle_readings(app: &adw::Application) {
         "the form drew its Seconds entry"
     );
 
-    common::find_named(&window, "insert-cancel-button")
-        .expect("the form carries its cancel button")
+    common::find_named(&window, "cut-form-close")
+        .expect("the pinned heading carries its ✕")
         .emit_by_name::<()>("clicked", &[]);
     settle();
     assert!(
@@ -154,141 +151,117 @@ fn check_the_form_replaces_the_idle_readings(app: &adw::Application) {
     window.close();
 }
 
-/// §05#1: the buttons live in the PINNED footer, not at the end of the scrolling body — found by walking the
-/// footer's own children, which is what "pinned" has to mean for them to be on screen.
-fn check_the_footer_holds_the_buttons_that_place_the_insert(app: &adw::Application) {
+/// F3.8 S5 / F2.12 S4: the form's LAST row is the live note, inside the form, and no button is drawn anywhere for it
+/// — not in the form, not in a footer of its own, not under the band.
+fn check_the_form_ends_with_its_note_and_no_button(app: &adw::Application) {
     let window = cut_page(app, "footer");
     open_form(&window);
-    let footer = common::find_named(&window, "insert-form-footer")
-        .expect("the page pins a footer for the insert");
+    let holder = common::find_named(&window, "insert-form")
+        .and_then(|w| w.downcast::<gtk::Box>().ok())
+        .expect("the insert holder is a box");
+    let note = common::find_named(&window, "insert-form-footer")
+        .and_then(|w| w.downcast::<gtk::Label>().ok())
+        .expect("the form ends with its note label");
     assert!(
-        footer.is_visible(),
-        "§05#1: an open form pins its footer, so its buttons are on screen and clickable"
-    );
-    let apply = common::find_named(&window, "insert-apply-button")
-        .and_then(|w| w.downcast::<gtk::Button>().ok())
-        .expect("the form carries its apply button");
-    let cancel = common::find_named(&window, "insert-cancel-button")
-        .and_then(|w| w.downcast::<gtk::Button>().ok())
-        .expect("the form carries its cancel button");
-    assert!(
-        holds(&footer, apply.upcast_ref()),
-        "§05#1's pinned footer holds the button that places the insert"
-    );
-    assert!(
-        holds(&footer, cancel.upcast_ref()),
-        "and the button that refuses it"
+        holds(holder.upcast_ref(), note.upcast_ref()),
+        "the note sits inside the form"
     );
     assert_eq!(
-        apply.label().unwrap_or_default().as_str(),
-        "Insert it",
-        "an insert's apply button says \"Insert it\" (§1)"
+        holder
+            .last_child()
+            .map(|last| last.widget_name().to_string()),
+        Some("insert-form-footer".to_string()),
+        "and is its last row"
     );
-    // The body no longer ends with them: the scroller's content is the form alone.
-    let holder = common::find_named(&window, "insert-form").expect("the insert holder");
+    assert_eq!(note.text().as_str(), naivepost::fx_band::KEPT_AS_YOU_TYPE);
+    assert!(note.is_visible(), "the note is on screen");
+    for gone in ["insert-apply-button", "insert-cancel-button"] {
+        assert!(
+            common::find_named(&window, gone).is_none(),
+            "{gone} is gone from the page"
+        );
+    }
+    let mut buttons = Vec::new();
+    let mut stack = vec![holder.clone().upcast::<gtk::Widget>()];
+    while let Some(node) = stack.pop() {
+        if node.downcast_ref::<gtk::Button>().is_some() {
+            buttons.push(node.widget_name().to_string());
+        }
+        let mut child = node.first_child();
+        while let Some(widget) = child {
+            stack.push(widget.clone());
+            child = widget.next_sibling();
+        }
+    }
     assert!(
-        !holds(&holder, apply.upcast_ref()),
-        "the buttons left the scrolling body for the pinned footer"
+        buttons.is_empty(),
+        "no button inside the live form: {buttons:?}"
     );
     RAN_FOOTER.store(true, Ordering::SeqCst);
     window.close();
 }
 
-/// The WIRE: `insert-apply-button` fired the toolkit's way places the card, says so, and puts the column back.
-fn check_clicking_insert_it_places_the_card(app: &adw::Application) {
+/// The file the chooser returned is IN THE CUT as soon as the form is drawn: nothing else was pressed.
+fn check_choosing_places_the_card(app: &adw::Application) {
     let window = cut_page(app, "apply");
-    open_form(&window);
     let before = cut_of();
     assert_eq!(before.segs.len(), 1, "one kept scene before the insert");
-
-    common::find_named(&window, "insert-apply-button")
-        .expect("the footer holds the apply button")
-        .emit_by_name::<()>("clicked", &[]);
-    settle();
+    open_form(&window);
 
     let said = status_text(&window);
     assert!(
         said.contains("inserted at") && said.contains("\u{21b6} Undo"),
-        "the press said what it did, in cut_insert's own words: {said}"
+        "the choice said what it did, in cut_insert's own words: {said}"
     );
     let after = cut_of();
     assert_eq!(
         after.segs.iter().filter(|seg| seg.is_insert()).count(),
         1,
-        "a BETWEEN insert splices one card: {after:?}"
+        "a card with nothing marked splices one card: {after:?}"
     );
-    assert!(
-        after.segs.iter().any(|seg| seg.is_insert()),
-        "the new segment is the spliced card (s == e with a dur): {after:?}"
-    );
-    assert!(ui::insert_open().is_none(), "Apply closed the form");
-    assert!(
-        !common::find_named(&window, "insert-form-footer")
-            .expect("the footer")
-            .is_visible(),
-        "and took its pinned footer away with it"
-    );
-    assert!(
-        common::find_named(&window, "cut-form")
-            .expect("the idle readings")
-            .is_visible(),
-        "and brought the idle readings back (§S4)"
-    );
+    assert!(ui::insert_open().is_some(), "and the form stands on it");
     RAN_APPLY.store(true, Ordering::SeqCst);
     window.close();
 }
 
-/// The other button: Cancel closes the form and writes nothing.
-fn check_clicking_cancel_closes_the_form_without_placing(app: &adw::Application) {
+/// ✕ closes the form and KEEPS the card: there is no Cancel to take it back, ↶ Undo is the way.
+fn check_the_cross_keeps_the_card(app: &adw::Application) {
     let window = cut_page(app, "cancel");
     open_form(&window);
-    let before = cut_of();
+    let placed = cut_of();
 
-    common::find_named(&window, "insert-cancel-button")
-        .expect("the footer holds the cancel button")
+    common::find_named(&window, "cut-form-close")
+        .expect("the pinned heading carries its ✕")
         .emit_by_name::<()>("clicked", &[]);
     settle();
 
-    let after = cut_of();
-    assert_eq!(
-        after.segs.len(),
-        before.segs.len(),
-        "Cancel places nothing: {:?}",
-        after.segs
-    );
-    assert!(ui::insert_open().is_none(), "Cancel closed the form");
-    assert!(
-        !common::find_named(&window, "insert-form-footer")
-            .expect("the footer")
-            .is_visible(),
-        "and hid its pinned footer"
-    );
+    assert_eq!(cut_of(), placed, "✕ kept the card as it was");
+    assert!(ui::insert_open().is_none(), "✕ closed the form");
     assert!(
         common::find_named(&window, "cut-form")
             .expect("the idle readings")
             .is_visible(),
         "and brought the idle readings back (§S4)"
     );
-    let said = status_text(&window);
-    assert!(
-        said.contains("insert") && said.contains("cancelled"),
-        "the press said what it did: {said}"
+    assert_eq!(
+        status_text(&window),
+        "insert kept \u{2014} \u{21b6} Undo takes the whole edit back"
     );
     RAN_CANCEL.store(true, Ordering::SeqCst);
     window.close();
 }
 
 #[test]
-fn f2_12_s4_the_pinned_footer_places_the_insert() {
+fn f2_12_s4_the_live_form_ends_with_its_note_and_no_button() {
     common::one_app_round(|app| {
         println!("CHECK 1 the open form replaces the idle readings (§S4)");
         check_the_form_replaces_the_idle_readings(app);
-        println!("CHECK 2 the pinned footer holds Insert it + Cancel (§05#1)");
-        check_the_footer_holds_the_buttons_that_place_the_insert(app);
-        println!("CHECK 3 clicking Insert it places the card through the footer button");
-        check_clicking_insert_it_places_the_card(app);
-        println!("CHECK 4 clicking Cancel closes the form and writes nothing");
-        check_clicking_cancel_closes_the_form_without_placing(app);
+        println!("CHECK 2 the form ends with its live note and draws no button (F3.8 S5)");
+        check_the_form_ends_with_its_note_and_no_button(app);
+        println!("CHECK 3 choosing the file placed the card");
+        check_choosing_places_the_card(app);
+        println!("CHECK 4 ✕ closes the form and keeps the card");
+        check_the_cross_keeps_the_card(app);
     });
     assert!(
         RAN_READINGS.load(Ordering::SeqCst),
@@ -296,14 +269,14 @@ fn f2_12_s4_the_pinned_footer_places_the_insert() {
     );
     assert!(
         RAN_FOOTER.load(Ordering::SeqCst),
-        "the pinned-footer check never ran"
+        "the note check never ran"
     );
     assert!(
         RAN_APPLY.load(Ordering::SeqCst),
-        "the apply-click check never ran"
+        "the placing check never ran"
     );
     assert!(
         RAN_CANCEL.load(Ordering::SeqCst),
-        "the cancel-click check never ran"
+        "the cross check never ran"
     );
 }

@@ -81,6 +81,16 @@ fn check_the_groups_are_linked_and_spaced(window: &adw::ApplicationWindow) {
         named(window, "toolbar-rule").is::<gtk::Separator>(),
         "a real separator"
     );
+    // ⇲ Lane keeps its words: a down chevron beside Insert read as Insert's dropdown (10-interview 2026-11-19).
+    let lane = named(window, "lane-button")
+        .downcast::<gtk::Button>()
+        .expect("a button");
+    assert_eq!(cut_screen::tool_icon("lane-button"), None);
+    assert_eq!(
+        lane.label().as_deref(),
+        Some("\u{21f2} Lane"),
+        "Lane says what it is"
+    );
     // The prototype's icons on the verbs, the history and the zoom.
     for name in [
         "add-button",
@@ -88,7 +98,6 @@ fn check_the_groups_are_linked_and_spaced(window: &adw::ApplicationWindow) {
         "remove-button",
         "copy-button",
         "paste-button",
-        "lane-button",
         "undo-button",
         "redo-button",
         "revert-button",

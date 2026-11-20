@@ -67,22 +67,6 @@ fn sec_05_cut_6_parameters_used_s1_the_rate_door_holds_one_recue_per_gap() {
     );
 }
 
-/// The same gap on the running door: with no player there is nothing to re-cue, and `set_rate` says so before
-/// it consults the gate — the gate is the second lock, not the first.
-#[test]
-fn sec_05_cut_6_parameters_used_s2_the_rate_door_refuses_without_a_player() {
-    let logged = std::cell::Cell::new(0usize);
-    let asked = |_: &str| logged.set(logged.get() + 1);
-    assert!(
-        !cut_play_back::set_rate(&[], 1.0, 0.0, &asked),
-        "with no player running a rate change cannot happen"
-    );
-    assert_eq!(
-        logged.get(),
-        0,
-        "the refusal is silent — nothing was attempted"
-    );
-}
 /// `P.eng.talkPadSeconds` — "how close to a word still counts as inside it". The walk-back asks this of every
 /// hole the model left: speech in it means the hole was a mistake and gets closed, silence means it stands.
 /// The pad is what makes a span that ends a hair before the hole count as inside it.

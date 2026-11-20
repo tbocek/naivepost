@@ -33,7 +33,7 @@ pub(crate) fn wire_line_click_surface(window: &adw::ApplicationWindow) {
         return;
     };
     let gesture = gtk::GestureClick::new();
-    // Left button only: the right button belongs to trim/move (F2.8) and must not move the line.
+    // Left button only: a right click must not move the line.
     gesture.set_button(1);
     let win = window.clone();
     gesture.connect_released(move |_g, _n_press, x, y| {

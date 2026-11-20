@@ -397,7 +397,8 @@ pub fn tracks_face(source: &Source, stream_count: usize) -> Option<String> {
 
 /// The group box beside "Add source files…".
 pub const GROUP_PLACEHOLDER: &str = "group (optional)";
-pub const GROUP_TIP: &str = "A name for the files added next \u{2014} one take, one camera, one day.\n\
+pub const GROUP_TIP: &str =
+    "A name for the files added next \u{2014} one take, one camera, one day.\n\
      Files of one group sit under one header in the list, and the header's\n\
      buttons set every file of the group at once. Empty: no group.";
 pub const GROUP_FOLD_TIP: &str = "Show or hide the files of this group";
@@ -455,7 +456,10 @@ pub fn group_members(project: &Project, group: &str) -> Vec<usize> {
 
 /// The header's name: the group and how many files it holds.
 pub fn group_face(group: &str, files: usize) -> String {
-    format!("{group} \u{2014} {files} file{}", if files == 1 { "" } else { "s" })
+    format!(
+        "{group} \u{2014} {files} file{}",
+        if files == 1 { "" } else { "s" }
+    )
 }
 
 /// A header toggle is pressed in when every row that has the control has it on.
@@ -553,7 +557,8 @@ pub const UNGROUP_TIP: &str = "Take this file out of its group";
 pub const TO_GROUP_TIP: &str = "Put this file into a group";
 pub const ADD_FOLDER_LABEL: &str = "Folder\u{2026}";
 pub const ADD_MENU_LABEL: &str = "Add sources\u{2026}";
-pub const ADD_MENU_TIP: &str = "Add recordings or footage \u{2014} picked as files, or as every file of a folder";
+pub const ADD_MENU_TIP: &str =
+    "Add recordings or footage \u{2014} picked as files, or as every file of a folder";
 pub const ADD_FOLDER_TIP: &str =
     "Add every recording and video of a folder \u{2014} the files directly in it, not those of folders inside it";
 

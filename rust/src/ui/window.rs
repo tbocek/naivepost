@@ -48,11 +48,9 @@ pub use crate::ui::cut_zoom_hand::{
     note_zoom_place, press_zoom_item, preview_picture_px, set_zoom_armed, zoom_armed,
     zoom_form_box, zoom_form_open, PREVIEW_PANEL_H, PREVIEW_PANEL_W,
 };
-pub(crate) use crate::ui::cut_zoom_hand::{
-    set_zoom_form, show_zoom_form, trim_seconds, zoom_field_row,
-};
+pub(crate) use crate::ui::cut_zoom_hand::{show_zoom_form, trim_seconds, zoom_field_row};
 
-pub use crate::ui::cut_lane_rows::{cut_bar_width_px, effects_lane_box, refresh_effects_lane};
+pub use crate::ui::cut_lane_rows::{cut_bar_width_px, refresh_effects_lane};
 pub(crate) use crate::ui::cut_lane_rows::{preview_widget, set_class};
 
 pub(crate) use crate::ui::window_bench::{
@@ -77,10 +75,9 @@ pub(crate) use crate::ui::window_selection::{
 };
 
 pub use crate::ui::window_trim_strip::{
-    copy_esc_controller, copy_hand, delete_key_controller, move_gesture, note_place, open_folds,
-    press_copy, press_lane, press_move, press_move_at, press_paste, press_row, press_scene,
-    press_trim_border, right_press_took, set_press_band, set_press_scene, set_press_x, track_strip,
-    trim_gesture, TRACK_REC_END, TRACK_STRIP_PPS,
+    copy_esc_controller, copy_hand, delete_key_controller, note_place, press_copy, press_lane,
+    press_paste, press_row, press_trim_border, track_strip, trim_gesture, TRACK_REC_END,
+    TRACK_STRIP_PPS,
 };
 pub(crate) use crate::ui::window_trim_strip::{
     refresh_copy_buttons, wire_copy_esc, wire_delete_keys, wire_track_strip,
@@ -583,10 +580,14 @@ the Produce settings",
     // F2.3: this window's cut slot, seeded from the project's `cut/cut.json` (the file IS the cut, §3).
     // F2.4 S4: the saved line is restored once per project open, kept only while a filmed span still covers it.
     let project_tree = layout::Tree::new(crate::startup::open_dir()).ok();
-    let opened_cut = project_tree
+    let (opened_cut, converted) = project_tree
         .as_ref()
-        .and_then(|tree| cut::load(tree).ok())
+        .and_then(|tree| cut::load_noted(tree).ok())
         .unwrap_or_default();
+    // A still laid over the footage as a scene (until 2026-11-19) was read as a full-frame ▨ Image: said once, here.
+    if let Some(said) = converted {
+        log_line(&said);
+    }
     WINDOW_PAGE.with(
         |WindowPage {
              review_cuts: slots, ..
@@ -712,8 +713,10 @@ the Produce settings",
     wire_speed_esc(&window);
     wire_volume_esc(&window);
     wire_label_esc(&window);
+    crate::ui::cut_audio_shift_hand::wire_audio_shift_esc(&window);
     wire_text_esc(&window);
     wire_svg_esc(&window);
+    crate::ui::window_insert::wire_insert_esc(&window);
     // Esc's last layer: the clip or edge in hand, then the selection.
     crate::ui::window_trim_strip::wire_hand_esc(&window);
     wire_aspect_choice(&window);
@@ -948,8 +951,8 @@ pub use crate::ui::window_holds::{
 pub use crate::ui::cut_view::{band_clip_boxes_for_test, strip_clip_boxes_for_test, strip_pps};
 
 pub use crate::ui::window_insert::{
-    close_insert_form, insert_chosen_with_length, insert_open, press_insert, press_insert_apply,
-    visible_insert_form,
+    close_insert_form, insert_chosen_with_length, insert_open, land_insert_form, press_insert,
+    press_insert_esc, visible_insert_form,
 };
 pub(crate) use crate::ui::window_insert::{
     press_insert_from_button, refresh_insert_button, save_insert_cut,
@@ -980,15 +983,15 @@ pub use crate::ui::window_logs::{
     clear_logs_for_test, logs_for_test, note_startup, note_unload, window_logs,
 };
 
+pub use crate::ui::window_history_zoom::{
+    close_zoom_form, history_key_controller, land_zoom_form, note_edit, press_clear_cut,
+    press_revert, press_undo, press_wave, press_zoom, press_zoom_esc, reopen_history_on,
+    zoom_gesture,
+};
 pub(crate) use crate::ui::window_history_zoom::{
     cut_history, publish_cut, record_edit, refresh_history_buttons, wire_aspect_choice,
     wire_history_and_zoom, wire_history_keys, wire_wheel_gestures, wire_zoom_drag, wire_zoom_esc,
     zoom_form_owner,
-};
-pub use crate::ui::window_history_zoom::{
-    history_key_controller, note_edit, press_clear_cut, press_revert, press_undo, press_wave,
-    press_zoom, press_zoom_apply, press_zoom_cancel, press_zoom_esc, reopen_history_on,
-    zoom_gesture,
 };
 
 struct CutPreviewSlot(adw::ApplicationWindow);
@@ -1025,14 +1028,13 @@ impl cut_play_leg::CutPreviewPage for CutPreviewSlot {
         crate::ui::cut_cut_play::swap_spare()
     }
     fn drop_spare(&self) {
-        crate::cut_play_back::drop_spare();
         crate::play_built_in::drop_spare();
     }
     fn hold_still(&self, hold: bool) -> bool {
         crate::ui::cut_cut_play::freeze(hold)
     }
-    fn play_rate(&self, rate: f64, at: f64) -> bool {
-        crate::ui::cut_cut_play::hand_rate(rate, at)
+    fn play_rate(&self, rate: f64, _at: f64) -> bool {
+        crate::ui::cut_cut_play::hand_rate(rate)
     }
     fn apply_gain(&self, gain: f64, at_secs: f64) {
         crate::ui::cut_cut_play::hand_gain(gain, at_secs);

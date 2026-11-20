@@ -230,7 +230,12 @@ pub fn press_transcode(
     if in_place {
         if let Err(why) = std::fs::rename(&written, out_path) {
             let _ = std::fs::remove_file(&written);
-            return fail(out, "the transcode", &format!("{written} -> {out_path}: {why}"), legs);
+            return fail(
+                out,
+                "the transcode",
+                &format!("{written} -> {out_path}: {why}"),
+                legs,
+            );
         }
     }
     out.calls.push("encode".to_string());

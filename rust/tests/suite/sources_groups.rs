@@ -63,12 +63,16 @@ fn sec_03_shell_4_groups_a_header_press_sets_every_file_that_has_the_control() {
     let mut project = session();
     // 🎥 and 🔈 are a video's: the sound recording of the group is left alone, the loose row too.
     assert_eq!(sources::group_set_footage(&mut project, "cam A", false), 2);
-    assert_eq!(sources::group_set_own_sound(&mut project, "cam A", false), 2);
+    assert_eq!(
+        sources::group_set_own_sound(&mut project, "cam A", false),
+        2
+    );
     assert!(!project.sources[0].footage && !project.sources[2].footage);
     assert!(project.sources[0].sound_off && project.sources[2].sound_off);
     assert!(!project.sources[3].sound_off && project.sources[1].footage);
-    assert!(!sources::group_all(&project, "cam A", |s| sources::is_video_row(s)
-        .then_some(s.footage)));
+    assert!(!sources::group_all(&project, "cam A", |s| {
+        sources::is_video_row(s).then_some(s.footage)
+    }));
 
     // 🎤: one voice for the whole group, the one after the header's.
     project.sources[2].narrator = 3;
@@ -76,14 +80,20 @@ fn sec_03_shell_4_groups_a_header_press_sets_every_file_that_has_the_control() {
     assert_eq!(sources::group_voice_face(None), "\u{2026}");
     assert_eq!(sources::group_cycle_voice(&mut project, "cam A"), 2);
     assert_eq!(sources::group_voice(&project, "cam A"), Some(2));
-    assert_eq!(project.sources[1].narrator, 1, "the loose row keeps its voice");
+    assert_eq!(
+        project.sources[1].narrator, 1,
+        "the loose row keeps its voice"
+    );
 
     assert_eq!(sources::group_set_sepvoice(&mut project, "cam A", true), 3);
     assert!(sources::group_all(&project, "cam A", |s| Some(s.sepvoice)));
 
     assert_eq!(sources::group_remove(&mut project, "cam A"), 3);
     let left: Vec<&str> = project.sources.iter().map(|s| s.path.as_str()).collect();
-    assert_eq!(left, ["project:sources/loose.mkv", "project:sources/b1.mkv"]);
+    assert_eq!(
+        left,
+        ["project:sources/loose.mkv", "project:sources/b1.mkv"]
+    );
     assert_eq!(
         sources::group_removal_status("cam A", 3, 2),
         "removed group cam A (3 file(s)) -- 2 source(s) left"
@@ -140,9 +150,15 @@ fn sec_03_shell_4_groups_a_file_leaves_and_joins_and_the_fold_is_the_projects() 
         .contains("folded_groups"));
 
     // − on a row: flat again; the last file to leave takes the group's fold with it.
-    assert_eq!(sources::leave_group(&mut project, 1).as_deref(), Some("cam B"));
+    assert_eq!(
+        sources::leave_group(&mut project, 1).as_deref(),
+        Some("cam B")
+    );
     assert!(sources::is_folded(&project, "cam B"));
-    assert_eq!(sources::leave_group(&mut project, 4).as_deref(), Some("cam B"));
+    assert_eq!(
+        sources::leave_group(&mut project, 4).as_deref(),
+        Some("cam B")
+    );
     assert_eq!(sources::leave_group(&mut project, 4), None, "already flat");
     assert!(project.folded_groups.is_empty());
     assert_eq!(sources::groups(&project), ["cam A"]);

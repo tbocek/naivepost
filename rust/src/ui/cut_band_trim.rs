@@ -1,13 +1,13 @@
 //! F2.8 on the PAINTED band: the left button drags a clip border it lands within 6 px of (on the picture row, its
-//! sound strip or the green bar), the right button drags a border it lands on or else moves what it pressed (S2's order). The
-//! first rewrite wired these two gestures only to `track-strip`, a placeholder strip packed under the band, so on
-//! the band a person sees no border could be dragged and no clip moved: a real drag there drew a selection or
-//! held nothing. The rules are the strip's own (`cut_trim_press`), measured here at the band's zoom and scroll.
+//! sound strip or the green bar). The first rewrite wired the trim only to `track-strip`, a placeholder strip
+//! packed under the band, so on the band a person sees no border could be dragged: a real drag there drew a
+//! selection. The rules are the strip's own (`cut_trim_press`), measured here at the band's zoom and scroll.
+//! The right button drags nothing (the right-drag slide was removed 2026-11-19).
 
 use adw::prelude::*;
 use gtk4 as gtk;
 
-use crate::cut_select::{self, Surface};
+use crate::cut_select::Surface;
 use crate::cut_trim;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::cut_select_press::Geometry;
@@ -23,16 +23,6 @@ pub(crate) struct BorderDrag {
     pushed: bool,
 }
 
-/// A right press: where it landed, the border it landed on (if any), and whether it has travelled yet.
-#[derive(Debug, Clone)]
-pub(crate) struct RightPress {
-    x: f64,
-    y: f64,
-    border: Option<(usize, cut_trim::Border)>,
-    travelled: bool,
-    first_trim: bool,
-}
-
 /// The kept scenes as the band draws them (`cut_tracks::band_boxes`: the gutter, the folds, the gaps between
 /// recordings and the hand corrections counted), unscrolled.
 fn boxes() -> Vec<cut_trim::Box_> {
@@ -45,7 +35,9 @@ fn boxes() -> Vec<cut_trim::Box_> {
             x,
             w,
             index,
-            insert: seg.is_insert(),
+            // Any insert, spliced or laid over: an over-insert's edges resize it (`cut_insert_edge`), and taken as a
+            // clip's they dropped the footage it uncovered from the cut (2026-11-19).
+            insert: !seg.ins.is_empty(),
         })
         .collect()
 }
@@ -94,9 +86,17 @@ fn on_trim_ground(surface: Surface) -> bool {
 }
 
 pub fn cursor_at(x: f64, y: f64) -> Option<&'static str> {
+    use crate::ui::cut_band_marks::{mark_at, Mark};
     let scene = cut_view::band_scene_for();
     let rows = crate::ui::cut_tracks::rows_for_press(&scene);
-    if crate::ui::cut_band_marks::mark_at(&scene, rows, x, y).is_some() {
+    // An effect bar's two ends on the effects lane resize it (F3.8, 2026-11-20); asked first, as the press asks it
+    // first, so where the end's reach meets its round ✕ the pointer says what a press takes.
+    if crate::ui::cut_effect_edge::edge_under(x, y).is_some() {
+        return Some("col-resize");
+    }
+    let mark = mark_at(&scene, rows, x, y);
+    // A badge is the hand; a box item (a bar, an insert's plate) lets a clip border at its edge show first.
+    if mark.as_ref().is_some_and(|mark| !mark.is_box()) {
         return Some("pointer");
     }
     // §1 badge 2: the bottom edge of a picture row sizes the thumbnails, the line above the sound strip the strip.
@@ -105,18 +105,31 @@ pub fn cursor_at(x: f64, y: f64) -> Option<&'static str> {
     }
     let geo = Geometry::of();
     let surface = geo.surface_at(y);
-    if !on_trim_ground(surface) {
-        return None;
-    }
-    if border_under(&geo, x).is_some() {
+    if on_trim_ground(surface)
+        && (crate::ui::cut_insert_edge::edge_under(&geo, x).is_some()
+            || border_under(&geo, x).is_some())
+    {
         return Some("col-resize");
     }
-    let on_a_bar = matches!(surface, Surface::SelectionBand)
-        && boxes().iter().any(|b| {
-            let at = x + geo.origin;
-            !b.insert && b.w > 0.0 && at >= b.x && at <= b.x + b.w
-        });
-    on_a_bar.then_some("grab")
+    mark.filter(Mark::claims_click).map(|_| "pointer")
+}
+
+/// §06 §2 Badges: the mark under the pointer at band pixel `at` (`None`: the pointer left) becomes the hovered one;
+/// the band repaints and its tooltip changes only when that mark changes.
+fn hover_at(band: &gtk::Widget, at: Option<(f64, f64)>) {
+    let scene = cut_view::band_scene_for();
+    let mark = at.and_then(|(x, y)| {
+        let rows = crate::ui::cut_tracks::rows_for_press(&scene);
+        crate::ui::cut_band_marks::mark_at(&scene, rows, x, y)
+    });
+    if !crate::ui::cut_band_marks::set_hovered(mark.clone()) {
+        return;
+    }
+    let tip = mark
+        .as_ref()
+        .and_then(|mark| crate::ui::cut_band_marks::tooltip_of(&scene, mark));
+    band.set_tooltip_text(tip.as_deref());
+    band.queue_draw();
 }
 
 fn show_cursor(band: &gtk::Widget, name: Option<&'static str>) {
@@ -126,7 +139,7 @@ fn show_cursor(band: &gtk::Widget, name: Option<&'static str>) {
     band.set_cursor_from_name(name);
 }
 
-/// Attach the two gestures to `track-band`.
+/// Attach the pointer and the left-button gesture to `track-band`.
 pub(crate) fn wire(window: &adw::ApplicationWindow) {
     let Some(band) = window
         .content()
@@ -135,16 +148,41 @@ pub(crate) fn wire(window: &adw::ApplicationWindow) {
         return;
     };
 
-    // The pointer follows what a press here would take (§F2.8 S1).
+    // The pointer follows what a press here would take (§F2.8 S1); a mark under it is ringed (§06 §2 Badges).
     let motion = gtk::EventControllerMotion::new();
     let over = band.clone();
-    motion.connect_motion(move |_m, x, y| show_cursor(&over, cursor_at(x, y)));
+    motion.connect_motion(move |_m, x, y| {
+        show_cursor(&over, cursor_at(x, y));
+        hover_at(&over, Some((x, y)));
+    });
     let over = band.clone();
-    motion.connect_leave(move |_m| show_cursor(&over, None));
-    band.add_controller(motion);
+    motion.connect_leave(move |_m| {
+        show_cursor(&over, None);
+        hover_at(&over, None);
+    });
+    band.add_controller(motion.clone());
+    CUT_PAGE.with(|CutPage { band_motion, .. }| *band_motion.borrow_mut() = Some(motion));
+
+    // §06 §2: a right-click on an item (an effect's badge or bar, an insert's plate, a lane's file) takes it out.
+    let right = gtk::GestureClick::new();
+    right.set_button(3);
+    let win = window.clone();
+    right.connect_pressed(move |gesture, _n, x, y| {
+        if crate::ui::cut_band_marks::right_press_at(&win, x, y) {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+        }
+    });
+    band.add_controller(right.clone());
+    CUT_PAGE.with(
+        |CutPage {
+             right_gesture: held,
+             ..
+         }| *held.borrow_mut() = Some(right),
+    );
 
     let left = gtk::GestureDrag::new();
     left.set_button(1);
+    let win_begin = window.clone();
     left.connect_drag_begin(move |gesture, x, y| {
         // §1 badge 2: the bottom edge of a picture row sizes the thumbnails; nothing else takes that press. The
         // line above the sound strip sizes the strip, unless a badge stands on it (the pointer says the same).
@@ -156,7 +194,7 @@ pub(crate) fn wire(window: &adw::ApplicationWindow) {
         };
         let rows = crate::ui::cut_tracks::rows_for_press(&scene);
         let wave = grip == Some(crate::ui::cut_tracks::Grip::Wave)
-            && crate::ui::cut_band_marks::mark_at(&scene, rows, x, y).is_none();
+            && crate::ui::cut_band_marks::pressed_mark_at(&scene, rows, x, y).is_none();
         CUT_PAGE.with(|CutPage { grip: held, .. }| {
             held.set(above.map(|above| (above, crate::ui::cut_tracks::thumb_px())))
         });
@@ -170,10 +208,35 @@ pub(crate) fn wire(window: &adw::ApplicationWindow) {
             gesture.set_state(gtk::EventSequenceState::Claimed);
             return;
         }
+        // An effect bar's end on the effects lane resizes the effect (F3.8, 2026-11-20); its press is not a click
+        // on the bar (that opens its form).
+        if let Some((index, end)) = crate::ui::cut_effect_edge::edge_under(x, y) {
+            CUT_PAGE.with(|CutPage { left: cell, .. }| *cell.borrow_mut() = None);
+            crate::ui::cut_effect_edge::take(&win_begin, index, end, x);
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            return;
+        }
+        // Its middle: a click (the band's mark opens the form) until the hand travels, then a move (F3.8 S2,
+        // `cut_band_press`); not claimed here, or the click could not be one.
+        if let Some((index, bar_x, width)) = crate::ui::cut_band_press::middle_under(x, y) {
+            CUT_PAGE.with(|CutPage { left: cell, .. }| *cell.borrow_mut() = None);
+            crate::ui::cut_band_press::begin(index, x, bar_x, width);
+            return;
+        }
         let geo = Geometry::of();
-        let taken = on_trim_ground(geo.surface_at(y))
-            .then(|| border_under(&geo, x))
-            .flatten();
+        // An over-insert's outer edge resizes the insert, the footage following (2026-11-19); it is looked for
+        // first, so a clip border at the same pixel does not take the press from it.
+        let ground = on_trim_ground(geo.surface_at(y));
+        if let Some((span, border)) = ground
+            .then(|| crate::ui::cut_insert_edge::edge_under(&geo, x))
+            .flatten()
+        {
+            CUT_PAGE.with(|CutPage { left: cell, .. }| *cell.borrow_mut() = None);
+            crate::ui::cut_insert_edge::take(&win_begin, span, border, x);
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            return;
+        }
+        let taken = ground.then(|| border_under(&geo, x)).flatten();
         CUT_PAGE.with(|CutPage { left: cell, .. }| {
             *cell.borrow_mut() = taken.map(|(index, border)| BorderDrag {
                 index,
@@ -189,7 +252,7 @@ pub(crate) fn wire(window: &adw::ApplicationWindow) {
         }
     });
     let win = window.clone();
-    left.connect_drag_update(move |_g, dx, dy| {
+    left.connect_drag_update(move |gesture, dx, dy| {
         if let Some((above, was)) = CUT_PAGE.with(|page| page.grip.get()) {
             crate::ui::window_history_zoom::press_thumb(
                 &win,
@@ -200,6 +263,20 @@ pub(crate) fn wire(window: &adw::ApplicationWindow) {
         // The line stays under the hand: up makes the strip taller by what the hand moved.
         if let Some(was) = CUT_PAGE.with(|page| page.wave_grip.get()) {
             crate::ui::window_history_zoom::press_wave(&win, was - dy);
+            return;
+        }
+        if crate::ui::cut_effect_edge::held() {
+            crate::ui::cut_effect_edge::drag_to(&win, dx, false);
+            return;
+        }
+        if crate::ui::cut_band_press::held() {
+            if crate::ui::cut_band_press::update(&win, dx, dy) {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+            }
+            return;
+        }
+        if crate::ui::cut_insert_edge::held() {
+            crate::ui::cut_insert_edge::drag_to(&win, dx, false);
             return;
         }
         let held = CUT_PAGE.with(|CutPage { left: cell, .. }| *cell.borrow());
@@ -226,6 +303,18 @@ pub(crate) fn wire(window: &adw::ApplicationWindow) {
             crate::ui::window_history_zoom::press_wave(&win, was - dy);
             return;
         }
+        if crate::ui::cut_effect_edge::held() {
+            crate::ui::cut_effect_edge::drag_to(&win, dx, true);
+            return;
+        }
+        if crate::ui::cut_band_press::held() {
+            crate::ui::cut_band_press::end(&win);
+            return;
+        }
+        if crate::ui::cut_insert_edge::held() {
+            crate::ui::cut_insert_edge::drag_to(&win, dx, true);
+            return;
+        }
         if let Some(mut drag) = CUT_PAGE.with(|CutPage { left: cell, .. }| cell.borrow_mut().take())
         {
             let x = drag.press_x + dx;
@@ -238,82 +327,25 @@ pub(crate) fn wire(window: &adw::ApplicationWindow) {
              left_gesture: held, ..
          }| *held.borrow_mut() = Some(left),
     );
-
-    let right = gtk::GestureDrag::new();
-    right.set_button(3);
-    right.connect_drag_begin(move |_g, x, y| {
-        let geo = Geometry::of();
-        CUT_PAGE.with(|CutPage { right: cell, .. }| {
-            *cell.borrow_mut() = Some(RightPress {
-                x,
-                y,
-                border: border_under(&geo, x),
-                travelled: false,
-                first_trim: true,
-            })
-        });
-    });
-    let win = window.clone();
-    right.connect_drag_update(move |gesture, dx, _dy| {
-        let Some(mut press) = CUT_PAGE.with(|CutPage { right: cell, .. }| cell.borrow().clone())
-        else {
-            return;
-        };
-        if !press.travelled {
-            if !cut_select::is_drag(dx.abs()) {
-                return;
-            }
-            press.travelled = true;
-            gesture.set_state(gtk::EventSequenceState::Claimed);
-            // The hold opens only now: an unmoved right click (S3) opens nothing, so it leaves no gesture
-            // standing that would refuse every later write of `cut.json`.
-            cut_trim_press::begin_move();
-        }
-        let geo = Geometry::of();
-        if let Some((index, border)) = press.border {
-            // S1: "either button drags that border".
-            let to = geo.second_at(press.x + dx);
-            cut_trim_press::press_border_move(&win, index, border, to, press.first_trim);
-            press.first_trim = false;
-        } else {
-            // S2's order: the recorders' band, the wave strip, a selection the press falls inside, the scene.
-            let surface = geo.surface_at(press.y);
-            let named = crate::ui::cut_select_press::recording_for_surface(surface, press.y);
-            let (recorders, wave) = match surface {
-                Surface::Lane => (named, None),
-                Surface::WaveStrip => (None, named),
-                _ => (None, None),
-            };
-            let press_second = geo.second_at(press.x);
-            let at = press.x + geo.origin;
-            let scene = boxes()
-                .iter()
-                .find_map(|b| (at >= b.x && at <= b.x + b.w && !b.insert).then_some(b.index));
-            cut_trim_press::press_move_scaled(
-                &win,
-                (recorders, wave, false, scene, press_second),
-                dx,
-                false,
-                dx / geo.pps,
-                geo.pps,
-            );
-        }
-        cut_view::repaint_page(&win);
-        CUT_PAGE.with(|CutPage { right: cell, .. }| *cell.borrow_mut() = Some(press));
-    });
-    let win = window.clone();
-    right.connect_drag_end(move |_g, _dx, _dy| {
-        let press = CUT_PAGE.with(|CutPage { right: cell, .. }| cell.borrow_mut().take());
-        if press.is_some_and(|press| press.travelled) {
-            cut_trim_press::end_move(&win);
-            cut_trim_press::end_release();
-            cut_view::repaint_page(&win);
-        }
-    });
-    band.add_controller(right);
 }
 
-/// The PAINTED band's left-button drag ([`wire`]): the thumbnail-size grip and the clip borders. Test-only
+/// The PAINTED band's pointer follower ([`wire`]). Test-only reader.
+pub fn band_motion_for_test() -> Option<gtk::EventControllerMotion> {
+    CUT_PAGE.with(|CutPage { band_motion, .. }| band_motion.borrow().clone())
+}
+
+/// The PAINTED band's right-click ([`wire`]): an effect badge's removal. Test-only reader.
+pub fn band_right_gesture_for_test() -> Option<gtk::GestureClick> {
+    CUT_PAGE.with(
+        |CutPage {
+             right_gesture: held,
+             ..
+         }| held.borrow().clone(),
+    )
+}
+
+/// The PAINTED band's left-button drag ([`wire`]): the thumbnail-size grip, the clip borders, the ends of an
+/// over-insert and of an effect's bar. Test-only
 /// reader: the page wires the gesture and never asks for it back.
 pub fn band_left_gesture_for_test() -> Option<gtk::GestureDrag> {
     CUT_PAGE.with(

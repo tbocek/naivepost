@@ -81,7 +81,9 @@ pub fn ensure(
                     for at in run {
                         let input = stored.join(frames::frame_file(start + zero, *at));
                         let out = out_dir.join(describe::scaled_name(base, *at));
-                        if let Err(why) = scale_one(ffmpeg, &conf.ffmpeg, &input, &out, out_dir, &mut lines) {
+                        if let Err(why) =
+                            scale_one(ffmpeg, &conf.ffmpeg, &input, &out, out_dir, &mut lines)
+                        {
                             return (lines, Err(why));
                         }
                         made += 1;
@@ -93,9 +95,12 @@ pub fn ensure(
         handles
             .into_iter()
             .map(|handle| {
-                handle
-                    .join()
-                    .unwrap_or_else(|_| (Vec::new(), Err("a frame scaling thread panicked".to_string())))
+                handle.join().unwrap_or_else(|_| {
+                    (
+                        Vec::new(),
+                        Err("a frame scaling thread panicked".to_string()),
+                    )
+                })
             })
             .collect()
     });

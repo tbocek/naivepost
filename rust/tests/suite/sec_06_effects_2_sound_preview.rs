@@ -93,7 +93,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s8_the_first_covering_speed_answers
 /// §06-effects#2 (`Only "1× to the scene's end" draws the dashed debt tail`), read off the real lane bar: the
 /// scene-end record's bar wears the dashed tail and its effect-end neighbour does not, and the two differ ONLY in
 /// the sound answer — which is the pair §2 says cannot be previewed. `sec_06_effects_2_lane_preview_wired.rs`
-/// pins the same CSS answer from the wired file's own single activation; this file's checks are the silent-speed
+/// pins the same answer from the wired file's own single activation; this file's checks are the silent-speed
 /// ones, so the tail pair is repeated here through the same doors (`set_line_position` + `refresh_effects_lane`)
 /// rather than being left to a binary that may have stopped for an unrelated reason.
 fn the_scene_end_sound_wears_the_tail_and_its_neighbour_does_not(app: &adw::Application) {
@@ -113,17 +113,14 @@ fn the_scene_end_sound_wears_the_tail_and_its_neighbour_does_not(app: &adw::Appl
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 12.0 });
     ui::refresh_effects_lane(&window);
     settle();
-    println!(
-        "TAIL CLASSES fx-bar-0={} fx-bar-1={}",
-        common::widget(&window, "fx-bar-0").has_css_class("fx-debt-tail"),
-        common::widget(&window, "fx-bar-1").has_css_class("fx-debt-tail")
-    );
+    let tails = ui::cut_debt_tail::on_band();
+    println!("TAILS on the band: {tails:?}");
     assert!(
-        common::widget(&window, "fx-bar-0").has_css_class("fx-debt-tail"),
+        tails.contains(&0),
         "the `scene` bar carries the dashed debt tail (§2: only the scene's end leaves a gap to point at)"
     );
     assert!(
-        !common::widget(&window, "fx-bar-1").has_css_class("fx-debt-tail"),
+        !tails.contains(&1),
         "the `own` bar next to it never does: its sound closes on the record's last frame"
     );
     window.close();
@@ -338,7 +335,8 @@ fn choose(window: &adw::ApplicationWindow, name: &str, index: usize) {
 
 /// Open the Speed form over `from..to` by CLICKING the toolbar's ✚ Effect row and its Speed entry, pick the sound
 /// answer at `sound_row` (`cut_speed::SOUND_CHOICES`: 0 with-the-picture, 1 pitched, 2 own, 3 scene, 4 Silent),
-/// set the length, and press Apply. Nothing here calls a rule directly — every step is a named widget.
+/// set the length, and land the form's answer (F3.8 S5: no Apply — the door the typing pause fires). Nothing here
+/// calls a rule directly.
 fn place_speed_by_click(
     app: &adw::Application,
     from: f64,
@@ -352,7 +350,7 @@ fn place_speed_by_click(
     settle();
     choose(&window, "speed-field-sound", sound_row);
     common::entry(&window, "speed-field-length").set_text(length);
-    common::click(&window, "speed-apply-button");
+    let _ = ui::land_speed_form(&window);
     settle();
     window
 }
@@ -367,7 +365,7 @@ fn only_speed(cut: &Cut) -> &naivepost::cut::Fx {
     assert_eq!(
         speeds.len(),
         1,
-        "Apply was to place exactly one speed: {:?}",
+        "the form was to place exactly one speed: {:?}",
         cut.fx
             .iter()
             .map(|f| (&f.kind, f.t, f.dur))
@@ -377,7 +375,7 @@ fn only_speed(cut: &Cut) -> &naivepost::cut::Fx {
 }
 
 /// §06-effects#2 (`the two 1× sound answers cannot be previewed`), reached the way a person reaches it: ✚ Effect
-/// ▾ → Speed on the toolbar, the sound row chosen in the form, Apply pressed — and then the preview's OWN mix
+/// ▾ → Speed on the toolbar, the sound row chosen in the form, the answer landed — and then the preview's OWN mix
 /// door asked what it can do with what that click wrote.
 fn placed_scene_sound_speed_is_said_about_in_the_preview(app: &adw::Application) {
     // A 4 s band at 30..34, "1× to the scene's end" (row 3), length 4.

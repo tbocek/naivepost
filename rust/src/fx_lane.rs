@@ -22,6 +22,9 @@ pub fn bar_colour(kind: EffectKind, staying: bool) -> Rgb {
         // §2 says "grey-white" without a number; this near-white is ours — the point is that it separates from
         // the lane's dark ground, since a label changes nothing in the video and must not read as important.
         EffectKind::Label => (0.92, 0.92, 0.92),
+        // F3.13: §2 lists no colour for the audio shift; this rust is ours, apart from volume's yellow and the
+        // staying zoom's orange.
+        EffectKind::AudioShift => (0.85, 0.45, 0.3),
     }
 }
 
@@ -50,14 +53,16 @@ pub fn bar_wash_alpha(kind: EffectKind) -> f64 {
 // --- the Effect menu -----------------------------------------------------------------------------------------
 
 /// §06-effects#2-the-lane-and-the-preview — the Effect dropdown's rows, top to bottom, as
-/// `spec/img/06-effect-menu.png` shows them: Zoom, Text, SVG, Speed, Volume, Label.
-pub const MENU_ORDER: [EffectKind; 6] = [
+/// `spec/img/06-effect-menu.png` shows them: Zoom, Text, SVG, Speed, Volume, Label — and F3.13's Audio shift
+/// (new) under them.
+pub const MENU_ORDER: [EffectKind; 7] = [
     EffectKind::Zoom,
     EffectKind::Text,
     EffectKind::Svg,
     EffectKind::Speed,
     EffectKind::Volume,
     EffectKind::Label,
+    EffectKind::AudioShift,
 ];
 
 // --- the lane's rows ------------------------------------------------------------------------------------------
@@ -81,7 +86,9 @@ pub fn pack(fx: &[Fx]) -> Vec<Packed> {
     let mut packed = Vec::with_capacity(fx.len());
 
     for effect in fx {
-        if effect.dur < PACK_MIN_SECONDS {
+        // An audio shift belongs to ONE camera and stands on that camera's row of the band (2026-11-20), not on the
+        // effects lane: it takes no row there.
+        if effect.dur < PACK_MIN_SECONDS || effect.effect_kind() == Some(EffectKind::AudioShift) {
             packed.push(Packed {
                 row: 0,
                 reserves_a_row: false,
@@ -119,7 +126,24 @@ pub fn row_count(fx: &[Fx]) -> usize {
     1 + rows.iter().copied().max().unwrap_or(0)
 }
 
-/// §06-effects#2-the-lane-and-the-preview: the lane's height.
+/// §06-effects#2: is this effect drawn on the band as a round badge rather than a bar? Only a point in time is (an
+/// audio shift: its `dur` only gives the record a length). A stretch with a start and a stop is always a bar, however
+/// short at the band's scale, drawn at least [`BAR_MIN_PX`] wide (2026-11-19: a stretch under the lane row's height
+/// was a badge too, so a 4 s image showed no start and stop at the opening zoom; the user's rule: a span is a bar, a
+/// point an icon). `width_px` is kept for the callers' sake and no longer decides.
+pub fn drawn_as_badge(effect: &Fx, _width_px: f64) -> bool {
+    effect.effect_kind() == Some(EffectKind::AudioShift)
+}
+
+/// §06-effects#2: the narrowest a bar is drawn, pressed and hovered on the band, so a short stretch stays a thing to
+/// see and take (`effects.barMinPx`).
+pub const BAR_MIN_PX: f64 = 12.0;
+
+/// The width a bar of `width_px` at the band's scale is drawn, hit and outlined at.
+pub fn drawn_width(width_px: f64) -> f64 {
+    width_px.max(BAR_MIN_PX)
+}
+
 pub fn lane_height_px(rows: usize) -> f64 {
     rows.max(1) as f64 * cut_screen::EFFECT_ROW_PX
 }
@@ -258,7 +282,7 @@ pub fn draws_debt_tail(snd: &str, debt: f64, scene_runs_on: bool) -> bool {
 /// One bar in the lane: which effect it is, which row it got, and the colour it is drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bar {
-    /// Index into the effect list, so the view can name the widget `fx-bar-<index>` and read the record back.
+    /// Index into the effect list, so the band can read the record back.
     pub index: usize,
     pub row: usize,
     pub kind: EffectKind,

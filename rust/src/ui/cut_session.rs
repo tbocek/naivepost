@@ -17,14 +17,13 @@ pub fn session_recordings(
     root: &Path,
     project_dir: &Path,
 ) -> Vec<Recording> {
-    let names: Vec<String> = project
-        .sources
-        .iter()
-        .filter(|source| source.footage)
-        .map(base)
-        .collect();
-    // One clock over the WHOLE session: zero is the earliest stamp in the list, so a shorter list would move
-    // zero and slide every other file to a different second (`clock::clock`'s own rule).
+    // One clock over the WHOLE session, every source in project order as Prepare places them
+    // (`fix_transcripts::placement`): zero is the earliest stamp in the list, so a shorter list would move zero
+    // and slide every other file to a different second (`clock::clock`'s own rule), and a footage row's
+    // position in the project is its place on this clock. First rewrite: the clock held the footage alone and
+    // was asked by project position, so a sound recording listed between two cameras put the second camera
+    // past the clock's end (10-interview 2026-11-19: cam2, final.synced, cam1.deblurred).
+    let names: Vec<String> = project.sources.iter().map(base).collect();
     let clock = clock::clock(&names.iter().map(String::as_str).collect::<Vec<_>>());
     let configured = configured_ffmpeg();
     let mut recordings: Vec<Recording> = Vec::new();

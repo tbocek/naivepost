@@ -18,7 +18,6 @@ use naivepost::{cut_review, ui};
 static RAN_START: AtomicBool = AtomicBool::new(false);
 static RAN_END: AtomicBool = AtomicBool::new(false);
 static RAN_REFUSED: AtomicBool = AtomicBool::new(false);
-static RAN_RUNNING: AtomicBool = AtomicBool::new(false);
 static RAN_FACE: AtomicBool = AtomicBool::new(false);
 static RAN_TICK: AtomicBool = AtomicBool::new(false);
 static RAN_MOVED: AtomicBool = AtomicBool::new(false);
@@ -220,90 +219,6 @@ fn check_s1_refuses_with_one_clip(app: &adw::Application) {
     window.close();
 }
 
-/// The media seam: a stub player the leg can start, so the review's press has a process to cue. Asserted
-/// only through the slot the leg owns (`cut_play_back::playing_pid()`), never through whether this script
-/// dies — this container's `sh` does not act on a trapped `SIGTERM` at all. So it ends on its own after
-/// 60 s, or every suite run would leave one behind.
-fn fake_player(root: &std::path::Path) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let script = root.join("review-player.sh");
-    common::write_script(
-        &script,
-        "#!/bin/sh\ntrap 'kill -0 $$; exit 0' TERM INT\ni=0; while [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done\n",
-    )
-    .expect("the player stub");
-    std::fs::set_permissions(&script, PermissionsExt::from_mode(0o755)).expect("it runs");
-    std::env::set_var("NAIVEPOST_PLAYER", &script);
-    script
-}
-
-/// S7 ("▶✂✂ plays the cut"): starting a review must leave a RUNNING player behind, not merely flip the
-/// transport flags. Before this the review set `cut_only` and `playing` and nothing cued a process, so the
-/// person heard nothing while the clock ran.
-fn check_s7_the_press_leaves_a_running_player(app: &adw::Application) {
-    let root = std::env::temp_dir().join("naivepost-f2-3-review-player");
-    std::fs::create_dir_all(&root).expect("a scratch session folder");
-    let keep_cwd = std::env::current_dir().expect("the cwd, to hand back afterwards");
-    fake_player(&root);
-    for name in ["take-a.mp4", "take-b.mp4"] {
-        std::fs::write(root.join(name), b"not really a video").expect("a footage file to name");
-    }
-
-    let window = cut_window(app);
-    let button = ui::review_cuts_button(&window).expect("the Cut page carries review-cuts-button");
-    let cut = three_clips();
-    ui::seed_review_cut(&cut);
-    ui::set_preview_state(
-        false,
-        false,
-        Transport {
-            playing: false,
-            started: false,
-        },
-    );
-    ui::set_playhead(&window, 5.0);
-    // Nothing running yet: the press is what has to start one. The stub player must be found where it is
-    // looked for — `cut_record_play::files_for` resolves session sources against the process cwd.
-    std::env::set_current_dir(&root).expect("cwd pinned to the scratch session");
-    naivepost::cut_play_back::halt();
-    assert!(
-        naivepost::cut_play_back::playing_pid().is_none(),
-        "nothing cued before the press"
-    );
-
-    match ui::press_review_cuts(&window, &cut) {
-        cut_review::Pressed::Started { .. } => {}
-        other => panic!("the review must start, got {other:?}"),
-    }
-    assert!(
-        ui::preview_player().reviewing,
-        "and the window says a review is running"
-    );
-    assert!(
-        naivepost::ui::cut_review_play::armed_for_test(),
-        "and the review's own tick has been handed the state to advance"
-    );
-    assert!(
-        naivepost::cut_play_back::playing_pid().is_some(),
-        "S7: the review's press left a real player running \u{2014} ▶✂✂ plays the cut"
-    );
-
-    // The same button pressed again is the pause (F2.3 S5), and that arm deliberately cues nothing: it
-    // ENDS the review rather than owning the player, which hands it to ▶✂'s own pause door. So the slot
-    // still holds this press's process — what the review owes is a RUNNING player, not its teardown.
-    button.emit_by_name::<()>("clicked", &[]);
-    assert!(
-        !ui::preview_player().reviewing,
-        "and the second press ends the review"
-    );
-    naivepost::cut_play_back::halt();
-    RAN_RUNNING.store(true, Ordering::SeqCst);
-    // Hand the original cwd back: this binary's other checks load the fixture by a manifest-relative
-    // path, and a moved cwd would make `project::load` fail inside their own `expect`, which aborts.
-    std::env::set_current_dir(keep_cwd).expect("the cwd handed back");
-    window.close();
-}
-
 /// F2.3 S1/S3 through the widget: the button greys with fewer than two clips and wears ⏸ only while a
 /// review runs — §F2.3's “exactly one is lit”, which nothing rendered before this file existed.
 fn check_s1_grey_and_pause_face(app: &adw::Application) {
@@ -384,7 +299,6 @@ fn window_round() {
         check_s2_starts_through_the_widget(app);
         check_s1_refuses_with_one_clip(app);
         RAN_END.store(true, Ordering::SeqCst);
-        check_s7_the_press_leaves_a_running_player(app);
         check_s1_grey_and_pause_face(app);
         check_s3_the_tick_drives_the_review(app);
         RAN_TICK.store(true, Ordering::SeqCst);
@@ -408,16 +322,6 @@ fn f2_3_s2_review_button_starts_the_review_through_the_widget() {
     assert!(RAN_REFUSED.load(Ordering::SeqCst) || RAN_END.load(Ordering::SeqCst));
 }
 
-#[test]
-fn f2_3_s7_the_review_press_leaves_a_running_player() {
-    common::pin_private_cwd();
-    window_round();
-    assert!(
-        RAN_RUNNING.load(Ordering::SeqCst),
-        "the S7 running-player check never ran"
-    );
-}
-
 /// S1's grey and §F2.3's “each wears ⏸ only while its own thing runs … exactly one is lit”, on the real
 /// button rather than in a string.
 #[test]
@@ -431,10 +335,10 @@ fn f2_3_s1_the_review_button_greys_and_wears_the_pause_face() {
 }
 
 /// S3/S4/S5 through the real button and the program's own tick entry: ▶✂✂ wears ⏸ while its review runs,
-/// a real player is cued over the session's footage, and the status names the join being heard. The per-tick
+/// and the status names the join being heard. The per-tick
 /// rules (seek to the next run-up, finish after the last join, a hand on the line ends it) are pinned
 /// deterministically against `cut_review_play::step` in tests/suite/cut_review_cuts.rs; what lives here is the
-/// wire — the click, the painted face, the process — which no logic test can show.
+/// wire — the click, the painted face — which no logic test can show.
 fn check_s3_the_tick_drives_the_review(app: &adw::Application) {
     let root = std::env::temp_dir().join("naivepost-f2-3-review-tick");
     std::fs::create_dir_all(&root).expect("a scratch session folder");
@@ -443,7 +347,6 @@ fn check_s3_the_tick_drives_the_review(app: &adw::Application) {
     }
     let keep_cwd = std::env::current_dir().expect("the cwd, to hand back afterwards");
     std::env::set_current_dir(&root).expect("cwd pinned to the scratch session");
-    fake_player(&root);
 
     let window = cut_window(app);
     let button = ui::review_cuts_button(&window).expect("the Cut page carries review-cuts-button");
@@ -460,8 +363,6 @@ fn check_s3_the_tick_drives_the_review(app: &adw::Application) {
     naivepost::ui::cut_review_play::clear();
     // Join 0 spans [50,110]; start inside it so the first answer is play-on rather than a seek.
     ui::set_playhead(&window, 70.0);
-    naivepost::cut_play_back::halt();
-
     button.emit_by_name::<()>("clicked", &[]);
     assert_eq!(
         button.label().as_deref(),
@@ -472,17 +373,12 @@ fn check_s3_the_tick_drives_the_review(app: &adw::Application) {
         ui::preview_player().reviewing,
         "and the preview is the review"
     );
-    assert!(
-        naivepost::cut_play_back::playing_pid().is_some(),
-        "the press cued a real player over the session's footage"
-    );
     assert_eq!(
         ui::state(&window).status,
         cut_review::reviewing_status(&cut, 0),
         "and the status names the join the press started on"
     );
 
-    naivepost::cut_play_back::halt();
     std::env::set_current_dir(keep_cwd).expect("the cwd handed back");
     window.close();
 }

@@ -2,7 +2,7 @@
 
 use adw::prelude::*;
 
-use crate::ui::window::{live_player, log_line};
+use crate::ui::window::live_player;
 use crate::{cut_play, tools, ui};
 
 /// The label the toolbar ships (§1's transport table): ▶✂ while nothing of ours runs.
@@ -68,16 +68,12 @@ pub fn repaint_soon() {
 pub fn preroll_spare(at: f64) -> bool {
     // The built-in player's spare is a second pipeline of its own, prerolled at the join's second of the recording
     // the picture will show there; the swap happens in `play_in_preview` when the line jumps.
-    if crate::play_built_in::in_use() {
-        return ui::cut_record_play::preroll_in_preview(at);
-    }
-    let files = ui::cut_record_play::files_for(&ui::cut_record_play::runs_now());
-    crate::cut_play_back::preroll(&files, at, &|line| log_line(line)).is_ok()
+    ui::cut_record_play::preroll_in_preview(at)
 }
 
 /// [`preroll_spare`] for a seek the REVIEW will make (F2.3 S3): asked every tick, it arms once per second — the
-/// second it last armed is remembered until the seek is made or the media is paused, so the process-player
-/// leg does not respawn a spare ten times a second.
+/// second it last armed is remembered until the seek is made or the media is paused, so the spare is not
+/// prerolled again ten times a second.
 pub fn preroll_spare_once(at: f64) -> bool {
     if REVIEW_ARMED
         .with(|cell| cell.get())
@@ -103,42 +99,33 @@ thread_local! {
 pub fn swap_spare() -> bool {
     // With the built-in player the swap already happened as the line jumped (`cut_picture::refresh` → `play_in_preview`
     // found the spare sitting on the second); this only reports it.
-    if crate::play_built_in::in_use() {
-        return ui::cut_record_play::take_swapped();
-    }
-    crate::cut_play_back::swap_spare_in(&|line| log_line(line)).is_some()
+    ui::cut_record_play::take_swapped()
 }
 
 /// S5 "stops show their still": freeze the running player's frame, or release it.
 pub fn freeze(hold: bool) -> bool {
-    if crate::play_built_in::in_use() && crate::play_built_in::file().is_some() {
-        return if hold {
-            crate::play_built_in::pause()
-        } else {
-            crate::play_built_in::resume()
-        };
+    if crate::play_built_in::file().is_none() {
+        return false;
     }
-    crate::cut_play_back::hold_still(hold)
+    if hold {
+        crate::play_built_in::pause()
+    } else {
+        crate::play_built_in::resume()
+    }
 }
 
 /// S4's pause, from the ▶✂ press: stop the cut's player AND release its spare. A paused preview that keeps
-/// a prerolled pipeline is a process holding a file for a jump that will now never happen.
+/// a prerolled pipeline is a pipeline holding a file for a jump that will now never happen.
 pub fn pause_media() {
-    crate::cut_play_back::halt();
     crate::play_built_in::pause();
     crate::play_built_in::drop_spare();
     forget_review_arm();
 }
 
-/// S5 "speed effects at their flat rate", handed to the player at the head. What the player's argv can and
-/// cannot do about a rate is [`crate::cut_play_back::set_rate`]'s honest answer, not this door's.
-pub fn hand_rate(rate: f64, at: f64) -> bool {
-    // The built-in player takes a rate as it plays (a flushing seek that carries it).
-    if crate::play_built_in::in_use() && crate::play_built_in::file().is_some() {
-        return crate::play_built_in::set_rate(rate);
-    }
-    let files = ui::cut_record_play::files_for(&ui::cut_record_play::runs_now());
-    crate::cut_play_back::set_rate(&files, rate, at, &|line| log_line(line))
+/// S5 "speed effects at their flat rate", handed to the player at the head: the built-in player takes a rate as
+/// it plays (a flushing seek that carries it). Answers whether a pipeline was there to take it.
+pub fn hand_rate(rate: f64) -> bool {
+    crate::play_built_in::file().is_some() && crate::play_built_in::set_rate(rate)
 }
 
 pub fn hand_gain(gain: f64, at_secs: f64) {
@@ -151,24 +138,16 @@ pub fn hand_gain(gain: f64, at_secs: f64) {
     if let Some(player) = live_player() {
         player.borrow_mut().volume = Some(gain);
     }
-    if crate::play_back::running() {
-        crate::play_back::set_volume(gain, at_secs);
-    }
+    // Asked whether or not it plays: a paused player holds its frame and its loudness, and F3.6 S5 hears a
+    // parked second at its gain (the built-in player answers false when it holds no file).
+    crate::play_back::set_volume(gain);
 }
 
-/// Start (or resume) the cut preview's RUNNING player at `at`, replacing whatever was playing.
+/// Start (or resume) the cut preview's RUNNING player at `at`: the scene's recording at `at`, in the preview's
+/// own picture (the built-in player, the only one the footage plays through).
 pub fn cue_running(window: &adw::ApplicationWindow, at: f64) -> bool {
-    let cued = if crate::play_built_in::in_use() {
-        // The built-in player: the scene's recording at `at`, in the preview's own picture.
-        crate::cut_play_back::halt();
-        ui::cut_record_play::play_in_preview(window, at, true)
-    } else {
-        cue_files(
-            &ui::cut_record_play::files_for(&ui::cut_record_play::runs_now()),
-            at,
-        )
-    };
-    // §05-cut#8 bullet 2: the log carries the reason (`cue_files` already wrote it) and the status row says
+    let cued = ui::cut_record_play::play_in_preview(window, at, true);
+    // §05-cut#8 bullet 2: the log carries the reason (`play_in_preview` already wrote it) and the status row says
     // where to find it. Both halves, because a status that reads "playback failed" without a reason and a
     // reason nobody was told about are the same failure twice over.
     if !cued {
@@ -177,19 +156,6 @@ pub fn cue_running(window: &adw::ApplicationWindow, at: f64) -> bool {
         }
     }
     cued
-}
-
-/// The same cue with the footage already named. Split out because a test can name two files it wrote itself,
-/// while `files_for` needs a real session folder under the process cwd — and this binary builds its window
-/// from the fixture elsewhere, so the run list resolves to nothing there.
-pub fn cue_files(files: &[String], at: f64) -> bool {
-    match crate::cut_play_back::cue_clips(files, at, &|line| log_line(line)) {
-        Ok(_) => true,
-        Err(why) => {
-            log_line(&crate::preview::playback_failure("Cut", &why));
-            false
-        }
-    }
 }
 
 /// §D's tooltip for the ✂ clock, verbatim in shape: which second of the FINISHED video the line is on,

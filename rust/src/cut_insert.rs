@@ -146,13 +146,37 @@ pub fn default_length(file_seconds: Option<f64>) -> f64 {
     }
 }
 
-/// F2.12 S3: the gesture's answers before the form opens: a selection asks for OVER, nothing asks for BETWEEN.
+/// F2.12 S3: the gesture's answers before the form opens: a selection asks for OVER, nothing asks for BETWEEN. A still
+/// picture is placed by what it is made of instead ([`default_mode`]).
 ///
 /// Length is `None` without a selection: the caller fills it with [`default_length`] after the chooser. The span is normalised (F2.6).
 pub fn default_modes(selection: Option<&Selection>) -> (bool, Option<f64>) {
     match selection {
         Some(band) if band.length() >= MIN_SCENE_SECONDS => (false, Some(band.length())),
         _ => (true, None),
+    }
+}
+
+/// F2.12 S3 (2026-11-19): the radio lit when the form opens. A still picture is placed by its content: with real
+/// transparency (`transparent == Some(true)`, read off its pixels, [`crate::still_image::read`]) it is laid ON the
+/// picture as an \u{25a8} Image overlay in its corner box; without it FILLS the frame ([`Mode::Full`]) — the
+/// selection, else [`DEFAULT_SECONDS`] from the line — while the camera's sound plays on. Every other file keeps S3's rule: a
+/// selection asks for OVER, nothing for BETWEEN. Only the default changes: BETWEEN stays a radio the person can pick.
+/// (First rewrite: a logo inserted at the line became a 4 s splice the band drew as marker lines, with no start and
+/// stop to see or move.)
+pub fn default_mode(kind: Kind, transparent: Option<bool>, selection: Option<&Selection>) -> Mode {
+    if kind == Kind::Still {
+        // 2026-11-19 (second rewrite): an opaque still FILLS the frame as an ▨ Image effect, black around it — no
+        // scene is cut for it, so it spans sections and gaps; a see-through one sits in the corner box.
+        return if transparent == Some(true) {
+            Mode::Overlay
+        } else {
+            Mode::Full
+        };
+    }
+    match default_modes(selection) {
+        (true, _) => Mode::Between,
+        (false, _) => Mode::Over,
     }
 }
 
@@ -286,11 +310,17 @@ pub enum Mode {
     Over,
     /// A row of its own, with nothing cut to it. Video only.
     Lane,
+    /// ON the picture as an \u{25a8} Image overlay (F3.5): a box over the footage, which runs on under it with its
+    /// sound; nothing is cut. A picture only ([`overlay_offered`]).
+    Overlay,
+    /// 2026-11-19: a still FILLING the frame — the same \u{25a8} Image effect as [`Mode::Overlay`], its box the whole
+    /// picture and black behind it ([`crate::cut::Fx::fill`]): the camera's picture is hidden, its sound plays on,
+    /// and nothing is cut, so it spans any sections and gaps. A still only ([`full_offered`]).
+    Full,
 }
 
 /// F2.12 S4: the three radios' labels, verbatim (§G).
-pub const BETWEEN_LABEL: &str =
-    "Insert BETWEEN the footage \u{2014} the video gets longer by the card, nothing filmed is lost";
+pub const BETWEEN_LABEL: &str = "Between \u{2014} the video gets longer";
 /// F2.12 S4/S5: the first radio when a sound-scoped card is silenced (§G's status clause).
 /// One string: the `\` continuation swallows the newline and indent.
 pub const BETWEEN_SILENT_LABEL: &str =
@@ -298,11 +328,38 @@ pub const BETWEEN_SILENT_LABEL: &str =
                                         selection was scoped to the picture alone";
 
 /// F2.12 S4: §G's second radio.
-pub const OVER_LABEL: &str =
-    "Play OVER the footage \u{2014} the card replaces those seconds (the same as Remove)";
+pub const OVER_LABEL: &str = "Over the footage \u{2014} replaces those seconds";
 /// F2.12 S4: §G's third, offered for video alone ([`lane_offered`]).
-pub const LANE_LABEL: &str =
-    "Put it on a LANE of its own \u{2014} a row of the band to cut to, and nothing is cut yet";
+pub const LANE_LABEL: &str = "On a lane of its own";
+
+/// F2.12 S4 (2026-11-19): the fourth radio, offered for a picture (a still or a drawing).
+pub const OVERLAY_LABEL: &str = "Overlay \u{2014} a box on the picture";
+
+/// F2.12 S4 (2026-11-19): the full-frame radio, a still's second choice in place of OVER: the still fills the
+/// frame, black around it, the camera's sound running on under it.
+pub const FULL_LABEL: &str = "Over the footage \u{2014} fills the frame, sound plays on";
+
+/// F2.12 S4 (2026-11-20): BETWEEN is not offered for a still: a picture is laid over the footage or on it, the
+/// user's two choices; a splice that stops the film for a picture was the logo-as-marker-lines of 2026-11-19.
+pub fn between_offered(kind: Kind) -> bool {
+    kind != Kind::Still
+}
+
+/// F2.12 S4: the overlay radio is drawn for a picture alone — a video or a sound is not a box on the frame.
+pub fn overlay_offered(kind: Kind) -> bool {
+    matches!(kind, Kind::Still | Kind::Svg)
+}
+
+/// F2.12 S4 (2026-11-19): the full-frame radio is a still's alone: a drawing laid over the footage is a card.
+pub fn full_offered(kind: Kind) -> bool {
+    kind == Kind::Still
+}
+
+/// F2.12 S4 (2026-11-19): OVER is offered to everything but a still, which fills the frame instead ([`Mode::Full`]):
+/// a still laid over as a scene was a block on the band, a section of its own on the kept bar, and ended at a scene.
+pub fn over_offered(kind: Kind) -> bool {
+    kind != Kind::Still
+}
 
 /// F2.12 S4 (`LANE, video only`): a still on a lane never changes and audio has no picture.
 pub fn lane_offered(kind: Kind) -> bool {
@@ -319,7 +376,8 @@ pub fn sound_open(
     file_has_sound: bool,
     footage_under_has_sound: bool,
 ) -> bool {
-    if matches!(kind, Kind::Audio) || mode == Mode::Lane {
+    // An overlay replaces nothing: the footage's sound plays as it did, and a picture brings none.
+    if matches!(kind, Kind::Audio) || matches!(mode, Mode::Lane | Mode::Overlay | Mode::Full) {
         return false;
     }
     if mode == Mode::Between {
@@ -329,10 +387,9 @@ pub fn sound_open(
 }
 
 /// F2.12 S4: the tick's sentence when the card goes BETWEEN the footage (§G, verbatim).
-pub const SILENT_LABEL: &str = "Play it SILENT \u{2014} the insert's own sound is not used";
+pub const SILENT_LABEL: &str = "Silent";
 /// F2.12 S4: the same tick's other reading, for a card laid OVER the footage (§G, verbatim).
-pub const KEEP_LABEL: &str =
-    "Keep the sound running under it \u{2014} only the picture is replaced";
+pub const KEEP_LABEL: &str = "Keep the sound under it";
 
 /// F2.12 S4: which sentence the stored `mute` flag says; the mode says what is underneath.
 pub fn tick_label(splice: bool) -> &'static str {
@@ -354,6 +411,24 @@ pub fn seconds_or_default(text: &str, fallback: f64) -> f64 {
         Ok(seconds) if seconds_accepts(seconds) => seconds,
         _ => fallback,
     }
+}
+
+/// F2.12 S4 (2026-11-19, the form is live): the Seconds entry as one answer. Text that is not a number (an emptied
+/// field on its way to a new one) keeps `last`, the length the form last landed; a number under the floor is refused,
+/// naming it, as every effect form refuses a length under its own (F3.8 S5).
+pub fn seconds_answer(text: &str, last: f64) -> Result<f64, String> {
+    match text.trim().replace(',', ".").parse::<f64>() {
+        Ok(seconds) if seconds.is_finite() && seconds_accepts(seconds) => Ok(seconds),
+        Ok(seconds) if seconds.is_finite() => Err(too_short(seconds)),
+        _ => Ok(last),
+    }
+}
+
+/// F2.12 S4: the refusal of a length under [`MIN_SCENE_SECONDS`].
+pub fn too_short(seconds: f64) -> String {
+    format!(
+        "an insert of {seconds:.2} s is shorter than the shortest one this form takes ({MIN_SCENE_SECONDS:.1} s)"
+    )
 }
 
 // --- S5: placing it -----------------------------------------------------------------------------------------
@@ -413,6 +488,10 @@ pub fn place(
             status: status_line(path, at, length, &how, was, was),
         });
     }
+    if matches!(mode, Mode::Overlay | Mode::Full) {
+        // An overlay is an effect, not a segment: [`overlay_effect`] makes it and the page lands it as one.
+        return Err(OVERLAY_IS_AN_EFFECT.to_string());
+    }
     let card = if mode == Mode::Between {
         // Spliced: `s == e` with a `dur`, and the footage under it untouched.
         Seg {
@@ -446,13 +525,91 @@ pub fn place(
         cut.segs = crate::cut::spliced(std::mem::take(&mut cut.segs));
         vec![card]
     } else {
+        if footage_stretches(cut, at, at + length).is_empty() {
+            return Err(nothing_under(path, at));
+        }
         lay_over_footage(cut, &card)
     };
     let now = cut_screen::cut_seconds(cut);
+    // A still over the footage replaces the picture only: say that the camera's sound plays on, and where it stands.
+    let status = if mode == Mode::Over && kind(path) == Kind::Still && !silent {
+        over_still_status(path, at, at + length)
+    } else {
+        status_line(path, at, length, &how, now, was)
+    };
     Ok(Placed {
         segs,
         how: how.clone(),
-        status: status_line(path, at, length, &how, now, was),
+        status,
+    })
+}
+
+/// F2.12 S5: the refusal for OVER where the cut keeps no footage: there is no picture to replace.
+pub fn nothing_under(path: &str, at: f64) -> String {
+    format!(
+        "the cut keeps no footage at {} \u{2014} there is nothing there for {} to play over",
+        tools::mm_ss(at),
+        base_name(path)
+    )
+}
+
+/// F2.12 S5 (2026-11-19): what the page says when a still went OVER the footage.
+pub fn over_still_status(path: &str, from: f64, to: f64) -> String {
+    format!(
+        "{} \u{2014} over {}\u{2013}{}, the camera's sound plays on \u{2014} \u{21b6} Undo takes it back",
+        base_name(path),
+        tools::mm_ss(from),
+        tools::mm_ss(to)
+    )
+}
+
+/// F2.12 S5 (2026-11-19): what the page says when a transparent still was laid on the picture as an overlay.
+pub fn overlay_status(path: &str, from: f64, to: f64) -> String {
+    format!(
+        "{} \u{2014} transparent, placed as an overlay {}\u{2013}{} \u{2014} \u{21b6} Undo takes it back",
+        base_name(path),
+        tools::mm_ss(from),
+        tools::mm_ss(to)
+    )
+}
+
+/// F2.12 S5: what the page says when a picture was laid on the frame: [`overlay_status`] for a see-through one, the
+/// same sentence without "transparent" for a picture whose form was switched to the overlay by hand.
+pub fn laid_on_status(path: &str, from: f64, to: f64, transparent: bool) -> String {
+    if transparent {
+        return overlay_status(path, from, to);
+    }
+    format!(
+        "{} \u{2014} placed as an overlay {}\u{2013}{} \u{2014} \u{21b6} Undo takes it back",
+        base_name(path),
+        tools::mm_ss(from),
+        tools::mm_ss(to)
+    )
+}
+
+/// F2.12 S5: [`place`]'s refusal of [`Mode::Overlay`], which is an effect and lands through [`overlay_effect`].
+pub const OVERLAY_IS_AN_EFFECT: &str =
+    "an overlay is an \u{25a8} Image effect, not a scene \u{2014} it is placed on the effects lane";
+
+/// F2.12 S5 (2026-11-19): a picture laid ON the footage as an \u{25a8} Image overlay (F3.5): the effect record, from
+/// `at` for `length` seconds, its box [`crate::fx_svg::corner_box`] (top right, a fifth of the width, the picture's
+/// shape kept) for a picture of `aspect` (width over height, 0 unknown) on a frame of `frame_aspect`.
+pub fn overlay_effect(
+    path: &str,
+    at: f64,
+    length: f64,
+    aspect: f64,
+    frame_aspect: f64,
+) -> Result<crate::cut::Fx, String> {
+    crate::fx_svg::apply(&crate::fx_svg::Form {
+        t: at,
+        dur: length,
+        trans: crate::fx_text::FADE_SECONDS,
+        tout: crate::fx_text::FADE_SECONDS,
+        curve: crate::fx_zoom::CURVE_CHOICES[0].to_string(),
+        file: path.to_string(),
+        on: crate::fx_svg::corner_box(aspect, frame_aspect),
+        fill: false,
     })
 }
 
@@ -500,13 +657,19 @@ fn place_sound(
         }
         for piece in &pieces {
             if piece.s < seg.e && piece.e > seg.s {
-                out.push(piece.clone());
+                // The camera it stands on, as a picture's piece keeps it: taken out, that camera's footage comes back.
+                out.push(Seg {
+                    cam: seg.cam,
+                    ..piece.clone()
+                });
             }
         }
         if seg.e > to {
+            // Not a Split the person drew (see [`lay_over_footage`]).
             out.push(Seg {
                 s: to,
                 e: seg.e,
+                split: false,
                 ..seg.clone()
             });
         }
@@ -530,7 +693,7 @@ fn place_sound(
 
 /// F2.12 S5: the card put over the footage, which gives up those seconds as － Remove would; one piece per kept stretch.
 /// Returns the pieces written, one per stretch that had footage under it.
-fn lay_over_footage(cut: &mut Cut, card: &Seg) -> Vec<Seg> {
+pub(crate) fn lay_over_footage(cut: &mut Cut, card: &Seg) -> Vec<Seg> {
     let (from, to) = (card.s, card.e);
     let stretches = footage_stretches(cut, from, to);
     let mut out: Vec<Seg> = Vec::new();
@@ -554,13 +717,19 @@ fn lay_over_footage(cut: &mut Cut, card: &Seg) -> Vec<Seg> {
             let mut piece = card.clone();
             piece.s = seg.s.max(from);
             piece.e = seg.e.min(to);
+            // The camera it stands in for: its sound is the one that plays on under a picture, and taking the
+            // insert out again gives that camera's footage back ([`take_out`]).
+            piece.cam = seg.cam;
             pieces.push(piece.clone());
             out.push(piece);
         }
         if seg.e > to {
+            // The footage after it starts where the insert ends, not at a Split the person drew: unflagged, so taking
+            // the insert out joins it up again instead of leaving a section boundary nobody made.
             out.push(Seg {
                 s: to,
                 e: seg.e,
+                split: false,
                 ..seg.clone()
             });
         }
@@ -608,8 +777,277 @@ pub fn find_card(cut: &Cut, path: &str, at: f64) -> Option<usize> {
         .position(|seg| seg.ins == path && (seg.s - at).abs() < 0.01)
 }
 
+/// §06 §2 (2026-11-19, a right-click on an insert, and an edit's first half): take the insert at `index` out of the
+/// cut. A spliced card goes and the footage it was cut open for closes up again; one laid OVER the footage gives
+/// back the seconds it took, as the footage of the camera it stood in for. Answers what was taken, for the status
+/// line, or `None` when `index` is not an insert.
+pub fn take_out(cut: &mut Cut, index: usize) -> Option<Seg> {
+    let seg = cut.segs.get(index)?.clone();
+    if seg.ins.is_empty() {
+        return None;
+    }
+    if seg.s == seg.e {
+        cut.segs.remove(index);
+    } else {
+        cut.segs[index] = Seg {
+            s: seg.s,
+            e: seg.e,
+            cam: seg.cam,
+            ..Default::default()
+        };
+    }
+    cut.segs = closed_up(std::mem::take(&mut cut.segs), seg.s, seg.e);
+    Some(seg)
+}
+
+/// Footage that meets end to end at `from` or `to` (where an insert was) and is the same camera heard the same
+/// way joins up again, so taking an insert out leaves the cut as it was before it went in.
+fn closed_up(segs: Vec<Seg>, from: f64, to: f64) -> Vec<Seg> {
+    let mut out: Vec<Seg> = Vec::with_capacity(segs.len());
+    for seg in segs {
+        if let Some(last) = out.last_mut() {
+            let meets = last.e == seg.s && (seg.s == from || seg.s == to);
+            let alike = last.ins.is_empty()
+                && seg.ins.is_empty()
+                && !seg.split
+                && last.cam == seg.cam
+                && last.mute == seg.mute
+                && last.quiet == seg.quiet
+                && last.lane == seg.lane
+                && last.rate == seg.rate;
+            if meets && alike {
+                last.e = seg.e;
+                continue;
+            }
+        }
+        out.push(seg);
+    }
+    out
+}
+
+/// What the page says when an insert was taken out (§06 §2's right-click).
+pub fn taken_out_status(seg: &Seg) -> String {
+    let back = if seg.s == seg.e {
+        ""
+    } else {
+        " \u{2014} the footage under it is back"
+    };
+    format!(
+        "removed {}{back} \u{2014} \u{21b6} Undo takes it back",
+        insert_name(seg)
+    )
+}
+
+/// How the band and its tooltip name an insert: the file's name, or a pasted stretch by where it was copied from.
+pub fn insert_name(seg: &Seg) -> String {
+    match seg.copy_seconds() {
+        Some(from) => format!("the copy of {}", tools::mm_ss(from)),
+        None => base_name(&seg.ins),
+    }
+}
+
 /// F2.12 S6: what the page says when the card went away while its dialog was open.
 pub const GONE: &str = "that card is no longer in the cut";
+
+// --- S5, live (2026-11-19): the form's record, taken out and put back by every answer ---------------------------
+
+/// How near (s) a segment's ends must come to the placement's to count as its piece: [`find_card`]'s reach.
+const NEAR_SECONDS: f64 = 0.01;
+
+/// F2.12 S5 (2026-11-19, the form is live): where a placed insert stands in the cut, so the form's next answer takes
+/// it out and lands in its place instead of beside it. Each mode leaves its own shape.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Placement {
+    /// The segments carrying `ins` between `from` and `to`: a splice (`from == to`), the pieces laid OVER the
+    /// footage, or a sound's pieces.
+    Segs { ins: String, from: f64, to: f64 },
+    /// A row of its own ([`Mode::Lane`]), by its name.
+    Lane { name: String },
+    /// An \u{25a8} Image overlay on the effects lane ([`Mode::Overlay`]).
+    Overlay(Box<crate::cut::Fx>),
+}
+
+impl Placement {
+    /// The placement a segment insert already in the cut stands for (a click on its plate, ✎ Edit).
+    pub fn of_seg(seg: &Seg) -> Placement {
+        Placement::Segs {
+            ins: seg.ins.clone(),
+            from: seg.s,
+            to: seg.e,
+        }
+    }
+}
+
+/// What [`take_placement`] took out. An overlay keeps its record and its place in the list, so the next answer keeps
+/// the box it was moved to; a lane keeps its row.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Taken {
+    Segs,
+    Lane(usize),
+    Overlay(Box<crate::cut::Fx>, usize),
+}
+
+/// F2.12 S5 (live): take the insert at `placement` out of `cut` — every piece of it, its footage given back as
+/// [`take_out`] gives it, a lane as its ✕ takes it ([`crate::cut_fold::remove_lane`]), an overlay off the effects
+/// lane. `None` when it is no longer there (↶ took it, or it was removed).
+pub fn take_placement(cut: &mut Cut, placement: &Placement) -> Option<Taken> {
+    match placement {
+        Placement::Segs { ins, from, to } => {
+            let ours = |seg: &Seg| {
+                &seg.ins == ins && seg.s <= to + NEAR_SECONDS && seg.e >= from - NEAR_SECONDS
+            };
+            let mut took = false;
+            while let Some(index) = cut.segs.iter().position(ours) {
+                if take_out(cut, index).is_none() {
+                    break;
+                }
+                took = true;
+            }
+            took.then_some(Taken::Segs)
+        }
+        Placement::Lane { name } => {
+            let index = cut.lanes.iter().position(|lane| &lane.name == name)?;
+            crate::cut_fold::remove_lane(cut, name);
+            Some(Taken::Lane(index))
+        }
+        Placement::Overlay(fx) => {
+            let same_file =
+                |effect: &crate::cut::Fx| effect.kind == fx.kind && effect.src == fx.src;
+            let index = cut
+                .fx
+                .iter()
+                .position(|effect| effect == fx.as_ref())
+                .or_else(|| {
+                    cut.fx
+                        .iter()
+                        .position(|effect| same_file(effect) && (effect.t - fx.t).abs() < 1e-3)
+                })
+                .or_else(|| {
+                    // Moved on the band since: the one record of that file, if there is only one.
+                    let mut found = cut.fx.iter().enumerate().filter(|(_, e)| same_file(e));
+                    match (found.next(), found.next()) {
+                        (Some((index, _)), None) => Some(index),
+                        _ => None,
+                    }
+                })?;
+            let old = cut.fx.remove(index);
+            Some(Taken::Overlay(Box::new(old), index))
+        }
+    }
+}
+
+/// One answer of the live insert form, as its widgets hold it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer {
+    /// The file with the card's typed answers on its path ([`answer_path`]).
+    pub path: String,
+    /// The second the press read (S1), or the edited insert's start.
+    pub at: f64,
+    pub mode: Mode,
+    pub length: f64,
+    pub silent: bool,
+    /// The picture's width over its height (0 unknown) and the frame's, for an overlay's corner box.
+    pub aspect: f64,
+    pub frame_aspect: f64,
+    /// Whether the picture is see-through, which the overlay's sentence says.
+    pub transparent: bool,
+}
+
+/// F2.12 S5 (live): put one answer into `cut`, which no longer holds the form's record ([`take_placement`]): the shape
+/// its mode asks for — a splice, pieces over the footage, a lane, or an \u{25a8} Image overlay that keeps the box and
+/// fades of the overlay it replaces (`taken`). Answers where it now stands and the status sentence, or the refusal
+/// ([`place`]'s: nothing under an OVER or a sound).
+pub fn place_answer(
+    cut: &mut Cut,
+    answer: &Answer,
+    taken: Option<&Taken>,
+) -> Result<(Placement, String), String> {
+    let file_kind = kind(&answer.path);
+    // A still is never laid OVER as a scene any more (2026-11-19): that answer fills the frame instead.
+    let mode = if file_kind == Kind::Still && answer.mode == Mode::Over {
+        Mode::Full
+    } else {
+        answer.mode
+    };
+    if matches!(mode, Mode::Overlay | Mode::Full) && file_kind != Kind::Audio {
+        let full = mode == Mode::Full;
+        let (fx, index) = match taken {
+            // Re-placed in the same shape: its box, fades and start (moved on the band, perhaps) are kept.
+            Some(Taken::Overlay(old, index)) if old.fill == full => (
+                crate::cut::Fx {
+                    dur: answer.length,
+                    src: answer.path.clone(),
+                    ..old.as_ref().clone()
+                },
+                (*index).min(cut.fx.len()),
+            ),
+            // Switched between the corner box and the full frame: the new shape's box, at the old start.
+            Some(Taken::Overlay(old, index)) => (
+                image_effect(answer, old.t, full)?,
+                (*index).min(cut.fx.len()),
+            ),
+            _ => (image_effect(answer, answer.at, full)?, cut.fx.len()),
+        };
+        if full && footage_stretches(cut, fx.t, fx.t + fx.dur).is_empty() {
+            // Nothing kept there: the frame it would fill is never shown.
+            return Err(nothing_under(&answer.path, fx.t));
+        }
+        cut.fx.insert(index, fx.clone());
+        let status = if full {
+            crate::cut_still_frame::full_frame_status(&answer.path, fx.t, fx.t + fx.dur)
+        } else {
+            laid_on_status(&answer.path, fx.t, fx.t + fx.dur, answer.transparent)
+        };
+        return Ok((Placement::Overlay(Box::new(fx)), status));
+    }
+    let placed = place(
+        cut,
+        &answer.path,
+        answer.at,
+        mode,
+        answer.length,
+        answer.silent,
+    )?;
+    let placement = if mode == Mode::Lane && file_kind != Kind::Audio {
+        // `place` adds the row last; a row the form already had goes back where it stood.
+        let lane = cut.lanes.pop().ok_or_else(|| GONE.to_string())?;
+        let name = lane.name.clone();
+        let index = match taken {
+            Some(Taken::Lane(index)) => (*index).min(cut.lanes.len()),
+            _ => cut.lanes.len(),
+        };
+        cut.lanes.insert(index, lane);
+        Placement::Lane { name }
+    } else if mode == Mode::Between && file_kind != Kind::Audio {
+        Placement::Segs {
+            ins: answer.path.clone(),
+            from: answer.at,
+            to: answer.at,
+        }
+    } else {
+        Placement::Segs {
+            ins: answer.path.clone(),
+            from: answer.at,
+            to: answer.at + answer.length,
+        }
+    };
+    Ok((placement, placed.status))
+}
+
+/// The \u{25a8} Image record an answer lays on the picture from `t`: the corner box ([`overlay_effect`]) or the whole
+/// frame, black around the still ([`crate::cut_still_frame::full_frame_effect`]).
+fn image_effect(answer: &Answer, t: f64, full: bool) -> Result<crate::cut::Fx, String> {
+    if full {
+        return crate::cut_still_frame::full_frame_effect(&answer.path, t, answer.length);
+    }
+    overlay_effect(
+        &answer.path,
+        t,
+        answer.length,
+        answer.aspect,
+        answer.frame_aspect,
+    )
+}
 
 /// F2.12 S6: the button's word — a held card is edited, anything else is inserted.
 pub fn edit_verb(held: bool) -> &'static str {
@@ -734,6 +1172,14 @@ pub struct FormPlan {
     pub mode: Mode,
     /// Whether the LANE radio is drawn at all — video only (S4, [`lane_offered`]).
     pub lane_shown: bool,
+    /// Whether the ON-the-picture radio is drawn — a picture only (S4, [`overlay_offered`]).
+    pub overlay_shown: bool,
+    /// Whether the full-frame radio is drawn — a still only (S4, [`full_offered`]).
+    pub full_shown: bool,
+    /// Whether OVER is drawn — everything but a still (S4, [`over_offered`]).
+    pub over_shown: bool,
+    /// Whether BETWEEN is drawn — everything but a still (S4, [`between_offered`]).
+    pub between_shown: bool,
     /// Whether the sound tick is drawn (S4, [`sound_open`]).
     pub sound_shown: bool,
     /// The tick's sentence for the lit mode ([`tick_label`]).
@@ -755,15 +1201,45 @@ pub fn form_plan(
     file_has_sound: bool,
     footage_under_has_sound: bool,
 ) -> FormPlan {
+    form_plan_with(
+        path,
+        selection,
+        file_seconds,
+        file_has_sound,
+        footage_under_has_sound,
+        None,
+    )
+}
+
+/// [`form_plan`] with what a still's pixels said: `transparent` is `None` for anything that is not a still, or a
+/// still that would not decode (read as opaque).
+pub fn form_plan_with(
+    path: &str,
+    selection: Option<&Selection>,
+    file_seconds: Option<f64>,
+    file_has_sound: bool,
+    footage_under_has_sound: bool,
+    transparent: Option<bool>,
+) -> FormPlan {
     let file_kind = kind(path);
-    let (splice, selected) = default_modes(selection);
-    let mode = if splice { Mode::Between } else { Mode::Over };
-    let seconds = selected.unwrap_or_else(|| default_length(file_seconds));
+    let (_, selected) = default_modes(selection);
+    let mode = default_mode(file_kind, transparent, selection);
+    // A still has no seconds of its own, whatever a prober says of a gif's frames.
+    let own = if file_kind == Kind::Still {
+        None
+    } else {
+        file_seconds
+    };
+    let seconds = selected.unwrap_or_else(|| default_length(own));
     FormPlan {
         kind: file_kind,
         seconds,
         mode,
         lane_shown: lane_offered(file_kind),
+        overlay_shown: overlay_offered(file_kind),
+        full_shown: full_offered(file_kind),
+        over_shown: over_offered(file_kind),
+        between_shown: between_offered(file_kind),
         sound_shown: sound_open(file_kind, mode, file_has_sound, footage_under_has_sound),
         sound_label: tick_label(mode == Mode::Between),
         fields: Vec::new(),

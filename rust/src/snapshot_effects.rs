@@ -19,7 +19,7 @@ pub fn paint(
     // (`tests/suite/svg_drawing_widgets.rs` fires exactly these) rather than poke state: a picture painted
     // from a shortcut would not be the picture the app draws.
     if screen == "06-svg" {
-        // A line exists and points at 81 s, so the heading reads `SVG at 1:21` -- spelled by
+        // A line exists and points at 81 s, so the heading reads `Image at 1:21` -- spelled by
         // `fx_svg::form_title`, never hardcoded here.
         ui::note_place(true);
         ui::set_line_position(window, cut_line::LinePos { t: 81.0 });
@@ -27,6 +27,88 @@ pub fn paint(
         // form, which is the state the spec's FORM node describes.
         ui::svg_chosen(window, Some("assets/logo.svg"));
         ui::svg_drag_ended(window, (24.0, 24.0), (150.0, 96.0));
+        // The form as a ✚ Effect pick opens it: under its pinned heading, the readings out of the way.
+        crate::ui::cut_form_frame::set_pinned(window, Some("new Image"));
+        return true;
+    }
+
+    // F2.12 S3/S5 + F3.5 + §2 (2026-11-19): a see-through logo picked in Insert lands as an ▨ Image overlay in the
+    // top-right corner (its form open, the preview paused inside it); an opaque picture picked the same way over a
+    // selection FILLS the frame — an ▨ Image bar on the effects lane across two scenes and the gap between, no scene
+    // cut (second rewrite: it was a violet block laid over the footage); a video laid OVER two scenes is a violet frame
+    // with its name plate, the thumbnails showing through; the pointer stands on the overlay's bar, outlined white.
+    // Every step through the doors the widgets fire: the chooser's answer (which places it), the pinned ✕, the bar's
+    // form, the band's own motion controller.
+    if screen == "06-image" {
+        let assets = dir.join("assets");
+        let _ = std::fs::create_dir_all(&assets);
+        let logo = assets.join("logo-mark.png");
+        let shot = assets.join("slide.png");
+        write_logo(&logo);
+        write_slide(&shot);
+        for _ in 0..5 {
+            ui::press_zoom(window, true);
+        }
+        ui::note_place(true);
+        // The chooser's answer places each at once (2026-11-19: the insert form is live); the pinned ✕ closes its form.
+        // The slide over 26–44 s: the end of the second scene, the gap 30–40 s and the start of the third.
+        ui::draw_selection(
+            window,
+            crate::cut_select::Surface::PictureRow(0),
+            None,
+            26.0,
+            44.0,
+        );
+        let over = ui::insert_chosen_with_length(window, &shot, 26.0, None);
+        let kept = crate::ui::cut_form_frame::press_close(window);
+        // A video laid OVER 4–14 s, across the first scene's end, the short gap and the second scene's start.
+        let video = assets.join("sting-card.mp4");
+        if video.is_file() {
+            ui::draw_selection(
+                window,
+                crate::cut_select::Surface::PictureRow(0),
+                None,
+                4.0,
+                14.0,
+            );
+            let _ = ui::insert_chosen_with_length(window, &video, 4.0, Some(3.0));
+            let _ = crate::ui::cut_form_frame::press_close(window);
+        }
+        ui::clear_selection(window);
+        ui::set_line_position(window, cut_line::LinePos { t: 12.0 });
+        let overlay = ui::insert_chosen_with_length(window, &logo, 12.0, None);
+        let laid_kept = crate::ui::cut_form_frame::press_close(window);
+        // The Image form opens on the overlay as a click on its bar opens it ("edit Image").
+        let placed = crate::ui::window_preview::newest_review_cut()
+            .fx
+            .iter()
+            .find(|fx| fx.kind == "svg" && fx.src.ends_with("logo-mark.png"))
+            .cloned();
+        if let Some(fx) = placed {
+            ui::open_effect_form(window, &fx);
+            crate::ui::cut_form_frame::set_pinned(window, Some("edit Image"));
+        }
+        // The overlay's preview copy is made on a worker; the shot waits for it as a person would.
+        let _ = crate::ui::background::settle_for_test(std::time::Duration::from_secs(20));
+        ui::set_line_position(window, cut_line::LinePos { t: 13.0 });
+        crate::ui::cut_view::repaint_page(window);
+        crate::ui::cut_preview_frame::repaint(window);
+        let bar = crate::ui::cut_band_marks::placed_on()
+            .into_iter()
+            .find(|p| matches!(p.mark, crate::ui::cut_band_marks::Mark::Bar(_)));
+        if let (Some(bar), Some(motion)) = (&bar, ui::band_motion_for_test()) {
+            motion.emit_by_name::<()>("motion", &[&bar.x, &bar.y]);
+        }
+        let tip = crate::ui::window::find_widget_by_name(window.upcast_ref(), "track-band")
+            .and_then(|band| band.tooltip_text())
+            .unwrap_or_default();
+        if let Some(status) = ui::find_status(window.upcast_ref()) {
+            status.set_text(&overlay);
+        }
+        println!(
+            "snapshot: 06-image | {over} | {kept} | {overlay} | {laid_kept} | hovered {:?} | tooltip {tip}",
+            crate::ui::cut_band_marks::hovered()
+        );
         return true;
     }
 
@@ -42,14 +124,27 @@ pub fn paint(
             ui::zoom_armed(),
             "snapshot: 06-zoom could not arm -- {said}"
         );
-        let gesture = ui::zoom_gesture().expect("the page wired a drag onto the preview panel");
-        gesture.emit_by_name::<()>("drag-begin", &[&120.0f64, &90.0f64]);
-        gesture.emit_by_name::<()>("drag-end", &[&520.0f64, &330.0f64]);
         assert!(
-            ui::zoom_form_open().is_some(),
-            "snapshot: 06-zoom drew no form"
+            ui::zoom_gesture().is_some(),
+            "snapshot: the page wired a drag onto the preview panel"
         );
-        // No Apply here either: Apply closes the form, and the screen §F3.1 names IS the form.
+        // The window is not laid out at the shot's size yet, so the box goes in where the gesture hands it on
+        // once the pointer is on the picture (`cut_preview_frame::pointer_on_picture`): picture px of a 640 x 360
+        // picture, a box over the right half of the frame's middle.
+        let picture = (640.0, 360.0);
+        crate::ui::cut_zoom_hand::zoom_drag_ended_with_source(
+            window,
+            (0.45 * picture.0, 0.25 * picture.1),
+            (0.85 * picture.0, 0.70 * picture.1),
+            picture,
+        );
+        let Some(form) = ui::zoom_form_open() else {
+            panic!("snapshot: 06-zoom drew no form");
+        };
+        // The line into the zoom's hold, so the paused preview strokes the drawn box itself (at its first second
+        // the camera has not glided in yet and the rect is the whole picture).
+        ui::set_playhead(window, form.at + form.trans + 0.5);
+        // The screen §F3.1 names IS the form, open; its answers land as they are given (no Apply).
         return true;
     }
 
@@ -60,6 +155,8 @@ pub fn paint(
         ui::note_place(true);
         ui::set_line_position(window, cut_line::LinePos { t: 81.0 });
         let said = ui::press_speed_item(window);
+        // The form as a ✚ Effect pick opens it: under its pinned heading, the readings out of the way.
+        crate::ui::cut_form_frame::set_pinned(window, Some("new Speed"));
         assert!(
             ui::speed_form_open().is_some(),
             "snapshot: 06-speed drew no form -- {said}"
@@ -256,8 +353,56 @@ pub fn paint(
             85.0,
         );
         let said = ui::press_volume_item(window);
-        // No Apply here either: Apply closes the form, and the screen §F3.6 names IS the form.
+        // The form as a ✚ Effect pick opens it: under its pinned heading, the readings out of the way.
+        crate::ui::cut_form_frame::set_pinned(window, Some("new Volume"));
+        // The screen §F3.6 names IS the form, open; its answers land as they are given (no Apply).
         let _ = said;
+        return true;
+    }
+
+    if screen == "06-audioshift-lane" {
+        // F3.13's bar on the lane: a shift over every scene of the camera, placed through the form's own answer.
+        ui::note_place(true);
+        ui::set_line_position(window, cut_line::LinePos { t: 20.0 });
+        let _ = crate::ui::cut_audio_shift_hand::press_audio_shift_item(window);
+        if let Some(entry) =
+            crate::ui::window::find_widget_by_name(window.upcast_ref(), "audioshift-shift-entry")
+                .and_then(|w| w.downcast::<gtk4::Entry>().ok())
+        {
+            entry.set_text("120ms");
+        }
+        let _ = crate::ui::cut_audio_shift_hand::land_audio_shift_form(window);
+        return true;
+    }
+
+    if screen == "06-audioshift-hover" {
+        // §2 Badges: the shift's badge on the band under the pointer — ringed white, as every band badge is hovered.
+        ui::note_place(true);
+        ui::set_line_position(window, cut_line::LinePos { t: 20.0 });
+        let _ = crate::ui::cut_audio_shift_hand::press_audio_shift_item(window);
+        if let Some(entry) =
+            crate::ui::window::find_widget_by_name(window.upcast_ref(), "audioshift-shift-entry")
+                .and_then(|w| w.downcast::<gtk4::Entry>().ok())
+        {
+            entry.set_text("5s");
+        }
+        let _ = crate::ui::cut_audio_shift_hand::land_audio_shift_form(window);
+        crate::ui::cut_audio_shift_hand::close_audio_shift_form(window);
+        let badge = crate::ui::cut_band_marks::placed_on()
+            .into_iter()
+            .find(|p| matches!(p.mark, crate::ui::cut_band_marks::Mark::Effect(_)));
+        crate::ui::cut_band_marks::set_hovered(badge.map(|p| p.mark));
+        crate::ui::cut_view::repaint_page(window);
+        return true;
+    }
+
+    if screen == "06-audioshift" {
+        // F3.13's form as a ✚ Effect pick opens it: the line in a scene, the form in the column under its
+        // pinned heading, the readings out of the way.
+        ui::note_place(true);
+        ui::set_line_position(window, cut_line::LinePos { t: 20.0 });
+        let _ = crate::ui::cut_audio_shift_hand::press_audio_shift_item(window);
+        crate::ui::cut_form_frame::set_pinned(window, Some("new Audio shift"));
         return true;
     }
 
@@ -267,7 +412,9 @@ pub fn paint(
         ui::note_place(true);
         ui::set_line_position(window, cut_line::LinePos { t: 81.0 });
         let said = ui::press_label_item(window);
-        // No Apply here either: Apply closes the form, and the screen §F3.7 names IS the form.
+        // The form as a ✚ Effect pick opens it: under its pinned heading, the readings out of the way.
+        crate::ui::cut_form_frame::set_pinned(window, Some("new Label"));
+        // The screen §F3.7 names IS the form, open; its answers land as they are given (no Apply).
         let _ = said;
         return true;
     }
@@ -380,4 +527,47 @@ pub fn paint(
     }
 
     false
+}
+
+/// `06-image`'s logo: a round mark with a word on it, on a fully transparent ground (a see-through PNG).
+fn write_logo(path: &std::path::Path) {
+    let Ok(surface) = cairo::ImageSurface::create(cairo::Format::ARgb32, 400, 200) else {
+        return;
+    };
+    if let Ok(cr) = cairo::Context::new(&surface) {
+        cr.set_source_rgba(0.12, 0.45, 0.85, 1.0);
+        cr.arc(100.0, 100.0, 90.0, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+        cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
+        cr.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        cr.set_font_size(64.0);
+        cr.move_to(60.0, 124.0);
+        let _ = cr.show_text("np");
+        cr.set_source_rgba(0.12, 0.45, 0.85, 1.0);
+        cr.set_font_size(54.0);
+        cr.move_to(200.0, 120.0);
+        let _ = cr.show_text("naive");
+    }
+    if let Ok(mut file) = std::fs::File::create(path) {
+        let _ = surface.write_to_png(&mut file);
+    }
+}
+
+/// `06-image`'s slide: an opaque picture (every pixel's alpha 255, as a screenshot's).
+fn write_slide(path: &std::path::Path) {
+    let Ok(surface) = cairo::ImageSurface::create(cairo::Format::ARgb32, 320, 180) else {
+        return;
+    };
+    if let Ok(cr) = cairo::Context::new(&surface) {
+        cr.set_source_rgba(0.95, 0.93, 0.85, 1.0);
+        let _ = cr.paint();
+        cr.set_source_rgba(0.2, 0.2, 0.25, 1.0);
+        cr.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        cr.set_font_size(28.0);
+        cr.move_to(24.0, 60.0);
+        let _ = cr.show_text("Chain rankings");
+    }
+    if let Ok(mut file) = std::fs::File::create(path) {
+        let _ = surface.write_to_png(&mut file);
+    }
 }

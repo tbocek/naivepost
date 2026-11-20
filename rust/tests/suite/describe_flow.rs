@@ -977,11 +977,19 @@ fn f1_7_s5_working_notes_with_labels_inside_are_not_an_event() {
     assert_eq!(calls[1].1["text"], "Slide 18 is up.");
 
     // A labelled line that is notes all the same: marked up, or far longer than a description.
-    assert!(!describe::reads_as_an_event("** - The frame shows the lecturer"));
+    assert!(!describe::reads_as_an_event(
+        "** - The frame shows the lecturer"
+    ));
     assert!(!describe::reads_as_an_event(&"word ".repeat(100)));
-    assert!(describe::reads_as_an_event("Calm; slide 18 shows the HTLC bullet."));
+    assert!(describe::reads_as_an_event(
+        "Calm; slide 18 shows the HTLC bullet."
+    ));
     let marked = "EVENT [+0.0s]: **Drafting** the lecturer stands\nSTATE: Slide 18 is up.";
     let calls = describe::prose_calls(marked, &[0.0]);
-    assert_eq!(calls.len(), 1, "the state stands, the marked-up event is not taken: {calls:?}");
+    assert_eq!(
+        calls.len(),
+        1,
+        "the state stands, the marked-up event is not taken: {calls:?}"
+    );
     assert_eq!(calls[0].0, "set_state");
 }

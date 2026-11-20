@@ -115,7 +115,11 @@ pub fn load(tree: &crate::layout::Tree, lanes: &[Lane]) -> Vec<(Lane, Edges)> {
                 .ok()
                 .filter(|_| (wave.hz - crate::wave_build::PEAK_HZ).abs() < 1e-9)
                 .map(|samples| crate::wave_build::levelled_peaks_from_s16(&samples))
-                .or_else(|| wave.chans.first().map(|peaks| crate::wave_build::levelled_peaks(peaks)));
+                .or_else(|| {
+                    wave.chans
+                        .first()
+                        .map(|peaks| crate::wave_build::levelled_peaks(peaks))
+                });
             if let (Some(levelled), Some(first)) = (levelled, wave.chans.first_mut()) {
                 *first = levelled;
             }
@@ -480,9 +484,15 @@ impl Edges {
         if start < 0 {
             return from;
         }
-        let last = if last < 0 { self.peaks().len() as i64 - 1 } else { last };
+        let last = if last < 0 {
+            self.peaks().len() as i64 - 1
+        } else {
+            last
+        };
         let peak = self.peak_between(word.s, word.e).unwrap_or(0);
-        let voice = (f64::from(peak) * 10f64.powf(-BREATH_VOICE_DB / 20.0)).round().clamp(0.0, 255.0) as u8;
+        let voice = (f64::from(peak) * 10f64.powf(-BREATH_VOICE_DB / 20.0))
+            .round()
+            .clamp(0.0, 255.0) as u8;
         let room = self.floor(from);
         let loud = room.max(voice);
         let mut run = 0;

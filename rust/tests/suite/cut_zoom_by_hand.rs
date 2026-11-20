@@ -484,7 +484,8 @@ fn f3_1_s3c_form_from_drag_carries_the_defaults() {
         "and it glides both ways again"
     );
 
-    // A box dragged past the clamp still arrives inside it -- the form cannot open on an unrenderable rect.
+    // A box dragged past the picture still arrives inside it (2026-11-19: a box drawn on the preview stays inside
+    // the picture, its height at most the picture's) -- the form cannot open on a box off the picture.
     let enormous = zoom::Rect {
         x: 0.0,
         y: 0.0,
@@ -501,12 +502,12 @@ fn f3_1_s3c_form_from_drag_carries_the_defaults() {
         false,
         0,
     );
+    assert_eq!(clamped.hf, 1.0, "hf held to the whole picture's height");
     assert_eq!(
-        clamped.hf,
-        zoom::HF_MAX,
-        "hf clamped to // effects.rectHfMax"
+        (clamped.cx, clamped.cy),
+        (0.5, 0.5),
+        "a whole-picture box can only stand centred"
     );
-    assert!(clamped.cx <= zoom::CENTRE_MAX && clamped.cy <= zoom::CENTRE_MAX);
 }
 
 /// F3.1 S4 (`Form "Zoom at m:ss"`): the heading names the second the zoom belongs to, so the form says which line

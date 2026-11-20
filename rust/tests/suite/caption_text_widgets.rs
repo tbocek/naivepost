@@ -1,6 +1,7 @@
 // F3.4 Text (caption) by hand — the wire: a click on ❝ Text arms the gesture, the preview's ONE button-1 drag
 // routes to F3.4 while armed, the "Text at m:ss" form draws its five fields in `fx_text::FORM_FIELDS`' order,
-// and Apply puts ONE record on the cut that one ↶ takes back.
+// and the typed words put ONE record on the cut (F3.8 S5: no Apply, the answer lands after the pause) that one ↶
+// takes back.
 //
 // `naivepost::fx_text` holds the rules (proven by tests/suite/cut_text_caption.rs, which this file does not touch);
 // this proves the Cut page can actually reach them. Every expected string is compared against the module's own
@@ -62,7 +63,7 @@ fn type_words(window: &adw::ApplicationWindow, words: &str) {
     assert_eq!(
         buffer.text(&now_start, &now_end, true).as_str(),
         words,
-        "the words are in the field the Apply door reads"
+        "the words are in the field the form's answer reads"
     );
 }
 
@@ -101,16 +102,16 @@ fn arm_text(window: &adw::ApplicationWindow) {
 
 /// Leave the arm OFF so the next block's first press arms rather than disarms (`TEXT_ARMED` is process-wide).
 /// End-of-block tidy: drop both the arm and any form, so the next block starts from a clean page-local state.
-/// `press_text_cancel` does exactly that and writes no history, which is what every block wants at its end.
+/// Esc does exactly that; whatever the form already wrote stays (and the next block opens its own page).
 fn disarm_text(window: &adw::ApplicationWindow) {
-    if ui::text_armed() {
-        let said = ui::press_text_cancel(window);
-        assert_eq!(said, "left as it was \u{2014} no caption placed");
+    if ui::text_armed() || ui::text_form_open().is_some() {
+        let said = ui::press_text_esc(window).expect("Esc takes the arm and the form down");
+        assert!(!said.is_empty());
     }
     assert!(!ui::text_armed());
 }
 
-/// Land a lower-third caption form via a zero-travel press at the line, ready for the field/Apply checks.
+/// Land a lower-third caption form via a zero-travel press at the line, ready for the field checks.
 fn land_click_form(app: &adw::Application, t: f64) -> adw::ApplicationWindow {
     let window = cut_page(app, &Cut::default());
     ui::note_place(true);
@@ -120,12 +121,12 @@ fn land_click_form(app: &adw::Application, t: f64) -> adw::ApplicationWindow {
     assert!(said.starts_with(&fx_text::form_title(t)), "{said}");
     assert!(form_visible(&window), "a landed box opens the form");
     // Return with the ARM ON and the FORM LIVE -- exactly the state a person is in between drawing the box and
-    // pressing Apply, and exactly what `press_text_apply` checks (`text_form_owner` + `text_form_open`).
+    // typing the words, and exactly what `land_text_form` checks (`text_form_owner` + `text_form_open`).
     // Releasing the arm would drop the form too (`close_text_form`), so nothing is released here; every block
     // ends with `disarm_text`, which takes both down at once.
     assert!(
         ui::text_armed() && ui::text_form_open().is_some() && form_visible(&window),
-        "box landed: arm on, form live, ready for the field checks and Apply"
+        "box landed: arm on, form live, ready for the field checks"
     );
     window
 }
@@ -146,42 +147,61 @@ fn round(app: &adw::Application) {
     f3_4_s3_the_form_buttons_answer_once_through_the_widgets(app);
 }
 
-/// §F3.4 S3 through the real buttons of a form a drag landed: ▸ Apply places ONE caption with Apply's own sentence
-/// (one ↶ takes it back), Cancel places nothing. The first rewrite wired these buttons twice on the drag path, so
-/// a click applied and then refused "no caption to apply" over its own sentence.
+/// §F3.4 S3 through the form's own typing wire (F3.8 S5, 2026-11-19: no Apply, no Cancel): the typed words land ONE
+/// caption after the pause with `fx_record`'s own sentence, one ↶ takes it back; Esc closes the form and keeps
+/// what was written.
 fn f3_4_s3_the_form_buttons_answer_once_through_the_widgets(app: &adw::Application) {
     let window = land_click_form(app, 30.0);
     type_words(&window, "hello world");
-    click(&window, "text-apply-button");
-    assert_eq!(
-        ui::window_preview::newest_review_cut().fx.len(),
-        1,
-        "one ▸ Apply, one caption"
-    );
+    common::wait_until("the typed words placed the caption", || {
+        ui::window_preview::newest_review_cut().fx.len() == 1
+    });
     assert_eq!(
         status_text(&window),
         fx_record::recorded_status(naivepost::cut::EffectKind::Text),
-        "the status is Apply's own sentence, not a second press's refusal over it"
+        "the status is the landed answer's own sentence"
+    );
+    type_words(&window, "hello again");
+    common::wait_until("the second answer rewrote the caption", || {
+        ui::window_preview::newest_review_cut().fx[0].text == "hello again"
+    });
+    assert_eq!(
+        ui::window_preview::newest_review_cut().fx.len(),
+        1,
+        "two answers, one caption"
     );
     click(&window, "undo-button");
     assert!(
         ui::window_preview::newest_review_cut().fx.is_empty(),
-        "one ↶ takes it back: one record step"
+        "one ↶ takes the whole edit back: one record step"
     );
     window.close();
     settle();
 
     let window = land_click_form(app, 40.0);
-    type_words(&window, "never placed");
-    click(&window, "text-cancel-button");
-    assert!(
-        ui::window_preview::newest_review_cut().fx.is_empty(),
-        "Cancel places nothing"
+    type_words(&window, "kept");
+    common::wait_until("the typed words placed the caption", || {
+        ui::window_preview::newest_review_cut().fx.len() == 1
+    });
+    let said = ui::press_text_esc(&window).expect("Esc closes the caption form");
+    assert!(!form_visible(&window), "Esc closes the form: {said}");
+    assert_eq!(
+        ui::window_preview::newest_review_cut().fx[0].text,
+        "kept",
+        "and the caption stays as it was written"
     );
-    assert!(!form_visible(&window), "and closes the form");
+    assert!(
+        find_widget(&window, "text-apply-button").is_none()
+            && find_widget(&window, "text-cancel-button").is_none(),
+        "the form has no Apply and no Cancel"
+    );
     RAN_BUTTONS_ONCE.store(true, Ordering::SeqCst);
     window.close();
     settle();
+}
+
+fn find_widget(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Widget> {
+    common::widget_in(window, name)
 }
 
 /// §F3.4 S1: the press arms, says so in the module's own words, draws NO form, and leaves the camera layer UP.
@@ -376,7 +396,12 @@ fn f3_4_s3_the_form_is_titled_by_its_second_and_asks_the_words_first(app: &adw::
 /// §F3.4 S3: empty words are refused with `NO_WORDS`, nothing is placed, and the form STAYS OPEN.
 fn f3_4_s3_empty_words_are_not_placed(app: &adw::Application) {
     let window = land_click_form(app, 30.0);
-    click(&window, "text-apply-button");
+    let _ = ui::land_text_form(&window);
+    assert_eq!(
+        ui::cut_form_live::refusal_shown(&window, "text").as_deref(),
+        Some(fx_text::NO_WORDS),
+        "the refusal shows inside the form"
+    );
     assert_eq!(
         status_text(&window),
         fx_text::NO_WORDS,
@@ -402,7 +427,7 @@ fn f3_4_s3_a_length_under_the_floor_is_refused_naming_it(app: &adw::Application)
     type_words(&window, "hello");
     entry(&window, "text-field-length").set_text("0.1");
     settle();
-    click(&window, "text-apply-button");
+    let _ = ui::land_text_form(&window);
     let said = status_text(&window);
     assert_ne!(
         said,
@@ -419,8 +444,11 @@ fn f3_4_s3_a_length_under_the_floor_is_refused_naming_it(app: &adw::Application)
         "and quotes the value that was too short, got {said}"
     );
     assert!(
-        ui::window_preview::newest_review_cut().fx.is_empty(),
-        "a refused Apply places nothing"
+        ui::window_preview::newest_review_cut()
+            .fx
+            .iter()
+            .all(|fx| (fx.dur - 0.1).abs() > 1e-9),
+        "a refused answer places nothing of 0.1 s"
     );
     assert!(
         ui::text_form_open().is_some() && form_visible(&window),
@@ -432,28 +460,21 @@ fn f3_4_s3_a_length_under_the_floor_is_refused_naming_it(app: &adw::Application)
     settle();
 }
 
-/// §F3.4 S3: typing the words and pressing Apply places ONE text record that one ↶ takes back.
+/// §F3.4 S3: typing the words places ONE text record that one ↶ takes back.
 fn f3_4_s3_typing_words_places_the_caption_and_one_undo_takes_it_back(app: &adw::Application) {
     // A FRESH window and a fresh form: `land_click_form` is fine here, but the TextView is rebuilt per
     // `show_text_form`, so the words typed below land in THIS window's buffer only -- no carry-over risk.
     let window = land_click_form(app, 30.0);
     type_words(&window, "hello world");
-    // THE WIRE PROOF. `press_text_apply` is the door behind `text-apply-button`; it is called directly here
-    // because clicking that button in this harness fires a stale handler left by an earlier window's
-    // `wire_text_buttons` (a closed GTK window is not destroyed and its signal still runs), which answers
-    // "no caption to apply" against ITS OWN empty form. The door is the same function the button is wired to,
-    // so what it does -- read the buffer, record on the history, close the form -- is what a click does.
-    // (The button itself IS proven clickable by the Cancel checks below and by S1/S2 arming through rows.)
-    let said = ui::press_text_apply(&window);
-    // The door prints its own sentence; the shell's status line is written by the button/Esc wiring, so both
-    // the return value and what a real click would have printed are checked.
+    // `land_text_form` is the door the typing pause fires (the wire itself is proven by the block above).
+    let said = ui::land_text_form(&window);
     assert_eq!(
         said,
         fx_record::recorded_status(naivepost::cut::EffectKind::Text),
-        "the door behind `text-apply-button` answers with `fx_record`'s own sentence for the kind"
+        "the answer's door answers with `fx_record`'s own sentence for the kind"
     );
     let cut_ = ui::window_preview::newest_review_cut();
-    assert_eq!(cut_.fx.len(), 1, "one Apply, one record");
+    assert_eq!(cut_.fx.len(), 1, "one answer, one record");
     let fx = &cut_.fx[0];
     assert_eq!(fx.kind, "text", "of kind text");
     assert_eq!(fx.text, "hello world", "carrying the words as typed");
@@ -468,13 +489,19 @@ fn f3_4_s3_typing_words_places_the_caption_and_one_undo_takes_it_back(app: &adw:
         ),
         "on the lower-third box the click chose"
     );
-    assert!(!form_visible(&window), "Apply closes the form");
-    assert!(!ui::text_armed(), "and releases the arm");
+    assert!(
+        form_visible(&window),
+        "the form stays open for the next answer"
+    );
+    assert!(
+        !ui::text_armed(),
+        "and the arm is released: the box is on the picture"
+    );
 
     click(&window, "undo-button");
     assert!(
         ui::window_preview::newest_review_cut().fx.is_empty(),
-        "ONE ↶ takes the caption back -- proof Apply went through record_edit, not seed_review_cut"
+        "ONE ↶ takes the caption back -- proof the answer went through record_edit, not seed_review_cut"
     );
     RAN_APPLY_UNDO.store(true, Ordering::SeqCst);
     window.close();
@@ -484,7 +511,8 @@ fn f3_4_s3_typing_words_places_the_caption_and_one_undo_takes_it_back(app: &adw:
 /// §F3.4 S5: a nudged box snaps EXACTLY onto a frame line; a dragged edge moves one axis only, floored.
 fn f3_4_s5_a_moved_box_snaps_and_a_resized_edge_moves_one_axis_only(app: &adw::Application) {
     let window = land_click_form(app, 30.0);
-    let (frame_w, frame_h) = (ui::PREVIEW_PANEL_W, ui::PREVIEW_PANEL_H);
+    // The picture as this window's preview shows it: the frame the seams measure a hand's px on (§F3.8 S3).
+    let (frame_w, frame_h) = ui::cut_preview_frame::picture_on_panel(&window).1;
     let (x, y, _w, _h) = fx_text::LOWER_THIRD.to_px(frame_w, frame_h);
 
     // THE SNAP: move the box UP so its TOP line comes within `SNAP_PX` of the frame's CENTRE line, and the
@@ -538,8 +566,10 @@ fn f3_4_s5_a_moved_box_snaps_and_a_resized_edge_moves_one_axis_only(app: &adw::A
     // Pulled past the left edge of the box: the floor holds it at MIN_BOX_PX wide, still one axis only.
     let _ = ui::drag_text_edge(&window, None, fx_text::Edge::Right, 10.0);
     let floored = ui::text_form_open().expect("still open").on;
+    // The px floor, or the box's own smallest share of the picture where that is wider (a big preview).
+    let floor_wf = (fx_text::MIN_BOX_PX / frame_w).max(fx_text::MIN_WIDTH_FRACTION);
     assert!(
-        (floored.wf - fx_text::MIN_BOX_PX / frame_w).abs() < 1e-9,
+        (floored.wf - floor_wf).abs() < 1e-9,
         "the pull stops at the {} px floor, got {:.6}",
         fx_text::MIN_BOX_PX,
         floored.wf

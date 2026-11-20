@@ -32,7 +32,7 @@ Prototype: the row's ＋ is the full-width sign U+FF0B, which only CJK fonts car
 
 ### F4.1 ▶ Write and speak
 
-<sub><!-- back -->[← F3.12](06-effects.md#f312-clamp-to-the-cut-as-applied) · [↑ 07 Narrate](#07--narrate) · [all flows](11-flow-index.md#3-all-flows) · [F4.2 →](#f42-the-narration-call)</sub>
+<sub><!-- back -->[← F3.13](06-effects.md#f313-audio-shift-by-hand-new-2026-11-19) · [↑ 07 Narrate](#07--narrate) · [all flows](11-flow-index.md#3-all-flows) · [F4.2 →](#f42-the-narration-call)</sub>
 
 ```mermaid
 flowchart TD

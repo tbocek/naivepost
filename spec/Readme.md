@@ -245,8 +245,8 @@ type one and it is marked.
 Once an effect is on the lane (F3.8) you work with the band itself rather than the menu. A **click** opens its
 form again, titled for the moment it belongs to; a **drag of the middle** moves the whole thing, both ends
 snapping to clip borders, other effects' ends and the red line within 8 px; a **drag of either end**
-resizes it, stopping at 0.1 s so a band can never be squeezed out of existence. The **✕ in the middle**
-takes it out — only bands wide enough to show one clearly away from their own grips offer it — and **Esc**
+resizes it, stopping at 0.1 s so a band can never be squeezed out of existence. The **round ✕ at its right
+end** takes it out — only bands wide enough to show one clearly away from their own grips offer it — and **Esc**
 drops whatever you are holding and cancels. Every form is live: the first answer you accept costs one undo
 entry, keystrokes land as you type rather than per character, and the footer says so — *kept as you type, ↶
 Undo takes the whole edit back*. Editing a band you already picked up re-reads the effect as it now stands,
@@ -323,16 +323,18 @@ sync skips those seconds. Esc or Cancel leaves everything alone. One **↶ Undo*
 back. Where a fast stretch and a slow one overlap, they don't fight — the two rates average across each
 span, so overlapping effects blend rather than one winning outright.
 
-**▨ SVG** is the other entry that adds nothing when you pick it — but unlike ⊕ Zoom it asks for the
-drawing *first*: a chooser opens in the shared `assets/` folder, because arming you to place a drawing
+**▨ Image** (it was called ▨ SVG) is the other entry that adds nothing when you pick it — it takes an SVG
+drawing or a picture (png, jpg, webp, gif, bmp), keeps its shape inside its box in the preview and in the
+finished video alike, and unlike ⊕ Zoom it asks for the drawing *first*: a chooser opens in the shared `assets/` folder, because arming you to place a drawing
 you haven't chosen would put the box down for nothing. Close that chooser without picking anything and
 nothing happens. Once you have picked one, its name appears in what the app says next: drag the box it
 goes in anywhere on the picture, any shape — the drawing keeps its own shape inside whatever you draw —
-or just click, which puts it across the middle. The form that opens is titled with the second it belongs
-to and leads with the file, so **Choose…** swaps the drawing without losing the box or the seconds you
-had typed; after that it's Length, the two fades and the curve like every other effect. A drawing with
-no file is never placed, and a length too short for one is refused by name. Esc or Cancel before you
-Apply leaves everything alone, and one **↶ Undo** takes a placed drawing back.
+or just click, which puts it across the middle — the drawing is on the picture as you let go. The form
+that opens is titled with the second it belongs to and leads with the file, so **Choose…** swaps the
+drawing without losing the box or the seconds you had typed; after that it's Length, the two fades and
+the curve like every other effect, and every change you make there lands at once (there is no Apply).
+A drawing with no file is never placed, and a length too short for one is refused by name, right in
+the form. Esc or the form's ✕ closes it, and one **↶ Undo** takes the placed drawing and all its edits back.
 
 Below the camera rows, the **effects lane** shows one row per group of effects that overlap in time,
 each kind in its own colour so a zoom never looks like a caption, and a staying zoom is coloured apart
@@ -449,16 +451,14 @@ without watching the minutes between them.
 
 From then on the cut is yours: drag to select, ＋ Add,
 ✕ to drop, ⌦ for whatever is in hand, Revert to go back to the suggestion.
-**Trim a clip edge by dragging it** — with either button, on the pictures, on the
+**Trim a clip edge by dragging it** — with the left button, on the pictures, on the
 row's sound strip under them or on the green bar above them — or ‹f and f› a frame
 at a time once it is a clip in hand.
 The strip you drag on shows the ruler along the top, its ticks counting seconds of
 footage on a spacing that follows the zoom, so a night between two recordings is no
 jump in the numbers; under it the kept stretches of the cut as one green bar
 with a visible border where each clip starts and ends. A press takes a border when
-it lands within 6 px of it; that is how near you have to aim.
-The right button is for *moving* things instead, a scene along its
-recording or a recording along the clock. Everything snaps to word edges,
+it lands within 6 px of it; that is how near you have to aim. Everything snaps to word edges,
 silences and visual cuts, with the pointer showing what a press would grab.
 
 Trimming stops where the cut would break: an end won't go below a second of scene, past the next clip, or
@@ -467,20 +467,8 @@ border flush against a neighbour (within about a frame) and the two join back in
 only, never a card — with **↶ Undo** putting the border back; otherwise the clip simply lands on the edge
 you left it at, and the status line reads "clip N: 00:40 – 01:24 (43.5 s)".
 
-What the right button takes depends on where you press, in this order: a recording on the recorders' band,
-then the wave strip under the pointer, then the marked scenes if you pressed inside a footage selection
-(unless you hit a border, which trims), then one scene sliding along its own recording with its length kept
-and clear of its neighbours, and failing all of that the whole camera row along the clock — which is how a
-shift correction between two devices gets applied. A row change says "<what> moved to row 3 — its kept
-scenes came along"; anything else says "<what> moved +1.23 s", or "<what> is back where it started" if you
-ended where you began. Folds in the way of the drag open while it runs and refold after. One undo covers the
-whole gesture, however many times the mouse moved, and a right click never moves the red line.
-
-What a right-press grabs depends on where it lands: on the recorders' band or on a wave strip it takes that
-one recording, inside a footage selection it slides the scenes you selected, and on the green bar or a clip
-it slides that scene along its own recording with its length kept, snapping flush against a neighbour it came
-within 8 px of. Press on a border instead and either mouse button trims it — the border wins over the slide,
-which is why a slide only happens away from one.
+The right button drags nothing on the Cut page: a recording is placed by the time stamp in its name and
+lined up against the others by ▶ Prepare's sound sync, and a right click never moves the red line.
 
 You can also splice in cards, stills and sounds, switch which camera a scene is
 shown from, silence a lane for one scene, and add effects — zoom, hold, speed,
@@ -488,9 +476,8 @@ volume, captions, drawings — each proposed by its own model pass after the cut
 and each editable by hand.
 
 Each camera of the session gets its own coloured row, and two recordings that overlap in time never share
-one: dragging an overlapping recording's pin gives it a row of its own, and every other clip on it moves
-with it. Clicking a row makes the preview watch that camera — the picture comes from there until you press
-▶, which hands playback back to the cut itself. The row's name plate carries the shift correction between
+one: an overlapping recording gets a row of its own. Clicking a row makes the preview watch that camera —
+the picture comes from there until you press ▶, which hands playback back to the cut itself. The row's name plate carries the shift correction between
 its clock and the cut's (so `cam1 -19.00 s` reads as "camera 2 sits 19 seconds earlier"), and while a
 row is watched the status line says so once when the red line reaches a scene kept from another camera.
 On each row, the 🔍 badge picks which camera shows the scene under the red line; the 🔈 badge silences
@@ -516,9 +503,16 @@ and cuts nothing — it adds a row you can later cut to. A sound has no third wa
 footage, one piece per stretch, each resuming where that piece stands, and it refuses where there is no
 picture under it. A card's own holes come out of the file, so the form asks for each declared field by name
 (with a Logo… picker where the card wants a mark), and what you type rides on the end of the path, which
-makes one file a different card every time. Hold a card on the track — right-click or double click — and
-Insert becomes **Edit**, re-opening that card's form; if it left the cut while the dialog was open, it says
-so plainly instead of editing a ghost.
+makes one file a different card every time. A **still picture** is placed by what it is made of: a logo
+with see-through pixels opens on a fourth way, **ON the picture** — an ▨ Image overlay in the top-right corner,
+a bar with its start and stop on the effects lane, its box movable on the preview — and an opaque picture (a
+screenshot) opens on **OVER** the selection or the next 4 s, the camera's sound playing on under it in the
+preview and in the finished video; BETWEEN is still there to pick. Every insert carries a name plate on the
+band: click it to re-open that card's form (Apply puts the new answer in its place, one ↶), right-click it to
+take the insert out — one laid over gives its seconds back to the camera. If the card left the cut while the
+form was open, it says so plainly instead of editing a ghost. The same goes for every item on the band: point
+at an effect's bar or badge, an insert's plate or a lane's file and it is outlined white and named; a
+right-click removes it, and ↶ Undo brings it back.
 
 ### Narrate
 

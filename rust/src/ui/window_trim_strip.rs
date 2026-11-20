@@ -1,6 +1,4 @@
-//! §F2.8 — trim and move on the track strip, the copy/paste hand, and the lane press that places a line.
-
-use std::rc::Rc;
+//! §F2.8 — trim on the track strip, the copy/paste hand, and the lane press that places a line.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -47,46 +45,6 @@ pub fn trim_gesture() -> Option<gtk::GestureDrag> {
          }| cell.borrow().clone(),
     )
 }
-pub fn move_gesture() -> Option<gtk::GestureDrag> {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             move_gestures: cell,
-             ..
-         }| cell.borrow().clone(),
-    )
-}
-pub(crate) type MovePressed = std::cell::RefCell<Vec<Rc<std::cell::RefCell<(f64, f64)>>>>;
-
-/// What the right button was pressed on: a recording on the recorders' band, or the scene under the pointer.
-/// Seams standing in until the real track rounds (F2.10/F2.11) set them from a press position.
-pub fn set_press_band(recording: Option<String>) {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             press_band: cell, ..
-         }| *cell.borrow_mut() = recording,
-    );
-}
-pub fn press_band() -> Option<String> {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             press_band: cell, ..
-         }| cell.borrow().clone(),
-    )
-}
-pub fn set_press_scene(scene: Option<usize>) {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             press_scene: cell, ..
-         }| *cell.borrow_mut() = scene,
-    );
-}
-pub fn press_scene() -> Option<usize> {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             press_scene: cell, ..
-         }| *cell.borrow(),
-    )
-}
 /// F2.8 S1: drag one clip's border to `to` (session seconds); [`cut_trim::clamp_edge`] decides where it may
 /// go, the write is `cut_trim_press::press_border_move`.
 pub fn press_trim_border(
@@ -118,8 +76,7 @@ pub fn clip_wall(s: f64, e: f64) -> (f64, f64) {
     (0.0, if e < wall { wall } else { f64::MAX })
 }
 
-/// F2.8 S2: where a slide may reach: the tape's end, or [`TRACK_REC_END`] on a shorter tape.
-/// A slide can carry a selection across recordings, so no one recording fences it.
+/// Where a held clip's nudge may reach (`window_line_step`): the tape's end, or [`TRACK_REC_END`] on a shorter tape.
 pub fn session_wall() -> f64 {
     crate::ui::cut_folds::page_recordings()
         .iter()
@@ -127,123 +84,7 @@ pub fn session_wall() -> f64 {
         .fold(TRACK_REC_END, f64::max)
 }
 
-/// F2.8 S2: the boxes `track-strip` paints for this window's cut, in the px space a press arrives in.
-/// Read from the newest review cut so a press and a paint never disagree.
-pub(crate) fn trim_boxes_for_strip() -> Vec<cut_trim::Box_> {
-    let cut_ = ui::newest_review_cut();
-    cut_trim::clip_boxes(&cut_.segs, strip_pps())
-}
-/// F2.8 S1/S2: what a right-press at `press_x` takes. A border within [`cut_trim::EDGE_GRAB_PX`] of a
-/// DRAWN box belongs to S1 and is trimmed, not slid, but only once the hand has travelled: an unmoved press
-/// stays a click (S3).
-fn right_press_takes_border(press_x: f64, travel_px: f64) -> Option<(usize, cut_trim::Border)> {
-    if travel_px.abs() < cut_select::DRAG_SLOP_PX {
-        return None;
-    }
-    cut_trim::border_at(&trim_boxes_for_strip(), press_x)
-}
-/// F2.8 S2: where this window's move press landed in x, in strip px. Stored at `drag-begin`; a caller may
-/// also prime it directly (as `set_press_scene`), which is how a test places a press mid-scene.
-pub fn set_press_x(x: f64) {
-    // Drop the read's borrow before writing: a second `borrow_mut` on the same RefCell panics.
-    let old = WINDOW_PAGE.with(
-        |WindowPage {
-             move_pressed: cell, ..
-         }| cell.borrow().last().map(|s| *s.borrow()),
-    );
-    if let Some((_, y)) = old {
-        WINDOW_PAGE.with(
-            |WindowPage {
-                 move_pressed: cell, ..
-             }| {
-                if let Some(slot) = cell.borrow().last() {
-                    *slot.borrow_mut() = (x, y);
-                }
-            },
-        );
-    }
-}
-pub fn press_position() -> (f64, f64) {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             move_pressed: cell, ..
-         }| {
-            cell.borrow()
-                .last()
-                .map(|s| *s.borrow())
-                .unwrap_or((0.0, 0.0))
-        },
-    )
-}
-/// F2.8 S2/S3: the older door, seam-only, for callers that supply no press position: answers with whatever
-/// `set_press_band` primed, so it can never move the line without travel. The widget path uses [`press_move_at`].
-pub fn press_move(
-    window: &adw::ApplicationWindow,
-    travel_px: f64,
-    row_change: bool,
-    d_seconds: f64,
-) -> cut_trim::Gesture {
-    crate::ui::cut_trim_press::press_move_with_override(
-        window,
-        (
-            press_band(),
-            None,
-            false,
-            None,
-            press_position().0 / strip_pps(),
-        ),
-        travel_px,
-        row_change,
-        d_seconds,
-    )
-}
-/// F2.8 S2: what a right-press at (`press_x`, `press_y`) took, as the widget computes it, returned instead
-/// of applied so a test can assert WHICH branch the wire chose.
-///
-/// The recording NAME comes from `set_press_band`; WHICH band was hit comes from the press y through
-/// `cut_trim::press_targets` over `cut_trim::PLACEHOLDER_STRIP_BANDS`.
-pub fn right_press_took(press_x: f64, press_y: f64) -> (Option<String>, Option<String>, bool) {
-    let boxes = trim_boxes_for_strip();
-    let seam = press_band();
-    crate::ui::cut_trim_press::press_targets_at(
-        &ui::newest_review_cut(),
-        press_x,
-        press_y,
-        &boxes,
-        strip_pps(),
-        seam.as_deref(),
-    )
-}
-/// F2.8 S2: the move door that knows WHERE the press landed: like [`press_move`], but `recorders_band` /
-/// `wave_strip` / `on_border` come from the press position through [`right_press_took`].
-pub fn press_move_at(
-    window: &adw::ApplicationWindow,
-    press_x: f64,
-    press_y: f64,
-    travel_px: f64,
-    d_seconds: f64,
-) -> cut_trim::Gesture {
-    let (recorders_band, wave_strip, on_border) = right_press_took(press_x, press_y);
-    let gesture = crate::ui::cut_trim_press::press_move_with_override(
-        window,
-        (
-            recorders_band,
-            wave_strip,
-            on_border,
-            None,
-            press_x / strip_pps(),
-        ),
-        travel_px,
-        false,
-        d_seconds,
-    );
-    // S3 lives HERE, at the press: a right press that never travelled is a click, answered by the status line.
-    if gesture == cut_trim::Gesture::Click && travel_px.abs() < cut_trim::ROW_TRAVEL_PX {
-        crate::ui::cut_trim_press::press_unmoved(window);
-    }
-    gesture
-}
-/// The row a right-press lands on, and the row a zoom records itself as framed on (§1's `cam` column):
+/// The row a press lands on, and the row a zoom records itself as framed on (§1's `cam` column):
 /// F2.4's watched row, else row 0; clamped to the rows this cut has.
 pub fn press_row(_window: &adw::ApplicationWindow) -> usize {
     let Some(row) = ui::watched_row() else {
@@ -257,10 +98,6 @@ pub fn press_row(_window: &adw::ApplicationWindow) -> usize {
     .max()
     .map_or(1, |last| last + 1);
     row.min(rows - 1)
-}
-/// The folds this window's drag in flight asked to open, newest write last.
-pub fn open_folds(_window: &adw::ApplicationWindow) -> Vec<usize> {
-    crate::ui::cut_trim_press::open_folds()
 }
 /// What is in hand right now, the read side of [`press_copy`].
 pub fn copy_hand() -> Option<cut_copy::Hand> {
@@ -499,6 +336,7 @@ fn esc_belongs_elsewhere() -> bool {
         || crate::ui::cut_speed_hand::speed_form_open().is_some()
         || crate::ui::cut_volume_hand::volume_form_open().is_some()
         || crate::ui::cut_label_hand::label_form_open().is_some()
+        || crate::ui::cut_audio_shift_hand::audio_shift_form_open().is_some()
         || crate::ui::window_insert::insert_open().is_some()
 }
 
@@ -549,7 +387,7 @@ pub(crate) fn refresh_copy_buttons(window: &adw::ApplicationWindow) {
         }
     }
 }
-/// Attach the two gestures to `track-strip`: left button trims a border, right button moves.
+/// Attach the trim gesture to `track-strip`: the left button trims a border.
 /// Kept in thread-locals so a test can fire them the way GTK does.
 pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
     let Some(strip) = track_strip(window) else {
@@ -557,7 +395,6 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
     };
 
     let trimmer = gtk::GestureDrag::new();
-    // §7: `A border belongs to both buttons; moving is the right button's verb`.
     trimmer.set_button(1);
     // The border a drag chases, seeded from the press position over the drawn layout; no rule about where a
     // border may go lives here (`press_trim_border` asks `cut_trim::clamp_edge`).
@@ -628,7 +465,7 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
             let landed = crate::ui::cut_trim_press::edge_second(drag.index, drag.border);
             crate::ui::cut_trim_press::scrub_picture(landed);
         } else {
-            // A release with no drag in hand is S3's unmoved right press: the picture goes to the released pixel.
+            // A release with no border in hand: the picture goes to the released pixel.
             crate::ui::cut_trim_press::scrub_picture(x / strip_pps());
         }
         WINDOW_PAGE.with(
@@ -644,60 +481,6 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
              trim_gestures: cell,
              ..
          }| *cell.borrow_mut() = Some(trimmer),
-    );
-
-    // Button 3 is GTK's secondary button: the right hand, whose drags move and never trim.
-    let mover = gtk::GestureDrag::new();
-    mover.set_button(3);
-    // F2.8 S2: the press fixes what the drag takes, so x AND y are remembered: `wave_strip` and `on_border`
-    // must come from where the pointer landed, not from a seam primed beforehand. Newest-slot like `SELECT_SURFACES`.
-    let pressed_begin = Rc::new(std::cell::RefCell::new((0.0f64, 0.0f64)));
-    WINDOW_PAGE.with(
-        |WindowPage {
-             move_pressed: cell, ..
-         }| cell.borrow_mut().push(pressed_begin.clone()),
-    );
-    let pressed_upd = pressed_begin.clone();
-    // `drag-begin` carries the ABSOLUTE press position, `drag-update`/`drag-end` the OFFSET from it, so
-    // the begin stores the pair. A caller that primed x directly (`set_press_x`) stored 0.0 and the seam stands.
-    mover.connect_drag_begin(move |_g, x, y| {
-        // Each axis is taken from the begin UNLESS primed directly (`set_press_x`): a per-axis 0.0 "not primed"
-        // test, so a test can prime x and still let the real y through.
-        let (px, py) = *pressed_begin.borrow();
-        *pressed_begin.borrow_mut() = (
-            if px == 0.0 { x } else { px },
-            if py == 0.0 { y } else { py },
-        );
-        crate::ui::cut_trim_press::begin_move();
-    });
-    let win = window.clone();
-    mover.connect_drag_update(move |_g, x, _y| {
-        // The press position was stored at the begin; the update carries only the offset.
-        let (press_x, press_y) = *pressed_upd.borrow();
-        // S1's "either button drags that border": a press within EDGE_GRAB_PX of a drawn clip border makes the
-        // RIGHT button trim it rather than slide, answered by the same `border_at` the left button uses.
-        if let Some((index, border)) = right_press_takes_border(press_x, x) {
-            press_trim_border(&win, index, border, (press_x + x) / strip_pps());
-            if let Some(strip) = track_strip(&win) {
-                strip.queue_draw();
-            }
-            return;
-        }
-        press_move_at(&win, press_x, press_y, x, x / strip_pps());
-    });
-    // F2.8 S2: the release puts back exactly the folds this drag opened, so one gesture is one Undo step.
-    let win_released = window.clone();
-    mover.connect_drag_end(move |_g, _x, _y| {
-        crate::ui::cut_trim_press::end_move(&win_released);
-        // §7 bullet 7: the release is where a trim reaches `cut.json`.
-        crate::ui::cut_trim_press::end_release();
-    });
-    strip.add_controller(mover.clone());
-    WINDOW_PAGE.with(
-        |WindowPage {
-             move_gestures: cell,
-             ..
-         }| *cell.borrow_mut() = Some(mover),
     );
 }
 /// Add the ⌦ / Delete / BackSpace controller. It claims ONLY those two keys, so typing in an entry is safe.

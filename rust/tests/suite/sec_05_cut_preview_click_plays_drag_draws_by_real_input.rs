@@ -108,7 +108,6 @@ fn click_only_plays(
 #[test]
 fn sec_05_cut_a_click_on_the_preview_plays_and_a_drag_draws_by_real_input() {
     common::pin_private_cwd();
-    std::env::remove_var("NAIVEPOST_PLAYER");
     let root = common::temp_dir("cut-preview-click");
     let dir = project(&root);
     common::one_app_round(move |app| {
@@ -208,10 +207,11 @@ fn sec_05_cut_a_click_on_the_preview_plays_and_a_drag_draws_by_real_input() {
             ui::cut_hand::held_effect().is_none(),
             "the drag took no zoom in hand"
         );
+        let after = ui::window_preview::newest_review_cut().fx;
         assert_eq!(
-            ui::window_preview::newest_review_cut().fx,
-            fx,
-            "the drag wrote nothing until its form is applied"
+            (after.len(), &after[..fx.len()]),
+            (fx.len() + 1, &fx[..]),
+            "the drawn box placed ONE new zoom and left the one it missed alone (F3.8 S5: no Apply)"
         );
         RAN.store(true, Ordering::SeqCst);
     });

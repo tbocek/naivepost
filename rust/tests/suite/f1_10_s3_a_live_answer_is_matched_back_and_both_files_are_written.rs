@@ -10,8 +10,8 @@
 #[path = "join_live_harness.rs"]
 mod harness;
 
-use harness::*;
 use crate::suite::joined_answer;
+use harness::*;
 use joined_answer::chat;
 
 #[test]

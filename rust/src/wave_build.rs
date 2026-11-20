@@ -54,7 +54,13 @@ pub fn level_gain(tops: &[i32]) -> f64 {
 pub fn levelled_peaks_from_s16(samples: &[i16]) -> Vec<u8> {
     let tops: Vec<i32> = samples
         .chunks(SAMPLES_PER_BUCKET)
-        .map(|bucket| bucket.iter().map(|s| i32::from(s.unsigned_abs())).max().unwrap_or(0))
+        .map(|bucket| {
+            bucket
+                .iter()
+                .map(|s| i32::from(s.unsigned_abs()))
+                .max()
+                .unwrap_or(0)
+        })
         .collect();
     let gain = level_gain(&tops);
     tops.iter()
@@ -65,7 +71,10 @@ pub fn levelled_peaks_from_s16(samples: &[i16]) -> Vec<u8> {
 /// The same for an envelope already stored in bytes, where the samples are not at hand: coarser (a quiet
 /// recording holds few distinct values), but on its own level.
 pub fn levelled_peaks(peaks: &[u8]) -> Vec<u8> {
-    let tops: Vec<i32> = peaks.iter().map(|peak| i32::from(*peak) * 32767 / 255).collect();
+    let tops: Vec<i32> = peaks
+        .iter()
+        .map(|peak| i32::from(*peak) * 32767 / 255)
+        .collect();
     let gain = level_gain(&tops);
     if gain <= 1.0 {
         return peaks.to_vec();
@@ -88,7 +97,10 @@ pub fn preview_gain(peaks: &[u8]) -> f64 {
     if peaks.iter().all(|peak| *peak == 0) {
         return 1.0;
     }
-    let tops: Vec<i32> = peaks.iter().map(|peak| i32::from(*peak) * 32767 / 255).collect();
+    let tops: Vec<i32> = peaks
+        .iter()
+        .map(|peak| i32::from(*peak) * 32767 / 255)
+        .collect();
     (level_gain(&tops) * PREVIEW_LEVEL * 255.0 / LEVEL_TARGET).max(1.0)
 }
 

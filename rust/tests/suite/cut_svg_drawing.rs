@@ -29,6 +29,7 @@ fn form(fields: (&str, f64)) -> fx_svg::Form {
         curve: fx_zoom::CURVE_CHOICES[0].to_string(),
         file: fields.0.to_string(),
         on: fx_svg::MIDDLE,
+        fill: false,
     }
 }
 
@@ -55,9 +56,14 @@ fn f3_5_s1_no_line_refuses_before_the_chooser() {
     // another module's rule, so it is asserted through that module rather than re-spelled here.
     assert_eq!(
         fx_svg::CHOOSE_TITLE,
-        "Choose a drawing to lay over the video"
+        "Choose a picture or drawing to lay over the video"
     );
-    assert_eq!(fx_svg::CHOOSE_FILTER, "SVG drawing");
+    // 2026-11-19: ▨ Image takes a drawing or any raster a still comes as.
+    assert_eq!(fx_svg::CHOOSE_FILTER, "Pictures and drawings");
+    assert_eq!(
+        fx_svg::CHOOSE_PATTERNS,
+        ["svg", "png", "jpg", "jpeg", "webp", "gif", "bmp"]
+    );
 }
 
 // --- S2: the file first, then the arm ------------------------------------------------------------------------------
@@ -117,7 +123,7 @@ fn f3_5_s2b_choosing_a_file_never_toggles_the_arm_off() {
 fn f3_5_s3_the_arm_names_the_file() {
     assert_eq!(
         fx_svg::arm_head("logo.svg"),
-        "Drag the box logo.svg goes in \u{2014} anywhere on the picture, any shape; the drawing keeps its own shape \
+        "Drag the box logo.svg goes in \u{2014} anywhere on the picture, any shape; the image keeps its own shape \
          inside it. A click puts one across the middle. "
     );
 
@@ -150,9 +156,9 @@ fn f3_5_s3_the_arm_names_the_file() {
 fn f3_5_s4_the_form() {
     assert_eq!(
         fx_svg::form_title(75.0),
-        format!("SVG at {}", tools::mm_ss(75.0))
+        format!("Image at {}", tools::mm_ss(75.0))
     );
-    assert!(fx_svg::form_title(0.0).starts_with("SVG at "));
+    assert!(fx_svg::form_title(0.0).starts_with("Image at "));
     assert_eq!(
         fx_svg::FORM_FIELDS,
         ["File", "Length (s)", "Fade in (s)", "Fade out (s)", "Curve"]

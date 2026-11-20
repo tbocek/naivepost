@@ -170,6 +170,10 @@ pub fn coarse(reference: &[f32], other: &[f32], expected: f64, search: f64) -> O
     let reach = (search * 100.0) as i64;
     let mut best: Option<(i64, f64)> = None;
     for lag in centre - reach..=centre + reach {
+        // ⏹ is felt inside the search: it tries up to 120,000 lags, seconds of work on a long recording.
+        if lag % 1000 == 0 && crate::cancel_leg::cancelled() {
+            return None;
+        }
         // The shared sound starts where the later of the two does.
         let at = lag.max(0) as usize;
         let start = (at as i64 - lag) as usize;
@@ -200,6 +204,9 @@ pub fn windows(reference: &[f32], other: &[f32], start_offset: f64) -> Vec<Windo
     let mut around = start_offset;
     let mut at = STEP_SECONDS.max(start_offset + STEP_SECONDS);
     while ((at + WINDOW_SECONDS) * RATE as f64) as usize <= reference.len() {
+        if crate::cancel_leg::cancelled() {
+            return found;
+        }
         let from = (at * RATE as f64) as usize;
         // A window with no sound in it says nothing.
         if rms(&reference[from..from + window]) < overall * 0.05 {
@@ -585,6 +592,8 @@ pub fn pass(
         let samples = match decode(tree, &path, &names[index], tools, log) {
             Ok(samples) if samples.len() >= RATE => samples,
             Ok(_) => continue,
+            // ⏹ killed the decode: that is the stop, not a file with no sound.
+            Err(_) if crate::cancel_leg::cancelled() => return Ok(()),
             Err(why) => {
                 log(&format!(
                     ">>> sync: {} has no sound to line it up by -- left where its name puts it ({})",
@@ -632,6 +641,9 @@ pub fn pass(
         let (this, that) = (&heard[index], &heard[against]);
         let expected = this.placed - that.placed;
         let found = measure(&that.samples, &this.samples, expected);
+        if crate::cancel_leg::cancelled() {
+            return Ok(());
+        }
         let Verdict::Found {
             offset,
             jumps,
@@ -639,7 +651,7 @@ pub fn pass(
         } = found
         else {
             log(&format!(
-                "!!! sync: {} could not be placed against {} by its sound -- it stays where its name puts it; slide it on the Cut page",
+                "!!! sync: {} could not be placed against {} by its sound -- it stays where its name puts it",
                 this.name, that.name
             ));
             continue;
@@ -674,7 +686,7 @@ pub fn pass(
                 that.name
             )),
             Move::LossySound => log(&format!(
-                "!!! sync: {} started {} {} -- a .{} is not written again yet; slide it on the Cut page",
+                "!!! sync: {} started {} {} -- a .{} is not written again yet, so it stays where its name puts it",
                 this.name,
                 started(left),
                 that.name,

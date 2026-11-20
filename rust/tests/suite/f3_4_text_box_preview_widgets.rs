@@ -29,12 +29,15 @@ use naivepost::ui;
 use crate::common;
 use common::{release_last_window, settle};
 
-/// The frame every box here is measured against: the page pins its preview to this pair (§F3.1's note on
-/// `preview_picture_px`), so a px↔fraction conversion in a check must use it and not a widget allocation.
-const FRAME: (f64, f64) = (
-    naivepost::ui::window::PREVIEW_PANEL_W,
-    naivepost::ui::window::PREVIEW_PANEL_H,
-);
+/// The picture every box here is measured against: the preview's picture as the held window lays it out
+/// (`cut_preview_frame::picture_on_panel`), the frame the gesture maps a pointer onto (§F3.8 S3). Every px in these
+/// checks is the PICTURE's; [`drag_panel`] carries them onto the panel past the letterbox bars.
+fn frame() -> (f64, f64) {
+    LAST_WINDOW.with(|slot| {
+        let window = slot.borrow().clone().expect("a page was built");
+        ui::cut_preview_frame::picture_on_panel(&window).1
+    })
+}
 
 /// Where the caption these checks grab stands: inside the one scene of [`tape_cut`], and filmed by [`declare_tape`]'s
 /// take, so both the placement door and the play/pause toggle find their ground there.
@@ -87,8 +90,8 @@ fn declare_tape() {
     }]);
 }
 
-/// Place a caption the way a person does: arm ✐ Text, land a box, type, Apply. Returns the index of the record
-/// Apply wrote, which is what the two doors below are aimed at.
+/// Place a caption the way a person does: arm ✐ Text, land a box, type (the answer lands, F3.8 S5). Returns the
+/// index of the record the words wrote, which is what the two doors below are aimed at.
 fn place_caption(window: &adw::ApplicationWindow, words: &str) -> usize {
     ui::note_place(true);
     ui::set_line_position(window, naivepost::cut_line::LinePos { t: LINE });
@@ -105,14 +108,17 @@ fn place_caption(window: &adw::ApplicationWindow, words: &str) -> usize {
         "landing the box drew no form -- {landed}"
     );
     ui::text_type_words(window, words);
-    let applied = ui::press_text_apply(window);
+    let applied = ui::land_text_form(window);
     let cut_ = ui::window_preview::newest_review_cut();
     let index = cut_
         .fx
         .iter()
         .rposition(|fx| fx.kind == "text")
-        .unwrap_or_else(|| panic!("Apply put no caption on the cut -- {applied}"));
-    assert_eq!(cut_.fx[index].text, words, "Apply stored different words");
+        .unwrap_or_else(|| panic!("the words put no caption on the cut -- {applied}"));
+    assert_eq!(
+        cut_.fx[index].text, words,
+        "the form stored different words"
+    );
     index
 }
 
@@ -141,14 +147,14 @@ fn box_of(record: &Fx) -> fx_text::Box_ {
 /// panel constants: headless the plate answers no footage shape, so `fit_size_of` returns the panel itself, and a
 /// check that assumed that would silently disagree with the page the moment real footage is probed.
 fn placed_box_px(index: usize) -> (f64, f64, f64, f64) {
-    let fit = ui::cut_preview_frame::fit_size_of(FRAME.0, FRAME.1);
-    ui::cut_preview_caption::box_of(&record(index), fit)
+    ui::cut_preview_caption::box_of(&record(index), frame())
 }
 
 /// Fire the panel's own drag: begin at the press position, release with the OFFSET that signal carries.
 /// Returns the status line the page printed, which is how a caller tells an edit from a play/pause toggle.
 fn drag_panel(window: &adw::ApplicationWindow, from: (f64, f64), to: (f64, f64)) -> String {
-    let _ = window;
+    let ((ox, oy), _) = ui::cut_preview_frame::picture_on_panel(window);
+    let (from, to) = ((from.0 + ox, from.1 + oy), (to.0 + ox, to.1 + oy));
     let gesture = ui::zoom_gesture().expect("the page wired a drag onto the preview panel");
     gesture.emit_by_name::<()>("drag-begin", &[&from.0, &from.1]);
     gesture.emit_by_name::<()>("drag-end", &[&(to.0 - from.0), &(to.1 - from.1)]);
@@ -252,6 +258,10 @@ fn f3_4_s5_a_drag_on_a_placed_box_moves_it(app: &adw::Application) {
 fn f3_4_s5_one_undo_takes_the_move_back(app: &adw::Application) {
     let window = page(app);
     let index = place_caption(&window, "one lecture");
+    // Closed first: with the caption's form still open the move would be one of the form's answers and ride on the
+    // visit's step (F3.8 S3), so ↶ would take the whole new caption back.
+    ui::cut_form_frame::press_close(&window);
+    settle();
     let before = box_of(&record(index));
     let (x, y, w, h) = placed_box_px(index);
     drag_panel(
@@ -285,7 +295,7 @@ fn f3_4_s5_a_drag_on_an_edge_resizes_and_never_goes_under_16_px(app: &adw::Appli
     drag_panel(&window, (x + w, y + h / 2.0), (x + 2.0, y + h / 2.0));
     let after = box_of(&record(index));
     let (_, ny, _, nh) = placed_box_px(index);
-    let nw = after.wf * FRAME.0;
+    let nw = after.wf * frame().0;
     assert!(
         nw >= fx_text::MIN_BOX_PX - 0.5,
         "the dragged edge went under the {} px floor: {nw:.1} px wide",
@@ -313,7 +323,7 @@ fn f3_4_s5_a_drag_on_an_edge_resizes_and_never_goes_under_16_px(app: &adw::Appli
 /// §S5 (`snapping within 10 px to the finished frame's left edge, centre, right edge (and top, middle, bottom); a
 /// moved box offers all three of its own lines`): a release whose box line is within `SNAP_PX` of a frame line lands ON
 /// it; one further away keeps the hand's position. Everything is measured in the PANEL'S OWN px — the page pins its
-/// preview to `FRAME`, 240 × 135 — so §S2's lower third is the 192 × 21.6 band at (24, 94.5): its vertical lines sit at
+/// preview's PICTURE ([`frame`]); on a 240 × 135 picture, for instance, §S2's lower third is the 192 × 21.6 band at (24, 94.5): its vertical lines sit at
 /// 24, 120 and 216 against the frame's 0, 120 and 240, and its horizontal ones at 94.5, 105.3 and 116.1 against 0, 67.5
 /// and 135. A distance that would be a rounding error on a 1920-wide picture is most of this frame, so each leg states
 /// its gaps in these px. Every gesture travels `fx_zoom::DRAG_MIN_PX` on at least one axis (§F3.1's floor: under it the
@@ -321,8 +331,8 @@ fn f3_4_s5_a_drag_on_an_edge_resizes_and_never_goes_under_16_px(app: &adw::Appli
 /// through to some other door cannot be read as the rule being tested.
 fn f3_4_s5_the_snap_is_10_px_and_the_frame_lines_are_the_targets(app: &adw::Application) {
     let window = page(app);
-    let frame_x = fx_text::frame_lines(FRAME.0);
-    let frame_y = fx_text::frame_lines(FRAME.1);
+    let frame_x = fx_text::frame_lines(frame().0);
+    let frame_y = fx_text::frame_lines(frame().1);
     let (left_x, centre_x, right_x) = (frame_x[0], frame_x[1], frame_x[2]);
     let index = place_caption(&window, "one lecture");
     let (x, y, w, h) = placed_box_px(index);
@@ -380,9 +390,9 @@ fn f3_4_s5_the_snap_is_10_px_and_the_frame_lines_are_the_targets(app: &adw::Appl
     let aim_delta = fx_text::move_box(
         box_of(&record(index)),
         (wanted.0 - moved.0, wanted.1 - moved.1),
-        FRAME,
+        frame(),
     );
-    let (ax, ay, _, _) = aim_delta.to_px(FRAME.0, FRAME.1);
+    let (ax, ay, _, _) = aim_delta.to_px(frame().0, frame().1);
     let aim_to = (aim_from.0 + (ax - moved.0), aim_from.1 + (ay - moved.1));
     let aim_said = drag_panel(&window, aim_from, aim_to);
     assert!(
@@ -461,7 +471,7 @@ fn f3_4_s5_the_snap_is_10_px_and_the_frame_lines_are_the_targets(app: &adw::Appl
 /// `fx_text::snap_lines_px` names are the pixels that differ.
 fn f3_4_s5_the_snap_lines_show_while_the_box_is_moved(app: &adw::Application) {
     use naivepost::snapshot_preview_frame;
-    let lines = fx_text::snap_lines_px(FRAME);
+    let lines = fx_text::snap_lines_px((ui::PREVIEW_PANEL_W, ui::PREVIEW_PANEL_H));
     assert_eq!(
         lines.len(),
         6,
@@ -539,7 +549,7 @@ fn f3_4_s5_a_press_without_travel_still_toggles_play(app: &adw::Application) {
 }
 
 /// §S3 (`Empty words not placed ("type the words and they go on the picture — …")`), through the form's own
-/// Apply BUTTON: no record, the form still open, and the refusal is `fx_text::NO_WORDS` itself.
+/// typing wire: no record, the form still open, and the refusal is `fx_text::NO_WORDS` itself, inside the form.
 fn f3_4_s3_empty_words_are_not_placed_and_the_form_stays_open(app: &adw::Application) {
     let window = page(app);
     let before = ui::window_preview::newest_review_cut().fx.len();
@@ -551,8 +561,12 @@ fn f3_4_s3_empty_words_are_not_placed_and_the_form_stays_open(app: &adw::Applica
         ui::text_form_open().is_some(),
         "landing the box drew no form"
     );
-    // The button, fired the way a click fires it — not `press_text_apply`, so the wire is what is proven.
-    common::click(&window, "text-apply-button");
+    // The typing wire, not the door behind it: words typed and taken away again land as an empty answer.
+    ui::text_type_words(&window, "x");
+    ui::text_type_words(&window, "");
+    common::wait_until("the empty words' refusal shows in the form", || {
+        ui::cut_form_live::refusal_shown(&window, "text").as_deref() == Some(fx_text::NO_WORDS)
+    });
     assert_eq!(
         ui::window_preview::newest_review_cut().fx.len(),
         before,
@@ -560,7 +574,7 @@ fn f3_4_s3_empty_words_are_not_placed_and_the_form_stays_open(app: &adw::Applica
     );
     assert!(
         ui::text_form_open().is_some(),
-        "a refused Apply closed the form"
+        "a refused answer closed the form"
     );
     let status = ui::find_status(window.upcast_ref()).expect("the shell has a status row");
     assert_eq!(

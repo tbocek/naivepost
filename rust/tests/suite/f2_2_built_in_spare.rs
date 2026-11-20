@@ -80,7 +80,6 @@ fn line() -> f64 {
 #[test]
 fn f2_2_s5_the_built_in_player_swaps_a_prerolled_pipeline_in_at_every_join() {
     common::pin_private_cwd();
-    std::env::remove_var("NAIVEPOST_PLAYER");
     let root = common::temp_dir("built-in-spare");
     let dir = project(&root);
     common::one_app_round(move |app| {
@@ -89,7 +88,7 @@ fn f2_2_s5_the_built_in_player_swaps_a_prerolled_pipeline_in_at_every_join() {
         window.present();
         common::settle();
         assert!(
-            naivepost::play_built_in::in_use(),
+            naivepost::play_built_in::available(),
             "the built-in player plays here"
         );
         assert_eq!(line(), 11.0, "the line was restored at 11 s");

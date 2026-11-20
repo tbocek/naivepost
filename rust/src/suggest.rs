@@ -194,7 +194,9 @@ pub struct StopWord {
 pub fn ends_sentence(written: &str) -> bool {
     written
         .trim_end()
-        .trim_end_matches(['"', '\'', ')', ']', '\u{201c}', '\u{201d}', '\u{2019}', '\u{bb}', '\u{ab}'])
+        .trim_end_matches([
+            '"', '\'', ')', ']', '\u{201c}', '\u{201d}', '\u{2019}', '\u{bb}', '\u{ab}',
+        ])
         .ends_with(['.', '?', '!', '\u{2026}'])
 }
 
@@ -256,7 +258,10 @@ pub fn breathe_after_stops(
             continue;
         }
         let mut limit = end + beat;
-        if let Some(span) = spans.iter().find(|span| span.0 <= last.start && last.start < span.1) {
+        if let Some(span) = spans
+            .iter()
+            .find(|span| span.0 <= last.start && last.start < span.1)
+        {
             limit = limit.min(span.1);
         }
         if let Some(next) = words.get(at + 1) {

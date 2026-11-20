@@ -1,5 +1,5 @@
-//! §06-effects#2-the-lane-and-the-preview — the Cut page's preview frame and the lane under it, assembled in
-//! one call, so `window.rs` only says "install them here". No rule lives here: alphas, rows, plate sentences and rectangles come from [`crate::fx_lane`]'s view-model, pushed in by `window::refresh_effects_lane`.
+//! §06-effects#2-the-lane-and-the-preview — the Cut page's preview frame, assembled in one call, so `window.rs`
+//! only says "install it here" (the strip of effect bars under it is gone, 2026-11-20). No rule lives here: alphas, rows, plate sentences and rectangles come from [`crate::fx_lane`]'s view-model, pushed in by `window::refresh_effects_lane`.
 
 use gtk::prelude::*;
 use gtk4 as gtk;
@@ -9,16 +9,9 @@ use crate::ui::cut_lane_rows::find_in_holder;
 use crate::ui::cut_lane_rows::set_class;
 use crate::ui::{cut_picture, cut_preview_frame};
 
-/// Build the effects-lane holder and the preview panel and pack them into `page_box` directly after `previous`, in the order `spec/img/06-lane.png` gives: frame first, then the lane. Returns the panel.
-/// Both come back EMPTY: `window::refresh_effects_lane` fills them once there is a cut, and nothing here looks a widget up by name (the window is not realized yet).
+/// Build the preview panel and pack it into `page_box` directly after `previous`. Returns the panel.
+/// It comes back EMPTY: `window::refresh_effects_lane` fills them once there is a cut, and nothing here looks a widget up by name (the window is not realized yet).
 pub fn install(page_box: &gtk::Box, previous: &gtk::Widget) -> gtk::Widget {
-    // THE CUT PAGE ONLY, like `fold-badges`: `page_box` runs once per tab and a second box sharing the name makes every lookup ambiguous.
-    let lane_box = gtk::Box::new(gtk::Orientation::Vertical, 1);
-    lane_box.set_widget_name("effects-lane");
-    lane_box.set_tooltip_text(Some(
-        "one row per overlapping group \u{00b7} each kind its own colour",
-    ));
-
     // The preview as ONE frame: an `Overlay` whose child is the picture, with every mark painted ON TOP. The rect / overlays / plate boxes keep their names because tests read them
     // (`preview-camera-rect`'s opacity answers F3.1 S1, `preview-overlay-<i>` the held overlay). No drawing happens in these boxes; numbers come from `fx_lane`'s view-model via `refresh_effects_lane`.
     //
@@ -76,9 +69,9 @@ pub fn install(page_box: &gtk::Box, previous: &gtk::Widget) -> gtk::Widget {
     preview.set_measure_overlay(&frame, true);
     preview.set_clip_overlay(&frame, true);
 
-    // Under the frame, in the spec picture's order: preview, then the lane (camera rows and the time ruler sit above today: the one layout gap §2 still has).
+    // The preview alone: the strip of effect bars that stood under it is gone (2026-11-20); every effect is on the
+    // band's effects lane over the pictures.
     page_box.insert_child_after(&preview, Some(previous));
-    page_box.insert_child_after(&lane_box, Some(&preview));
     preview.upcast()
 }
 

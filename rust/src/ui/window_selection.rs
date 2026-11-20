@@ -265,13 +265,11 @@ pub(crate) fn set_pressed_surface(surface: cut_select::Surface) {
     );
 }
 
-/// F3.8 S5 (`Forms are live`): close whichever per-kind form is open so ✎ Edit cannot leave two showing. Each kind's Cancel keeps its own wording.
+/// F3.8 S5 (`Forms are live`): close whichever per-kind form is open so ✎ Edit cannot leave two showing. Every
+/// record stays as its form last wrote it.
 pub(crate) fn close_any_effect_form(window: &adw::ApplicationWindow) {
     if ui::zoom_form_open().is_some() {
-        ui::set_zoom_form(None);
-        if let Some(holder) = ui::zoom_form_box(window) {
-            holder.set_visible(false);
-        }
+        ui::close_zoom_form(window);
     }
     if speed_form_open().is_some() {
         close_speed_form(window);
@@ -288,11 +286,59 @@ pub(crate) fn close_any_effect_form(window: &adw::ApplicationWindow) {
     if label_form_open().is_some() {
         close_label_form(window);
     }
+    if crate::ui::cut_audio_shift_hand::audio_shift_form_open().is_some() {
+        crate::ui::cut_audio_shift_hand::close_audio_shift_form(window);
+    }
     cut_form_frame::set_pinned(window, None);
 }
 
+/// Close the form of `kind` if one stands open (a badge's right-click removes its effect, §2 Badges): one form per
+/// kind, so it is that effect's or one about to be refused for it.
+pub(crate) fn close_effect_form_of(window: &adw::ApplicationWindow, kind: cut::EffectKind) {
+    use cut::EffectKind as K;
+    let open = match kind {
+        K::Zoom => ui::zoom_form_open().is_some(),
+        K::Speed => speed_form_open().is_some(),
+        K::Text => text_form_open().is_some(),
+        K::Svg => svg_form_open().is_some(),
+        K::Volume => volume_form_open().is_some(),
+        K::Label => label_form_open().is_some(),
+        K::AudioShift => crate::ui::cut_audio_shift_hand::audio_shift_form_open().is_some(),
+    };
+    if open {
+        close_any_effect_form(window);
+    }
+}
+
+/// Is any effect's form standing open on the page? What the ✚ Effect menu asks after a pick, so a form it opened
+/// takes the column the way an edited one does (§A: the form INSTEAD of the readings, under its pinned heading).
+pub fn any_effect_form_open() -> bool {
+    ui::zoom_form_open().is_some()
+        || speed_form_open().is_some()
+        || text_form_open().is_some()
+        || svg_form_open().is_some()
+        || volume_form_open().is_some()
+        || label_form_open().is_some()
+        || crate::ui::cut_audio_shift_hand::audio_shift_form_open().is_some()
+}
+
 /// F3.8 S1 (`a click: the form opens`): the ONE door from a band to its kind's form; a kind with no form returns `None`. A dispatch, so a new kind without a form shows as a missing arm.
+/// The form opens ON the record: its answers rewrite that record in place ([`crate::ui::cut_form_live::aim_at`]), never add a copy.
 pub fn open_effect_form(window: &adw::ApplicationWindow, fx: &cut::Fx) -> Option<&'static str> {
+    let opened = open_effect_form_of(window, fx)?;
+    let cut_ = crate::ui::window_preview::newest_review_cut();
+    let index = cut_
+        .fx
+        .iter()
+        .position(|effect| effect == fx)
+        .or_else(|| crate::effect_rules::find_by_value(&cut_.fx, &fx.kind, fx.t));
+    if let Some(index) = index {
+        crate::ui::cut_form_live::aim_at(index, &cut_.fx[index]);
+    }
+    Some(opened)
+}
+
+fn open_effect_form_of(window: &adw::ApplicationWindow, fx: &cut::Fx) -> Option<&'static str> {
     let kind = fx.effect_kind()?;
     match kind {
         cut::EffectKind::Zoom => {
@@ -308,8 +354,8 @@ pub fn open_effect_form(window: &adw::ApplicationWindow, fx: &cut::Fx) -> Option
                 cx: fx.cx.unwrap_or(0.5),
                 cy: fx.cy.unwrap_or(0.5),
                 hf: fx.hf.unwrap_or(0.5),
-                // The camera row is the page's answer (`ui::press_row`), not a record field.
-                row: ui::press_row(window),
+                // The record's own camera: an edit in place must not move the zoom onto whichever row was pressed last.
+                row: fx.cam.max(0) as usize,
             };
             ui::show_zoom_form(window, &form);
             Some("zoom")
@@ -334,10 +380,14 @@ pub fn open_effect_form(window: &adw::ApplicationWindow, fx: &cut::Fx) -> Option
             show_label_form(window, fx);
             Some("label")
         }
+        cut::EffectKind::AudioShift => {
+            crate::ui::cut_audio_shift_hand::show_audio_shift_form(window, fx);
+            Some("audio shift")
+        }
     }
 }
 
-/// F3.8 S1/S2/S3: a press on one bar of the effects lane, answered by [`fx_band`] alone. `index` is the record's place in the cut's `fx` list (`fx-bar-<index>`), `x_px` the press within the bar, `width_px` the bar's width, `travel_px` the pointer travel, `over_kill` whether on the ✕.
+/// F3.8 S1/S2/S3: a press on one bar of the band's effects lane, answered by [`fx_band`] alone. `index` is the record's place in the cut's `fx` list, `x_px` the press within the bar, `width_px` the bar's width, `travel_px` the pointer travel, `over_kill` whether on the ✕.
 /// Named `press_effect_bar`, NOT `press_band` (which picks which RECORDING a press refers to, §05).
 pub fn press_effect_bar(
     window: &adw::ApplicationWindow,
@@ -396,6 +446,8 @@ pub fn press_effect_bar(
 
 /// F3.8 S3: take ONE record out by index via `ui::record_edit`, NEVER `ui::seed_review_cut`, so F2.13's ↶ restores it.
 pub fn remove_effect_at(window: &adw::ApplicationWindow, index: usize) -> String {
+    // An Insert form standing on this record (a picture laid on as an overlay) goes first, as its own form would.
+    crate::ui::window_insert::close_insert_form_on(window, Some(index), None);
     let mut cut_ = crate::ui::window_preview::newest_review_cut();
     if index >= cut_.fx.len() {
         return fx_band::GONE.to_string();
@@ -502,7 +554,10 @@ pub fn drag_held_band(
     if let Some(status_line) = ui::find_status(window.upcast_ref()) {
         status_line.set_text(&said);
     }
-    ui::log_line(&said);
+    // A drag says it once, at the release (`cut_band_press::end`), not on every tick.
+    if !crate::ui::cut_band_press::band_drag_in_flight() {
+        ui::log_line(&said);
+    }
     said
 }
 

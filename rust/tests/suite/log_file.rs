@@ -19,8 +19,18 @@ fn sec_03_shell_5_the_log_file_tick_is_kept_in_llm_conf() {
 #[test]
 fn sec_03_shell_5_the_log_file_holds_every_line_with_its_time() {
     let dir = common::temp_dir_created("log-file");
-    log_file::append(&dir, "2026-11-13 12:00:01", ">>> frames \u{2014} stage 2 of 6").unwrap();
-    let file = log_file::append(&dir, "2026-11-13 12:00:02", "    ffmpeg -ss 0.25 -i a.mkv f.jpg").unwrap();
+    log_file::append(
+        &dir,
+        "2026-11-13 12:00:01",
+        ">>> frames \u{2014} stage 2 of 6",
+    )
+    .unwrap();
+    let file = log_file::append(
+        &dir,
+        "2026-11-13 12:00:02",
+        "    ffmpeg -ss 0.25 -i a.mkv f.jpg",
+    )
+    .unwrap();
     assert_eq!(file, dir.join("naivepost.log"));
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),

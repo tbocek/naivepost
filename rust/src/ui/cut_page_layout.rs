@@ -9,7 +9,6 @@ use adw::prelude::*;
 use gtk4 as gtk;
 
 /// The order §A/§1 give the page below the `Cut` title row and the paned; the scrollbar LAST (badge **31** above **32**).
-/// The effects lane travels with the picture in [`PREVIEW_STACK`] (§06-effects#2).
 const BELOW_PANED: [&str; 5] = [
     "cut-toolbar",
     "track-layers",
@@ -26,17 +25,25 @@ const NO_FILL: [&str; 2] = ["cut-form-frame", "selection-row"];
 /// (at 1260 px `group-verbs` got 244 px of 675 px, so Copy/Paste/Insert/Lane sat off the visible bar).
 const TOOLBAR_SPANS_PAGE: bool = true;
 
-/// The paned's start half, in order: the preview panel and the effects lane (§06-effects#2, `spec/img/06-lane.png`); they
-/// stay siblings because readers, and §06's seat test, find the lane as the frame's next sibling.
-const PREVIEW_STACK: [&str; 2] = ["preview-panel", "effects-lane"];
+/// The paned's start half: the preview panel alone (the strip of effect bars under it is gone, 2026-11-20: every effect
+/// is on the band's effects lane).
+const PREVIEW: &str = "preview-panel";
 /// The form holders beside the readings, one `‹thing›-form-‹tab›` per thing placed or edited (tab-scoped by their builder).
 fn form_names(page: &str) -> Vec<String> {
-    ["zoom", "speed", "text", "svg", "volume", "label"]
-        .into_iter()
-        .map(|kind| format!("{kind}-form-{page}"))
-        // The insert form's holder is NOT tab-scoped (window.rs names it plain `insert-form`).
-        .chain(std::iter::once("insert-form".to_string()))
-        .collect()
+    [
+        "zoom",
+        "speed",
+        "text",
+        "svg",
+        "volume",
+        "label",
+        "audioshift",
+    ]
+    .into_iter()
+    .map(|kind| format!("{kind}-form-{page}"))
+    // The insert form's holder is NOT tab-scoped (window.rs names it plain `insert-form`).
+    .chain(std::iter::once("insert-form".to_string()))
+    .collect()
 }
 
 /// §A's opening width for the LEFT/RIGHT divider (`paned 660/380`); `pub` so `params::cut()` can catalogue it.
@@ -65,8 +72,8 @@ pub const CUT_BOTTOM_FLOOR_PX: i32 = 196;
 
 /// The tallest the picture may be ASKED for past §A's opening: an ask above [`SELF_SPLIT_TOP_PX`] becomes the start-pane
 /// minimum, the handle clamps, and §1's first idle reading is clipped out. One rule for the page and any later re-ask.
-pub fn preview_ask_ceiling(pane_h: i32, lane_h: i32) -> i32 {
-    (pane_h - lane_h).min(SELF_SPLIT_TOP_PX - lane_h).max(1)
+pub fn preview_ask_ceiling(pane_h: i32) -> i32 {
+    pane_h.clamp(1, SELF_SPLIT_TOP_PX)
 }
 
 const PANED_HANDLE_GAP_PX: i32 = 1;
@@ -103,7 +110,7 @@ pub const FORM_COLUMN_MIN_W: i32 = 300;
 pub const FORM_COLUMN_MIN_H: i32 = IDLE_ROWS_MIN_HEIGHT + COLUMN_FRAME_PX;
 const COLUMN_FRAME_PX: i32 = 40;
 /// The height band for the scroller between heading and footer. Uncapped it asked for the whole page and pushed the tracks
-/// ~750 px down; at 460 the footer ("Insert it" + "Cancel") fell below the painted window.
+/// ~750 px down; at 460 a footer under it fell below the painted window.
 const IDLE_ROWS_CAP_H: i32 = 300;
 
 /// Re-order the Cut page's children into §A's shape, once at the end of `window.rs`'s Cut arm. An absent name is skipped, not fatal.
@@ -127,7 +134,7 @@ pub fn arrange_priced(page_box: &gtk::Box, band_ask: i32, window: Option<&adw::A
     let page = crate::shell::Page::Cut.label();
     let forms = form_names(page);
     let mut wanted: Vec<String> = vec!["cut-form-frame".to_string(), "track-scrollbar".to_string()];
-    wanted.extend(PREVIEW_STACK.iter().map(|name| name.to_string()));
+    wanted.push(PREVIEW.to_string());
     wanted.extend(forms.iter().cloned());
     wanted.extend(BELOW_PANED.iter().map(|name| name.to_string()));
     let detached = detach(page_box, &wanted);
@@ -156,11 +163,7 @@ pub fn arrange_priced(page_box: &gtk::Box, band_ask: i32, window: Option<&adw::A
 
     let preview = detached
         .iter()
-        .find(|w| w.widget_name() == PREVIEW_STACK[0])
-        .cloned();
-    let lane = detached
-        .iter()
-        .find(|w| w.widget_name() == PREVIEW_STACK[1])
+        .find(|w| w.widget_name() == PREVIEW)
         .cloned();
     // The form column's scroller vexpands by design, which inside a paned asked for the whole page's height and pushed the tracks ~750 px below the preview.
     let form_frame = detached
@@ -242,21 +245,7 @@ pub fn arrange_priced(page_box: &gtk::Box, band_ask: i32, window: Option<&adw::A
     // Otherwise GTK grows the paned to fill the window and pushes the tracks down.
     split.set_vexpand(false);
     if let Some(preview) = &preview {
-        // §06-effects#2: the lane goes UNDER the frame it marks as siblings of one vertical box; readers walk from the frame to its next sibling.
-        let stack: gtk::Widget = match &lane {
-            Some(lane) => {
-                let box_ = gtk::Box::new(gtk::Orientation::Vertical, 1);
-                box_.set_widget_name("cut-preview-stack");
-                // §1: "the video preview scales to the room it is given": the stack FILLS its pane; `grow_to` keeps the floors as floors.
-                box_.set_vexpand(true);
-                box_.set_valign(gtk::Align::Fill);
-                box_.append(preview);
-                box_.append(lane);
-                box_.upcast()
-            }
-            None => preview.clone(),
-        };
-        split.set_start_child(Some(&stack));
+        split.set_start_child(Some(preview));
         split.set_resize_start_child(true);
         // §A: the preview fills vertically (`cut_picture::build` sets `ContentFit::Contain`). Only the LAYOUT grows: camera/drag
         // fractions are measured against the panel's declared pin (`cut_zoom_hand::preview_picture_px`), as an allocation differs between runs.
@@ -265,9 +254,6 @@ pub fn arrange_priced(page_box: &gtk::Box, band_ask: i32, window: Option<&adw::A
         // `cut_preview_panel::install` pins the panel to `PREVIEW_PANEL_W` at the left; in the start half it takes every pixel (§1's badge 1 dwarfs the readings).
         preview.set_hexpand(true);
         preview.set_halign(gtk::Align::Fill);
-    } else if let Some(lane) = &lane {
-        split.set_start_child(Some(lane));
-        split.set_resize_start_child(true);
     }
     if !forms.is_empty() {
         // Resize on the END child with shrink off makes GTK honour the column's pinned width.
@@ -347,7 +333,7 @@ pub fn arrange_priced(page_box: &gtk::Box, band_ask: i32, window: Option<&adw::A
 }
 
 /// What the idle readings cost: the `cut-form` grid's own vertical minimum, 0 without a form column. The grid is found by DESCENT
-/// (`frame_parts` puts the body inside `cut-form-scroller`), and its Aspect ratio row carries a taller `gtk::DropDown` than [`IDLE_ROWS_MIN_HEIGHT`] assumes.
+/// (`frame` puts the body inside `cut-form-scroller`), and its Aspect ratio row carries a taller `gtk::DropDown` than [`IDLE_ROWS_MIN_HEIGHT`] assumes.
 fn idle_rows_height(frame: &gtk::Widget) -> i32 {
     find_grid(frame)
         .map(|grid| grid.measure(gtk::Orientation::Vertical, -1).0)

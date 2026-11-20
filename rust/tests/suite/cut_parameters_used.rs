@@ -239,8 +239,8 @@ fn sec_05_cut_6_parameters_used_s4_the_engineering_group_is_the_constants_the_pa
 /// gained a reader this round, so each now has a row built from the constant its rule reads — asserting that
 /// (with the value §6 states) is what keeps a row from being a decoration:
 /// `P.eng.talkPadSeconds` (0.2) by [`naivepost::suggest::hole_has_speech`], which decides whether a hole the
-/// model dropped had speech in it; `preview.rateSeekGapMs` (250 ms) by [`naivepost::cut_play_back`]'s rate
-/// door, which refuses a second re-cue inside the gap; and `preview.thumbBatch` (6) by the band's own frame
+/// model dropped had speech in it; `preview.rateSeekGapMs` (250 ms) by [`naivepost::cut_play_back::rate_seek_action`],
+/// which refuses a second re-cue inside the gap; and `preview.thumbBatch` (6) by the band's own frame
 /// window. (`deadAirMaxSeconds`, `deadAirKeepSeconds` and `seamMaxSeconds` left the deferred list when F2.14
 /// wrote the walk-back that reads them; §10's colour list left it when `ui::cut_colours` gave every tint a
 /// constant the painter reads, so they are catalogued under `cut.colour.*`.)

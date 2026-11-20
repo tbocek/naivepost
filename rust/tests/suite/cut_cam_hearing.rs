@@ -183,46 +183,27 @@ fn f2_10_s1_the_name_plate_shows_a_shift_correction() {
     );
 }
 
-/// F2.10 (Cameras and hearing) — the rewrite's own rule from the Prototype paragraph: a row-drag pins ONLY the
-/// recording dragged, so an overlap made by hand gets a row of its own instead of being drawn under its
-/// neighbour, whose overlapped seconds could then be neither seen nor picked.
+/// F2.10 (Cameras and hearing) — the `rows` pins an older project carries in `cut.json` (written by the
+/// right-drag slide, removed 2026-11-19) are still read: one pin lets the colouring re-run around it, so an
+/// overlap gets a row of its own; two pins are taken literal.
 #[test]
-fn f2_10_s1_a_drag_pins_only_what_it_dragged() {
-    let mut before = BTreeMap::new();
-    before.insert("older".to_string(), 3);
-
-    let pinned = cam::pin_for_drag(CAM_TWO, 0, &before);
-    assert_eq!(
-        pinned.get(CAM_TWO),
-        Some(&0),
-        "the dragged recording is pinned where it was dropped"
-    );
-    assert_eq!(
-        pinned.get("older"),
-        Some(&3),
-        "every other pin is carried over untouched"
-    );
-    assert_eq!(
-        pinned.len(),
-        2,
-        "and a drag adds no pin for anything else — the prototype pinned the whole row"
-    );
-
-    // (a) A drag that creates an overlap: the second recording is dropped onto the first's row. Pinning only
-    // what was dragged lets the colouring re-run, and the new overlap gets a row of its own — which is what the
-    // same overlap gets when it comes from the file names instead.
+fn f2_10_s1_a_pin_an_older_project_carries_is_still_read() {
+    // (a) One recording pinned onto the other's row: the colouring re-runs and the overlap gets a row of its
+    // own — which is what the same overlap gets when it comes from the file names instead.
+    let mut one = BTreeMap::new();
+    one.insert(CAM_TWO.to_string(), 0);
     let cut = Cut {
-        rows: cam::pin_for_drag(CAM_TWO, 0, &BTreeMap::new()),
+        rows: one,
         ..Default::default()
     };
     let rows = rows_for(&pair(), &cut);
     assert_eq!(
         rows[1], 0,
-        "the recording dragged is pinned to the row it was dropped on"
+        "the pinned recording is on the row it was pinned to"
     );
     assert_ne!(
         rows[0], rows[1],
-        "and the overlap made by the drag gets a row of its own: {rows:?}"
+        "and the overlap the pin made gets a row of its own: {rows:?}"
     );
 
     // (b) A pin read from the file is still taken LITERAL — the editor moved that recording knowing what was
@@ -240,48 +221,6 @@ fn f2_10_s1_a_drag_pins_only_what_it_dragged() {
         vec![1, 1],
         "both stay on the row the file named them, overlap and all"
     );
-
-    // (c) The gesture itself says WHICH recording it took, because that is the only thing the page may pin.
-    // A drag that moved a scene or a whole row names no file and therefore pins nothing — pinning the row's
-    // neighbours is exactly the prototype behaviour this replaces.
-    let took_one = trim_gesture_recording_drag();
-    assert_eq!(
-        took_one.as_deref(),
-        Some(CAM_TWO),
-        "a band drag reports the recording it slid"
-    );
-}
-
-/// Ask the real gesture rule what a right-drag on camera 2's band took. `None` if it did not answer a slide.
-fn trim_gesture_recording_drag() -> Option<String> {
-    use naivepost::cut_trim as trim;
-    let press = trim::Press {
-        recorders_band: Some(CAM_TWO),
-        wave_strip: None,
-        selection: None,
-        selected: vec![],
-        inside_selection: false,
-        on_border: false,
-        scene: None,
-        row: 0,
-    };
-    match trim::right_gesture(
-        &press,
-        40.0,
-        true,
-        5.0,
-        &[],
-        0.0,
-        300.0,
-        8.0,
-        &[],
-        &BTreeMap::new(),
-        &[CAM_ONE.to_string(), CAM_TWO.to_string()],
-        false,
-    ) {
-        trim::Gesture::Slid { dragged, .. } => dragged,
-        trim::Gesture::Click => None,
-    }
 }
 
 /// F2.10 (Cameras and hearing) S1/S2 — `the scene under the line, or the held one`: WHICH scene a badge

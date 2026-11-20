@@ -5,7 +5,7 @@
 //! the same 1920×1080 every time.
 //!
 //! The real call sits behind [`probe`], and a test re-points it at a fake script through [`ffprobe_program`]'s
-//! environment seam (as `play_back::player_program`'s `NAIVEPOST_PLAYER`). A session with no ffprobe gets
+//! environment seam. A session with no ffprobe gets
 //! `None` and the render says nothing about sizes; the missing binary is `checks.rs`'s diagnosis.
 
 use std::path::Path;

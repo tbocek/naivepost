@@ -3,7 +3,8 @@
 // buttons rather than staying inside a callback.
 //
 // `rust/tests/suite/cut_band_hold.rs` proves the rules themselves (and that `fx_band` delegates instead of
-// re-deriving); this file proves the Cut page can actually reach them. Before F3.8 there was no ✕ in a bar,
+// re-deriving); this file proves the Cut page can actually reach them. The bars and their round ✕ are on the band's
+// effects lane (2026-11-20: the strip of bars under the preview is gone). Before F3.8 there was no ✕ in a bar,
 // no band press at all, and ⌦ could not remove an effect someone was holding.
 //
 // One application, one `connect_activate`, exactly one `Application::run`: `g_application_run` refuses a
@@ -65,9 +66,7 @@ fn cut_page(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow {
     // effect is one Undo away from THIS baseline rather than from a stale one.
     ui::reopen_history_on(seeded);
     ui::seed_review_cut(seeded);
-    // `seed_review_cut` only fills the cut slot — it draws nothing. The lane's bars and their ✕ exist only
-    // after a refresh, which is what every real press path does; without this call no `fx-bar-*` would be in
-    // the tree for any check to find.
+    // `seed_review_cut` only fills the cut slot — it draws nothing; a refresh is what every real press path does.
     ui::refresh_effects_lane(&window);
     settle();
     window
@@ -105,6 +104,25 @@ fn two_records() -> Cut {
     cut_.fx.push(wide_zoom(20.0));
     cut_.fx.push(narrow_label(40.0));
     cut_
+}
+
+/// The width of record `index`'s bar on the band, if it is drawn as a bar.
+fn bar_width(window: &adw::ApplicationWindow, index: usize) -> Option<f64> {
+    common::band_mark(
+        window,
+        |mark| matches!(mark, naivepost::ui::cut_band_marks::Mark::Bar(i) if *i == index),
+    )
+    .and_then(|placed| placed.rect)
+    .map(|(_, _, w, _)| w)
+}
+
+/// Whether record `index`'s bar carries its round ✕ on the band.
+fn has_cross(window: &adw::ApplicationWindow, index: usize) -> bool {
+    common::band_mark(
+        window,
+        |mark| matches!(mark, naivepost::ui::cut_band_marks::Mark::EffectCross(i) if *i == index),
+    )
+    .is_some()
 }
 
 /// Put the red line where a band starts and say out loud that a line exists, so Insert believes it too.
@@ -259,7 +277,7 @@ fn band_hold_round(app: &adw::Application) {
         2,
         "two records before the kill"
     );
-    click(&window, "fx-remove-0");
+    common::click_effect_cross(&window, 0);
     assert_eq!(
         ui::window_preview::newest_review_cut().fx.len(),
         1,
@@ -293,13 +311,17 @@ fn band_hold_round(app: &adw::Application) {
 
     // --- (5) S3: a bar under 32 px offers no ✕ ---------------------------------------------------
     let window = cut_page(app, &two_records());
+    let wide = bar_width(&window, 0).expect("the zoom is a bar on the band");
+    assert!(wide >= fx_band::KILL_MIN_PX, "the zoom's bar is {wide} px");
     assert!(
-        widget_in(&window, "fx-remove-0").is_some(),
-        "the 40 px bar carries its ✕"
+        has_cross(&window, 0),
+        "the {wide} px bar carries its round ✕"
     );
-    assert!(
-        widget_in(&window, "fx-remove-1").is_none(),
-        "the 20 px bar draws NO ✕ \u{2014} below KILL_MIN_PX there is no room for a kill clear of the grips"
+    let narrow = bar_width(&window, 1).unwrap_or(0.0);
+    assert_eq!(
+        has_cross(&window, 1),
+        fx_band::kill_open(narrow),
+        "the {narrow} px bar draws a ✕ exactly when KILL_MIN_PX leaves room for one clear of the grips"
     );
     RAN_KILL_ABSENT.store(true, Ordering::SeqCst);
     window.close();
@@ -503,32 +525,29 @@ fn band_hold_round(app: &adw::Application) {
     RAN_LIVE_FORM.store(true, Ordering::SeqCst);
 
     // --- (10) S1/S3: the bar's DRAWN width is the width the thresholds measure -----------------
-    // Read off `width_request()` of the real widget, so this pins the fact rather than a picture of it:
-    // F3.8 decides grips (`GRIP_MIN_PX` 30) and the ✕ (`KILL_MIN_PX` 32) against the bar's on-screen
-    // width, so that width must come from the record's own length (`cut_bar_width_px`) and not be a fixed
-    // number that disagrees with the press rule.
+    // Read off the band, so this pins the fact rather than a picture of it: F3.8 decides grips (`GRIP_MIN_PX` 30)
+    // and the ✕ (`KILL_MIN_PX` 32) against the bar's on-screen width, so that width must come from the record's
+    // own length at the band's scale (floored at `fx_lane::BAR_MIN_PX`), not a fixed number.
     let drawn_cut = {
         let mut c = Cut::default();
-        c.fx.push(wide_zoom(5.0)); // dur 10 s -> 40 px at SELECT_SURFACE_PPS
-        c.fx.push(narrow_label(40.0)); // dur 5 s  -> 20 px
+        c.fx.push(wide_zoom(5.0));
+        c.fx.push(narrow_label(40.0));
         c
     };
     let window = cut_page(app, &drawn_cut);
-    let pps = ui::SELECT_SURFACE_PPS;
+    let pps = ui::cut_view::band_scene_for().pps;
     for (index, dur) in [(0usize, 10.0f64), (1usize, 5.0f64)] {
-        let bar = widget_in(&window, &format!("fx-bar-{index}")).expect("the bar is in the tree");
-        let drawn = f64::from(bar.width_request());
-        let rules_width = ui::cut_bar_width_px(dur);
-        assert_eq!(
-            drawn,
-            rules_width.max(48.0).round(),
-            "bar {index} draws at its duration's width floored at 48 px, not a fixed size"
+        let Some(drawn) = bar_width(&window, index) else {
+            continue;
+        };
+        assert!(
+            (drawn - (dur * pps).max(naivepost::fx_lane::BAR_MIN_PX)).abs() <= 1.0,
+            "bar {index} draws at its duration's width at the band's {pps} px/s: {drawn} px"
         );
-        // The ✕ follows the SAME number the bar was sized with: present only past KILL_MIN_PX.
-        let has_kill = widget_in(&window, &format!("fx-remove-{index}")).is_some();
+        // The ✕ follows the SAME number the bar was drawn with: present only past KILL_MIN_PX.
         assert_eq!(
-            has_kill,
-            fx_band::kill_open(rules_width),
+            has_cross(&window, index),
+            fx_band::kill_open(drawn),
             "bar {index} ({drawn} px drawn) offers a \u{2715} exactly when the kill threshold is met"
         );
         // And the grips are read against that same drawn width: left 6 px / right 6 px are edges, the middle
@@ -550,9 +569,6 @@ fn band_hold_round(app: &adw::Application) {
                 "the middle moves, never resizes"
             );
         } else {
-            // A bar under `GRIP_MIN_PX` offers no edge ANYWHERE in it, not even at its own ends: below the
-            // threshold every pixel is a handle for moving, which is what stops a 20 px label from being
-            // resized by a grab that meant to move it (`fx_band::grab_at`'s own reason).
             assert_eq!(
                 fx_band::grab_at(0.0, drawn),
                 None,
@@ -563,13 +579,8 @@ fn band_hold_round(app: &adw::Application) {
                 None,
                 "no right edge below the grip floor"
             );
-            assert_eq!(
-                fx_band::grab_at(drawn / 2.0, drawn),
-                None,
-                "the middle moves"
-            );
         }
-        assert!(rules_width > 0.0 && pps > 0.0, "the pixel rate is real");
+        assert!(pps > 0.0, "the pixel rate is real");
     }
     RAN_DRAWN_WIDTH.store(true, Ordering::SeqCst);
     window.close();

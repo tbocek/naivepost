@@ -341,7 +341,7 @@ pub fn dispatch(step: &str, firefox: &str, asked: &crate::exchanges::ToolCall) -
 
 pub fn duckduckgo(query: &str) -> String {
     // `NAIVEPOST_SEARCH_URL` names another engine page, for a test that serves the result page itself (the
-    // same kind of seam as `NAIVEPOST_PLAYER`): the browser, the protocol and the reading stay the real ones.
+    // same kind of seam as `NAIVEPOST_FFPROBE`): the browser, the protocol and the reading stay the real ones.
     let base = std::env::var("NAIVEPOST_SEARCH_URL")
         .ok()
         .filter(|url| !url.trim().is_empty())

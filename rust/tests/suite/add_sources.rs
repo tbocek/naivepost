@@ -639,3 +639,34 @@ fn s2b_a_repair_that_fails_leaves_the_plain_copy_and_says_so() {
         .said("cam.mkv")
         .is_some_and(|said| said.starts_with("!!! cam.mkv: no length in its header")));
 }
+
+/// 04 F1.15 S1: a video starts on "auto" (own sound off) once the list holds a sound recording; the first
+/// recording to arrive puts the videos already in on auto; one a person set afterwards keeps its setting.
+#[test]
+fn s3_a_video_beside_a_sound_recording_starts_on_auto() {
+    let (root, dir, card) = workspace("add_sources_sound_auto");
+    let cam1 = file(&card, "cam1.mkv", 10);
+    let mic = file(&card, "final.flac", 11);
+    let cam2 = file(&card, "cam2.mkv", 12);
+    let mut project = session(vec![]);
+    let added = |project: &mut Project, file: &PathBuf| {
+        add_sources::add_rows(project, &root, &dir, std::slice::from_ref(file), true);
+    };
+
+    added(&mut project, &cam1);
+    assert!(!project.sources[0].sound_off, "alone, a video hears itself");
+    added(&mut project, &mic);
+    assert!(
+        project.sources[0].sound_off,
+        "the first recording puts it on auto"
+    );
+    assert!(!project.sources[1].sound_off, "a recording has no button");
+    project.sources[0].sound_off = false;
+    added(&mut project, &cam2);
+    assert!(
+        project.sources[2].sound_off,
+        "a video added beside a recording starts on auto"
+    );
+    assert!(!project.sources[0].sound_off, "a choice made is kept");
+    assert!(project.sources[0].sound_from.is_empty() && project.sources[2].sound_from.is_empty());
+}

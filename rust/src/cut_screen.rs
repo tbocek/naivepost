@@ -49,7 +49,7 @@ pub fn tool_icon(name: &str) -> Option<&'static str> {
         "remove-button" => "list-remove-symbolic",
         "copy-button" => "edit-copy-symbolic",
         "paste-button" => "edit-paste-symbolic",
-        "lane-button" => "go-down-symbolic",
+        // ⇲ Lane keeps its words: a down chevron beside Insert read as Insert's dropdown (10-interview 2026-11-19).
         "undo-button" => "edit-undo-symbolic",
         "redo-button" => "edit-redo-symbolic",
         "revert-button" => "document-revert-symbolic",
@@ -357,7 +357,7 @@ pub const EFFECT_MENU_TITLE: &str = "\u{271a} Effect \u{2713}";
 
 /// The effects dropdown's six entries (§1 item 17). The third field is a kind id `cut::EffectKind::parse` accepts; a stop is not a seventh entry
 /// (`EffectKind` folds `"speed" | "stop"` into Speed).
-pub const EFFECT_ITEMS: [Tool; 6] = [
+pub const EFFECT_ITEMS: [Tool; 7] = [
     Tool {
         name: "effect-item-zoom",
         label: "\u{2295} Zoom",
@@ -370,7 +370,7 @@ pub const EFFECT_ITEMS: [Tool; 6] = [
     },
     Tool {
         name: "effect-item-svg",
-        label: "\u{25a8} SVG",
+        label: "\u{25a8} Image",
         tip: "svg",
     },
     Tool {
@@ -387,6 +387,12 @@ pub const EFFECT_ITEMS: [Tool; 6] = [
         name: "effect-item-label",
         label: "\u{1f3f7} Label",
         tip: "label",
+    },
+    // F3.13 (new): a camera's sound moved against its picture.
+    Tool {
+        name: "effect-item-audioshift",
+        label: "\u{21c6} Audio shift",
+        tip: "audioshift",
     },
 ];
 

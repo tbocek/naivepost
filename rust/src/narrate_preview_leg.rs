@@ -52,7 +52,7 @@ pub struct Preview {
     failed: Failed,
     picture: Option<Picture>,
     voice: Option<Child>,
-    /// The gain the live bed was last asked for; an equal answer spawns nothing (as [`crate::play_back::set_volume`]).
+    /// The gain the live bed was last asked for; an equal answer spawns nothing.
     bed_gain: Option<f64>,
 }
 
@@ -300,7 +300,11 @@ impl Preview {
         let file = narrate_preview_media::cue_files(tree, cut, at)
             .into_iter()
             .next();
-        if there && file.as_deref() == crate::play_built_in::file().as_deref() {
+        // A shift starting or ending here reads the same file at another second, or moves its sound.
+        let (lead, delay) = narrate_preview_media::shift_at(cut, at);
+        let led = (lead - LEAD.with(|cell| cell.get())).abs() < 1e-6;
+        if there && led && file.as_deref() == crate::play_built_in::file().as_deref() {
+            crate::play_shift::set_sound_shift(delay);
             return;
         }
         let gain = self.bed_gain.unwrap_or(1.0);
@@ -343,6 +347,8 @@ impl Preview {
 
 thread_local! {
     static RUNNING: std::cell::RefCell<Option<Preview>> = const { std::cell::RefCell::new(None) };
+    /// F3.13: the lead the built-in picture was cued at ([`narrate_preview_media::shift_at`]).
+    static LEAD: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
     static PICTURE_PROGRAM: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     static VOICE_PROGRAM: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
@@ -761,8 +767,8 @@ pub fn audio_argv(program: &str, file: &str, from: f64, to: Option<f64>, gain: f
 }
 
 /// Spawn the picture through the seam over the cut's OWN footage files at S3's level (argv from
-/// [`narrate_preview_media::bed_argv`]). `gst-play-1.0` has no rate flag (as [`crate::cut_play_back::set_rate`]
-/// documents), so the rate is expressed by `-s` and applied at seeks.
+/// [`narrate_preview_media::bed_argv`]). `gst-play-1.0` has no rate flag, so the
+/// rate is expressed by `-s` and applied at seeks.
 fn player(
     program: &str,
     tree: &crate::layout::Tree,
@@ -813,8 +819,14 @@ fn built_in(
         .into_iter()
         .next()
         .ok_or_else(|| narrate_preview::NO_RECORDING_AT_START.to_string())?;
-    let local = narrate_preview_media::footage_second(cut, at);
+    // F3.13 (2026-11-20): the picture at the second it shows (on by a shift that moves the picture), the camera's sound
+    // moved back by the delay — the Cut page's preview rule, so both pages play a shift alike (before, this page applied
+    // none, and a delay left by the Cut page's player could linger).
+    let local = narrate_preview_media::shown_second(cut, at);
+    let (lead, delay) = narrate_preview_media::shift_at(cut, at);
     crate::play_built_in::cue(&file, local, !hold)?;
+    crate::play_shift::set_sound_shift(delay);
+    LEAD.with(|cell| cell.set(lead));
     crate::play_built_in::set_volume(gain.clamp(0.0, 1.0));
     BUILT_IN_SHOWN.with(|cell| cell.set(true));
     Ok((

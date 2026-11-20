@@ -57,20 +57,6 @@ fn three_clips() -> Cut {
     }
 }
 
-/// A fake player: the review's press cues a real process, and without one the press logs a playback
-/// failure instead. Same stub the F2.3 widget test installs.
-fn fake_player(root: &std::path::Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let script = root.join("tab-states-player.sh");
-    common::write_script(
-        &script,
-        "#!/bin/sh\ntrap 'kill -0 $$; exit 0' TERM INT\ni=0; while [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done\n",
-    )
-    .expect("the player stub");
-    std::fs::set_permissions(&script, PermissionsExt::from_mode(0o755)).expect("it runs");
-    std::env::set_var("NAIVEPOST_PLAYER", &script);
-}
-
 /// A window sitting on the Cut page of a session with footage and a non-empty cut — §2's second column
 /// open, which is the only state the third column's Cut row can be asked in.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
@@ -201,7 +187,6 @@ fn check_s4_the_run_bar_becomes_the_transport(app: &adw::Application) {
 /// review runs switches over without stopping, the lit slot moves, and exactly one button wears ⏸.
 fn check_s5_exactly_one_preview_mode_is_lit(app: &adw::Application) {
     let root = scratch_session("trio");
-    fake_player(&root);
     let keep_cwd = std::env::current_dir().expect("the cwd, to hand back");
     std::env::set_current_dir(&root).expect("cwd pinned to the scratch session");
 
@@ -219,7 +204,7 @@ fn check_s5_exactly_one_preview_mode_is_lit(app: &adw::Application) {
     );
     // Join 0 spans [50,110]: inside it, so ▶✂✂ plays on rather than seeking first.
     ui::set_playhead(&window, 70.0);
-    naivepost::cut_play_back::halt();
+    naivepost::play_back::halt();
 
     // ▶ recording first: the recording slot is lit and the other two say "Play".
     ui::set_preview_state(
@@ -328,7 +313,7 @@ fn check_s5_exactly_one_preview_mode_is_lit(app: &adw::Application) {
         "preview_lits is the one decision the three buttons read"
     );
 
-    naivepost::cut_play_back::halt();
+    naivepost::play_back::halt();
     std::env::set_current_dir(keep_cwd).expect("the cwd handed back");
     window.close();
     RAN_S5_TRIO.store(true, Ordering::SeqCst);

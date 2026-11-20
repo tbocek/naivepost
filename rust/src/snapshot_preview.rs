@@ -101,7 +101,7 @@ pub(crate) fn paint(window: &adw::ApplicationWindow, dir: &Path, out: &Path, scr
         ui::cut_picture::set_snapshot_dir(dir);
         ui::set_line_position(window, cut_line::LinePos { t: LINE_SECONDS });
         ui::set_playhead(window, LINE_SECONDS);
-        // The caption through its real doors: arm ❝ Text, land a box on the panel, type, Apply. Apply writes through
+        // The caption through its real doors: arm ❝ Text, land a box on the panel, type; the typed words write through
         // `record_edit`, so this is the caption the lane and the frame both already hold.
         let staged_frame =
             crate::snapshot_face::seed_structured_frame(dir, "session-tape", LINE_SECONDS);
@@ -138,7 +138,7 @@ pub(crate) fn paint(window: &adw::ApplicationWindow, dir: &Path, out: &Path, scr
         {
             view.buffer().insert_at_cursor("Ethereum in one lecture");
         }
-        let said = ui::press_text_apply(window);
+        let said = ui::land_text_form(window);
         println!("snapshot: 06-preview | {said}");
         // Back to the spec's own second now that the caption is on the cut: everything after this line reads
         // the plate, the debt and the camera at 1:22, which is where §06's screenshot stands.

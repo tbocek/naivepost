@@ -1,5 +1,6 @@
-// §06-effects#2-the-lane-and-the-preview — the wire: the lane's bars and the preview's overlays draw what the
-// records actually hold, through the real widgets.
+// §06-effects#2-the-lane-and-the-preview — the wire: the band's effects lane and the preview's overlays draw what
+// the records actually hold, through the real page. The strip of bars that stood under the preview is gone
+// (2026-11-20): an effect is a bar or a badge on the band's effects lane alone.
 //
 // `naivepost::fx_lane` holds every number on these two surfaces (proven by tests/suite/cut_six_lane_preview.rs and
 // tests/suite/lane_preview_surfaces.rs); this file proves the Cut page pushes them into named widgets rather than
@@ -37,19 +38,16 @@ fn click(window: &adw::ApplicationWindow, name: &str) {
     settle();
 }
 
-/// A widget somewhere in THIS window's tree, found from the window itself rather than from any global slot —
-/// the F2.12 lesson: a tree-wide search can land on another window's copy because a closed window survives.
-/// Is `holder` holding a direct child named `name`? Direct only: the assertion is about THIS holder's children,
-/// so a nested match elsewhere must not satisfy it.
-fn holds(holder: &gtk::Widget, name: &str) -> bool {
-    let mut child = holder.first_child();
-    while let Some(node) = child {
-        if node.widget_name() == name {
-            return true;
-        }
-        child = node.next_sibling();
-    }
-    false
+/// Whether the band shows the record at `index` on its effects lane, as a bar or a badge.
+fn on_band(window: &adw::ApplicationWindow, index: usize) -> bool {
+    ui::cut_view::repaint_page(window);
+    settle();
+    ui::cut_band_marks::placed_on().into_iter().any(|placed| {
+        matches!(
+            placed.mark,
+            ui::cut_band_marks::Mark::Bar(i) | ui::cut_band_marks::Mark::Effect(i) if i == index
+        )
+    })
 }
 
 /// Build a window sitting on the Cut tab with the given cut seeded, dropping the previous check's window first.
@@ -88,72 +86,41 @@ fn held_caption() -> Fx {
     }
 }
 
-/// §2 / `spec/img/06-lane.png`: the lane sits directly BENEATH the preview frame, so in this page's child order
-/// `effects-lane` comes immediately after `preview-panel`. The panel is what the lane belongs under — it is
-/// where an effect's overlays are painted, so the frame and the lane stay in one view; the camera rows and the
-/// ruler sit above both, which is why the older "under the band, above the camera rows" seat was wrong.
+/// §2 (2026-11-20): nothing stands under the preview frame — the strip of effect bars there is gone; every effect is
+/// on the band's effects lane.
 fn the_lane_sits_under_the_frame(app: &adw::Application) {
     let window = cut_page(app, &tape(), &Cut::default());
     assert!(
         widget_in(&window, "preview-panel").is_some(),
         "the Cut page drew the preview panel"
     );
-    let lane_box =
-        widget_in(&window, "effects-lane").expect("the Cut page drew the effects-lane holder");
-    let parent = lane_box
-        .parent()
-        .expect("the lane is packed in the page box");
-    let mut order: Vec<String> = Vec::new();
-    let mut child = parent.first_child();
-    while let Some(node) = child {
-        order.push(node.widget_name().to_string());
-        child = node.next_sibling();
-    }
-    let panel_at = order
-        .iter()
-        .position(|n| n == "preview-panel")
-        .expect("the page drew the preview panel");
-    let lane_at = order
-        .iter()
-        .position(|n| n == "effects-lane")
-        .expect("effects-lane is in the page box");
-    assert_eq!(
-        lane_at,
-        panel_at + 1,
-        "the lane is the page's next child after the frame it sits under, got order {order:?}"
+    assert!(
+        widget_in(&window, "effects-lane").is_none(),
+        "no strip of effect bars under the preview"
     );
     RAN_SEAT.store(true, Ordering::SeqCst);
     window.close();
     settle();
 }
 
-/// §06-effects#2 — the lane and the preview draw what the records hold: one row when empty, a named bar per
+/// §06-effects#2 — the band's lane and the preview draw what the records hold: nothing when empty, a bar or badge per
 /// record, the one in hand full and outlined, and nothing left behind when Undo takes a record away.
 fn lane_preview_round(app: &adw::Application) {
     the_lane_sits_under_the_frame(app);
 
-    // --- (a) an EMPTY cut still draws exactly one row ---------------------------------------------
-    // §2: the lane is never empty. Seen through the widget: the holder exists, has ONE child, and that child
-    // is `fx-lane-row-0`.
+    // --- (a) an EMPTY cut shows no effect on the band ---------------------------------------------
     let window = cut_page(app, &tape(), &Cut::default());
-    let lane = ui::effects_lane_box(&window).expect("the Cut page drew the effects-lane holder");
-    let lane: gtk::Widget = lane.upcast();
-    assert_eq!(
-        lane.observe_children().n_items(),
-        1,
-        "an empty cut leaves the lane one row deep, not zero-height"
-    );
     assert!(
-        holds(&lane, "fx-lane-row-0"),
-        "that row is named fx-lane-row-0"
+        !on_band(&window, 0),
+        "an empty cut has nothing on the effects lane"
     );
     RAN_EMPTY_LANE.store(true, Ordering::SeqCst);
     window.close();
     settle();
 
     // --- (b) a real click puts a named bar in that row -------------------------------------------
-    // §F3.6 supersedes the press: 🔊 Volume now opens its form and records nothing until Apply, so the
-    // bar arrives at the form's own Apply button rather than out of the dropdown. A placed line gives the
+    // §F3.6 supersedes the press: 🔊 Volume now opens its form and records nothing until the form's first
+    // answer (F3.8 S5: no Apply), so the bar arrives with the typed percent rather than out of the dropdown. A placed line gives the
     // press seconds to work on; without one §F3.6 refuses and no bar would ever appear.
     let window = cut_page(app, &tape(), &Cut::default());
     ui::note_place(true);
@@ -164,21 +131,17 @@ fn lane_preview_round(app: &adw::Application) {
         0,
         "the press alone adds no record -- the loudness is still an unanswered question"
     );
-    click(&window, "volume-apply-button");
-    assert_eq!(
-        ui::window_preview::newest_review_cut().fx.len(),
-        1,
-        "Apply put one record on the cut"
-    );
-    let row = widget_in(&window, "fx-lane-row-0").expect("row 0 exists after the click");
+    widget_in(&window, "volume-field-percent")
+        .expect("the volume form drew its percent")
+        .downcast::<gtk::Entry>()
+        .expect("the percent is an entry")
+        .set_text("80");
+    common::wait_until("the typed percent put one record on the cut", || {
+        ui::window_preview::newest_review_cut().fx.len() == 1
+    });
     assert!(
-        holds(&row, "fx-bar-0"),
-        "the new record's bar is a CHILD of the row it was laid in, not packed loose in the lane"
-    );
-    let bar = widget_in(&window, "fx-bar-0").expect("fx-bar-0 exists");
-    assert!(
-        bar.has_css_class("fx-kind-volume"),
-        "the bar wears its kind's class; the colour numbers stay proven by the logic test"
+        on_band(&window, 0),
+        "the new record stands on the band's effects lane"
     );
     RAN_BAR_IN_ROW.store(true, Ordering::SeqCst);
     window.close();
@@ -225,27 +188,27 @@ fn lane_preview_round(app: &adw::Application) {
 
     // --- (d) Undo takes the bar away -------------------------------------------------------------
     let window = cut_page(app, &tape(), &Cut::default());
+    ui::note_place(true);
+    ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 12.0 });
     click(&window, "effect-item-volume");
-    assert!(
-        widget_in(&window, "fx-bar-0").is_some(),
-        "the bar is there before the undo"
-    );
+    widget_in(&window, "volume-field-percent")
+        .expect("the volume form drew its percent")
+        .downcast::<gtk::Entry>()
+        .expect("the percent is an entry")
+        .set_text("80");
+    common::wait_until("the volume's first answer placed it", || {
+        ui::window_preview::newest_review_cut().fx.len() == 1
+    });
+    assert!(on_band(&window, 0), "the bar is there before the undo");
     click(&window, "undo-button");
     assert_eq!(
         ui::window_preview::newest_review_cut().fx.len(),
         0,
         "Undo took the record back"
     );
-    let lane = ui::effects_lane_box(&window)
-        .expect("the lane holder survives the undo")
-        .upcast::<gtk::Widget>();
     assert!(
-        !holds(&lane, "fx-bar-0"),
+        !on_band(&window, 0),
         "a bar left on screen for an undone effect would be a lie about what this cut holds"
-    );
-    assert!(
-        holds(&lane.upcast(), "fx-lane-row-0"),
-        "and the lane itself stays one row deep rather than collapsing"
     );
     RAN_UNDO_TAKES_BAR.store(true, Ordering::SeqCst);
     window.close();

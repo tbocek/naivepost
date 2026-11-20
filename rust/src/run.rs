@@ -22,6 +22,8 @@ pub const PLAYBACK_STOPPED: &str = "playback stopped";
 /// F0.3 S3's sentence while a run is being brought down. The ellipsis is the spec's, and it is
 /// honest: the stop only lands between subprocesses (S4), so the run is still going when this shows.
 pub const STOPPING: &str = "stopping\u{2026}";
+/// F0.3 S3: the log says the press was taken, since what is running lets go at its next check, not at once.
+pub const STOP_LOGGED: &str = ">>> stopping -- what is running now lets go at its next check";
 pub const STOP_ICON: &str = "media-playback-stop-symbolic";
 /// ⏹'s tooltip, §2's own words: what it ends, and why ⏸ is a different control.
 pub const STOP_TOOLTIP: &str =

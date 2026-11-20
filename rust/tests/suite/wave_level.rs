@@ -17,10 +17,22 @@ fn f1_11_a_quiet_recording_is_read_on_its_own_level() {
     quiet.extend(tone(150, 20));
     quiet.extend(tone(0, 100));
     let raw = wave_build::peaks_from_s16(&quiet);
-    assert!(raw[0] <= 6 && raw[110] <= 1, "as stored, speech is 6 of 255 and its tail 1: {:?}", &raw[..3]);
+    assert!(
+        raw[0] <= 6 && raw[110] <= 1,
+        "as stored, speech is 6 of 255 and its tail 1: {:?}",
+        &raw[..3]
+    );
     let levelled = wave_build::levelled_peaks_from_s16(&quiet);
-    assert!((199..=200).contains(&levelled[0]), "the loud level lands on the target: {}", levelled[0]);
-    assert!(levelled[110] >= 30, "the tail is told from silence: {}", levelled[110]);
+    assert!(
+        (199..=200).contains(&levelled[0]),
+        "the loud level lands on the target: {}",
+        levelled[0]
+    );
+    assert!(
+        levelled[110] >= 30,
+        "the tail is told from silence: {}",
+        levelled[110]
+    );
     assert_eq!(levelled[150], 0, "silence stays silence");
 
     // A recording already loud is left exactly as it is.
@@ -34,7 +46,11 @@ fn f1_11_a_quiet_recording_is_read_on_its_own_level() {
 
     // From stored bytes the same level is reached, only coarser.
     let from_bytes = wave_build::levelled_peaks(&raw);
-    assert!(from_bytes[0] >= 190 && from_bytes[150] == 0, "{:?}", &from_bytes[..3]);
+    assert!(
+        from_bytes[0] >= 190 && from_bytes[150] == 0,
+        "{:?}",
+        &from_bytes[..3]
+    );
 }
 
 #[test]

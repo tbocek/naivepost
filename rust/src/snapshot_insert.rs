@@ -1,6 +1,6 @@
-//! The `05-insert` snapshot: F2.12's screen, staged like `05-copy` (§F2.9): every mark is written by a real door (`insert_chosen_with_length`, a radio click, `press_insert_apply`), never by poking state. Split out of `snapshot.rs`.
-//! Faces of the flow: 1. a card spliced BETWEEN the footage (S5); 2. a card OVER a drawn selection (S5); 3. a video on a LANE of its own (S5); 4. the same card asked with no length, so its Seconds entry comes from the file (§5); 5. the S1 refusal with no line and no selection.
-//! One PNG records the page after the three inserts, with the S1 refusal last on the status row. The form column is `insert-form`, pinned by `tests/suite/insert_form_widgets.rs`; a fourth open form would hide the readout column. The strip is re-seeded to the staged three through `seed_review_cut`.
+//! The `05-insert` snapshot: F2.12's screen, staged like `05-copy` (§F2.9): every mark is written by a real door (`insert_chosen_with_length`, the chooser's answer, which places the file at once; a radio click, which re-places it; the pinned ✕; ↶), never by poking state. Split out of `snapshot.rs`.
+//! Faces of the flow (2026-11-19, the form is live): 1. a card spliced BETWEEN the footage (S5); 2. a card OVER a drawn selection across a hole, one violet frame (S5); 3. a video placed, then switched to a LANE of its own by its radio (S5); 4. a card asked with no length, so its Seconds come from the file (§5), taken back whole by one ↶; 5. a video that brings a sound, placed and left with its form open — no button in it, its item on the band; 6. the S1 refusal with no line and no selection.
+//! One PNG records the page after the inserts with the last form open. The form column is `insert-form`, pinned by `tests/suite/insert_form_widgets.rs`.
 
 use std::path::Path;
 
@@ -158,53 +158,24 @@ fn timed_card(dir: &Path) -> std::path::PathBuf {
     path
 }
 
-/// The cut the strip shows: the three staged inserts from [`cut_insert::place`] directly (the call Apply makes); they only have to EXIST for the band to draw them.
-fn seeded_after_stage(dir: &Path) -> cut::Cut {
-    seeded_cards(dir);
-    let mut held = seeded();
-    let _ = cut_insert::place(
-        &mut held,
-        &card_path(dir, "s.svg").to_string_lossy(),
-        10.0,
-        cut_insert::Mode::Between,
-        5.0,
-        false,
-    );
-    let _ = cut_insert::place(
-        &mut held,
-        &card_path(dir, "a.svg").to_string_lossy(),
-        20.0,
-        cut_insert::Mode::Over,
-        8.0,
-        false,
-    );
-    let _ = cut_insert::place(
-        &mut held,
-        &video_card(dir).to_string_lossy(),
-        34.0,
-        cut_insert::Mode::Lane,
-        8.0,
-        false,
-    );
-    held
+/// Close the open form as the pinned ✕ does, the insert kept as last written.
+fn close_form(window: &adw::ApplicationWindow) -> String {
+    ui::cut_form_frame::press_close(window)
 }
 
 pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
     ui::cut_card_preview::set_card_snapshot_dir(dir);
     ui::set_session_recordings(&tape());
     ui::seed_review_cut(&seeded());
+    ui::reopen_history_on(&seeded());
     // Deepen the zoom so a 5 s card is a real bar (at 4 px/s it is a hairline).
     for _ in 0..4 {
         ui::press_zoom(window, true);
     }
     let mut said: Vec<String> = Vec::new();
     seeded_cards(dir);
-    // Scroll stays at the head so the whole staged span is inside the window.
-    let staged = seeded_after_stage(dir);
-    // Drawn FROM the cut before any press: `cut_insert::place` is Apply's call, so the three real presses below reproduce this state (re-seeded after each).
-    ui::seed_review_cut(&staged);
 
-    // 1. BETWEEN via the real buttons. Its words come FIRST in the log line.
+    // 1. BETWEEN: the chooser's answer places the card at once (a card with nothing marked splices, S3).
     ui::note_place(true);
     ui::set_line_position(window, LinePos { t: 10.0 });
     ui::clear_selection(window);
@@ -214,29 +185,26 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
         10.0,
         Some(5.0),
     ));
-    pick_mode(window, "insert-mode-between");
-    said.push(ui::press_insert_apply(window));
+    said.push(close_form(window));
 
-    // 2. OVER: a drawn selection supplies length and overwrite.
-    ui::seed_review_cut(&staged);
+    // 2. OVER: a drawn selection supplies the length and the overwrite — across the first clip's end and the hole
+    // 30–40 s into the second clip, drawn as ONE violet frame with its name plate (2026-11-19: not a filled block).
     ui::draw_selection(
         window,
         crate::cut_select::Surface::PictureRow(0),
         None,
-        20.0,
-        28.0,
+        24.0,
+        44.0,
     );
     said.push(ui::insert_chosen_with_length(
         window,
         &card_path(dir, "a.svg"),
-        20.0,
+        24.0,
         Some(8.0),
     ));
-    pick_mode(window, "insert-mode-over");
-    said.push(ui::press_insert_apply(window));
+    said.push(close_form(window));
 
-    // 3. LANE: a video onto a row of its own; the lane radio appears only for a video-shaped file and cuts nothing.
-    ui::seed_review_cut(&staged);
+    // 3. LANE: a video placed at the line, then its LANE radio — the same insert re-placed as a row of its own.
     ui::clear_selection(window);
     ui::set_line_position(window, LinePos { t: 34.0 });
     said.push(ui::insert_chosen_with_length(
@@ -246,23 +214,11 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
         Some(8.0),
     ));
     pick_mode(window, "insert-mode-lane");
-    said.push(ui::press_insert_apply(window));
-    // Cancel closes the form and writes nothing (§G's other button).
-    ui::note_place(true);
-    ui::set_line_position(window, LinePos { t: 12.0 });
-    said.push(ui::insert_chosen_with_length(
-        window,
-        &card_path(dir, "s.svg"),
-        12.0,
-        Some(5.0),
-    ));
-    said.push(ui::close_insert_form(window));
-    ui::seed_review_cut(&staged);
+    said.push(status(window));
+    said.push(close_form(window));
 
-    // 4. §5's own length and §S4's sound tick: the same card as stage 1 with no length (Seconds reads 1.6), then re-opened on a card that brings a sound. The form left open is what `05-insert-form` paints.
-    ui::seed_review_cut(&staged);
-    ui::note_place(true);
-    ui::clear_selection(window);
+    // 4. §5's own length: a card asked with no length opens at its last moving moment (1.6 s), and one ↶ takes the
+    // whole visit back, placement included.
     ui::set_line_position(window, LinePos { t: 15.0 });
     let timed = ui::insert_chosen_with_length(window, &timed_card(dir), 15.0, None);
     let shown = find_form_entry(window, "insert-seconds").text().to_string();
@@ -271,9 +227,12 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
         shown,
         cut_insert::DEFAULT_SECONDS
     ));
-    // The tick-bearing form, found under THIS window's drawing holder (one unscoped name exists per tab).
-    ui::set_line_position(window, LinePos { t: 15.0 });
-    let stung = ui::insert_chosen_with_length(window, &sound_card(dir), 15.0, Some(3.0));
+    said.push(close_form(window));
+    said.push(ui::press_undo(window));
+
+    // 5. §S4's sound tick: a video that brings a sound, placed in the second clip; its form stays open for the shot.
+    ui::set_line_position(window, LinePos { t: 60.0 });
+    let stung = ui::insert_chosen_with_length(window, &sound_card(dir), 60.0, Some(3.0));
     let tick_drawn =
         crate::ui::window::find_widget_by_name(window.upcast_ref(), "insert-sound-tick").is_some();
     // The proof: the tick is on screen or the log says so.
@@ -282,13 +241,26 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
         "\u{a7}S4's sound tick was not drawn for a card that brings a sound of its own"
     );
     said.push(format!("{stung}; sound tick drawn"));
+    let status_after = status(window);
 
-    // The form drawn here is what `05-insert-form` paints, so it stays open.
-    // 5. The last word on the status row: S1's refusal, AFTER everything else because an open form hides the readout column (§1).
+    // 6. The last word in the log: S1's refusal with no line and no selection (the form stays as it is).
     ui::note_place(false);
     ui::clear_selection(window);
     said.push(ui::press_insert(window));
+    // The status row keeps the placement the open form stands on.
+    if let Some(line) = ui::find_status(window.upcast_ref()) {
+        line.set_text(&status_after);
+    }
+    ui::note_place(true);
+    ui::set_line_position(window, LinePos { t: 60.0 });
+    ui::refresh_insert_button(window);
     said
+}
+
+fn status(window: &adw::ApplicationWindow) -> String {
+    ui::find_status(window.upcast_ref())
+        .map(|line| line.text().to_string())
+        .unwrap_or_default()
 }
 
 /// An entry the form drew, found as [`pick_mode`] does, on the widget names §G lists.

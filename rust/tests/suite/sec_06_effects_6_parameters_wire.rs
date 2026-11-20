@@ -60,14 +60,16 @@ fn ceiling_round(app: &adw::Application) {
             "the field's own help states the ceiling: {tip}"
         );
 
-        // An ask PAST the ceiling: Apply must land on the ceiling, never above it.
+        // An ask PAST the ceiling: the answer must land on the ceiling, never above it (F3.8 S5: it lands
+        // after the typing pause, no Apply).
         type_percent(&window, "2500");
-        click(&window, "volume-apply-button");
-        settle();
+        common::wait_until("the typed percent landed", || {
+            !ui::window_preview::newest_review_cut().fx.is_empty()
+        });
         let said = status_text(&window);
         assert!(
             said.contains(&format!("{:.0}%", fx_volume::max_percent())),
-            "Apply says what it stored, at the ceiling: {said}"
+            "the landed answer says what it stored, at the ceiling: {said}"
         );
         let heard = fx_volume::heard_while_paused(&ui::window_preview::newest_review_cut().fx, 6.0);
         assert!(
@@ -81,8 +83,9 @@ fn ceiling_round(app: &adw::Application) {
         mark_band(&window, 4.0, 9.0);
         click(&window, "effect-item-volume");
         type_percent(&window, "300");
-        click(&window, "volume-apply-button");
-        settle();
+        common::wait_until("the typed percent landed", || {
+            !ui::window_preview::newest_review_cut().fx.is_empty()
+        });
         let heard = fx_volume::heard_while_paused(&ui::window_preview::newest_review_cut().fx, 6.0);
         assert!(
             (heard - 3.0).abs() < 1e-9,

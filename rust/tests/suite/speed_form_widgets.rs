@@ -1,5 +1,5 @@
 // F3.3 Speed and stop by hand — the wire: a click on ⏩ Speed reaches `cut_speed`'s S1–S4 through real widgets,
-// the "Speed a – b" form draws its six fields in the spec's order, and Apply puts ONE record on the cut that one
+// the "Speed a – b" form draws its six fields in the spec's order, and its answers put ONE record on the cut that one
 // ↶ takes back.
 //
 // `naivepost::cut_speed` holds the rules (proven by tests/suite/cut_speed_stop.rs, which this file does not touch);
@@ -280,9 +280,14 @@ fn round(app: &adw::Application) {
         click(&window, "effect-item-speed");
         choose(&window, "speed-field-rate", speed::rate_index(0.0));
         entry(&window, "speed-field-length").set_text("0.2");
-        click(&window, "speed-apply-button");
+        let _ = ui::land_speed_form(&window);
+        settle();
         let cut_ = ui::window_preview::newest_review_cut();
-        assert_eq!(cut_.fx.len(), 1, "Apply put exactly one record on the cut");
+        assert_eq!(
+            cut_.fx.len(),
+            1,
+            "the answers put exactly one record on the cut"
+        );
         let fx = &cut_.fx[0];
         assert_eq!(fx.kind, "speed");
         assert_eq!(
@@ -313,7 +318,8 @@ fn round(app: &adw::Application) {
         );
         entry(&window, "speed-field-custom").set_text("0.01");
         entry(&window, "speed-field-length").set_text("1");
-        click(&window, "speed-apply-button");
+        let _ = ui::land_speed_form(&window);
+        settle();
         let cut_ = ui::window_preview::newest_review_cut();
         assert_eq!(cut_.fx.len(), 1, "one record placed");
         let fx = &cut_.fx[0];
@@ -336,7 +342,8 @@ fn round(app: &adw::Application) {
         let window = cut_page(app, &Cut::default());
         mark_band(&window, 60.0, 70.0);
         click(&window, "effect-item-speed");
-        click(&window, "speed-apply-button");
+        let _ = ui::land_speed_form(&window);
+        settle();
         let stored = ui::window_preview::newest_review_cut()
             .fx
             .last()
@@ -354,12 +361,13 @@ fn round(app: &adw::Application) {
             "one ↶ took the speed back -- it went in through `record_edit`, not `seed_review_cut`"
         );
 
-        // The stop variant of the same sentence, also through the real buttons.
+        // The stop variant of the same sentence, through the same answer door.
         let window2 = cut_page(app, &Cut::default());
         ui::note_place(true);
         ui::set_line_position(&window2, naivepost::cut_line::LinePos { t: 12.0 });
         click(&window2, "effect-item-speed");
-        click(&window2, "speed-apply-button");
+        let _ = ui::land_speed_form(&window2);
+        settle();
         let placed = ui::window_preview::newest_review_cut()
             .fx
             .last()
@@ -392,21 +400,26 @@ fn round(app: &adw::Application) {
         window2.close();
     }
 
-    // --- Cancel through its own button: nothing placed, the form gone, said ---------------------
+    // --- Esc closes a form nobody answered: nothing placed, the form gone, said -----------------
+    // (F3.8 S5, 2026-11-19: no Cancel button; an answered form keeps what it wrote and ↶ takes it back.)
     {
         let window = cut_page(app, &Cut::default());
         mark_band(&window, 30.0, 40.0);
         click(&window, "effect-item-speed");
-        assert!(form_visible(&window), "the form is open to cancel");
-        click(&window, "speed-cancel-button");
+        assert!(form_visible(&window), "the form is open");
+        assert!(
+            common::widget_in(&window, "speed-cancel-button").is_none()
+                && common::widget_in(&window, "speed-apply-button").is_none(),
+            "the form has no Apply and no Cancel"
+        );
+        let said = ui::press_speed_esc(&window).expect("Esc closes the speed form");
         assert!(
             ui::window_preview::newest_review_cut().fx.is_empty(),
-            "Cancel places no speed"
+            "an unanswered form places no speed"
         );
-        assert!(!form_visible(&window), "and closes the form");
+        assert!(!form_visible(&window), "and Esc closes the form");
         assert_eq!(
-            status_text(&window),
-            "left as it was \u{2014} no speed placed",
+            said, "speed form closed \u{2014} nothing placed",
             "and says so"
         );
         RAN_CANCEL.store(true, Ordering::SeqCst);

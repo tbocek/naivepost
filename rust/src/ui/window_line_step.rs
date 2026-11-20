@@ -325,6 +325,36 @@ fn nudge_held_segment(
     let seg = crate::ui::cut_hand::held_clip_or_edge()?;
     let mut cut_ = ui::newest_review_cut();
     let index = cut_.segs.iter().position(|candidate| *candidate == seg)?;
+    // An insert laid over the footage moves or resizes as one, the footage following it (2026-11-19): slid or
+    // trimmed as a clip, the seconds it left were dropped from the cut.
+    if let Some(span) = crate::cut_over_span::span_of(&cut_.segs, index) {
+        let line = line_position().t;
+        let (from, to, edge) = if held == cut_line::Held::Edge {
+            if (line - span.from).abs() <= (line - span.to).abs() {
+                (span.from + delta, span.to, true)
+            } else {
+                (span.from, span.to + delta, true)
+            }
+        } else {
+            (span.from + delta, span.to + delta, false)
+        };
+        let landed = crate::cut_over_span::relay(&mut cut_, &span, from, to);
+        let said = match landed {
+            Ok(landed) => {
+                ui::record_edit(window, &cut_);
+                let moved = cut_.segs.get(landed.first()).cloned();
+                if edge {
+                    ui::set_held_edge(moved);
+                    crate::cut_over_span::resized_status(&seg.ins, landed.from, landed.to)
+                } else {
+                    ui::set_held_clip(moved);
+                    crate::cut_over_span::moved_status(&seg.ins, landed.from, landed.to)
+                }
+            }
+            Err(reason) => reason,
+        };
+        return Some(said);
+    }
     if held == cut_line::Held::Edge {
         let line = line_position().t;
         let border = if (line - seg.s).abs() <= (line - seg.e).abs() {
@@ -344,7 +374,7 @@ fn nudge_held_segment(
         let moved = moved?;
         return Some(crate::cut_trim::trim_status(index + 1, moved.s, moved.e));
     }
-    // A clip: the slide rule a right-drag uses, with no snap reach.
+    // A clip: slides along its recording, clear of its neighbours, with no snap reach.
     let length = seg.e - seg.s;
     let landed = crate::cut_trim::slide_scene(
         &cut_.segs,
@@ -373,6 +403,8 @@ fn nudge_held_segment(
 pub fn space_toggles(window: &adw::ApplicationWindow, text_focus: bool) -> bool {
     let toggle = cut_line::space_toggles_preview(text_focus);
     if toggle && !text_focus {
+        // F3.8 S5: Space starts playback like ▶, so what is typed and still inside its pause lands first.
+        crate::ui::cut_form_live::flush(window);
         // S2: an empty cut refuses this way in and leaves the transport where it was.
         if let Some(refusal) =
             cut_play_leg::other_way_in(&crate::ui::window_preview::newest_review_cut())
@@ -447,9 +479,6 @@ pub(crate) fn pause_for_step(window: &adw::ApplicationWindow) {
     }
     if crate::play_back::running() {
         crate::play_back::halt();
-    }
-    if crate::cut_play_back::playing_pid().is_some() {
-        crate::cut_play_back::halt();
     }
     crate::lane_hear::halt_all();
     crate::ui::cut_record_play::paint_transport(window);

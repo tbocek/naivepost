@@ -1,13 +1,12 @@
 //! The `06-text` screen (§F3.4): `spec/img/06-text.png` shows the caption **on** the preview (white bold words
 //! with a dark edge, lower third) and the `Text at 1:21` form beside it with the same words in its field.
 //!
-//! Those are two live states and Apply (which publishes the caption to the cut and closes the form) moves
-//! between them, so the shot is the two things a person performs, in order:
+//! The form is live (F3.8 S5: no Apply, every answer lands), so the shot is the two things a person performs, in
+//! order:
 //!
-//! 1. arm ❝ Text → land the lower-third box (zero-travel press, §S2) → type into the form's TextView →
-//!    **Apply**, which writes the record through `record_edit`. Every step is a door the widgets fire.
-//! 2. arm ❝ Text again and land at the same second, opening a fresh form (the app has no "edit a placed
-//!    caption" entry until F3.9's lane grip) → type the same words into it.
+//! 1. arm ❝ Text → land the lower-third box (zero-travel press, §S2) → type into the form's TextView, whose
+//!    answer writes the record through `record_edit` → Esc closes the form, the caption stays.
+//! 2. click the placed caption's bar, which opens its form ON that record (edits land in place).
 //!
 //! The demo fixture ships no frames, so one PNG is written through [`crate::snapshot_face::seed_snapshot_frame`]
 //! into the folder the page lists frames from. Constants, sentences and boxes come from `fx_text`.
@@ -79,25 +78,32 @@ pub(crate) fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> 
         "the caption belongs at the line's second -- {landed}"
     );
     ui::text_type_words(window, fx_text::SNAPSHOT_CAPTION);
-    let applied = ui::press_text_apply(window);
+    let applied = ui::land_text_form(window);
     let placed = ui::window_preview::newest_review_cut()
         .fx
         .iter()
         .filter(|fx| fx.kind == "text")
         .count();
-    assert_eq!(placed, 1, "Apply put the caption on the cut -- {applied}");
+    assert_eq!(
+        placed, 1,
+        "the typed words put the caption on the cut -- {applied}"
+    );
+    // Esc closes the form; the caption stays as the words left it.
+    let _ = ui::press_text_esc(window);
     assert!(
         ui::text_form_open().is_none(),
-        "Apply closes the form it applied"
+        "Esc closes the caption form"
     );
     said.push(format!("applied: {applied} caption -- {applied}"));
 
-    let rearmed = ui::press_effect_item(window, cut::EffectKind::Text);
-    assert!(
-        ui::text_armed(),
-        "snapshot: 06-text could not re-arm -- {rearmed}"
-    );
-    let landed = ui::text_drag_ended(window, (40.0, 40.0), (40.0, 40.0));
+    // The placed caption's own form, opened the way a click on its bar opens it (F3.8 S1).
+    let placed = ui::window_preview::newest_review_cut()
+        .fx
+        .into_iter()
+        .find(|fx| fx.kind == "text")
+        .expect("snapshot: 06-text placed no caption");
+    let reopened = ui::open_effect_form(window, &placed);
+    crate::ui::cut_form_frame::set_pinned(window, Some("edit Text"));
     let open = ui::text_form_open().expect("snapshot: 06-text drew no caption form");
     assert_eq!(
         open.t, LINE_SECOND,
@@ -108,19 +114,13 @@ pub(crate) fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> 
         fx_text::LOWER_THIRD,
         "the reopened box is not the lower third"
     );
-    said.push(format!("re-armed and landed: {landed}"));
-    ui::text_type_words(window, fx_text::SNAPSHOT_CAPTION);
+    said.push(format!("reopened: {reopened:?}"));
     // Read back off the form's own TextView rather than echoing the constant, so broken typing prints empty.
     let field = words_in(window);
     assert_eq!(
         field,
         fx_text::SNAPSHOT_CAPTION,
-        "snapshot: 06-text's words never reached the form's own words box"
-    );
-    // The form's STORED caption is still nothing: publishing is Apply's job, which would close the form this screen shows.
-    assert!(
-        open.words.is_empty(),
-        "the form on screen must be the one BEFORE Apply -- a stored caption means Apply ran and closed it"
+        "snapshot: 06-text's words are not in the reopened form's own words box"
     );
     said.push(format!(
         "form: {} | {} s | fades {}/{} | words: {field}",

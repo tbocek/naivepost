@@ -45,6 +45,10 @@ pub fn press_effect_item(window: &adw::ApplicationWindow, kind: cut::EffectKind)
     if kind == cut::EffectKind::Label {
         return press_label_item(window);
     }
+    // F3.13 S1: an audio shift opens its form on the chosen scene's camera; its first answer records it.
+    if kind == cut::EffectKind::AudioShift {
+        return crate::ui::cut_audio_shift_hand::press_audio_shift_item(window);
+    }
     let mut cut_ = crate::ui::window_preview::newest_review_cut();
     // The red line, read the way Paste reads it: the live preview's playhead if one is going, else the
     // saved line position. No new position store — the line already has one owner.

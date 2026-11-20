@@ -5,7 +5,7 @@
 //! PRESS has to fill in. Both are written by the page, not typed into a form: §A.1 gives the zoom form no row
 //! field (the row is the one the picture band is watching) and §A.6 gives the volume form five fields, none of
 //! them a lane (it comes from the seconds the press was built from). One check therefore drives the real buttons
-//! — ⊕ Zoom's drag-end + Apply, 🔊 Volume's press + Apply — and asserts the stored `Fx`, which is the same state
+//! — ⊕ Zoom's drag-end (the drawn box lands the zoom), 🔊 Volume's press + its form's answer — and asserts the stored `Fx`, which is the same state
 //! the logic checks assert.
 
 use adw::prelude::*;
@@ -91,7 +91,7 @@ fn two_rows() -> Cut {
 // --- S8: the zoom records the row it was framed on -------------------------------------------------------------
 
 /// A box drawn while the page watches row 1 stores `cam: 1`; a box drawn with nothing watched stores row 0.
-/// Driven through the doors the gesture uses: arm (⊕ Zoom), the panel's own drag, then the form's Apply.
+/// Driven through the doors the gesture uses: arm (⊕ Zoom), the panel's own drag, which lands the zoom (F3.8 S5).
 fn zoom_row_round(app: &adw::Application) {
     fn drag(from: (f64, f64), to: (f64, f64)) {
         let gesture = ui::zoom_gesture().expect("the page wired a drag onto the preview panel");
@@ -163,13 +163,12 @@ fn zoom_row_round(app: &adw::Application) {
         drawn.row, 1,
         "the form took its row from what the page is watching"
     );
-    click(&window, "zoom-apply-button");
     let placed = ui::window_preview::newest_review_cut();
     // The form is the page's answer to "which row am I watching", so it is asserted there; the record inherits
     // it through `fx_zoom::apply` -> `new_zoom`, which is what `a_reopened_zoom_keeps_its_own_row` proves.
     assert!(
         placed.fx.iter().any(|fx| fx.kind == "zoom"),
-        "Apply put the framed zoom on the cut"
+        "the drawn box put the framed zoom on the cut"
     );
 
     // Nothing watched: row 0, which costs no key at all (§1's storage skips a neutral value).
@@ -183,7 +182,6 @@ fn zoom_row_round(app: &adw::Application) {
         0,
         "with nothing watched the framing is row 0"
     );
-    click(&window, "zoom-apply-button");
     let again = ui::window_preview::newest_review_cut();
     let second = again
         .fx
@@ -321,7 +319,7 @@ fn lane_comes_from_the_seconds() {
 
 /// A name the cut still has is kept verbatim; a name it no longer has costs the record nothing. That is what
 /// makes renaming or deleting a lane safe instead of leaving a volume gained against a lane that is gone.
-/// The check belongs to the PAGE (which holds the cut and asks at Apply time), so `fx_volume::apply` stays a
+/// The check belongs to the PAGE (which holds the cut and asks when an answer lands), so `fx_volume::apply` stays a
 /// pure form → record step and never sees the lane list.
 fn a_lane_that_is_gone_costs_nothing() {
     let bed = lanes();
@@ -366,7 +364,7 @@ fn a_lane_that_is_gone_costs_nothing() {
 }
 
 /// A volume placed over the marked seconds of a cut that HAS a lane stores that lane; one placed outside every
-/// lane stores the bed. Through the page's own press + Apply, so the wire is proven, not just the function.
+/// lane stores the bed. Through the page's own press + the form's answer, so the wire is proven, not just the function.
 fn volume_lane_round(app: &adw::Application) {
     let with_lane = Cut {
         segs: vec![Seg {
@@ -388,13 +386,13 @@ fn volume_lane_round(app: &adw::Application) {
         opened.lane, "mic-lav",
         "the press asked the cut which lane these seconds belong to"
     );
-    click(&window, "volume-apply-button");
+    let _ = ui::land_volume_form(&window);
     let placed = ui::window_preview::newest_review_cut();
     let loud = placed
         .fx
         .iter()
         .find(|fx| fx.kind == "volume")
-        .expect("Apply placed the volume");
+        .expect("the answer placed the volume");
     assert_eq!(
         loud.lane, "mic-lav",
         "§1's `lane`: a lane's name means that lane only"
@@ -405,7 +403,7 @@ fn volume_lane_round(app: &adw::Application) {
     click(&window, "effect-item-volume");
     let outside = ui::volume_form_open().expect("the row opened again");
     assert_eq!(outside.lane, "", "seconds no lane covers are the bed");
-    click(&window, "volume-apply-button");
+    let _ = ui::land_volume_form(&window);
     let after = ui::window_preview::newest_review_cut();
     let bed_fx = after
         .fx

@@ -19,42 +19,6 @@ pub fn runs_now() -> Vec<(f64, f64)> {
     timeline::filmed_runs(&cut_folds::page_recordings())
 }
 
-/// The files to hand the player, in run order: each run's start second says which recording is on
-/// screen there, and the session's source list names the file.
-pub fn files_for(runs: &[(f64, f64)]) -> Vec<String> {
-    let root = std::env::current_dir().unwrap_or_default();
-    let project_dir = crate::startup::open_dir();
-    let mut files: Vec<String> = Vec::new();
-    for (start, _) in runs {
-        let Some(base) = base_at(&cut_folds::page_recordings(), *start) else {
-            continue;
-        };
-        let written = ui::session_sources()
-            .into_iter()
-            .find(|path| file_stem(path.rsplit('/').next().unwrap_or(path)) == base);
-        let Some(written) = written else {
-            log_line(&preview::playback_failure(
-                "Cut",
-                &format!("nothing filmed at {start:.1} s is in this session's sources"),
-            ));
-            continue;
-        };
-        let path = layout::resolve(&root, &project_dir, &written);
-        if !path.is_file() {
-            log_line(&preview::playback_failure(
-                "Cut",
-                &format!("{} is not on disk", path.display()),
-            ));
-            continue;
-        }
-        let text = path.to_string_lossy().into_owned();
-        if !files.contains(&text) {
-            files.push(text);
-        }
-    }
-    files
-}
-
 fn source_file(base: &str) -> Option<String> {
     recording_file(base).map(|path| path.to_string_lossy().into_owned())
 }
@@ -84,7 +48,13 @@ const SAME_SECOND_S: f64 = 0.25;
 /// F2.1 through the built-in player: the recording the picture shows at session second `at`, from
 /// that second of its file, playing or held on the frame, on the preview's own picture.
 pub fn play_in_preview(window: &adw::ApplicationWindow, at: f64, play: bool) -> bool {
-    let Some((recording, local)) = crate::ui::cut_picture::picture_source(at) else {
+    if !crate::play_built_in::available() {
+        say_unavailable_once();
+        return false;
+    }
+    // F3.13 (2026-11-20): `local` is the second of the file the picture shows — on by the lead of a shift that moves
+    // the picture; the moved sound ([`apply_audio_shift`]) brings the camera's sound back onto the session clock.
+    let Some((recording, local, lead)) = crate::ui::cut_picture::shown_source(at) else {
         log_line(&preview::playback_failure(
             "Cut",
             &format!("nothing filmed at {at:.1} s"),
@@ -108,15 +78,22 @@ pub fn play_in_preview(window: &adw::ApplicationWindow, at: f64, play: bool) -> 
     // F2.2 S5: the jump the spare was prerolled for — the pipelines swap, nothing reloads, and the picture never shows
     // the next file's first frame on the way to the seeked one.
     if play && crate::play_built_in::swap_in(&file, local, silence) {
-        CUT_PAGE.with(|CutPage { in_video: cell, .. }| cell.set(Some((at - local, recording.end))));
+        apply_audio_shift(at);
+        LEAD.with(|cell| cell.set(lead));
+        CUT_PAGE.with(|CutPage { in_video: cell, .. }| {
+            cell.set(Some((at - local, recording.end - lead)))
+        });
         crate::ui::cut_picture::show_video(window);
         SWAPPED.with(|cell| cell.set(true));
         return true;
     }
     match crate::play_built_in::cue_silenced(&file, local, play, silence) {
         Ok(()) => {
-            CUT_PAGE
-                .with(|CutPage { in_video: cell, .. }| cell.set(Some((at - local, recording.end))));
+            apply_audio_shift(at);
+            LEAD.with(|cell| cell.set(lead));
+            CUT_PAGE.with(|CutPage { in_video: cell, .. }| {
+                cell.set(Some((at - local, recording.end - lead)))
+            });
             crate::ui::cut_picture::show_video(window);
             true
         }
@@ -127,18 +104,34 @@ pub fn play_in_preview(window: &adw::ApplicationWindow, at: f64, play: bool) -> 
     }
 }
 
+/// What the log says, once per process, when GStreamer has no `playbin` or no GTK4 sink: no other player
+/// stands in for the built-in one (removed 2026-11-19: a named player program in a process of its own).
+pub const UNAVAILABLE: &str =
+    "GStreamer has no playbin or no gtk4paintablesink, so the preview cannot play the footage";
+
+fn say_unavailable_once() {
+    thread_local! {
+        static SAID: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if !SAID.with(|said| said.replace(true)) {
+        log_line(&preview::playback_failure("Cut", UNAVAILABLE));
+    }
+}
+
 thread_local! {
     /// The session second ▶✂ wants the sound silenced from: what the next cue installs before it decodes.
     static WANTED_SILENCE: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
     /// A jump was crossed by swapping the spare in since the tick last asked ([`take_swapped`]).
     static SWAPPED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// F3.13 (2026-11-20): the lead the picture playing was cued at; where the lead changes the picture is cued again.
+    static LEAD: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 
 /// F2.2 S5 through the built-in player: preroll the spare at session second `at` — the recording the picture will
 /// show there, at that second of its file, silenced from the end of the kept stretch it starts. Answers whether a
 /// pipeline is (or already was) prerolling there.
 pub fn preroll_in_preview(at: f64) -> bool {
-    let Some((recording, local)) = crate::ui::cut_picture::picture_source(at) else {
+    let Some((recording, local, _)) = crate::ui::cut_picture::shown_source(at) else {
         log_line(&format!(
             "    built-in player: no spare for the join at {}: nothing filmed there",
             crate::tools::mm_ss(at)
@@ -190,14 +183,35 @@ pub fn follow_in_video(window: &adw::ApplicationWindow, at: f64) -> bool {
         return false;
     };
     let Some(file) = source_file(&recording.base) else {
+        // The player stops here and the preview falls back to still frames, with no sound: said once per
+        // recording, so a camera that goes quiet in the preview names why (10-interview 2026-11-19: a row
+        // whose name matched no file of the project played silent with nothing in the log).
+        if crate::play_built_in::playing() {
+            say_no_file(&recording.base);
+        }
         return false;
     };
     let same = crate::play_built_in::file().as_deref() == Some(file.as_str());
     let there = video_second().is_some_and(|stands| (stands - at).abs() < SAME_SECOND_S);
-    if same && there {
+    // A shift that moves the picture starts or ends here: the same file, read at another second.
+    let led =
+        (crate::ui::cut_picture::picture_lead(at) - LEAD.with(|cell| cell.get())).abs() < 1e-6;
+    if same && there && led {
+        apply_audio_shift(at);
         return true;
     }
     play_in_preview(window, at, crate::play_built_in::playing())
+}
+
+/// F3.13: the audio shift covering session second `at` on the camera the preview shows there, handed to the built-in
+/// player's moved sound ([`crate::play_shift`]: a second, sound-only pipeline from picture − delay); 0 where none
+/// covers it. Asked at every cue, swap and follow tick, so the sound switches where a shift starts or ends.
+pub fn apply_audio_shift(at: f64) -> f64 {
+    let cut = crate::ui::window::newest_review_cut();
+    let cam = crate::ui::preview_row() as i32;
+    let delay = crate::fx_audio_shift::delay_at(&cut.segs, &cut.fx, cam, at);
+    crate::play_shift::set_sound_shift(delay);
+    delay
 }
 
 /// Where the built-in player stands, as a session second: what ▶'s line follows (F2.1 S4).
@@ -219,7 +233,7 @@ pub fn playing_second() -> Option<f64> {
     }
 }
 
-pub fn after_press(window: &adw::ApplicationWindow, pressed: &Press, runs: &[(f64, f64)]) {
+pub fn after_press(window: &adw::ApplicationWindow, pressed: &Press) {
     let pressed = &match pressed {
         Press::SwitchedToRecording {
             started: Some(from),
@@ -228,25 +242,11 @@ pub fn after_press(window: &adw::ApplicationWindow, pressed: &Press, runs: &[(f6
         other => *other,
     };
     match pressed {
-        Press::Playing { from } if crate::play_built_in::in_use() => {
-            // ▶ takes the preview from ▶✂: the cut's own player and spare go first, or two
-            // pipelines would make sound at once (F2.2 S2 hands the pipeline over, it does not
-            // share it).
-            crate::cut_play_back::halt();
-            play_in_preview(window, *from, true);
-        }
         Press::Playing { from } => {
-            let files = files_for(runs);
-            // ▶ takes the preview from ▶✂: the cut's own player and spare go first, or two
-            // pipelines would make sound at once (F2.2 S2 hands the pipeline over, it does not
-            // share it).
-            crate::cut_play_back::halt();
-            // A player that will not start is logged and the transport is left alone: the line
-            // still moves and every other preview rule still holds, which is the "carry on
-            // elsewhere" half of §0.
-            if let Err(why) = play_back::cue(&files, *from, &|line| log_line(line)) {
-                log_line(&preview::playback_failure("Cut", &why));
-            }
+            // The footage plays only in the preview's own picture (the built-in player). Where GStreamer
+            // lacks it, the press says so once in the log and the transport is left alone: the line still
+            // moves and every other preview rule still holds, which is the "carry on elsewhere" half of §0.
+            play_in_preview(window, *from, true);
         }
         Press::Paused => {
             play_back::halt();
@@ -330,11 +330,25 @@ pub fn light_lit(window: &adw::ApplicationWindow) {
     }
 }
 
-/// Which recording covers this second — the one the player must cue, not merely the next one.
-fn base_at(recordings: &[timeline::Recording], at: f64) -> Option<String> {
-    recordings
-        .iter()
-        .find(|rec| at >= rec.start && at < rec.end)
-        .or_else(|| recordings.iter().find(|rec| rec.start > at))
-        .map(|rec| rec.base.clone())
+thread_local! {
+    static SAID_NO_FILE: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The line [`follow_in_video`] logs for a row with no file behind it.
+pub fn no_file_line(base: &str) -> String {
+    format!("!!! preview: {base} names no file of the project -- its scenes are shown as still frames, with no sound")
+}
+
+fn say_no_file(base: &str) {
+    let first = SAID_NO_FILE.with(|said| {
+        let mut said = said.borrow_mut();
+        let first = !said.iter().any(|each| each == base);
+        if first {
+            said.push(base.to_string());
+        }
+        first
+    });
+    if first {
+        crate::ui::window_logs::log_line(&no_file_line(base));
+    }
 }

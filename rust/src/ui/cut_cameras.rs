@@ -123,7 +123,7 @@ fn lane_heard_in_line_scene(cut_: &Cut, lane: &str, scene: Option<usize>) -> boo
 
 /// Rebuild `camera-rows` from this window's own cut. Rebuilding rather than patching keeps the
 /// watched row's dashed outline STATE: it is added when the watch says so, never painted on luck.
-fn session_recordings(cut_: &Cut) -> Vec<crate::timeline::Recording> {
+pub(crate) fn session_recordings(cut_: &Cut) -> Vec<crate::timeline::Recording> {
     let spans = crate::ui::cut_folds::page_recordings();
     if spans.is_empty() {
         return crate::timeline::kept_footage_recordings(cut_);

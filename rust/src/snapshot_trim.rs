@@ -78,18 +78,13 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
     ui::set_line_position(window, crate::cut_line::LinePos { t: 44.0 });
 
     let mut said: Vec<String> = Vec::new();
-    // The press: the strip's own begin, so the hold starts with no Undo step spent and §7's one-step rule is
-    // the handler's, not a shortcut around it.
-    ui::cut_trim_press::begin_move();
     // The first WRITE spends the single step (`first: true`), exactly as the strip's first un-throttled
     // `drag-update` does; the second call stands for the ticks after it. Both go through the door that also
     // clamps the edge, refreshes what reads the cut, scrubs the picture to the landed edge and prints the
     // sentence — so the status row in this PNG is the app's own words about its own edit.
     ui::cut_trim_press::press_border_move(window, CLIP, Border::End, TRIM_TO, true);
     let landed = ui::cut_trim_press::press_border_move(window, CLIP, Border::End, TRIM_TO, false);
-    // The release: refold what the drag opened (nothing did — a trim opens no fold) and let the writer run
-    // again, which is where §7 puts a trim into cut.json.
-    ui::cut_trim_press::end_move(window);
+    // The release: where §7 puts a trim into cut.json and a landed-against neighbour joins.
     ui::cut_trim_press::end_release();
     // The sentence the shot is judged by, recomputed from the cut the drag LEFT rather than echoed from the
     // call above: if the clamp moved the edge somewhere else, this says where it really landed.

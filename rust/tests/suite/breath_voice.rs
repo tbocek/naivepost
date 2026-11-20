@@ -12,11 +12,21 @@ fn recording(after: &[(f64, f64, u8)]) -> Edges {
     for &(from, to, level) in after {
         peaks[(from * HZ) as usize..(to * HZ) as usize].fill(level);
     }
-    Edges::new(Wave { hz: HZ, chans: vec![peaks] }, 0.0)
+    Edges::new(
+        Wave {
+            hz: HZ,
+            chans: vec![peaks],
+        },
+        0.0,
+    )
 }
 
 fn word() -> AlignedWord {
-    AlignedWord { word: String::new(), s: 1.0, e: 1.5 }
+    AlignedWord {
+        word: String::new(),
+        s: 1.0,
+        e: 1.5,
+    }
 }
 
 #[test]

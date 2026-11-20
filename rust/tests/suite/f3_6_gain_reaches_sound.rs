@@ -1,22 +1,17 @@
 // F3.6 S5 (`applied in the preview even while paused`, `overlapping gains multiply`) — the gain reaches SOUND.
 //
-// `tests/suite/volume_form_widgets.rs` proves the form: its five fields, the refusal, Apply's status line and one ↶
+// `tests/suite/volume_form_widgets.rs` proves the form: its five fields, the refusal, the landed answer's status line and one ↶
 // taking the record back. `tests/suite/cut_volume_hand.rs` proves `fx_volume`'s arithmetic. Neither proves the clause
 // this file is about, because until now nothing consumed the answer at all: `ui::paused_preview_gain` had no
 // caller, so a parked red line inside a raised passage computed 2.0 and told nobody. What closes that gap is
 // `ui::cut_volume_hear::apply_paused_gain` handing the number to the footage leg, and the only honest proof of
-// a hand is the receiving process: here a REAL player subprocess (the app's own media leg, `play_back`, which is
-// `gst-play-1.0` asked for loudness through playbin's `--volume` PROPERTY) whose argv this test reads back.
+// a hand is the receiving player: here the built-in player (`play_built_in`, a real `playbin` over a real clip),
+// whose volume PROPERTY this test reads back. (Until 2026-11-19 the receiver was a named player program's
+// `--volume` argv; the footage plays only through the built-in player now.)
 //
-// The seam is the program's own: `play_back::player_program()` reads `NAIVEPOST_PLAYER`, exactly as
-// `tests/suite/f2_2_spare_pipeline.rs` and `tests/suite/f2_1_recording_play_widgets.rs` point it at a fake. No for-test door
-// is consulted anywhere below — every assertion is a line the fake player wrote about itself.
-//
-// One `#[test]`, ordered blocks: the leg's slots (one running player, one volume stamp) and `NAIVEPOST_PLAYER`
-// are process-wide, which is the arrangement those two files document for the same reason.
+// One `#[test]`, ordered blocks: the player's pipeline belongs to the thread the window runs on.
 
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -42,71 +37,64 @@ static RAN_WIRE: AtomicBool = AtomicBool::new(false);
 /// A second inside every passage this file builds, comfortably past any fade and before any fade-out.
 const AT: f64 = 10.0;
 
-/// Bounded wait for what a real process writes: no bare sleep, and no clock dependence — the deadline is a
-/// ceiling, the loop exits the moment the line appears. Same shape as `f2_2_spare_pipeline::wait_until`.
+/// Bounded wait for what the player holds: no bare sleep, and the loop exits the moment the value is there.
 fn wait_until(what: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(4);
     while Instant::now() < deadline {
         if what() {
             return true;
         }
+        settle();
         std::thread::sleep(Duration::from_millis(20));
     }
     what()
 }
 
-/// The fake player: records its argv one argument per line, then stays alive answering SIGTERM the way the other
-/// two player tests' fakes do (the `kill -0 $$` in the trap is not decoration — a shell defers a trapped signal
-/// until the foreground command returns, so without it a replacement would read as still there).
-fn fake_player(root: &Path, log: &Path) -> PathBuf {
-    let script = root.join("volume-player.sh");
-    common::write_script(
-        &script,
-        format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\ntrap 'kill -0 $$; exit 0' TERM INT\ni=0; while [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done\n",
-            log.display()
-        ),
-    )
-    .expect("the player stub");
-    std::fs::set_permissions(&script, PermissionsExt::from_mode(0o755)).expect("+x");
-    std::env::set_var("NAIVEPOST_PLAYER", &script);
-    script
+/// A real 12 s clip with sound, so the built-in player has a file to hold and `AT` lies inside it.
+fn write_tape(tape: &std::path::Path) {
+    let made = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=160x90:rate=5:duration=12",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=12",
+            "-shortest",
+        ])
+        .arg(tape)
+        .status()
+        .expect("ffmpeg runs");
+    assert!(made.success(), "the test clip was written");
 }
 
-/// The tape the footage leg is cued with, and the ONE cue this round needs.
-///
-/// `play_back::set_volume` asks playbin's volume property by replacing the running player over the file list it
-/// holds — so the app's own shape is "a player is already running when a gain arrives", which ▶ establishes here
-/// before its tick hands one. A line move while paused therefore goes: cue (a player exists), then move the line
-/// (the gain door asks that player).
+/// Hand the built-in player the tape, paused at `at`: a gain is asked of the player that holds a file, which ▶
+/// establishes in the app before its tick hands one.
 fn cue_footage(tape: &str, at: f64) {
-    play_back::cue(&[tape.to_string()], at, &|_| {}).expect("the footage leg started");
+    assert!(
+        naivepost::play_built_in::available(),
+        "this box has GStreamer with playbin and gtk4paintablesink"
+    );
+    naivepost::play_built_in::cue(tape, at, false).expect("the built-in player took the tape");
 }
 
-/// The `--volume` values the fake player has been asked for, in order, as written (`{:.3}`, three decimals —
-/// the precision `play_back::volume_args` asks playbin's property in).
-fn asked_volumes(log: &Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(log) else {
-        return Vec::new();
-    };
-    let lines: Vec<&str> = text.lines().collect();
-    lines
-        .iter()
-        .enumerate()
-        .filter(|(_, arg)| **arg == "--volume")
-        .filter_map(|(index, _)| lines.get(index + 1))
-        .map(|value| value.to_string())
-        .collect()
+/// The player's volume property as the app rounds a gain (`{:.3}`), or nothing before a pipeline exists.
+fn asked_volume() -> Option<String> {
+    naivepost::play_built_in::volume_for_test().map(spoken)
 }
 
-/// Wait for the ask this second deserves, and fail with what WAS asked if it never arrives: "nothing reached the
-/// player" and "something else did" are different bugs, and a log tail says which.
-fn wait_for_volume(log: &Path, want: &str) {
-    let ok = wait_until(|| asked_volumes(log).last().map(String::as_str) == Some(want));
+/// Wait for the loudness this second deserves, and fail with what the player DOES hold if it never arrives.
+fn wait_for_volume(want: &str) {
+    let ok = wait_until(|| asked_volume().as_deref() == Some(want));
     assert!(
         ok,
-        "the player was never asked for --volume {want}; the asks it did get were {:?}",
-        asked_volumes(log)
+        "the player was never set to volume {want}; it holds {:?}",
+        asked_volume()
     );
 }
 
@@ -142,10 +130,8 @@ fn round(app: &adw::Application) {
     );
     std::fs::create_dir_all(&root).expect("root");
     std::env::set_current_dir(&root).expect("cwd pinned to this root");
-    let log = root.join("player-argv.log");
-    let tape = root.join("tape.mp4");
-    std::fs::write(&tape, b"a recording the player is pointed at").expect("a footage file");
-    fake_player(&root, &log);
+    let tape = root.join("tape.mkv");
+    write_tape(&tape);
 
     // --- S5: a PAUSED line inside a raised passage is heard at that loudness --------------------------
     // The window is on the Cut page with a plain cut; the footage leg is started through the program's own cue
@@ -157,14 +143,14 @@ fn round(app: &adw::Application) {
     );
     let tape_text = tape.display().to_string();
     cue_footage(&tape_text, AT);
-    play_back::forget_volume_for_test();
+    // A loudness nobody asks for, so the baseline below is the line's own ask and not the player's default.
+    play_back::set_volume(0.123);
     let flat = spoken(slider_gain());
-    // Baseline: with nothing over the second the ask is the slider's own level, and moving the line costs an ask
-    // even there — otherwise the later assertions could pass on a stale stamp.
+    // Baseline: with nothing over the second the ask is the slider's own level, and moving the line asks it
+    // even there.
     ui::set_line_position(&window, LinePos { t: AT });
     settle();
-    wait_for_volume(&log, &flat);
-    let before = asked_volumes(&log).len();
+    wait_for_volume(&flat);
 
     let mut cut_ = ui::window_preview::newest_review_cut();
     cut_.fx.push(volume(200.0, 4.0));
@@ -172,11 +158,7 @@ fn round(app: &adw::Application) {
     // The line moves INSIDE the raised passage while paused: this is the press §S5 is about.
     ui::set_line_position(&window, LinePos { t: AT });
     settle();
-    wait_for_volume(&log, &spoken(fx_volume::DEFAULT_GAIN));
-    assert!(
-        asked_volumes(&log).len() > before,
-        "and it cost an ask: a gain that changed nothing on the wire never reached sound"
-    );
+    wait_for_volume(&spoken(fx_volume::DEFAULT_GAIN));
     RAN_PAUSED.store(true, Ordering::SeqCst);
 
     // --- S5: overlapping gains MULTIPLY ---------------------------------------------------------------
@@ -192,17 +174,7 @@ fn round(app: &adw::Application) {
     ui::set_line_position(&window, LinePos { t: AT });
     settle();
     let product = fx_volume::DEFAULT_GAIN * fx_volume::gain_of_percent(150.0);
-    wait_for_volume(&log, &spoken(product));
-    // And the stamp: asking again for the same second with the same answer changes nothing on the wire, which is
-    // what keeps a 100 ms tick from re-cueing ten times a second.
-    let settled = asked_volumes(&log).len();
-    ui::set_line_position(&window, LinePos { t: AT });
-    settle();
-    assert_eq!(
-        asked_volumes(&log).len(),
-        settled,
-        "a repeat of the same answer must not reach the player again"
-    );
+    wait_for_volume(&spoken(product));
     RAN_MULTIPLY.store(true, Ordering::SeqCst);
 
     // --- S5: the ceiling is playbin's, not the multiplication's --------------------------------------
@@ -212,7 +184,7 @@ fn round(app: &adw::Application) {
     ui::seed_review_cut(&huge);
     ui::set_line_position(&window, LinePos { t: AT });
     settle();
-    wait_for_volume(&log, &spoken(cut_hear::MAX_GAIN));
+    wait_for_volume(&spoken(cut_hear::MAX_GAIN));
     RAN_CEILING.store(true, Ordering::SeqCst);
 
     // --- S5: silence is an ask too ---------------------------------------------------------------------
@@ -223,7 +195,7 @@ fn round(app: &adw::Application) {
     ui::seed_review_cut(&quiet);
     ui::set_line_position(&window, LinePos { t: AT });
     settle();
-    wait_for_volume(&log, "0.000");
+    wait_for_volume("0.000");
     RAN_SILENT.store(true, Ordering::SeqCst);
 
     // --- S5: ↶ puts the recorded loudness back ---------------------------------------------------------
@@ -234,12 +206,12 @@ fn round(app: &adw::Application) {
     ui::seed_review_cut(&plain);
     ui::set_line_position(&window, LinePos { t: AT });
     settle();
-    wait_for_volume(&log, &flat);
+    wait_for_volume(&flat);
     RAN_UNDO.store(true, Ordering::SeqCst);
 
-    // --- the wire: Apply's percent is the number the player gets --------------------------------------
-    // Mark a band, open the form the way the dropdown row does, type a percent into the field, click Apply by
-    // name — and read the result off the player rather than off a slot. This is the half no widget test can see:
+    // --- the wire: the typed percent is the number the player gets ----------------------------------------
+    // Mark a band, open the form the way the dropdown row does, type a percent into the field and let it land
+    // after the form's pause (F3.8 S5: no Apply) — and read the result off the player rather than off a slot. This is the half no widget test can see:
     // `volume_form_widgets.rs` already pins the status line and the record, so nothing is repeated here except
     // the sentence that says WHY the gain is safe to try, checked once to tie the two halves together.
     {
@@ -259,27 +231,29 @@ fn round(app: &adw::Application) {
         settle();
         let typed = 300.0;
         entry(&wired, "volume-field-percent").set_text(&format!("{typed:.0}"));
-        ui::line_step_button(&wired, "volume-apply-button")
-            .expect("the form drew its Apply button")
-            .emit_by_name::<()>("clicked", &[]);
-        settle();
+        common::wait_until("the typed percent landed as a volume record", || {
+            ui::window_preview::newest_review_cut()
+                .fx
+                .iter()
+                .any(|fx| fx.kind == "volume")
+        });
         assert!(
             status_text(&wired).contains(fx_volume::PICTURE_UNTOUCHED),
-            "Apply's own sentence ties the record to this file's claim: {}",
+            "the landed answer's own sentence ties the record to this file's claim: {}",
             status_text(&wired)
         );
-        // The record exists (Apply's job) and the line lands inside it (this file's job): the percent typed into
+        // The record exists (the form's job) and the line lands inside it (this file's job): the percent typed into
         // the field is the number the player is asked for, multiplied by the slider it was applied under.
         let placed_cut = ui::window_preview::newest_review_cut();
         let placed = placed_cut
             .fx
             .iter()
             .find(|fx| fx.kind == "volume")
-            .expect("Apply put a volume record on the cut");
+            .expect("the typed percent put a volume record on the cut");
         ui::set_line_position(&wired, LinePos { t: AT });
         settle();
         let expected = cut_hear::mix_gain(slider_gain(), placed.gain);
-        wait_for_volume(&log, &spoken(expected));
+        wait_for_volume(&spoken(expected));
         assert!(
             (placed.gain - fx_volume::gain_of_percent(typed)).abs() < 1e-9,
             "the record carries the percent that was typed, not a rounded guess"

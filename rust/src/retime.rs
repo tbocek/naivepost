@@ -21,8 +21,8 @@ use crate::word_list::Word;
 pub const FAMILY: &str = "parakeet_tdt";
 /// The languages that family is made for (its catalogue entry); in any other the words stay as aligned.
 pub const LANGUAGES: [&str; 25] = [
-    "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt", "nl", "pl", "pt",
-    "ro", "ru", "sk", "sl", "sv", "uk",
+    "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt",
+    "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk",
 ];
 /// The word in the Timing check box that turns the check off.
 pub const OFF: &str = "none";
@@ -33,7 +33,10 @@ pub fn is_off(configured: &str) -> bool {
 
 /// Which served model the Timing check box names: the id typed when it is served for `asr`; empty, the first model
 /// of [`FAMILY`]; `none`, nothing. `Err` with the sentence to log when a typed id is not served.
-pub fn chosen(configured: &str, models: &[crate::services::AudioModel]) -> Result<Option<String>, String> {
+pub fn chosen(
+    configured: &str,
+    models: &[crate::services::AudioModel],
+) -> Result<Option<String>, String> {
     let wanted = configured.trim();
     if is_off(wanted) {
         return Ok(None);
@@ -41,14 +44,22 @@ pub fn chosen(configured: &str, models: &[crate::services::AudioModel]) -> Resul
     if !wanted.is_empty() {
         return match models.iter().any(|m| m.id == wanted && m.task == "asr") {
             true => Ok(Some(wanted.to_string())),
-            false => Err(format!("{wanted} is not served for asr -- squeezed words stay as the aligner placed them")),
+            false => Err(format!(
+                "{wanted} is not served for asr -- squeezed words stay as the aligner placed them"
+            )),
         };
     }
-    Ok(models.iter().find(|m| m.family == FAMILY && m.task == "asr").map(|m| m.id.clone()))
+    Ok(models
+        .iter()
+        .find(|m| m.family == FAMILY && m.task == "asr")
+        .map(|m| m.id.clone()))
 }
 
 /// The Settings row's answer to Test (03 §5): what the box would use, said the way the other model rows say it.
-pub fn timing_verdict(configured: &str, models: &[crate::services::AudioModel]) -> Result<String, String> {
+pub fn timing_verdict(
+    configured: &str,
+    models: &[crate::services::AudioModel],
+) -> Result<String, String> {
     match chosen(configured, models)? {
         _ if is_off(configured) => Ok("no timing check -- a squeezed word at a cut edge stays as the aligner placed it".to_string()),
         Some(id) => Ok(format!("{id} is served for asr -- it times a squeezed word again at a cut edge")),
@@ -65,7 +76,8 @@ pub fn squeezed(words: &[AlignedWord], index: usize) -> bool {
     let word = &words[index];
     let letters = crate::word_list::bare(&word.word).chars().count();
     letters >= edges::SQUEEZED_MIN_LETTERS
-        && edges::pace(words, word.s).is_some_and(|pace| word.e - word.s < edges::SQUEEZED_SHARE * pace * letters as f64)
+        && edges::pace(words, word.s)
+            .is_some_and(|pace| word.e - word.s < edges::SQUEEZED_SHARE * pace * letters as f64)
 }
 
 /// The squeezed words that stand at a cut edge: kept beside a removed word, or removed beside a kept one.
@@ -73,7 +85,11 @@ pub fn at_edges(words: &[AlignedWord], kept: &[bool]) -> Vec<usize> {
     (0..words.len())
         .filter(|&index| {
             let keep = kept.get(index).copied().unwrap_or(true);
-            let differs = |other: Option<usize>| other.and_then(|at| kept.get(at)).is_some_and(|&k| k != keep);
+            let differs = |other: Option<usize>| {
+                other
+                    .and_then(|at| kept.get(at))
+                    .is_some_and(|&k| k != keep)
+            };
             differs(index.checked_sub(1)) || differs(Some(index + 1))
         })
         .filter(|&index| squeezed(words, index))
@@ -92,7 +108,10 @@ pub fn heard_at(
     near: f64,
 ) -> Option<(Option<f64>, Option<f64>)> {
     let target = crate::word_list::bare(word);
-    let (before, after) = (crate::word_list::bare(before), crate::word_list::bare(after));
+    let (before, after) = (
+        crate::word_list::bare(before),
+        crate::word_list::bare(after),
+    );
     if target.is_empty() {
         return None;
     }
@@ -116,7 +135,13 @@ pub fn heard_at(
 
 /// Put a word's new times in, and keep its neighbours in the same recording from overlapping it: a neighbour that
 /// ran into the word now stops (or starts) where the word does. Times keep their order.
-pub fn apply(times: &mut [(f64, f64)], sources: &[String], index: usize, start: Option<f64>, end: Option<f64>) {
+pub fn apply(
+    times: &mut [(f64, f64)],
+    sources: &[String],
+    index: usize,
+    start: Option<f64>,
+    end: Option<f64>,
+) {
     let same = |other: usize| sources.get(other) == sources.get(index);
     if let Some(start) = start {
         times[index].0 = start.min(times[index].1);
@@ -179,7 +204,9 @@ pub fn retime(
     let Some(paths) = crate::settings::from_environment() else {
         return;
     };
-    let configured = crate::settings::read(&paths).map(|conf| conf.timing_model).unwrap_or_default();
+    let configured = crate::settings::read(&paths)
+        .map(|conf| conf.timing_model)
+        .unwrap_or_default();
     if is_off(&configured) {
         return;
     }
@@ -207,11 +234,18 @@ pub fn retime(
         let heard = match hear(tree, &paths, &model, &language, lane, was) {
             Ok(heard) => heard,
             Err(why) => {
-                log(format!(">>> text edit: could not time \"{}\" again -- {why}", aligned[index].word));
+                log(format!(
+                    ">>> text edit: could not time \"{}\" again -- {why}",
+                    aligned[index].word
+                ));
                 continue;
             }
         };
-        let neighbour = |at: Option<usize>| at.and_then(|at| aligned.get(at)).map(|w| w.word.clone()).unwrap_or_default();
+        let neighbour = |at: Option<usize>| {
+            at.and_then(|at| aligned.get(at))
+                .map(|w| w.word.clone())
+                .unwrap_or_default()
+        };
         let (before, after) = (neighbour(index.checked_sub(1)), neighbour(Some(index + 1)));
         match heard_at(&aligned[index].word, &before, &after, &heard, was.0) {
             // Only where the word starts: the recognizer gives a word the silence after it, and often the onset of
@@ -252,11 +286,18 @@ fn hear(
     }
     let some_tree = Some(tree.clone());
     let name = format!("retime-{}-{:.2}.wav", lane.key, was.0);
-    let audio = crate::audio_task::upload_bytes(&some_tree, paths, &name, &wav_bytes(&samples[from..to]))?;
-    let envelope = crate::audio_task::task_body(crate::audio_task::Task::Asr, model, &audio, language, None);
-    let ask = crate::audio_task::Ask { step: "text edit", job: &name, task: "asr" };
+    let audio =
+        crate::audio_task::upload_bytes(&some_tree, paths, &name, &wav_bytes(&samples[from..to]))?;
+    let envelope =
+        crate::audio_task::task_body(crate::audio_task::Task::Asr, model, &audio, language, None);
+    let ask = crate::audio_task::Ask {
+        step: "text edit",
+        job: &name,
+        task: "asr",
+    };
     let body = crate::audio_task::dial(&some_tree, paths, ask, model, &envelope)?;
-    let value: serde_json::Value = serde_json::from_str(&body).map_err(|_| "the recognizer answered no JSON".to_string())?;
+    let value: serde_json::Value =
+        serde_json::from_str(&body).map_err(|_| "the recognizer answered no JSON".to_string())?;
     let offset = lane.off + from as f64 / rate;
     Ok(heard_words(&value, offset))
 }
@@ -272,14 +313,22 @@ pub fn heard_words(value: &serde_json::Value, offset: f64) -> Vec<(String, f64, 
         .unwrap_or_default();
     list.iter()
         .filter_map(|word| {
-            let text = word.get("word").or_else(|| word.get("text"))?.as_str()?.to_string();
+            let text = word
+                .get("word")
+                .or_else(|| word.get("text"))?
+                .as_str()?
+                .to_string();
             let seconds = |samples: &str, secs: &str| {
                 word.get(samples)
                     .and_then(serde_json::Value::as_f64)
                     .map(|n| n / 16_000.0)
                     .or_else(|| word.get(secs).and_then(serde_json::Value::as_f64))
             };
-            Some((text, seconds("start_sample", "start")? + offset, seconds("end_sample", "end")? + offset))
+            Some((
+                text,
+                seconds("start_sample", "start")? + offset,
+                seconds("end_sample", "end")? + offset,
+            ))
         })
         .collect()
 }

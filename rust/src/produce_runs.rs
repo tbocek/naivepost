@@ -324,7 +324,10 @@ pub fn transcode_started(file: &str, settings: &Produce) -> String {
 /// same container (`produce/final.mp4` -> `produce/final.transcoding.mp4`).
 pub fn transcode_scratch(video: &str) -> String {
     let path = std::path::Path::new(video);
-    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("final");
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("final");
     let name = match path.extension().and_then(|ext| ext.to_str()) {
         Some(ext) => format!("{stem}.transcoding.{ext}"),
         None => format!("{stem}.transcoding"),

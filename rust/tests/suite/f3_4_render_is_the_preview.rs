@@ -7,7 +7,7 @@
 // preview reads, so the two halves cannot drift apart again without one of them failing.
 //
 // The last check is the wire: this item opens on a click (Effect ▾ → ❝ Text), so it places a caption through the real
-// dropdown row, the preview's zero-travel press and the form's Apply BUTTON, then renders THAT record and compares the
+// dropdown row, the preview's zero-travel press and the form's typed words, then renders THAT record and compares the
 // sheet with what the preview would paint. One application, one entry `#[test]`, no sleeps — the shape
 // `f3_4_text_box_preview_widgets.rs` uses.
 
@@ -249,8 +249,8 @@ fn declare_tape() {
 }
 
 /// Place a caption the way a person does — arm ❝ Text through the dropdown row, land a box with a zero-travel press
-/// (that IS the click, so it takes the lower third), type into the form, press its Apply BUTTON — and hand back the
-/// record Apply wrote.
+/// (that IS the click, so it takes the lower third), type into the form, and wait for the typed words to land in the
+/// cut after the form's pause (F3.8 S5: no Apply) — and hand back the record they wrote.
 fn place_caption(window: &adw::ApplicationWindow, words: &str) -> Fx {
     ui::note_place(true);
     ui::set_line_position(window, naivepost::cut_line::LinePos { t: LINE });
@@ -264,8 +264,13 @@ fn place_caption(window: &adw::ApplicationWindow, words: &str) -> Fx {
     );
     settle();
     ui::text_type_words(window, words);
-    // The button, fired the way a click fires it, so the wire is what is proven and not the door behind it.
-    common::click(window, "text-apply-button");
+    // The form's own wire, not the door behind it: the typed words land after the pause.
+    common::wait_until("the typed words landed in the cut", || {
+        ui::window_preview::newest_review_cut()
+            .fx
+            .iter()
+            .any(|fx| fx.kind == "text" && fx.text == words)
+    });
     let cut_ = ui::window_preview::newest_review_cut();
     let placed = cut_
         .fx
@@ -273,8 +278,8 @@ fn place_caption(window: &adw::ApplicationWindow, words: &str) -> Fx {
         .rev()
         .find(|fx| fx.kind == "text")
         .cloned()
-        .unwrap_or_else(|| panic!("Apply put no caption on the cut"));
-    assert_eq!(placed.text, words, "Apply stored different words");
+        .unwrap_or_else(|| panic!("the typed words put no caption on the cut"));
+    assert_eq!(placed.text, words, "the form stored different words");
     placed
 }
 

@@ -106,7 +106,6 @@ fn lit(buttons: &[&gtk4::Button; 3]) -> Vec<bool> {
 #[test]
 fn sec_05_cut_2_every_transport_button_moves_the_media_as_its_face_says() {
     common::pin_private_cwd();
-    std::env::remove_var("NAIVEPOST_PLAYER");
     let root = common::temp_dir("transport-real-player");
     let dir = project(&root);
     common::one_app_round(move |app| {
@@ -116,7 +115,7 @@ fn sec_05_cut_2_every_transport_button_moves_the_media_as_its_face_says() {
         common::settle();
         common::settle_workers();
         assert!(
-            naivepost::play_built_in::in_use(),
+            naivepost::play_built_in::available(),
             "this box has GStreamer with playbin and gtk4paintablesink"
         );
         let rec = ui::play_recording_button(&window).expect("\u{25b6}");

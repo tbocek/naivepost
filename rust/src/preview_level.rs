@@ -50,10 +50,9 @@ pub fn gain_at(sources: &[Source], t: f64) -> f64 {
         return 1.0;
     };
     HELD.with(|held| {
-        let fresh = held
-            .borrow()
-            .as_ref()
-            .is_some_and(|(at, count, levels)| *at == dir && *count == sources.len() && !levels.is_empty());
+        let fresh = held.borrow().as_ref().is_some_and(|(at, count, levels)| {
+            *at == dir && *count == sources.len() && !levels.is_empty()
+        });
         if !fresh {
             let levels = Tree::new(&dir)
                 .map(|tree| levels(&tree, sources))

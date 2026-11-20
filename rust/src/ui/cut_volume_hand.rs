@@ -1,4 +1,4 @@
-//! F3.6 🔊 Volume by hand — the page half of the flow: the press, the form drawer, the Apply.
+//! F3.6 🔊 Volume by hand — the page half of the flow: the press, the form drawer, the live answers.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -7,13 +7,9 @@ use crate::cut;
 use crate::fx_volume;
 use crate::fx_zoom;
 use crate::shell::Page;
-use crate::ui::cut_label_hand::label_entry_of as volume_entry_of;
+use crate::ui::cut_form_live;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
-use crate::ui::window::{
-    find_status, find_widget_by_name, line_step_button, live_form_answer_is_undo,
-    live_form_refused, log_line, record_edit, refresh_effects_lane, save_insert_cut, selection,
-    trim_seconds, zoom_field_row,
-};
+use crate::ui::window::{find_widget_by_name, selection, trim_seconds, zoom_field_row};
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
 /// This window's volume-form holder name. Only the Cut tab's instance is ever drawn into or read from —
@@ -33,8 +29,8 @@ fn volume_form_box_raw(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
 }
 
 /// F3.6 S1: what pressing 🔊 Volume did — as the sentence for the status line, with the form opened when there
-/// is something to settle. NOTHING is recorded on this press: the record happens in [`press_volume_apply`],
-/// because until someone gives the percent there is no loudness to place.
+/// is something to settle. NOTHING is recorded on this press: the record is created by the form's first answer
+/// ([`land_volume_form`]), because until someone gives the percent there is no loudness to place.
 pub fn press_volume_item(window: &adw::ApplicationWindow) -> String {
     let band = selection()
         .filter(|band| band.length() > 0.0)
@@ -58,7 +54,7 @@ pub fn press_volume_item(window: &adw::ApplicationWindow) -> String {
             };
             let title = fx_volume::form_title(fx.t, fx.dur);
             show_volume_form(window, &fx);
-            format!("{title} \u{2014} say the percent and \u{25b8} Apply places it")
+            format!("{title} \u{2014} say the percent; it lands as you type")
         }
     }
 }
@@ -66,14 +62,20 @@ pub fn press_volume_item(window: &adw::ApplicationWindow) -> String {
 /// Hide and empty the volume form. Used by the refusal path too, so a form left open from an earlier press cannot
 /// sit on screen while the page says there is nothing to work on.
 pub(crate) fn close_volume_form(window: &adw::ApplicationWindow) {
+    cut_form_live::end("volume");
     set_volume_form(None);
     if let Some(holder) = volume_form_box_raw(window) {
         holder.set_visible(false);
     }
+    // The form is gone, so the pinned heading goes with it and the readings come back (as the zoom's does).
+    crate::ui::cut_form_frame::set_pinned(
+        window,
+        crate::ui::cut_form_frame::open_form_title().as_deref(),
+    );
 }
 
 /// F3.6 S3: draw the form "Volume a – b" — the five fields in [`fx_volume::FORM_FIELDS`]'s order across two
-// rows as `spec/img/06-volume.png` lays them out, plus Apply / Cancel. Built into locals and appended LAST in
+/// rows as `spec/img/06-volume.png` lays them out, and the note under them. Built into locals and appended LAST in
 /// one pass: a widget that already has a parent cannot be appended again and GTK asserts it, so nothing here may
 /// travel between calls.
 pub(crate) fn show_volume_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
@@ -166,23 +168,19 @@ pub(crate) fn show_volume_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     curve_row.append(&curve_choice);
     bottom.append(&curve_row);
 
-    // The spec's picture carries only a ✕ in the corner; every other effect form pairs an explicit Apply with
-    // a Cancel, and §F3.6's OK node needs a deliberate "put it on" — so both buttons are here, named like the
-    // speed form's.
-    let buttons = super::cut_form_buttons::form_buttons_row("volume");
-
+    // No Apply and no Cancel (F3.8 S5): every answer lands as it is given, and ↶ Undo is the way back.
     let footer = super::cut_form_buttons::form_note("volume");
 
     holder.append(&heading);
     holder.append(&top);
     holder.append(&bottom);
-    holder.append(&buttons);
     holder.append(&footer);
     holder.set_visible(true);
     // Stored only now that the widgets exist and belong to THIS window: `volume_form_open()` then always means
     // "there is a form on screen behind it", never "a value was parked somewhere".
     set_volume_form(Some(volume_form_of(fx)));
-    wire_volume_buttons(window);
+    cut_form_live::begin(window, "volume");
+    wire_volume_fields(window, &curve_choice);
 }
 
 fn volume_form_of(fx: &cut::Fx) -> fx_volume::Form {
@@ -197,7 +195,7 @@ fn volume_form_of(fx: &cut::Fx) -> fx_volume::Form {
     }
 }
 
-/// F3.6 S2/S3: the form waiting on the page, before Apply. What a widget test reads to assert the same state
+/// F3.6 S2/S3: the form open on the page, as its latest answer left it. What a widget test reads to assert the same state
 /// the logic test asserts ([`fx_volume::Form`]) rather than a painted field.
 pub fn volume_form_open() -> Option<fx_volume::Form> {
     CUT_PAGE.with(
@@ -259,16 +257,17 @@ fn volume_dropdown(name: &str) -> Option<gtk::DropDown> {
     )
 }
 
-/// F3.6 S3/S4: Apply. Reads the five fields back, hands them to [`fx_volume::apply`] (which clamps the
-/// percent to the ceiling, shares the fades by §A.2 and decides what `ease` key the curve writes), and puts
-/// the result on the cut as ONE edit.
-pub fn press_volume_apply(window: &adw::ApplicationWindow) -> String {
+/// F3.6 S3/S4: one answer. Reads the five fields back, hands them to [`fx_volume::apply`] (which clamps the
+/// percent to the ceiling, shares the fades by §A.2 and decides what `ease` key the curve writes), and lands the
+/// result through [`cut_form_live::land`]: the record the form was opened on changes in place, a new one is
+/// created by the first valid answer. A refusal writes nothing and shows inside the form.
+pub fn land_volume_form(window: &adw::ApplicationWindow) -> String {
     if !volume_form_owner(window) {
         return "no volume form on this page \u{2014} mark a stretch or put the line down first"
             .to_string();
     }
     let Some(stored) = volume_form_open() else {
-        return "no volume to apply \u{2014} press \u{1f50a} Volume first".to_string();
+        return "no volume form open \u{2014} press \u{1f50a} Volume first".to_string();
     };
     // A field that does not parse keeps what the form held rather than becoming 0: a half-typed "20" must not
     // silence a passage. Same rule as the speed form's reader.
@@ -297,95 +296,38 @@ pub fn press_volume_apply(window: &adw::ApplicationWindow) -> String {
         // field the user can type moves who owns those seconds.
         lane: stored.lane,
     };
-    let effect = match fx_volume::apply(&form) {
-        Ok(effect) => effect,
-        Err(reason) => {
-            // The reason prints verbatim and the form STAYS OPEN: a refusal that closed the form would throw
-            log_line(&reason);
-            live_form_refused();
-            return reason;
+    set_volume_form(Some(form.clone()));
+    match fx_volume::apply(&form) {
+        Ok(effect) => {
+            let said = fx_volume::placed_status(&effect);
+            cut_form_live::land(window, "volume", effect, &said);
+            said
         }
-    };
-    let mut cut_ = crate::ui::window_preview::newest_review_cut();
-    cut_.fx.push(effect.clone());
-    save_insert_cut(&cut_);
-    // `record_edit`, NOT `seed_review_cut`: the addition must sit on the history so F2.13's ↶ takes it back.
-    live_form_answer_is_undo(window);
-    record_edit(window, &cut_);
-    refresh_effects_lane(window);
-    close_volume_form(window);
-    let said = fx_volume::placed_status(&effect);
-    log_line(&said);
-    said
+        Err(reason) => {
+            // The reason prints verbatim and the form STAYS OPEN, so the number can be corrected where it was typed.
+            cut_form_live::refuse(window, "volume", &reason);
+            reason
+        }
+    }
 }
 
-/// F3.6 S3: Cancel drops the form and changes nothing on the cut — no record pushed, no history written, so
-/// ↶ still points where it did before the press.
-pub fn press_volume_cancel(window: &adw::ApplicationWindow) -> String {
-    close_volume_form(window);
-    "left as it was \u{2014} no volume placed".to_string()
-}
-
-/// F3.6: Esc drops an open volume form, and claims no other key. Returns `None` when nothing was open, or when
-/// this window is not the one holding it, so the key travels on.
+/// F3.6: Esc closes an open volume form, and claims no other key; the record stays as last written. Returns
+/// `None` when nothing was open, or when this window is not the one holding it, so the key travels on.
 pub fn press_volume_esc(window: &adw::ApplicationWindow) -> Option<String> {
     if volume_form_open().is_none() || !volume_form_owner(window) {
         return None;
     }
-    Some(press_volume_cancel(window))
+    let said = cut_form_live::closed_words("volume");
+    close_volume_form(window);
+    Some(said)
 }
 
-/// The debounced commit: this volume form's percent and seconds into its stored state, then the kept reading on the
-/// status row. Form state only — the cut waits for Apply (§F3.8 S5, `wire_live_fields`).
-fn keep_volume_fields(window: &adw::ApplicationWindow) {
-    let Some(stored) = volume_form_open() else {
-        return;
-    };
-    let read = |name: &str, keep: f64| -> f64 {
-        volume_entry_of(window, name)
-            .map(|entry| entry.text().trim().to_string())
-            .and_then(|text| text.parse::<f64>().ok())
-            .unwrap_or(keep)
-    };
-    let percent = read("volume-field-percent", stored.percent);
-    let dur = read("volume-field-length", stored.dur);
-    set_volume_form(Some(fx_volume::Form {
-        percent,
-        dur,
-        trans: read("volume-field-fade-in", stored.trans),
-        ..stored
-    }));
-    super::cut_form_buttons::say_kept(
-        window,
-        &format!(
-            "{percent:.0}% for {} \u{2014} kept as you type",
-            trim_seconds(dur)
-        ),
-    );
-}
-
-/// Wire the form's two buttons BY NAME. Each forwards one press and prints what comes back; neither holds a rule.
-fn wire_volume_buttons(window: &adw::ApplicationWindow) {
-    for (name, door) in [
-        ("volume-apply-button", true),
-        ("volume-cancel-button", false),
-    ] {
-        if let Some(button) = line_step_button(window, name) {
-            let win = window.clone();
-            button.connect_clicked(move |_| {
-                let said = if door {
-                    press_volume_apply(&win)
-                } else {
-                    press_volume_cancel(&win)
-                };
-                if let Some(status_line) = find_status(win.upcast_ref()) {
-                    status_line.set_text(&said);
-                }
-            });
-        }
-    }
-    // F3.8 S5: the percent and length entries land on a pause, like every other live form's.
-    super::cut_form_buttons::wire_live_fields(window, "volume", keep_volume_fields);
+/// F3.8 S5: the four entries land after their pause, the curve at once.
+fn wire_volume_fields(window: &adw::ApplicationWindow, curve: &gtk::DropDown) {
+    super::cut_form_buttons::wire_live_fields(window, "volume", |win| {
+        let _ = land_volume_form(win);
+    });
+    cut_form_live::on_pick(window, curve, land_volume_form);
 }
 
 /// Esc releases an open volume form, wired after `set_content` like every other control. Claims Escape only when

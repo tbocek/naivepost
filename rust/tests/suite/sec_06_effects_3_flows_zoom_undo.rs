@@ -1,22 +1,18 @@
-// §06-effects#3-flows — a zoom Apply that is REFUSED must not spend an undo entry.
+// §06-effects#3-flows — a zoom answer that is REFUSED must not spend an undo entry (F3.8 S5, 2026-11-19: no Apply,
+// no Cancel; the drawn box lands the zoom and every later answer of its form rewrites that same record).
 //
-// `zoom_drag_widgets.rs` already drives the whole F3.1 apply path through the real widgets and pins more of it
-// than this file could add: S5's placement and its fields (`f3_1_s5_apply_places_the_zoom_and_says_so`), the ↶
-// after a placed zoom (`f3_1_s5_one_undo_takes_the_zoom_back`), Cancel changing nothing byte-identically
-// (`f3_1_s5_cancel_changes_nothing`), and S4's floor refusal down to the status line being `fx_zoom::apply`'s own
-// text, unchanged (`f3_1_s4_apply_under_the_floor_refuses_and_keeps_the_form_open`). None of those asks the history
-// a question. So the gap this file pins is exactly one thing, §F3.8 S5's rule as it applies to THIS door: an Apply
-// refused for a Length under `fx_zoom::MIN_SECONDS` writes no record AND leaves ↶ with nothing to take back — the
-// refusal gives the visit's Undo entry rather than spending it. A first Apply in a visit therefore has to stay the
-// first answer (`fx_band::LiveForm::first_answer`, reset by `ui::live_form_refused`).
+// `zoom_drag_widgets.rs` drives the F3.1 path through the real widgets and pins its fields and sentences. The gap
+// this file pins is §F3.8 S5's rule as it applies to THIS door: the box is the visit's ONE Undo step; an answer
+// refused for a Length under `fx_zoom::MIN_SECONDS` writes nothing and takes no step; the correction rewrites the
+// same zoom on the same step — so ONE ↶ takes the whole visit back and leaves nothing behind it.
 //
 // The depth of the history is never read: there is no seam for it and none is added. "Nothing behind ↶" is asked
-// through the app's own verb, whose refusal is §F2.13's sentence.
+// through the app's own verb, whose refusal is §F2.13's sentence (and which therefore UNDOES when there is a step).
 //
 // One application, one `connect_activate`, exactly one `Application::run` — `rust/justfile`'s `_files` recipe runs
 // this file as a process of its own (`"$bin" "suite::<file>::"`), so nothing else competes for the main context.
 // cwd is pinned per check before anything builds, because the page resolves its session through
-// `startup::session_dir(current_dir())` and Apply saves through it.
+// `startup::session_dir(current_dir())` and every answer saves through it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -110,9 +106,9 @@ fn open_zoom_form(app: &adw::Application, tag: &str) -> adw::ApplicationWindow {
     let window = cut_page(app, &seeded());
     ui::note_place(true);
     ui::note_zoom_place(true);
-    // Whatever an earlier check left behind: Esc releases a held arm, Cancel drops a held form.
+    // Whatever an earlier check left behind: Esc releases a held arm, then a held form.
     ui::press_zoom_esc(window.upcast_ref());
-    ui::press_zoom_cancel(window.upcast_ref());
+    ui::press_zoom_esc(window.upcast_ref());
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 81.0 });
     let said = ui::press_zoom_item(&window);
     assert!(ui::zoom_armed(), "⊕ Zoom did not arm -- {said}");
@@ -126,87 +122,97 @@ fn open_zoom_form(app: &adw::Application, tag: &str) -> adw::ApplicationWindow {
     window
 }
 
-/// Type into one of the form's fields through the door `press_zoom_apply` itself reads.
+/// Type into one of the form's fields through the door `land_zoom_form` itself reads.
 fn set_entry(name: &str, value: &str) {
     naivepost::ui::cut_zoom_hand::zoom_entry(name)
         .unwrap_or_else(|| panic!("the form drew no {name}"))
         .set_text(value);
 }
 
-/// S4 + §F3.8 S5: the refusal writes nothing and spends nothing.
+/// S4 + §F3.8 S5: the refusal writes nothing and spends nothing; the box and every accepted answer share ONE step.
 fn a_refused_apply_spends_no_undo_entry(app: &adw::Application) {
     let window = open_zoom_form(app, "refused");
-    let before = zoom_count();
-    assert!(
-        nothing_behind_undo(&window),
-        "a page that has taken no edit starts with nothing behind ↶"
-    );
+    assert_eq!(zoom_count(), 1, "the drawn box placed the zoom");
+    let drawn = ui::window_preview::newest_review_cut().fx[0].clone();
     set_entry(
         "zoom-field-length",
         &format!("{}", fx_zoom::MIN_SECONDS / 2.0),
     );
-    let said = ui::press_zoom_apply(&window);
+    let said = ui::land_zoom_form(&window);
     settle();
     assert!(
         said.contains(&format!("{}", fx_zoom::MIN_SECONDS)),
         "the refusal names the floor it broke: {said}"
     );
-    assert_eq!(zoom_count(), before, "a refused Apply wrote no record");
-    assert!(form_visible(&window), "and leaves the form open to correct");
-    assert!(
-        nothing_behind_undo(&window),
-        "the refusal gave the visit's Undo entry back instead of spending it (§F3.8 S5)"
+    assert_eq!(
+        ui::window_preview::newest_review_cut().fx,
+        vec![drawn.clone()],
+        "a refused answer wrote nothing"
     );
-    // And the correction that follows is still the visit's FIRST answer: the same Apply that would have been the
-    // first had the refusal never happened places its zoom and earns its own ↶.
+    assert!(form_visible(&window), "and leaves the form open to correct");
+    assert_eq!(
+        ui::cut_form_live::refusal_shown(&window, "zoom").as_deref(),
+        Some(said.as_str()),
+        "and says why inside the form"
+    );
+    // The correction rewrites the same zoom, on the visit's one step.
     set_entry(
         "zoom-field-length",
         &format!("{}", fx_zoom::MIN_SECONDS * 4.0),
     );
-    let applied = ui::press_zoom_apply(&window);
+    let applied = ui::land_zoom_form(&window);
     settle();
     assert_eq!(
         zoom_count(),
-        before + 1,
-        "the corrected Apply placed one zoom ({applied})"
+        1,
+        "the correction rewrote the zoom ({applied})"
     );
     assert!(
+        (ui::window_preview::newest_review_cut().fx[0].dur - fx_zoom::MIN_SECONDS * 4.0).abs()
+            < 1e-9,
+        "with the corrected length"
+    );
+    // ONE ↶ takes the box and its correction back, and nothing — not the refusal — is left behind it.
+    assert!(
         !nothing_behind_undo(&window),
-        "the placement earned its undo step: {applied}"
+        "the visit earned its undo step: {applied}"
+    );
+    assert_eq!(zoom_count(), 0, "one ↶ took the whole zoom back");
+    assert!(
+        nothing_behind_undo(&window),
+        "the refusal spent no step of its own (§F3.8 S5)"
     );
     RAN_REFUSED.store(true, Ordering::SeqCst);
     window.close();
     settle();
 }
 
-/// The mirror image, which is what makes the check above mean something: an ACCEPTED Apply does put a snapshot
+/// The mirror image, which is what makes the check above mean something: the drawn zoom does put a snapshot
 /// behind ↶, so "nothing behind ↶" in the refusal case is a verdict about the refusal, not a dead assertion.
-/// The record's own fields belong to `zoom_drag_widgets.rs`; only the history step is asked here.
 fn an_accepted_apply_earns_the_undo_it_promises(app: &adw::Application) {
     let window = open_zoom_form(app, "accepted");
-    let before = zoom_count();
-    let applied = ui::press_zoom_apply(&window);
+    assert_eq!(zoom_count(), 1, "the drawn box landed one zoom");
+    let applied = ui::land_zoom_form(&window);
     settle();
     assert_eq!(
         zoom_count(),
-        before + 1,
-        "Apply landed one zoom ({applied})"
+        1,
+        "an answer that changes nothing adds nothing ({applied})"
     );
-    // The promise is in the sentence Apply RETURNS. The label is not asserted here: a second window on the same
-    // shell leaves more than one `status-line` in this process (a closed window survives) and `common::status_text`
-    // finds the first, which need not be ours — `zoom_drag_widgets.rs` pins that write against its own page.
+    // The promise is in the sentence the answer RETURNS. The label is not asserted here: a second window on the
+    // same shell leaves more than one `status-line` in this process (a closed window survives) and
+    // `common::status_text` finds the first, which need not be ours.
     assert!(
         applied.contains("Undo takes it back"),
-        "the status sentence Apply handed back promises the undo it owes: {applied}"
+        "the status sentence promises the undo it owes: {applied}"
     );
-    assert!(!nothing_behind_undo(&window), "and a snapshot is behind ↶");
     ui::line_step_button(&window, "undo-button")
         .expect("the toolbar drew undo-button")
         .emit_by_name::<()>("clicked", &[]);
     settle();
     assert_eq!(
         zoom_count(),
-        before,
+        0,
         "↶ pressed on the toolbar took the zoom back"
     );
     assert!(

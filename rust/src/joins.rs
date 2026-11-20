@@ -222,10 +222,11 @@ pub fn answer_join(
         );
     // "BEFORE gives way first", held to as well: words said twice, at the kept end of BEFORE and at the end of what
     // the answer takes from AFTER, go from BEFORE, so the later take keeps them.
-    let (drop_before, drop_after) = match later_take_keeps_repeat(shown_before, drop_before, shown_after, drop_after) {
-        Some(moved) if fits(join, moved) => moved,
-        _ => (drop_before, drop_after),
-    };
+    let (drop_before, drop_after) =
+        match later_take_keeps_repeat(shown_before, drop_before, shown_after, drop_after) {
+            Some(moved) if fits(join, moved) => moved,
+            _ => (drop_before, drop_after),
+        };
     if drop_before == 0 && drop_after == 0 {
         // Nothing removed: the two takes belong together as they stand, a whole answer.
         join.keep_join();
@@ -258,7 +259,10 @@ pub fn fixed_out_tails(words: &[Word]) -> Vec<usize> {
     ends.push(words.len());
     for end in ends {
         let mut index = end;
-        while index > 0 && words[index - 1].dropped && words[index - 1].source == words[end - 1].source {
+        while index > 0
+            && words[index - 1].dropped
+            && words[index - 1].source == words[end - 1].source
+        {
             index -= 1;
             out.push(index);
         }
@@ -296,7 +300,8 @@ pub fn said_once_before_restart(dropped: &[String], after: &[String]) -> usize {
     (1..dropped.len())
         .find(|at| {
             // An entry with no word of its own belongs to the one before it: no place to start from.
-            !bare_words(&dropped[*at..=*at]).is_empty() && bare_words(&dropped[*at..]).starts_with(&again)
+            !bare_words(&dropped[*at..=*at]).is_empty()
+                && bare_words(&dropped[*at..]).starts_with(&again)
         })
         // One word before the restart is a filler or the first word of the version given up, not something said
         // once: 09-rest, "…einfacher. Gut, fassen wir zusammen…" [CUT] "Fassen wir zusammen…" kept "Gut," (cut by hand),
@@ -346,8 +351,10 @@ pub fn later_take_keeps_repeat(
     }
     let repeat = &after_words[after_words.len() - longest..];
     // The repeat in whole entries on both sides: an entry timed as one cannot be cut in two.
-    let from_before = (1..=kept_before.len()).find(|n| bare_words(&kept_before[kept_before.len() - n..]) == repeat)?;
-    let from_after = (1..=taken_after.len()).find(|n| bare_words(&taken_after[taken_after.len() - n..]) == repeat)?;
+    let from_before = (1..=kept_before.len())
+        .find(|n| bare_words(&kept_before[kept_before.len() - n..]) == repeat)?;
+    let from_after = (1..=taken_after.len())
+        .find(|n| bare_words(&taken_after[taken_after.len() - n..]) == repeat)?;
     Some((drop_before + from_before, drop_after - from_after))
 }
 

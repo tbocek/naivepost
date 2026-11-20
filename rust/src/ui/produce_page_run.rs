@@ -80,13 +80,7 @@ pub(crate) fn finish_produce(
         let video = crate::layout::Tree::new(crate::startup::open_dir())
             .map(|t| t.final_video(container_name(parse_container(&s.container))))
             .unwrap_or_default();
-        let (win, st, prj, ct, set) = (
-            window.clone(),
-            s.clone(),
-            project.clone(),
-            cut,
-            settings,
-        );
+        let (win, st, prj, ct, set) = (window.clone(), s.clone(), project.clone(), cut, settings);
         let asked_on = window.clone();
         return crate::ui::produce_confirm::confirm_then(
             window,

@@ -75,7 +75,7 @@ flowchart LR
 | [F2.5](05-cut.md#f25-hush-and-mix-what-the-preview-hears) | Hush and mix | [05](05-cut.md) |
 | [F2.6](05-cut.md#f26-select) | Select | [05](05-cut.md) |
 | [F2.7](05-cut.md#f27-add-split-remove-) | Add, Split, Remove, ⌦ | [05](05-cut.md) |
-| [F2.8](05-cut.md#f28-trim-and-move) | Trim and move | [05](05-cut.md) |
+| [F2.8](05-cut.md#f28-trim) | Trim | [05](05-cut.md) |
 | [F2.9](05-cut.md#f29-copy-paste-lane) | Copy, Paste, Lane | [05](05-cut.md) |
 | [F2.10](05-cut.md#f210-cameras-and-hearing) | Cameras and hearing | [05](05-cut.md) |
 | [F2.11](05-cut.md#f211-folds-and-rows) | Folds and rows | [05](05-cut.md) |
@@ -87,7 +87,7 @@ flowchart LR
 | [F3.2](06-effects.md#f32-aspect-ratio) | Aspect ratio | [06](06-effects.md) |
 | [F3.3](06-effects.md#f33-speed-and-stop-by-hand) | Speed and stop by hand | [06](06-effects.md) |
 | [F3.4](06-effects.md#f34-text-caption-by-hand) | Text by hand | [06](06-effects.md) |
-| [F3.5](06-effects.md#f35-svg-drawing-by-hand) | SVG by hand | [06](06-effects.md) |
+| [F3.5](06-effects.md#f35-image-by-hand-svg-drawing-or-raster-picture) | Image (SVG drawing or raster picture) by hand | [06](06-effects.md) |
 | [F3.6](06-effects.md#f36-volume-by-hand) | Volume by hand | [06](06-effects.md) |
 | [F3.7](06-effects.md#f37-label-by-hand) | Label by hand | [06](06-effects.md) |
 | [F3.8](06-effects.md#f38-hold-move-resize-edit-remove) | Hold, move, resize, edit, remove an effect | [06](06-effects.md) |
@@ -95,6 +95,7 @@ flowchart LR
 | [F3.10](06-effects.md#f310-speeds-proposed-by-the-model) | Speeds proposed | [06](06-effects.md) |
 | [F3.11](06-effects.md#f311-decorations-proposed-by-the-model) | Decorations proposed | [06](06-effects.md) |
 | [F3.12](06-effects.md#f312-clamp-to-the-cut-as-applied) | Clamp effects to the cut | [06](06-effects.md) |
+| [F3.13](06-effects.md#f313-audio-shift-by-hand-new-2026-11-19) | Audio shift by hand (new) | [06](06-effects.md) |
 | [F4.1](07-narrate.md#f41--write-and-speak) | ▶ Write and speak | [07](07-narrate.md) |
 | [F4.2](07-narrate.md#f42-the-narration-call) | The narration call | [07](07-narrate.md) |
 | [F4.3](07-narrate.md#f43-fit-a-line-to-its-clip-the-renders-rule-mirrored-by-the-row-warnings) | Fit a line to its clip | [07](07-narrate.md) |

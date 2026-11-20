@@ -34,7 +34,6 @@ fn seg(s: f64, e: f64) -> Seg {
 }
 
 fn lane(name: &str, at: f64, dur: f64) -> Lane {
-    
     Lane {
         name: name.to_string(),
         src: "media/game.wav".to_string(),

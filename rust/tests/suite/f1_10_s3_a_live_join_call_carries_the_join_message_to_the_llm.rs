@@ -10,10 +10,10 @@
 #[path = "join_live_harness.rs"]
 mod harness;
 
-use harness::*;
-use serde_json::Value;
 use crate::suite::joined_answer;
+use harness::*;
 use joined_answer::chat;
+use serde_json::Value;
 
 #[test]
 fn f1_10_s3_a_live_join_call_carries_the_join_message_to_the_llm() {

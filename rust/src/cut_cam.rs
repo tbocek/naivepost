@@ -1,7 +1,5 @@
 //! F2.10 (Cameras and hearing) — `spec/05-cut.md` F2.10.
 
-use std::collections::BTreeMap;
-
 use crate::cut::{Cut, Seg};
 use crate::cut_hear;
 use crate::timeline::Recording;
@@ -122,17 +120,6 @@ pub fn name_plate(base: &str, shift: f64, off: f64) -> String {
         plate.push_str(&format!(" {shift:+.2} s"));
     }
     plate
-}
-
-/// F2.10 (the Prototype paragraph): a recording slid onto another row pins ONLY itself.
-pub fn pin_for_drag(
-    base: &str,
-    row: usize,
-    cut_rows: &BTreeMap<String, i32>,
-) -> BTreeMap<String, i32> {
-    let mut rows = cut_rows.clone();
-    rows.insert(base.to_string(), row as i32);
-    rows
 }
 
 /// F2.10 S3 (`A click on a row watches it in the preview until ▶ takes the preview back to the cut`): which row

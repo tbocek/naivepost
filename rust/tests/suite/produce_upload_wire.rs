@@ -751,7 +751,10 @@ fn f5_6_a_pick_over_an_instruction_points_at_no_refused_call() {
             "set_thumbnail_instruction",
             serde_json::json!({ "text": "brighter" }),
         )]),
-        tool_calls(&[("pick_frame", serde_json::json!({ "clip": 1, "offset": 1.0 }))]),
+        tool_calls(&[(
+            "pick_frame",
+            serde_json::json!({ "clip": 1, "offset": 1.0 }),
+        )]),
         tool_calls(&[("finish", serde_json::json!({}))]),
     ];
     let llm = FakeLlm::start(rounds);
@@ -780,7 +783,13 @@ fn f5_6_a_pick_over_an_instruction_points_at_no_refused_call() {
         .iter()
         .find(|answer| answer.contains("frame taken at"))
         .expect("pick_frame answered");
-    assert!(picked.contains("(brighter) is kept but nothing will be drawn"), "{picked}");
-    assert!(!picked.contains("set_thumbnail_instruction"), "names a call that is refused once a frame is picked: {picked}");
+    assert!(
+        picked.contains("(brighter) is kept but nothing will be drawn"),
+        "{picked}"
+    );
+    assert!(
+        !picked.contains("set_thumbnail_instruction"),
+        "names a call that is refused once a frame is picked: {picked}"
+    );
     assert!(collected.publish.own);
 }

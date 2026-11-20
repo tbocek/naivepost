@@ -234,8 +234,8 @@ fn sec_05_cut_1_screen_s11_the_seven_verbs_are_in_spec_order_with_insert_between
 
 #[test]
 fn sec_05_cut_1_screen_s12_the_effects_dropdown_holds_the_six_kinds_the_page_can_add() {
-    // §1 item 17: "✚ Effect ▾: ⊕ Zoom, ❝ Text, ▨ SVG, ⏩ Speed, 🔊 Volume, 🏷 Label".
-    assert_eq!(cut_screen::EFFECT_ITEMS.len(), 6);
+    // §1 item 17: "✚ Effect ▾: ⊕ Zoom, ❝ Text, ▨ SVG, ⏩ Speed, 🔊 Volume, 🏷 Label, ⇆ Audio shift" (F3.13 new).
+    assert_eq!(cut_screen::EFFECT_ITEMS.len(), 7);
     for item in &cut_screen::EFFECT_ITEMS {
         // The third field is the kind id, and a dropdown entry must not offer what the cut cannot hold:
         // `Fx::effect_kind` answers None for anything EffectKind::parse does not know.
@@ -259,10 +259,18 @@ fn sec_05_cut_1_screen_s12_the_effects_dropdown_holds_the_six_kinds_the_page_can
     // so listing one here would be a second door to the same record.
     let kinds: Vec<&str> = cut_screen::EFFECT_ITEMS.iter().map(|i| i.tip).collect();
     let unique: std::collections::HashSet<&str> = kinds.iter().copied().collect();
-    assert_eq!(unique.len(), 6, "six distinct kinds: {kinds:?}");
+    assert_eq!(unique.len(), 7, "seven distinct kinds: {kinds:?}");
     assert_eq!(
         kinds,
-        ["zoom", "text", "svg", "speed", "volume", "label"],
+        [
+            "zoom",
+            "text",
+            "svg",
+            "speed",
+            "volume",
+            "label",
+            "audioshift"
+        ],
         "in the order §1 writes them"
     );
 }

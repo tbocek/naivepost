@@ -1,15 +1,16 @@
 // F2.12 S4, the FORM'S PLACE AND ORDER — what this round's spec wording added: "Form in the form column
 // (right of the preview, IN PLACE OF THE IDLE READINGS), top to bottom: one entry per declared card field …;
 // radios …; sound tick …; Seconds", and §1's Form-column paragraph: a pinned heading (title left, ✕ at its
-// right end) "shown only while a form is open", the readings or the form in a scroller, and "every form ends
-// with its own buttons, left to right 'Insert it' (or 'Apply' when editing) and 'Cancel'".
+// right end) "shown only while a form is open", the readings or the form in a scroller. Since 2026-11-19 the form
+// is live like every effect form: it ends with its note, "Kept as you type — ↶ Undo takes the whole edit back.",
+// and has no 'Insert it' and no 'Cancel' (they sat below the band, where the user never saw them).
 //
 // The rules behind the form are `src/cut_insert.rs`'s and are proven by `cut_insert_card.rs`; the doors that
 // open it are proven by `insert_form_widgets.rs`. This file proves only where the drawn form sits and in what
 // order, through the named widgets the page built: `cut-form-frame` / `cut-form-heading` / `cut-form-title` /
 // `cut-form-close` / `cut-form-scroller` / `cut-form-footer` (see `src/ui/cut_form_frame.rs`), the idle grid
 // `cut-form`, the holder `insert-form`, and the form's own `insert-field-*`, `insert-mode-*`,
-// `insert-sound-tick`, `insert-seconds`, `insert-apply-button`, `insert-cancel-button`.
+// `insert-sound-tick`, `insert-seconds`, and the note `insert-form-footer`.
 //
 // One application, one `connect_activate`, exactly one `#[test]`: like `insert_form_widgets.rs`, these checks
 // mutate process-shared state (this window's insert slot, its held clip, the status line), so they run once in
@@ -101,21 +102,20 @@ fn open_form(window: &adw::ApplicationWindow) {
     settle();
     assert!(said.contains("column-card.svg"), "{said}");
     assert!(ui::insert_open().is_some(), "the form is open");
-    // §1's pinned heading names what is being placed. It goes through `cut_form_frame::open_form_title`, which
-    // spells its own wording ("insert <base>"), so that is the pair of facts asserted here rather than one
-    // hand-written string.
+    // §1's pinned heading says what the form stands on, as an effect form's does ("edit Image"): the file was placed
+    // by the choice, so it is "edit Insert"; the form's own first line names the file and where it went.
     let heading = common::find_named(window.upcast_ref(), "cut-form-title")
         .and_then(|w| w.downcast::<gtk::Label>().ok())
         .expect("the heading carries a title");
-    let words = heading.text().to_string();
-    assert!(
-        words.contains("column-card.svg"),
-        "the heading names the file being placed: {words:?}"
-    );
     assert_eq!(
-        words, "insert column-card.svg",
+        heading.text().as_str(),
+        "edit Insert",
         "in the frame's own wording"
     );
+    let first = common::find_named(window.upcast_ref(), "insert-heading")
+        .and_then(|w| w.downcast::<gtk::Label>().ok())
+        .expect("the form's first line");
+    assert_eq!(first.text().as_str(), "column-card.svg at 00:20");
 }
 
 /// S4: an open form sits IN THE COLUMN, IN PLACE OF the idle readings, inside its scroller.
@@ -221,67 +221,34 @@ fn check_the_form_rows_run_in_the_specs_order(app: &adw::Application) {
     window.close();
 }
 
-/// S4/§1: the buttons are the form's own, live in the pinned footer, apply first, and say "Insert it".
-fn check_the_buttons_are_the_forms_own_and_in_order(app: &adw::Application) {
+/// S4/§1 (2026-11-19): the form is live — it ends with its note, inside the column, and pins no footer of buttons.
+fn check_the_form_ends_with_its_note_and_pins_no_buttons(app: &adw::Application) {
     let window = cut_page(app, "buttons");
     open_form(&window);
-    // The column's pinned footer exists and is shown while a form is open; §1 also wants the form's own buttons
-    // IN it, which HEAD does not do -- see the note below on where those buttons actually live.
-    // The column still pins a footer (§1); for an INSERT the buttons go into the insert's own footer below the
-    // frame, so the frame's is what §A's idle column keeps hidden while this form is open.
     let footer = common::find_named(&window, "cut-form-footer").expect("the column pins a footer");
-    let insert_footer = common::find_named(&window, "insert-form-footer")
-        .expect("the insert has its own pinned footer");
     assert!(
-        footer.is_visible() || insert_footer.is_visible(),
-        "an open form pins the footer its buttons sit in"
+        !footer.is_visible(),
+        "the column's footer stays away: no form puts buttons in it"
     );
-    let apply = common::find_named(&window, "insert-apply-button")
-        .and_then(|w| w.downcast::<gtk::Button>().ok())
-        .expect("the form carries its apply button");
-    let cancel = common::find_named(&window, "insert-cancel-button")
-        .and_then(|w| w.downcast::<gtk::Button>().ok())
-        .expect("the form carries its cancel button");
-    // The buttons are the FORM's own and now sit in the PAGE's pinned footer for the insert — `insert-form-footer`,
-    // the box placed directly under the insert holder (the frame's `cut-form-footer` would sit ABOVE this form,
-    // so it cannot finish it). `proves` them here only that they are the form's pair and in §1's order;
-    // `f2_12_s4_footer_widgets.rs` is where the footer's own wiring is pinned.
-    let form = common::find_named(&window, "insert-form").expect("the form holder");
+    let form = common::find_named(&window, "insert-form")
+        .and_then(|w| w.downcast::<gtk::Box>().ok())
+        .expect("the form holder");
+    let column = common::find_named(&window, "cut-form-frame").expect("the column's own frame");
     assert!(
-        form.is_visible(),
-        "the form that owns these buttons is open"
+        holds(&column, form.upcast_ref()),
+        "the form is in the column"
     );
-    assert!(apply.is_visible(), "\"Insert it\" is drawn with the form");
-    assert!(cancel.is_visible(), "and \"Cancel\" beside it");
-    let order: Vec<String> = insert_footer
-        .observe_children()
-        .iter::<glib::Object>()
-        .flatten()
-        .filter_map(|c| c.downcast::<gtk::Widget>().ok())
-        .flat_map(|row| {
-            row.observe_children()
-                .iter::<glib::Object>()
-                .flatten()
-                .filter_map(|c| c.downcast::<gtk::Widget>().ok())
-                .map(|b| b.widget_name().to_string())
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    // The order is read off the FOOTER the buttons now sit in (the form body no longer ends with them):
-    // §1's left-to-right pair, "Insert it" then "Cancel".
-    let at = order
-        .iter()
-        .position(|n| n == "insert-apply-button")
-        .unwrap_or_else(|| panic!("the pinned footer drew no apply button: {order:?}"));
+    let note = common::find_named(&window, "insert-form-footer").expect("the form's note");
     assert_eq!(
-        order.get(at + 1).map(String::as_str),
-        Some("insert-cancel-button"),
-        "left to right: \"Insert it\" then \"Cancel\" (§1): {order:?}"
+        form.last_child().map(|last| last.widget_name().to_string()),
+        Some("insert-form-footer".to_string()),
+        "the note closes the form"
     );
-    assert_eq!(
-        apply.label().unwrap_or_default().as_str(),
-        "Insert it",
-        "an insert's apply button says \"Insert it\" (§1)"
+    assert!(note.is_visible());
+    assert!(
+        common::find_named(&window, "insert-apply-button").is_none()
+            && common::find_named(&window, "insert-cancel-button").is_none(),
+        "no \"Insert it\", no \"Cancel\""
     );
     RAN_BUTTONS.store(true, Ordering::SeqCst);
     window.close();
@@ -324,8 +291,8 @@ fn f2_12_s4_the_form_column_holds_the_form_in_order() {
         check_the_form_replaces_the_idle_readings(app);
         println!("CHECK 2 fields, then the three radios, then the sound tick, then Seconds");
         check_the_form_rows_run_in_the_specs_order(app);
-        println!("CHECK 3 \"Insert it\" + \"Cancel\" are the form's own, in the pinned footer, in that order");
-        check_the_buttons_are_the_forms_own_and_in_order(app);
+        println!("CHECK 3 the form ends with its live note and pins no buttons");
+        check_the_form_ends_with_its_note_and_pins_no_buttons(app);
         println!("CHECK 4 the pinned cross closes the form and brings the readings back");
         check_the_cross_goes_back_to_the_readings(app);
     });
@@ -339,7 +306,7 @@ fn f2_12_s4_the_form_column_holds_the_form_in_order() {
     );
     assert!(
         RAN_BUTTONS.load(Ordering::SeqCst),
-        "the footer-buttons check never ran"
+        "the note check never ran"
     );
     assert!(
         RAN_CROSS.load(Ordering::SeqCst),

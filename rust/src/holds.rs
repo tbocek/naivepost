@@ -98,18 +98,28 @@ pub fn holds(frames: &[(f64, f64)]) -> Vec<Hold> {
         if !(FREEZE_MIN_SECONDS - 1e-9..=FREEZE_MAX_SECONDS).contains(&seconds) {
             continue;
         }
-        let mut before: Vec<f64> = new[i.saturating_sub(JUMP_BEFORE_FRAMES)..i].iter().map(|n| n.2).collect();
+        let mut before: Vec<f64> = new[i.saturating_sub(JUMP_BEFORE_FRAMES)..i]
+            .iter()
+            .map(|n| n.2)
+            .collect();
         // Too little before it to say how the picture was moving: the first frames of a file.
         if before.len() < 3 {
             continue;
         }
         let moving = median(&mut before);
         // The encoder spreads the first new frame, so the jump is the larger of the first two.
-        let jump = new[i..(i + 2).min(new.len())].iter().map(|n| n.2).fold(0.0, f64::max);
+        let jump = new[i..(i + 2).min(new.len())]
+            .iter()
+            .map(|n| n.2)
+            .fold(0.0, f64::max);
         if jump < JUMP_FACTOR * moving {
             continue;
         }
-        out.push(Hold { at: from, seconds, late: to_index == from_index + 1 });
+        out.push(Hold {
+            at: from,
+            seconds,
+            late: to_index == from_index + 1,
+        });
     }
     out
 }
@@ -172,10 +182,20 @@ pub fn parse_tsv(text: &str) -> Vec<Hold> {
 /// and, when smoothing cannot help, what can.
 pub fn stutter_log(lane: &str, holds: &[Hold], length: f64) -> String {
     // The first of the longest: where to look first.
-    let worst = holds
-        .iter()
-        .copied()
-        .fold(Hold { at: 0.0, seconds: 0.0, late: false }, |worst, hold| if hold.seconds > worst.seconds { hold } else { worst });
+    let worst = holds.iter().copied().fold(
+        Hold {
+            at: 0.0,
+            seconds: 0.0,
+            late: false,
+        },
+        |worst, hold| {
+            if hold.seconds > worst.seconds {
+                hold
+            } else {
+                worst
+            }
+        },
+    );
     let mut line = format!(
         "!!! [{lane}] stutters: {} visible freeze(s), {:.0} a minute, up to {:.0} ms (the longest at {})",
         holds.len(),

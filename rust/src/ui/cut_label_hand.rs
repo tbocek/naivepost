@@ -1,4 +1,4 @@
-//! F3.7 🏷 Label by hand — the page half of the flow: the press, the form drawer, the Apply.
+//! F3.7 🏷 Label by hand — the page half of the flow: the press, the form drawer, the live answers.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -6,22 +6,19 @@ use gtk4 as gtk;
 use crate::cut;
 use crate::fx_label;
 use crate::shell::Page;
+use crate::ui::cut_form_live;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
-use crate::ui::window::{
-    find_status, find_widget_by_name, line_step_button, live_form_answer_is_undo,
-    live_form_refused, log_line, record_edit, refresh_effects_lane, save_insert_cut, selection,
-    trim_seconds, zoom_field_row,
-};
+use crate::ui::window::{find_widget_by_name, selection, trim_seconds, zoom_field_row};
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
-// --- F3.7 Label by hand: the press, the form, the Apply --------------------------------------------------
+// --- F3.7 Label by hand: the press, the form, the answers ------------------------------------------------
 //
 // The rule half lives in `src/fx_label.rs` (`press`/`Pressed`, `NO_SECONDS`, `NO_NAME`, `initial`/
 // `initial_at_line`, `LINE_SECONDS`/`MIN_SECONDS`/`NAME_MAX_CHARS`, `form_title`, `FORM_FIELDS`, `NAME_HELP`/
 // `LENGTH_HELP`, `Form`, `apply`, `label`/`placed_status`/`NOTHING_CHANGES`, `never_rendered`,
 // `fx_lane::drawn_paused`). What is here is only the state a press leaves behind and the widgets that show it — no
 // decision of its own. A label has no box and nothing to arm; unlike Volume it also has a second refusal, the
-// one for a missing NAME, which is why its Apply can fail twice over.
+// one for a missing NAME, which is why its answer can be refused twice over.
 
 fn cut_label_form_name() -> String {
     format!("label-form-{}", Page::Cut.label())
@@ -61,20 +58,26 @@ pub fn press_label_item(window: &adw::ApplicationWindow) -> String {
             };
             let title = fx_label::form_title(fx.t);
             show_label_form(window, &fx);
-            format!("{title} \u{2014} name it and \u{25b8} Apply marks it")
+            format!("{title} \u{2014} name it; the mark lands as you type")
         }
     }
 }
 
 pub(crate) fn close_label_form(window: &adw::ApplicationWindow) {
+    cut_form_live::end("label");
     set_label_form(None);
     if let Some(holder) = label_form_box_raw(window) {
         holder.set_visible(false);
     }
+    // The form is gone, so the pinned heading goes with it and the readings come back (as the zoom's does).
+    crate::ui::cut_form_frame::set_pinned(
+        window,
+        crate::ui::cut_form_frame::open_form_title().as_deref(),
+    );
 }
 
 /// F3.7 S3: draw the form "Label at m:ss" — the two fields in [`fx_label::FORM_FIELDS`]'s order on
-/// one row as `spec/img/06-label.png` lays them out, plus Apply / Cancel.
+/// one row as `spec/img/06-label.png` lays them out, and the note under them.
 pub(crate) fn show_label_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     // Hidden FIRST, before anything is touched: while invisible its children cannot read as
     // "already parented here" to a later pass, and the clear below then removes exactly what this
@@ -127,19 +130,20 @@ pub(crate) fn show_label_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
         &trim_seconds(fx.dur),
     ));
 
-    let buttons = super::cut_form_buttons::form_buttons_row("label");
-
+    // No Apply and no Cancel (F3.8 S5): every answer lands as it is given, and ↶ Undo is the way back.
     let footer = super::cut_form_buttons::form_note("label");
 
     holder.append(&heading);
     holder.append(&row);
-    holder.append(&buttons);
     holder.append(&footer);
     holder.set_visible(true);
     // Stored only now that the widgets exist and belong to THIS window: `label_form_open()` then always means
     // "there is a form on screen behind it", never "a value was parked somewhere".
     set_label_form(Some(label_form_of(fx)));
-    wire_label_buttons(window);
+    cut_form_live::begin(window, "label");
+    super::cut_form_buttons::wire_live_fields(window, "label", |win| {
+        let _ = land_label_form(win);
+    });
 }
 
 fn label_form_of(fx: &cut::Fx) -> fx_label::Form {
@@ -150,7 +154,7 @@ fn label_form_of(fx: &cut::Fx) -> fx_label::Form {
     }
 }
 
-/// F3.7 S2/S3: the form waiting on the page, before Apply.
+/// F3.7 S2/S3: the form open on the page, as its latest answer left it.
 pub fn label_form_open() -> Option<fx_label::Form> {
     CUT_PAGE.with(
         |CutPage {
@@ -199,16 +203,16 @@ pub(crate) fn label_entry_of(window: &adw::ApplicationWindow, name: &str) -> Opt
     find_widget_by_name(window.upcast_ref(), name).and_then(|w| w.downcast::<gtk::Entry>().ok())
 }
 
-/// F3.7 S2/S4: Apply. Reads the two fields back, hands them to [`fx_label::apply`] (which refuses an empty
-/// name first and the 0.4 s floor second, then clips the name to the tag's budget), and puts the result on the
-/// cut as ONE edit.
-pub fn press_label_apply(window: &adw::ApplicationWindow) -> String {
+/// F3.7 S2/S4: one answer. Reads the two fields back, hands them to [`fx_label::apply`] (which refuses an empty
+/// name first and the 0.4 s floor second, then clips the name to the tag's budget), and lands the result through
+/// [`cut_form_live::land`] — in place, or as the new mark the first valid answer creates.
+pub fn land_label_form(window: &adw::ApplicationWindow) -> String {
     if !label_form_owner(window) {
         return "no label form on this page \u{2014} mark a stretch or put the line down first"
             .to_string();
     }
     let Some(stored) = label_form_open() else {
-        return "no label to apply \u{2014} press \u{1f3f7} Label first".to_string();
+        return "no label form open \u{2014} press \u{1f3f7} Label first".to_string();
     };
     // A field that does not parse keeps what the form held rather than becoming 0: a half-typed
     // "1." must not collapse the marked moment.
@@ -226,87 +230,29 @@ pub fn press_label_apply(window: &adw::ApplicationWindow) -> String {
         name,
         dur: read("label-field-length", stored.dur),
     };
-    let effect = match fx_label::apply(&form) {
-        Ok(effect) => effect,
-        Err(reason) => {
-            log_line(&reason);
-            live_form_refused();
-            return reason;
+    set_label_form(Some(form.clone()));
+    match fx_label::apply(&form) {
+        Ok(effect) => {
+            let said = fx_label::placed_status(&effect);
+            cut_form_live::land(window, "label", effect, &said);
+            said
         }
-    };
-    let mut cut_ = crate::ui::window_preview::newest_review_cut();
-    cut_.fx.push(effect.clone());
-    save_insert_cut(&cut_);
-    // `record_edit`, NOT `seed_review_cut`: the addition must sit on the history so F2.13's ↶ takes
-    // it back.
-    live_form_answer_is_undo(window);
-    record_edit(window, &cut_);
-    refresh_effects_lane(window);
-    close_label_form(window);
-    let said = fx_label::placed_status(&effect);
-    log_line(&said);
-    said
+        Err(reason) => {
+            cut_form_live::refuse(window, "label", &reason);
+            reason
+        }
+    }
 }
 
-/// F3.7 S3: Cancel drops the form and changes nothing on the cut — no record pushed, no history written, so
-/// ↶ still points where it did before the press.
-pub fn press_label_cancel(window: &adw::ApplicationWindow) -> String {
-    close_label_form(window);
-    "left as it was \u{2014} nothing marked".to_string()
-}
-
-/// F3.7: Esc drops an open label form, and claims no other key. Returns `None` when nothing was open, or when
-/// this window is not the one holding it, so the key travels on.
+/// F3.7: Esc closes an open label form, and claims no other key; the mark stays as last written. Returns `None`
+/// when nothing was open, or when this window is not the one holding it, so the key travels on.
 pub fn press_label_esc(window: &adw::ApplicationWindow) -> Option<String> {
     if label_form_open().is_none() || !label_form_owner(window) {
         return None;
     }
-    Some(press_label_cancel(window))
-}
-
-fn keep_label_fields(window: &adw::ApplicationWindow) {
-    let Some(stored) = label_form_open() else {
-        return;
-    };
-    let read = |name: &str, keep: f64| -> f64 {
-        label_entry_of(window, name)
-            .map(|entry| entry.text().trim().to_string())
-            .and_then(|text| text.parse::<f64>().ok())
-            .unwrap_or(keep)
-    };
-    let dur = read("label-field-length", stored.dur);
-    let name = label_entry_of(window, "label-field-name")
-        .map(|entry| entry.text().to_string())
-        .unwrap_or_else(|| stored.name.clone());
-    set_label_form(Some(fx_label::Form {
-        dur,
-        name,
-        ..stored
-    }));
-    super::cut_form_buttons::say_kept(
-        window,
-        &format!("{} \u{2014} kept as you type", trim_seconds(dur)),
-    );
-}
-
-fn wire_label_buttons(window: &adw::ApplicationWindow) {
-    for (name, door) in [("label-apply-button", true), ("label-cancel-button", false)] {
-        if let Some(button) = line_step_button(window, name) {
-            let win = window.clone();
-            button.connect_clicked(move |_| {
-                let said = if door {
-                    press_label_apply(&win)
-                } else {
-                    press_label_cancel(&win)
-                };
-                if let Some(status_line) = find_status(win.upcast_ref()) {
-                    status_line.set_text(&said);
-                }
-            });
-        }
-    }
-    // F3.8 S5: the Name and Length entries land on a pause, like every other live form's.
-    super::cut_form_buttons::wire_live_fields(window, "label", keep_label_fields);
+    let said = cut_form_live::closed_words("label");
+    close_label_form(window);
+    Some(said)
 }
 
 /// Esc releases an open label form, wired after `set_content` like every other control. Claims

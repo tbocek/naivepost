@@ -304,21 +304,23 @@ fn f2_12_s4_one_hole_is_asked_for_once() {
     assert_eq!(bare[0].hint, "", "and says nothing about it");
 }
 
-/// F2.12 S4 — the three radios' wording, verbatim from §G: what the card DOES to the footage, said in full.
+/// F2.12 S4 — the radios' wording, short (2026-11-20: "less text"): what the card does, in a few words.
 #[test]
-fn f2_12_s4_the_three_radios_say_what_they_do() {
-    assert_eq!(
-        ins::BETWEEN_LABEL,
-        "Insert BETWEEN the footage \u{2014} the video gets longer by the card, nothing filmed is lost"
-    );
+fn f2_12_s4_the_radios_say_what_they_do_in_few_words() {
+    assert_eq!(ins::BETWEEN_LABEL, "Between \u{2014} the video gets longer");
     assert_eq!(
         ins::OVER_LABEL,
-        "Play OVER the footage \u{2014} the card replaces those seconds (the same as Remove)"
+        "Over the footage \u{2014} replaces those seconds"
     );
+    assert_eq!(ins::LANE_LABEL, "On a lane of its own");
     assert_eq!(
-        ins::LANE_LABEL,
-        "Put it on a LANE of its own \u{2014} a row of the band to cut to, and nothing is cut yet"
+        ins::FULL_LABEL,
+        "Over the footage \u{2014} fills the frame, sound plays on"
     );
+    assert_eq!(ins::OVERLAY_LABEL, "Overlay \u{2014} a box on the picture");
+    // A still: over the footage (the frame) or the overlay, nothing else.
+    assert!(!ins::between_offered(ins::Kind::Still));
+    assert!(ins::between_offered(ins::Kind::Video));
 }
 
 /// F2.12 S4 — `LANE … (video only)`: a still on a lane would be a row that never changes and an audio file has
@@ -384,14 +386,8 @@ fn f2_12_s4_the_sound_question_opens_only_when_it_has_an_answer() {
 /// F2.12 S4 — one stored flag, two sentences: the tick says what the mode makes true (§G's wording both ways).
 #[test]
 fn f2_12_s4_the_tick_says_whichever_sentence_the_mode_means() {
-    assert_eq!(
-        ins::tick_label(true),
-        "Play it SILENT \u{2014} the insert's own sound is not used"
-    );
-    assert_eq!(
-        ins::tick_label(false),
-        "Keep the sound running under it \u{2014} only the picture is replaced"
-    );
+    assert_eq!(ins::tick_label(true), "Silent");
+    assert_eq!(ins::tick_label(false), "Keep the sound under it");
     assert_eq!(ins::tick_label(true), ins::SILENT_LABEL);
     assert_eq!(ins::tick_label(false), ins::KEEP_LABEL);
 }
@@ -501,13 +497,15 @@ fn f2_12_s5_over_takes_exactly_those_seconds() {
 }
 
 /// F2.12 S5 — a card over a hole is drawn over nothing: it covers only the footage that is there, so an insert
-/// never becomes a scene out of thin air.
+/// never becomes a scene out of thin air. With no footage at all under it the press is refused in words and the cut
+/// is left as it was (2026-11-19: it said "inserted" and placed nothing).
 #[test]
 fn f2_12_s5_over_a_hole_covers_no_footage() {
     let mut cut = footage(&[(0.0, 30.0)]);
-    ins::place(&mut cut, CARD, 40.0, ins::Mode::Over, 4.0, false).unwrap();
-    let cards: Vec<&Seg> = cut.segs.iter().filter(|seg| !seg.ins.is_empty()).collect();
-    assert!(cards.is_empty(), "there was no picture to put it over");
+    let before = cut.clone();
+    let refused = ins::place(&mut cut, CARD, 40.0, ins::Mode::Over, 4.0, false);
+    assert_eq!(refused, Err(ins::nothing_under(CARD, 40.0)));
+    assert_eq!(cut, before, "there was no picture to put it over");
 }
 
 /// F2.12 S5 — `sound → over kept footage`, one piece per stretch, each carrying its own part of the file; the

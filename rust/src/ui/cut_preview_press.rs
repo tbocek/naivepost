@@ -50,23 +50,58 @@ pub fn overlay_under_pointer(
         .map(|(index, _)| index)
 }
 
-/// Which TEXT record a press at `from` has grabbed, as its index into `cut.fx` and its box in the fitted px
-/// (§F3.4 S5; an svg box is F3.5's to move), filtered by `fx_lane::drawn_paused` like [`overlay_under_pointer`].
-fn text_box_under(
+/// A box in the picture's px: x, y, width, height.
+type PxBox = (f64, f64, f64, f64);
+
+/// Which caption or drawing a press at `from` has grabbed, as its index into `cut.fx`, its kind and its box in the
+/// picture's px (§F3.4 S5, §F3.5), filtered by `fx_lane::drawn_paused` like [`overlay_under_pointer`].
+fn box_under(
     cut_: &Cut,
     at: f64,
     fit: (f64, f64),
     at_px: (f64, f64),
-) -> Option<(usize, (f64, f64, f64, f64))> {
+) -> Option<(usize, EffectKind, PxBox)> {
     let index = overlay_under_pointer(cut_, at, fit, at_px)?;
     let effect = cut_.fx.get(index)?;
-    (effect.kind == "text").then(|| (index, box_of(effect, EffectKind::Text, fit)))
+    let kind = effect.effect_kind()?;
+    Some((index, kind, box_of(effect, kind, fit)))
 }
-/// §F3.4 S5 (`On the preview a box moves … and resizes`): the release that edits a PLACED caption. `None` for
-/// every press that is not this one's: anything armed (the arm owns the press), a held effect (F3.8's grip),
-/// or travel under `fx_zoom::DRAG_MIN_PX` on either axis (the click [`play_toggle_on_click`] answers).
-/// Otherwise the box is moved (interior) or resized (within `fx_text::EDGE_GRIP_PX` of an edge) through
-/// `ui::nudge_text_box` / `ui::drag_text_edge`, which write the history step, so one ↶ takes it back.
+
+/// The box a gesture from `from` to `to` (picture px) leaves, through the rules a caption's box keeps
+/// (`fx_text::grab_edge`, `move_box`, `resize_box`, each kept inside the picture by `Box_::clamp`): within
+/// `EDGE_GRIP_PX` of an edge that edge travels as far as the hand did, inside the box the whole box does. The
+/// edge it took, or `None` for a move.
+fn edited_box(
+    effect: &crate::cut::Fx,
+    from: (f64, f64),
+    to: (f64, f64),
+    fit: (f64, f64),
+) -> (fx_text::Box_, Option<fx_text::Edge>) {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let box_ = record_box(effect);
+    let box_px = box_.to_px(fit.0, fit.1);
+    let (x, y, w, h) = box_px;
+    match fx_text::grab_edge(box_px, from) {
+        Some(edge) => {
+            let to_px = match edge {
+                fx_text::Edge::Left => x + dx,
+                fx_text::Edge::Right => x + w + dx,
+                fx_text::Edge::Top => y + dy,
+                fx_text::Edge::Bottom => y + h + dy,
+            };
+            (fx_text::resize_box(box_, edge, to_px, fit), Some(edge))
+        }
+        None => (fx_text::move_box(box_, (dx, dy), fit), None),
+    }
+}
+
+/// §F3.4 S5 / §F3.5 / §F3.8 S3 (`On the preview a box moves … and resizes`): the release that edits a PLACED
+/// caption or drawing. `None` for every press that is not this one's: anything armed (the arm owns the press), a
+/// held effect (F3.8's grip), or travel under `fx_zoom::DRAG_MIN_PX` on either axis (the click
+/// [`play_toggle_on_click`] answers). `from`/`to` are in the picture's px and `fit` is its displayed size
+/// ([`crate::ui::cut_preview_frame::pointer_on_picture`], the mapping a zoom's box shares). The new box lands
+/// through the record's open form when there is one (its ↶ step), else as a step of its own
+/// ([`cut_text_hand::write_text_record`], [`cut_svg::write_svg_record`]).
 pub fn box_edit_on_release(
     win: &adw::ApplicationWindow,
     at: f64,
@@ -88,23 +123,30 @@ pub fn box_edit_on_release(
         return None;
     }
     let cut_ = crate::ui::window_preview::newest_review_cut();
-    let (index, box_) = text_box_under(&cut_, at, fit, from)?;
-    match fx_text::grab_edge(box_, from) {
-        Some(edge) => Some(match edge {
-            // A vertical edge travels on x, a horizontal one on y; the axes are independent (§S5).
-            fx_text::Edge::Left | fx_text::Edge::Right => {
-                cut_text_hand::drag_text_edge(win, Some(index), edge, to.0)
-            }
-            fx_text::Edge::Top | fx_text::Edge::Bottom => {
-                cut_text_hand::drag_text_edge(win, Some(index), edge, to.1)
-            }
-        }),
-        None => Some(cut_text_hand::nudge_text_box(win, Some(index), (dx, dy))),
+    let (index, kind, _) = box_under(&cut_, at, fit, from)?;
+    let mut record = cut_.fx.get(index)?.clone();
+    let (edited, edge) = edited_box(&record, from, to, fit);
+    let (cx, cy, hf, wf) = edited.stored();
+    record.cx = Some(cx);
+    record.cy = Some(cy);
+    record.hf = Some(hf);
+    record.wf = Some(wf);
+    match kind {
+        EffectKind::Svg => cut_svg::write_svg_record(win, index, &record),
+        _ => cut_text_hand::write_text_record(win, index, &record),
     }
+    let label = crate::fx_record::label_of(kind);
+    let said = match edge {
+        Some(_) => crate::fx_band::resized(label),
+        None => crate::fx_band::moved(label),
+    };
+    crate::ui::window_logs::log_line(&said);
+    Some(said)
 }
 
 /// Where the same gesture would land the box, without writing anything: what the drag-update shows (snapped,
-/// with snap lines, see [`crate::ui::cut_preview_frame::note_edit`]). Same three refusals as [`box_edit_on_release`].
+/// with snap lines, see [`crate::ui::cut_preview_frame::note_edit`]), in the picture's px. Same three refusals as
+/// [`box_edit_on_release`].
 pub fn box_edit_preview(
     at: f64,
     fit: (f64, f64),
@@ -123,23 +165,12 @@ pub fn box_edit_preview(
         return None;
     }
     let cut_ = crate::ui::window_preview::newest_review_cut();
-    let (_, box_) = text_box_under(&cut_, at, fit, from)?;
-    // Measured against the FITTED picture, which every overlay on this panel is (`set_measure_overlay` in `cut_preview_panel`).
-    let box_ = fx_text::Box_::from_px(box_.0, box_.1, box_.2, box_.3, fit.0, fit.1);
-    let moved = match fx_text::grab_edge(box_.to_px(fit.0, fit.1), from) {
-        Some(edge) => fx_text::resize_box(
-            box_,
-            edge,
-            if matches!(edge, fx_text::Edge::Left | fx_text::Edge::Right) {
-                to.0
-            } else {
-                to.1
-            },
-            fit,
-        ),
-        None => fx_text::move_box(box_, (dx, dy), fit),
-    };
-    Some(moved.to_px(fit.0, fit.1))
+    let (index, _, _) = box_under(&cut_, at, fit, from)?;
+    Some(
+        edited_box(cut_.fx.get(index)?, from, to, fit)
+            .0
+            .to_px(fit.0, fit.1),
+    )
 }
 
 /// An overlay's box in the fitted picture's px: a caption's is `cut_preview_caption`'s (where its words were
@@ -148,6 +179,12 @@ fn box_of(effect: &crate::cut::Fx, kind: EffectKind, fit: (f64, f64)) -> (f64, f
     if kind == EffectKind::Text {
         return cut_preview_caption::box_of(effect, fit);
     }
+    record_box(effect).to_px(fit.0, fit.1)
+}
+
+/// A caption's or drawing's box as its record stores it (a missing fraction is the lower third's, as the painter
+/// reads it).
+fn record_box(effect: &crate::cut::Fx) -> fx_text::Box_ {
     let (cx, cy) = effect.centre();
     let default = fx_text::LOWER_THIRD;
     fx_text::Box_ {
@@ -156,7 +193,6 @@ fn box_of(effect: &crate::cut::Fx, kind: EffectKind, fit: (f64, f64)) -> (f64, f
         wf: effect.wf.unwrap_or(default.wf),
         hf: effect.hf.unwrap_or(default.hf),
     }
-    .to_px(fit.0, fit.1)
 }
 
 /// The click on the picture (§05-cut F2.1 S2, §06 F3.1 after S5, F3.4 S5): a press and release that never

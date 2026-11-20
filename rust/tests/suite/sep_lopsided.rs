@@ -238,7 +238,12 @@ fn p_eng_seplopsideddb_s5_wiring_and_neighbours_by_home_not_by_number() {
     let quiet =
         params::find("P.machine.silenceThresholdDB").expect("silenceThresholdDB is catalogued");
     assert_eq!(quiet.from, "asr::QUIET_DB");
-    const { assert!(asr::QUIET_DB < 0.0, "the silence threshold is an absolute level below zero") };
+    const {
+        assert!(
+            asr::QUIET_DB < 0.0,
+            "the silence threshold is an absolute level below zero"
+        )
+    };
     const {
         assert!(
             separate::LOPSIDED_DB > 0.0,

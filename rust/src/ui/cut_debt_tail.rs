@@ -1,7 +1,4 @@
-//! §06-effects#2-the-lane-and-the-preview — the dashed debt tail on a lane bar.
-
-use adw::prelude::*;
-use gtk4 as gtk;
+//! §06-effects#2-the-lane-and-the-preview — the dashed debt tail on an effect's bar on the band.
 
 use crate::cut::{Cut, Fx, Seg};
 use crate::cut_hear;
@@ -57,31 +54,42 @@ fn is_insert(clip: &Seg, _effect: &Fx) -> bool {
     !clip.ins.is_empty()
 }
 
-pub fn wear_tail(
-    bar: &gtk::Widget,
-    cut: &Cut,
-    index: usize,
-    t: f64,
-    recordings: &[timeline::Recording],
-) {
-    let held_classes = bar.css_classes();
-    let mut classes: Vec<&str> = held_classes
-        .iter()
-        .map(|class| class.as_str())
-        .filter(|class| *class != "fx-debt-tail")
-        .collect();
-    if tail_open(cut, index, t, recordings) {
-        classes.push("fx-debt-tail");
-    }
-    bar.set_css_classes(&classes);
+/// The records of the band's `scene` whose bars wear the tail at the line (the one the effects lane has always read,
+/// `cut_lane::paste_line`): what the band paints
+/// (`cut_tracks_draw::draw_effects_lane`) and what a check reads ([`on_band`]).
+pub fn owed(scene: &crate::ui::cut_tracks::Scene) -> Vec<usize> {
+    let cut = Cut {
+        segs: scene.segs.clone(),
+        fx: scene.fx.clone(),
+        ..Default::default()
+    };
+    (0..cut.fx.len())
+        .filter(|index| {
+            tail_open(
+                &cut,
+                *index,
+                crate::ui::cut_lane::paste_line(),
+                &scene.recordings,
+            )
+        })
+        .collect()
 }
 
-pub fn css() -> String {
+/// [`owed`] for the band this window shows now.
+pub fn on_band() -> Vec<usize> {
+    owed(&crate::ui::cut_view::band_scene_for())
+}
+
+/// The tail on the band's bar (`cut_tracks_draw::draw_effects_lane`): its right edge dashed in the held effect's
+/// violet, 2 px. Until 2026-11-20 it was the right border of the bar in the strip under the preview, which is gone.
+pub fn paint(cr: &cairo::Context, (x, y, w, h): (f64, f64, f64, f64)) {
     let violet = fx_lane::HELD_OUTLINE;
-    format!(
-        ".fx-debt-tail {{ border-right: 2px dashed rgba({}, {}, {}, 1.0); }}\n",
-        (violet[0] * 255.0).round() as i32,
-        (violet[1] * 255.0).round() as i32,
-        (violet[2] * 255.0).round() as i32
-    )
+    let _ = cr.save();
+    cr.set_source_rgba(violet[0], violet[1], violet[2], 1.0);
+    cr.set_line_width(2.0);
+    cr.set_dash(&[3.0, 2.0], 0.0);
+    cr.move_to(x + w - 1.0, y);
+    cr.line_to(x + w - 1.0, y + h);
+    let _ = cr.stroke();
+    let _ = cr.restore();
 }

@@ -70,7 +70,7 @@ fn close(window: adw::ApplicationWindow) {
     settle();
 }
 
-/// F3.8 S3: refreshed four times, then one click on the first ✕: exactly one effect gone.
+/// F3.8 S3: refreshed four times, then one click on the first bar's round ✕ on the band: exactly one effect gone.
 fn check_one_kill_removes_one_effect(app: &adw::Application) {
     let seeded = Cut {
         fx: vec![wide_zoom(20.0), wide_zoom(40.0), wide_zoom(60.0)],
@@ -81,7 +81,7 @@ fn check_one_kill_removes_one_effect(app: &adw::Application) {
         ui::refresh_effects_lane(&window);
         settle();
     }
-    common::click(&window, "fx-remove-0");
+    common::click_effect_cross(&window, 0);
     assert_eq!(
         ui::window_preview::newest_review_cut().fx.len(),
         2,

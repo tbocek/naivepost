@@ -996,10 +996,9 @@ fn s1e_the_page_names_no_extra_heading_and_shows_its_controls(app: &adw::Applica
     let window = window(app, "Prepare");
     // (a) Nothing drawn ABOVE the page's first control. `add-sources-menu` is badge 9's first widget,
     // so anything painted higher than it is something §1 does not list.
-    let add_y =
-        ui::window_shot::bounds_in_window_for_test(window.upcast_ref(), "add-sources-menu")
-            .expect("badge 9's first control is drawn")
-            .1;
+    let add_y = ui::window_shot::bounds_in_window_for_test(window.upcast_ref(), "add-sources-menu")
+        .expect("badge 9's first control is drawn")
+        .1;
     // (a) Nothing on the VISIBLE page above its first control. Only widgets inside `page-scroll-Prepare`
     // count: the window also holds every other page, and a hidden one reports a stale position.
     let scroll = common::widget_in(window.upcast_ref(), "page-scroll-Prepare")

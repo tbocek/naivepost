@@ -27,6 +27,12 @@ pub struct Clamped {
 pub fn clamp_to_cut(cut: &Cut) -> Clamped {
     let mut out = Clamped::default();
     for fx in &cut.fx {
+        // F3.13: an audio shift names a camera, not footage seconds — every scene of it, or the scene its start
+        // reaches, whichever survives — so the cut never leaves it without a home and it is kept as it is.
+        if crate::fx_audio_shift::is_shift(fx) {
+            out.kept.push(fx.clone());
+            continue;
+        }
         let Some(kept) = clamp_one(fx, &cut.segs) else {
             out.dropped += 1;
             out.dropped_lines.push(crate::cut_clamp_line::describe(fx));
@@ -105,7 +111,8 @@ fn clamp_one(fx: &Fx, segs: &[cut::Seg]) -> Option<Fx> {
             | EffectKind::Text
             | EffectKind::Svg
             | EffectKind::Volume
-            | EffectKind::Label,
+            | EffectKind::Label
+            | EffectKind::AudioShift,
         ) => {}
         Some(EffectKind::Speed) => {
             if !fx_record::is_stop(fx) {

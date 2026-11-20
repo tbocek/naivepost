@@ -75,9 +75,9 @@ The timeline is the first place this applies. Its components, each with its own 
 |---|---|---|
 | ruler | seconds of footage (a gap between recordings is no jump), folds as seams | a press: put the line there |
 | selection band | kept scenes (green), the selection (blue), fold badges | add / drop / resize a scene, select, fold |
-| camera row | one camera's pictures, recording edges (amber), a whole take a join removed (yellow), the lens | pick up, slide, select footage, watch this row |
+| camera row | one camera's pictures, recording edges (amber), a whole take a join removed (yellow), the lens | pick up, select footage, watch this row |
 | sound strip | a recording's own sound under its pictures | select that recording's sound |
-| recorders' lane | one separate recording or extra track, speaker badges | slide it, silence it in a scene |
+| recorders' lane | one separate recording or extra track, speaker badges | silence it in a scene |
 | effects lane | effect bars in rows | hold, move, resize, open, remove an effect |
 | gutter | per-row and per-lane switches, row ✕ | hear / silence a lane for the cut, close a row |
 | playhead | the red line | — |

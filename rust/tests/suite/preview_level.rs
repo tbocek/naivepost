@@ -29,13 +29,33 @@ fn f2_5_s6a_a_quiet_recording_is_played_louder() {
 #[test]
 fn f2_5_s6a_each_second_takes_the_gain_of_its_own_recording() {
     let levels = [
-        Level { from: 0.0, to: 77.0, gain: 4.0 },
-        Level { from: 81.0, to: 281.0, gain: 2.5 },
-        Level { from: 280.0, to: 300.0, gain: 1.0 },
+        Level {
+            from: 0.0,
+            to: 77.0,
+            gain: 4.0,
+        },
+        Level {
+            from: 81.0,
+            to: 281.0,
+            gain: 2.5,
+        },
+        Level {
+            from: 280.0,
+            to: 300.0,
+            gain: 1.0,
+        },
     ];
     assert_eq!(preview_level::gain_in(&levels, 10.0), 4.0);
-    assert_eq!(preview_level::gain_in(&levels, 79.0), 1.0, "between two recordings nothing is raised");
+    assert_eq!(
+        preview_level::gain_in(&levels, 79.0),
+        1.0,
+        "between two recordings nothing is raised"
+    );
     assert_eq!(preview_level::gain_in(&levels, 100.0), 2.5);
-    assert_eq!(preview_level::gain_in(&levels, 280.5), 1.0, "where two overlap, the one that started last");
+    assert_eq!(
+        preview_level::gain_in(&levels, 280.5),
+        1.0,
+        "where two overlap, the one that started last"
+    );
     assert_eq!(preview_level::gain_in(&[], 5.0), 1.0);
 }

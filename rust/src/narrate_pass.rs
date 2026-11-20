@@ -579,11 +579,44 @@ pub fn effect_tag(effect: &Fx) -> Option<(&'static str, String)> {
         )),
         "svg" => Some((
             "GRAPHIC",
-            if text.is_empty() {
+            if text.is_empty() && effect.fill {
+                // F2.12 S5 (2026-11-19): a still filling the frame stands in for the camera's picture.
+                "a still picture fills the frame here, the camera's sound plays on".to_string()
+            } else if text.is_empty() {
                 "a graphic is burned over the picture".to_string()
             } else {
                 text.to_string()
             },
+        )),
+        // F3.13: passed like every kind (§12 #29), in words: a sync correction, nothing the viewer sees change.
+        crate::fx_audio_shift::KIND if effect.delay.abs() < 0.0005 => Some((
+            "AUDIO SHIFT",
+            format!(
+                "{} plays as filmed from here, sound and picture together",
+                crate::fx_audio_shift::camera_name(effect.cam)
+            ),
+        )),
+        crate::fx_audio_shift::KIND => Some((
+            "AUDIO SHIFT",
+            format!(
+                "the {} of {} is moved {} to match its {}",
+                if crate::fx_audio_shift::moves_of(&effect.moves)
+                    == crate::fx_audio_shift::MOVES_SOUND
+                {
+                    "sound"
+                } else {
+                    "picture"
+                },
+                crate::fx_audio_shift::camera_name(effect.cam),
+                crate::fx_audio_shift::shift_label(effect),
+                if crate::fx_audio_shift::moves_of(&effect.moves)
+                    == crate::fx_audio_shift::MOVES_SOUND
+                {
+                    "picture"
+                } else {
+                    "sound"
+                }
+            ),
         )),
         other => Some((
             "EFFECT",

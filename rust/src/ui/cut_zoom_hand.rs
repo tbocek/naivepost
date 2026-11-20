@@ -30,6 +30,7 @@ pub fn preview_press(
     at: f64,
     box_under_pointer: Option<usize>,
     drawn: Option<fx_zoom::Rect>,
+    fit: (f64, f64),
 ) -> Pressed {
     if zoom_armed() {
         return Pressed::Silent;
@@ -57,8 +58,8 @@ pub fn preview_press(
     let marked = marked_band_at(at);
     let form = fx_zoom::form_from_drag(
         drawn,
-        PREVIEW_PANEL_W,
-        PREVIEW_PANEL_H,
+        fit.0,
+        fit.1,
         at,
         marked,
         &cut_.fx,
@@ -67,19 +68,23 @@ pub fn preview_press(
     );
     // The page's own door claims the form's ownership, draws the holder and shows it, in that order.
     window::show_zoom_form(win, &form);
+    // The drawn box IS the first answer: the zoom lands now, so the promise in the status is kept.
+    let status = window::land_zoom_form(win);
     settle_plate(win, at);
-    Pressed::Framed {
-        status: fx_zoom::placed_status(at, form.stay),
-    }
+    Pressed::Framed { status }
 }
 
-/// F3.1, after S5: the release of a preview drag, the page's caller for [`preview_press`]; `at` is the second a zoom drawn there would run from. Returns the status sentence, or empty when this is not a framing question (playing, or under the floor), so the page falls back to its §S2 refusal.
-pub fn press_on_release(win: &adw::ApplicationWindow, from: (f64, f64), to: (f64, f64)) -> String {
+/// F3.1, after S5: the release of a preview drag, the page's caller for [`preview_press`]; `at` is the second a zoom drawn there would run from. `from`/`to` are in the picture's px and `fit` is its displayed size ([`cut_preview_frame::pointer_on_picture`]). Returns the status sentence, or empty when this is not a framing question (playing, or under the floor), so the page falls back to its §S2 refusal.
+pub fn press_on_release(
+    win: &adw::ApplicationWindow,
+    from: (f64, f64),
+    to: (f64, f64),
+    fit: (f64, f64),
+) -> String {
     let cut_ = crate::ui::window_preview::newest_review_cut();
     let at = crate::ui::cut_lane::paste_line();
-    let fit = cut_preview_frame::fit_size_of(PREVIEW_PANEL_W, PREVIEW_PANEL_H);
     let drawn = fx_zoom::free_rectangle(from, to);
-    match preview_press(win, at, box_under_pointer(&cut_, at, fit, from), drawn) {
+    match preview_press(win, at, box_under_pointer(&cut_, at, fit, from), drawn, fit) {
         Pressed::Silent => String::new(),
         Pressed::Held { status } | Pressed::Framed { status } => status,
     }
@@ -118,10 +123,11 @@ pub fn box_under_pointer(cut_: &Cut, at: f64, fit: (f64, f64), at_px: (f64, f64)
 /// `None` when anything is armed, a lane effect is held (F3.8), or travel is under [`fx_zoom::DRAG_MIN_PX`] on both axes.
 /// [`fx_text::grab_edge`] (`EDGE_GRIP_PX`, 8 px) decides MOVE vs RESIZE: near a line sizes it, interior slides the frame.
 /// - MOVE shifts the centre by the travel;
-/// - TOP/BOTTOM sizes `hf` (a full-width slice: width IS height) and keeps the opposite edge, moving the centre by half the change;
+/// - TOP/BOTTOM moves that edge by the vertical travel and sizes `hf` (the width follows the cut's shape), keeping the opposite edge, so the centre moves by half the change;
 /// - LEFT/RIGHT has nothing to size; a horizontal pull slides the centre sideways.
 ///
-/// Fractions go through [`fx_zoom::clamp_rect`], like the form. The write is [`ui::record_edit`] on a copy of the cut with ONE record replaced (Apply's door): one ↶ takes it back alone.
+/// `from`/`to` are in the picture's px and `fit` is the picture's displayed size, as [`cut_preview_frame::pointer_on_picture`] maps a pointer (2026-11-19: the panel's px divided by a pinned 240 x 135 stored boxes off the picture).
+/// Fractions go through [`fx_zoom::keep_inside`]: the box stays inside the picture, its height at most the picture's. With the zoom form open on this record the box lands through the form's door ([`ui::land_zoom_form`], F3.8 S5: the visit's one ↶); otherwise the write is [`ui::record_edit`] on a copy of the cut with ONE record replaced: one ↶ takes the gesture back alone.
 pub fn zoom_box_edit_on_release(
     window: &adw::ApplicationWindow,
     at: f64,
@@ -146,9 +152,10 @@ pub fn zoom_box_edit_on_release(
         Some(fx_text::Edge::Top) | Some(fx_text::Edge::Bottom) => {
             let was_y = box_px.1;
             let was_bottom = box_px.1 + box_px.3;
+            // The edge travels as far as the hand did: a press a few px inside the line does not jump it to the pointer.
             let target = match edge {
-                Some(fx_text::Edge::Top) => to.1,
-                _ => to.1,
+                Some(fx_text::Edge::Top) => was_y + dy,
+                _ => was_bottom + dy,
             };
             let kept = match edge {
                 // A slice flipped past its opposite edge is clamped back to its starting frame.
@@ -169,21 +176,25 @@ pub fn zoom_box_edit_on_release(
                     _ => was_y,
                 })
                 / (2.0 * fit.1);
-            fx_zoom::clamp_rect(hf, camera.cx, cy)
+            fx_zoom::keep_inside(hf, camera.cx, cy)
         }
         // A horizontal edge of a full-width slice has no width to take.
-        Some(_) => fx_zoom::clamp_rect(camera.hf, camera.cx + dx / fit.0, camera.cy),
-        None => fx_zoom::clamp_rect(camera.hf, camera.cx + dx / fit.0, camera.cy + dy / fit.1),
+        Some(_) => fx_zoom::keep_inside(camera.hf, camera.cx + dx / fit.0, camera.cy),
+        None => fx_zoom::keep_inside(camera.hf, camera.cx + dx / fit.0, camera.cy + dy / fit.1),
     };
     let (hf, cx, cy) = moved;
-    let mut edited = cut_.clone();
-    let mut changed = record.clone();
-    changed.hf = Some(hf);
-    changed.cx = Some(cx);
-    changed.cy = Some(cy);
-    edited.fx[index] = changed;
-    record_edit(window, &edited);
-    crate::ui::refresh_effects_lane(window);
+    // A box already against the edge it was pushed at moves nowhere: nothing to write, no step to spend.
+    let unchanged = (record.hf, record.cx, record.cy) == (Some(hf), Some(cx), Some(cy));
+    if !unchanged && !land_box_in_open_form(window, record, (hf, cx, cy)) {
+        let mut edited = cut_.clone();
+        let mut changed = record.clone();
+        changed.hf = Some(hf);
+        changed.cx = Some(cx);
+        changed.cy = Some(cy);
+        edited.fx[index] = changed;
+        record_edit(window, &edited);
+        crate::ui::refresh_effects_lane(window);
+    }
     let label = crate::fx_record::label_of(crate::cut::EffectKind::Zoom);
     let said = match edge {
         Some(fx_text::Edge::Top) | Some(fx_text::Edge::Bottom) => crate::fx_band::resized(label),
@@ -191,6 +202,29 @@ pub fn zoom_box_edit_on_release(
     };
     crate::ui::window_logs::log_line(&said);
     Some(said)
+}
+
+/// F3.8 S5: the zoom form open on `record` takes the new box as its answer and lands it through the live-form door,
+/// so the form, the lane and the preview show it at once and the visit keeps its one ↶. `false` when no zoom form is
+/// open on that record (the caller writes the gesture as its own step).
+fn land_box_in_open_form(
+    window: &adw::ApplicationWindow,
+    record: &crate::cut::Fx,
+    (hf, cx, cy): (f64, f64, f64),
+) -> bool {
+    let aimed = crate::ui::cut_form_live::target()
+        .filter(|target| target.kind == "zoom")
+        .and_then(|target| target.record)
+        .is_some_and(|aimed| aimed == *record);
+    let Some(mut form) = zoom_form_open().filter(|_| aimed && ui::zoom_form_owner(window)) else {
+        return false;
+    };
+    form.cx = cx;
+    form.cy = cy;
+    form.hf = hf;
+    set_zoom_form(Some(form));
+    let _ = ui::land_zoom_form(window);
+    true
 }
 
 /// §F3.1's plate is the ZOOM's; the sound-debt plate is `fx_lane::plate_for`'s (§2 lists both).
@@ -365,7 +399,7 @@ pub fn zoom_form_open() -> Option<fx_zoom::Form> {
     )
 }
 
-/// Store or drop the pending form; dropping is Apply and Cancel, and visibility follows in `ui::show_zoom_form`.
+/// Store or drop the open form; dropping is ✕ and Esc ([`ui::close_zoom_form`]), and visibility follows in `ui::show_zoom_form`.
 pub fn set_zoom_form(form: Option<fx_zoom::Form>) {
     CUT_PAGE.with(
         |CutPage {
@@ -384,7 +418,7 @@ pub fn preview_panel(window: &adw::ApplicationWindow) -> Option<gtk::Widget> {
     ui::find_widget_by_name(&content, "preview-panel")
 }
 
-/// F3.1 S2: the box came off the preview, now what? The seam for the gesture AND the widget test, like F2.12's `insert_chosen_with_length`; the source size is handed in (no ffprobe headless); every answer is `fx_zoom`'s. `marked` is `None` as no live marking seam reaches the Cut page (see `tests/suite/cut_zoom_by_hand.rs::f3_1_s3_defaults`).
+/// F3.1 S2: the box came off the preview, now what? The seam for the gesture AND the widget test, like F2.12's `insert_chosen_with_length`: `from`/`to` are in the picture's px and `source` is the picture's displayed size, as [`zoom_drag_ended`] maps the pointer; every answer is `fx_zoom`'s. `marked` is `None` as no live marking seam reaches the Cut page (see `tests/suite/cut_zoom_by_hand.rs::f3_1_s3_defaults`).
 pub fn zoom_drag_ended_with_source(
     window: &adw::ApplicationWindow,
     from: (f64, f64),
@@ -400,7 +434,7 @@ pub fn zoom_drag_ended_with_source(
         if !travelled {
             return cut_preview_press::play_toggle_on_click(window).unwrap_or_default();
         }
-        let said = press_on_release(window, from, to);
+        let said = press_on_release(window, from, to, source);
         if !said.is_empty() {
             return said;
         }
@@ -434,11 +468,12 @@ pub fn zoom_drag_ended_with_source(
         ui::press_row(window),
     );
     set_zoom_armed(false);
-    // The arm is off, so the camera comes back up. The record's bar arrives with `press_zoom_apply`'s refresh.
+    // The arm is off, so the camera comes back up.
     set_camera_layer_down(window, false);
     // S4: the form opens in the same turn. Ownership is claimed INSIDE `ui::show_zoom_form` before it resolves the holder.
     show_zoom_form(window, &form);
-    format!("{} \u{2014} the form says how it ends", fx_zoom::label(at))
+    // The drawn box IS the first answer: the zoom lands now, and the form's later answers rewrite it in place.
+    ui::land_zoom_form(window)
 }
 
 /// The holder without the ownership gate, ONLY to hide-and-empty before a redraw.
@@ -569,8 +604,7 @@ pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
     curve_row.append(&curve_key);
     curve_row.append(&curve_value);
 
-    let buttons = super::cut_form_buttons::form_buttons_row("zoom");
-    let (apply, cancel) = super::cut_form_buttons::row_buttons(&buttons);
+    // No Apply and no Cancel (F3.8 S5): every answer lands as it is given, and ↶ Undo is the way back.
     let footer = super::cut_form_buttons::form_note("zoom");
 
     // Handlers go on BEFORE the widgets are parented: GTK fires `toggled` from `set_active(true)`, which would otherwise write `stay` onto the form before anyone chose.
@@ -605,22 +639,10 @@ pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
                      ..
                  }| cell.set(false),
             );
+            // The ending is an answer like any other: it lands at once (F3.8 S5).
+            let _ = ui::land_zoom_form(&owner);
         });
     }
-    let win_apply = window.clone();
-    apply.connect_clicked(move |_| {
-        let said = ui::press_zoom_apply(&win_apply);
-        if let Some(status_line) = ui::find_status(win_apply.upcast_ref()) {
-            status_line.set_text(&said);
-        }
-    });
-    let win_cancel = window.clone();
-    cancel.connect_clicked(move |_| {
-        let said = ui::press_zoom_cancel(&win_cancel);
-        if let Some(status_line) = ui::find_status(win_cancel.upcast_ref()) {
-            status_line.set_text(&said);
-        }
-    });
 
     // ONE append pass in the order `spec/img/06-zoom.png` reads them; each widget is parented once.
     holder.append(&heading);
@@ -631,11 +653,14 @@ pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
     holder.append(&fade_in);
     holder.append(&fade_out);
     holder.append(&curve_row);
-    holder.append(&buttons);
     holder.append(&footer);
     holder.set_visible(true);
     // Stored only now that the widgets exist, so `zoom_form_open()` means a form is on screen.
     set_zoom_form(Some(form.clone()));
+    crate::ui::cut_form_live::begin(window, "zoom");
+    super::cut_form_buttons::wire_live_fields(window, "zoom", |win| {
+        let _ = ui::land_zoom_form(win);
+    });
     // §A's pinned heading names the open form and carries its ✕, as for the insert form.
     crate::ui::cut_form_frame::set_pinned(
         window,
@@ -706,7 +731,7 @@ fn store_zoom_stay(stay: bool) {
     }
 }
 
-/// Read one numeric field of the open form; unparseable answers `None`, which Apply turns into the stored value.
+/// Read one numeric field of the open form; unparseable answers `None`, which an answer turns into the stored value.
 pub fn zoom_entry(name: &str) -> Option<gtk::Entry> {
     CUT_PAGE.with(
         |CutPage {
@@ -742,11 +767,14 @@ pub fn set_camera_layer_down(window: &adw::ApplicationWindow, down: bool) {
     }
 }
 
+/// The gesture's door: `from`/`to` are pointer positions on the preview panel, mapped onto the picture by
+/// [`cut_preview_frame::pointer_on_picture`] (letterbox bars and the displayed scale taken off) before anything is
+/// measured, so a drawn box is stored as fractions of the picture it was drawn on.
 pub fn zoom_drag_ended(
     window: &adw::ApplicationWindow,
     from: (f64, f64),
     to: (f64, f64),
 ) -> String {
-    let source = preview_picture_px();
-    zoom_drag_ended_with_source(window, from, to, source)
+    let (from, to, fit) = cut_preview_frame::drag_on_picture(window, from, to);
+    zoom_drag_ended_with_source(window, from, to, fit)
 }

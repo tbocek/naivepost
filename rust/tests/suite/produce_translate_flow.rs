@@ -410,17 +410,16 @@ fn f5_4_s3_the_placement_tag_goes_stripped_and_comes_back_attached() {
     let answers: BTreeMap<usize, String> = BTreeMap::from([(1usize, wanted.clone())]);
     let asks = Asks::default();
     let calls = asks.calls.clone();
-    let scripted: Translator =
-        Rc::new(move |message: &str, numbers: &[usize]| {
-            calls
-                .lock()
-                .unwrap()
-                .push((message.to_string(), numbers.to_vec()));
-            Ok(numbers
-                .iter()
-                .filter_map(|number| answers.get(number).cloned().map(|text| (*number, text)))
-                .collect::<BTreeMap<usize, String>>())
-        });
+    let scripted: Translator = Rc::new(move |message: &str, numbers: &[usize]| {
+        calls
+            .lock()
+            .unwrap()
+            .push((message.to_string(), numbers.to_vec()));
+        Ok(numbers
+            .iter()
+            .filter_map(|number| answers.get(number).cloned().map(|text| (*number, text)))
+            .collect::<BTreeMap<usize, String>>())
+    });
     let tracked = trans::track(
         &cues(1),
         "English",

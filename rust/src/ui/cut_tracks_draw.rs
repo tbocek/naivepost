@@ -3,7 +3,7 @@
 use crate::ui::cut_colours::{
     BAND_GROUND, EDGE_AMBER, GUTTER_EDGE, GUTTER_GROUND, INSERT_VIOLET, JOIN_FRAME, JOIN_WASH,
     KEPT_BORDER, KEPT_EDGE, KEPT_TINT, KEPT_TINT_ALPHA, LANE_BORDER, LANE_GROUND, MARK_IN_GREEN,
-    MARK_OUT_RED, OVER_EATEN, RULER_INK, SELECTION_BLUE, WATCH_OUTLINE,
+    MARK_OUT_RED, RULER_INK, SELECTION_BLUE, WATCH_OUTLINE,
 };
 use crate::ui::cut_tracks::*;
 use crate::{cut, cut_screen, cut_trim, fx_lane, timeline};
@@ -27,17 +27,8 @@ pub(crate) fn draw_lane_rows(cr: &cairo::Context, scene: &Scene, rows: Rows, tap
         ink(cr, LANE_BORDER);
         cr.rectangle(left, top, (tape - left).max(0.0), 1.0);
         let _ = cr.fill();
-        let (x0, width) = band_span_px(scene, lane.at, lane.at + lane.dur);
-        if width > 0.0 {
-            fill(
-                cr,
-                INSERT_VIOLET,
-                x0,
-                top + 2.0,
-                width,
-                rows.row_h - 4.0,
-                0.75,
-            );
+        if let Some((x0, y, width, h)) = lane_item_box(scene, rows, index) {
+            fill(cr, INSERT_VIOLET, x0, y, width, h, 0.75);
         }
         cr.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
         cr.set_font_size(9.0);
@@ -49,6 +40,19 @@ pub(crate) fn draw_lane_rows(cr: &cairo::Context, scene: &Scene, rows: Rows, tap
             .unwrap_or(lane.name.as_str());
         text_at(cr, left + 2.0, top + 10.0, plate);
     }
+}
+
+/// A cut lane's file on its own row, `(x, y, w, h)` in tape px: the box [`draw_lane_rows`] paints and the band's
+/// hover and right-click take (§06 §2, 2026-11-19). `None` for a lane with no length on the band.
+pub(crate) fn lane_item_box(
+    scene: &Scene,
+    rows: Rows,
+    lane: usize,
+) -> Option<(f64, f64, f64, f64)> {
+    let item = scene.lanes.get(lane)?;
+    let top = rows.lane_top(scene, lane);
+    let (x0, width) = band_span_px(scene, item.at, item.at + item.dur);
+    (width > 0.0).then_some((x0, top + 2.0, width, rows.row_h - 4.0))
 }
 
 /// §B's gutter: the first 30 px, inked from the ruler's bottom edge down (`draw_ruler` prints its first label at x = 2).
@@ -152,7 +156,10 @@ pub(crate) fn draw_band_ground(cr: &cairo::Context, scene: &Scene, rows: Rows, t
 pub(crate) fn draw_kept_bars(cr: &cairo::Context, scene: &Scene, rows: Rows, tape: f64) {
     let current = scene.marks.hear.as_ref().map(|hear| hear.index);
     for (index, (x, w)) in band_boxes(scene).into_iter().enumerate() {
-        if scene.segs[index].is_insert() || x >= tape || x + w < 0.0 {
+        let seg = &scene.segs[index];
+        // An insert laid over is not a section (2026-11-19, the user: "the violet part has a green marking, but this
+        // is not a section"): its seconds get one violet bar below, across all its pieces.
+        if seg.is_insert() || crate::cut_over_span::is_piece(seg) || x >= tape || x + w < 0.0 {
             continue;
         }
         let (inset, alpha) = if current == Some(index) {
@@ -181,6 +188,22 @@ pub(crate) fn draw_kept_bars(cr: &cairo::Context, scene: &Scene, rows: Rows, tap
             );
         }
     }
+    // What an insert laid over plays in the cut: one violet bar from its start to its end, no grips inside it.
+    let spans = crate::cut_over_span::spans(&scene.segs);
+    for (index, x, w) in insert_boxes(scene) {
+        if x >= tape || x + w < 0.0 || !spans.iter().any(|span| span.first() == index) {
+            continue;
+        }
+        fill(
+            cr,
+            INSERT_VIOLET,
+            x,
+            rows.selection + 4.0,
+            w.max(1.0),
+            SELECTION_BAND_PX - 8.0,
+            0.6,
+        );
+    }
 }
 
 /// The kept scenes over the pictures (`go/cut.go` 4154-4193): their stretch of ITS row tinted green, the wave strip fainter.
@@ -188,7 +211,8 @@ pub(crate) fn draw_kept_tint(cr: &cairo::Context, scene: &Scene, rows: Rows, tap
     let film = (rows.row_h - row_wave_px()).max(0.0);
     for (index, (x, w)) in band_boxes(scene).into_iter().enumerate() {
         let seg = &scene.segs[index];
-        if seg.is_insert() || x >= tape || x + w < 0.0 {
+        // An insert laid over is not the camera's kept footage: its frame marks it, the thumbnails untinted under it.
+        if seg.is_insert() || crate::cut_over_span::is_piece(seg) || x >= tape || x + w < 0.0 {
             continue;
         }
         let top = rows.pictures + seg.cam.max(0) as f64 * rows.row_h;
@@ -204,25 +228,37 @@ pub(crate) fn draw_effects_lane(cr: &cairo::Context, scene: &Scene, rows: Rows, 
     // A bar under the span floor reserves no row (§2); painted after the row's owners it stays visible.
     let mut bars = fx_lane::lane_layout(&scene.fx);
     bars.sort_by_key(|bar| !bar.reserves_a_row);
+    let owed = crate::ui::cut_debt_tail::owed(scene);
     for bar in bars {
         let (from, to) = scene.fx[bar.index].spans();
         let y = crate::ui::cut_band_rows::lane_row_top_px(rows.effects, bar.row);
         let (x0, width) = band_span_px(scene, from, to);
-        if x0 >= tape || x0 + width < 0.0 {
+        let icon = fx_lane::lane_height_px(1);
+        if x0 >= tape || x0 + width.max(icon) < 0.0 {
             continue;
         }
+        // A point in time is a round badge at its point, placed, painted, hovered and pressed as the band's other
+        // badges are (`cut_band_marks`, `Mark::Effect`); a stretch is a bar, never narrower than `BAR_MIN_PX`.
+        if fx_lane::drawn_as_badge(&scene.fx[bar.index], width) {
+            continue;
+        }
+        let width = fx_lane::drawn_width(width);
         // Same painter as the Cut page's own bars (`cut_lane_paint`), clipped to the bar's painted span.
         let view = crate::ui::cut_lane_paint::view_for(
             &scene.fx[bar.index],
-            width.max(1.0),
+            width,
             fx_lane::lane_height_px(1),
         );
         let _ = cr.save();
-        cr.rectangle(x0, y, width.max(0.0), fx_lane::lane_height_px(1));
+        cr.rectangle(x0, y, width, fx_lane::lane_height_px(1));
         cr.clip();
         cr.translate(x0, y);
         crate::ui::cut_lane_paint::paint_bar(cr, &view);
         let _ = cr.restore();
+        // F3.3's sound debt, read at the red line: the bar's end dashed while the scene still owes those seconds.
+        if owed.contains(&bar.index) {
+            crate::ui::cut_debt_tail::paint(cr, (x0, y, width, fx_lane::lane_height_px(1)));
+        }
     }
     // §2's lower edge is DASHED (`spec/img/06-lane.png`), on the lane's LAST pixel row (`rows.pictures - 1`): §05's decode
     // gate samples the next row. `- 0.5` at width 1 covers exactly one pixel row; clear the pattern after or cairo hands it to every later stroke.
@@ -233,6 +269,46 @@ pub(crate) fn draw_effects_lane(cr: &cairo::Context, scene: &Scene, rows: Rows, 
     cr.line_to(tape, rows.pictures - 0.5);
     let _ = cr.stroke();
     cr.set_dash(&[], 0.0);
+}
+
+/// The effects drawn as BARS on the band's effects lane, `(index into fx, (x, y, w, h))` in tape px, topmost first
+/// (the reverse of the order [`draw_effects_lane`] paints them): the boxes the band's hover, click and right-click take
+/// (§06 §2, 2026-11-19). One too short for a bar is a badge (`cut_band_marks::Mark::Effect`) and is not here.
+pub(crate) fn effect_bar_boxes(scene: &Scene, rows: Rows) -> Vec<(usize, (f64, f64, f64, f64))> {
+    let mut bars = fx_lane::lane_layout(&scene.fx);
+    bars.sort_by_key(|bar| !bar.reserves_a_row);
+    let lane = fx_lane::lane_height_px(1);
+    bars.into_iter()
+        .rev()
+        .filter_map(|bar| {
+            let (from, to) = scene.fx[bar.index].spans();
+            let (x0, width) = band_span_px(scene, from, to);
+            if fx_lane::drawn_as_badge(&scene.fx[bar.index], width) {
+                return None;
+            }
+            let top = crate::ui::cut_band_rows::lane_row_top_px(rows.effects, bar.row);
+            Some((bar.index, (x0, top, fx_lane::drawn_width(width), lane)))
+        })
+        .collect()
+}
+
+/// The effect a press at `(x, y)` on the band's effects lane lands on: its bar, or the icon a short one is drawn
+/// as — the boxes [`draw_effects_lane`] paints. The last drawn wins, as it is on top.
+pub(crate) fn effect_at(scene: &Scene, rows: Rows, x: f64, y: f64) -> Option<usize> {
+    let mut bars = fx_lane::lane_layout(&scene.fx);
+    bars.sort_by_key(|bar| !bar.reserves_a_row);
+    let icon = fx_lane::lane_height_px(1);
+    bars.into_iter().rev().find_map(|bar| {
+        let (from, to) = scene.fx[bar.index].spans();
+        let top = crate::ui::cut_band_rows::lane_row_top_px(rows.effects, bar.row);
+        let (x0, width) = band_span_px(scene, from, to);
+        // A badge is a mark of its own, pressed as one (`cut_band_marks`); an audio shift's stands on its camera's row.
+        if fx_lane::drawn_as_badge(&scene.fx[bar.index], width) {
+            return None;
+        }
+        let width = fx_lane::drawn_width(width);
+        (x >= x0 && x < x0 + width && y >= top && y < top + icon).then_some(bar.index)
+    })
 }
 
 pub(crate) fn draw_recording_edges(cr: &cairo::Context, scene: &Scene, rows: Rows, tape: f64) {
@@ -358,64 +434,136 @@ pub(crate) fn draw_selection(cr: &cairo::Context, scene: &Scene, rows: Rows, tap
     }
 }
 
+/// §1 / §06 §2 (2026-11-19): the height of an insert's name plate, the strip a hand hovers, clicks and right-clicks.
+pub const INSERT_PLATE_PX: f64 = 14.0;
+/// The violet frame round an insert laid over the footage (2026-11-19: a frame, not a filled block).
+pub const INSERT_FRAME_PX: f64 = 2.0;
+/// Its side edges, the resize grips, drawn this wide.
+pub const INSERT_EDGE_PX: f64 = 4.0;
+/// The plate's lettering.
+const INSERT_PLATE_FONT: f64 = 10.0;
+/// What one letter of the plate's name is taken to need, so the plate a press reads and the plate painted agree
+/// without a cairo context (the painter clips the name to it).
+const INSERT_PLATE_EM: f64 = 6.2;
+
+/// Each insert's band on the tape: `(index into segs, x, width)` in tape px. A spliced card stands at its second (it
+/// costs no session time, so it has no width of its own); one laid OVER spans the seconds it took — ONE box from its
+/// first piece's start to its last one's end, across the scenes and gaps between (2026-11-19,
+/// [`crate::cut_over_span::spans`]), named by its first piece.
+pub(crate) fn insert_boxes(scene: &Scene) -> Vec<(usize, f64, f64)> {
+    let drawn = band_boxes(scene);
+    let spans = crate::cut_over_span::spans(&scene.segs);
+    let box_of = |index: usize| -> (f64, f64) {
+        let (x, w) = drawn[index];
+        let seg = &scene.segs[index];
+        let w = if seg.s == seg.e {
+            0.0
+        } else if w > 0.0 {
+            w
+        } else {
+            (seg.e - seg.s) * scene.pps
+        };
+        (x, w)
+    };
+    scene
+        .segs
+        .iter()
+        .enumerate()
+        .filter(|(_, seg)| !seg.ins.is_empty())
+        .filter_map(|(index, _)| {
+            let Some(span) = spans.iter().find(|span| span.pieces.contains(&index)) else {
+                let (x, w) = box_of(index);
+                return Some((index, x, w.max(2.0)));
+            };
+            if span.first() != index {
+                return None;
+            }
+            let x = span
+                .pieces
+                .iter()
+                .map(|&piece| box_of(piece).0)
+                .fold(f64::MAX, f64::min);
+            let end = span
+                .pieces
+                .iter()
+                .map(|&piece| box_of(piece).0 + box_of(piece).1)
+                .fold(f64::MIN, f64::max);
+            Some((index, x, (end - x).max(2.0)))
+        })
+        .collect()
+}
+
+/// §06 §2 (2026-11-19): an insert's NAME PLATE in tape px `(x, y, w, h)`: along the top of its band over the picture
+/// rows — the whole width of one laid over (at least as wide as its name), and as wide as its name beside the hatched
+/// marker of a spliced card. The
+/// plate is the insert's handle on the band: hovered, clicked (its form) and right-clicked (taken out) like an
+/// effect's bar; the rest of its band stays the pictures', where a press places the line or draws a selection.
+pub(crate) fn insert_plate(
+    scene: &Scene,
+    rows: Rows,
+    index: usize,
+    x: f64,
+    w: f64,
+) -> (f64, f64, f64, f64) {
+    let seg = &scene.segs[index];
+    let named = (crate::cut_insert::insert_name(seg).chars().count() as f64 * INSERT_PLATE_EM
+        + 8.0)
+        .clamp(28.0, 200.0);
+    // Never narrower than its name: at an hour's zoom four seconds are a few pixels, and the name must still read.
+    let width = if seg.s == seg.e { named } else { w.max(named) };
+    (x, rows.pictures + 1.0, width, INSERT_PLATE_PX)
+}
+
 pub(crate) fn draw_insert_bands(cr: &cairo::Context, scene: &Scene, rows: Rows, tape: f64) {
     let height = (rows.row_h * scene.row_count.max(1) as f64).max(rows.row_h);
-    let drawn = band_boxes(scene);
-    let boxes: Vec<cut_trim::Box_> = clip_boxes_shifted(&scene.segs, &scene.shift, scene.pps)
-        .into_iter()
-        .map(|b| cut_trim::Box_ {
-            x: drawn[b.index].0,
-            w: if scene.segs[b.index].is_overwrite_insert() {
-                // An over card carries no `dur`, so `band_boxes` measured it zero-wide; its own span is what was eaten.
-                ((scene.segs[b.index].e - scene.segs[b.index].s) * scene.pps).max(2.0)
-            } else {
-                drawn[b.index].1
-            },
-            index: b.index,
-            insert: b.insert || !scene.segs[b.index].ins.is_empty(),
-        })
-        .collect();
-    for b in boxes.iter().filter(|b| b.insert) {
-        if b.x >= tape || b.x + b.w < 0.0 {
+    for (index, x, w) in insert_boxes(scene) {
+        let seg = &scene.segs[index];
+        let plate = insert_plate(scene, rows, index, x, w);
+        if x >= tape || x + w.max(plate.2) < 0.0 {
             continue;
         }
-        if scene.segs[b.index].is_overwrite_insert() {
-            fill(
-                cr,
-                OVER_EATEN,
-                b.x,
-                rows.pictures,
-                b.w.max(2.0),
-                height,
-                1.0,
-            );
-        }
-        fill(
-            cr,
-            INSERT_VIOLET,
-            b.x,
-            rows.pictures,
-            b.w.max(2.0),
-            height,
-            0.6,
-        );
-        if scene.segs[b.index].s == scene.segs[b.index].e {
+        let spliced = seg.s == seg.e;
+        if spliced {
+            fill(cr, INSERT_VIOLET, x, rows.pictures, w, height, 0.6);
             ink(cr, (0.35, 0.2, 0.5));
             for step in 0..4 {
-                cr.rectangle(b.x + step as f64 * 4.0, rows.pictures, 1.5, height);
+                cr.rectangle(x + step as f64 * 4.0, rows.pictures, 1.5, height);
                 let _ = cr.fill();
             }
+        } else {
+            // One laid over: a violet FRAME from its start to its end and nothing inside it, so the thumbnails it
+            // stands over show through (2026-11-19: a filled block hid them; the user asked for the box around the
+            // name alone). Its two side edges are grips that resize it (`cut_band_trim`), drawn heavier.
+            ink(cr, INSERT_VIOLET);
+            cr.set_line_width(INSERT_FRAME_PX);
+            cr.rectangle(
+                x + INSERT_FRAME_PX / 2.0,
+                rows.pictures + INSERT_FRAME_PX / 2.0,
+                (w - INSERT_FRAME_PX).max(0.0),
+                height - INSERT_FRAME_PX,
+            );
+            let _ = cr.stroke();
+            for edge in [x, x + w - INSERT_EDGE_PX] {
+                cr.rectangle(edge, rows.pictures, INSERT_EDGE_PX, height);
+            }
+            let _ = cr.fill();
         }
-        cr.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        cr.set_font_size(8.0);
-        ink(cr, (0.2, 0.1, 0.3));
-        let name = scene.segs[b.index]
-            .ins
-            .rsplit('/')
-            .next()
-            .unwrap_or("card")
-            .to_string();
-        text_at(cr, b.x + 2.0, rows.pictures + 9.0, &name);
+        // The plate: violet, the file's name in white on it, clipped to it.
+        let (px, py, pw, ph) = plate;
+        fill(cr, INSERT_VIOLET, px, py, pw, ph, 0.95);
+        let _ = cr.save();
+        cr.rectangle(px, py, pw, ph);
+        cr.clip();
+        cr.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        cr.set_font_size(INSERT_PLATE_FONT);
+        ink(cr, (1.0, 1.0, 1.0));
+        text_at(
+            cr,
+            px + 4.0,
+            py + ph - 3.5,
+            &crate::cut_insert::insert_name(seg),
+        );
+        let _ = cr.restore();
     }
 }
 

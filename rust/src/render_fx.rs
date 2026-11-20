@@ -404,6 +404,64 @@ pub fn overlay(enable: (f64, f64), fades: (f64, f64), box_px: (i32, i32, i32, i3
     }
 }
 
+/// §4 (2026-11-19): an ▨ Image keeps its own shape inside its box, as the preview draws it
+/// ([`crate::fx_svg::fit_inside`]): scaled to the largest size the box holds and centred in it, never stretched to
+/// the box's shape. [`overlay`] with the scale and the place told so.
+pub fn overlay_kept_shape(
+    enable: (f64, f64),
+    fades: (f64, f64),
+    box_px: (i32, i32, i32, i32),
+) -> Overlay {
+    let mut kept = overlay(enable, fades, box_px);
+    if let Some(scale) = kept.prep.iter_mut().find(|step| step.starts_with("scale=")) {
+        *scale = format!(
+            "scale={}:{}:force_original_aspect_ratio=decrease:force_divisible_by=2",
+            box_px.2, box_px.3
+        );
+    }
+    kept.place = format!(
+        "overlay=x={x}+({w}-overlay_w)/2:y={y}+({h}-overlay_h)/2:shortest=1:enable=between(t\\,{}\\,{})",
+        enable.0,
+        enable.1,
+        x = box_px.0,
+        y = box_px.1,
+        w = box_px.2,
+        h = box_px.3,
+    );
+    kept
+}
+
+/// §4 + 05-cut.md F2.12 S5 (2026-11-19): an ▨ Image whose box is painted black behind it ([`crate::cut::Fx::fill`],
+/// a still that fills the frame): fitted inside its box as [`overlay_kept_shape`], then padded to the whole box with
+/// black and laid on black where it is see-through, so no camera picture shows inside the box. Its fades fade the
+/// box, black included, as the preview draws it.
+pub fn overlay_filled(
+    enable: (f64, f64),
+    fades: (f64, f64),
+    box_px: (i32, i32, i32, i32),
+) -> Overlay {
+    let mut filled = overlay(enable, fades, box_px);
+    if let Some(at) = filled
+        .prep
+        .iter()
+        .position(|step| step.starts_with("scale="))
+    {
+        let (w, h) = (box_px.2, box_px.3);
+        filled.prep.splice(
+            at..=at,
+            [
+                format!("scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2"),
+                format!("pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black"),
+                // See-through pixels go black (premultiplied), then the box is made opaque again for the fades.
+                "premultiply=inplace=1".to_string(),
+                "format=rgb24".to_string(),
+                "format=rgba".to_string(),
+            ],
+        );
+    }
+    filled
+}
+
 /// §4 (`title: generated transparent frame-sized SVG, black round-joined stroke then white fill`) and F3.4 S4 (`same function for preview and render`): the sheet is laid out by [`crate::fx_text`] (size, line breaks, baselines, edge thickness), as the preview ([`crate::ui::cut_preview_caption`]), so wrapping matches. `w`/`h` are the BOX in px ([`crate::produce_fx_chain::box_px`]); `overlay_chain` scales the sheet into it. Stroke is written before fill (SVG paints in document order), or the letters eat their edge.
 pub fn title_svg(words: &str, w: i32, h: i32) -> String {
     // Colours as words: `#` starts a fragment in SVG.

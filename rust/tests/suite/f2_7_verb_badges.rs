@@ -179,13 +179,10 @@ fn f2_7_badges_each_other_cross_still_does_its_own_thing(app: &adw::Application)
         "clearing removed no footage"
     );
 
-    // The effect's ✕: `fx-remove-0`, whose width rule (§A.9 `effects.killMinPx`) decides whether it is
-    // there at all — a 12 s record is wide enough, so it is, and pressing it takes the record. Pressed
-    // TWICE on purpose: the first press also moves the red line onto the band (F3.8's hold), which makes a
-    // second press report "no longer in the cut"; the first one is what kills it.
-    let fx_cross = button(&window, "fx-remove-0").expect("a wide effect bar carries its own ✕");
-    fx_cross.emit_by_name::<()>("clicked", &[]);
-    settle();
+    // The effect's ✕: the round one at its bar's right end on the band (2026-11-20), whose width rule (§A.9
+    // `effects.killMinPx`) decides whether it is there at all — a 12 s record is wide enough at the band's scale, so
+    // it is, and a click on it takes the record.
+    common::click_effect_cross(&window, 0);
     assert_eq!(
         ui::window_preview::newest_review_cut().fx.len(),
         0,
