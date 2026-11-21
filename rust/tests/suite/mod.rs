@@ -696,6 +696,7 @@ mod f4_7_removing_a_line_keeps_every_other_line_s_words;
 mod f5_2_s10_a_render_cut_short_trusts_nothing;
 mod f5_2_s5_burned_subtitles_are_lettered_on_the_picture;
 mod f5_2_the_render_speaks_the_voice_picked_on_narrate;
+mod f5_4_a_dead_translation_server_is_asked_once;
 pub(crate) mod joined_answer;
 mod lane_rule;
 mod malformed_answers;

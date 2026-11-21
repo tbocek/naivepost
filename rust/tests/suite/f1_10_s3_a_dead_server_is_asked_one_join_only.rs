@@ -37,8 +37,9 @@ fn f1_10_s3_a_dead_server_is_asked_one_join_only() {
         "join 1 was asked, and the server's fault named: {lines:?}"
     );
     assert!(
-        lines.iter().any(|line| line.contains("no answer reached join 1")
-            && line.contains("joins 2 to 2")),
+        lines
+            .iter()
+            .any(|line| line.contains("no answer reached join 1") && line.contains("joins 2 to 2")),
         "the joins left are said to wait for the next run: {lines:?}"
     );
     assert!(

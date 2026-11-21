@@ -104,6 +104,8 @@ S2b **Only the subtitle languages changed** (new, 2026-11-20; the person, tickin
 
 ### F5.4 Subtitles
 
+A translation no answer reached (the server down, refusing after [09 §3](09-llm-and-tools.md#3-retries-f62)'s patience, or ⏹) is said once with its reason ("!!! translate: ‹language›: ‹reason› -- the lines not yet translated keep their original text, asked on the next run") and the server is not asked again, not as missing lines and not for the batches or languages after it (first rewrite: the reason was dropped, the batch re-asked as "came back missing line 1…150", and every later batch and language dialled the same dead server).
+
 <sub><!-- back -->[← F5.3](#f53-what-up-to-date-means) · [↑ 08 Produce](#08--produce) · [all flows](11-flow-index.md#3-all-flows) · [F5.5 →](#f55-the-video-tag)</sub>
 
 ```mermaid
