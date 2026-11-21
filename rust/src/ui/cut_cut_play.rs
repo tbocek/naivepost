@@ -105,13 +105,26 @@ pub fn swap_spare() -> bool {
 /// S5 "stops show their still": freeze the running player's frame, or release it.
 pub fn freeze(hold: bool) -> bool {
     if crate::play_built_in::file().is_none() {
+        HELD.with(|held| held.set(false));
         return false;
     }
-    if hold {
-        crate::play_built_in::pause()
-    } else {
-        crate::play_built_in::resume()
+    let (step, released) = crate::cut_play_leg::still_step(HELD.with(std::cell::Cell::get), hold);
+    match step {
+        crate::cut_play_leg::StillStep::Hold => {
+            crate::play_built_in::pause();
+        }
+        crate::cut_play_leg::StillStep::Release => {
+            crate::play_built_in::resume();
+        }
+        crate::cut_play_leg::StillStep::Nothing => {}
     }
+    HELD.with(|held| held.set(hold));
+    released
+}
+
+thread_local! {
+    /// Whether ▶✂'s player is held on a stop's frame right now ([`freeze`]).
+    static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// S4's pause, from the ▶✂ press: stop the cut's player AND release its spare. A paused preview that keeps

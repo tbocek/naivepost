@@ -331,6 +331,29 @@ fn run_step(page: &dyn CutPreviewPage, cut_: &Cut, step: Tick) {
     }
 }
 
+/// What one tick does to the player's still (F3.3 S4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StillStep {
+    /// A stop began: hold the frame.
+    Hold,
+    /// The stop is over: play on.
+    Release,
+    /// Nothing changes: held and still under the stop, or playing and no stop.
+    Nothing,
+}
+
+/// The tick's step from whether the player `was_held` and whether a stop covers the line now, and whether this tick
+/// RELEASED a still (the one tick whose rate waits, since a re-cue would lose the frame). First rewrite: the page
+/// resumed the player on every tick outside a stop and answered "released" each time, so no speed effect ever
+/// reached the player and ▶✂ played every sped-up clip at 1× (11-news, 2026-11-21).
+pub fn still_step(was_held: bool, hold: bool) -> (StillStep, bool) {
+    match (was_held, hold) {
+        (false, true) => (StillStep::Hold, false),
+        (true, false) => (StillStep::Release, true),
+        _ => (StillStep::Nothing, false),
+    }
+}
+
 /// What the tick loop needs from the page; `src/ui/window.rs` implements it over its player and cut slots.
 pub trait CutPreviewPage {
     fn cut_only(&self) -> bool;
