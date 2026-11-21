@@ -520,6 +520,18 @@ pub enum Audition {
 
 /// §1 (`▶ speak this line — audition from 3 s ahead where those seconds are its own …`): the lead-in is "its own" only when the
 /// line above has finished by then, so `prev_speaks_at` sets the floor.
+/// §1: the earliest second a row's ▶ may start its lead-in from: the clip's own start, or the line before it in the
+/// same clip if that speaks later, so the preview never begins in another clip or over another line (first rewrite:
+/// the floor was 0, so a line near its clip's start was led in from the clip before and could be heard twice).
+pub fn audition_floor(entries: &[crate::narration::Entry], entry: &crate::narration::Entry) -> f64 {
+    entries
+        .iter()
+        .filter(|other| other.s == entry.s)
+        .map(|other| other.s + other.at)
+        .filter(|other| *other < entry.s + entry.at)
+        .fold(entry.s, f64::max)
+}
+
 pub fn audition(
     row_live: bool,
     blank: bool,

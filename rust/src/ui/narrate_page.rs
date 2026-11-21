@@ -758,13 +758,7 @@ pub fn press_line_speak(window: &adw::ApplicationWindow, index: usize) -> String
     };
     let blank = entry.text.is_empty() && entry.pos.is_empty();
     let caption = !entry.pos.is_empty();
-    let prev_speaks_at = s
-        .entries
-        .iter()
-        .filter(|other| other.s == entry.s)
-        .map(|other| other.s + other.at)
-        .filter(|other| *other < entry.s + entry.at)
-        .fold(0.0_f64, f64::max);
+    let prev_speaks_at = narrate_screen::audition_floor(&s.entries, entry);
     let (case, said) = narrate_screen::audition(
         false,
         blank,
