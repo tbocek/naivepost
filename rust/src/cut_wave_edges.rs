@@ -113,6 +113,27 @@ pub fn aligner_from_settings() -> String {
 }
 
 /// The lane a footage row's band belongs to: the footage sources in row order, nth one.
+/// F2.7: the recording whose sound a band on camera row `row` stands over: the one the page placed on that row
+/// (`rows`, in `recordings`' order) that covers most of `start..end`. A row holds every recording coloured onto
+/// it, so the row's number is not a source's index (first rewrite: the nth footage source, so on a session of
+/// several takes per camera the snap read another take's silences).
+pub fn lane_for_band(
+    recordings: &[crate::timeline::Recording],
+    rows: &[usize],
+    row: usize,
+    start: f64,
+    end: f64,
+) -> Option<String> {
+    recordings
+        .iter()
+        .zip(rows)
+        .filter(|(_, placed)| **placed == row)
+        .map(|(rec, _)| (rec, rec.end.min(end) - rec.start.max(start)))
+        .filter(|(_, covered)| *covered > 0.0)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(rec, _)| lane_key(&rec.base).to_string())
+}
+
 pub fn lane_for_row(sources: &[crate::project::Source], row: i32) -> Option<String> {
     sources
         .iter()

@@ -38,7 +38,17 @@ pub fn snap_points(band: Option<&cut_select::Selection>) -> Vec<f64> {
     let Some((tree, project)) = session_project() else {
         return Vec::new();
     };
-    let Some(lane) = crate::cut_wave_edges::lane_for_row(&project.sources, row as i32) else {
+    let recordings = crate::ui::page_recordings();
+    let rows = crate::timeline::rows_for(&recordings, &crate::ui::window::newest_review_cut());
+    let lane = crate::cut_wave_edges::lane_for_band(&recordings, &rows, row, band.start, band.end)
+        .or_else(|| {
+            // No tape on the page yet: one recording per camera, in source order.
+            recordings
+                .is_empty()
+                .then(|| crate::cut_wave_edges::lane_for_row(&project.sources, row as i32))
+                .flatten()
+        });
+    let Some(lane) = lane else {
         return Vec::new();
     };
     let envs = crate::cut_wave_edges::read_lanes(&tree, &project.sources);
