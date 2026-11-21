@@ -645,7 +645,13 @@ fn a_caption_s_fades_run_at_the_clip_s_rate() {
         .map(|overlay| format!("{};{}", overlay.prep.join(";"), overlay.place))
         .collect::<Vec<_>>()
         .join(";");
-    assert!(drawn.contains("between(t\\,2\\,4)"), "the window on the clip's clock: {drawn}");
-    assert!(drawn.contains("fade=t=in:st=2:d=0.5"), "half a second in: {drawn}");
+    assert!(
+        drawn.contains("between(t\\,2\\,4)"),
+        "the window on the clip's clock: {drawn}"
+    );
+    assert!(
+        drawn.contains("fade=t=in:st=2:d=0.5"),
+        "half a second in: {drawn}"
+    );
     assert!(drawn.contains("d=0.5:alpha=1"), "{drawn}");
 }
