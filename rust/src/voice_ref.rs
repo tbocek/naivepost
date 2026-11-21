@@ -476,8 +476,8 @@ pub fn recut_for_voice(
             .iter()
             .map(|part| {
                 format!(
-                    "file '{}'\n",
-                    part.display().to_string().replace('\'', "'\\''")
+                    "{}\n",
+                    crate::subprocess::concat_entry(&part.display().to_string())
                 )
             })
             .collect();

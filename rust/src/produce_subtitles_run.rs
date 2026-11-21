@@ -81,6 +81,37 @@ pub fn write_burn_files(
         .collect()
 }
 
+/// The burned sheets a run writes, one entry per clip in plan order: the path and the text of a clip with cues, `None`
+/// for one without (it burns nothing). Written by the walk after the scratch folder is cleared.
+pub fn planned_burns(
+    per_clip: &[Vec<subs::Cue>],
+    settings: &Produce,
+    scratch: &Path,
+) -> Vec<Option<(std::path::PathBuf, String)>> {
+    per_clip
+        .iter()
+        .enumerate()
+        .map(|(index, cues)| {
+            let name = burn_file_name(index, "", settings)?;
+            (!cues.is_empty()).then(|| (scratch.join(name), subs::srt_text(cues)))
+        })
+        .collect()
+}
+
+/// A path as ffmpeg's `subtitles=` filter reads it from inside a filter graph: the option level's `\`, `:`, `'` and
+/// `,` escaped, then the whole wrapped in the graph level's single quotes (a quote in the path closed and reopened), so
+/// a project folder with spaces, colons or quotes in its name still names its sheet.
+pub fn filter_path(path: &Path) -> String {
+    let mut option = String::new();
+    for c in path.display().to_string().chars() {
+        if matches!(c, '\\' | ':' | '\'' | ',') {
+            option.push('\\');
+        }
+        option.push(c);
+    }
+    format!("'{}'", option.replace('\'', "'\\''"))
+}
+
 /// §S4 (`stale sidecars beside the video deleted by exact name`): delete every file this run could
 /// leave behind from an earlier one, before anything of this run is written.
 pub fn clear_stale_sidecars(video: &Path, keep: &Path, stems: &[String]) -> usize {

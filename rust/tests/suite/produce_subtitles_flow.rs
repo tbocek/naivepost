@@ -786,7 +786,14 @@ fn f5_4_s5_burned_in_lets_each_clip_down_with_its_own_cues() {
         "c001.srt",
         "§B's per-clip name, beside the encode"
     );
-    let text = std::fs::read_to_string(&second).expect("the burn sheet was written");
+    // Queued with the run's scratch files, written by the walk after S1 clears the folder (written here at planning,
+    // S1 deleted it before the first encode).
+    let text = plan
+        .scratch_files
+        .iter()
+        .find(|(path, _)| *path == second)
+        .map(|(_, text)| text.clone())
+        .expect("the burn sheet is queued for the walk");
     assert!(text.contains("second clip"), "{text}");
     // On the CLIP's seconds: the same words on the video's clock would start 10 s later, where the second
     // clip begins in the finished file.
@@ -799,11 +806,11 @@ fn f5_4_s5_burned_in_lets_each_clip_down_with_its_own_cues() {
         "nothing is shifted onto the video clock: {text}"
     );
     let encode = plan.encodes.get(1).expect("the second encode");
-    // The graph names the sheet by the name it is written under, in the scratch folder it is written to:
-    // ffmpeg resolves it from its own working directory, which is where the encode runs.
-    let name = second.file_name().unwrap().to_string_lossy().to_string();
+    // The graph names the sheet by its whole path, escaped for the filter: ffmpeg runs in no folder of the project, and
+    // a bare name was looked for wherever it was started.
+    let named = naivepost::produce_subtitles_run::filter_path(&second);
     assert!(
-        encode.command.log.contains(&format!("subtitles={name}")),
+        encode.command.log.contains(&format!("subtitles={named}")),
         "the filter graph names that file: {}",
         encode.command.log
     );

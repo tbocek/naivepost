@@ -29,6 +29,12 @@ pub fn shown(program: &str, args: &[&str]) -> String {
     line
 }
 
+/// One line of an ffmpeg concat list, `file '…'`, its quotes escaped as the demuxer reads them (`'` closes, `\'` is a
+/// quote, `'` reopens), so a project folder with a quote in its name still joins. The one door all three lists use.
+pub fn concat_entry(path: &str) -> String {
+    format!("file '{}'", path.replace('\'', "'\\''"))
+}
+
 pub fn log_line(program: &str, args: &[&str]) -> String {
     format!("    {}", shown(program, args))
 }

@@ -1250,7 +1250,7 @@ at this clip";
 pub fn concat_list(stems: &[String]) -> String {
     stems
         .iter()
-        .map(|stem| format!("file '{stem}'"))
+        .map(|stem| crate::subprocess::concat_entry(stem))
         .collect::<Vec<String>>()
         .join("\n")
 }

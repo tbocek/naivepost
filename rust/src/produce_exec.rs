@@ -452,6 +452,8 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         let mine =
             crate::produce_clip_cues::build(clip, &clip.lines, &run.lines, &(mats.words)(clip));
         if mine.is_empty() {
+            // One entry a clip, an empty one too: the burned sheets are numbered by clip, as the encodes are.
+            cues.per_clip.push(Vec::new());
             continue;
         }
         // S1's last clause runs here so a clip's own words and its written lines get it alike: an empty cue lengthens the caption already up.
@@ -484,6 +486,11 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
 
     // S5: no burned-in sheet is passed; `Subtitles::BurnedIn`'s overlay is F5.4's own round. The walk writes these after emptying the folder.
     let mut scratch_files: Vec<(PathBuf, String)> = Vec::new();
+    // §F5.2 S5: the burned sheets go with the run's other scratch files, written by the walk after S1 has cleared the
+    // folder, each a clip's own cues on its own seconds, named by its clip (first rewrite: written here, and S1 then
+    // deleted them before the first encode).
+    let burns = crate::produce_subtitles_run::planned_burns(&cues.per_clip, settings, &scratch);
+    scratch_files.extend(burns.iter().flatten().cloned());
     let mut effect_logs: Vec<String> = Vec::new();
     let encodes: Vec<ClipEncode> = clips
         .iter()
@@ -618,7 +625,12 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
             effect_logs.extend(built.logs.iter().cloned());
             // §F5.2 S5/§B: the burned sheet (`c%03d_<stamp>.srt`) letters the CLIP's own cues on the clip's own seconds; the encode
             // never sees the video clock. `plan_burns` writes the file from the same name.
-            let burn = crate::produce_subtitles_run::burn_file_name(index, &stamp, settings);
+            // The sheet by its whole path, escaped for the filter: ffmpeg runs in no folder of the project, and a bare
+            // name was looked for wherever it was started (first rewrite: "c000.srt", found nowhere).
+            let burn = burns
+                .get(index)
+                .and_then(|sheet| sheet.as_ref())
+                .map(|(path, _)| crate::produce_subtitles_run::filter_path(path));
             let argv = render::encode_command_with(
                 clip,
                 settings,
@@ -738,12 +750,10 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         clips,
         plan_logs,
         cues: cues.clone(),
-        burns: crate::produce_subtitles_run::write_burn_files(
-            &cues.per_clip,
-            &stamp,
-            settings,
-            &scratch,
-        ),
+        burns: burns
+            .iter()
+            .map(|sheet| sheet.as_ref().map(|(path, _)| path.clone()))
+            .collect(),
         encodes,
         join,
         mux,

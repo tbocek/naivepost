@@ -297,7 +297,12 @@ pub fn join_parts(
     let list = work.join("concat.txt");
     let body: String = parts
         .iter()
-        .map(|part| format!("file '{}'\n", part.display()))
+        .map(|part| {
+            format!(
+                "{}\n",
+                crate::subprocess::concat_entry(&part.display().to_string())
+            )
+        })
         .collect();
     std::fs::write(&list, body).map_err(|err| format!("{}: {err}", list.display()))?;
     let args = [
