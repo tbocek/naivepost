@@ -450,16 +450,8 @@ fn f1_13_s7_a_second_walk_resumes_off_the_saved_list() {
         "{first:?}"
     );
 
-    // Change what the stages wrote AFTER the list exists: the resume must not reach it.
-    write_fixed_line(
-        &scene.tree,
-        LANE,
-        0.0,
-        1.7,
-        "completely different words now",
-    );
+    // Nothing it was built from changed: the resume keeps it.
     let second = scene.drive_row();
-    scene.leave();
 
     // The stage's own opening line aside (03-shell §1), a resume says one thing.
     let second: Vec<String> = second
@@ -476,6 +468,24 @@ fn f1_13_s7_a_second_walk_resumes_off_the_saved_list() {
         std::fs::read(scene.tree.session_word_list_json()).unwrap(),
         bytes,
         "resuming leaves the file byte-for-byte alone"
+    );
+    // Fixed again AFTER the list exists: what it was built from changed, so it is made again, not kept (first rewrite:
+    // kept, and joins and retakes read words the transcript no longer had).
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    write_fixed_line(
+        &scene.tree,
+        LANE,
+        0.0,
+        1.7,
+        "completely different words now",
+    );
+    let third = scene.drive_row();
+    scene.leave();
+    assert!(
+        third
+            .iter()
+            .any(|line| line.contains("words in the session list")),
+        "a changed transcript makes the list again: {third:?}"
     );
 }
 

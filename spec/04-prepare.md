@@ -476,6 +476,8 @@ Parameters ([10](10-parameters.md)): minTakeSeconds, retakePause, retakeRuns, re
 
 ### F1.13 The session's word list (shared by retakes, joins, final.txt and subtitles)
 
+The list is kept on a re-press only while what it was built from is unchanged: `word_list.inputs` beside it records each source's lane and the size and time of its `words.json`, `words.aligned.json`, `transcript.fixed.tsv` and `commentary.fixed.tsv`; a recording added or removed, transcribed again or fixed again makes the list again (first rewrite: a list on disk was kept whatever changed, so joins and retakes read words the session no longer had).
+
 <sub><!-- back -->[← F1.12](#f112-hand-edit-the-text) · [↑ 04 Prepare](#04--prepare) · [all flows](11-flow-index.md#3-all-flows) · [F1.14 →](#f114-line-the-recordings-up-by-sound-new)</sub>
 
 ```mermaid

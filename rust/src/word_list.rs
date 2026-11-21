@@ -490,7 +490,7 @@ pub fn press_word_list(
     if pass == crate::project::MarkingPass::None {
         return Vec::new();
     }
-    match resume_line(tree) {
+    match resume_line(tree, project) {
         Ok(Some(line)) => return vec![line],
         Ok(None) => (),
         Err(error) => {
@@ -513,6 +513,7 @@ pub fn press_word_list(
     // One stat per lane up front: the closure runs once per word and must not touch the disk each time.
     let lanes = lane_stats(tree, project);
     let offsets = lane_offsets(project);
+    let inputs = inputs_of(tree, project);
     let built = build_session(
         &sources,
         |lane, start, end| peak_in(&lanes, lane, start, end),
@@ -527,7 +528,11 @@ pub fn press_word_list(
         tree,
     );
     let (words, mut logs) = match built {
-        Ok(pair) => pair,
+        Ok(pair) => {
+            // What this list was made from, so the next press keeps it only while that is unchanged.
+            let _ = std::fs::write(inputs_path(tree), &inputs);
+            pair
+        }
         Err(error) => {
             return vec![format!(
                 "!!! words: could not build the session word list -- {error}"
@@ -540,8 +545,54 @@ pub fn press_word_list(
 }
 
 /// The resume answer: one line when the list is already on disk, `None` when it has to be built.
-fn resume_line(tree: &crate::layout::Tree) -> Result<Option<String>, String> {
+fn resume_line(
+    tree: &crate::layout::Tree,
+    project: &crate::project::Project,
+) -> Result<Option<String>, String> {
+    // Kept only while what it was built from is unchanged; a list built before the inputs file was kept is made again.
+    let kept = std::fs::read_to_string(inputs_path(tree)).unwrap_or_default();
+    if kept != inputs_of(tree, project) {
+        return Ok(None);
+    }
     Ok(load(tree)?.map(|words| already_built_log(words.len())))
+}
+
+/// Beside `word_list.json`: what it was built from, so a resume can tell a list still true from one that is not.
+fn inputs_path(tree: &crate::layout::Tree) -> std::path::PathBuf {
+    tree.session_word_list_json().with_extension("inputs")
+}
+
+/// What the list is made from, one line a source: its lane, and the size and time of each file its words come off (the
+/// recogniser's, the aligner's, the fixer's). A recording added or removed, transcribed again or fixed again changes it.
+/// First rewrite: a list on disk was kept whatever changed, so joins and retakes read a session that was not there.
+pub fn inputs_of(tree: &crate::layout::Tree, project: &crate::project::Project) -> String {
+    let stamp = |path: std::path::PathBuf| {
+        std::fs::metadata(&path)
+            .ok()
+            .map(|meta| {
+                let at = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_nanos());
+                format!("{}@{at}", meta.len())
+            })
+            .unwrap_or_else(|| "-".to_string())
+    };
+    project
+        .sources
+        .iter()
+        .map(|source| {
+            let lane = lane_of(source);
+            format!(
+                "{lane}\t{}\t{}\t{}\t{}\n",
+                stamp(tree.words_json(&lane)),
+                stamp(tree.words_aligned_json(&lane)),
+                stamp(tree.transcript_fixed_tsv(&lane)),
+                stamp(tree.commentary_fixed_tsv(&lane))
+            )
+        })
+        .collect()
 }
 
 /// The line said when the list was already there, so a re-press reads as a resume and not a redo.
