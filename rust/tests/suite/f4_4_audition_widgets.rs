@@ -434,13 +434,12 @@ fn f4_4_s4_the_auditioned_take_reaches_a_real_player() {
                 stage.voice_first
             )
         });
-    // S3/inventory C.4: the take sits AT the game volume while it speaks — asserted against the leg's own
-    // rule, never a literal, so a retuned floor cannot quietly pass.
+    // S3: the take plays in full, as the render mixes it; the game volume is the bed's (§08 F5.2).
     let wanted = naivepost::narrate_preview_leg::voice_gain(GAME_VOLUME);
     let got = arg_of(voice, "gain=");
     assert!(
         (got - wanted).abs() < 5e-4,
-        "the take plays at the ducked game volume {wanted:.3}; the player was asked for {got:.3}: {voice}"
+        "the take plays at {wanted:.3}, as the render mixes it; the player was asked for {got:.3}: {voice}"
     );
     assert!(
         (arg_of(voice, "start=") - 0.0).abs() < 5e-4,

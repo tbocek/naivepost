@@ -24,9 +24,6 @@ pub const VOICE_PLAYER: &str = "gst-play-1.0";
 pub const PICTURE_PLAYER_KEY: &str = "PICTURE_PLAYER";
 pub const VOICE_PLAYER_KEY: &str = "VOICE_PLAYER";
 
-/// `P.eng.voicePlayerFloor`: spec silent; keeps a `game_volume` of 0 from spawning an inaudible voice. 0.02 is −34 dB.
-pub const VOICE_VOLUME_FLOOR: f64 = 0.02;
-
 /// What spawns a player; injectable so a test can watch the argv while still getting a real pid (as `produce_exec::spawn_tool`).
 pub type Spawn = dyn FnMut(&str, &[String]) -> Result<Child, String>;
 
@@ -711,11 +708,14 @@ pub fn voice() -> String {
     VOICE_CHOICE.with(|slot| slot.borrow().clone())
 }
 
-/// S3: how loud the voice plays while it speaks: `game_volume` clamped to [`VOICE_VOLUME_FLOOR`] (0 means the bed
-/// is silent, not the narration). [`narrate_preview::duck`] is the BED's rule and is kept apart. Public because the
-/// row's ▶ audition (`ui::narrate_page::speak_this_line`) must ask the level a running preview would give.
+/// S3: how loud the voice plays while it speaks: in full, as the render mixes every take over the bed turned down to
+/// the game volume (§08 F5.2); `game_volume` is the BED's level ([`narrate_preview::duck`]) and never the voice's.
+/// Public because the row's ▶ audition (`ui::narrate_page::speak_this_line`) must ask the level a running preview
+/// would give. First rewrite: the voice played at the game volume, so at Game audio 0.22 the preview spoke at a
+/// fifth of what the finished video says.
 pub fn voice_gain(game_volume: f64) -> f64 {
-    game_volume.clamp(VOICE_VOLUME_FLOOR, 1.0)
+    let _ = game_volume;
+    1.0
 }
 
 pub fn voice_args(file: &str, offset: f64, gain: f64) -> Vec<String> {

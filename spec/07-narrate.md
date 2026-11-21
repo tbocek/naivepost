@@ -113,6 +113,8 @@ Lines pack in order from max(P.eng.narrationLeadSeconds 0.3, at), never before t
 
 ### F4.4 Speak a line (TTS)
 
+A line speaks in full in the preview, as the render mixes every take over the bed turned down to the game volume ([08 F5.2](08-produce.md#f52-the-render)): Game audio is the bed's level, never the voice's (first rewrite: the voice played at the game volume, so at Game audio 0.22 the preview spoke at a fifth of what the finished video says).
+
 <sub><!-- back -->[← F4.3](#f43-fit-a-line-to-its-clip-the-renders-rule-mirrored-by-the-row-warnings) · [↑ 07 Narrate](#07--narrate) · [all flows](11-flow-index.md#3-all-flows) · [F4.5 →](#f45-preview-the-cut-with-narration)</sub>
 
 ```mermaid
