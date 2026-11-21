@@ -679,6 +679,7 @@ mod zoom_drag_widgets;
 pub(crate) mod _f2_14_press_fixture;
 pub(crate) mod _sec_12_walk_back_fixture;
 mod f0_12_two_folders_one_file_name;
+mod f0_14_profiles_ask_before_dropping_edits;
 mod f0_2_the_run_button_is_not_a_video_play;
 mod f0_3_s3_stop_reaches_the_call_on_the_wire;
 mod f0_profile_save_keeps_the_project_s_produce_edits;

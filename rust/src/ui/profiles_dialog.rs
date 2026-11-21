@@ -39,7 +39,21 @@ fn window(parent: Option<&gtk::Window>, title: &str) -> gtk::Window {
     if let Some(parent) = parent {
         window.set_transient_for(Some(parent));
     }
-    window.connect_close_request(|_| {
+    window.connect_close_request(|window| {
+        let pending = EDITOR
+            .with(|slot| slot.borrow().clone())
+            .filter(|state| unsaved(state));
+        if let Some(state) = pending {
+            let closing = window.clone();
+            ask_discard(&state, move || {
+                // Discarded: what is shown is what is kept, so the close goes through.
+                if let Some(state) = EDITOR.with(|slot| slot.borrow().clone()) {
+                    *state.shown.borrow_mut() = composed(&state);
+                }
+                closing.close();
+            });
+            return glib::Propagation::Stop;
+        }
         OPEN.with(|open| open.borrow_mut().take());
         glib::Propagation::Proceed
     });
@@ -75,6 +89,8 @@ struct Editor {
     produce: gtk::Box,
     narrate: gtk::Box,
     painting: std::cell::Cell<bool>,
+    /// What the window showed when the profile was opened or last saved: anything else in it is unsaved.
+    shown: RefCell<String>,
 }
 
 thread_local! {
@@ -150,6 +166,66 @@ fn select(state: &Editor, name: Option<&str>) {
     };
     show_template(state, &text);
     paint_buttons(state);
+    *state.shown.borrow_mut() = composed(state);
+}
+
+/// Whether the window holds edits not yet saved: its template and rows differ from what was opened or last saved.
+fn unsaved(state: &Editor) -> bool {
+    composed(state) != *state.shown.borrow()
+}
+
+thread_local! {
+    /// The newest "discard the changes?" question, so a test answers the very dialog a person would.
+    static LAST_ASK: RefCell<Option<adw::MessageDialog>> = const { RefCell::new(None) };
+}
+
+pub fn discard_question_for_test() -> Option<adw::MessageDialog> {
+    LAST_ASK.with(|slot| slot.borrow().clone())
+}
+
+/// Ask before unsaved edits are dropped (another profile picked, the window closed); `then` runs on Discard only.
+/// Keep editing is the default and Esc's answer. First rewrite: the edits were dropped without a word.
+fn ask_discard(state: &Editor, then: impl Fn() + 'static) {
+    let name = state
+        .current
+        .borrow()
+        .clone()
+        .unwrap_or_else(|| NEW.to_string());
+    let parent = state
+        .editor
+        .root()
+        .and_then(|root| root.downcast::<gtk::Window>().ok());
+    let question = adw::MessageDialog::new(
+        parent.as_ref(),
+        Some(&format!("Discard your changes to {name}?")),
+        Some("They are not saved; Save keeps them in the profile."),
+    );
+    question.add_responses(&[("keep", "Keep editing"), ("discard", "Discard")]);
+    question.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+    question.set_default_response(Some("keep"));
+    question.set_close_response("keep");
+    question.connect_response(None, move |question, response| {
+        question.close();
+        if response == "discard" {
+            then();
+        }
+    });
+    LAST_ASK.with(|slot| *slot.borrow_mut() = Some(question.clone()));
+    question.present();
+}
+
+/// Point the picker at `name` without loading it, so the text being edited stays in the box.
+fn select_keeping_text(state: &Editor, name: Option<&str>) {
+    let names = crate::settings::from_environment()
+        .as_ref()
+        .map(profile::list)
+        .unwrap_or_default();
+    let at = name
+        .and_then(|name| names.iter().position(|n| n == name))
+        .map_or(0, |at| at + 1);
+    state.painting.set(true);
+    state.picker.set_selected(at as u32);
+    state.painting.set(false);
 }
 
 fn paint_buttons(state: &Editor) {
@@ -396,6 +472,7 @@ pub fn open_edit(parent: Option<&gtk::Window>, name: Option<&str>) -> gtk::Windo
         produce,
         narrate,
         painting: std::cell::Cell::new(false),
+        shown: RefCell::new(String::new()),
     });
     EDITOR.with(|slot| *slot.borrow_mut() = Some(state.clone()));
     {
@@ -440,6 +517,19 @@ pub fn open_edit(parent: Option<&gtk::Window>, name: Option<&str>) -> gtk::Windo
                 .flatten()
                 .and_then(|item| item.downcast::<gtk::StringObject>().ok())
                 .map(|item| item.string().to_string());
+            if unsaved(&state) {
+                // Put the picker back on the profile being edited until the question is answered.
+                let held = state.current.borrow().clone();
+                glib::idle_add_local_once({
+                    let state = Rc::clone(&state);
+                    move || {
+                        select_keeping_text(&state, held.as_deref());
+                        let picked = Rc::clone(&state);
+                        ask_discard(&state, move || select(&picked, name.as_deref()));
+                    }
+                });
+                return;
+            }
             glib::idle_add_local_once(move || select(&state, name.as_deref()));
         });
     }
@@ -453,6 +543,7 @@ pub fn open_edit(parent: Option<&gtk::Window>, name: Option<&str>) -> gtk::Windo
                 return;
             };
             let said = save_named(&name, &composed(&state));
+            *state.shown.borrow_mut() = composed(&state);
             state.summary.set_text(&said);
         });
     }
