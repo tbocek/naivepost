@@ -13,6 +13,39 @@ fn held() -> &'static Mutex<HashMap<String, u32>> {
     SLOT.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// What each live lane was started for: the stop it carries, the second of its own file it started at, and when.
+/// A tick's seek that lands where that run already is leaves it playing ([`in_step`]).
+fn runs() -> &'static Mutex<HashMap<String, (f64, f64, std::time::Instant)>> {
+    static SLOT: OnceLock<Mutex<HashMap<String, (f64, f64, std::time::Instant)>>> = OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// How far a live lane may stand from the second a tick asks for and still be the same run: a tick is 100 ms, a
+/// player's start a few hundred more.
+pub const IN_STEP_SECONDS: f64 = 0.75;
+
+/// Whether a seek to `from` (with `stop`) is what the live run of `name` is already playing: same stop, and its own
+/// second, from where it started plus the time since, within [`IN_STEP_SECONDS`]. First rewrite: every tick's seek
+/// restarted the lane, ten times a second under ▶, each restart a log line.
+pub fn in_step(name: &str, from: f64, stop: f64) -> bool {
+    if lane_pid(name).is_none() {
+        return false;
+    }
+    let held = runs().lock().expect("the lane run slot");
+    held.get(name)
+        .is_some_and(|(started_stop, started_from, at)| {
+            (started_stop - stop).abs() < 1e-6
+                && (started_from + at.elapsed().as_secs_f64() - from).abs() < IN_STEP_SECONDS
+        })
+}
+
+fn note_run(name: &str, from: f64, stop: f64) {
+    runs()
+        .lock()
+        .expect("the lane run slot")
+        .insert(name.to_string(), (stop, from, std::time::Instant::now()));
+}
+
 pub fn lane_file(project: &Path, lane: &Lane) -> Option<PathBuf> {
     let root = std::env::current_dir().unwrap_or_default();
     let path = crate::layout::resolve(&root, project, &lane.src);
@@ -88,6 +121,7 @@ fn start_lane_with(
 }
 
 pub fn stop_lane(name: &str) -> bool {
+    runs().lock().expect("the lane run slot").remove(name);
     let mut slot = held().lock().expect("the lane pipeline slot");
     match slot.remove(name) {
         Some(pid) => {
@@ -224,6 +258,12 @@ pub fn plan_lanes(
             // lane) and `Nothing` (its file has nothing at this second) are both silence, which is what makes
             // "never started when silenced" true without this function knowing which of the two it saw.
             let action = match answer {
+                // Already playing there: left alone, so a lane under ▶ is started once, not every tick.
+                Some(LaneStart::Seek { from, stop })
+                    if files.contains_key(&lane.name) && in_step(&lane.name, from, stop) =>
+                {
+                    LaneAction::Held
+                }
                 Some(LaneStart::Seek { from, stop }) if files.contains_key(&lane.name) => {
                     LaneAction::Started { from, stop, gain }
                 }
@@ -259,11 +299,7 @@ fn apply_with(
         .collect();
     for (name, action) in plan_lanes(mix, lanes, &files, gain) {
         match action {
-            LaneAction::Started {
-                from,
-                stop: _,
-                gain,
-            } => {
+            LaneAction::Started { from, stop, gain } => {
                 let Some(file) = files.get(&name) else {
                     continue;
                 };
@@ -272,6 +308,9 @@ fn apply_with(
                     Some(program) => start_lane_with(program, &name, &text, from, gain, log),
                     None => start_lane(&name, &text, from, gain, log),
                 };
+                if asked.is_ok() {
+                    note_run(&name, from, stop);
+                }
                 if let Err(why) = asked {
                     // §05-cut#8 bullet 2: a lane that drops out is NAMED, because the rest of the
                     // preview carries on and a silent row nobody can identify is not a local

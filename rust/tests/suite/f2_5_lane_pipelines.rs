@@ -524,7 +524,9 @@ fn f2_5_s1_the_preview_tick_hands_its_mix_to_the_lane_leg() {
     cut_record_tick::step(&page, &[(0.0, 120.0)], 0.1);
     assert_eq!(page.playhead(), Some(38.1), "the line walked one tick");
     // `step` starts lanes through `lane_hear::LANE_PLAYER` (`gst-play-1.0`), which may or may not exist on this box — what the tick owes is the ASK, and the plan
-    // it acted on is checkable without a spawn:
+    // it acted on is checkable without a spawn. A lane the tick did start is now playing in step, so the plan for the
+    // same second would hold it: stopped first, the plan is the one the tick acted on.
+    lane_hear::stop_lane(name);
     let files = [(name.to_string(), stage.file(name))]
         .into_iter()
         .collect::<std::collections::BTreeMap<_, _>>();
@@ -613,4 +615,53 @@ fn f2_5_s3_a_lane_whose_file_vanished_is_not_a_pipeline() {
         "and the plan reports Held rather than inventing a pipeline that does not exist"
     );
     let _: &Path = stage.root.as_path();
+}
+
+/// F2.5 S3 under ▶: every tick's mix answers a seek for each heard lane, and a lane already playing in step is left
+/// playing. First rewrite: each tick's seek restarted it, ten times a second, each restart a log line.
+#[test]
+fn f2_5_s3_a_lane_playing_in_step_is_not_restarted_each_tick() {
+    let stage = Stage::new("in-step", &["mic.wav"]);
+    let _serial = stage_lock()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mic = lane("mic.wav");
+    let said = std::cell::RefCell::new(Vec::<String>::new());
+    let tick = |from: f64| {
+        lane_hear::apply_for_test(
+            &mix_of("mic.wav", LaneStart::Seek { from, stop: 0.0 }, 0.8),
+            std::slice::from_ref(&mic),
+            &stage.project(),
+            0.8,
+            &|line| said.borrow_mut().push(line.to_string()),
+            stage.player(),
+        );
+    };
+    tick(4.5);
+    let first = lane_hear::lane_pid("mic.wav").expect("started");
+    // Ten ticks of 100 ms of wall clock, each asking for the second the lane has reached.
+    let began = std::time::Instant::now();
+    for _ in 0..10 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        tick(4.5 + began.elapsed().as_secs_f64());
+    }
+    assert_eq!(
+        lane_hear::lane_pid("mic.wav"),
+        Some(first),
+        "the same pipeline plays on"
+    );
+    assert_eq!(
+        said.borrow().len(),
+        1,
+        "one start, one line: {:?}",
+        said.borrow()
+    );
+    // A real jump re-cues it.
+    tick(30.0);
+    assert_ne!(
+        lane_hear::lane_pid("mic.wav"),
+        Some(first),
+        "a jump starts it again at the new second"
+    );
+    lane_hear::stop_lane("mic.wav");
 }
