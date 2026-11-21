@@ -12,6 +12,8 @@ pub struct SpeakRun {
     pub cached: usize,
     /// A stop was raised before this line, so the pass ended early and the run says "speaking stopped".
     pub stopped: bool,
+    /// §09 §2 S8: audio.cpp was not reached, so the lines after the one that found it down were not asked; how many.
+    pub not_asked: usize,
 }
 
 /// One line's verdict, so a refusal can be said with the step and reason the leg already named.
@@ -35,6 +37,8 @@ where
     let decisions = narrate_run::speak_pass(entries, cached);
     let mut lines = Vec::with_capacity(entries.len());
     let mut stopped = false;
+    let mut gone = false;
+    let mut not_asked = 0usize;
     for (entry, decision) in entries.iter().zip(decisions) {
         // ⏹ between lines: the cancel switch is live (§F0.3), so a stop pressed while this pass walks
         // the record ends it HERE instead of spending one more synthesis on a run nobody wants.
@@ -45,9 +49,18 @@ where
         let line = match decision {
             Speak::SkippedBlank => Line::Blank,
             Speak::SkippedCached => Line::Cached,
+            // A server no request reached is not dialled again for every line after it (first rewrite: one refusal,
+            // and one dead dial, per line).
+            Speak::Synthesize if gone => {
+                not_asked += 1;
+                continue;
+            }
             Speak::Synthesize => match speak(entry) {
                 Ok(wav) => Line::Spoken(wav),
-                Err(why) => Line::Refused(why),
+                Err(why) => {
+                    gone = crate::server_leg::is_down(&why);
+                    Line::Refused(why)
+                }
             },
         };
         lines.push(line);
@@ -62,7 +75,15 @@ where
         spoken,
         cached: cached_count,
         stopped,
+        not_asked,
     }
+}
+
+/// The one line a pass that found audio.cpp down says about the lines it then left unasked.
+pub fn not_asked_log(lines: usize) -> String {
+    format!(
+        "!!! narrate: no answer came back from audio.cpp \u{2014} {lines} more line(s) not asked; \u{25b6} asks them again"
+    )
 }
 
 pub fn dial_line(

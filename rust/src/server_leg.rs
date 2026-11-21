@@ -188,6 +188,12 @@ fn down(server: Server, url: &str, why: &str) -> String {
     format!("{} ({}) is not answering: {why}", server_label(server), url)
 }
 
+/// §09 §2 S8: whether a failure is [`down`]'s, a server no request reached, so a pass stops asking it rather than
+/// dialling the same dead address once per line.
+pub fn is_down(why: &str) -> bool {
+    why.contains(") is not answering: ")
+}
+
 fn server_label(server: Server) -> &'static str {
     match server {
         Server::Llm => "llm",

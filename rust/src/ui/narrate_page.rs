@@ -660,6 +660,15 @@ pub fn offer_voice(name: &str) {
     });
 }
 
+/// The status line only, for an edit that goes on as the hand moves (a pitch step, a typed line): the log keeps what
+/// changed the run, and a sentence per keystroke or slider step is not that (first rewrite: each one was logged).
+pub(crate) fn show(window: &adw::ApplicationWindow, said: &str) -> String {
+    if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
+        status.set_text(said);
+    }
+    said.to_string()
+}
+
 pub(crate) fn say(window: &adw::ApplicationWindow, said: &str) -> String {
     if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
         status.set_text(said);
@@ -833,7 +842,7 @@ pub fn press_pitch(window: &adw::ApplicationWindow, delta: f64) -> String {
     }
     let voice = read_state().voice;
     crate::ui::narrate_pitch::show_value(window, pitch);
-    say(window, &narrate_details::voice_line(&voice, pitch))
+    show(window, &narrate_details::voice_line(&voice, pitch))
 }
 
 /// F4.6 S1: one choice, resolved against what Prepare tagged and the voices folder, then persisted and reported.

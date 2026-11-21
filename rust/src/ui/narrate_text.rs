@@ -74,16 +74,18 @@ pub fn apply_box(window: &adw::ApplicationWindow, index: usize, typed: &str) -> 
         }
     });
     carry_into_held_record();
-    if said.is_empty() {
-        said = match parsed.moves_to {
-            Some(_) => format!(
-                "line updated and moved to {}",
-                narrate_screen::time_field(entry.s + moved_to.unwrap_or(entry.at))
-            ),
-            None => "line updated".to_string(),
-        };
+    if !said.is_empty() {
+        // A refused move is news: the line did not go where the box asked.
+        return narrate_page::say(window, &said);
     }
-    narrate_page::say(window, &said)
+    said = match parsed.moves_to {
+        Some(_) => format!(
+            "line updated and moved to {}",
+            narrate_screen::time_field(entry.s + moved_to.unwrap_or(entry.at))
+        ),
+        None => "line updated".to_string(),
+    };
+    narrate_page::show(window, &said)
 }
 
 pub fn note_typing(window: &adw::ApplicationWindow, index: usize, typed: &str) -> String {

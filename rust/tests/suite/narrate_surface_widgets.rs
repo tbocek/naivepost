@@ -639,6 +639,17 @@ fn narrate_round(app: &adw::Application) {
         "the status says who speaks at what shift"
     );
     assert_eq!(status_text(&window), said, "the real channel carried it");
+    // A pitch step goes on as the hand moves: the status line says it, the log does not (first rewrite: one log
+    // line per slider step).
+    let logged_before = ui::window_logs().len();
+    ui::press_pitch(&window, 0.5);
+    ui::press_pitch(&window, 0.5);
+    assert_eq!(
+        ui::window_logs().len(),
+        logged_before,
+        "pitch steps add nothing to the log: {:?}",
+        &ui::window_logs()[logged_before..]
+    );
     RAN_PITCH.store(true, Ordering::SeqCst);
     window.close();
     settle();

@@ -542,7 +542,7 @@ pub fn start_tick(page: Rc<dyn PreviewPage>) {
             // process; `bed_gain_ask` says whether this beat changed anything.
             let bed_gain =
                 narrate_preview_media::bed_gain(&cut, heard.at, speaking, game_volume, volume);
-            let recued = RUNNING.with(|slot| {
+            RUNNING.with(|slot| {
                 slot.borrow_mut().as_mut().and_then(|preview| {
                     if !preview.bed_gain_ask(bed_gain) {
                         return None;
@@ -550,14 +550,8 @@ pub fn start_tick(page: Rc<dyn PreviewPage>) {
                     preview.recue_bed(bed_gain, from, &tree, &cut, &mut spawn_player)
                 })
             });
-            if let Some((before, after)) = recued {
-                crate::ui::window::log_line(&format!(
-                    "s3 bed at {}: {} -> {}",
-                    crate::narrate_screen::time_field(heard.at),
-                    argv_volume(&before),
-                    argv_volume(&after)
-                ));
-            }
+            // The re-cue itself is not logged: the mix line below names the duck once when it changes, and a bed line
+            // too said every spoken line twice, down as it began and up as it ended (first rewrite).
             // S2: the picture's second moves here, one tick at a time at the cut's rate; otherwise `tick` is asked the same second forever.
             let at =
                 narrate_preview::advance(from, crate::preview::TICK_SECONDS, heard.rate, &cut.segs);
@@ -616,15 +610,18 @@ pub fn start_tick(page: Rc<dyn PreviewPage>) {
             {
                 page.say(&said);
             }
-            // S3: name the mix on the log only, so a hush typed into a scene shows on the run.
-            if !heard.hushed.is_empty() || heard.duck < 1.0 {
-                crate::ui::window::log_line(&format!(
-                    "s3 at {}: duck {:.2} rate {:.2} hushed [{}]",
-                    crate::narrate_screen::time_field(heard.at),
+            // S3: name the mix on the log only, so a hush typed into a scene shows on the run; once when it changes.
+            let news = MIX_SAID.with(|said| {
+                mix_news(
+                    &mut said.borrow_mut(),
+                    heard.at,
                     heard.duck,
                     heard.rate,
-                    heard.hushed.join(", ")
-                ));
+                    &heard.hushed,
+                )
+            });
+            if let Some(line) = news {
+                crate::ui::window::log_line(&line);
             }
             if ends_a_preview {
                 let _ = stop_running();
@@ -636,11 +633,37 @@ pub fn start_tick(page: Rc<dyn PreviewPage>) {
     );
 }
 
-fn argv_volume(argv: &[String]) -> String {
-    argv.iter()
-        .find(|arg| arg.starts_with("--volume="))
-        .cloned()
-        .unwrap_or_else(|| "--volume=?".to_string())
+thread_local! {
+    /// The mix the log last named, so [`mix_news`] says a change once rather than every tick.
+    static MIX_SAID: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// §07 S3: the log line for the mix the preview plays at `at`, only when it is news: a duck, a rate or a hush that
+/// differs from the one last said. A plain mix says nothing and forgets the last, so the next duck is said again.
+/// First rewrite: the line went out on every tick of the preview, ten a second for as long as a voice spoke.
+pub fn mix_news(
+    last: &mut Option<String>,
+    at: f64,
+    duck: f64,
+    rate: f64,
+    hushed: &[String],
+) -> Option<String> {
+    if hushed.is_empty() && duck >= 1.0 {
+        *last = None;
+        return None;
+    }
+    let mix = format!(
+        "duck {duck:.2} rate {rate:.2} hushed [{}]",
+        hushed.join(", ")
+    );
+    if last.as_deref() == Some(mix.as_str()) {
+        return None;
+    }
+    *last = Some(mix.clone());
+    Some(format!(
+        "s3 at {}: {mix}",
+        crate::narrate_screen::time_field(at)
+    ))
 }
 
 fn clear_waiting() {
