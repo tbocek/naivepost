@@ -24,8 +24,7 @@ pub fn press_svg_item(window: &adw::ApplicationWindow) -> String {
             reason.to_string()
         }
         fx_svg::Press::OpenChooser => {
-            let root = std::env::current_dir().unwrap_or_default();
-            let dir = crate::layout::assets_dir(&root);
+            let dir = crate::layout::open_assets_dir();
             open_svg_chooser(window, fx_svg::CHOOSE_TITLE, &dir, fx_svg::CHOOSE_FILTER);
             let said = format!("{} \u{2014} choose the drawing", fx_svg::CHOOSE_TITLE);
             log_line(&said);
@@ -634,8 +633,7 @@ pub fn land_svg_form(window: &adw::ApplicationWindow) -> String {
 /// F3.5 S4 (`+ Choose…`): swap the drawing WITHOUT losing the box or the seconds. Same door the chooser answers
 /// through, so "a file was picked" is one code path whether it came from the row or from the form.
 pub fn press_svg_choose(window: &adw::ApplicationWindow) -> String {
-    let root = std::env::current_dir().unwrap_or_default();
-    let dir = crate::layout::assets_dir(&root);
+    let dir = crate::layout::open_assets_dir();
     open_svg_chooser(window, fx_svg::CHOOSE_TITLE, &dir, fx_svg::CHOOSE_FILTER);
     let said = format!(
         "{} \u{2014} the new drawing lands in the box already drawn",

@@ -517,6 +517,13 @@ pub fn assets_dir(root: &Path) -> PathBuf {
     root.join("assets")
 }
 
+/// The `assets/` every chooser for an insert or a ▨ Image opens on: the open project's (F2.12 S2, F3.5 S1). One
+/// answer for both, so the cards seeded for Insert are the ones ▨ Image offers (first rewrite: ▨ Image opened the
+/// `assets/` of the folder the app was launched from).
+pub fn open_assets_dir() -> PathBuf {
+    assets_dir(&crate::startup::open_dir())
+}
+
 /// The one path rule, read side.
 pub fn resolve(root: &Path, project: &Path, written: &str) -> PathBuf {
     if let Some(rel) = written.strip_prefix("project:") {

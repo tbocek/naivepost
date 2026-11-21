@@ -682,8 +682,7 @@ pub fn press_insert(window: &adw::ApplicationWindow) -> String {
         Ok(at) => at,
         Err(refusal) => return refusal.to_string(),
     };
-    let dir = startup::open_dir();
-    let assets = crate::layout::assets_dir(&dir);
+    let assets = crate::layout::open_assets_dir();
     cut_insert::seed_cards(&assets, &cut_cards::seeds());
     let title = cut_insert::chooser_title(band.as_ref());
     let sound_only = matches!(
@@ -719,9 +718,9 @@ fn open_logo_chooser(window: &adw::ApplicationWindow, key: &str) {
         .action(gtk::FileChooserAction::Open)
         .select_multiple(true)
         .build();
-    let _ = chooser.set_current_folder(Some(&gio::File::for_path(crate::layout::assets_dir(
-        &startup::open_dir(),
-    ))));
+    let _ = chooser.set_current_folder(Some(&gio::File::for_path(
+        crate::layout::open_assets_dir(),
+    )));
     let filter = gtk::FileFilter::new();
     filter.set_name(Some("Images"));
     for ext in ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"] {

@@ -729,3 +729,4 @@ pub(crate) mod sec_09_stream_shared;
 mod sec_11_flow_index_4_a_first_run_s_bill_says_what_it_cannot_count;
 mod tool_protocol_f6_1_a_failed_ask_is_the_servers;
 mod tool_protocol_f6_1_budget;
+mod f3_5_s1_the_image_chooser_opens_the_project_s_assets;
