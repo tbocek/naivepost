@@ -276,6 +276,8 @@ Batches of P.machine.captionBatch (5) clips (the cut's kept runs, touching scene
 
 ### F3.10 Speeds proposed by the model
 
+An ask no answer reached (no address, the server down, ⏹) is the pass's sentence, logged red, and its status line, not an answer of nothing: "speed: no answer came back (…) — the cut stands as it was", and the same for the decorations, "effects: …" (first rewrite: the failure was logged, then the status read "nothing runs fast" or "nothing proposed — the cut stands as it is", as if the model had answered).
+
 <sub><!-- back -->[← F3.9](#f39-captions-proposed-by-the-model-after-the-cut) · [↑ 06 Effects](#06--effects) · [all flows](11-flow-index.md#3-all-flows) · [F3.11 →](#f311-decorations-proposed-by-the-model)</sub>
 
 ```mermaid

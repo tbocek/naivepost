@@ -21,8 +21,15 @@ pub fn run_speeds_pass(window: &adw::ApplicationWindow) -> String {
 
 /// The speeds pass over `cut_`, asking for real, with nothing read off the window: what a worker runs.
 pub fn walk_speeds(inputs: &window::PassInputs, cut_: &crate::cut::Cut) -> window::PassOut {
-    walk_speeds_with(inputs, cut_, &|round, batch| {
-        ask_speeds(inputs, cut_, batch, round)
+    // §09 §2 S8: an ask no answer reached is said by the pass as that, not as an answer of nothing (first rewrite: the
+    // failure was logged, then the status read "nothing proposed" as if the model had answered).
+    let failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+    walk_speeds_with(inputs, cut_, &failed, &|round, batch| {
+        let (calls, why) = ask_speeds(inputs, cut_, batch, round);
+        if why.is_some() {
+            *failed.borrow_mut() = why;
+        }
+        calls
     })
 }
 
@@ -33,7 +40,9 @@ pub fn run_speeds_pass_with_reply(
 ) -> String {
     let inputs = window::pass_inputs();
     let over = window::newest_review_cut();
-    let out = walk_speeds_with(&inputs, &over, &|_, _| calls.to_vec());
+    let out = walk_speeds_with(&inputs, &over, &std::cell::RefCell::new(None), &|_, _| {
+        calls.to_vec()
+    });
     window::land_pass(window, &over, &out);
     out.said
 }
@@ -44,10 +53,10 @@ fn ask_speeds(
     cut_: &crate::cut::Cut,
     batch: &crate::tools::clips::Clips,
     attempt: u32,
-) -> Vec<crate::cut_speed_pass::Call> {
+) -> (Vec<crate::cut_speed_pass::Call>, Option<String>) {
     let Some(tree) = inputs.tree.as_ref() else {
         window::log_line("!!! speed: no project folder to ask from -- nothing asked");
-        return Vec::new();
+        return (Vec::new(), None);
     };
     let clips: Vec<(u32, f64)> = batch
         .clips()
@@ -73,15 +82,17 @@ fn ask_speeds(
         &crate::cancel_leg::cancel_check_now(),
     );
     if asked.failed {
-        window::log_line(&format!("!!! speed: {reason}", reason = asked.reason));
+        // Said once, by the pass's own sentence.
+        return (asked.calls, Some(asked.reason));
     }
-    asked.calls
+    (asked.calls, None)
 }
 
 /// `ask` is called once per round with the batch as it stands, so a retry asks again; the scripted door hands back the same calls every time to exercise the two-round rule.
 fn walk_speeds_with(
     inputs: &window::PassInputs,
     cut_: &crate::cut::Cut,
+    failed: &std::cell::RefCell<Option<String>>,
     ask: &dyn Fn(u32, &crate::tools::clips::Clips) -> Vec<crate::cut_speed_pass::Call>,
 ) -> window::PassOut {
     if !policy::pass_runs(&inputs.policy, policy::Pass::Speeds) {
@@ -122,7 +133,13 @@ fn walk_speeds_with(
         }
     };
     clip_pass::say_refusals(&mut said, refusals);
-    window::log_line(&said);
+    // An ask no answer reached is said as that, not as an answer of nothing (§09 §2 S8).
+    if let (Some(why), false) = (failed.borrow().clone(), changed) {
+        said = format!("speed: no answer came back ({why}) \u{2014} the cut stands as it was");
+        window::log_line(&format!("!!! {said}"));
+    } else {
+        window::log_line(&said);
+    }
     window::PassOut {
         said,
         cut: changed.then_some(cut_),

@@ -16,8 +16,15 @@ pub fn run_effects_pass(window: &adw::ApplicationWindow) -> String {
 
 /// The decorations pass over `cut_`, asking for real, with nothing read off the window: what a worker runs.
 pub fn walk_effects(inputs: &window::PassInputs, cut_: &crate::cut::Cut) -> window::PassOut {
-    walk_effects_with(inputs, cut_, &|round, batch| {
-        ask_effects(inputs, cut_, batch, round)
+    // §09 §2 S8: an ask no answer reached is said by the pass as that, not as an answer of nothing (first rewrite: the
+    // failure was logged, then the status read "nothing proposed" as if the model had answered).
+    let failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+    walk_effects_with(inputs, cut_, &failed, &|round, batch| {
+        let (calls, why) = ask_effects(inputs, cut_, batch, round);
+        if why.is_some() {
+            *failed.borrow_mut() = why;
+        }
+        calls
     })
 }
 
@@ -27,7 +34,9 @@ pub fn run_effects_pass_with_reply(
 ) -> String {
     let inputs = window::pass_inputs();
     let over = window::newest_review_cut();
-    let out = walk_effects_with(&inputs, &over, &|_, _| calls.to_vec());
+    let out = walk_effects_with(&inputs, &over, &std::cell::RefCell::new(None), &|_, _| {
+        calls.to_vec()
+    });
     window::land_pass(window, &over, &out);
     out.said
 }
@@ -37,10 +46,10 @@ fn ask_effects(
     cut_: &crate::cut::Cut,
     batch: &Clips,
     attempt: u32,
-) -> Vec<crate::cut_effects_pass::Call> {
+) -> (Vec<crate::cut_effects_pass::Call>, Option<String>) {
     let Some(tree) = inputs.tree.as_ref() else {
         window::log_line("!!! effects: no project folder to ask from -- nothing asked");
-        return Vec::new();
+        return (Vec::new(), None);
     };
     // S1 says the call is told the captions AND the speeds, and both come off the batch itself so the brief
     // cannot disagree with the rules that read it. `effects_ask::user_message` lays the brief out.
@@ -65,14 +74,16 @@ fn ask_effects(
         &crate::cancel_leg::cancel_check_now(),
     );
     if asked.failed {
-        window::log_line(&format!("!!! effects: {reason}", reason = asked.reason));
+        // Said once, by the pass's own sentence.
+        return (asked.calls, Some(asked.reason));
     }
-    asked.calls
+    (asked.calls, None)
 }
 
 fn walk_effects_with(
     inputs: &window::PassInputs,
     cut_: &crate::cut::Cut,
+    failed: &std::cell::RefCell<Option<String>>,
     ask: &dyn Fn(u32, &Clips) -> Vec<crate::cut_effects_pass::Call>,
 ) -> window::PassOut {
     if !policy::pass_runs(&inputs.policy, policy::Pass::Decorations) {
@@ -132,7 +143,13 @@ fn walk_effects_with(
             ));
         }
     }
-    window::log_line(&said);
+    // An ask no answer reached is said as that, not as an answer of nothing (§09 §2 S8).
+    if let (Some(why), false) = (failed.borrow().clone(), changed) {
+        said = format!("effects: no answer came back ({why}) \u{2014} the cut stands as it was");
+        window::log_line(&format!("!!! {said}"));
+    } else {
+        window::log_line(&said);
+    }
     window::PassOut {
         said,
         cut: changed.then_some(cut_),

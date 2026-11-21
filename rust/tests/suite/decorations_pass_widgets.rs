@@ -77,7 +77,8 @@ fn decorations_round(app: &adw::Application) {
     );
     assert_eq!(
         status_text(&window),
-        "nothing proposed \u{2014} the cut stands as it is",
+        // No address: nothing could be asked, said as that rather than as an answer of nothing (§09 §2 S8).
+        "effects: no answer came back (no LLM address is set \u{2014} nothing was asked) \u{2014} the cut stands as it was",
         "the last pass asked (decorations) is the one whose line the run ends on"
     );
     RAN_DOOR_JOBS.store(true, Ordering::SeqCst);
@@ -96,7 +97,8 @@ fn decorations_round(app: &adw::Application) {
     eprintln!("DECO block 2 (no model) done: {said}");
     assert_eq!(
         status_text(&window),
-        "nothing proposed \u{2014} the cut stands as it is",
+        // No address: nothing could be asked, said as that rather than as an answer of nothing (§09 §2 S8).
+        "effects: no answer came back (no LLM address is set \u{2014} nothing was asked) \u{2014} the cut stands as it was",
         "the pass run with no model dialled never ran"
     );
     assert_eq!(
