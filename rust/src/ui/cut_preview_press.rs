@@ -203,10 +203,8 @@ fn record_box(effect: &crate::cut::Fx) -> fx_text::Box_ {
 ///
 /// Answering only inside an overlay's box once let a click on a placed zoom start play AND take the zoom.
 pub fn play_toggle_on_click(win: &adw::ApplicationWindow) -> Option<String> {
+    // An effect in hand is no arm: the click still plays and pauses (first rewrite: it did nothing).
     if window::zoom_armed() || cut_text_hand::text_armed() || cut_svg::svg_armed() {
-        return None;
-    }
-    if crate::ui::cut_hand::held_effect().is_some() {
         return None;
     }
     // The picture's own button's door, with the page's filmed runs.

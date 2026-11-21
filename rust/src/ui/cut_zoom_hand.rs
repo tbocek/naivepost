@@ -425,13 +425,15 @@ pub fn zoom_drag_ended_with_source(
     source: (f64, f64),
 ) -> String {
     if !zoom_armed() {
-        if crate::ui::cut_hand::held_effect().is_some() {
-            return "no zoom armed \u{2014} pick \u{2295} Zoom first".to_string();
-        }
         let threshold = f64::from(window.settings().gtk_dnd_drag_threshold());
         let travelled = (to.0 - from.0).abs() > threshold || (to.1 - from.1).abs() > threshold;
+        // A click plays and pauses with an effect in hand too: holding one is not arming a box (first rewrite: the
+        // click was refused, "no zoom armed").
         if !travelled {
             return cut_preview_press::play_toggle_on_click(window).unwrap_or_default();
+        }
+        if crate::ui::cut_hand::held_effect().is_some() {
+            return "no zoom armed \u{2014} pick \u{2295} Zoom first".to_string();
         }
         let said = press_on_release(window, from, to, source);
         if !said.is_empty() {
