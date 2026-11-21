@@ -38,12 +38,14 @@ pub fn run(
         let shipped = crate::prompts::shipped_text(key).unwrap_or_default();
         crate::settings::prompt_text(&paths, key, &shipped).unwrap_or(shipped)
     };
-    let request = crate::narrate_call::request_from_tree(
+    // The brief numbers the clips this run writes, the same list every tool numbers.
+    let request = crate::narrate_call::request_for_clips(
         tree,
         project,
         &voice,
         &read_prompt("narrate"),
         &read_prompt("system"),
+        &segs,
     );
     let cancelled = crate::cancel_leg::cancel_check_now();
     // §12 #22/#27: the driver is chosen by what the round ACTUALLY was. A round that answered through tools

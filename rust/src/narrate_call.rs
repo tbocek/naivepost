@@ -71,13 +71,30 @@ pub fn request_from_tree(
     system_rules: &str,
 ) -> Request {
     let cut_ = crate::cut::load(tree).unwrap_or_default();
+    request_for_clips(tree, project, voice, job_rules, system_rules, &cut_.segs)
+}
+
+/// [`request_from_tree`] for the clips a run writes: the brief numbers exactly `segs`, the list its tools number
+/// (`write_line`, `leave_silent`, `get_lines`, `describe_insert`, `finish`), so clip N means one clip on both sides.
+/// First rewrite: the brief numbered the whole cut and the tools only the run's clips, so after one clip was added to a
+/// narrated cut the model's `write_line(1, …)`, written about the cut's first clip, landed on the new one, and a
+/// spliced card shifted every number after it.
+pub fn request_for_clips(
+    tree: &Tree,
+    project: &Project,
+    voice: &str,
+    job_rules: &str,
+    system_rules: &str,
+    segs: &[crate::cut::Seg],
+) -> Request {
+    let cut_ = crate::cut::load(tree).unwrap_or_default();
     let rows = crate::textfmt::read_session(&tree.session_tsv()).unwrap_or_default();
     let narrator = crate::sources::narrator_of(project, 1).unwrap_or("");
     request(
         job_rules,
         system_rules,
         &project.context,
-        &cut_.segs,
+        segs,
         &rows,
         &cut_.fx,
         narrator,
