@@ -43,6 +43,15 @@ pub fn new_project_confirm(
     dialog
 }
 
+thread_local! {
+    static NEW_QUESTION: RefCell<Option<adw::MessageDialog>> = const { RefCell::new(None) };
+}
+
+/// The question the last ＋ New press asked (S3), if it asked one. What a widget test reads.
+pub fn new_question() -> Option<adw::MessageDialog> {
+    NEW_QUESTION.with(|held| held.borrow().clone())
+}
+
 /// Where a press of ＋ New goes: ask [`new_project::press`], then draw what it says. Whether the session is
 /// empty comes from the live handle the pages mutate; a run under way comes from F0.2's [`run::RunBar`].
 pub(crate) fn wire_new(
@@ -54,7 +63,7 @@ pub(crate) fn wire_new(
     let bar = bar.clone();
     let status = status.clone();
     let session = session.clone();
-    new_.connect_clicked(move |_| {
+    new_.connect_clicked(move |button| {
         let root = std::env::current_dir().unwrap_or_default();
         let open = startup::open_dir();
         let empty = session.borrow().sources.is_empty();
@@ -62,7 +71,13 @@ pub(crate) fn wire_new(
             new_project::Gate::Refused { reason } => status.set_text(reason),
             new_project::Gate::Name => ask_new_project(&status, &root, &open, &session),
             new_project::Gate::Confirm { detail } => {
-                let dialog = new_project_confirm(None, &detail);
+                // On the window the press came from, as ↺ Reset's question is (first rewrite: no parent, so the
+                // question opened as a window of its own, anywhere on the screen).
+                let parent = button
+                    .root()
+                    .and_then(|root| root.downcast::<adw::ApplicationWindow>().ok());
+                let dialog = new_project_confirm(parent.as_ref(), &detail);
+                NEW_QUESTION.with(|held| *held.borrow_mut() = Some(dialog.clone()));
                 let status = status.clone();
                 let open = open.clone();
                 let session = session.clone();

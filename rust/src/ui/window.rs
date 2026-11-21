@@ -1068,8 +1068,8 @@ pub(crate) use crate::ui::window_doors::{find_switcher, find_widget_by_name};
 
 pub use crate::ui::window_project::{
     add_chooser_shown_count, add_files, last_ask, last_open_ask_for_test, name_chosen,
-    new_project_confirm, new_project_dialog, open_folder, open_from, reset_add_chooser_shown,
-    OPEN_STOP_FIRST,
+    new_project_confirm, new_project_dialog, new_question, open_folder, open_from,
+    reset_add_chooser_shown, OPEN_STOP_FIRST,
 };
 pub(crate) use crate::ui::window_project::{
     remember_opened, wire_add, wire_new, wire_open, wire_rescan, NEW_TIP, OPEN_TIP, RESCAN_TIP,

@@ -390,7 +390,6 @@ pub use window::line_step_button;
 pub use window::log_expander;
 pub use window::main_window;
 pub use window::new_button;
-pub use window::new_project_confirm;
 pub use window::new_tooltip;
 pub use window::open_button;
 pub use window::open_folder;
@@ -421,6 +420,7 @@ pub use window::state;
 pub use window::step_frames_of;
 pub use window::stop_button;
 pub use window::Step;
+pub use window::{new_project_confirm, new_question};
 /// §1's tab row / page stack, and the §1 badges 6/15 doors that read the ⓘ's tooltip, the Outputs
 /// folder button's tooltip, and this window's shell.
 pub use window::{switch_latch, tab_info_parts, view_stack};

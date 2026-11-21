@@ -718,9 +718,8 @@ fn open_logo_chooser(window: &adw::ApplicationWindow, key: &str) {
         .action(gtk::FileChooserAction::Open)
         .select_multiple(true)
         .build();
-    let _ = chooser.set_current_folder(Some(&gio::File::for_path(
-        crate::layout::open_assets_dir(),
-    )));
+    let _ =
+        chooser.set_current_folder(Some(&gio::File::for_path(crate::layout::open_assets_dir())));
     let filter = gtk::FileFilter::new();
     filter.set_name(Some("Images"));
     for ext in ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"] {

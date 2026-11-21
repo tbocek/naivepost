@@ -202,6 +202,14 @@ fn check_button_and_dialog(app: &adw::Application) {
         "",
         "asking must not report anything"
     );
+    // The question opens on the window the press came from, as ↺ Reset's does.
+    let asked = ui::new_question().expect("＋ New asked its question");
+    assert_eq!(
+        asked.transient_for().as_ref(),
+        Some(window.upcast_ref::<gtk4::Window>()),
+        "the question has the window as its parent"
+    );
+    asked.close();
 
     // The dialog itself, built from the module's strings: the question as its heading, and for a
     // session that never had a name, the paragraph that says so.
