@@ -323,8 +323,27 @@ pub fn follow_profile_produce() {
     if let Some(used) = session.borrow_mut().profile.as_mut() {
         used.produce_rows = signature;
     }
-    let produce = crate::ui::produce_page::apply_rows(&current, &template.produce);
-    keep_produce(&produce, &name, &template.produce);
+    // Only the rows the profile CHANGED since the project last followed it: a row it still says as it did leaves the
+    // project's own value, which the person may have set on the Produce page (first rewrite: every row was applied
+    // again on any profile save, so the project's own encoder edits were reset).
+    let changed = changed_rows(&seen, &template.produce);
+    if changed.is_empty() {
+        return;
+    }
+    let produce = crate::ui::produce_page::apply_rows(&current, &changed);
+    keep_produce(&produce, &name, &changed);
+}
+
+/// The rows of `now` whose value is not what `seen` (a [`rows_signature`]) said: new rows and changed ones.
+pub fn changed_rows(seen: &str, now: &[(String, String)]) -> Vec<(String, String)> {
+    let before: Vec<(&str, &str)> = seen
+        .lines()
+        .filter_map(|line| line.split_once(": "))
+        .collect();
+    now.iter()
+        .filter(|(row, value)| !before.iter().any(|(had, was)| had == row && was == value))
+        .cloned()
+        .collect()
 }
 
 /// A profile's `## produce` rows as one comparable text, `Row: value` per line.
