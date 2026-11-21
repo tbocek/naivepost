@@ -600,6 +600,16 @@ fn clip_for(segs: &[Seg], entry: &Entry) -> Option<usize> {
             .iter()
             .position(|seg| seg.e <= seg.s && (seg.s - entry.s).abs() <= CLIP_TOLERANCE);
     }
+    // The piece the line's own second stands in: where it is heard. A clip split around it keeps the line with the
+    // half that holds it (first rewrite: the piece overlapping most of the old clip, so a line in the shorter half
+    // went to the other, and was clamped to its last second).
+    let spoken = entry.s + entry.at;
+    if let Some(index) = segs
+        .iter()
+        .position(|seg| seg.e > seg.s && seg.s <= spoken && spoken < seg.e)
+    {
+        return Some(index);
+    }
     let mut best: Option<(usize, f64)> = None;
     for (index, seg) in segs.iter().enumerate() {
         let overlap = entry.e.min(seg.e) - entry.s.max(seg.s);
