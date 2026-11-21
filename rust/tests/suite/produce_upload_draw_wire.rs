@@ -235,7 +235,7 @@ fn f5_6_s6_the_poll_leg_reports_status_and_queue() {
     })
     .expect("the job finished");
     assert!(last.done, "the loop stops on the answer that says done");
-    assert_eq!(lines.len(), 3, "one line per ask: {lines:?}");
+    assert_eq!(lines.len(), 3, "one line per answer that changed: {lines:?}");
     assert_eq!(
         lines[0], "drawing (queued, 3 ahead in the queue)",
         "{}",
@@ -262,6 +262,32 @@ fn f5_6_s6_the_poll_leg_reports_status_and_queue() {
         draw::poll_interval(),
         std::time::Duration::from_secs(1),
         "the spec's cadence"
+    );
+}
+
+/// The poll asks every second but logs a line only when the answer changed: a minute of "running" is one line,
+/// not sixty. First rewrite: one line per ask.
+#[test]
+fn f5_6_s6_the_poll_leg_says_a_status_once_while_it_stands() {
+    let sd = FakeSd::start(vec![
+        serde_json::json!({ "status": "running" }).to_string(),
+        serde_json::json!({ "status": "running" }).to_string(),
+        serde_json::json!({ "status": "running" }).to_string(),
+        serde_json::json!({ "status": "done" }).to_string(),
+    ]);
+    let scene = fixture("poll-once", &sd.url());
+    let job = up::DrawnJob {
+        id: "job-78".to_string(),
+    };
+    let mut lines: Vec<String> = Vec::new();
+    draw::wait_until_done(&scene.tree, &job, &|| false, |line| {
+        lines.push(line.to_string())
+    })
+    .expect("the job finished");
+    assert_eq!(
+        lines,
+        vec!["drawing (running)".to_string(), "drawing (done)".to_string()],
+        "three asks that said running are one line"
     );
 }
 
