@@ -250,6 +250,8 @@ S1 Drop sources whose files are gone ("!!! dropped <path> -- it is no longer the
 
 ### F0.12 Add sources (from Prepare)
 
+A copy into `sources/` keeps its own file name, unless a different recording already holds it (another folder's file of that name, two cameras' `GX010001.MP4`): then it is copied as the first free `stem-2.ext`, `stem-3.ext`…, said once (">>> GX010001.MP4 is copied as GX010001-2.MP4 -- sources/ already holds a different GX010001.MP4"). Where each copy came from is kept beside `sources/` in `.sources-origins.tsv`, so adding the same recording again finds its copy; a copy from before that file is the same recording when its size matches (first rewrite: the target was always `sources/<file name>`, so the second camera's file overwrote the first or, at the same size, was skipped as already in).
+
 <sub><!-- back -->[← F0.11](#f011-rescan) · [↑ 03 The shell](#03--the-shell-window-tabs-run-bar-log-settings-projects) · [all flows](11-flow-index.md#3-all-flows) · [F0.13 →](#f013-tests)</sub>
 
 ```mermaid

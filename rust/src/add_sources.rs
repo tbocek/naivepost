@@ -193,7 +193,7 @@ pub fn add_rows_grouped(
             continue;
         }
         let stored = if copy && !inside(file, dir) {
-            sources.join(file.file_name().unwrap_or_default())
+            copy_target(file, &sources)
         } else {
             file.clone()
         };
@@ -348,8 +348,9 @@ fn copy_in(
     let name = file
         .file_name()
         .ok_or_else(|| format!("{} has no name to copy it under", file.display()))?;
-    let to = sources.join(name);
+    let to = copy_target(file, sources);
     if fs::metadata(&to).is_ok_and(|had| had.len() == size(file)) {
+        record_origin(sources, &to, file);
         return Ok(Copied::Skipped);
     }
     let part = match tree {
@@ -375,6 +376,7 @@ fn copy_in(
         match (ran, header(repair, &mended)) {
             (Ok(_), Header::Seconds(seconds)) => {
                 fs::rename(&mended, &to).map_err(|err| format!("{}: {err}", to.display()))?;
+                record_origin(sources, &to, file);
                 return Ok(Copied::Repaired { seconds });
             }
             (ran, _) => {
@@ -403,9 +405,115 @@ fn copy_in(
     }
     drop(out);
     fs::rename(&part, &to).map_err(|err| format!("{}: {err}", to.display()))?;
+    record_origin(sources, &to, file);
     Ok(match unrepaired {
         Some(why) => Copied::Unrepaired(why),
         None => Copied::Copied,
+    })
+}
+
+/// The file beside `sources/` (in the project folder, so `sources/` holds only recordings) that records where each
+/// copy came from: `name\toriginal path`, one line a copy.
+pub const ORIGINS_FILE: &str = ".sources-origins.tsv";
+
+fn origins_path(sources: &Path) -> PathBuf {
+    sources.with_file_name(ORIGINS_FILE)
+}
+
+fn origin_of(file: &Path) -> String {
+    fs::canonicalize(file)
+        .unwrap_or_else(|_| file.to_path_buf())
+        .display()
+        .to_string()
+}
+
+fn read_origins(sources: &Path) -> Vec<(String, String)> {
+    fs::read_to_string(origins_path(sources))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let (name, origin) = line.split_once('\t')?;
+            Some((name.to_string(), origin.to_string()))
+        })
+        .collect()
+}
+
+fn record_origin(sources: &Path, to: &Path, file: &Path) {
+    let Some(name) = to
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+    else {
+        return;
+    };
+    let origin = origin_of(file);
+    let mut held = read_origins(sources);
+    if held
+        .iter()
+        .any(|(had, from)| *had == name && *from == origin)
+    {
+        return;
+    }
+    held.retain(|(had, _)| *had != name);
+    held.push((name, origin));
+    let text: String = held
+        .iter()
+        .map(|(name, from)| format!("{name}\t{from}\n"))
+        .collect();
+    let at = origins_path(sources);
+    let part = at.with_file_name(format!("{ORIGINS_FILE}.part"));
+    if fs::write(&part, text).is_ok() {
+        let _ = fs::rename(&part, &at);
+    }
+}
+
+/// Where `file` is copied to in `sources/`: the copy it already has, by where it came from; else its own name when that
+/// is free; else, when a DIFFERENT file holds that name, the first free `stem-2.ext`, `stem-3.ext`… A copy from before
+/// the origins were kept is the same file when its size matches. First rewrite: always `sources/<file name>`, so two
+/// cameras' GX010001.MP4 from CAM_A/ and CAM_B/ overwrote each other, or the second was skipped as already in.
+pub fn copy_target(file: &Path, sources: &Path) -> PathBuf {
+    let name = file.file_name().unwrap_or_default();
+    let origins = read_origins(sources);
+    let origin = origin_of(file);
+    if let Some((had, _)) = origins.iter().find(|(_, from)| *from == origin) {
+        return sources.join(had);
+    }
+    let stem = Path::new(name)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    let ending = Path::new(name)
+        .extension()
+        .map(|ext| format!(".{}", ext.to_string_lossy()))
+        .unwrap_or_default();
+    for k in 1.. {
+        let candidate = if k == 1 {
+            name.to_string_lossy().to_string()
+        } else {
+            format!("{stem}-{k}{ending}")
+        };
+        let at = sources.join(&candidate);
+        let recorded = origins.iter().any(|(had, _)| *had == candidate);
+        if !at.exists() && !recorded {
+            return at;
+        }
+        if at.exists() && !recorded && fs::metadata(&at).is_ok_and(|had| had.len() == size(file)) {
+            return at;
+        }
+    }
+    unreachable!("a free name is always found")
+}
+
+/// The log line for a copy that could not keep its own name, or `None`.
+pub fn renamed_line(file: &Path, to: &Path) -> Option<String> {
+    let (asked, given) = (file.file_name()?, to.file_name()?);
+    (asked != given).then(|| {
+        format!(
+            ">>> {} is copied as {} -- sources/ already holds a different {}",
+            asked.to_string_lossy(),
+            given.to_string_lossy(),
+            asked.to_string_lossy()
+        )
     })
 }
 

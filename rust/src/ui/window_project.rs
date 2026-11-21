@@ -578,7 +578,15 @@ fn copy_files(
                 ffmpeg: &ffmpeg,
                 run: &crate::source_probe::run_ffprobe,
             };
+            let renamed = add_sources::renamed_line(
+                file,
+                &add_sources::copy_target(file, &dir.join("sources")),
+            );
             said = add_sources::copy_one(file, dir, Some(&repair))?.said(&name);
+            // A file whose name another recording in sources/ already holds is said once, under its new name.
+            if let Some(line) = renamed {
+                crate::ui::window::log_line(&line);
+            }
         }
         done_bytes += size;
         // The bar means bytes on disk, not task count: three tiny files beside one long recording are not mostly copied.
