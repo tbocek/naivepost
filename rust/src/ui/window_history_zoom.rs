@@ -203,6 +203,7 @@ pub(crate) fn folds_synced(cut_: &cut::Cut) -> cut::Cut {
 
 pub(crate) fn record_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
     let cut_ = &folds_synced(cut_);
+    let before = ui::newest_review_cut();
     publish_cut(cut_);
     // The one door every edit takes, so no edit can reach the screen and miss the file; mid-drag the writer waits.
     ui::save_insert_cut(cut_);
@@ -214,15 +215,18 @@ pub(crate) fn record_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
     // built ONCE by `cut_form_column` for an empty cut, so without this the page kept saying `Segments: 0`
     // beside landed scenes until something else happened to repaint it.
     refresh_cut_readouts(window);
+    crate::ui::cut_form_live::follow(window, &before, cut_);
 }
 
 pub(crate) fn amend_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
     let cut_ = &folds_synced(cut_);
+    let before = ui::newest_review_cut();
     crate::ui::window::seed_review_cut(cut_);
     ui::save_insert_cut(cut_);
     cut_history(window).borrow_mut().amend(cut_);
     refresh_history_buttons(window);
     refresh_cut_readouts(window);
+    crate::ui::cut_form_live::follow(window, &before, cut_);
 }
 
 pub fn press_zoom(window: &adw::ApplicationWindow, inward: bool) -> String {

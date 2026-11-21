@@ -292,6 +292,32 @@ pub(crate) fn close_any_effect_form(window: &adw::ApplicationWindow) {
     cut_form_frame::set_pinned(window, None);
 }
 
+/// F3.8 S5: one effect form at a time. Every effect form but `keep`'s (a form's kind as its widgets are named, as
+/// [`crate::ui::cut_form_live::begin`] is told it) closes, each record left as its form last wrote it.
+pub(crate) fn close_effect_forms_but(window: &adw::ApplicationWindow, keep: &str) {
+    if keep != "zoom" && ui::zoom_form_open().is_some() {
+        ui::close_zoom_form(window);
+    }
+    if keep != "speed" && speed_form_open().is_some() {
+        close_speed_form(window);
+    }
+    if keep != "text" && text_form_open().is_some() {
+        close_text_form(window);
+    }
+    if keep != "svg" && svg_form_open().is_some() {
+        close_svg_form(window);
+    }
+    if keep != "volume" && volume_form_open().is_some() {
+        close_volume_form(window);
+    }
+    if keep != "label" && label_form_open().is_some() {
+        close_label_form(window);
+    }
+    if keep != "audioshift" && crate::ui::cut_audio_shift_hand::audio_shift_form_open().is_some() {
+        crate::ui::cut_audio_shift_hand::close_audio_shift_form(window);
+    }
+}
+
 /// Close the form of `kind` if one stands open (a badge's right-click removes its effect, §2 Badges): one form per
 /// kind, so it is that effect's or one about to be refused for it.
 pub(crate) fn close_effect_form_of(window: &adw::ApplicationWindow, kind: cut::EffectKind) {

@@ -62,10 +62,18 @@ pub fn target() -> Option<Target> {
 /// A form of `kind` was drawn in `window`: it writes a NEW record until [`aim_at`] says otherwise. The visit's Undo
 /// entry is not spent yet. One form at a time: an Insert form left standing goes, or its widgets would stay on screen
 /// with nothing behind them (its answers land through this target, which is the new form's now).
+///
+/// An effect form of another kind goes too (first rewrite: it stayed on screen, and everything typed into it after
+/// was lost without a word, as its answers looked for a target that was no longer its own). What it still had inside
+/// its typing pause lands first, while the target is still that form's.
 pub(crate) fn begin(window: &adw::ApplicationWindow, kind: &str) {
+    if target().is_some_and(|target| target.kind != kind) {
+        flush(window);
+    }
     if kind != INSERT && crate::ui::window_insert::insert_open().is_some() {
         crate::ui::window_insert::drop_insert_form(window);
     }
+    crate::ui::window_selection::close_effect_forms_but(window, kind);
     set(Some(Target {
         kind: kind.to_string(),
         ..Target::default()
@@ -144,6 +152,49 @@ pub fn closed_words(kind: &str) -> String {
             format!("{noun} form closed \u{2014} left as it was")
         }
         _ => format!("{noun} form closed \u{2014} nothing placed"),
+    }
+}
+
+thread_local! {
+    /// Set while the open form writes its own answer, so [`follow`] does not take that write for another hand's.
+    static WRITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// F3.8 S5: an edit that did not come from the open form (a drag or a nudge of the bar, a trim that slid it, ⌦ on
+/// it) moved the form's record from `before` to `after`. The form follows it: re-drawn on the record where it now
+/// stands, so its fields say the new start and length, or closed when the record is gone. First rewrite: the form
+/// kept the old record, so its next answer found nothing at the old start and added a second copy there, or brought
+/// a removed effect back.
+pub(crate) fn follow(window: &adw::ApplicationWindow, before: &cut::Cut, after: &cut::Cut) {
+    if WRITING.with(std::cell::Cell::get) {
+        return;
+    }
+    let Some(target) = target().filter(|target| target.kind != INSERT) else {
+        return;
+    };
+    let Some(record) = target.record.clone() else {
+        return;
+    };
+    if after.fx.contains(&record) {
+        return;
+    }
+    let Some(index) = locate(&before.fx, &target) else {
+        return;
+    };
+    let moved = (after.fx.len() == before.fx.len())
+        .then(|| after.fx.get(index))
+        .flatten()
+        .filter(|now| now.kind == record.kind)
+        .cloned();
+    match moved {
+        Some(now) => {
+            crate::ui::window_selection::open_effect_form(window, &now);
+        }
+        None => {
+            if let Some(kind) = record.effect_kind() {
+                crate::ui::window_selection::close_effect_form_of(window, kind);
+            }
+        }
     }
 }
 
@@ -242,11 +293,13 @@ fn write(window: &adw::ApplicationWindow, mut target: Target, cut_: &cut::Cut, s
         );
     }
     let pushes = crate::ui::live_form_answer_is_undo(window);
+    WRITING.with(|cell| cell.set(true));
     if pushes {
         crate::ui::window::record_edit(window, cut_);
     } else {
         crate::ui::window_history_zoom::amend_edit(window, cut_);
     }
+    WRITING.with(|cell| cell.set(false));
     target.written = Some(crate::ui::window_preview::newest_review_cut());
     let kind = target.kind.clone();
     set(Some(target));
