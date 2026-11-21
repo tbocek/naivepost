@@ -498,6 +498,57 @@ pub fn mirror_fit(clip_len: f64, lines: &[(usize, f64, f64)]) -> Fit {
 
 /// What is left over the clip's end after the ladder's last rung (speed to [`crate::produce_render::MAX_TEMPO`], slide to the
 /// lead), re-derived from `fit`'s placements so it cannot drift from what the render did.
+/// F4.3 through the speeds (§07 §1 fit warning, F4.2's refusal): the clip `seg` split where its speed effects
+/// change the rate, as the render splits it ([`crate::cut_speed_split::sped_segs`]), each piece's lines fitted into
+/// that piece's on-screen seconds at its rate. `lines` are `(entry index, clip-relative at in footage seconds,
+/// speech)`. The worst answer stands: an overrun anywhere, else the first tight piece. First rewrite: the clip's
+/// footage length at 1×, so a sped-up clip's warning said a line fitted that the render then squeezed.
+pub fn fit_through_speeds(
+    seg: &crate::cut::Seg,
+    fx: &[crate::cut::Fx],
+    lines: &[(usize, f64, f64)],
+) -> Fit {
+    let pieces = crate::cut_speed_split::sped_segs(std::slice::from_ref(seg), fx);
+    if pieces.len() <= 1
+        && pieces
+            .first()
+            .is_none_or(|piece| piece.rate <= 0.0 || piece.rate == 1.0)
+    {
+        return mirror_fit(crate::narrate_pass::on_screen(seg).max(0.0), lines);
+    }
+    let mut worst = Fit::Fits;
+    for (index, piece) in pieces.iter().enumerate() {
+        let last = index + 1 == pieces.len();
+        let mine: Vec<(usize, f64, f64)> = lines
+            .iter()
+            .filter(|(_, at, _)| {
+                let second = seg.s + at;
+                piece.s <= second && (second < piece.e || last)
+            })
+            .map(|(entry, at, speech)| {
+                (
+                    *entry,
+                    crate::narration::output_seconds(seg.s + at - piece.s, piece.rate),
+                    *speech,
+                )
+            })
+            .collect();
+        if mine.is_empty() {
+            continue;
+        }
+        match mirror_fit(crate::narrate_pass::on_screen(piece).max(0.0), &mine) {
+            over @ Fit::Overruns { .. } => return over,
+            Fit::Fits => {}
+            tight => {
+                if worst == Fit::Fits {
+                    worst = tight;
+                }
+            }
+        }
+    }
+    worst
+}
+
 fn overrun_after<'a>(
     placed: impl Iterator<Item = &'a crate::produce_render::Placed>,
     clip_len: f64,

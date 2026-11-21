@@ -66,12 +66,12 @@ pub fn run(
         // instead of squeezed by the render later. The page's mirror IS that measurement \u{2014} the same
         // ladder the render runs (`narrate_screen::mirror_fit` over `produce_render::fit`), with speech
         // estimated the way a row estimates it, since a take written by this run does not exist yet.
-        |written| unfitted_clips(&segs, written),
+        |written| unfitted_clips(&segs, &cut_.fx, written),
         crate::ui::window::log_line,
     )
 }
 
-pub fn unfitted_clips(segs: &[Seg], written: &[Written]) -> Vec<u32> {
+pub fn unfitted_clips(segs: &[Seg], fx: &[crate::cut::Fx], written: &[Written]) -> Vec<u32> {
     let mut bad: Vec<u32> = Vec::new();
     for (number, seg) in segs.iter().enumerate() {
         let mine: Vec<&Written> = written
@@ -81,7 +81,7 @@ pub fn unfitted_clips(segs: &[Seg], written: &[Written]) -> Vec<u32> {
         if mine.is_empty() {
             continue;
         }
-        let room = crate::narrate_pass::on_screen(seg);
+
         let lines: Vec<(usize, f64, f64)> = mine
             .iter()
             .enumerate()
@@ -96,7 +96,7 @@ pub fn unfitted_clips(segs: &[Seg], written: &[Written]) -> Vec<u32> {
                 )
             })
             .collect();
-        let fit = crate::narrate_screen::mirror_fit(room, &lines);
+        let fit = crate::narrate_screen::fit_through_speeds(seg, fx, &lines);
         if matches!(fit, crate::narrate_screen::Fit::Overruns { .. }) {
             bad.push(number as u32 + 1);
         }

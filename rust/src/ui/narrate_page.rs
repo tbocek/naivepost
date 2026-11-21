@@ -557,7 +557,19 @@ fn fit_for(entry: &Entry, all: &[(usize, &Entry)], voice: &str) -> Fit {
             (*index, other.at, spoken)
         })
         .collect();
-    narrate_screen::mirror_fit((entry.e - entry.s).max(0.0), &lines)
+    // The clip's speeds as the render applies them: the cut's own record of this clip, else its bounds at 1×.
+    let cut_ = crate::ui::window::newest_review_cut();
+    let seg = cut_
+        .segs
+        .iter()
+        .find(|seg| (seg.s - entry.s).abs() < 1e-6 && (seg.e - entry.e).abs() < 1e-6)
+        .cloned()
+        .unwrap_or(crate::cut::Seg {
+            s: entry.s,
+            e: entry.e,
+            ..Default::default()
+        });
+    narrate_screen::fit_through_speeds(&seg, &cut_.fx, &lines)
 }
 
 /// How long one line runs on the page: §F4.3's measured rate once its wav is on disk, else §C.2's 15 chars/s, clamped to 8..28.
