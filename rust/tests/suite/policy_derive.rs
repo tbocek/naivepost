@@ -38,7 +38,7 @@ fn f0_7_s1_an_empty_context_leaves_every_field_at_its_default() {
     let defaults = Policy::default();
     assert_eq!(defaults.marking_pass.value, MarkingPass::Retakes); // P.policy.markingPass
     assert_eq!(defaults.cut_mode.value, CutMode::Model); // P.policy.cutMode
-    assert!(defaults.captions_pass.value); // P.policy.captionsPass
+    assert!(!defaults.captions_pass.value); // P.policy.captionsPass: off unless the context asks
     assert!(defaults.speed_pass.value); // P.policy.speedPass
     assert!(defaults.decorations_pass.value); // P.policy.decorationsPass
 
@@ -348,6 +348,8 @@ fn f0_7_the_catalogue_is_exactly_the_seven_settable_fields() {
 #[test]
 fn f0_7_the_pipeline_fields_decide_which_flows_run() {
     let mut policy = Policy::default();
+    assert!(!policy::pass_runs(&policy, Pass::Captions)); // F3.9 not asked unless the context asks
+    policy.captions_pass.value = true;
     assert!(policy::pass_runs(&policy, Pass::Captions)); // F3.9 asked
     assert!(policy::pass_runs(&policy, Pass::Speeds)); // F3.10 asked
     assert!(policy::pass_runs(&policy, Pass::Decorations)); // F3.11 asked
@@ -454,7 +456,7 @@ fn f0_7_s1_an_empty_context_never_calls_the_model() {
     // What stands is the whole default set, field by field.
     assert_eq!(policy.marking_pass.value, MarkingPass::Retakes); // P.policy.markingPass
     assert_eq!(policy.cut_mode.value, CutMode::Model); // P.policy.cutMode
-    assert!(policy.captions_pass.value); // P.policy.captionsPass
+    assert!(!policy.captions_pass.value); // P.policy.captionsPass: off unless the context asks
     assert!(policy.speed_pass.value); // P.policy.speedPass
     assert!(policy.decorations_pass.value); // P.policy.decorationsPass
 }

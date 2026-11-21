@@ -23,6 +23,13 @@ fn f3_9_a_caption_lands_on_its_clip_s_session_second() {
             ..Default::default()
         };
         let window = common::cut_page(app, &cut);
+        // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
+        naivepost::ui::window_policy::write_policy_field(
+            "captionsPass",
+            "on",
+            "this test",
+            naivepost::project::Origin::User,
+        );
         let said = ui::run_captions_pass_with_reply(
             &window,
             &[ui::CaptionBatch {

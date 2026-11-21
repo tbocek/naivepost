@@ -92,7 +92,12 @@ fn walk_speeds_with(
     }
     let mut cut_ = cut_.clone();
     let mut changed = false;
-    let batch = clip_pass::visible_clips(&cut_);
+    let mut batch = clip_pass::visible_clips(&cut_);
+    // Speech stays at 1 unless the User Context switched the pass on (a context that asks for speed-ups decides it;
+    // the default leaves it on for footage with dull stretches, never for talk).
+    if inputs.policy.speed_pass.origin == crate::project::Origin::Default {
+        batch.mark_spoken(&spoken_clips(inputs.tree.as_ref(), &batch));
+    }
     let footage = crate::cut_speed_pass::footage_total(&batch);
 
     let (placed, refusals) = clip_pass::rounds(
@@ -122,4 +127,28 @@ fn walk_speeds_with(
         said,
         cut: changed.then_some(cut_),
     }
+}
+
+/// The clips some spoken line of the session timeline overlaps (`session.tsv`, its SPEAKER and NARRATOR rows).
+pub fn spoken_clips(
+    tree: Option<&crate::layout::Tree>,
+    batch: &crate::tools::clips::Clips,
+) -> Vec<u32> {
+    let Some(tree) = tree else {
+        return Vec::new();
+    };
+    let rows = crate::textfmt::read_session(&tree.session_tsv()).unwrap_or_default();
+    batch
+        .clips()
+        .iter()
+        .filter(|clip| {
+            rows.iter().any(|row| {
+                row.who != "EVENT"
+                    && !row.text.trim().is_empty()
+                    && row.start < clip.start + clip.length
+                    && row.end > clip.start
+            })
+        })
+        .map(|clip| clip.n)
+        .collect()
 }

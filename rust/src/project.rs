@@ -219,8 +219,11 @@ impl Default for Policy {
                 origin: Origin::Default,
                 because: None,
             },
+            // Off unless the User Context asks for captions (F0.7 switches it on then): a video's words reach the
+            // viewer as Produce's subtitles, and captions burned over clips nobody asked for were noise (11-news,
+            // 2026-11-21: 26 captions on a news segment with no context).
             captions_pass: Field {
-                value: true,
+                value: false,
                 origin: Origin::Default,
                 because: None,
             },

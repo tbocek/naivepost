@@ -64,8 +64,8 @@ fn f0_7_s2_a_live_set_policy_answer_lands_as_model_with_its_because() {
     );
     // Untouched fields keep their defaults -- the model spoke to one field, so only one moved.
     assert!(
-        run.policy.captions_pass.value,
-        "P.policy.captionsPass stays at its default"
+        !run.policy.captions_pass.value,
+        "P.policy.captionsPass stays at its default, off"
     );
     // And the answer went into the project cache, so the same context next time costs no request.
     let cache = fixture.tree.dir().join("cache/llm/policy");

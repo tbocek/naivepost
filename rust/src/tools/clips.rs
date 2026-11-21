@@ -18,6 +18,8 @@ pub struct Clip {
     pub rate: f64,
     captions: Vec<Caption>,
     effects: Vec<Effect>,
+    /// Someone speaks over it ([`Clips::mark_spoken`]): no rate above 1 unless the User Context asked for speed-ups.
+    spoken: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -56,8 +58,18 @@ impl Clips {
                     rate: 1.0,
                     captions: Vec::new(),
                     effects: Vec::new(),
+                    spoken: false,
                 })
                 .collect(),
+        }
+    }
+
+    /// Mark the clips speech runs over, which a speed pass the User Context never asked for leaves at 1: speech at 2
+    /// is noise, and the speed prompt's own rule was not held to (11-news, 2026-11-21: five clips of a news segment,
+    /// every one of them speech, sped up 1.5 to 3).
+    pub fn mark_spoken(&mut self, spoken: &[u32]) {
+        for clip in &mut self.clips {
+            clip.spoken = spoken.contains(&clip.n);
         }
     }
 
@@ -110,6 +122,12 @@ impl Clips {
             return crate::tools::error(&format!(
                 "clip {clip} has a caption and cannot be sped up -- speed it before adding captions, \
                  or leave the rate at 1"
+            ));
+        }
+        if self.clips[at].spoken && rate > 1.0 {
+            return crate::tools::error(&format!(
+                "clip {clip} has speech over it and plays at 1 -- speech sped up is noise, and the user context \
+                 asks for no speed-ups"
             ));
         }
         let length = self.clips[at].length;

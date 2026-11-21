@@ -52,6 +52,13 @@ fn captions_round(app: &adw::Application) {
     // dialled the pass gets no calls, so zero captions land and the cut is
     // untouched — never invented words standing in for a proposal.
     let window = cut_page(app, &three_kept_clips());
+    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
+    naivepost::ui::window_policy::write_policy_field(
+        "captionsPass",
+        "on",
+        "this test",
+        naivepost::project::Origin::User,
+    );
     let before = ui::window_preview::newest_review_cut().fx.len();
     let started = ui::run_captions_pass(&window);
     settle();
@@ -72,6 +79,13 @@ fn captions_round(app: &adw::Application) {
 
     // --- (2) S5: a scripted reply lands through the SAME route, on the lane and in the cut --------
     let window = cut_page(app, &three_kept_clips());
+    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
+    naivepost::ui::window_policy::write_policy_field(
+        "captionsPass",
+        "on",
+        "this test",
+        naivepost::project::Origin::User,
+    );
     let good = vec![
         Call {
             clip: 1,
@@ -134,6 +148,13 @@ fn captions_round(app: &adw::Application) {
 
     // --- (3) S4: a clip outside the batch loses the WHOLE reply, retried once, then skipped -------
     let window = cut_page(app, &three_kept_clips());
+    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
+    naivepost::ui::window_policy::write_policy_field(
+        "captionsPass",
+        "on",
+        "this test",
+        naivepost::project::Origin::User,
+    );
     let bad = vec![
         Call {
             clip: 1,
@@ -187,6 +208,13 @@ fn captions_round(app: &adw::Application) {
     // No control greys out any more — F3.9 is a job of the run after the cut, not a button — so what the
     // switch owns is the refusal itself, the same predicate `cut_suggest_passes::order` filters on.
     let window = cut_page(app, &three_kept_clips());
+    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
+    naivepost::ui::window_policy::write_policy_field(
+        "captionsPass",
+        "on",
+        "this test",
+        naivepost::project::Origin::User,
+    );
     ui::set_captions_pass_for_test(false);
     let refused = ui::run_captions_pass(&window);
     assert!(
@@ -211,6 +239,13 @@ fn captions_round(app: &adw::Application) {
 
     // --- (5) ↶ takes the whole pass back ---------------------------------------------------------
     let window = cut_page(app, &three_kept_clips());
+    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
+    naivepost::ui::window_policy::write_policy_field(
+        "captionsPass",
+        "on",
+        "this test",
+        naivepost::project::Origin::User,
+    );
     let placed = vec![
         Call {
             clip: 1,
