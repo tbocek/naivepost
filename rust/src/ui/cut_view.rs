@@ -11,11 +11,22 @@ pub const DRAG_PER_SCREENFUL_PX: f64 = 40.0;
 
 /// The session's filmed seconds: the takes' own spans merged, so dropped stretches still count (§B:
 /// a fold is a view, not an edit). Read through `cut_folds`, which already holds this window's takes.
+/// The seconds the band lays out: the filmed runs, less what is folded (a fold takes no width), so the scroll
+/// ends where the tape does (first rewrite: the folded seconds still counted, and the scrollbar ran on past the end
+/// of a folded tape).
 pub fn filmed_seconds() -> f64 {
-    timeline::filmed_runs(&cut_folds::page_recordings())
+    let runs = timeline::filmed_runs(&cut_folds::page_recordings());
+    let filmed: f64 = runs.iter().map(|(start, end)| end - start).sum();
+    let folds = crate::ui::window::newest_review_cut().folds;
+    let folded: f64 = folds
         .iter()
-        .map(|(start, end)| end - start)
-        .sum()
+        .map(|fold| {
+            runs.iter()
+                .map(|(start, end)| (fold[1].min(*end) - fold[0].max(*start)).max(0.0))
+                .sum::<f64>()
+        })
+        .sum();
+    (filmed - folded).max(0.0)
 }
 
 pub fn surface_width(window: &adw::ApplicationWindow) -> f64 {
@@ -407,10 +418,8 @@ pub fn apply_wheel_at<S: Fn(i64)>(
 /// Move the view `px` over a few frames instead of in one jump. A notch during a glide adds to the target; anything
 /// else that moves the view (a zoom, the scrollbar, the line) ends it, since the view is then no longer where the glide left it.
 fn glide_pan(window: &adw::ApplicationWindow, px: f64) {
-    let runs = timeline::filmed_runs(&cut_folds::page_recordings());
-    let filmed: f64 = runs.iter().map(|(start, end)| end - start).sum();
     let view = wheel_gestures_view(window);
-    let total = total_px(filmed, pps());
+    let total = total_px(filmed_seconds(), pps());
     let running = CUT_PAGE.with(|CutPage { glide, .. }| glide.get());
     let from = running.map_or_else(origin, |(target, _)| target);
     CUT_PAGE.with(|CutPage { glide, .. }| {
@@ -431,13 +440,7 @@ fn glide_pan(window: &adw::ApplicationWindow, px: f64) {
             CUT_PAGE.with(|CutPage { glide, .. }| glide.set(None));
             return glib::ControlFlow::Break;
         }
-        let total = total_px(
-            timeline::filmed_runs(&cut_folds::page_recordings())
-                .iter()
-                .map(|(start, end)| end - start)
-                .sum(),
-            pps(),
-        );
+        let total = total_px(filmed_seconds(), pps());
         let moved = set_origin(
             cut_screen::glide_step(left, target),
             total,
@@ -571,7 +574,7 @@ fn apply_wheel_result(
     action: cut_screen::Wheel,
 ) -> Option<String> {
     let runs = timeline::filmed_runs(&cut_folds::page_recordings());
-    let filmed: f64 = runs.iter().map(|(start, end)| end - start).sum();
+    let filmed = filmed_seconds();
     // The surface the caller measured — see [`wheel_gestures_view`], which both wheel doors go through so a
     // notch's zoom clamp and its eighth cannot disagree about how wide the page is.
     let view = wheel_gestures_view(window);

@@ -232,7 +232,7 @@ pub(crate) fn amend_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
 pub fn press_zoom(window: &adw::ApplicationWindow, inward: bool) -> String {
     let view = crate::ui::cut_view::wheel_gestures_view(window);
     let runs = crate::timeline::filmed_runs(&page_recordings());
-    let filmed: f64 = runs.iter().map(|(start, end)| end - start).sum();
+    let filmed = crate::ui::cut_view::filmed_seconds();
     let before = crate::ui::cut_view::pps();
     // Where the red line stands on screen before the step, in the band's own pixels.
     let line = ui::line_position().t;
