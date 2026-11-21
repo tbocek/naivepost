@@ -116,6 +116,14 @@ pub(crate) fn row(section: Section) -> gtk::Widget {
     line.upcast()
 }
 
+/// The line for a settings file that cannot be read: the server entries are left as they are on disk.
+pub fn unreadable_conf_line(paths: &crate::settings::Paths, why: &str) -> String {
+    format!(
+        "!!! {} could not be read ({why}) -- the server entries are left as they are, and nothing is written until it reads again",
+        paths.conf_path().display()
+    )
+}
+
 /// Read the entries (migrating from `llm.conf` the first time) and wire the controls built for this dialog.
 pub(crate) fn wire(lent: Lent, conf: &crate::settings::Conf) {
     let paths = crate::settings::from_environment();
@@ -131,10 +139,22 @@ pub(crate) fn wire(lent: Lent, conf: &crate::settings::Conf) {
     if let Some(line) = said {
         (lent.note)(&line);
     }
-    let mut owed = paths
+    // An llm.conf that cannot be read hands this dialog the DEFAULT conf: copied into the active entries and saved, it
+    // wiped every server entry (first rewrite, silently). Said once, and nothing is taken from it or written.
+    let unreadable = paths
         .as_ref()
-        .is_some_and(|paths| !server_entries::path(paths).exists());
+        .and_then(|paths| crate::settings::read(paths).err().map(|why| (paths, why)));
+    if let Some((paths, why)) = &unreadable {
+        (lent.note)(&unreadable_conf_line(paths, why));
+    }
+    let mut owed = unreadable.is_none()
+        && paths
+            .as_ref()
+            .is_some_and(|paths| !server_entries::path(paths).exists());
     for section in Section::ALL {
+        if unreadable.is_some() {
+            break;
+        }
         let now = server_entries::values_from(section, conf);
         let group = servers.group_mut(section);
         let active = group.active.clone();

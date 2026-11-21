@@ -34,6 +34,7 @@ static RAN_PICK: AtomicBool = AtomicBool::new(false);
 static RAN_DELETE: AtomicBool = AtomicBool::new(false);
 static RAN_PRIVATE: AtomicBool = AtomicBool::new(false);
 static RAN_BAD: AtomicBool = AtomicBool::new(false);
+static RAN_UNREADABLE_CONF: AtomicBool = AtomicBool::new(false);
 
 fn round() {
     common::one_app_round(|app| {
@@ -71,6 +72,33 @@ fn round() {
         check_an_unreadable_file_is_kept_as_bad(&paths);
         RAN_BAD.store(true, Ordering::SeqCst);
         close_dialog();
+
+        // An llm.conf that cannot be read: the dialog opens, says so, and leaves servers.json as it is.
+        drain(Duration::from_millis(30), Duration::from_millis(800));
+        let entries_before =
+            std::fs::read_to_string(server_entries::path(&paths)).expect("servers.json");
+        use std::os::unix::fs::PermissionsExt;
+        let conf_file = paths.conf_path();
+        std::fs::set_permissions(&conf_file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let unreadable = settings::read(&paths).is_err();
+        ui::open_settings(&window, silent());
+        drain(Duration::from_millis(30), Duration::from_millis(800));
+        let said_open = ui::settings::dialog_log();
+        close_dialog();
+        drain(Duration::from_millis(30), Duration::from_millis(800));
+        std::fs::set_permissions(&conf_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        if unreadable {
+            assert_eq!(
+                std::fs::read_to_string(server_entries::path(&paths)).expect("servers.json"),
+                entries_before,
+                "{ITEM}: an unreadable llm.conf leaves every server entry as it was"
+            );
+            assert!(
+                said_open.contains("llm.conf could not be read"),
+                "{ITEM}: and says so: {said_open}"
+            );
+        }
+        RAN_UNREADABLE_CONF.store(true, Ordering::SeqCst);
         window.close();
     });
 }
@@ -622,4 +650,15 @@ fn close_dialog() {
         dialog.close();
         drain(Duration::from_millis(30), Duration::from_millis(500));
     }
+}
+
+/// §03 §5: an llm.conf that cannot be read is said, and opening Settings writes no server entry from it. First rewrite:
+/// the dialog copied the DEFAULT conf into every active entry and saved, wiping the server entries, silently.
+#[test]
+fn sec_03_shell_5_an_unreadable_llm_conf_wipes_no_server_entry() {
+    round();
+    assert!(
+        RAN_UNREADABLE_CONF.load(Ordering::SeqCst),
+        "{ITEM}: the unreadable-llm.conf check never ran"
+    );
 }

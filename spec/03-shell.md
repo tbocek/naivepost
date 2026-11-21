@@ -297,6 +297,8 @@ Rules: only a video may be footage; a voice number is shared by every recording 
 
 ## 5. Settings dialog
 
+An `llm.conf` that cannot be read is said when Settings opens ("!!! ‹path›/llm.conf could not be read (…) -- the server entries are left as they are, and nothing is written until it reads again"), and nothing is taken from it: the server entries stay as `servers.json` holds them (first rewrite: the dialog copied the default settings into every active entry and saved them, wiping the server entries, with nothing said).
+
 ![The Settings dialog after a passing ffmpeg test](img/03-settings.png)
 
 <sub>Screenshot of the prototype on the ETH lecture project.</sub> Server boxes are empty (their placeholders show the loopback defaults); the ✓ is a passed ffmpeg test.
