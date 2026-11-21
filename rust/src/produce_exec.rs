@@ -165,6 +165,16 @@ impl Plan {
     }
 }
 
+/// The file the mux writes before it is moved over `video`: `final.muxing.<ext>`, the same ending so ffmpeg picks the
+/// same container.
+pub fn muxing_beside(video: &std::path::Path) -> std::path::PathBuf {
+    let ending = video
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_string())
+        .unwrap_or_default();
+    video.with_extension(format!("muxing.{ending}"))
+}
+
 /// Where one translated track's sheet is written for the mux: the scratch folder beside `final.srt`, as soon as the
 /// translation is back. The sidecars beside the video are written AFTER the mux, and ffmpeg could not open them.
 fn track_sheet(scratch: &Path, code: &str) -> PathBuf {
@@ -411,6 +421,10 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         .into_iter()
         .chain(bare_stem.iter().cloned())
         .collect::<Vec<String>>();
+    // From here this run replaces the outputs, so the old stamp no longer vouches for them: gone now, written again only
+    // when this run has finished (S10). First rewrite: it stayed, so after a stop or a failure the next ▶ called a video
+    // whose sidecars were already deleted, or whose file the mux had cut short, "already what this page describes".
+    let _ = std::fs::remove_file(tree.final_stamp());
     crate::produce_subtitles_run::clear_stale_sidecars(
         &tree.final_video(container_ext(settings)),
         &scratch,
@@ -678,7 +692,7 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
             &joined,
             &track_refs,
             settings,
-            &tree.final_video(container_ext(settings)),
+            &muxing_beside(&tree.final_video(container_ext(settings))),
             &known_languages,
         ),
     );
@@ -1002,9 +1016,21 @@ where
         }
     }
     log(&plan.mux.log);
+    // The mux writes a sibling, moved over `final.<ext>` only when it finished: a mux cut short (⏹, a full disk)
+    // leaves the last finished video where it was, never a broken one under its name.
+    let muxing = muxing_beside(&plan.video);
     match spawn(&plan.mux) {
-        Ok(()) => ran.muxed = true,
+        Ok(()) => match std::fs::rename(&muxing, &plan.video) {
+            Ok(()) => ran.muxed = true,
+            // A spawn a test stands in for writes no file: the mux is what it answered.
+            Err(_) if !muxing.exists() => ran.muxed = true,
+            Err(why) => {
+                ran.failed = Some(format!("{}: {why}", plan.video.display()));
+                return ran;
+            }
+        },
         Err(why) => {
+            let _ = std::fs::remove_file(&muxing);
             ran.failed = Some(format!("mux: {why}"));
             return ran;
         }

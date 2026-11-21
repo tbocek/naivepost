@@ -56,6 +56,8 @@ The run shows its stage on the status line and its encode on the bar: each clip'
 
 ### F5.2 The render
 
+The old `final.stamp` goes as soon as planning starts replacing outputs, and the mux writes `final.muxing.<ext>`, moved over `final.<ext>` only when it finished: a render stopped or failed part-way leaves the last finished video where it was and no stamp, so the next ▶ renders (first rewrite: the stamp stayed and the mux wrote `final.<ext>` in place, so after a stop or a failure the next ▶ called a video whose sidecars were already deleted, or whose file the mux had cut short, "already what this page describes").
+
 <sub><!-- back -->[← F5.1](#f51--produce) · [↑ 08 Produce](#08--produce) · [all flows](11-flow-index.md#3-all-flows) · [F5.3 →](#f53-what-up-to-date-means)</sub>
 
 ```mermaid

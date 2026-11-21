@@ -692,6 +692,7 @@ mod f3_9_a_batch_out_of_rounds_keeps_its_captions;
 mod f3_9_a_caption_lands_on_its_clip_s_session_second;
 mod f4_1_s3_the_brief_and_the_tools_number_the_same_clips;
 mod f4_7_removing_a_line_keeps_every_other_line_s_words;
+mod f5_2_s10_a_render_cut_short_trusts_nothing;
 mod f5_2_the_render_speaks_the_voice_picked_on_narrate;
 pub(crate) mod joined_answer;
 mod lane_rule;
