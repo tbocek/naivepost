@@ -225,12 +225,13 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
             calls.set(calls.get() + 1);
             Err(Failure("connection reset by peer"))
         },
-        // The first wait is granted; during it the user stops the run.
+        // The first wait is granted; during it the user stops the run (the stop lands once the wait began: a stop
+        // already down when the failure is read says no wait at all, 2026-11-21).
         &|seconds| {
             waits.borrow_mut().push(seconds);
             true
         },
-        &|| true,
+        &|| !waits.borrow().is_empty(),
         &died_by_words(),
     );
     assert!(

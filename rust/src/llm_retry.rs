@@ -210,6 +210,20 @@ pub fn run<T, E: Display>(
     stopped: &dyn Fn() -> bool,
     died: &dyn Fn(&E) -> bool,
 ) -> Run<T, E> {
+    run_saying(step, call, sleep, stopped, died, &|_| {})
+}
+
+/// [`run`], each line also said through `say` as it happens: a wait is said before it is waited out, not after the
+/// whole ladder (first rewrite: the lines reached the log only once every rung had run, minutes late). A ⏹ that has
+/// landed by the time a failure is read says no wait at all, since none will happen.
+pub fn run_saying<T, E: Display>(
+    step: &str,
+    call: &mut dyn FnMut() -> Result<T, E>,
+    sleep: &dyn Fn(u64) -> bool,
+    stopped: &dyn Fn() -> bool,
+    died: &dyn Fn(&E) -> bool,
+    say: &dyn Fn(&str),
+) -> Run<T, E> {
     let mut out = Run {
         answer: None,
         logs: Vec::new(),
@@ -233,13 +247,19 @@ pub fn run<T, E: Display>(
                     // No patience left: the step fails, and says nothing about waiting because it is not.
                     return out;
                 };
+                if stopped() {
+                    out.stopped = true;
+                    return out;
+                }
                 // Only the death branch has a line in §3. The short retry gets one too: a run that pauses two
                 // seconds between two identical requests should say that it did.
-                out.logs.push(if died {
+                let line = if died {
                     gone_log(step, &reason, wait, attempt)
                 } else {
                     waited_log(step, &reason)
-                });
+                };
+                say(&line);
+                out.logs.push(line);
                 if !sleep(wait) || stopped() {
                     out.stopped = true;
                     return out;

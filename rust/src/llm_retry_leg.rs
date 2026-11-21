@@ -412,7 +412,7 @@ pub fn dial(
         Some(carried) => carried,
         None => one(),
     };
-    let outcome = llm_retry::run(
+    let outcome = llm_retry::run_saying(
         step,
         // The first dial is already behind us (needed to see whether this was a `tools` refusal), so the loop starts
         // its patience from there; re-running `one` would turn §3's one short retry into two.
@@ -421,6 +421,8 @@ pub fn dial(
         // The run's OWN switch, not the process-wide one: a never-cancelled test closure must not be stopped by another run's ⏹.
         cancelled,
         &|problem: &Failure| problem.went_away(&endpoint.url),
+        // Said as each wait begins, so the log shows a ladder while it climbs.
+        log,
     );
     // A stopped run reports itself through `Run::stopped`; nothing here may hand a stop back as a server failure.
     // `server_leg`'s wording for a call with no reply names the server and address; keep it to the step's line
@@ -430,11 +432,6 @@ pub fn dial(
         Some(other) => other.to_string(),
         None => String::new(),
     };
-    // §3 gives the death branch a line and the short retry none; `llm_retry::run` writes both to the sink
-    // users and tests read.
-    for line in &outcome.logs {
-        log(line);
-    }
     let answer = match outcome.answer {
         Some(sent) => Ok(sent),
         // Nothing arrived to report. A declined refusal comes back as the server's own wording (the tools-refusal

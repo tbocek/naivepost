@@ -724,6 +724,7 @@ mod f5_2_the_render_speaks_the_voice_picked_on_narrate;
 mod f5_4_a_dead_translation_server_is_asked_once;
 mod f5_6_a_run_keeps_upload_text_edited_while_it_ran;
 mod f6_1_web_tools_need_a_firefox_to_drive;
+mod f6_2_a_retry_says_its_wait_before_it_waits;
 mod f6_3_s1_the_heartbeat_counts_what_the_stream_carried;
 mod f6_3_s2_the_wait_line_names_steps_not_queue_ids;
 pub(crate) mod joined_answer;
