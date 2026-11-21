@@ -604,7 +604,11 @@ fn f5_7_s8_a_transcode_reads_the_whole_file_and_carries_no_captions() {
     );
     // The file's OWN subtitle tracks ride along (`-map 0:s?`, 2026-11-21: only the first survived ffmpeg's default
     // pick); nothing else is read in: one input, no sidecar.
-    assert_eq!(argv.iter().filter(|arg| *arg == "-i").count(), 1, "{argv:?}");
+    assert_eq!(
+        argv.iter().filter(|arg| *arg == "-i").count(),
+        1,
+        "{argv:?}"
+    );
     for forbidden in ["-map_metadata", "final.srt"] {
         assert!(
             !argv.iter().any(|arg| arg.contains(forbidden)),

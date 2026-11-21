@@ -307,6 +307,9 @@ pub fn paste(
     if held.is_footage() {
         let was = crate::cut_screen::cut_seconds(cut);
         cut.segs.push(spliced(held, at));
+        // As Insert splices a card (F2.12 S5): the scene the line stands in splits at the card and the list is in
+        // time order again (first rewrite: the card went on the end, unsorted, and ▶✂✂ counted a join that was not one).
+        cut.segs = crate::cut::spliced(std::mem::take(&mut cut.segs));
         let from = held.from;
         let length = held.length;
         *hand = None;
