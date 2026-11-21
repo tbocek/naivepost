@@ -81,7 +81,6 @@ pub fn press_undo(window: &adw::ApplicationWindow) -> String {
         Some(snapshot) => {
             let mut cut_ = ui::newest_review_cut();
             snapshot.restore(&mut cut_);
-            crate::ui::cut_folds::sync_page_folds(&mut cut_);
             land_history(window, &cut_);
             // S1: the sentence is `cut::undone`'s, not composed here.
             let said = cut::undone(cut_.segs.len());
@@ -106,7 +105,6 @@ pub fn press_redo(window: &adw::ApplicationWindow) -> String {
         Some(snapshot) => {
             let mut cut_ = ui::newest_review_cut();
             snapshot.restore(&mut cut_);
-            crate::ui::cut_folds::sync_page_folds(&mut cut_);
             land_history(window, &cut_);
             // S1: one walk sentence for both directions (spec F2.13 gives the pair a single line).
             let said = cut::undone(cut_.segs.len());
@@ -165,6 +163,7 @@ pub fn press_clear_cut(window: &adw::ApplicationWindow) -> String {
 
 /// A walk through the history landed: on the file, and on everything drawn from the cut.
 fn land_history(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
+    let cut_ = &folds_synced(cut_);
     publish_cut(cut_);
     ui::save_insert_cut(cut_);
     // What was in hand may be gone from this state.
@@ -193,7 +192,17 @@ pub(crate) fn publish_cut(cut_: &cut::Cut) {
     crate::ui::cut_cut_play::repaint_soon();
 }
 
+/// §05 F2.11: a fold hides only what the cut dropped. Every door a cut takes onto the page (an edit, an amend,
+/// a step through the history, a landed suggestion) passes it through here, so seconds a trim, a paste or a
+/// revert gave back never sit folded at zero width. First rewrite: only ↶ and ↷ re-synced the folds.
+pub(crate) fn folds_synced(cut_: &cut::Cut) -> cut::Cut {
+    let mut synced = cut_.clone();
+    crate::ui::cut_folds::sync_page_folds(&mut synced);
+    synced
+}
+
 pub(crate) fn record_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
+    let cut_ = &folds_synced(cut_);
     publish_cut(cut_);
     // The one door every edit takes, so no edit can reach the screen and miss the file; mid-drag the writer waits.
     ui::save_insert_cut(cut_);
@@ -208,6 +217,7 @@ pub(crate) fn record_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
 }
 
 pub(crate) fn amend_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
+    let cut_ = &folds_synced(cut_);
     crate::ui::window::seed_review_cut(cut_);
     ui::save_insert_cut(cut_);
     cut_history(window).borrow_mut().amend(cut_);

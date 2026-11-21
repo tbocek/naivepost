@@ -740,6 +740,7 @@ the Produce settings",
     cut_picture::wire_click(&window);
     crate::ui::cut_preview_frame::install_draw(&window);
     crate::ui::cut_suggest_land::install(newest_review_cut, |window, landed| {
+        let landed = &crate::ui::window_history_zoom::folds_synced(landed);
         publish_cut(landed);
         // note_change before suggested: Revert then keeps the model's work and drops only hand edits after it.
         cut_history(window).borrow_mut().note_change(landed);
