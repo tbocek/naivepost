@@ -129,8 +129,15 @@ pub fn add(sel: Option<&Selection>, segs: &[Seg], snap_points: &[f64]) -> Outcom
 
     let mut out: Vec<Seg> = Vec::with_capacity(segs.len() + targets.len());
     for seg in segs {
+        // A spliced card holds no session seconds and stands; an insert laid OVER the footage gives way where the
+        // band keeps footage, as another camera's scene does (first rewrite: it stood under the kept scene, two
+        // segments over the same seconds).
         if !is_footage(seg) {
-            out.push(seg.clone());
+            if seg.e > seg.s {
+                out.extend(subtract_span(seg, start, end));
+            } else {
+                out.push(seg.clone());
+            }
             continue;
         }
         if targets.contains(&(seg.cam as usize)) {
