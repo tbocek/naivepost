@@ -618,3 +618,34 @@ fn a_cue_naming_a_lane_ducks_that_lane_and_not_the_clip() {
     assert!(ducked < full - 15.0, "{ducked} against {full}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// §06 F3.4 / F3.8: on a clip played at ×2 a caption's fades run on the clip's clock, half as long as the record
+/// says, as its window and a volume's fades do. First rewrite: the record's seconds, so it faded twice as long.
+#[test]
+fn a_caption_s_fades_run_at_the_clip_s_rate() {
+    let text = Fx {
+        kind: "text".into(),
+        t: 4.0,
+        dur: 4.0,
+        trans: 1.0,
+        tout: 1.0,
+        text: "words".into(),
+        ..Default::default()
+    };
+    let clip = Clip {
+        seg_s: 0.0,
+        on_screen: 10.0,
+        rate: 2.0,
+        frame: (1920, 1080),
+        ..Default::default()
+    };
+    let drawn = for_clip(&clip, &[text], (1920, 1080), std::path::Path::new("/tmp"))
+        .overlays
+        .iter()
+        .map(|overlay| format!("{};{}", overlay.prep.join(";"), overlay.place))
+        .collect::<Vec<_>>()
+        .join(";");
+    assert!(drawn.contains("between(t\\,2\\,4)"), "the window on the clip's clock: {drawn}");
+    assert!(drawn.contains("fade=t=in:st=2:d=0.5"), "half a second in: {drawn}");
+    assert!(drawn.contains("d=0.5:alpha=1"), "{drawn}");
+}

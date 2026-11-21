@@ -201,13 +201,15 @@ fn on_clip(effect: &Fx, clip: &Clip) -> Option<((f64, f64), (f64, f64))> {
     if to <= from {
         return None;
     }
+    // On the clip's clock, as the window is and as a volume's fades are (first rewrite: the session's seconds, so on
+    // a clip at ×2 a caption faded for twice as long as the record said).
     let fade_in = if start >= 0.0 {
-        effect.trans.max(0.0)
+        (effect.trans.max(0.0) / rate).min(to - from)
     } else {
         0.0
     };
     let fade_out = if end <= clip.on_screen {
-        effect.tout.max(0.0)
+        (effect.tout.max(0.0) / rate).min(to - from - fade_in)
     } else {
         0.0
     };
