@@ -48,7 +48,11 @@ fn cut_now() -> Cut {
 }
 
 fn zooms() -> Vec<Fx> {
-    cut_now().fx.into_iter().filter(|fx| fx.kind == "zoom").collect()
+    cut_now()
+        .fx
+        .into_iter()
+        .filter(|fx| fx.kind == "zoom")
+        .collect()
 }
 
 fn page(app: &adw::Application) -> adw::ApplicationWindow {
@@ -81,7 +85,10 @@ fn open_zoom_form(window: &adw::ApplicationWindow) {
     let gesture = ui::window::band_line_gesture_for_test().expect("the band takes clicks");
     gesture.emit_by_name::<()>("released", &[&1i32, &at.0, &at.1]);
     settle();
-    assert!(ui::zoom_form_open().is_some(), "a click on the bar opened its form");
+    assert!(
+        ui::zoom_form_open().is_some(),
+        "a click on the bar opened its form"
+    );
 }
 
 fn drag_bar(window: &adw::ApplicationWindow, seconds: f64) {
@@ -104,7 +111,10 @@ fn round(app: &adw::Application) {
     drag_bar(&window, 6.0);
     let moved = zooms();
     assert_eq!(moved.len(), 1);
-    assert!((moved[0].t - 26.0).abs() < 0.5, "the drag moved it: {moved:?}");
+    assert!(
+        (moved[0].t - 26.0).abs() < 0.5,
+        "the drag moved it: {moved:?}"
+    );
     let form = ui::zoom_form_open().expect("the form stays open through the drag");
     assert!(
         (form.at - moved[0].t).abs() < 1e-9,
@@ -127,13 +137,14 @@ fn round(app: &adw::Application) {
     ui::remove_effect_at(&window, 0);
     settle();
     assert!(zooms().is_empty(), "the zoom is gone");
-    assert!(
-        ui::zoom_form_open().is_none(),
-        "its form went with it"
-    );
+    assert!(ui::zoom_form_open().is_none(), "its form went with it");
     ui::land_zoom_form(&window);
     settle();
-    assert!(zooms().is_empty(), "an answer after it brings nothing back: {:?}", zooms());
+    assert!(
+        zooms().is_empty(),
+        "an answer after it brings nothing back: {:?}",
+        zooms()
+    );
 
     // Another kind's form: the zoom's closes, and what was typed into it landed first.
     let window = page(app);
@@ -146,7 +157,12 @@ fn round(app: &adw::Application) {
         ui::zoom_form_open().is_none(),
         "the zoom's form is not left standing beside it"
     );
-    assert_eq!(zooms().len(), 1, "and the zoom stays as it was: {:?}", zooms());
+    assert_eq!(
+        zooms().len(),
+        1,
+        "and the zoom stays as it was: {:?}",
+        zooms()
+    );
     window.close();
 }
 

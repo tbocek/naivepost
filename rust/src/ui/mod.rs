@@ -482,6 +482,7 @@ pub use window::watched_row;
 /// F2.12 S7: the card preview pass, called from `cut_picture::refresh` (the panel's one frame
 /// door).
 pub use cut_card_preview::card_tick;
+pub(crate) use cut_folds::hold_on_this_thread;
 pub use cut_folds::{
     fold_badges_box, fold_gaps, fold_overlay, folded_gap_at, page_recordings, press_fold_gap,
     refresh_fold_badges, set_session_recordings,

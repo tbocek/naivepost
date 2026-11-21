@@ -203,23 +203,60 @@ pub struct Landed {
     pub cut: Cut,
 }
 
-/// `run_words` with the page's own state in hand — the door `ui::cut_suggest_land::press_words` calls.
+/// The words press with the page's own state in hand — the door `ui::cut_suggest_land::press_words` calls. Everything
+/// that reads the recordings ([`compute`]: the envelopes, the word list, the breaths at the joins) runs on a worker
+/// under the run it opens, and the cut lands on the page when it is done; the run closes with the status, or goes on
+/// into the passes after the cut. First rewrite: all of it on the window thread, so the page froze while every
+/// recording's sound was read, twice. Says nothing at the press: the status comes when the cut lands.
 pub fn press_words(window: &adw::ApplicationWindow) -> String {
     let Some(Some(tree)) = crate::ui::cut_suggest_land::session_tree() else {
         return String::new();
     };
     let project = crate::ui::window::session_handle().borrow().clone();
-    let made = run_words(window, &tree, &project);
-    crate::ui::window::log_line(&made.log);
-    // §S2b's second half runs after this cut too (2026-11-20): the policy's passes — the Interview's zooms — were
-    // asked only after the model's cut, so a words cut never got the decorations its context asked for.
-    if made.wrote {
-        crate::ui::cut_suggest_land::passes_after_words(window, &made.status);
-    }
-    made.status
+    let cut = crate::ui::window::newest_review_cut();
+    let recordings = crate::ui::page_recordings();
+    crate::ui::cut_suggest_land::open_run();
+    let held = window.clone();
+    crate::ui::background::run(
+        "cut by the words",
+        move || {
+            crate::ui::hold_on_this_thread(recordings);
+            compute(&tree, &project, &cut)
+        },
+        move |computed| {
+            if crate::cancel_leg::cancelled() {
+                crate::ui::cut_suggest_land::end_words_run(
+                    &held,
+                    crate::ui::cut_suggest_model_run::STOPPED,
+                );
+                return;
+            }
+            let made = finish(&held, computed, crate::ui::window::newest_review_cut());
+            crate::ui::window::log_line(&made.log);
+            // §S2b's second half runs after this cut too (2026-11-20): the policy's passes — the Interview's zooms —
+            // were asked only after the model's cut, so a words cut never got the decorations its context asked for.
+            if made.wrote {
+                crate::ui::cut_suggest_land::passes_after_words(&held, &made.status);
+            } else {
+                crate::ui::cut_suggest_land::end_words_run(&held, &made.status);
+            }
+        },
+    );
+    String::new()
 }
 
-/// §S2a: build the cut from the words and land it. No server is asked, so no cache is written and no
+/// What the words cut worked out before anything lands: worker-safe, it touches no page.
+#[derive(Debug, Clone)]
+pub struct Computed {
+    pub status: String,
+    pub log: String,
+    /// The spans to land, at most one breath at each join already; empty when nothing was kept.
+    pub segs: Vec<(f64, f64)>,
+    /// What the one-breath rule moved, logged as the cut lands.
+    pub breath_lines: Vec<String>,
+}
+
+/// §S2a: build the cut from the words and land it, here and now. No server is asked, so no cache is written and no
 /// exchange page is opened — this is the whole job.
 pub fn run_words(
     window: &adw::ApplicationWindow,
@@ -227,7 +264,37 @@ pub fn run_words(
     project: &crate::project::Project,
 ) -> Landed {
     let cut = crate::ui::window::newest_review_cut();
-    let read = inputs(tree, project, &cut);
+    let computed = compute(tree, project, &cut);
+    finish(window, computed, cut)
+}
+
+/// Land what [`compute`] worked out onto `cut`, the cut on screen now.
+pub fn finish(window: &adw::ApplicationWindow, computed: Computed, cut: Cut) -> Landed {
+    if computed.segs.is_empty() {
+        // Nothing was kept. `suggest` has no sentence for this and inventing one is not this module's
+        // job, so the page hears the same status it would have heard and the cut on screen stands.
+        return Landed {
+            status: computed.status,
+            log: computed.log,
+            wrote: false,
+            cut,
+        };
+    }
+    for line in &computed.breath_lines {
+        crate::ui::window::log_line(line);
+    }
+    let landed = crate::ui::cut_suggest_land::land_spans_as_is(window, &computed.segs);
+    Landed {
+        status: computed.status,
+        log: computed.log,
+        wrote: true,
+        cut: landed,
+    }
+}
+
+/// §S2a's cut from the words over `cut`, the cut on screen at the press: every read of the recordings happens here.
+pub fn compute(tree: &Tree, project: &crate::project::Project, cut: &Cut) -> Computed {
+    let read = inputs(tree, project, cut);
     let made = crate::suggest::words_cut(&read.runs, &read.marks, &read.silences);
     let walked = crate::suggest::walk_back_spans(
         &made.segs,
@@ -266,16 +333,19 @@ pub fn run_words(
         _ => (segs, 0),
     };
     if segs.is_empty() {
-        // Nothing was kept. `suggest` has no sentence for this and inventing one is not this module's
-        // job, so the page hears the same status it would have heard and the cut on screen stands.
-        return Landed {
+        return Computed {
             status: made.status,
             log: made.log,
-            wrote: false,
-            cut,
+            segs,
+            breath_lines: Vec::new(),
         };
     }
-    let landed = crate::ui::cut_suggest_land::land_spans(window, &segs);
+    let (segs, breath_lines) = crate::cut_breaths::apply(
+        tree,
+        project,
+        &segs,
+        &crate::ui::cut_suggest_land::inserts_of(cut),
+    );
     let mut log = made.log;
     if breaths > 0 {
         log.push_str(&format!(
@@ -293,10 +363,10 @@ pub fn run_words(
             crate::tools::mm_ss(walked.silence_out)
         ));
     }
-    Landed {
+    Computed {
         status: made.status,
         log,
-        wrote: true,
-        cut: landed,
+        segs,
+        breath_lines,
     }
 }

@@ -50,7 +50,9 @@ fn add_over_the_folded_hole(app: &adw::Application) {
     settle();
     let held = ui::window::newest_review_cut();
     assert!(
-        held.segs.iter().any(|seg| seg.s <= 30.0 + 1e-9 && seg.e >= 40.0 - 1e-9),
+        held.segs
+            .iter()
+            .any(|seg| seg.s <= 30.0 + 1e-9 && seg.e >= 40.0 - 1e-9),
         "30–40 is kept now: {:?}",
         held.segs
     );

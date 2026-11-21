@@ -56,7 +56,18 @@ fn round(app: &adw::Application) {
     ui::play_button(&window)
         .expect("the run bar has a ▶")
         .emit_by_name::<()>("clicked", &[]);
+    // The recordings are read on a worker under an open run, never on the window thread: with no turn of the
+    // main loop since the click, nothing has landed yet and the run bar is busy (first rewrite: the whole words
+    // cut was read and landed inside the click, and the page froze for as long as every recording took to read).
+    assert_eq!(
+        ui::window_preview::newest_review_cut().segs,
+        base.segs,
+        "the click returned before the cut was worked out"
+    );
+    assert!(ui::run_close::run_open(), "the press runs under a run");
+    crate::common::settle_workers();
     settle();
+    assert!(!ui::run_close::run_open(), "and the run closed when the cut landed");
 
     let on_screen = ui::window_preview::newest_review_cut();
     assert!(

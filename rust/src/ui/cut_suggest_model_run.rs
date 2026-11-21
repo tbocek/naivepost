@@ -794,8 +794,8 @@ pub use crate::ui::cut_suggest_land::session;
 
 pub(crate) struct Press {
     paths: Option<Paths>,
-    project: Project,
-    cut: crate::cut::Cut,
+    pub(crate) project: Project,
+    pub(crate) cut: crate::cut::Cut,
     /// The page's recordings, read on the window's thread: the worker cannot see them.
     recordings: Vec<crate::timeline::Recording>,
 }

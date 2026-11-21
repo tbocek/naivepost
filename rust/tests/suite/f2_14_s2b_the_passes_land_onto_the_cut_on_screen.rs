@@ -130,11 +130,16 @@ fn words_fixture(tag: &str) -> Fixture {
 /// Words arm: a trim made while the captions pass is out stands, and the caption lands onto it.
 fn words_trim_stands(app: &adw::Application) {
     let f = words_fixture("passes-onto-trim");
-    let llm = harness::FakeLlm::start(vec![one_caption()]);
+    // The captions pass answers a second late, so the trim below is made while it is out.
+    let llm =
+        harness::FakeLlm::start_slow(vec![one_caption()], std::time::Duration::from_secs(1));
     point_llm_at(&llm.url());
     let window = page(app, &f, &words_cut(), "words");
     press(&window);
-    // No turn of the loop since the click: the words cut is on screen and the passes cannot have landed.
+    // The words cut is read off the recordings on a worker; it lands, and the passes go out after it.
+    wait_until("the words cut landed", || {
+        footage(&ui::window_preview::newest_review_cut()) != footage(&words_cut())
+    });
     let suggested = ui::window_preview::newest_review_cut();
     assert_eq!(captions(&suggested), 0, "nothing captioned yet");
     let trimmed = trim_last_scene(&window);
@@ -164,11 +169,15 @@ fn words_trim_stands(app: &adw::Application) {
 /// Words arm: the suggestion taken back with ↶ while the passes ran stays taken back, and ↷ can still bring it.
 fn words_undo_stays_undone(app: &adw::Application) {
     let f = words_fixture("passes-onto-undo");
-    let llm = harness::FakeLlm::start(vec![one_caption()]);
+    let llm =
+        harness::FakeLlm::start_slow(vec![one_caption()], std::time::Duration::from_secs(1));
     point_llm_at(&llm.url());
     let base = words_cut();
     let window = page(app, &f, &base, "words");
     press(&window);
+    wait_until("the words cut landed", || {
+        footage(&ui::window_preview::newest_review_cut()) != footage(&base)
+    });
     let suggested = ui::window_preview::newest_review_cut();
     assert_ne!(footage(&suggested), footage(&base), "the words cut landed");
     ui::press_undo(&window);

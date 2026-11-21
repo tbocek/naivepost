@@ -67,6 +67,9 @@ fn round(app: &adw::Application) {
         .expect("the run bar has a ▶")
         .emit_by_name::<()>("clicked", &[]);
     settle();
+    // The words cut is read off the recordings on a worker and lands when it is done.
+    crate::common::settle_workers();
+    settle();
 
     let on_screen = ui::window_preview::newest_review_cut();
     assert!(
