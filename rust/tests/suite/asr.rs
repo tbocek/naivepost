@@ -111,7 +111,8 @@ fn f1_4_s1_out_of_memory_halves_the_limit_and_never_goes_under_twenty_seconds() 
     let halved = asr::halve("mic.wav", 300.0);
     assert_eq!(halved.limit, 150.0);
     let log = halved.log.expect("the halving is said out loud");
-    assert!(log.starts_with("!!! [mic.wav] ASR:"), "{log}");
+    // Said out loud, as a plain line: a smaller piece is a recovery, not an error (§03 §1, red is for errors only).
+    assert!(log.starts_with(">>> [mic.wav] ASR:"), "{log}");
     assert!(log.contains("no room"), "{log}");
     assert!(log.contains("trying 150 s at a time"), "{log}");
 

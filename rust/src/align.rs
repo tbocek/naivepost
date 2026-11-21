@@ -333,7 +333,7 @@ pub fn halve(base: &str, window: f64) -> Halved {
     Halved {
         window: next,
         log: Some(format!(
-            "!!! [{base}] align: no room for that much audio -- trying {next:.0} s at a time"
+            ">>> [{base}] align: no room for that much audio -- trying {next:.0} s at a time"
         )),
     }
 }
@@ -851,7 +851,7 @@ pub fn too_long(err: &str) -> bool {
 /// S4: the log line for the second ask.
 pub fn transient_log(source: &str, model: &str, err: &str) -> String {
     format!(
-        "!!! [{source}] align: {model} failed on a window ({}) -- asking once more",
+        ">>> [{source}] align: {model} failed on a window ({}) -- asking once more",
         head(err)
     )
 }

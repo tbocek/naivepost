@@ -1714,7 +1714,7 @@ fn f1_4_s1_an_out_of_memory_answer_halves_the_limit_and_retries() {
     let first = asr::halve(LANE, asr::chunk_limit(QWEN_ASR));
     assert_eq!(
         first.log.as_deref(),
-        Some("!!! [lecture] ASR: no room for that much audio -- trying 30 s at a time"),
+        Some(">>> [lecture] ASR: no room for that much audio -- trying 30 s at a time"),
         "the sentence the run is meant to say out loud: {first:?}"
     );
     // The halving line reaches the run's log: `transcribe_asr` hands `Outcome.logs` to the walk's sink,
@@ -2038,7 +2038,7 @@ fn f1_4_s1_the_halving_is_said_by_a_walk() {
         .expect("a halving has a line");
     assert_eq!(
         halved,
-        "!!! [lecture] ASR: no room for that much audio -- trying 30 s at a time"
+        ">>> [lecture] ASR: no room for that much audio -- trying 30 s at a time"
     );
     assert!(
         said.contains("no room for that much audio"),

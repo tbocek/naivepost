@@ -53,7 +53,7 @@ pub fn halve(base: &str, limit: f64) -> Halved {
     Halved {
         limit: next,
         log: Some(format!(
-            "!!! [{base}] ASR: no room for that much audio -- trying {next:.0} s at a time"
+            ">>> [{base}] ASR: no room for that much audio -- trying {next:.0} s at a time"
         )),
     }
 }

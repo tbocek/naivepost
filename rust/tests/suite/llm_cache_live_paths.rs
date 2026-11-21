@@ -291,7 +291,7 @@ fn sec_09_llm_and_tools_6_cache_s7_translate_files_its_answer_and_replays_it_wit
 fn sec_09_llm_and_tools_6_cache_s7_retake_files_each_draw_and_replays_it_without_a_socket() {
     let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     // `finish` with no marks is a whole answer ("nothing abandoned"), and it is the body this run's
-    // cache entry stands for — see `final_body` in `retakes_ask::ask_run`.
+    // cache entry stands for: an empty list of marks.
     let answer = json!({"choices": [{"message": {"content": "", "tool_calls": [
         {"id": "c1", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
     ]}}]})
@@ -1018,6 +1018,118 @@ fn f1_9_s3_get_events_reads_the_session_s_events_and_get_frames_is_not_offered()
     assert!(
         !events.contains("This is a weekly summary"),
         "spoken lines are get_lines', not get_events': {events}"
+    );
+    scene.leave();
+}
+
+/// §09 §6 "the cached unit is the finished item list": a draw's entry is the marks and unmarks the tool accepted, in
+/// order, and a rerun with the transcript unchanged replays them. First rewrite: the entry was the last round's raw
+/// reply, an SSE body holding a `finish` call and none of the earlier rounds' marks, read back as JSON content: every
+/// rerun's draws came back `Cached { marks: 0 }` and the abandoned takes stood in the cut, with no word said.
+#[test]
+fn f1_9_s3_a_cached_draw_replays_the_marks_it_placed() {
+    let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Round 1 marks lines 1-2 as said again at 3; the SSE stream is what every chat request gets back.
+    let marking = json!({"choices": [{"message": {"content": "", "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "mark_abandoned", "arguments": "{\"from\": 1, \"to\": 2, \"again\": 3}"}}
+    ]}}]})
+    .to_string();
+    let fake = Fake::start(marking);
+    let scene = Scene::new("retakes-replay", &fake.url);
+    scene.enter();
+    use naivepost::tools::retakes::{Line, Marks};
+    let lines: Vec<Line> = (1..=6u32)
+        .map(|n| Line {
+            n,
+            start: f64::from(n) * 4.0,
+            end: f64::from(n) * 4.0 + 3.0,
+            who: "SPEAKER_00".into(),
+            text: format!("line {n}"),
+        })
+        .collect();
+    let speech = naivepost::retakes::speech_seconds(&lines);
+    let brief = naivepost::retakes::brief(&lines, &[]);
+    // The first round marks, every later one finishes.
+    let finishing = json!({"choices": [{"message": {"content": "", "tool_calls": [
+        {"id": "c2", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
+    ]}}]})
+    .to_string();
+    let switch = std::thread::spawn({
+        let answer = fake.answer.clone();
+        let asks = fake.asks.clone();
+        move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while asks.lock().expect("the record lock").is_empty()
+                && std::time::Instant::now() < deadline
+            {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            *answer.lock().expect("the reply lock") = finishing;
+        }
+    });
+    let mut live = Marks::new(lines.clone(), speech);
+    let first = naivepost::retakes_ask::ask_run(
+        &scene.tree,
+        &scene.paths,
+        &scene.conf,
+        &brief,
+        0,
+        &mut live,
+    );
+    switch.join().expect("the switch");
+    assert!(
+        matches!(
+            first,
+            naivepost::retakes_ask::RunOutcome::Answered { marks: 1 }
+        ),
+        "the live draw placed its mark: {first:?}"
+    );
+    let asked = fake.count();
+
+    let mut replayed = Marks::new(lines.clone(), speech);
+    let second = naivepost::retakes_ask::ask_run(
+        &scene.tree,
+        &scene.paths,
+        &scene.conf,
+        &brief,
+        0,
+        &mut replayed,
+    );
+    assert_eq!(fake.count(), asked, "the rerun opened no socket");
+    assert!(
+        matches!(
+            second,
+            naivepost::retakes_ask::RunOutcome::Cached { marks: 1 }
+        ),
+        "the cached draw replays its mark: {second:?}"
+    );
+    assert_eq!(
+        replayed.marks(),
+        live.marks(),
+        "and the pooled marks are the live draw's"
+    );
+
+    // A slot the first rewrite filed (the raw reply of the last round) is asked again, not replayed as no marks.
+    let slot = scene.cached_names(naivepost::retakes_ask::STEP)[0].clone();
+    let path = scene.tree.cache_llm(naivepost::retakes_ask::STEP, &slot);
+    std::fs::write(
+        &path,
+        "data: {\"choices\":[{\"delta\":{\"content\":\"\"}}]}\n\ndata: [DONE]\n",
+    )
+    .expect("an old slot");
+    let mut again = Marks::new(lines, speech);
+    let third = naivepost::retakes_ask::ask_run(
+        &scene.tree,
+        &scene.paths,
+        &scene.conf,
+        &brief,
+        0,
+        &mut again,
+    );
+    assert!(fake.count() > asked, "an unreadable slot is asked again");
+    assert!(
+        !matches!(third, naivepost::retakes_ask::RunOutcome::Cached { .. }),
+        "and is not a hit: {third:?}"
     );
     scene.leave();
 }

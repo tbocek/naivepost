@@ -30,7 +30,7 @@ Requests ride the run's cancel context, so ⏹ aborts them, with one exception: 
 |---|---|---|---|
 | speech to text | ASR (audio.cpp) | – | text per chunk (≤ 60 s for qwen3-family, else ≤ 300 s, halved on an out-of-memory answer — "out of memory", "no room", "oom" or "failed to allocate" — down to 20 s) |
 | word times | aligner (audio.cpp) | – | start/end per word, the chunk's own words in hand (a window up to P.eng.alignWindowWholeSeconds (100 s) asked whole, halved on an out-of-memory or "max_source_positions" answer; a 500 asked once more) |
-| who spoke when | diarization (audio.cpp) | – | speaker turns per window (90 → 45 → 25 s ladder); an ask the server has no room for unloads every audio model and is made once more ("!!! [<source>] diarization: the audio server had no room -- unloading its models and asking again") |
+| who spoke when | diarization (audio.cpp) | – | speaker turns per window (90 → 45 → 25 s ladder); an ask the server has no room for unloads every audio model and is made once more (">>> [<source>] diarization: the audio server had no room -- unloading its models and asking again") |
 | voice split | separation (audio.cpp) | – | voice and rest stems |
 | what is on screen | LLM with vision | off | one EVENT per frame + a running STATE, four frames a call |
 | clean transcript | LLM | off | the same lines respelled; times and speakers unchanged, enforced |

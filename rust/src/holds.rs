@@ -197,7 +197,7 @@ pub fn stutter_log(lane: &str, holds: &[Hold], length: f64) -> String {
         },
     );
     let mut line = format!(
-        "!!! [{lane}] stutters: {} visible freeze(s), {:.0} a minute, up to {:.0} ms (the longest at {})",
+        ">>> [{lane}] stutters: {} visible freeze(s), {:.0} a minute, up to {:.0} ms (the longest at {})",
         holds.len(),
         per_minute(holds, length),
         worst.seconds * 1000.0,

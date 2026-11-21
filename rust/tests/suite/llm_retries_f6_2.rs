@@ -196,10 +196,10 @@ fn f6_2_s1_the_ladder_and_its_log() {
     // §3's line byte for byte — ASCII `--`, one-based count, the total from the ladder's length.
     assert_eq!(
         retry::gone_log("narrate", "connection reset by peer", 5, 0),
-        "!!! narrate: the server went away mid-call (connection reset by peer) -- waiting 5 s and asking again (1 of 5)"
+        ">>> narrate: the server went away mid-call (connection reset by peer) -- waiting 5 s and asking again (1 of 5)"
     );
     let last = retry::gone_log("publish", "EOF", 240, 4);
-    assert_eq!(last, "!!! publish: the server went away mid-call (EOF) -- waiting 4 min and asking again (5 of 5)");
+    assert_eq!(last, ">>> publish: the server went away mid-call (EOF) -- waiting 4 min and asking again (5 of 5)");
     assert!(
         last.contains(&format!("(5 of {})", retry::BACKOFF_SECONDS.len())),
         "{last}"
@@ -248,7 +248,7 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
     assert_eq!(*waits.borrow(), vec![retry::BACKOFF_SECONDS[0]]);
     assert_eq!(run.logs.len(), 1, "{}", run.joined());
     assert!(
-        run.logs[0].starts_with("!!! narrate: the server went away mid-call"),
+        run.logs[0].starts_with(">>> narrate: the server went away mid-call"),
         "{}",
         run.joined()
     );
@@ -336,9 +336,15 @@ fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
     let deaths: Vec<&String> = run
         .logs
         .iter()
-        .filter(|line| line.starts_with("!!!"))
+        .filter(|line| line.contains("the server went away mid-call"))
         .collect();
     assert_eq!(deaths.len(), 2, "{}", run.joined());
+    // A retry the app makes by itself is no error: plain, not red (§03 §1).
+    assert!(
+        deaths.iter().all(|line| line.starts_with(">>>")),
+        "{}",
+        run.joined()
+    );
     assert!(
         deaths[0].contains("(1 of 5)") && deaths[1].contains("(2 of 5)"),
         "{}",

@@ -485,7 +485,7 @@ fn with_room<T>(
     match ask() {
         Err(why) if crate::asr::retryable(&why) => {
             said.borrow_mut().push(format!(
-                "!!! [{source}] diarization: the audio server had no room -- unloading its models and asking again"
+                ">>> [{source}] diarization: the audio server had no room -- unloading its models and asking again"
             ));
             unload_now(tree);
             ask()

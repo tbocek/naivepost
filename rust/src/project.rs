@@ -720,7 +720,7 @@ fn migrate_sources(project: &mut Project, raw: &Raw, report: &mut Vec<String>) {
 }
 
 pub fn out_dir_note(from: &str, to: &str) -> String {
-    format!("!!! this project used to write into {from} and now writes into {to} -- the old folder is untouched")
+    format!(">>> this project used to write into {from} and now writes into {to} -- the old folder is untouched")
 }
 
 /// Whether a stored `out_dir` means a folder other than the project itself.

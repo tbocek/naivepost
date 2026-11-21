@@ -46,7 +46,7 @@ Web tools (where offered; descriptions verbatim in [`prompts/tools.md`](prompts/
 ```mermaid
 flowchart TD
   E(["a call fails"]) --> K{"a transport death?"}
-  K -- yes --> W["wait 5 s → 20 s → 1 min → 2 min → 4 min, each cancellable by ⏹<br/>“!!! ‹step›: the server went away mid-call … (i of 5)”"]
+  K -- yes --> W["wait 5 s → 20 s → 1 min → 2 min → 4 min, each cancellable by ⏹<br/>“>>> ‹step›: the server went away mid-call … (i of 5)”"]
   W --> AGAIN["the same request again"]
   K -- no --> O{"the first failure?"}
   O -- yes --> TWO["one retry after 2 s"]
@@ -58,7 +58,7 @@ flowchart TD
   classDef ask fill:#e8eefc,stroke:#3a63c8,color:#1a1a1a
 ```
 
-- Transport death (EOF, reset, refused, broken pipe, unreachable, or the words eof/connection reset/connection refused/broken pipe/server closed/no such host/transport is closing) from a server that has answered at least once since the app started (one that never answered takes the short retry below and is reported as down, so a box nobody started does not hold a run for eight minutes): wait 5 s, 20 s, 1 min, 2 min, 4 min (past a container restart and weight load), each cancellable by ⏹; log "!!! <step>: the server went away mid-call (…) -- waiting T and asking again (i of 5)".
+- Transport death (EOF, reset, refused, broken pipe, unreachable, or the words eof/connection reset/connection refused/broken pipe/server closed/no such host/transport is closing) from a server that has answered at least once since the app started (one that never answered takes the short retry below and is reported as down, so a box nobody started does not hold a run for eight minutes): wait 5 s, 20 s, 1 min, 2 min, 4 min (past a container restart and weight load), each cancellable by ⏹; log ">>> <step>: the server went away mid-call (…) -- waiting T and asking again (i of 5)".
 - Anything else (a 4xx/5xx, an unusable answer): one retry after 2 s, first failure only (">>> <step>: asked again after 2 s (…)"). A call ⏹ ended, before it went out or on the wire, is no failure: no wait, no line, not asked again. A status code is never "the server went away", with one exception: a 5xx whose body names a device or memory failure (out of memory, oom, allocate, alloc, cuda, vram, gpu) backs off like a transport death, not resent at once.
 - Content repair in degraded (JSON) mode: `noAnswer` (whole reply was reasoning), `cutOff` (unexpected end of JSON → "answer again with far fewer items"), `thinkAgain` (empty answer → thinking off for the retry), `retryTurn`. With tools these become tool results.
 

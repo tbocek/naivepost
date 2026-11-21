@@ -259,7 +259,7 @@ impl Sink {
         self.0.lock().expect("sink lock").clone()
     }
 
-    /// §3's death line, `!!! <step>: the server went away mid-call (…) -- waiting T and asking again (i of 5)`.
+    /// §3's death line, `>>> <step>: the server went away mid-call (…) -- waiting T and asking again (i of 5)`.
     fn gone_lines(&self) -> Vec<String> {
         self.lines()
             .into_iter()
@@ -386,7 +386,7 @@ fn f6_2_s1_a_mid_call_death_walks_the_ladder_and_asks_the_same_request_again() {
     let gone = sink.gone_lines();
     assert_eq!(gone.len(), 5, "one line per rung: {gone:?}");
     assert!(
-        gone[0].starts_with(&format!("!!! {STEP}: the server went away mid-call ("))
+        gone[0].starts_with(&format!(">>> {STEP}: the server went away mid-call ("))
             && gone[0].contains("-- waiting 5 s and asking again (1 of 5)"),
         "§3's line verbatim: {}",
         gone[0]

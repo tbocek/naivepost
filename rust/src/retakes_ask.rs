@@ -264,7 +264,6 @@ pub fn ask_run(
 ) -> RunOutcome {
     let system = system_message(paths, &user_context(tree));
     // §6's slot for this draw, named by the one door that spells it; `ask_run` files under exactly this digest. Keyed on the ASSEMBLED system message, so an edited house prompt misses.
-    let slot = run_key(&system, brief, &conf.model, draw).expect("a brief and a model always key");
     let parts = cache_parts(&system, brief, &conf.model, draw);
     if let Some(cached) = crate::llm_cache::read(tree, STEP, &parts) {
         // §09 §10: a cached draw writes its own `cache` line, no wire time.
@@ -272,8 +271,13 @@ pub fn ask_run(
             tree,
             crate::server_leg::base_row(Server::Llm, &conf.model, "POST", "", STEP, "retakes"),
         );
-        let named = apply_answer(&cached, marks);
-        return RunOutcome::Cached { marks: named };
+        // §6: the cached unit is the draw's finished item list, its accepted marks and unmarks in order, replayed onto
+        // the pooled marks exactly as they went. A slot of any other shape (the first rewrite filed the last round's
+        // raw reply, an SSE body that read back as no marks at all) is asked again rather than replayed as nothing.
+        if let Some(ops) = cached_ops(&cached) {
+            let named = replay(&ops, marks);
+            return RunOutcome::Cached { marks: named };
+        }
     }
     let messages = vec![
         Message {
@@ -287,8 +291,10 @@ pub fn ask_run(
     ];
     let offered: Vec<Tool> = tools::offered(Job::Retakes);
     let endpoint = services::llm_endpoint(conf);
-    // The raw body of the round that ENDED the flow (what this run's cache entry stands for) and how many marks the tools accepted.
-    let mut final_body: Option<String> = None;
+    // The text of the round that ENDED the flow, read with its own content type (a strict-JSON answer is honoured
+    // beside the tools), what the tools accepted in order (this draw's cache entry), and how many marks.
+    let mut final_content: Option<String> = None;
+    let mut ops: Vec<Op> = Vec::new();
     let mut named = 0usize;
     let mut ask = |conversation: &[Message], tools: &[Tool]| -> Result<tool_loop::Turn, String> {
         let base =
@@ -332,7 +338,7 @@ pub fn ask_run(
             .iter()
             .any(|call| call.name == Tool::Finish.name());
         if finishing || reply.tool_calls.is_empty() {
-            final_body = Some(sent.body);
+            final_content = Some(reply.answer().to_string());
         }
         Ok(tool_loop::Turn {
             content: reply.content.clone(),
@@ -368,22 +374,29 @@ pub fn ask_run(
             "mark_abandoned" => match (number("from"), number("to")) {
                 (Some(from), Some(to)) => {
                     // `again` 0 or absent means "never picked up" (None).
-                    let again = number("again").filter(|n| *n != 0);
-                    // The retake's first second goes to the tool with the mark, since the answer must name what the CUT loses (§12 §2).
-                    let onset = again
-                        .and_then(|n| marks.lines().iter().find(|line| line.n == n))
-                        .map(|line| line.start)
-                        .unwrap_or(0.0);
-                    let answer = marks.mark_abandoned_at(from, to, again, Trim::none(), onset);
+                    let op = Op::Mark {
+                        from,
+                        to,
+                        again: number("again").unwrap_or(0),
+                    };
+                    let answer = op.apply(marks);
                     if !crate::fix_transcripts::refused(&answer) {
                         named += 1;
+                        ops.push(op);
                     }
                     answer
                 }
                 _ => tools::error("mark_abandoned needs \"from\" and \"to\""),
             },
             "unmark" => match (number("from"), number("to")) {
-                (Some(from), Some(to)) => marks.unmark(from, to),
+                (Some(from), Some(to)) => {
+                    let op = Op::Unmark { from, to };
+                    let answer = op.apply(marks);
+                    if !crate::fix_transcripts::refused(&answer) {
+                        ops.push(op);
+                    }
+                    answer
+                }
                 _ => tools::error("unmark needs \"from\" and \"to\""),
             },
             // §3.4's read: the lines again WITH every pause, including those under the brief's threshold (where a speaker restarts).
@@ -417,6 +430,7 @@ pub fn ask_run(
         // had placed was set aside with it (11-news, 2026-11-21: seven marks, then "no answer from it").
         tool_loop::Outcome::Exhausted if named > 0 => {
             crate::ui::window::log_line(&out_of_rounds_log(draw, named));
+            store_ops(tree, &parts, &ops);
             RunOutcome::Answered { marks: named }
         }
         tool_loop::Outcome::Exhausted => {
@@ -426,22 +440,16 @@ pub fn ask_run(
             }
         }
         tool_loop::Outcome::Finished { .. } => {
-            let Some(body) = final_body else {
+            let Some(content) = final_content else {
                 return RunOutcome::Failed {
                     reason: "answered with nothing to read".to_string(),
                 };
             };
-            // Only a readable answer is stored; an unreadable one must go out again.
-            let kept = crate::llm_cache::store(tree, STEP, &parts, &body);
-            if kept == crate::llm_cache::Stored::Written {
-                // Said where it went: a resumed run reads this file back.
-                crate::ui::window::log_line(&format!(
-                    ">>> retakes draw {draw}: kept in cache/{STEP}/{slot}"
-                ));
-            }
-            let parsed = apply_answer(&body, marks);
+            // §S3's other shape: strict JSON in the content, placed through the same tool as a call would be.
+            let from_json = apply_content(&content, marks, &mut ops);
+            store_ops(tree, &parts, &ops);
             RunOutcome::Answered {
-                marks: parsed.max(named),
+                marks: named + from_json,
             }
         }
     }
@@ -455,16 +463,104 @@ pub fn out_of_rounds_log(draw: usize, named: usize) -> String {
     )
 }
 
-/// Feed one run's answer into the shared marks. Reads both §S3 shapes: tool calls (counted by the caller) and strict JSON in the content. Returns how many stretches the JSON named.
-fn apply_answer(body: &str, marks: &mut Marks) -> usize {
-    let content = llm_request::reply_from("application/json", body)
-        .map(|reply| reply.answer().to_string())
-        .unwrap_or_default();
-    let rows = retakes::parse_answer(&content);
-    for (from, to, again) in &rows {
-        marks.mark_abandoned(*from, *to, (*again != 0).then_some(*again), Trim::none());
+/// One thing a draw did to the pooled marks that the tool accepted: what its cache entry replays, in order.
+#[derive(Debug, Clone, PartialEq)]
+enum Op {
+    /// `again` 0 is "never picked up".
+    Mark {
+        from: u32,
+        to: u32,
+        again: u32,
+    },
+    Unmark {
+        from: u32,
+        to: u32,
+    },
+}
+
+impl Op {
+    /// Through the tool, as the model's call went: a mark takes its retake's first second with it (§12 §2).
+    fn apply(&self, marks: &mut Marks) -> String {
+        match *self {
+            Op::Mark { from, to, again } => {
+                let again = (again != 0).then_some(again);
+                let onset = again
+                    .and_then(|n| marks.lines().iter().find(|line| line.n == n))
+                    .map(|line| line.start)
+                    .unwrap_or(0.0);
+                marks.mark_abandoned_at(from, to, again, Trim::none(), onset)
+            }
+            Op::Unmark { from, to } => marks.unmark(from, to),
+        }
     }
-    rows.len()
+
+    fn to_json(&self) -> serde_json::Value {
+        match *self {
+            Op::Mark { from, to, again } => {
+                serde_json::json!({"op": "mark", "from": from, "to": to, "again": again})
+            }
+            Op::Unmark { from, to } => serde_json::json!({"op": "unmark", "from": from, "to": to}),
+        }
+    }
+}
+
+/// §S3's strict-JSON shape in a finished reply's text, placed through the tool like a call; how many it accepted.
+fn apply_content(content: &str, marks: &mut Marks, ops: &mut Vec<Op>) -> usize {
+    let mut accepted = 0usize;
+    for (from, to, again) in retakes::parse_answer(content) {
+        let op = Op::Mark { from, to, again };
+        if !crate::fix_transcripts::refused(&op.apply(marks)) {
+            accepted += 1;
+            ops.push(op);
+        }
+    }
+    accepted
+}
+
+/// File a draw's accepted marks and unmarks as its cache entry (§6: "the cached unit is the finished item list").
+fn store_ops(tree: &Tree, parts: &[serde_json::Value], ops: &[Op]) {
+    let list: Vec<serde_json::Value> = ops.iter().map(Op::to_json).collect();
+    let body = serde_json::json!({ "retakes": list }).to_string();
+    let _ = crate::llm_cache::store(tree, STEP, parts, &body);
+}
+
+/// A cache entry [`store_ops`] wrote, or `None` for a slot of any other shape.
+fn cached_ops(body: &str) -> Option<Vec<Op>> {
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    value
+        .get("retakes")?
+        .as_array()?
+        .iter()
+        .map(|op| {
+            let n = |key: &str| {
+                op.get(key)
+                    .and_then(serde_json::Value::as_u64)
+                    .map(|v| v as u32)
+            };
+            match op.get("op")?.as_str()? {
+                "mark" => Some(Op::Mark {
+                    from: n("from")?,
+                    to: n("to")?,
+                    again: n("again").unwrap_or(0),
+                }),
+                "unmark" => Some(Op::Unmark {
+                    from: n("from")?,
+                    to: n("to")?,
+                }),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// A cached draw replayed onto the pooled marks; how many of its marks the tool accepted again.
+fn replay(ops: &[Op], marks: &mut Marks) -> usize {
+    ops.iter()
+        .filter(|op| {
+            let accepted = !crate::fix_transcripts::refused(&op.apply(marks));
+            accepted && matches!(op, Op::Mark { .. })
+        })
+        .count()
 }
 
 /// §S4: what the words say about one pooled mark. The repeat is looked for from `again`, no further than [`RETAKE_READ_SECONDS`]. No `again` and no repeat is honest only for a whole take (`retakes::verify`); a partial mark claiming no replacement is a rephrase and only its broken-off tail goes.

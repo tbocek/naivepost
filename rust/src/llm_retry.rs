@@ -157,12 +157,12 @@ pub fn wait_spelling(seconds: u64) -> String {
     format!("{seconds} s")
 }
 
-/// §3's line, byte for byte: `!!! <step>: the server went away mid-call (…) -- waiting T and asking again (i of
+/// §3's line, byte for byte: `>>> <step>: the server went away mid-call (…) -- waiting T and asking again (i of
 /// 5)`. ASCII `--` because that is what the spec's bytes hold. `attempt` counts from zero, as the loop sees it;
 /// the log shows one-based, and the total is the ladder's length rather than a literal 5 that could drift.
 pub fn gone_log(step: &str, reason: &str, seconds: u64, attempt: u32) -> String {
     format!(
-        "!!! {step}: the server went away mid-call ({reason}) -- waiting {} and asking again ({} of {})",
+        ">>> {step}: the server went away mid-call ({reason}) -- waiting {} and asking again ({} of {})",
         wait_spelling(seconds),
         attempt + 1,
         BACKOFF_SECONDS.len()
