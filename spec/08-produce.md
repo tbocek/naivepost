@@ -149,6 +149,8 @@ Poster `<stem>.jpg` (`-q:v 2`, the nearest step to quality 90) from `thumbnail.p
 
 ### F5.6 Upload text and thumbnail
 
+When the run lands, the upload text it wrote replaces a page field only where the field still stands as it did at the press: a title, description or instruction the person changed while the run went is kept (first rewrite: every field the run wrote replaced the page's, so edits made during the run were lost when it finished).
+
 <sub><!-- back -->[← F5.5](#f55-the-video-tag) · [↑ 08 Produce](#08--produce) · [all flows](11-flow-index.md#3-all-flows) · [F5.7 →](#f57-page-runs)</sub>
 
 ```mermaid

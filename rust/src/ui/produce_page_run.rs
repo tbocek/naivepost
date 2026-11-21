@@ -205,17 +205,19 @@ pub(crate) fn take_written_publish(window: &adw::ApplicationWindow) {
     let Ok(written) = crate::publish::load(&tree) else {
         return;
     };
+    // A field the person changed while the run was going is theirs: only what still stands as it did at the press takes
+    // the run's answer (first rewrite: every field the run wrote replaced the page's, so edits made meanwhile were lost).
+    let pressed = AT_PRESS.with(|slot| slot.borrow_mut().take());
     mutate(|s| {
-        let take = |held: &mut String, from: &str| {
-            if !from.trim().is_empty() {
-                *held = from.to_string();
-            }
+        let take = |held: &mut String, from: &str, at: usize| {
+            let was = pressed.as_ref().map(|was| was[at].as_str());
+            *held = landed_text(was, held, from);
         };
-        take(&mut s.title, &written.title);
-        take(&mut s.thumb_title, &written.thumb_title);
-        take(&mut s.instruction, &written.prompt);
-        take(&mut s.negative, &written.negative);
-        take(&mut s.description, &written.description);
+        take(&mut s.title, &written.title, 0);
+        take(&mut s.thumb_title, &written.thumb_title, 1);
+        take(&mut s.instruction, &written.prompt, 2);
+        take(&mut s.negative, &written.negative, 3);
+        take(&mut s.description, &written.description, 4);
         if !written.frames.is_empty() {
             s.frames = written.frames.clone();
             s.own = written.own;
@@ -233,6 +235,38 @@ pub(crate) fn take_written_publish(window: &adw::ApplicationWindow) {
     refresh(window);
 }
 
+/// One upload-text field when a run lands: the run's answer where it wrote one and the field still stands as it did
+/// at the press, else what the page holds now (the person's edit made while the run went, or nothing written).
+pub fn landed_text(at_press: Option<&str>, now: &str, written: &str) -> String {
+    let untouched = at_press.is_none_or(|was| was == now);
+    if !written.trim().is_empty() && untouched {
+        written.to_string()
+    } else {
+        now.to_string()
+    }
+}
+
+thread_local! {
+    /// The page's upload text as it stood when the run was pressed: a field the person changed since is theirs when
+    /// the run lands ([`take_written_publish`]).
+    static AT_PRESS: std::cell::RefCell<Option<[String; 5]>> = const { std::cell::RefCell::new(None) };
+}
+
+fn text_fields(s: &ProduceState) -> [String; 5] {
+    [
+        s.title.clone(),
+        s.thumb_title.clone(),
+        s.instruction.clone(),
+        s.negative.clone(),
+        s.description.clone(),
+    ]
+}
+
+/// Remember the page's upload text at the press of a run that writes it.
+pub(crate) fn note_press(s: &ProduceState) {
+    AT_PRESS.with(|slot| *slot.borrow_mut() = Some(text_fields(s)));
+}
+
 pub(crate) fn snapshot_run(
     s: &ProduceState,
     project: &crate::project::Project,
@@ -242,6 +276,8 @@ pub(crate) fn snapshot_run(
     crate::ui::produce_snapshot::Snapshot,
     crate::produce_flow::Run,
 ) {
+    // The run is taken from the page as it stands now: so is the text it may write back over (`take_written_publish`).
+    note_press(s);
     let snap = crate::ui::produce_snapshot::gather(
         &session_tree(),
         cut,
