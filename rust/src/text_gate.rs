@@ -22,8 +22,8 @@ pub const HEARTBEAT_S: f64 = 20.0;
 pub const UNSEEN_S: f64 = 160.0;
 /// The pixel pass's changes are each judged until this many in a row were SAME; from then on one per wait.
 pub const SAME_RUN: usize = 3;
-/// The gate gives up after this many calls if every one failed (the server is not there): the scenes stay the
-/// pixel pass's rather than every judge being asked into a dead socket.
+/// The gate gives up after this many failed calls in a row (the server is not there, or no longer): the scenes stay
+/// the pixel pass's rather than every judge being asked into a dead socket.
 const GIVE_UP_AFTER: usize = 3;
 
 /// Who found a change.
@@ -145,17 +145,25 @@ pub fn run_backed(
     if last <= 0.0 {
         return Ok(gate);
     }
+    // Failures since the last answer: a server that goes away after some judges answered is given up on as well.
+    let in_a_row = std::cell::Cell::new(0usize);
     let mut ask = |gate: &mut Gate, a: f64, b: f64| -> Option<bool> {
         gate.calls += 1;
         match judge(a, b) {
-            Ok(changed) => Some(changed),
+            Ok(changed) => {
+                in_a_row.set(0);
+                Some(changed)
+            }
             Err(why) => {
+                in_a_row.set(in_a_row.get() + 1);
                 gate.failures.push(why);
                 None
             }
         }
     };
-    let dead = |gate: &Gate| gate.calls >= GIVE_UP_AFTER && gate.failures.len() == gate.calls;
+    // §09 §2 S8: given up after GIVE_UP_AFTER failed calls in a row, whether or not some answered before (first
+    // rewrite: only when every call had failed, so a server that died part-way was asked for every judge left).
+    let dead = |_gate: &Gate| in_a_row.get() >= GIVE_UP_AFTER;
 
     let mut starts = vec![0.0];
     let candidates: Vec<(f64, f64)> = rough
@@ -478,7 +486,7 @@ pub fn gate_source(
         }
         Err(why) => {
             log(&format!(
-                "!!! [{lane}] text gate: the model did not answer ({why}) -- the pixel pass's scenes stay"
+                "!!! [{lane}] text gate: no answer came back ({why}) -- the pixel pass's scenes stay"
             ));
             None
         }

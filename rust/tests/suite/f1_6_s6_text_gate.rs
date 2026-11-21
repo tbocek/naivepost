@@ -733,3 +733,32 @@ fn f1_6_s6_a_quiet_change_inside_a_long_wait_is_found_by_halving() {
     );
     assert!(gate.calls < 60, "found with few judges: {}", gate.calls);
 }
+
+/// §04 F1.6 S6 / §09 §2 S8: three failed judges in a row end the gate, even after some answered. First rewrite: the
+/// gate gave up only when every judge had failed, so a server that went away part-way was asked for every judge left.
+#[test]
+fn f1_6_s6_a_server_that_goes_away_part_way_is_given_up_on() {
+    // A long recording with many pixel-pass changes: dozens of judges if nothing stops them.
+    let rough: Vec<(f64, f64)> = (1..60).map(|n| (f64::from(n) * 10.0, 50.0)).collect();
+    let mut asked = 0usize;
+    let outcome = text_gate::run_backed(
+        &rough,
+        600.0,
+        0.25,
+        text_gate::UNSEEN_S,
+        &mut |_a, _b| {
+            asked += 1;
+            if asked <= 2 {
+                Ok(false)
+            } else {
+                Err("llm (http://127.0.0.1:9) is not answering".to_string())
+            }
+        },
+        &mut |_| {},
+    );
+    assert!(outcome.is_err(), "the gate gave up: {outcome:?}");
+    assert_eq!(
+        asked, 5,
+        "two answers, then three failures in a row, and no more"
+    );
+}

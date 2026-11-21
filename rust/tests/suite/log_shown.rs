@@ -20,7 +20,7 @@ fn sec_03_shell_1_the_log_pane_leaves_out_what_repeats() {
         "extracting frames 1/8",
         ">>> [b] stutters: 8 visible freeze(s), 3 a minute, up to 134 ms (the longest at 01:56)",
         ">>> [b] 801 frames, 12 scene changes",
-        "!!! [c] text gate: the model did not answer (timeout) -- the pixel pass's scenes stay",
+        "!!! [c] text gate: no answer came back (timeout) -- the pixel pass's scenes stay",
         ">>> [c] 52 frames, 0 scene changes",
         ">>> describe \u{2014} stage 4 of 6",
         ">>> [a] 311 frames, 4 scene changes",
@@ -35,7 +35,7 @@ fn sec_03_shell_1_the_log_pane_leaves_out_what_repeats() {
             ">>> [a] stutters: 2 visible freeze(s), 8 a minute, up to 117 ms (the longest at 00:04)",
             ">>> [a] 311 frames, 4 scene changes",
             // A warning is always shown, and what follows it starts fresh.
-            "!!! [c] text gate: the model did not answer (timeout) -- the pixel pass's scenes stay",
+            "!!! [c] text gate: no answer came back (timeout) -- the pixel pass's scenes stay",
             ">>> [c] 52 frames, 0 scene changes",
             ">>> describe \u{2014} stage 4 of 6",
             ">>> [a] 311 frames, 4 scene changes",
