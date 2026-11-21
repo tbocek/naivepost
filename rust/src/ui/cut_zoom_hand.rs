@@ -445,16 +445,14 @@ pub fn zoom_drag_ended_with_source(
         // Under the floor this was a click, not a framing; the arm goes too (§S1 makes the second press a disarm).
         set_zoom_armed(false);
         set_camera_layer_down(window, false);
-        return format!(
-            "too small to zoom \u{2014} a box has to be at least {:.0} px",
-            fx_zoom::DRAG_MIN_PX
-        );
+        return fx_zoom::too_small();
     }
     let at = crate::ui::cut_lane::paste_line();
     let cut_ = crate::ui::window_preview::newest_review_cut();
     let box_ = match fx_zoom::free_rectangle(from, to) {
         Some(box_) => box_,
-        None => return "too small to zoom \u{2014} a box has to be at least {:.0} px".to_string(),
+        // First rewrite: this arm said the format string itself, "at least {:.0} px".
+        None => return fx_zoom::too_small(),
     };
     let form = fx_zoom::form_from_drag(
         box_,

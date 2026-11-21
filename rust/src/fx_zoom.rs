@@ -167,6 +167,11 @@ pub fn stays_by_default(aspect_set: bool, staying_exists: bool) -> bool {
 }
 
 /// F3.1 S3 (`then no glides`): a staying camera has nowhere to glide back to; the form greys the fade-out for that reason.
+/// S2: the sentence a box under the floor gets, one wording for both of the doors that refuse it.
+pub fn too_small() -> String {
+    format!("too small to zoom \u{2014} a box has to be at least {DRAG_MIN_PX:.0} px")
+}
+
 pub fn fades(stay: bool) -> (f64, f64) {
     if stay {
         return (0.0, 0.0);

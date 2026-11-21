@@ -250,12 +250,12 @@ stretches are skipped as under ▶✂. Changes nothing that is saved.";
 /// ‹‹f/‹f/f›/f››: §A elides this, so the four share one sentence.
 pub const FRAME_TIP: &str = "step the red line by a frame (pauses) — Shift holds five";
 
-pub const ZOOM_OUT_TIP: &str = "zoom the timeline out — it stops where the whole session is on \
-screen (the scroll wheel does the same, around the cursor)";
+pub const ZOOM_OUT_TIP: &str = "zoom the timeline out around the red line, which stays where it \
+stands (one off screen comes to the middle); it stops where the whole session is on screen";
 
 /// + — §A elides this one, so it matches its own sentence.
-pub const ZOOM_IN_TIP: &str = "zoom the timeline in — around the middle of what is on screen, and \
-it stops at 240 px a second";
+pub const ZOOM_IN_TIP: &str = "zoom the timeline in around the red line, which stays where it \
+stands (one off screen comes to the middle); it stops at 240 px a second";
 
 // --- What each toolbar group holds (§1 items 5-22, §A groups 1-7) -------------------------------
 
