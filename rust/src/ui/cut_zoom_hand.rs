@@ -577,6 +577,14 @@ pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
         "zoom-field-fade-in",
         &trim_seconds(form.trans),
     );
+    if let Some(entry) = find_named(fade_in.upcast_ref(), "zoom-field-fade-in")
+        .and_then(|w| w.downcast::<gtk::Entry>().ok())
+    {
+        entry.set_sensitive(!form.stay);
+        if form.stay {
+            entry.set_tooltip_text(Some(fx_zoom::NO_GLIDE_IN));
+        }
+    }
     // Fade out is greyed when staying, with the reason swapped into its tooltip (§A.1).
     let fade_out = zoom_field_row(
         fx_zoom::FORM_FIELDS[3],
@@ -757,6 +765,12 @@ fn store_zoom_stay(stay: bool) {
         entry.set_text(&trim_seconds(tout));
     }
     if let Some(entry) = zoom_entry("zoom-field-fade-in") {
+        entry.set_sensitive(!stay);
+        entry.set_tooltip_text(Some(if stay {
+            fx_zoom::NO_GLIDE_IN
+        } else {
+            fx_zoom::FADE_IN_HELP
+        }));
         entry.set_text(&trim_seconds(trans));
     }
 }

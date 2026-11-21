@@ -252,6 +252,10 @@ pub fn fade_out_greyed(stay: bool) -> bool {
 /// F3.1 S4: that sentence, verbatim (spec/inventory/effects.md §A.1).
 pub const NO_WAY_BACK: &str = "A camera that stays has no way back, so no fade out.";
 
+/// F3.1 S3/S4: a staying zoom has no glide in either (S3's "then no glides"), so its Fade in is greyed too, with
+/// this reason (first rewrite: the box took an answer and the record kept 0 whatever was typed).
+pub const NO_GLIDE_IN: &str = "A camera that stays is on its frame at once, so no fade in.";
+
 /// F3.1 S4 (`Curve (Linear)`): the shapes the OTHER effects' fades travel in — one, because one is implemented there.
 pub const CURVE_CHOICES: [&str; 1] = ["Linear"];
 
