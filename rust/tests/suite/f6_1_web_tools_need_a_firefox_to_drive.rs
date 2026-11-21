@@ -18,5 +18,8 @@ fn f6_1_web_tools_need_a_firefox_to_drive() {
             assert_eq!(reason, why);
         }
     }
-    assert!(!naivepost::llm_web_offer::availability("off").0, "off is off");
+    assert!(
+        !naivepost::llm_web_offer::availability("off").0,
+        "off is off"
+    );
 }
