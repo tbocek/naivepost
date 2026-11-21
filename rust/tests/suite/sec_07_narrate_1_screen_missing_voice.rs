@@ -148,10 +148,22 @@ fn check_untagged_narrator(app: &adw::Application) {
     // BOTH halves of §1's rule at the widget: the sentence on the row AND no row to pick. The status line
     // alone would pass with a dropdown still offering voices, and an empty dropdown alone would pass with
     // the page silent, so this check is the two of them together.
+    // The missing voice is its own first row, shown chosen, and the voices on offer follow it, so one can be picked
+    // (2026-11-21: the list was emptied, a dead end until the voice came back).
+    let shown = labels_of(&picker(&window));
     assert_eq!(
-        labels_of(&picker(&window)),
-        Vec::<String>::new(),
-        "a voice that is not on offer leaves the picker with NO row (§1: \"leaves the picker empty\")"
+        shown.first().map(String::as_str),
+        Some("narrator3 \u{2014} missing"),
+        "{shown:?}"
+    );
+    assert!(
+        shown.len() > 1,
+        "and the voices on offer follow it: {shown:?}"
+    );
+    assert_eq!(
+        picker(&window).selected(),
+        0,
+        "the missing voice is the row shown"
     );
     assert_eq!(
         status_text(&window),
@@ -161,6 +173,14 @@ fn check_untagged_narrator(app: &adw::Application) {
     assert!(
         refusals_in_log(mark) >= 1,
         "and it reached the log as well as the row"
+    );
+    // Not a dead end: a voice under it can be picked.
+    picker(&window).set_selected(2);
+    common::settle();
+    assert_ne!(
+        naivepost::ui::narrate_page::read_state().voice,
+        "narrator3",
+        "another voice was picked"
     );
     RAN_UNTAGGED.store(true, Ordering::SeqCst);
 }
@@ -172,10 +192,15 @@ fn check_vanished_voice_file(app: &adw::Application) {
     state.voice = "aria".into();
     state.voice_files = vec![];
     let (window, _) = narrate_page(app, state);
+    let shown = labels_of(&picker(&window));
     assert_eq!(
-        labels_of(&picker(&window)),
-        Vec::<String>::new(),
-        "a file that left the voices folder leaves the picker with NO row (§1: \"leaves the picker empty\")"
+        shown.first().map(String::as_str),
+        Some("aria \u{2014} missing"),
+        "{shown:?}"
+    );
+    assert!(
+        shown.len() > 1,
+        "and the voices on offer follow it: {shown:?}"
     );
     let said = status_text(&window);
     assert!(

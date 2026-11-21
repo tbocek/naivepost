@@ -355,10 +355,18 @@ fn run_picker_empty(app: &adw::Application) {
     let picker = shown
         .downcast_ref::<gtk::DropDown>()
         .expect("`voice-picker` is a dropdown");
+    // The vanished voice is shown as what it is, its own first row and the one chosen, never "no audio"; the offer
+    // follows it so another voice can be picked (2026-11-21: the list was emptied, a dead end).
     let rows = picker_rows(picker);
-    assert!(
-        rows.is_empty(),
-        "the picker holds no row for a voice that is not on the offer: {rows:?}"
+    assert_eq!(
+        rows.first().map(String::as_str),
+        Some("narrator3 \u{2014} missing"),
+        "the missing voice is the row shown: {rows:?}"
+    );
+    assert_eq!(
+        picker.selected(),
+        0,
+        "and it is the chosen row, not captions-only"
     );
     assert!(
         !rows.iter().any(|row| row.contains("Narrator 3")),

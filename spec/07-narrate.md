@@ -231,7 +231,7 @@ Parameters ([10](10-parameters.md)): narrationMinWords, narrationMaxWords, narra
 
 ## 5. Rules
 
-Entries always sorted; a line's clip bounds = the cut's numbers; `at` never in the last second; empty text is a deliberate answer; preview plays the cut, sound equals the render's; boundary held while a line speaks; a hold resumes at the line's start; failed synthesis sticky until retried; captions-only short-circuits everything that speaks; the run bar is the preview's transport only once the preview started; cache keys stable, nothing deletes old wavs; hand-picked takes never re-ranked; a voice not on offer leaves the picker empty rather than pointing at the wrong speaker.
+Entries always sorted; a line's clip bounds = the cut's numbers; `at` never in the last second; empty text is a deliberate answer; preview plays the cut, sound equals the render's; boundary held while a line speaks; a hold resumes at the line's start; failed synthesis sticky until retried; captions-only short-circuits everything that speaks; the run bar is the preview's transport only once the preview started; cache keys stable, nothing deletes old wavs; hand-picked takes never re-ranked; a voice not on offer is shown as its own first row, "‹voice› — missing", chosen, with every voice on offer under it to pick from, rather than pointing at the wrong speaker (first rewrite: the picker was left empty, so nothing could be picked until the voice came back).
 
 ## 6. Details confirmed against the code (verification pass)
 
