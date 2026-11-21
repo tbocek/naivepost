@@ -355,6 +355,26 @@ impl Plan {
     }
 
     /// Spans with no footage under them, and the retake marks over the session. A plan without gaps has footage everywhere.
+    /// `start..end` less the holes with no footage under them: the filmed pieces a stretch is made of.
+    pub fn filmed_pieces(&self, start: f64, end: f64) -> Vec<(f64, f64)> {
+        let mut pieces = vec![(start, end)];
+        for &(gap_start, gap_end) in &self.gaps {
+            pieces = pieces
+                .into_iter()
+                .flat_map(|(s, e)| {
+                    if gap_end <= s || gap_start >= e {
+                        return vec![(s, e)];
+                    }
+                    [(s, gap_start.min(e)), (gap_end.max(s), e)]
+                        .into_iter()
+                        .filter(|(a, b)| b > a)
+                        .collect()
+                })
+                .collect();
+        }
+        pieces
+    }
+
     pub fn with_gaps(mut self, gaps: Vec<(f64, f64)>, marks: Vec<(f64, f64)>) -> Self {
         self.gaps = gaps;
         self.marks = marks;

@@ -543,3 +543,98 @@ fn f0_7_s3_a_server_that_dies_after_round_one_leaves_the_context_underived() {
         round.reason
     );
 }
+
+/// §05 F2.14 S2b: the cut prompt asks for SEGMENTS in the reply, and a reply that holds them IS the answer: placed
+/// through `add_segment`, landed, with no nudge to call `finish_cut`. 11-news (2026-11-21): three such replies
+/// (`{"segments":[{"start":60,"end":99},…]}`, once behind a "SEGMENTS" label) were set aside because no tool was
+/// called, each after a nudge that cost another two minutes of thinking, and the cut ended "no valid cut after 3
+/// attempts".
+#[test]
+fn f2_14_s2b_a_segments_answer_in_the_reply_is_the_cut() {
+    let mut plan = naivepost::tools::cutpass::Plan::new(60.0, 30.0);
+    let mut asked = 0;
+    let (finished, ok, logs) = naivepost::ui::cut_suggest_model_run::attempt(
+        "system",
+        "user",
+        &mut plan,
+        30.0,
+        &mut |_: &[Message], _: &[Tool]| {
+            asked += 1;
+            Ok(Turn {
+                content:
+                    "SEGMENTS {\"segments\":[{\"start\":2,\"end\":16},{\"start\":20,\"end\":36}]}"
+                        .to_string(),
+                calls: Vec::new(),
+                finish: false,
+            })
+        },
+    );
+    assert_eq!(
+        asked, 1,
+        "the answer ends the ask, with no nudge to call finish_cut: {logs:?}"
+    );
+    assert!(finished, "the attempt is finished: {logs:?}");
+    assert!(ok, "and its cut is valid: {logs:?}");
+    let placed: Vec<(f64, f64)> = plan
+        .segments()
+        .iter()
+        .map(|seg| (seg.start, seg.end))
+        .collect();
+    assert_eq!(
+        placed,
+        vec![(2.0, 16.0), (20.0, 36.0)],
+        "placed through add_segment"
+    );
+}
+
+#[test]
+fn f2_14_s2b_the_segments_answer_is_read_past_its_label_and_fence() {
+    use naivepost::ui::cut_suggest_model_run::answered_segments;
+    assert_eq!(
+        answered_segments("{\"segments\":[{\"start\":60,\"end\":99}]}"),
+        Some(vec![(60.0, 99.0)])
+    );
+    assert_eq!(
+        answered_segments("SEGMENTS\n```json\n{\"segments\":[{\"start\":61,\"end\":87.53}]}\n```"),
+        Some(vec![(61.0, 87.53)])
+    );
+    assert_eq!(
+        answered_segments("Looking at the seams, lines 1-2 repeat."),
+        None
+    );
+    assert_eq!(
+        answered_segments("{\"segments\":[]}"),
+        None,
+        "an empty list is no cut"
+    );
+}
+
+/// A SEGMENTS answer gets no refusal back to act on, so a segment over the second or two where one recording ends
+/// and the next begins is placed as its filmed pieces. 11-news (2026-11-21): the intro, 61-104, crossed the 97.2-99
+/// join and was dropped whole, with three other segments the same way.
+#[test]
+fn f2_14_s2b_a_segment_over_a_join_keeps_its_filmed_pieces() {
+    let mut plan =
+        naivepost::tools::cutpass::Plan::new(140.0, 0.0).with_gaps(vec![(97.2, 99.0)], Vec::new());
+    let (finished, ok, logs) = naivepost::ui::cut_suggest_model_run::attempt(
+        "system",
+        "user",
+        &mut plan,
+        0.0,
+        &mut |_: &[Message], _: &[Tool]| {
+            Ok(Turn {
+                content: "{\"segments\":[{\"start\":61,\"end\":104},{\"start\":105,\"end\":135}]}"
+                    .to_string(),
+                calls: Vec::new(),
+                finish: false,
+            })
+        },
+    );
+    assert!(finished && ok, "{logs:?}");
+    let placed: Vec<(f64, f64)> = plan
+        .segments()
+        .iter()
+        .map(|seg| (seg.start, seg.end))
+        .collect();
+    assert_eq!(placed, vec![(61.0, 97.2), (99.0, 104.0), (105.0, 135.0)]);
+}

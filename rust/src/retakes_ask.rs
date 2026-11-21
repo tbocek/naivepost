@@ -337,13 +337,17 @@ pub fn ask_run(
             .tool_calls
             .iter()
             .any(|call| call.name == Tool::Finish.name());
-        if finishing || reply.tool_calls.is_empty() {
+        // The job's own answer, ABANDONED in the reply, is what the prompt asks for: a turn that holds it ends the run
+        // there, with no nudge to call `finish`, and it is the answer kept, never a later turn's prose (first rewrite:
+        // the nudge's `finish` round replaced it, so on 11-news, 2026-11-21, three full answers became no marks).
+        let abandoned = retakes::is_abandoned_answer(reply.answer());
+        if abandoned || ((finishing || reply.tool_calls.is_empty()) && final_content.is_none()) {
             final_content = Some(reply.answer().to_string());
         }
         Ok(tool_loop::Turn {
             content: reply.content.clone(),
             calls: reply.tool_calls,
-            finish: finishing,
+            finish: finishing || abandoned,
         })
     };
     let events = crate::fix_session::session_events(tree);

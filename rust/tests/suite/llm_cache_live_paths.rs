@@ -1133,3 +1133,73 @@ fn f1_9_s3_a_cached_draw_replays_the_marks_it_placed() {
     );
     scene.leave();
 }
+
+/// §04 F1.9 S3 "an answer in that JSON is still honoured beside the tools": a reply that holds ABANDONED is the
+/// draw's answer, kept and placed, with no nudge to call `finish`. 11-news (2026-11-21): each draw answered
+/// `{"abandoned":[{"from":1,"to":2,"again":3},…]}`, was told "Call finish when you are done", called `finish` with prose
+/// around it, and only that last turn was read: three full answers, no marks.
+#[test]
+fn f1_9_s3_an_abandoned_answer_in_the_reply_is_the_draw_s_answer() {
+    let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let answer = json!({"choices": [{"message": {"content":
+        "{ \"abandoned\": [ { \"from\": 1, \"to\": 2, \"again\": 3 } ] }"
+    }}]})
+    .to_string();
+    let fake = Fake::start(answer);
+    // Any later turn would be the nudge's `finish` with prose, as the model gave it.
+    let nudged = json!({"choices": [{"message": {"content": "Looking at the seams: lines 1-2 repeat at 3.", "tool_calls": [
+        {"id": "c2", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
+    ]}}]})
+    .to_string();
+    let switch = std::thread::spawn({
+        let answer = fake.answer.clone();
+        let asks = fake.asks.clone();
+        move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while asks.lock().expect("the record lock").is_empty()
+                && std::time::Instant::now() < deadline
+            {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            *answer.lock().expect("the reply lock") = nudged;
+        }
+    });
+    let scene = Scene::new("retakes-json", &fake.url);
+    scene.enter();
+    use naivepost::tools::retakes::{Line, Marks};
+    let lines: Vec<Line> = (1..=6u32)
+        .map(|n| Line {
+            n,
+            start: f64::from(n) * 4.0,
+            end: f64::from(n) * 4.0 + 3.0,
+            who: "SPEAKER_00".into(),
+            text: format!("line {n}"),
+        })
+        .collect();
+    let speech = naivepost::retakes::speech_seconds(&lines);
+    let brief = naivepost::retakes::brief(&lines, &[]);
+    let mut marks = Marks::new(lines, speech);
+    let outcome = naivepost::retakes_ask::ask_run(
+        &scene.tree,
+        &scene.paths,
+        &scene.conf,
+        &brief,
+        0,
+        &mut marks,
+    );
+    switch.join().expect("the switch");
+    assert!(
+        matches!(
+            outcome,
+            naivepost::retakes_ask::RunOutcome::Answered { marks: 1 }
+        ),
+        "the answer's mark is placed: {outcome:?}"
+    );
+    assert_eq!(marks.marks().len(), 1, "and it stands");
+    assert_eq!(
+        fake.count(),
+        1,
+        "the answer ended the draw: no nudge was asked"
+    );
+    scene.leave();
+}

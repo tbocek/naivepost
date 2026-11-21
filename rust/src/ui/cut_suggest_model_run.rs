@@ -39,7 +39,7 @@ pub fn filmed_spans(inputs: &cut_suggest_words_run::Inputs) -> Vec<(f64, f64)> {
 /// The fault of an attempt that never called `finish_cut`: the cut is taken only from that call.
 pub const NOT_FINISHED: &str =
     "finish_cut was never called -- place the segments with add_segment, then call \
-     finish_cut; the cut is taken from that call, not from text or JSON in a reply";
+     finish_cut, or answer with SEGMENTS";
 pub fn correction(problems: &[String]) -> String {
     format!(
         "That is not a valid cut: {}. Add, drop or move segments and call finish_cut again.",
@@ -420,13 +420,36 @@ where
     F: FnMut(&[Message], &[Tool]) -> Result<tool_loop::Turn, String>,
 {
     let messages = opening(system, user, complaint, note);
+    // The job's own answer, SEGMENTS in the reply, is what the prompt asks for (`prompts/system.md`, `cut.md`): a turn
+    // that holds it ends the run there, with no nudge to call `finish_cut`, and its segments are placed through the
+    // same `add_segment` the tools use, so every rule still holds (first rewrite: only the tools counted, so on
+    // 11-news, 2026-11-21, three good answers were set aside, each after a nudge that cost another two minutes of
+    // thinking, and the cut ended "no valid cut after 3 attempts").
+    let mut answered: Option<Vec<(f64, f64)>> = None;
     let run = tool_loop::run(
         STEP,
         messages,
         offered,
-        |conversation, offered| ask(conversation, offered),
+        |conversation, offered| {
+            let mut turn = ask(conversation, offered)?;
+            if let Some(segments) = answered_segments(&turn.content) {
+                turn.finish = true;
+                answered = Some(segments);
+            }
+            Ok(turn)
+        },
         |call| answer_call(plan, call),
     );
+    // What the tools placed stands; the answer's segments are placed only when they placed none. A segment over the
+    // second or two where one recording ends and the next begins is placed as its filmed pieces: the answer gets no
+    // refusal back to act on, and on 11-news the intro, 61-104, crossed the 97.2-99 join and was dropped whole.
+    if let (Some(segments), true) = (answered, plan.segments().is_empty()) {
+        for (start, end) in segments {
+            for (from, to) in plan.filmed_pieces(start, end) {
+                let _ = plan.add_segment(from, to, "from the answer's SEGMENTS");
+            }
+        }
+    }
     Attempt {
         finished: matches!(run.outcome, tool_loop::Outcome::Finished { .. }),
         ok: acceptable(plan, target),
@@ -436,6 +459,27 @@ where
         },
         logs: run.logs,
     }
+}
+
+/// The SEGMENTS answer in a reply's text, `{"segments":[{"start":…,"end":…}]}`, with or without its label, a fence
+/// or words around it; `None` when the text holds no such list or it is empty.
+pub fn answered_segments(content: &str) -> Option<Vec<(f64, f64)>> {
+    let open = content.find('{')?;
+    let close = content.rfind('}')?;
+    let value: serde_json::Value = serde_json::from_str(content.get(open..=close)?).ok()?;
+    let number = |item: &serde_json::Value, key: &str| {
+        item.get(key).and_then(|v| {
+            v.as_f64()
+                .or_else(|| v.as_str().and_then(|text| text.trim().parse().ok()))
+        })
+    };
+    let segments: Vec<(f64, f64)> = value
+        .get("segments")?
+        .as_array()?
+        .iter()
+        .filter_map(|item| Some((number(item, "start")?, number(item, "end")?)))
+        .collect();
+    (!segments.is_empty()).then_some(segments)
 }
 
 /// The status line of a cut ⏹ ended: nothing landed, and nothing failed.

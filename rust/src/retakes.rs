@@ -128,7 +128,27 @@ pub fn dedupe(marks: Vec<Mark>) -> Vec<Mark> {
 /// ```
 ///
 /// Line numbers are 1-based, matching the brief.
+/// Whether a reply's text is the job's ABANDONED answer, `{"abandoned":[…]}`, an empty list included ("nothing to
+/// mark" is a whole answer), with or without words or a fence around it.
+pub fn is_abandoned_answer(text: &str) -> bool {
+    let (Some(open), Some(close)) = (text.find('{'), text.rfind('}')) else {
+        return false;
+    };
+    text.get(open..=close)
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
+        .is_some_and(|value| {
+            value
+                .get("abandoned")
+                .is_some_and(serde_json::Value::is_array)
+        })
+}
+
 pub fn parse_answer(json: &str) -> Vec<(u32, u32, u32)> {
+    // The object itself, with any words or fence around it left out, as [`is_abandoned_answer`] reads it.
+    let json = match (json.find('{'), json.rfind('}')) {
+        (Some(open), Some(close)) if open < close => &json[open..=close],
+        _ => json,
+    };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
         // Not JSON at all is no answer, not a crash: the run is set aside (`run_set_aside_log`).
         return Vec::new();
