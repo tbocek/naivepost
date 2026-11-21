@@ -397,6 +397,53 @@ pub fn from_events(lines: &[&str]) -> Streamed {
 
 pub const DONE: &str = "[DONE]";
 
+/// §4's heartbeat counts: the text one event line of a stream carries, each piece with whether it is reasoning. A
+/// tool call's arguments are the reply's text. Anything that is not an event with a delta carries nothing.
+pub fn delta_text(line: &str) -> Vec<(String, bool)> {
+    let Some(payload) = line.trim().strip_prefix("data:") else {
+        return Vec::new();
+    };
+    let Ok(chunk) = serde_json::from_str::<Value>(payload.trim()) else {
+        return Vec::new();
+    };
+    let Some(delta) = chunk
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("delta"))
+    else {
+        return Vec::new();
+    };
+    let mut pieces = Vec::new();
+    for (key, reasoning) in [
+        ("reasoning_content", true),
+        ("reasoning", true),
+        ("content", false),
+    ] {
+        if let Some(piece) = delta.get(key).and_then(Value::as_str) {
+            if !piece.is_empty() {
+                pieces.push((piece.to_string(), reasoning));
+            }
+        }
+    }
+    for call in delta
+        .get("tool_calls")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(piece) = call
+            .get("function")
+            .and_then(|f| f.get("arguments"))
+            .and_then(Value::as_str)
+        {
+            if !piece.is_empty() {
+                pieces.push((piece.to_string(), false));
+            }
+        }
+    }
+    pieces
+}
+
 fn assemble(content: String, reasoning: String, mut calls: Vec<(usize, ToolCall)>) -> Reply {
     // Back in index order for the caller: the wire may interleave two calls, the model asked for
     // them in a row.

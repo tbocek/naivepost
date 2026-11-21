@@ -441,6 +441,8 @@ pub(crate) fn send_wire(
     // brings answer text after reasoning text is the moment the model stopped thinking.
     let mut saw_reasoning = false;
     let mut thinking: Option<i64> = None;
+    // How far into `buf` the event lines have been read for the heartbeat's counts (§4): up to the last full line.
+    let mut counted_to = 0usize;
     let total_reads = loop {
         let mut chunk = [0u8; 8192];
         match reader.read(&mut chunk) {
@@ -455,6 +457,17 @@ pub(crate) fn send_wire(
                     }
                 }
                 buf.extend_from_slice(&chunk[..n]);
+                if let Some(probe) = probe {
+                    if let Some(end) = buf[counted_to..].iter().rposition(|b| *b == b'\n') {
+                        let lines = String::from_utf8_lossy(&buf[counted_to..counted_to + end]);
+                        for line in lines.lines() {
+                            for (text, reasoning) in crate::llm_request::delta_text(line) {
+                                probe.wrote(&text, reasoning);
+                            }
+                        }
+                        counted_to += end + 1;
+                    }
+                }
                 if thinking.is_none() {
                     let fresh = String::from_utf8_lossy(&chunk[..n]);
                     if fresh.contains("reasoning_content") {

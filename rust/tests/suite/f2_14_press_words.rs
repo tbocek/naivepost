@@ -67,7 +67,10 @@ fn round(app: &adw::Application) {
     assert!(ui::run_close::run_open(), "the press runs under a run");
     crate::common::settle_workers();
     settle();
-    assert!(!ui::run_close::run_open(), "and the run closed when the cut landed");
+    assert!(
+        !ui::run_close::run_open(),
+        "and the run closed when the cut landed"
+    );
 
     let on_screen = ui::window_preview::newest_review_cut();
     assert!(

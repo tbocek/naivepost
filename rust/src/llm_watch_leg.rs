@@ -30,6 +30,9 @@ pub struct Probe {
     last_byte: AtomicU64,
     ever_arrived: AtomicBool,
     gave_up: AtomicBool,
+    /// The text the stream carried since the watch last looked, each piece with whether it is reasoning: what §4's
+    /// heartbeat counts and quotes. First rewrite: only arrival was told, so every minute said "nothing yet".
+    written: std::sync::Mutex<Vec<(String, bool)>>,
 }
 
 impl Probe {
@@ -48,6 +51,21 @@ impl Probe {
     pub fn byte_at(&self, now: u64) {
         self.last_byte.store(now, Ordering::Relaxed);
         self.ever_arrived.store(true, Ordering::Relaxed);
+    }
+
+    /// Text the reply carried: the answer, or (`reasoning`) the thinking sent alongside it.
+    pub fn wrote(&self, text: &str, reasoning: bool) {
+        if let Ok(mut written) = self.written.lock() {
+            written.push((text.to_string(), reasoning));
+        }
+    }
+
+    /// The text written since the last take, in arrival order.
+    pub fn take_written(&self) -> Vec<(String, bool)> {
+        self.written
+            .lock()
+            .map(|mut written| std::mem::take(&mut *written))
+            .unwrap_or_default()
     }
 
     /// When the most recent byte arrived; `None` when none has.
@@ -179,6 +197,9 @@ pub fn guarded<T: Send + 'static>(
         looked = std::time::Instant::now();
         if let Some(secs) = probe.last_byte_seen() {
             watch.byte_arrived(secs);
+        }
+        for (text, reasoning) in probe.take_written() {
+            watch.wrote(&text, reasoning);
         }
         let now = clock.now();
         match watch.poll(now) {

@@ -235,7 +235,11 @@ fn f5_6_s6_the_poll_leg_reports_status_and_queue() {
     })
     .expect("the job finished");
     assert!(last.done, "the loop stops on the answer that says done");
-    assert_eq!(lines.len(), 3, "one line per answer that changed: {lines:?}");
+    assert_eq!(
+        lines.len(),
+        3,
+        "one line per answer that changed: {lines:?}"
+    );
     assert_eq!(
         lines[0], "drawing (queued, 3 ahead in the queue)",
         "{}",
@@ -286,7 +290,10 @@ fn f5_6_s6_the_poll_leg_says_a_status_once_while_it_stands() {
     .expect("the job finished");
     assert_eq!(
         lines,
-        vec!["drawing (running)".to_string(), "drawing (done)".to_string()],
+        vec![
+            "drawing (running)".to_string(),
+            "drawing (done)".to_string()
+        ],
         "three asks that said running are one line"
     );
 }

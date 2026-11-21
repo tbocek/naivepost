@@ -131,8 +131,7 @@ fn words_fixture(tag: &str) -> Fixture {
 fn words_trim_stands(app: &adw::Application) {
     let f = words_fixture("passes-onto-trim");
     // The captions pass answers a second late, so the trim below is made while it is out.
-    let llm =
-        harness::FakeLlm::start_slow(vec![one_caption()], std::time::Duration::from_secs(1));
+    let llm = harness::FakeLlm::start_slow(vec![one_caption()], std::time::Duration::from_secs(1));
     point_llm_at(&llm.url());
     let window = page(app, &f, &words_cut(), "words");
     press(&window);
@@ -169,8 +168,7 @@ fn words_trim_stands(app: &adw::Application) {
 /// Words arm: the suggestion taken back with ↶ while the passes ran stays taken back, and ↷ can still bring it.
 fn words_undo_stays_undone(app: &adw::Application) {
     let f = words_fixture("passes-onto-undo");
-    let llm =
-        harness::FakeLlm::start_slow(vec![one_caption()], std::time::Duration::from_secs(1));
+    let llm = harness::FakeLlm::start_slow(vec![one_caption()], std::time::Duration::from_secs(1));
     point_llm_at(&llm.url());
     let base = words_cut();
     let window = page(app, &f, &base, "words");
