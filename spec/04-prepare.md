@@ -59,6 +59,8 @@ S1 Ignore when running. No sources → "add at least one source" (log "!!! prepa
 
 ### F1.2 Voice separation (rows with 🗣)
 
+A split row is found by the recording it names, as the list stands when it runs, and one already split (its ✂ cleared) is not split again: a split before it puts its halves into the list and moves every row after it (first rewrite: the planned index alone, so the second split of a run cut the wrong row, or a half just split).
+
 <sub><!-- back -->[← F1.1](#f11--prepare) · [↑ 04 Prepare](#04--prepare) · [all flows](11-flow-index.md#3-all-flows) · [F1.3 →](#f13-per-source-audio--text--word-times--speakers--segments)</sub>
 
 ```mermaid

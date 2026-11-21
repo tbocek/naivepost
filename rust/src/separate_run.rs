@@ -68,11 +68,32 @@ pub fn run_task(task: &Task, log: &mut impl FnMut(&str)) -> Result<(), String> {
         )
     })?;
     let mut project = crate::project::load(tree.dir())?;
-    let index = task
-        .args
-        .get(2)
-        .and_then(|raw| raw.parse::<usize>().ok())
-        .ok_or("the split row names no recording")?;
+    // The row is found by the recording it names, as the list stands NOW: a split before this one put its halves into
+    // the list and moved every row after it, so the index the plan wrote named another row, or a half just split
+    // (first rewrite: the index alone). The index is only a fallback for a plan that names no path.
+    let named = task.args.get(1).cloned().unwrap_or_default();
+    let index = match project
+        .sources
+        .iter()
+        .position(|source| source.path == named)
+    {
+        Some(index) => index,
+        None if named.is_empty() => task
+            .args
+            .get(2)
+            .and_then(|raw| raw.parse::<usize>().ok())
+            .ok_or("the split row names no recording")?,
+        None => {
+            return Err(format!(
+                "{named}: no longer in the list -- nothing to split"
+            ))
+        }
+    };
+    // Already split (its ✂ cleared, or nothing left to split off): not split again.
+    let source = &project.sources[index];
+    if !(source.sepvoice && crate::sources::separable(source)) {
+        return Ok(());
+    }
     let conf = crate::settings::read(&paths).unwrap_or_default();
     let outcome = split(
         &mut project,
