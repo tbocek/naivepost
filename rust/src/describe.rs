@@ -534,15 +534,48 @@ pub fn write_chunk(
     std::fs::create_dir_all(tree.describe_dir(lane))
         .map_err(|err| format!("{}: {err}", tree.describe_dir(lane).display()))?;
     if !rows.is_empty() {
-        use std::io::Write;
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(tree.events_tsv(lane))
-            .map_err(|err| format!("{}: {err}", tree.events_tsv(lane).display()))?;
-        for row in rows {
-            writeln!(file, "{row}").map_err(|err| format!("events.tsv: {err}"))?;
-        }
+        // The chunk's rows take the seconds they cover: rows an earlier run logged there (under another scene pick, so
+        // under other chunk starts) are replaced, not kept beside them. The file is written whole, in time order,
+        // through a `.part` (first rewrite: appended, so a changed scene pick left two EVENT rows for every second).
+        let at_of = |row: &str| {
+            row.split('\t')
+                .next()
+                .and_then(|at| at.trim().parse::<f64>().ok())
+        };
+        // The seconds the chunk covers: from its first row's start to its last row's end (the start where a row names no end).
+        let end_of = |row: &str| {
+            row.split('\t')
+                .nth(1)
+                .and_then(|end| end.trim().parse::<f64>().ok())
+                .or_else(|| at_of(row))
+        };
+        let lo = rows
+            .iter()
+            .filter_map(|row| at_of(row))
+            .fold(f64::INFINITY, f64::min);
+        let hi = rows
+            .iter()
+            .filter_map(|row| end_of(row))
+            .fold(f64::NEG_INFINITY, f64::max);
+        let path = tree.events_tsv(lane);
+        let held = std::fs::read_to_string(&path).unwrap_or_default();
+        let mut all: Vec<(f64, String)> = held
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .filter_map(|line| {
+                let at = at_of(line)?;
+                (at < lo - 1e-9 || at >= hi - 1e-9).then(|| (at, line.to_string()))
+            })
+            .collect();
+        all.extend(
+            rows.iter()
+                .filter_map(|row| Some((at_of(row)?, row.clone()))),
+        );
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let text: String = all.iter().map(|(_, line)| format!("{line}\n")).collect();
+        let part = path.with_extension("tsv.part");
+        std::fs::write(&part, text).map_err(|err| format!("{}: {err}", part.display()))?;
+        std::fs::rename(&part, &path).map_err(|err| format!("{}: {err}", path.display()))?;
     }
     std::fs::write(tree.describe_state(lane), state_line(state))
         .map_err(|err| format!("state.txt: {err}"))

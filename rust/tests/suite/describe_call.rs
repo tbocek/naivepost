@@ -1213,15 +1213,16 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_the_reads_describe_is
         "{answered}"
     );
 
-    // And the answer still lands: every frame of the chunk got its row beside the readings that stood.
+    // And the answer still lands: every frame of the chunk got its row, and the readings that stood for the same seconds
+    // were replaced, not kept beside them (two rows a second was the first rewrite's duplicate, F1.7 S2).
     let events = scene.events();
     let written: Vec<&str> = events.lines().filter(|row| !row.is_empty()).collect();
     assert!(events.contains("frame 1 of the take"), "{events}");
     assert!(events.contains("frame 4 of the take"), "{events}");
     assert_eq!(
         written.len(),
-        frames + 2,
-        "four new rows plus the two that stood: {events}"
+        frames,
+        "the four new rows, one a second: {events}"
     );
 }
 
