@@ -362,29 +362,37 @@ pub fn press_thumb(window: &adw::ApplicationWindow, px: u32) -> u32 {
     now
 }
 
+/// Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y as the window's controller answers them: the cut's history, on the Cut page only
+/// (from Narrate, Ctrl+Z took back a Cut edit nobody could see).
+pub fn history_key(
+    window: &adw::ApplicationWindow,
+    key: gtk::gdk::Key,
+    mods: gtk::gdk::ModifierType,
+) -> glib::Propagation {
+    let ctrl = mods.contains(gtk::gdk::ModifierType::CONTROL_MASK);
+    let shift = mods.contains(gtk::gdk::ModifierType::SHIFT_MASK);
+    if !ctrl || !crate::ui::window_doors::cut_page_shown(window) {
+        return glib::Propagation::Proceed;
+    }
+    let status = match key {
+        // Z alone undoes; Z with Shift redoes, and so does Y — §1 spells both, because both hands
+        // reach for one of them and a person should not have to remember which editor they opened.
+        gtk::gdk::Key::z | gtk::gdk::Key::Z if !shift => press_undo(window),
+        gtk::gdk::Key::z | gtk::gdk::Key::Z if shift => press_redo(window),
+        gtk::gdk::Key::y | gtk::gdk::Key::Y => press_redo(window),
+        _ => return glib::Propagation::Proceed,
+    };
+    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
+        status_line.set_text(&status);
+    }
+    refresh_history_buttons(window);
+    glib::Propagation::Stop
+}
+
 pub(crate) fn wire_history_keys(window: &adw::ApplicationWindow) {
     let controller = gtk::EventControllerKey::new();
     let win = window.clone();
-    controller.connect_key_pressed(move |_ctrl, key, _code, mods| {
-        let ctrl = mods.contains(gtk::gdk::ModifierType::CONTROL_MASK);
-        let shift = mods.contains(gtk::gdk::ModifierType::SHIFT_MASK);
-        if !ctrl {
-            return glib::Propagation::Proceed;
-        }
-        let status = match key {
-            // Z alone undoes; Z with Shift redoes, and so does Y — §1 spells both, because both hands
-            // reach for one of them and a person should not have to remember which editor they opened.
-            gtk::gdk::Key::z | gtk::gdk::Key::Z if !shift => press_undo(&win),
-            gtk::gdk::Key::z | gtk::gdk::Key::Z if shift => press_redo(&win),
-            gtk::gdk::Key::y | gtk::gdk::Key::Y => press_redo(&win),
-            _ => return glib::Propagation::Proceed,
-        };
-        if let Some(status_line) = ui::find_status(win.upcast_ref()) {
-            status_line.set_text(&status);
-        }
-        refresh_history_buttons(&win);
-        glib::Propagation::Stop
-    });
+    controller.connect_key_pressed(move |_ctrl, key, _code, mods| history_key(&win, key, mods));
     window.add_controller(controller.clone());
     WINDOW_PAGE.with(
         |WindowPage {

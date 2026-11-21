@@ -460,20 +460,26 @@ pub fn load_report(dir: &Path) -> Result<(Project, Vec<String>), String> {
         });
     match parsed {
         Ok(raw) => Ok(migrate(raw, dir, stored)),
-        // Only a `produce`-shaped failure may be carried this way: anything else in the file is still the
-        // person's problem to hear about, spelled exactly as it was before this fallback existed.
+        // A stale word in `produce` is read row by row and the rest of the file as it stands: the block is put back
+        // as that reading and the whole file parsed again. A failure anywhere else is still the person's to hear
+        // about. (First rewrite: any such failure answered a project holding the produce rows alone -- sources,
+        // context, policy and profile dropped, the load reported as a success, and the autosave wrote the empty
+        // project over the file.)
         Err(why) if why.contains("variant") || why.contains("invalid value") => {
-            let mut report = stored.report.clone();
+            let mut value = serde_json::from_str::<serde_json::Value>(&text)
+                .map_err(|err| format!("{}: {err}", file.display()))?;
+            let rows = serde_json::to_value(&stored.settings)
+                .map_err(|err| format!("{}: {err}", file.display()))?;
+            if let Some(map) = value.as_object_mut() {
+                map.insert("produce".to_string(), rows);
+            }
+            let raw = serde_json::from_value::<Raw>(alias_produce(value))
+                .map_err(|err| format!("{}: {err}", file.display()))?;
+            let (project, mut report) = migrate(raw, dir, stored);
             report.push(format!(
                 "produce: read row by row ({why}) \u{2014} a row this app does not offer keeps its default"
             ));
-            Ok((
-                Project {
-                    produce: stored.settings,
-                    ..Project::default()
-                },
-                report,
-            ))
+            Ok((project, report))
         }
         Err(why) => Err(why),
     }

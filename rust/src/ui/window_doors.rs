@@ -15,6 +15,15 @@ use crate::shell::Page;
 use crate::ui::window::{depth, has_label, tab_buttons, UiState};
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
+/// Whether the Cut page is the one showing. The Cut page's keys (⌦, Space, the line steps, Ctrl+Z) sit on the window,
+/// so they ask this first: from Prepare, BackSpace on a focused button removed the scene under the red line.
+pub fn cut_page_shown(window: &adw::ApplicationWindow) -> bool {
+    find_switcher(window.upcast_ref())
+        .and_then(|switcher| switcher.stack())
+        .and_then(|stack| stack.visible_child_name())
+        .is_some_and(|name| name == Page::Cut.label())
+}
+
 /// The switching state as the window currently shows it — for the tests that drive a real click.
 pub fn state(window: &adw::ApplicationWindow) -> UiState {
     let (Some(switcher), Some(status)) = (

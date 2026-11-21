@@ -100,14 +100,20 @@ pub fn arm_autosave(window: &adw::ApplicationWindow) {
 
 /// Land the write the shell owes on the beat. Reads every row box first ([`narrate_text::flush_owed`]) and says where it wrote on the status line (§F4.7).
 fn flush_now(window: &adw::ApplicationWindow) {
+    let before = narrate_page::read_state().entries;
     let said = narrate_text::flush_owed(window);
-    narrate_page::refresh(window);
+    // The rows are rebuilt only when the beat changed a line (a typed `@N` that moved it): rebuilt on every beat,
+    // the box under the cursor was replaced mid-sentence, 400 ms after the first key of every burst of typing.
+    if narrate_page::read_state().entries != before {
+        narrate_page::refresh(window);
+    }
     if let Some(said) = said {
-        // The page's `say` is private to `ui`; the status line is reached through the switch's finder.
+        // The page's `say` is private to `ui`; the status line is reached through the switch's finder. Not the log:
+        // a write that worked is no news there, every pause in typing said it again, and a failed write is logged by
+        // the writer itself.
         if let Some(status) = window::find_status(glib::object::Cast::upcast_ref(window)) {
             status.set_text(&said);
         }
-        window::log_line(&said);
     }
 }
 

@@ -438,6 +438,9 @@ pub(crate) fn cut_tool_group(
         }
         button.set_widget_name(tool.name);
         button.set_tooltip_text(Some(tool.tip));
+        // A click leaves the focus where it was: a toolbar button that kept it took the next Space or Enter as its own
+        // press (↶ then Space undid twice and played nothing).
+        button.set_focus_on_click(false);
         button.set_sensitive(!rests_insensitive);
         row.append(&button);
     }

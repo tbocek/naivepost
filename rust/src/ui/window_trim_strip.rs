@@ -483,27 +483,32 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
          }| *cell.borrow_mut() = Some(trimmer),
     );
 }
+/// ⌦ / Delete / BackSpace as the window's controller answers it: on the Cut page only (on another page the key is
+/// that page's, or nobody's), an effect in hand first, then the scene ([`crate::ui::cut_verb_press::press_delete_key`]).
+pub fn delete_key(window: &adw::ApplicationWindow, key: gtk::gdk::Key) -> glib::Propagation {
+    if !matches!(key, gtk::gdk::Key::Delete | gtk::gdk::Key::BackSpace)
+        || !crate::ui::window_doors::cut_page_shown(window)
+    {
+        return glib::Propagation::Proceed;
+    }
+    // F3.8 S3: `⌦ with an effect held removes it`; the effect comes first, as `cut_verbs::delete_verb` does.
+    if crate::ui::cut_hand::held_effect().is_some() {
+        let said = ui::remove_held_effect(window);
+        if let Some(status_line) = ui::find_status(window.upcast_ref()) {
+            status_line.set_text(&said);
+        }
+        ui::log_line(&said);
+    } else {
+        crate::ui::cut_verb_press::press_delete_key(window);
+    }
+    glib::Propagation::Stop
+}
+
 /// Add the ⌦ / Delete / BackSpace controller. It claims ONLY those two keys, so typing in an entry is safe.
 pub(crate) fn wire_delete_keys(window: &adw::ApplicationWindow) {
     let controller = gtk::EventControllerKey::new();
     let win = window.clone();
-    controller.connect_key_pressed(move |_ctrl, key, _code, _mods| {
-        if matches!(key, gtk::gdk::Key::Delete | gtk::gdk::Key::BackSpace) {
-            // F3.8 S3: `⌦ with an effect held removes it`; the effect comes first, as `cut_verbs::delete_verb` does.
-            if crate::ui::cut_hand::held_effect().is_some() {
-                let said = ui::remove_held_effect(&win);
-                if let Some(status_line) = ui::find_status(win.upcast_ref()) {
-                    status_line.set_text(&said);
-                }
-                ui::log_line(&said);
-            } else {
-                crate::ui::cut_verb_press::press_delete_key(&win);
-            }
-            glib::Propagation::Stop
-        } else {
-            glib::Propagation::Proceed
-        }
-    });
+    controller.connect_key_pressed(move |_ctrl, key, _code, _mods| delete_key(&win, key));
     window.add_controller(controller.clone());
     WINDOW_PAGE.with(
         |WindowPage {

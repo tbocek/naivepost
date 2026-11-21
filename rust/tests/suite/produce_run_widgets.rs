@@ -262,6 +262,8 @@ fn stale_stamp(tree: &Tree) {
         fx: &[],
         lanes: &[],
         shape: (1920, 1080),
+        rows: &naivepost::produce_stamp::NO_ROWS,
+        shift: &naivepost::produce_stamp::NO_SHIFT,
     };
     produce_stamp::write_stamp(tree, &input.stamp_with(tree, None, 0))
         .expect("stale stamp written");
@@ -392,6 +394,8 @@ fn run_round(app: &adw::Application) {
             fx: &cut.fx,
             lanes: &cut.lanes,
             shape: (1920, 1080),
+            rows: &naivepost::produce_stamp::NO_ROWS,
+            shift: &naivepost::produce_stamp::NO_SHIFT,
         };
         let hash = input.stamp_with(&tree, None, 0);
         produce_stamp::write_stamp(&tree, &hash).expect("stamp written");

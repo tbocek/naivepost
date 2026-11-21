@@ -160,13 +160,11 @@ pub fn placed_sources(project: &Project) -> Vec<fix_transcripts::Source> {
         .collect()
 }
 
-/// The lane a project row files its transcripts under: the stem of its file name (as [`crate::audio_task::source_lane`] and [`crate::fix_call`]).
+/// The lane a project row files its transcripts under: [`crate::audio_task::source_lane`], the file name less its LAST
+/// extension, as every stage files it. Read up to the first dot, a voice split's halves (`lecture.split-voice.wav`)
+/// read the original's `inputs/lecture` and `talk.v2.mkv` an empty `inputs/talk`.
 pub(crate) fn lane_of(source: &crate::project::Source) -> String {
-    let name = source.path.rsplit('/').next().unwrap_or(&source.path);
-    match name.split_once('.') {
-        Some((stem, _)) => stem.to_string(),
-        None => name.to_string(),
-    }
+    crate::audio_task::source_lane(&source.path)
 }
 
 /// S1: place every source and write `offsets.tsv`, saying each pairing out loud.

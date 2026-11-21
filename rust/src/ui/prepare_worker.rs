@@ -116,18 +116,8 @@ fn say_describe_plan(tree: &Tree, asked: &Project) {
         .sources
         .iter()
         .filter(|source| source.footage)
-        .map(|source| {
-            // The lane Describe files a source's work under is its file name minus the extension, the same
-            // rule `prepare_run::lane` and `frames.rs` use.
-            source
-                .path
-                .rsplit('/')
-                .next()
-                .unwrap_or(&source.path)
-                .split_once('.')
-                .map(|(stem, _)| stem.to_string())
-                .unwrap_or_else(|| source.path.clone())
-        })
+        // The lane Describe files a source's work under, by the one rule every stage uses.
+        .map(|source| crate::audio_task::source_lane(&source.path))
         .collect();
     for line in crate::describe::plan_lines(tree, &lanes) {
         crate::ui::window::log_line(&line);

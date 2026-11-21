@@ -463,8 +463,10 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         fx: &run.cut.fx,
         lanes: &run.cut.lanes,
         shape: mats.src_shape,
+        rows: &run.cut.rows,
+        shift: &run.cut.shift,
     };
-    let stamp = stamp_input.stamp_with(tree, Some(&run.voice), 0);
+    let stamp = stamp_input.stamp_rolled(tree, Some(&run.voice));
 
     // S5: no burned-in sheet is passed; `Subtitles::BurnedIn`'s overlay is F5.4's own round. The walk writes these after emptying the folder.
     let mut scratch_files: Vec<(PathBuf, String)> = Vec::new();

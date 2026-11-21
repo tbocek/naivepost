@@ -38,6 +38,9 @@ pub fn save_named(
 ) -> Result<Saved, String> {
     match save_as::save_as(&session.borrow(), open, named) {
         Ok(saved) => {
+            // An explicit Save: the file is the person's choice again, and the autosave may write it.
+            crate::project_autosave::release(open);
+            crate::project_autosave::release(&saved.path);
             apply(&saved, status);
             crate::project_autosave::install(Rc::clone(session), saved.path.clone());
             Ok(saved)

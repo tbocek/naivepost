@@ -9,8 +9,15 @@ use crate::{icons, machine_store, open_project, project, settings, startup, ui, 
 /// Open one folder the way a launch opens it: the project AND the load report (§8 [F0.9]). An unreadable folder still opens blank.
 /// F0.9 S3's dropped-source lines come from [`open_project::apply`], the ONE door that decides which sources are gone, appended after the load report.
 pub fn load_for_launch(path: &Path) -> (project::Project, Vec<String>) {
-    let (mut project, mut report) =
-        project::load_report(path).unwrap_or_else(|_| (project::Project::default(), Vec::new()));
+    let (mut project, mut report) = match project::load_report(path) {
+        Ok(loaded) => loaded,
+        // Said, and held: the session opens empty, and nothing is written over the file it could not read until the
+        // person saves (it was dropped silently, and the autosave wrote the empty session over the file 2 s later).
+        Err(why) => {
+            crate::project_autosave::hold(path);
+            (project::Project::default(), vec![unreadable_line(&why)])
+        }
+    };
     // Only a folder with a project file has sources to lose.
     if path.join(project::PROJECT_FILE).is_file() {
         let kept = std::mem::take(&mut project.sources);
@@ -34,6 +41,14 @@ pub fn load_for_launch(path: &Path) -> (project::Project, Vec<String>) {
         // Seating for a load whose OWN drop emptied slot 1, via the same second door `apply` opens.
     }
     (project, report)
+}
+
+/// The line a launch says over a project file it could not read.
+pub fn unreadable_line(why: &str) -> String {
+    format!(
+        "!!! the project file could not be read ({why}) -- it opened empty, and nothing is written over the file \
+         until you save"
+    )
 }
 
 /// The launch's icon search: beside the binary, under the app root, then the working directory. Split out so a test pins the same order.

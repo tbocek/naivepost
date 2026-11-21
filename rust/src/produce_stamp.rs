@@ -53,11 +53,26 @@ pub struct Input<'a> {
     /// The footage frame the encoder is given (`Materials::src_shape`), which decides the frame box of every
     /// clip when the cut names no aspect. A different camera shape is a different picture.
     pub shape: (i32, i32),
+    /// Which picture row each recording is on, and the cut's hand shift for it: the render cuts a scene from the
+    /// recording on its camera's row and seeks by that shift (2026-11-20), so both change the video.
+    pub rows: &'a std::collections::BTreeMap<String, i32>,
+    pub shift: &'a std::collections::BTreeMap<String, f64>,
 }
+
+/// No rows or shifts: one camera, never moved.
+pub static NO_ROWS: std::collections::BTreeMap<String, i32> = std::collections::BTreeMap::new();
+pub static NO_SHIFT: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
 
 impl<'a> Input<'a> {
     pub fn stamp_with(&self, tree: &Tree, voice: Option<&str>, roll: i32) -> String {
         self.stamp_of(|line| wav_of(tree, line, voice, roll), disk_facts)
+    }
+
+    /// The stamp with every line's own take, the one the render speaks ([`wav_of`] at `line.roll`): what the plan
+    /// writes and the gate reads alike. The plan stamped every line at roll 0 while the gate read each line's own,
+    /// so a project with one re-rolled line was never up to date.
+    pub fn stamp_rolled(&self, tree: &Tree, voice: Option<&str>) -> String {
+        self.stamp_of(|line| wav_of(tree, line, voice, line.roll), disk_facts)
     }
 
     pub fn stamp_of(
@@ -87,7 +102,7 @@ impl<'a> Input<'a> {
         wav: impl Fn(&Entry) -> Option<PathBuf>,
         file_facts: impl Fn(&Path) -> (u64, u64),
     ) -> Vec<(&'static str, String)> {
-        vec![
+        let mut parts = vec![
             ("settings", hash_text(&settings_text(self.settings))),
             ("segments", hash_text(&segments_text(self.segs))),
             (
@@ -106,14 +121,17 @@ impl<'a> Input<'a> {
             // the frame they are drawn onto. Order is fixed here, like the seven above.
             ("effects", hash_text(&effects_text(self.fx))),
             ("beds", hash_text(&beds_text(self.lanes, &file_facts))),
-            // Only the shape, not `cut.shift`: a row shift says which camera a segment is SHOWN on, and
-            // `segments_text` already leaves `cam` out for the same reason — moving a recording between rows
-            // must not force the whole video to re-encode.
             (
                 "frame",
                 hash_text(&format!("{}x{}", self.shape.0, self.shape.1)),
             ),
-        ]
+        ];
+        // Which recording a scene is cut from and where in it: said only when there is anything to say, so a
+        // one-camera project's stamp is what it was and its video is not encoded again for nothing.
+        if !self.rows.is_empty() || !self.shift.is_empty() {
+            parts.push(("cameras", hash_text(&cameras_text(self.rows, self.shift))));
+        }
+        parts
     }
 }
 
@@ -171,9 +189,29 @@ fn segments_text(segs: &[Seg]) -> String {
     let mut text = String::new();
     for seg in segs {
         text.push_str(&format!(
-            "{}\t{}\t{}\t{:.6}\t{:.6}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{:.6}\t{:.6}\t{}\t{}\t{}",
             seg.s, seg.e, seg.ins, seg.dur, seg.rate, seg.mute, seg.lane, seg.ss
         ));
+        // The camera a scene is shown from is the recording it is cut from (2026-11-20). Said only off the first
+        // row, so a one-camera project hashes as it did.
+        if seg.cam != 0 {
+            text.push_str(&format!("\tcam={}", seg.cam));
+        }
+        text.push('\n');
+    }
+    text
+}
+
+fn cameras_text(
+    rows: &std::collections::BTreeMap<String, i32>,
+    shift: &std::collections::BTreeMap<String, f64>,
+) -> String {
+    let mut text = String::new();
+    for (base, row) in rows {
+        text.push_str(&format!("row\t{base}\t{row}\n"));
+    }
+    for (base, by) in shift {
+        text.push_str(&format!("shift\t{base}\t{by:.6}\n"));
     }
     text
 }
@@ -277,8 +315,10 @@ pub fn gate_stamp(
         fx: &cut.fx,
         lanes: &cut.lanes,
         shape,
+        rows: &cut.rows,
+        shift: &cut.shift,
     };
-    input.stamp_of(|line| wav_of(tree, line, voice, line.roll), disk_facts)
+    input.stamp_rolled(tree, voice)
 }
 
 pub fn read_stamp(tree: &Tree) -> Option<String> {

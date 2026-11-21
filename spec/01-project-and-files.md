@@ -17,6 +17,7 @@ A project is a folder ending in `.naivepost`. The folder **is** the output folde
   stems/                             voice-separation products: <base>.split-voice.wav, <base>.split-novoice.wav|.mkv
   prepare/
     inputs/meta.env                  INTERVAL (the 0.25 s extraction grid), SCALE always; VIDEO_FILE, VIDEO_BASE when there is footage; AUDIO_FILE, AUDIO_BASE when narrator 1 resolves
+    inputs/<source>/                 (<source> = the file name less its LAST extension, for every stage alike: `talk.v2.mkv` files under `inputs/talk.v2`, a voice split's halves under `inputs/lecture.split-voice` and `inputs/lecture.split-novoice`; first rewrite: the merge and the describe plan cut at the first dot and read the original's folder for both halves)
     inputs/<source>/                 voice16k.wav (on the recording's own clock; voice16k.clock beside it says so), transcript.txt, transcript.tsv, transcript.srt,
                                      words.json, asrchunks.json, words.aligned.json, turns.json
                                      (scratch while running: asr/c00.wav… chunks, kept on failure, removed on success; align/ w<ms>.wav per window and its .plan; diar/ s.wav, a00.wav…, anchor.list, anchor.wav, seg.wav, cc.list, win.wav)

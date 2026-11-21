@@ -24,6 +24,8 @@ fn stamp_of(tree: &naivepost::layout::Tree, settings: &Produce) -> String {
         fx: &[],
         lanes: &[],
         shape: (1920, 1080),
+        rows: &naivepost::produce_stamp::NO_ROWS,
+        shift: &naivepost::produce_stamp::NO_SHIFT,
     }
     .stamp_with(tree, None, 0)
 }

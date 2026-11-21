@@ -913,7 +913,7 @@ pub(crate) type LineStates =
     std::cell::RefCell<Vec<Rc<std::cell::RefCell<(cut_line::LinePos, cut_line::LineWriter)>>>>;
 
 pub use crate::ui::window_line_step::{
-    arrow_steps, flush_line_on_close, line_key_controller, line_position, line_root,
+    arrow_steps, flush_line_on_close, line_key, line_key_controller, line_position, line_root,
     line_step_button, place_line_press, set_line_position, space_toggles, step_frames_of, Step,
     NO_RECORDING_STATUS,
 };
@@ -984,9 +984,9 @@ pub use crate::ui::window_logs::{
 };
 
 pub use crate::ui::window_history_zoom::{
-    close_zoom_form, history_key_controller, land_zoom_form, note_edit, press_clear_cut,
-    press_revert, press_undo, press_wave, press_zoom, press_zoom_esc, reopen_history_on,
-    zoom_gesture,
+    close_zoom_form, history_key, history_key_controller, land_zoom_form, note_edit,
+    press_clear_cut, press_revert, press_undo, press_wave, press_zoom, press_zoom_esc,
+    reopen_history_on, zoom_gesture,
 };
 pub(crate) use crate::ui::window_history_zoom::{
     cut_history, publish_cut, record_edit, refresh_history_buttons, wire_aspect_choice,
@@ -1061,8 +1061,8 @@ pub use crate::ui::window_doors::{
     running_step, save_button, save_tooltip, session_handle, session_sources, set_marking_pass,
     state, stop_button, tab_button, tab_dimmed, tab_info_button, tab_info_parts, tab_tooltip,
 };
+pub use crate::ui::window_doors::{cut_page_shown, switch_latch, view_stack};
 pub(crate) use crate::ui::window_doors::{find_switcher, find_widget_by_name};
-pub use crate::ui::window_doors::{switch_latch, view_stack};
 
 pub use crate::ui::window_project::{
     add_chooser_shown_count, add_files, last_ask, last_open_ask_for_test, name_chosen,

@@ -94,6 +94,8 @@ struct Case {
     fx: Vec<naivepost::cut::Fx>,
     lanes: Vec<naivepost::cut::Lane>,
     shape: (i32, i32),
+    rows: std::collections::BTreeMap<String, i32>,
+    shift: std::collections::BTreeMap<String, f64>,
     facts: Vec<(String, u64, u64)>,
 }
 
@@ -112,6 +114,8 @@ impl Case {
             fx: Vec::new(),
             lanes: Vec::new(),
             shape: (1920, 1080),
+            rows: Default::default(),
+            shift: Default::default(),
             facts: vec![
                 (FIRST_WAV.into(), 40_000, 1_700_000_000),
                 (SECOND_WAV.into(), 30_000, 1_700_000_000),
@@ -131,6 +135,8 @@ impl Case {
             fx: &self.fx,
             lanes: &self.lanes,
             shape: self.shape,
+            rows: &self.rows,
+            shift: &self.shift,
         }
     }
 
@@ -279,11 +285,37 @@ fn f5_3_s3_a_moved_or_edited_segment_moves_the_hash() {
         assert_eq!(changed(&base, &moved), vec!["segments"], "{what}");
     }
 
-    // A segment shown from another picture row, or one whose preview hush is different, encodes the same
-    // bytes: those are view state, and re-encoding a whole video for them would be absurd.
+    // A segment shown from another camera is cut from another recording (the render's `footage_file`, 2026-11-20):
+    // a different video. Its preview hush is view state and encodes the same bytes.
     let mut moved = base.clone();
     moved.segs[0].cam = 2;
-    assert_eq!(moved.stamp(), base.stamp());
+    assert_ne!(
+        moved.stamp(),
+        base.stamp(),
+        "a camera switch must move the hash"
+    );
+    assert_eq!(changed(&base, &moved), vec!["segments"]);
+    // Which row a recording is on, and the cut's shift for it, decide what the render cuts and where it seeks.
+    let mut moved = base.clone();
+    moved.rows.insert("talk".to_string(), 1);
+    assert_ne!(
+        moved.stamp(),
+        base.stamp(),
+        "a recording moved to another row must move the hash"
+    );
+    let mut moved = base.clone();
+    moved.shift.insert("talk".to_string(), 0.5);
+    assert_ne!(
+        moved.stamp(),
+        base.stamp(),
+        "a sync shift must move the hash"
+    );
+    // One camera never moved says nothing of cameras: its stamp is what it was, and its video is not encoded again.
+    assert!(
+        !base.parts().iter().any(|(name, _)| *name == "cameras"),
+        "{:?}",
+        base.parts()
+    );
     let mut moved = base.clone();
     moved.segs[0].quiet = vec!["Music".to_string()];
     assert_eq!(moved.stamp(), base.stamp());
