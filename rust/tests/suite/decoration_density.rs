@@ -48,7 +48,7 @@ fn p_policy_decorationdensity_three_or_four_per_five_minutes() {
 fn p_policy_decorationdensity_the_guide_is_the_shipped_effects_prompt() {
     let shipped = shipped_effects();
     assert!(
-        shipped.contains("Few and deliberate: three or four across five minutes of finished video"),
+        shipped.contains("At most three or four across five minutes of finished video"),
         "the shipped prompt no longer says the default §10 records"
     );
     // And the clause the code quotes is in there verbatim, so neither can move alone.
@@ -104,7 +104,7 @@ fn p_policy_decorationdensity_the_cap_not_the_guide_bounds_a_reply() {
 fn p_policy_decorationdensity_the_context_outranks_the_default() {
     let shipped = shipped_effects();
     assert!(
-        shipped.contains("the USER CONTEXT outranks it"),
+        shipped.contains("The USER CONTEXT outranks this"),
         "prompt changed shape"
     );
     assert!(

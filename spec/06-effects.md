@@ -245,6 +245,8 @@ S1 A drag on a band picks it up (line moves to its start; status "<label> picked
 
 ### F3.9 Captions proposed by the model (after the cut)
 
+A batch that runs out of [09 §2](09-llm-and-tools.md#2-tool-protocol-f61)'s rounds keeps what it placed, as the speeds and decorations passes do: ">>> captions: ran out of rounds after N placed -- they stand"; with nothing placed the pass says §2 S4's no answer once (first rewrite: the batch was thrown away and the no-answer line logged twice, once as "captions: !!! captions: …"; 11-news, 2026-11-21, lost its second batch to a model writing one caption a round). In the three passes the round lines are said as each round goes, a refused call is said with its reason (">>> ‹pass›: ‹tool› refused -- ‹reason›") and an answered one is not, the exchange page holding every call (first rewrite: every call logged as its "[tool call …]" note), and the speeds and decorations lines are said once (first rewrite: twice, the runner after the cut repeating what the pass had said).
+
 <sub><!-- back -->[← F3.8](#f38-hold-move-resize-edit-remove) · [↑ 06 Effects](#06--effects) · [all flows](11-flow-index.md#3-all-flows) · [F3.10 →](#f310-speeds-proposed-by-the-model)</sub>
 
 ```mermaid

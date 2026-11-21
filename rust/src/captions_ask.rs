@@ -284,9 +284,6 @@ pub fn ask_at(
             })
         },
     );
-    for line in &looped.run.logs {
-        crate::ui::window::log_line(line);
-    }
     // §7's live half for a tool flow: ONE section per request this ask made, each showing what the model was shown,
     // what it asked for, and what each tool answered. `call_of` could not do this — it reads a reply's calls blind
     // to their answers — so the loop files its own rounds, already answered by the one door that ran them.
@@ -307,9 +304,24 @@ pub fn ask_at(
         return failed(why.clone());
     }
     if looped.run.outcome == crate::tool_loop::Outcome::Exhausted {
-        // §2 S4: the step gets no answer from this call. The wording is §2's own, not a paraphrase.
-        crate::ui::window::log_line(&crate::tools::exhausted_log(STEP));
-        return failed(crate::tools::exhausted_log(STEP));
+        // Out of rounds after placing captions: they stand, as every pass's do (first rewrite: the batch was thrown
+        // away, so on 11-news a model that wrote one caption a round lost its whole second batch). With none placed
+        // it is §2 S4's no answer, said once by the pass's caller, without a second "!!! captions:" in front.
+        if !calls_out.is_empty() {
+            crate::ui::window::log_line(&crate::clip_rules_tools_leg::out_of_rounds_log(
+                STEP,
+                calls_out.len(),
+            ));
+            return Asked {
+                calls: calls_out,
+                failed: false,
+                reason: String::new(),
+            };
+        }
+        return failed(format!(
+            "still calling tools after {} rounds -- no answer from it",
+            crate::roles::TOOL_ROUNDS
+        ));
     }
     // The answer is the call list. Prose beside it is the model talking, not asking: a round with calls is not an
     // answer (§2), and an empty list after the rounds simply means the model asked for nothing.

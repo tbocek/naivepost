@@ -204,13 +204,21 @@ pub fn log_lines(call: &Call) -> Vec<String> {
 
     lines.push(came_back(call));
 
-    if call.reply.trim().is_empty() && !call.tool_calls.is_empty() {
+    // Only what the model called counts: with no call in the reply the record carries the request's own tool results,
+    // which have no name, and the line read "the model called  ×10" over an empty answer (11-news, 2026-11-21).
+    let made: Vec<ToolCall> = call
+        .tool_calls
+        .iter()
+        .filter(|asked| !asked.name.trim().is_empty())
+        .cloned()
+        .collect();
+    if call.reply.trim().is_empty() && !made.is_empty() {
         // A reply made of tool calls alone has no text, and is an answer: "nothing at all" sent people looking for
         // a fault in a run that was working (09-admin's cut, 2026-11-07).
         lines.push(format!(
             ">>> {}: the model called {}",
             call.step,
-            called_tools(&call.tool_calls)
+            called_tools(&made)
         ));
     } else if call.reply.trim().is_empty() {
         lines.push(format!(

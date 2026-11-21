@@ -227,14 +227,19 @@ pub fn run<C: PartialEq>(
                 })
             },
         );
-        for line in &looped.run.logs {
-            crate::ui::window::log_line(line);
-        }
         // §09 §2 S8: a round that got no answer is the server's failure, said by the pass, not an answer of nothing
         // (first rewrite: the empty list was taken as the model's answer). As for a first ask that fails at the wire,
         // the batch places nothing and nothing is cached.
         if let crate::tool_loop::Outcome::Failed(why) = &looped.run.outcome {
             return Asked::failed(why.clone());
+        }
+        if looped.run.outcome == crate::tool_loop::Outcome::Exhausted {
+            // Out of rounds: what was placed stands, said once; nothing placed is the loop's own §2 S4 line.
+            crate::ui::window::log_line(&if collected.is_empty() {
+                crate::tool_loop::exhausted(pass.step)
+            } else {
+                crate::clip_rules_tools_leg::out_of_rounds_log(pass.step, collected.len())
+            });
         }
         keep(&llm_request::Reply {
             tool_calls: answered,
@@ -244,7 +249,8 @@ pub fn run<C: PartialEq>(
     }
     // The frames a model may aim at are only this far apart: §3.7's `get_frames` walks the batch's
     // grid, and a default 1 s spread would name pictures this session never extracted.
-    for line in crate::clip_rules_tools_leg::answer_calls(&reply.tool_calls, &mut batch) {
+    for line in crate::clip_rules_tools_leg::refused_calls(pass.step, &reply.tool_calls, &mut batch)
+    {
         crate::ui::window::log_line(&line);
     }
     keep(&reply);

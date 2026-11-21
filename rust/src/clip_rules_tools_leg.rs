@@ -68,9 +68,21 @@ pub fn run_over_batch_from(
                 .any(|call| call.name == Tool::Finish.name());
         Ok(turn)
     };
-    let run = tool_loop::run(step, messages, offered, &mut probe, |call| {
-        answer(call, batch)
-    });
+    // The round lines go to the log as each round goes. The loop's own out-of-rounds lines are left to the pass: what
+    // it placed before then stands, and "the step gets no answer from this call" would be false.
+    let exhausted = tool_loop::exhausted(step);
+    let run = tool_loop::run_saying(
+        step,
+        messages,
+        offered,
+        &mut probe,
+        |call| answer(call, batch),
+        &mut |line| {
+            if line != exhausted && !line.contains("call(s) not run") {
+                crate::ui::window::log_line(line);
+            }
+        },
+    );
     // Write each round's ANSWERED calls back into the round that made them.
     let assistants: Vec<usize> = run
         .messages
@@ -132,6 +144,29 @@ pub fn run_over_batch_from(
 /// logs so a refusal (a rate over a captioned clip, §F3.10 S2) is SAID rather than quietly dropped.
 pub fn answer_calls(calls: &[ToolCall], batch: &mut Clips) -> Vec<String> {
     calls.iter().map(|call| call_note_of(call, batch)).collect()
+}
+
+/// [`answer_calls`] for the log: every call answered against the batch, and a line only for the ones it refused, with
+/// the tool's reason. First rewrite: every call was logged as its `[tool call …]` note, the exchange page's, which the
+/// log only repeated.
+pub fn refused_calls(step: &str, calls: &[ToolCall], batch: &mut Clips) -> Vec<String> {
+    calls
+        .iter()
+        .filter_map(|call| {
+            let result = answer(call, batch);
+            let reason = serde_json::from_str::<serde_json::Value>(&result)
+                .ok()?
+                .get("error")?
+                .as_str()?
+                .to_string();
+            Some(format!(">>> {step}: {} refused -- {reason}", call.name))
+        })
+        .collect()
+}
+
+/// The line for a pass that ran out of rounds after placing some of its work: it stands.
+pub fn out_of_rounds_log(step: &str, placed: usize) -> String {
+    format!(">>> {step}: ran out of rounds after {placed} placed -- they stand")
 }
 
 /// One answered call as §7 shows it.

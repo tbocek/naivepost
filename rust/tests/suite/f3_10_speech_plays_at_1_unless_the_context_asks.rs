@@ -42,3 +42,39 @@ fn p_policy_captions_pass_is_off_by_default() {
         "no captions unless the context asks for them"
     );
 }
+
+/// The log names a refused call with its reason, and says nothing for a call that was answered: the exchange page holds
+/// every call. First rewrite: every call was logged as its `[tool call …]` note.
+#[test]
+fn f3_11_only_a_refused_call_is_a_log_line() {
+    let mut batch = Clips::new(&[(1, 0.0, 30.0), (2, 30.0, 30.0)]);
+    batch.mark_spoken(&[1]);
+    let call = |name: &str, args: serde_json::Value| naivepost::exchanges::ToolCall {
+        name: name.into(),
+        args: args.to_string(),
+        result: String::new(),
+    };
+    let lines = naivepost::clip_rules_tools_leg::refused_calls(
+        "speed",
+        &[
+            call(
+                "set_clip_speed",
+                serde_json::json!({"clip": 1, "rate": 2.0}),
+            ),
+            call(
+                "set_clip_speed",
+                serde_json::json!({"clip": 2, "rate": 2.0}),
+            ),
+        ],
+        &mut batch,
+    );
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with(">>> speed: set_clip_speed refused -- clip 1 has speech"),
+        "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains("[tool call")),
+        "{lines:?}"
+    );
+}

@@ -40,7 +40,8 @@ pub fn run_after_cut(
             Pass::Speeds => crate::ui::run_speeds_pass(window),
             Pass::Decorations => crate::ui::run_effects_pass(window),
         };
-        if !said.is_empty() {
+        // The speeds and decorations passes log their own line; said again here it stood twice in the log.
+        if !said.is_empty() && pass == Pass::Captions {
             log(&said);
         }
     }
@@ -80,7 +81,9 @@ pub fn walk_after_cut(
             Pass::Speeds => crate::ui::cut_speeds_pass::walk_speeds(inputs, &cut_),
             Pass::Decorations => crate::ui::cut_effects_pass::walk_effects(inputs, &cut_),
         };
-        if !out.said.is_empty() {
+        // The speeds and decorations passes log their own line; said again here it stood twice in the log (11-news,
+        // 2026-11-21: "5 clip(s) run fast" and "4 decoration(s)" each twice).
+        if !out.said.is_empty() && pass == Pass::Captions {
             log(&out.said);
         }
         if let Some(placed) = &out.cut {
