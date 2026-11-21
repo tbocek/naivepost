@@ -128,18 +128,12 @@ pub fn press_at(
 }
 
 /// S1: which camera the wave strip under row `row` belongs to — §B's `cam<N>` spelling, the same one
-/// `timeline::kept_footage_recordings` writes and a scene's `quiet` list stores, taken from the cut's own
-/// footage cameras in row order (the order the page stacks rows).
-pub fn camera_for_row(cut_: &Cut, row: usize) -> Option<String> {
-    let mut cams: Vec<i32> = cut_
-        .segs
-        .iter()
-        .filter(|seg| !seg.is_insert() && seg.e > seg.s)
-        .map(|seg| seg.cam)
-        .collect();
-    cams.sort_unstable();
-    cams.dedup();
-    cams.get(row).map(|cam| format!("cam{cam}"))
+/// `timeline::kept_footage_recordings` writes and a scene's `quiet` list stores. Row N is drawn for `cam<N>`
+/// whether or not a scene sits on it yet, so the row's own number names it; a row the page does not draw
+/// names nothing. First rewrite: the Nth of the cameras holding scenes, so with scenes only on row 1 the
+/// strip under row 0 said cam1 and row 1's said nothing.
+pub fn camera_for_row(row_count: usize, row: usize) -> Option<String> {
+    (row < row_count).then(|| format!("cam{row}"))
 }
 
 fn row_of(geo: &Geometry, y_px: f64) -> usize {
@@ -154,7 +148,7 @@ fn row_of(geo: &Geometry, y_px: f64) -> usize {
 /// hangs under, a lane names the separate recording stacked there.
 pub fn sound_scope(geo: &Geometry, surface: Surface, cut_: &Cut, y_px: f64) -> Option<String> {
     match surface {
-        Surface::WaveStrip => camera_for_row(cut_, row_of(geo, y_px)),
+        Surface::WaveStrip => camera_for_row(geo.row_count, row_of(geo, y_px)),
         // A lane press names the recording stacked at THAT y: the lanes are drawn in the order the cut
         // lists them, one row each, starting under the last camera row.
         Surface::Lane => {

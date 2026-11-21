@@ -219,13 +219,13 @@ fn s1_a_picture_row_is_footage_and_a_wave_strip_names_that_rows_recording() {
         // The scope a drag from there gets, and the recording it names — off the ROW, never a placeholder.
         let cut_ = ui::window_preview::newest_review_cut();
         let sound = cut_select_press::sound_scope(&geo, Surface::WaveStrip, &cut_, wave_y);
-        let expected = cut_select_press::camera_for_row(&cut_, 0).expect("row 0 has a camera");
+        let expected = cut_select_press::camera_for_row(geo.row_count, 0).expect("row 0 has a camera");
         assert_eq!(sound.as_deref(), Some(expected.as_str()), "row 0's strip names row 0's camera");
         assert_ne!(expected.as_str(), "", "and it is a real name, not an empty stand-in");
         let sound_row1 = cut_select_press::sound_scope(&geo, Surface::WaveStrip, &cut_, wave_y_row1);
         assert_eq!(
             sound_row1.as_deref(),
-            cut_select_press::camera_for_row(&cut_, 1).as_deref(),
+            cut_select_press::camera_for_row(geo.row_count, 1).as_deref(),
             "row 1's strip names row 1's camera, so two rows give two different answers"
         );
         assert_ne!(sound, sound_row1, "two cameras, two sounds");

@@ -180,7 +180,7 @@ flowchart TD
   classDef ask fill:#e8eefc,stroke:#3a63c8,color:#1a1a1a
 ```
 
-S1 Left-drag on any track area no control claims (picture row, wave strip, lane, ruler, empty part of the selection band) draws a selection scoped to what it was drawn on: that row's footage; on the ruler or the selection band any row's; on a lane that lane's sound; on a wave strip the sound of its row's camera, named `cam<N>` from the cut's own cameras, not the recording's name. Only the effects lane refuses: a press on empty lane puts a held effect down instead. S2 Ends resize, middle moves, ✕ clears; ends snap within 8 px to clip borders, recording ends, effect ends, the playhead. S3 In/out marks and the Selection readout follow the band. S4 A sound selection greys Add/Split/Remove and re-aims Copy and Insert at sound.
+S1 Left-drag on any track area no control claims (picture row, wave strip, lane, ruler, empty part of the selection band) draws a selection scoped to what it was drawn on: that row's footage; on the ruler or the selection band any row's; on a lane that lane's sound; on a wave strip the sound of its row's camera, named `cam<N>` by the row's own number N (row N is cam N whether or not a scene sits on it yet), not the recording's name (first rewrite: the Nth of the cameras holding scenes, so with scenes only on row 1 the strip under row 0 said cam1 and row 1's said nothing). Only the effects lane refuses: a press on empty lane puts a held effect down instead. S2 Ends resize, middle moves, ✕ clears; ends snap within 8 px to clip borders, recording ends, effect ends, the playhead. S3 In/out marks and the Selection readout follow the band. S4 A sound selection greys Add/Split/Remove and re-aims Copy and Insert at sound.
 
 ### F2.7 Add, Split, Remove, ⌦
 
