@@ -110,7 +110,19 @@ pub fn tools_refused(error: &str) -> bool {
     if crate::llm_retry::transport_death(&lower) {
         return false;
     }
+    // A server that broke (a 5xx) is no refusal, whatever its message says about tools; a 501 is one, the server
+    // saying it does not do that (first rewrite: any error mentioning a tool, a 500 too, was remembered as a refusal
+    // for the session and the tools were never offered again).
+    if answered_status(&lower).is_some_and(|status| (500..600).contains(&status) && status != 501) {
+        return false;
+    }
     lower.contains("tool")
+}
+
+/// The HTTP status an error sentence quotes ("… answered 500: …"), if it quotes one.
+fn answered_status(lower: &str) -> Option<u16> {
+    let at = lower.find("answered ")? + "answered ".len();
+    lower.get(at..at + 3)?.parse().ok()
 }
 
 pub fn refused_field(status: u16) -> bool {
