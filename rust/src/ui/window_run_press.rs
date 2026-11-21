@@ -53,6 +53,12 @@ pub(crate) fn wire_play(
     let queue = queue.clone();
     let exchange_log = exchange_log.clone();
     play.connect_clicked(move |play| {
+        // ↺ Reset is deleting what a step made: nothing starts on files going away under it (F0.15; first rewrite:
+        // ▶ ran while the removal was still under way).
+        if crate::ui::window_reset::removing() {
+            status.set_text(crate::ui::window_reset::REMOVING);
+            return;
+        }
         // The press's last words: repaint the bar, close an opened run, paint progress, put a refusal on the status line, forward Narrate's or Produce's ▶.
         let tail = {
             let play = play.clone();
