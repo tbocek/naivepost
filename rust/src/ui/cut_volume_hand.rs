@@ -52,6 +52,15 @@ pub fn press_volume_item(window: &adw::ApplicationWindow) -> String {
                 (fx_volume::Pressed::LoudAtLine, Some(at)) => fx_volume::initial_at_line(at),
                 (pressed, _) => fx_volume::initial(pressed).unwrap_or_default(),
             };
+            // A NEW volume over one lane's seconds is that lane's; one over the footage, or over two lanes, is the bed's.
+            let fx = cut::Fx {
+                lane: fx_volume::lane_for_press(
+                    &crate::ui::window_preview::newest_review_cut().lanes,
+                    fx.t,
+                    fx.dur,
+                ),
+                ..fx
+            };
             let title = fx_volume::form_title(fx.t, fx.dur);
             show_volume_form(window, &fx);
             format!("{title} \u{2014} say the percent; it lands as you type")
@@ -100,23 +109,15 @@ pub(crate) fn show_volume_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
              ..
          }| *cell.borrow_mut() = Some(window.clone()),
     );
-    let fx = &{
-        let answered = crate::fx_volume::lane_answer(
+    // The record's own answer: a placed volume on the whole bed stays the bed's when its form opens, even inside a
+    // lane's seconds (first rewrite: the form re-derived the lane from the seconds, so the first answer made a
+    // whole-bed volume lane-only). A lane that is gone from the cut leaves the bed's.
+    let fx = &cut::Fx {
+        lane: crate::fx_volume::lane_answer(
             &crate::ui::window_preview::newest_review_cut().lanes,
             &fx.lane,
-        );
-        cut::Fx {
-            lane: if answered.is_empty() {
-                crate::fx_volume::lane_for_press(
-                    &crate::ui::window_preview::newest_review_cut().lanes,
-                    fx.t,
-                    fx.dur,
-                )
-            } else {
-                answered
-            },
-            ..fx.clone()
-        }
+        ),
+        ..fx.clone()
     };
 
     let heading = gtk::Label::new(Some(&fx_volume::form_title(fx.t, fx.dur)));

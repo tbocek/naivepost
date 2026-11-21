@@ -106,9 +106,24 @@ pub fn envelope(fx: &Fx, t: f64) -> f64 {
 /// F2.5 S5: how loud second `t` is, as a linear gain: every covering volume effect is MULTIPLIED in
 /// (`g *= 1 + (gain - 1) × envelope`), never leaving `0..=MAX_GAIN`. Rates average instead ([`rate_under`]).
 pub fn gain_under(fx: &[Fx], t: f64) -> f64 {
+    volumes_under(fx, t, "")
+}
+
+/// §06 F3.6: what the volumes named for lane `lane` add over the bed's at `t` (1 with none): a lane hears the
+/// whole bed's volumes times its own, and the footage only the bed's. First rewrite: every volume was the bed's,
+/// so one written for a lane ducked the footage and every other lane with it in the preview.
+pub fn lane_gain_under(fx: &[Fx], t: f64, lane: &str) -> f64 {
+    if lane.is_empty() {
+        return 1.0;
+    }
+    volumes_under(fx, t, lane)
+}
+
+/// The product of the volumes over `t` whose `lane` is `lane` ("" the whole bed's), clamped as one gain.
+fn volumes_under(fx: &[Fx], t: f64, lane: &str) -> f64 {
     let mut gain = 1.0;
     for effect in fx {
-        if effect.effect_kind() != Some(crate::cut::EffectKind::Volume) {
+        if effect.effect_kind() != Some(crate::cut::EffectKind::Volume) || effect.lane != lane {
             continue;
         }
         let asked = effect.gain.clamp(0.0, crate::fx_record::gain_ceiling());
@@ -226,6 +241,8 @@ pub struct Mix {
     pub lane_starts: Vec<(String, LaneStart)>,
     /// The gain every pipeline is asked for: slider × the cut's own (S5 + S6), capped at [`MAX_GAIN`].
     pub gain: f64,
+    /// Each lane's own volumes over `t` ([`lane_gain_under`]), multiplied onto `gain` when its pipeline starts.
+    pub lane_gains: Vec<(String, f64)>,
     /// The rate the preview runs at (S5): the first speed effect over `t`, or 1.
     pub rate: f64,
     /// Whether the first speed effect over `t` asked for silence ([`bed_silenced_under`]); `gain` alone
@@ -257,6 +274,7 @@ pub fn mix_at(segs: &[Seg], lanes: &[Lane], fx: &[Fx], t: f64, volume: f64) -> M
             footage_muted: false,
             lane_starts: Vec::new(),
             gain: bed_gain(volume),
+            lane_gains: Vec::new(),
             rate: rate_under(fx, t),
             bed_silenced: silenced,
             sound_needs_two_clocks: two_clocks,
@@ -270,6 +288,10 @@ pub fn mix_at(segs: &[Seg], lanes: &[Lane], fx: &[Fx], t: f64, volume: f64) -> M
             .map(|lane| (lane.name.clone(), lane_start(lane, deciding, t)))
             .collect(),
         gain: bed_gain(volume),
+        lane_gains: lanes
+            .iter()
+            .map(|lane| (lane.name.clone(), lane_gain_under(fx, t, &lane.name)))
+            .collect(),
         rate: rate_under(fx, t),
         bed_silenced: silenced,
         sound_needs_two_clocks: two_clocks,

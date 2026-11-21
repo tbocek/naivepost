@@ -200,6 +200,7 @@ pub enum LaneAction {
 ///             footage_muted: true,
 ///             lane_starts: vec![("mic.wav".into(), start)],
 ///             gain: 1.0,
+///             lane_gains: Vec::new(),
 ///             rate: 1.0,
 ///             bed_silenced: false,
 ///             sound_needs_two_clocks: false,
@@ -228,6 +229,7 @@ pub enum LaneAction {
 ///         footage_muted: false,
 ///         lane_starts: vec![("mic.wav".into(), LaneStart::Seek { from: 4.5, stop: 9.0 })],
 ///         gain: 0.8,
+///         lane_gains: Vec::new(),
 ///         rate: 1.0,
 ///         bed_silenced: false,
 ///         sound_needs_two_clocks: false,
@@ -267,7 +269,16 @@ pub fn plan_lanes(
                     LaneAction::Held
                 }
                 Some(LaneStart::Seek { from, stop }) if files.contains_key(&lane.name) => {
-                    LaneAction::Started { from, stop, gain }
+                    let own = mix
+                        .lane_gains
+                        .iter()
+                        .find(|(name, _)| *name == lane.name)
+                        .map_or(1.0, |(_, own)| *own);
+                    LaneAction::Started {
+                        from,
+                        stop,
+                        gain: gain * own,
+                    }
                 }
                 _ if lane_pid(&lane.name).is_some() => LaneAction::Stopped,
                 _ => LaneAction::Held,
