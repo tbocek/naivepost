@@ -299,7 +299,9 @@ fn f2_14_s2b_a_context_ruling_out_all_three_passes_asks_for_none() {
     // model is spent and nothing the policy ruled out can come back.
     assert!(suggest::passes_switched_on(&off).is_empty());
 
-    let on = Policy::default();
+    // Captions are off by default (P.policy.captionsPass: on only when the User Context asks); switched on here.
+    let mut on = Policy::default();
+    on.captions_pass.value = true;
     assert_eq!(
         suggest::passes_switched_on(&on),
         vec![
