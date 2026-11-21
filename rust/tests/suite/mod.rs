@@ -729,6 +729,7 @@ mod malformed_answers;
 mod prepare_stage_shares;
 mod prop_cut_math;
 mod sec_03_shell_7_the_page_is_named_for_its_day;
+mod sec_05_cut_1_the_sound_plate_says_its_line_once;
 pub(crate) mod sec_06_effects_3_flows_s1_shared;
 mod sec_06_effects_4_a_zoom_in_a_short_is_all_picture;
 mod sec_06_effects_4_burned_cues_ride_over_the_camera;
