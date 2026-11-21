@@ -15,8 +15,10 @@ fn held() -> &'static Mutex<HashMap<String, u32>> {
 
 /// What each live lane was started for: the stop it carries, the second of its own file it started at, and when.
 /// A tick's seek that lands where that run already is leaves it playing ([`in_step`]).
-fn runs() -> &'static Mutex<HashMap<String, (f64, f64, std::time::Instant)>> {
-    static SLOT: OnceLock<Mutex<HashMap<String, (f64, f64, std::time::Instant)>>> = OnceLock::new();
+type Runs = Mutex<HashMap<String, (f64, f64, std::time::Instant)>>;
+
+fn runs() -> &'static Runs {
+    static SLOT: OnceLock<Runs> = OnceLock::new();
     SLOT.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
