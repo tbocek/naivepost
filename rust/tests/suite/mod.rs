@@ -691,6 +691,7 @@ mod f1_13_the_word_list_follows_its_inputs;
 mod f1_15_a_new_sound_forgets_the_fixed_transcript_too;
 mod f1_7_a_changed_scene_pick_logs_each_second_once;
 mod f1_9_retake_marks_are_on_the_session_clock;
+mod f2_10_camera_follow_leaves_an_insert_whole;
 mod f2_11_s1b_seconds_given_back_unfold;
 mod f2_11_the_scroll_ends_where_the_folded_tape_does;
 mod f2_14_s2a_a_run_hears_every_recording_it_shows;

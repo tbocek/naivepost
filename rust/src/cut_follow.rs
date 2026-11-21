@@ -138,7 +138,9 @@ pub fn apply(
 ) -> Vec<Seg> {
     let mut out = Vec::new();
     for seg in segs {
-        if seg.is_insert() || seg.e <= seg.s {
+        // Only a camera's own footage follows the speakers: an insert, spliced or laid over the footage, shows its
+        // file whoever speaks, and is left whole (first rewrite: a laid-over insert was cut at every switch).
+        if !seg.ins.is_empty() || seg.e <= seg.s {
             out.push(seg.clone());
             continue;
         }
@@ -185,8 +187,8 @@ pub fn apply(
     for seg in out {
         match merged.last_mut() {
             Some(last)
-                if !last.is_insert()
-                    && !seg.is_insert()
+                if last.ins.is_empty()
+                    && seg.ins.is_empty()
                     && last.cam == seg.cam
                     && (last.e - seg.s).abs() < 1e-9
                     && seg.split
@@ -202,7 +204,10 @@ pub fn apply(
 
 /// How many changes of camera a cut holds, and the seconds shown from each row.
 pub fn tally(segs: &[Seg]) -> (usize, Vec<(i32, f64)>) {
-    let footage: Vec<&Seg> = segs.iter().filter(|seg| !seg.is_insert()).collect();
+    let footage: Vec<&Seg> = segs
+        .iter()
+        .filter(|seg| seg.ins.is_empty() && seg.e > seg.s)
+        .collect();
     let changes = footage
         .windows(2)
         .filter(|pair| pair[0].cam != pair[1].cam)
