@@ -426,10 +426,21 @@ impl Gate {
             // Already said once for this queueing spell; repeating it every poll would bury the log.
             return String::new();
         }
-        let holders = self.held.join(", ");
+        // Named as the steps call themselves: `slot_gate::hold` keys each ask `step#N`, and the number is the queue's,
+        // not the person's (first rewrite: "narrate#41: waiting for … -- busy with publish#40, publish#42").
+        let named = |holder: &str| holder.split('#').next().unwrap_or(holder).to_string();
+        let mut holders: Vec<String> = Vec::new();
+        for holder in &self.held {
+            let name = named(holder);
+            if !holders.contains(&name) {
+                holders.push(name);
+            }
+        }
         format!(
-            ">>> {step}: waiting for {} -- busy with {holders}",
-            self.model
+            ">>> {}: waiting for {} -- busy with {}",
+            named(step),
+            self.model,
+            holders.join(", ")
         )
     }
 

@@ -461,11 +461,13 @@ fn f6_3_s2_a_waiting_step_says_the_line_once_and_first_come_first_served_holds()
         1,
         "the line is said ONCE per queueing spell, not per poll: {said:?}"
     );
-    // §4's line names the STEP, the server it waits for and the holder; the holder carries the per-ask `#N`
-    // suffix `slot_gate::hold` adds (two asks of one step are distinct queue members).
+    // §4's line names the STEP, the server it waits for and the holder, each as the step calls itself: the per-ask
+    // `#N` `slot_gate::hold` keys the queue with is the queue's, not the person's (2026-11-21).
+    let busy = busy.split('#').next().unwrap_or(&busy).to_string();
     assert!(
-        said[0].starts_with(">>> Marking")
-            && said[0].contains(&format!("waiting for {url} -- busy with {busy}")),
+        said[0].starts_with(">>> Marking:")
+            && said[0].contains(&format!("waiting for {url} -- busy with {busy}"))
+            && !said[0].contains('#'),
         "§4 spells the step, the server and the holder: {}",
         said[0]
     );
