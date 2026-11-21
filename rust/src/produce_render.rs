@@ -608,7 +608,7 @@ pub fn frame_rate_name(frame_rate: project::FrameRate) -> &'static str {
 /// seconds, stop freezes, frame rate, edges, camera, then things printed on top. Burned subtitles go before the text
 /// overlays (§4) so a title sits above a caption.
 pub fn video_chain(clip: &Clip, settings: &Produce, burned: Option<&str>) -> Vec<String> {
-    // §4: camera under the burned cues, printed things after them (`picture_order()`); `produce_fx_chain` builds both halves.
+    // §4: the camera, then the burned cues, then the printed things (`video_graph` lays them on this chain's output).
     let built = crate::produce_fx_chain::for_clip(clip, &clip.fx, clip.src, &clip.scratch);
     let mut chain = Vec::new();
     if let Some(pad) = lead_pad(clip) {
@@ -641,10 +641,11 @@ pub fn video_chain(clip: &Clip, settings: &Produce, burned: Option<&str>) -> Vec
         "scale={}:{}:force_original_aspect_ratio=decrease,pad={}:{}:(ow-iw)/2:(oh-ih)/2:black,setsar=1",
         clip.frame.0, clip.frame.1, clip.frame.0, clip.frame.1
     ));
+    chain.extend(built.video);
+    // On the framed picture: before the camera, a zoom magnified the cues and a close-up cropped them away (§4).
     if let Some(cues) = burned {
         chain.push(format!("subtitles={cues}"));
     }
-    chain.extend(built.video);
     chain
 }
 /// F3.13 (2026-11-20): a picture read ahead of (or behind) the session clock can reach past its file's last (or before

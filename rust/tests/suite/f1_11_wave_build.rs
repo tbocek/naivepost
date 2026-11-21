@@ -129,7 +129,7 @@ fn f1_11_s1_a_real_wav_decodes_to_the_peaks_the_folding_rule_says() {
     // The announce line goes out BEFORE the work, like every other step's first line.
     assert_eq!(log.len(), 1, "one line, said first: {log:?}");
     assert!(
-        log[0].starts_with(">>> envelope: measuring lecture"),
+        log[0] == naivepost::wave_build::measuring_log("lecture"),
         "S1's line: {log:?}"
     );
 

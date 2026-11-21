@@ -123,7 +123,7 @@ pub fn run<C: PartialEq>(
         Ok(sent) => sent,
         // The ask itself failed. §F3.11's two rounds count rejections of ANSWERS, so a wire failure spends none of
         // them: a server that is not there answers the same way however often it is called.
-        Err(reason) => return Asked::failed(reason),
+        Err(reason) => return Asked::failed(asked_of(pass.step, model, &reason)),
     };
     let reply = match llm_request::reply_from(&sent.content_type, &sent.body) {
         Ok(reply) => reply,
@@ -198,7 +198,7 @@ pub fn run<C: PartialEq>(
             &mut batch,
             &mut |conversation, tools| {
                 let body = conversation_body(pass.step, model, conversation, Some(tools))?;
-                let sent = chat(&body)?;
+                let sent = chat(&body).map_err(|why| asked_of(pass.step, model, &why))?;
                 let round = llm_request::reply_from(&sent.content_type, &sent.body)
                     .map_err(|reason| format!("{}: {reason}", pass.step))?;
                 // A call repeated in a later round is the same work asked twice (the decorations model re-sent one
@@ -230,6 +230,12 @@ pub fn run<C: PartialEq>(
         for line in &looped.run.logs {
             crate::ui::window::log_line(line);
         }
+        // §09 §2 S8: a round that got no answer is the server's failure, said by the pass, not an answer of nothing
+        // (first rewrite: the empty list was taken as the model's answer). As for a first ask that fails at the wire,
+        // the batch places nothing and nothing is cached.
+        if let crate::tool_loop::Outcome::Failed(why) = &looped.run.outcome {
+            return Asked::failed(why.clone());
+        }
         keep(&llm_request::Reply {
             tool_calls: answered,
             ..Default::default()
@@ -245,6 +251,11 @@ pub fn run<C: PartialEq>(
     // A call this pass can already answer ENDS the ask: the model has its result, so no second request goes out
     // (§F3.11 counts batches by rows in `requests.tsv`).
     Asked::answered(placed)
+}
+
+/// An ask that got no answer, in the words that name the model it was put to (§00: failure is specific).
+pub fn asked_of(step: &str, model: &str, why: &str) -> String {
+    format!("{step} call to {model}: {why}")
 }
 
 /// The SYSTEM for one job: the house rules cut to its section, its wording, and the precedence rule only when

@@ -1137,7 +1137,7 @@ fn f1_11_s1_a_prepare_press_leaves_a_wave_cache_behind() {
 
     assert!(
         log.iter()
-            .any(|line| line.starts_with(">>> envelope: measuring lecture")),
+            .any(|line| line == &naivepost::wave_build::measuring_log("lecture")),
         "the walk announced the measurement: {log:?}"
     );
     assert!(tree.wave(LANE).exists(), "the press left a wave cache");

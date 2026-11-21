@@ -365,6 +365,7 @@ pub fn build_window_at(
         }
     });
 
+    install_own_icons(window.upcast_ref());
     let play = gtk::Button::from_icon_name(run::PLAY_ICON);
     play.set_widget_name("play-button");
     play.add_css_class("suggested-action");
@@ -1083,3 +1084,19 @@ pub use crate::ui::window_preview::{
     register_preview_player_slot, review_cut_segs, review_cut_segs_count, review_cut_shift,
     review_cuts_button, review_lanes, seed_review_cut, set_playhead, set_preview_state,
 };
+
+thread_local! {
+    static OWN_ICONS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The app's own button icons ([`crate::icons::own_icons_dir`]) on the display's icon search path, once: the run bar's
+/// ▶ with a cog is found by name like any theme icon, and coloured by the theme.
+pub fn install_own_icons(widget: &gtk::Widget) {
+    if OWN_ICONS.with(std::cell::Cell::get) {
+        return;
+    }
+    if let Some(dir) = crate::icons::own_icons_dir() {
+        gtk::IconTheme::for_display(&widget.display()).add_search_path(dir);
+        OWN_ICONS.with(|done| done.set(true));
+    }
+}

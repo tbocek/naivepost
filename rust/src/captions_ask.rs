@@ -136,7 +136,7 @@ pub fn ask_at(
         Ok(sent) => sent,
         // The ask itself failed. `cut_captions::retries` counts refusals of ANSWERS, so a wire failure spends
         // none of them: a server that is not there answers the same way however often it is called.
-        Err(reason) => return failed(reason),
+        Err(reason) => return failed(crate::clip_pass_ask::asked_of(STEP, &model, &reason)),
     };
     let reply = match llm_request::reply_from(&sent.content_type, &sent.body) {
         Ok(reply) => reply,
@@ -264,7 +264,8 @@ pub fn ask_at(
                 &body,
                 cancelled,
                 &crate::ui::window::log_line,
-            )?;
+            )
+            .map_err(|why| crate::clip_pass_ask::asked_of(STEP, &model, &why))?;
             let round = llm_request::reply_from(&sent.content_type, &sent.body)
                 .map_err(|reason| format!("{STEP}: {reason}"))?;
             // A round's own calls are part of the answer, not only of the conversation: F3.9 places every caption
@@ -299,6 +300,11 @@ pub fn ask_at(
             let filed = page_round(STEP, &model, round);
             crate::exchange_leg::record(tree, STEP, &filed, &crate::ui::window::log_line);
         }
+    }
+    // §09 §2 S8: a round that got no answer is the server's failure, named, not a model still calling tools. As for a
+    // first ask that fails at the wire (§06 F3.9), the batch places nothing and nothing is cached.
+    if let crate::tool_loop::Outcome::Failed(why) = &looped.run.outcome {
+        return failed(why.clone());
     }
     if looped.run.outcome == crate::tool_loop::Outcome::Exhausted {
         // §2 S4: the step gets no answer from this call. The wording is §2's own, not a paraphrase.

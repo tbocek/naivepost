@@ -229,8 +229,15 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_live_call_writes_the_page_the_
             let name = &pages[0];
             assert!(name.ends_with("-Describe.html"), "{name}");
             let stamp = name.trim_end_matches("-Describe.html");
-            assert_eq!(stamp.len(), 14, "MMDD-HHMMSS, six digit groups: {name}");
-            assert!(stamp.chars().all(|c| c.is_ascii_digit()), "{name}");
+            assert_eq!(stamp.len(), 11, "MMDD-HHMMSS: {name}");
+            assert_eq!(&stamp[4..5], "-", "{name}");
+            assert!(
+                stamp[..4]
+                    .chars()
+                    .chain(stamp[5..].chars())
+                    .all(|c| c.is_ascii_digit()),
+                "{name}"
+            );
             let html =
                 std::fs::read_to_string(tree.llm_dir().join(name)).expect("the page reads back");
             assert!(html.contains("<h1>1. Describe</h1>"), "{html}");
@@ -258,9 +265,12 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_live_call_writes_the_page_the_
             // three at the end; the once-per-run link rode in just ahead of them with the send line.
             let said = lines(&view);
             let first = said.len() - 3;
-            assert!(
-                said[first].ends_with("of text and 0 image(s) went to the LLM"),
-                "the send line: {said:?}"
+            assert_eq!(
+                said.iter()
+                    .filter(|line| line.ends_with("of text and 0 image(s) went to the LLM"))
+                    .count(),
+                1,
+                "the send line, said once when the request opened: {said:?}"
             );
             assert!(
                 said[first + 1].contains("came back in"),

@@ -85,11 +85,11 @@ pub fn session_wall() -> f64 {
 }
 
 /// The row a press lands on, and the row a zoom records itself as framed on (§1's `cam` column):
-/// F2.4's watched row, else row 0; clamped to the rows this cut has.
+/// F2.4's watched row, else the row the preview shows (F2.10 S4: the camera of the scene under the line); clamped
+/// to the rows this cut has. First rewrite: row 0 with nothing watched, so a zoom drawn on a scene shown from
+/// camera 1 was framed on camera 0 and never drawn there (§9).
 pub fn press_row(_window: &adw::ApplicationWindow) -> usize {
-    let Some(row) = ui::watched_row() else {
-        return 0;
-    };
+    let row = ui::watched_row().unwrap_or_else(crate::ui::preview_row);
     let rows = crate::timeline::rows_for(
         &crate::timeline::kept_footage_recordings(&ui::newest_review_cut()),
         &ui::newest_review_cut(),

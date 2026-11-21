@@ -207,6 +207,11 @@ pub(crate) fn stamp(recording: &Path) -> Result<(i64, i64), String> {
     Ok((meta.len() as i64, mtime))
 }
 
+/// The line said when a recording's envelope is measured.
+pub fn measuring_log(lane: &str) -> String {
+    format!(">>> [{lane}] measuring the sound's envelope")
+}
+
 /// Measure one lane's envelope into `cache/waves/<lane>.wave`, unless it is already there.
 pub fn ensure(
     tree: &Tree,
@@ -219,12 +224,9 @@ pub fn ensure(
         return Ok(());
     }
     let decoded = tree.voice16k_wav(lane);
-    log(&format!(
-        ">>> envelope: measuring {lane} (reading {}, {} samples per bucket at {:.0} Hz)",
-        decoded.display(),
-        SAMPLES_PER_BUCKET,
-        PEAK_HZ
-    ));
+    // A recording's own line, so the log pane folds it with the stage's other per-recording lines: said as a stage
+    // line it broke every fold, and each recording's five speech lines showed again after it (11-news, 2026-11-21).
+    log(&measuring_log(lane));
     let samples = read_wav_samples(&decoded)?;
     let peaks = peaks_from_s16(&samples);
     if peaks.is_empty() {

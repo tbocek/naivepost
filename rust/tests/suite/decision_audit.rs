@@ -151,16 +151,19 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s6_tool_argument_example_line
                 n: 1,
                 start: 0.0,
                 end: 2.0,
+                ..Default::default()
             },
             Line {
                 n: 2,
                 start: 180.0,
                 end: 182.0,
+                ..Default::default()
             },
             Line {
                 n: 3,
                 start: 400.0,
                 end: 402.0,
+                ..Default::default()
             },
         ],
         6.0,

@@ -513,13 +513,13 @@ fn narrate_on_worker(
     }) {
         Ok(lines) => lines,
         Err(error) => {
-            ui::log_line(&format!("!!! narrate: the call failed -- {error}"));
-            // ⏹ caught the call in flight: the ending names the stage, not a generic failure (§S7).
-            return NarrateEnd::said(if crate::cancel_leg::cancelled() {
-                narrate_run::stopped_status(JOB_NARRATION)
-            } else {
-                narrate_run::failed_status("narration")
-            });
+            // ⏹ caught the call in flight: the ending names the stage, not a generic failure (§S7), and a stop is not
+            // logged as a failed call.
+            if crate::cancel_leg::cancelled() || crate::llm_retry::stopped_call(&error) {
+                return NarrateEnd::said(narrate_run::stopped_status(JOB_NARRATION));
+            }
+            ui::log_line(&crate::tool_loop::failed_log("narrate", &error));
+            return NarrateEnd::said(narrate_run::failed_status("narration"));
         }
     };
     // ⏹ landed while the model was answering: nothing saved or spoken (§S7).

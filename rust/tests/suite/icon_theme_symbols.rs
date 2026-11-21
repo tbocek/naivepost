@@ -65,6 +65,8 @@ fn the_names_are_the_ones_the_code_asks_for() {
     let mut missing: Vec<&str> = asked
         .iter()
         .filter(|name| !icons::NAMED_SYMBOLIC_ICONS.contains(&name.as_str()))
+        // The app's own icons are written beside it and checked by name in the window (f0_2's test).
+        .filter(|name| !icons::OWN_SYMBOLIC_ICONS.contains(&name.as_str()))
         .map(|name| name.as_str())
         .collect();
     missing.sort();

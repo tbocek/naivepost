@@ -187,17 +187,6 @@ pub fn extract_plan(input: &str, seconds: &[f64], dir: &Path, start: f64) -> Vec
         .collect()
 }
 
-/// S3: how far along an extraction is, out of one line of ffmpeg's `-progress` output.
-pub fn progress(line: &str) -> Option<f64> {
-    let line = line.trim();
-    let (key, value) = line.split_once('=')?;
-    let value = value.trim().parse::<f64>().ok()?;
-    match key {
-        "out_time_us" | "out_time_ms" => Some(value / 1_000_000.0),
-        _ => None,
-    }
-}
-
 /// What one pass produced.
 #[derive(Debug, Clone, Default)]
 pub struct Outcome {

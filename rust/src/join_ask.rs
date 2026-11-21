@@ -411,6 +411,48 @@ pub fn run_seams(
     times: &[(f64, f64)],
     reached: &mut dyn FnMut(f64, &str),
 ) -> Pass {
+    run_seams_saying(tree, project, words, times, reached, &mut |_| {})
+}
+
+/// [`run_seams`], each line also said to `say` as the pass goes: a join's lines before the next join is asked, so they
+/// stand after that join's own exchange lines rather than all at the end (first rewrite: the pass's brief and every
+/// join's verdict came out after the last ask).
+pub fn run_seams_saying(
+    tree: &Tree,
+    project: &Project,
+    words: &[Word],
+    times: &[(f64, f64)],
+    reached: &mut dyn FnMut(f64, &str),
+    say: &mut dyn FnMut(&str),
+) -> Pass {
+    let mut said = 0usize;
+    let pass = seams_pass(
+        tree,
+        project,
+        words,
+        times,
+        reached,
+        &mut |logs: &[String]| {
+            for line in &logs[said.min(logs.len())..] {
+                say(line);
+            }
+            said = logs.len();
+        },
+    );
+    for line in &pass.logs[said.min(pass.logs.len())..] {
+        say(line);
+    }
+    pass
+}
+
+fn seams_pass(
+    tree: &Tree,
+    project: &Project,
+    words: &[Word],
+    times: &[(f64, f64)],
+    reached: &mut dyn FnMut(f64, &str),
+    flush: &mut dyn FnMut(&[String]),
+) -> Pass {
     let total = words.len();
     let mut kept = vec![true; total];
     // F1.10: what the fix took off a recording's end goes before any join is asked, so BEFORE shows the words
@@ -451,6 +493,8 @@ pub fn run_seams(
     let mut unanswered = 0usize;
     for (index, seam) in seams.iter().enumerate() {
         let k = index + 1;
+        // What the joins before this one said goes out now, before this one is asked.
+        flush(&pass.logs);
         // Each join is a thinking ask that can take minutes: say which one, so the bar moves and the status names it.
         reached(
             index as f64 / n as f64,

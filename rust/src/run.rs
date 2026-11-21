@@ -14,7 +14,9 @@ pub const PLAY_TOOLTIP: &str = "Run this step \u{2014} or resume what is paused"
 /// ▶'s tooltip while something is busy — the same button, so no second one goes dead.
 pub const PAUSE_TOOLTIP: &str = "Pause";
 
-pub const PLAY_ICON: &str = "media-playback-start-symbolic";
+/// The run bar's ▶ at rest: a play with a cog ([`crate::icons::RUN_ICON_SVG`]), because it runs the step and plays no
+/// video -- the transport ▶ beside the picture wears the plain one, and the two read as one button.
+pub const PLAY_ICON: &str = crate::icons::RUN_ICON;
 pub const PAUSE_ICON: &str = "media-playback-pause-symbolic";
 
 /// F0.3 S1's sentence once the page's preview has been stopped.

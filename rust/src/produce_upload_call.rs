@@ -340,26 +340,26 @@ where
             answer
         }
     };
-    let run = tool_loop::run(
+    // The round lines are said as each round goes, between that round's exchange lines and the next's.
+    let run = tool_loop::run_saying(
         STEP,
         std::mem::take(&mut conversation),
         &offered,
         &mut ask,
         &mut run_tool,
+        &mut |line| log(line),
     );
-    for line in run.joined().lines() {
-        log(line);
-    }
     // A round that could not be made is the call's own failure, named: §Failure is specific says
     // which server and why, and the caller writes nothing (S5 keeps the thinking only for a FAILED
     // DRAW).
-    if let tool_loop::Outcome::Exhausted = run.outcome {
-        // `take` rather than `is_some()` + `expect`: the loop only logs a failure when its ask
-        // returned one.
+    // §09 §2 S8: the loop ends a failed ask as `Failed`, with the ask's own sentence (it once ended it as
+    // `Exhausted`, and only this side channel told the two apart). What was written before it stands.
+    if let tool_loop::Outcome::Failed(why) = &run.outcome {
         if !state.wrote {
-            if let Some(why) = dial_error.borrow_mut().take() {
-                return Err(why);
-            }
+            return Err(dial_error
+                .borrow_mut()
+                .take()
+                .unwrap_or_else(|| why.clone()));
         }
     }
     let text = if spoken_ref.borrow().trim().is_empty() {
@@ -505,7 +505,9 @@ impl State {
             }
             // S1's escape hatch: a folded brief tells the model to read the rest with `get_lines`,
             // so this arm is what makes that sentence a promise rather than a dead end.
-            n if n == Tool::GetLines.name() => {
+            // `get_events` reads the same clip blocks: what was on screen is their SEEN lines, on the produced clock this brief speaks
+            // (first rewrite: offered, and answered "no such tool for this job").
+            n if n == Tool::GetLines.name() || n == Tool::GetEvents.name() => {
                 let from = number_of(&args, "from").unwrap_or(0.0);
                 let to = number_of(&args, "to").unwrap_or(f64::MAX);
                 let answer = upload::read_back(&self.clips, &self.narration, from, to);

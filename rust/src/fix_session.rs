@@ -249,6 +249,22 @@ pub fn merge_mark_write(
 }
 
 /// The fixed rows for one source, with the commentary/video choice the fix leg wrote them under.
+/// The EVENT rows of the session timeline as [`merge_mark_write`] wrote them (`session.tsv`): what was on screen,
+/// on the session clock the marking pass numbers its lines on, so a `get_events` read answers the seconds of the
+/// lines beside it. Empty before the timeline is written.
+pub fn session_events(tree: &Tree) -> Vec<FrameEvent> {
+    crate::textfmt::read_session(&tree.session_tsv())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|row| row.who == "EVENT")
+        .map(|row| FrameEvent {
+            start: row.start,
+            end: row.end,
+            text: row.text,
+        })
+        .collect()
+}
+
 fn read_fixed(tree: &Tree, source: &fix_transcripts::Source) -> Vec<Line> {
     let path = match source.is_commentary {
         true => tree.commentary_fixed_tsv(&source.base),
@@ -280,17 +296,15 @@ pub fn run_marking_pass(
     log: &mut impl FnMut(&str),
     reached: &mut dyn FnMut(f64, &str),
 ) -> Result<Vec<fix_transcripts::Mark>, String> {
+    // Each pass says its lines as it goes, so they stand beside its own exchange lines in the log.
     let lines = match pass {
         MarkingPass::Retakes => {
             reached(0.0, "marking retakes");
-            retakes::press_marking(tree, project, pass)
+            retakes::press_marking(tree, project, pass, log)
         }
-        MarkingPass::Joins => joins::press_joins(tree, project, pass, reached),
+        MarkingPass::Joins => joins::press_joins(tree, project, pass, reached, log),
         MarkingPass::None => Vec::new(),
     };
-    for line in &lines {
-        log(line);
-    }
     let refused = lines.iter().any(|line| line.starts_with("!!!"));
     let stored = if refused {
         Vec::new()

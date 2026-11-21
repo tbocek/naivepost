@@ -201,7 +201,7 @@ fn draw_into(
     };
     let frame_state = cut_preview_frame::describe_at(cut, t, playing, false, fit, &held);
     let seen = cut_preview_frame::observe(&frame_state, None);
-    if let Some(still) = cut_preview_frame::stop_px(&cut.fx, t, fit) {
+    if let Some(still) = cut_preview_frame::stop_box(cut, t, fit) {
         cut_preview_frame::paint_still(cr, still, frame);
     }
     if playing {
@@ -222,7 +222,7 @@ fn draw_into(
         seen.held.dim_alpha,
         seen.held.overlays.len(),
         seen.held.rect_stroke_px,
-        cut_preview_frame::stop_px(&cut.fx, t, fit).is_some(),
+        cut_preview_frame::stop_box(cut, t, fit).is_some(),
     );
 }
 

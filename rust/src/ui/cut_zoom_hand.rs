@@ -91,18 +91,16 @@ pub fn press_on_release(
 }
 
 /// F3.1: the zoom's box in panel px, whose interior counts as "on the zoom"; same two doors as the painter (fitted footage, [`crate::ui::window::PREVIEW_PANEL_W`] x [`crate::ui::window::PREVIEW_PANEL_H`]).
+/// Only a zoom the picture at `at` shows is offered (§9: one framed on another camera than the scene's is not drawn).
 pub fn framed_boxes(cut_: &Cut, at: f64, fit: (f64, f64)) -> Vec<(usize, (f64, f64, f64, f64))> {
+    let camera = crate::effect_overlap::camera_shown(cut_, at);
     cut_.fx
         .iter()
         .enumerate()
         .filter(|(_, effect)| effect.effect_kind() == Some(crate::cut::EffectKind::Zoom))
         .filter(|(_, effect)| effect.t <= at && at < effect.t + effect.dur)
-        .map(|(index, _)| {
-            (
-                index,
-                cut_preview_frame::camera_rect_px(&fx_zoom::camera_at(&cut_.fx, at), fit),
-            )
-        })
+        .filter(|(_, effect)| crate::effect_overlap::acts_at(cut_, effect, at))
+        .map(|(index, _)| (index, cut_preview_frame::camera_rect_px(&camera, fit)))
         .collect()
 }
 
@@ -233,12 +231,12 @@ pub const PLATE_NAME: &str = "preview-zoom-plate";
 /// F3.1 §2 (`rect stroked white WITH A PLATE`): the zoom's plate beside the box, worded by `fx_zoom::zoom_plate`. Built once into the panel's overlay stack and reused (a plate per refresh trips `gtk_box_append`'s parent assertion). Returns whether a plate is showing.
 pub fn settle_plate(win: &adw::ApplicationWindow, at: f64) -> bool {
     let cut_ = crate::ui::window_preview::newest_review_cut();
-    let Some(effect) = cut_
-        .fx
-        .iter()
-        .find(|effect| effect.effect_kind() == Some(crate::cut::EffectKind::Zoom))
-        .filter(|effect| effect.t <= at && at < effect.t + effect.dur)
-    else {
+    let Some(effect) = cut_.fx.iter().find(|effect| {
+        effect.effect_kind() == Some(crate::cut::EffectKind::Zoom)
+            && effect.t <= at
+            && at < effect.t + effect.dur
+            && crate::effect_overlap::acts_at(&cut_, effect, at)
+    }) else {
         hide_plate(win);
         return false;
     };
@@ -258,7 +256,8 @@ pub fn settle_plate(win: &adw::ApplicationWindow, at: f64) -> bool {
         crate::ui::window::PREVIEW_PANEL_W,
         crate::ui::window::PREVIEW_PANEL_H,
     );
-    let (_x, _y, w, _h) = cut_preview_frame::camera_rect_px(&fx_zoom::camera_at(&cut_.fx, at), fit);
+    let (_x, _y, w, _h) =
+        cut_preview_frame::camera_rect_px(&crate::effect_overlap::camera_shown(&cut_, at), fit);
     plate.set_margin_start(w.clamp(0.0, PREVIEW_PANEL_W - 8.0) as i32);
     plate.set_visible(true);
     true

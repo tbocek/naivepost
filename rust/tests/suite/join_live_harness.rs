@@ -299,5 +299,11 @@ pub fn clip(body: &str) -> String {
 
 /// Run the pass the same way the ▶ handler does: one call, gated on the joins pass.
 pub fn press(tree: &Tree, project: &Project) -> Vec<String> {
-    naivepost::joins::press_joins(tree, project, MarkingPass::Joins, &mut |_, _| {})
+    naivepost::joins::press_joins(
+        tree,
+        project,
+        MarkingPass::Joins,
+        &mut |_, _| {},
+        &mut |_| {},
+    )
 }

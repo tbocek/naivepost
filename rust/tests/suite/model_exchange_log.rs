@@ -312,14 +312,19 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s5_the_page_link_appears_once_per_r
     let mut page = Page::start(&tree, "0307-142201", "Describe");
 
     let first = page.record(&call("Describe", 32, "described"));
-    assert_eq!(first.len(), 5, "{first:?}");
+    // The send line once (said when the request opened), the link, the verdict and the reply's start.
+    assert_eq!(first.len(), 4, "{first:?}");
     assert_eq!(
         first[1],
         ">>>   this run's exchanges, images included: llm/0307-142201-Describe.html"
     );
 
     let second = page.record(&call("Narrate", 32, "voiced"));
-    assert_eq!(second.len(), 4, "{second:?}");
+    assert_eq!(
+        second.len(),
+        3,
+        "the send line once, the verdict, the reply: {second:?}"
+    );
     assert!(
         !second
             .iter()
@@ -393,7 +398,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s7_recording_never_fails_the_call()
 
     let mut page = Page::start(&tree, "0307-142201", "Describe");
     let lines = page.record(&call("Describe", 32, "described"));
-    assert_eq!(lines.len(), 5, "{lines:?}");
+    assert_eq!(lines.len(), 4, "{lines:?}");
 
     let failure = page
         .flush()
@@ -443,8 +448,9 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_pa
 
     call.reply = "Split at 12 s".into();
     let verdict = page.complete(&call);
+    // The send line was said when the request opened; the answer starts with the verdict.
     assert_eq!(
-        verdict[1], ">>> Describe: 13 B came back in 5s",
+        verdict[0], ">>> Describe: 13 B came back in 5s",
         "{verdict:?}"
     );
     let whole = fs::read_to_string(page.path()).unwrap();

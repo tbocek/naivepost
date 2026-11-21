@@ -277,21 +277,7 @@ fn read_rows(text: &str, path: &Path) -> Result<Vec<Request>, String> {
 pub fn format_started(epoch_ms: i64, offset_secs: i32) -> String {
     let local = epoch_ms + i64::from(offset_secs) * 1000;
     let (days, millis) = (local.div_euclid(86_400_000), local.rem_euclid(86_400_000));
-    let days = days + 719_468;
-    let era = if days >= 0 { days } else { days - 146_096 } / 146_097;
-    let day_of_era = days - era * 146_097;
-    let year_of_day =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let year = year_of_day + era * 400;
-    let day_of_year = day_of_era - (365 * year_of_day + year_of_day / 4 - year_of_day / 100);
-    let shifted_month = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
-    let month = if shifted_month < 10 {
-        shifted_month + 3
-    } else {
-        shifted_month - 9
-    };
-    let year = if month <= 2 { year + 1 } else { year };
+    let (year, month, day) = crate::clock::civil_from_days(days);
 
     let (hours, rest) = ((millis / 3_600_000) as u32, millis % 3_600_000);
     let (minutes, rest) = ((rest / 60_000) as u32, rest % 60_000);

@@ -392,6 +392,33 @@ pub fn attempt_with_tools<F>(
 where
     F: FnMut(&[Message], &[Tool]) -> Result<tool_loop::Turn, String>,
 {
+    let attempt = attempt_asking(system, user, complaint, note, plan, target, offered, ask);
+    (attempt.finished, attempt.ok, attempt.logs)
+}
+
+/// What one attempt came to: whether `finish_cut` closed it, whether the plan is a cut, the round lines, and — when an
+/// ask got no answer at all (§09 §2 S8) — the server's sentence, which ends the cut instead of correcting the model.
+pub struct Attempt {
+    pub finished: bool,
+    pub ok: bool,
+    pub logs: Vec<String>,
+    pub failed: Option<String>,
+}
+
+#[allow(clippy::too_many_arguments)] // as `attempt_with_tools`
+pub fn attempt_asking<F>(
+    system: &str,
+    user: &str,
+    complaint: Option<&str>,
+    note: Option<&str>,
+    plan: &mut cutpass::Plan,
+    target: f64,
+    offered: &[Tool],
+    ask: &mut F,
+) -> Attempt
+where
+    F: FnMut(&[Message], &[Tool]) -> Result<tool_loop::Turn, String>,
+{
     let messages = opening(system, user, complaint, note);
     let run = tool_loop::run(
         STEP,
@@ -400,9 +427,19 @@ where
         |conversation, offered| ask(conversation, offered),
         |call| answer_call(plan, call),
     );
-    let finished = matches!(run.outcome, tool_loop::Outcome::Finished { .. });
-    (finished, acceptable(plan, target), run.logs)
+    Attempt {
+        finished: matches!(run.outcome, tool_loop::Outcome::Finished { .. }),
+        ok: acceptable(plan, target),
+        failed: match run.outcome {
+            tool_loop::Outcome::Failed(why) => Some(why),
+            _ => None,
+        },
+        logs: run.logs,
+    }
 }
+
+/// The status line of a cut ⏹ ended: nothing landed, and nothing failed.
+pub const STOPPED: &str = "stopped \u{2014} the cut stands as it was";
 
 /// One attempt with nothing to correct — the first pass, and the shape a test drives.
 pub fn attempt<F>(
@@ -516,7 +553,7 @@ where
         // §12: and the model is TOLD which of the two changed, beside the complaint about its last answer.
         // Read AFTER `offer`, which owns the withdrawal and marks the sentence as owed.
         let note = call.note_to_model();
-        let (finished, ok, round_logs) = attempt_with_tools(
+        let attempt = attempt_asking(
             &system,
             &user,
             complaint,
@@ -526,11 +563,31 @@ where
             &offered,
             &mut watch,
         );
+        let (finished, ok) = (attempt.finished, attempt.ok);
         for reply in last_reply.borrow().iter() {
             let progress = call.report(reply, end);
             crate::ui::cut_suggest_progress::watch(&progress);
         }
-        logs.extend(round_logs);
+        logs.extend(attempt.logs);
+        // §09 §2 S8: an ask that got no answer is the server's failure (or ⏹), not the model's answer. It ends the cut
+        // here, said once: no "finish_cut was never called" for the model, and no second and third attempt dialling the
+        // same dead server through §3's patience (first rewrite: both, then "no valid cut after 3 attempts").
+        if let Some(why) = attempt.failed {
+            let stopped = crate::llm_retry::stopped_call(&why) || crate::cancel_leg::cancelled();
+            let said = if stopped {
+                STOPPED.to_string()
+            } else {
+                logs.push(tool_loop::failed_log(STEP, &why));
+                why
+            };
+            return Landed {
+                said,
+                log: logs,
+                wrote: false,
+                segs: Vec::new(),
+                applied: suggest::Applied::default(),
+            };
+        }
         // §8: an answer that was all reasoning and no answer gets its next call asked WITHOUT thinking, and
         // the log says why the question changed.
         logs.extend(retry_note(&mut call, &last_reply));
@@ -672,7 +729,9 @@ pub fn live_ask<'a>(
             },
             &|body| dial(tree, &model, &endpoint, body),
             &crate::ui::window::log_line,
-        )?;
+        )
+        // Failure is specific: the sentence names the model it could not get an answer from (§00).
+        .map_err(|why| format!("{STEP} call to {model}: {why}"))?;
         let parsed =
             llm_request::reply_from(&content_type, &reply).map_err(|why| unreadable(&why))?;
         let finishing = parsed

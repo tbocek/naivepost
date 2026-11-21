@@ -206,13 +206,21 @@ pub fn answer_at(
             parts: vec![Part::Text(user)],
         },
     ];
-    let run = tool_loop::run(STEP, messages, &req.tools, &mut ask, &mut run_tool);
-    // §2's round lines belong to the user's log: they are what tells a reader why a derivation set
-    // nothing, rather than leaving them guessing about a silent status line.
-    for line in run.joined().lines() {
-        note(line);
-    }
-    if !answered {
+    // §2's round lines belong to the user's log, said as each round goes: they are what tells a reader why a
+    // derivation set nothing, rather than leaving them guessing about a silent status line.
+    let run = tool_loop::run_saying(
+        STEP,
+        messages,
+        &req.tools,
+        &mut ask,
+        &mut run_tool,
+        &mut |line| note(line),
+    );
+    // §09 §2 S8: a later round that got no answer ends the derivation as the server's failure too, unless the
+    // rounds before it already set something (first rewrite: once round one had answered, a dead server read as a
+    // model that set nothing, the context counted as derived, and the next ▶ did not ask again).
+    let unreached = matches!(run.outcome, tool_loop::Outcome::Failed(_)) && proposals.is_empty();
+    if !answered || unreached {
         // Nobody answered at all -- every ask this leg tried came back as a failure or was never
         // sent.
         let reason =

@@ -10,7 +10,7 @@ pub fn run_effects_pass(window: &adw::ApplicationWindow) -> String {
     let inputs = window::pass_inputs();
     let cut_ = window::newest_review_cut();
     let out = walk_effects(&inputs, &cut_);
-    window::land_pass(window, &out);
+    window::land_pass(window, &cut_, &out);
     out.said
 }
 
@@ -26,10 +26,9 @@ pub fn run_effects_pass_with_reply(
     calls: &[crate::cut_effects_pass::Call],
 ) -> String {
     let inputs = window::pass_inputs();
-    let out = walk_effects_with(&inputs, &window::newest_review_cut(), &|_, _| {
-        calls.to_vec()
-    });
-    window::land_pass(window, &out);
+    let over = window::newest_review_cut();
+    let out = walk_effects_with(&inputs, &over, &|_, _| calls.to_vec());
+    window::land_pass(window, &over, &out);
     out.said
 }
 

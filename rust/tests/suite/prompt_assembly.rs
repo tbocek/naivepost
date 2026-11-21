@@ -916,6 +916,7 @@ fn sec_09_llm_and_tools_8_prompt_assembly_s15_retakes_wire_carries_the_assembled
             n,
             start: f64::from(n) - 1.0,
             end: f64::from(n) - 0.5,
+            ..Default::default()
         })
         .collect();
     let speech = naivepost::retakes::speech_seconds(&lines);

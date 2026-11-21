@@ -847,6 +847,7 @@ pub fn press_voice(window: &adw::ApplicationWindow, id: &str) -> String {
         voice_ref::VoiceChoice::Silent(said) => {
             let _ = crate::ui::narrate_seed::note_voice_for_session(id);
             mutate(|state| state.voice = id.to_string());
+            crate::ui::produce_page::set_voice(id);
             // A new voice means a different recording: the band's hand (selection, zoom, red bar) must not carry over.
             crate::ui::narrate_band::clear_hand();
             refresh(window);
@@ -858,6 +859,7 @@ pub fn press_voice(window: &adw::ApplicationWindow, id: &str) -> String {
                 return say(window, voice_ref::INSTALL_FAILED);
             }
             mutate(|state| state.voice = id.clone());
+            crate::ui::produce_page::set_voice(&id);
             crate::ui::narrate_band::clear_hand();
             refresh(window);
             say(window, &said)

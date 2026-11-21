@@ -526,6 +526,8 @@ pub fn effects_line(count: usize) -> String {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Applied {
     pub segs: Vec<(f64, f64)>,
+    /// The cards of the cut the press read, handed back untouched and counted in the walk's account. The landing
+    /// (`ui::cut_suggest_land::suggested_cut`) takes the cards from the cut it lands onto, so none lands from here.
     pub kept_inserts: Vec<Seg>,
     pub effects: Vec<Fx>,
     pub log: Vec<String>,

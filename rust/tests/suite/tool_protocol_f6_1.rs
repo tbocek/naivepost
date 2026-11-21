@@ -448,14 +448,14 @@ fn f6_1_s7_the_page_shows_every_call_and_result() {
         .collect();
     assert_eq!(roles, ["assistant", "tool", "tool"], "{roles:?}");
     assert!(
-        run.logs
+        run.notes
             .iter()
             .any(|line| line == "[tool call get_lines({\"a\":1})]"),
         "{}",
         run.joined()
     );
     assert!(
-        run.logs
+        run.notes
             .iter()
             .any(|line| line == "[tool call get_events({})]"),
         "{}",
@@ -473,7 +473,7 @@ fn f6_1_s7_the_page_shows_every_call_and_result() {
         messages: run.messages.clone(),
         reply: format!(
             "thinking {}",
-            run.logs
+            run.notes
                 .iter()
                 .find(|l| l.starts_with("[tool call"))
                 .expect("a note")

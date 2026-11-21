@@ -171,11 +171,12 @@ pub fn offered(job: Job) -> Vec<Tool> {
         // speech_around), the model opened nearly every chunk with it and the chunk cost two or three requests (10-interview).
         Job::Describe => vec![Tool::Finish, Tool::RecordEvent, Tool::SetState],
         Job::CleanTranscript => vec![],
+        // No `get_frames`: no picture travels with a retake request, so the read could only ever answer "no frames", and
+        // the model asked it again with every argument it could think of (11-news, 2026-11-21: 13 of 24 rounds).
         Job::Retakes => vec![
             Tool::GetContext,
             Tool::GetLines,
             Tool::GetEvents,
-            Tool::GetFrames,
             Tool::Finish,
             Tool::MarkAbandoned,
             Tool::Unmark,

@@ -967,6 +967,7 @@ pub fn press_joins(
     project: &Project,
     pass: MarkingPass,
     reached: &mut dyn FnMut(f64, &str),
+    say: &mut dyn FnMut(&str),
 ) -> Vec<String> {
     if pass != MarkingPass::Joins {
         return Vec::new();
@@ -979,11 +980,17 @@ pub fn press_joins(
     if too_few(&words) {
         // S1: nothing to repair, and both files still owed.
         if let Err(error) = write_pair(tree, &[], &[], &[], &[], &[]) {
-            return vec![format!(
-                "!!! text edit: could not write the text files -- {error}"
-            )];
+            {
+                let line = format!("!!! text edit: could not write the text files -- {error}");
+                say(&line);
+                return vec![line];
+            }
         }
-        return vec![too_few_log(words.len())];
+        {
+            let line = too_few_log(words.len());
+            say(&line);
+            return vec![line];
+        }
     }
     let seams = seams(&words);
     if seams.is_empty() {
@@ -992,23 +999,33 @@ pub fn press_joins(
         let written: Vec<String> = words.iter().map(|word| word.written.clone()).collect();
         let kept: Vec<bool> = vec![true; written.len()];
         if let Err(error) = write_pair(tree, &sources, &written, &kept, &[], &[]) {
-            return vec![format!(
-                "!!! text edit: could not write the text files -- {error}"
-            )];
+            {
+                let line = format!("!!! text edit: could not write the text files -- {error}");
+                say(&line);
+                return vec![line];
+            }
         }
-        return vec![no_seam_log()];
+        {
+            let line = no_seam_log();
+            say(&line);
+            return vec![line];
+        }
     }
     // Seams exist; the answers come from the textedit model, asked here over the wire. The brief
     // line goes first so the person sees the pass start, then each seam's own line: applied, kept,
     // or refused with its reason.
-    let pass = crate::join_ask::run_seams(tree, project, &words, &times, reached);
-    let mut lines = vec![brief_log(&words, seams.len())];
+    let brief = brief_log(&words, seams.len());
+    say(&brief);
+    let pass = crate::join_ask::run_seams_saying(tree, project, &words, &times, reached, say);
+    let mut lines = vec![brief];
     let spoke = !pass.logs.is_empty();
     lines.extend(pass.logs);
     if !spoke {
         // Nothing was applied and nothing was refused — every seam had no words left to ask about.
         // S6's own line says that, so the pass does not end on a silence that reads "not run".
-        lines.push(written_log(0, words.len(), 0));
+        let none = written_log(0, words.len(), 0);
+        say(&none);
+        lines.push(none);
     }
     lines
 }

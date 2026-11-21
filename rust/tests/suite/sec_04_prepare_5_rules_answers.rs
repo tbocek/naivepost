@@ -143,6 +143,7 @@ fn sec_04_prepare_5_rules_b3_a_retake_answer_in_line_numbers_becomes_seconds() {
             n,
             start: f64::from(n) - 1.0,
             end: f64::from(n),
+            ..Default::default()
         })
         .collect();
     let mut marks = Marks::new(lines, 5.0);
@@ -310,6 +311,7 @@ fn sec_04_prepare_5_rules_b4_an_empty_marks_file_means_asked_none() {
             n,
             start: f64::from(n),
             end: f64::from(n) + 1.0,
+            ..Default::default()
         })
         .collect();
     let refused = retakes::stage_marking(true, &spoken, &[], 90.0, 100.0);
@@ -358,6 +360,7 @@ fn sec_04_prepare_5_rules_b4_an_empty_marks_file_means_asked_none() {
             n,
             start: f64::from(n),
             end: f64::from(n) + 1.0,
+            ..Default::default()
         })
         .collect();
     assert!(

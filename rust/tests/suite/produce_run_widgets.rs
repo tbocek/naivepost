@@ -437,8 +437,11 @@ fn run_round(app: &adw::Application) {
             .iter()
             .position(|l| l == flow::SKIP_LOG)
             .expect("the skip line");
+        // The refusal is said once, by the words half (§09 §2 S8: the tool loop no longer repeats an ask's failure as
+        // a `>>> youtube: …` line of its own).
         assert!(
-            logs[first..].iter().any(|l| l.starts_with(">>> youtube:")),
+            logs[first..].iter().any(|l| l
+                .starts_with("!!! the upload text and thumbnail failed: youtube call to")),
             "a skipped encode still runs the words half: {:?}",
             &logs[first..]
         );

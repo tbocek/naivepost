@@ -528,8 +528,18 @@ impl Snapshot {
 #[derive(Debug, Clone, PartialEq)]
 pub struct History {
     snapshots: Vec<Snapshot>,
+    /// Each step's own number, beside its snapshot: what [`History::stands_on`] asks after. Numbers come from one
+    /// counter for the whole process, so no two steps of any history share one, even with the same cut in them.
+    marks: Vec<u64>,
     at: usize,
     base: Snapshot,
+}
+
+/// The next step's number ([`History::mark`]).
+static NEXT_MARK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn new_mark() -> u64 {
+    NEXT_MARK.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl History {
@@ -539,6 +549,7 @@ impl History {
         let now = Snapshot::of(cut);
         History {
             snapshots: vec![now.clone()],
+            marks: vec![new_mark()],
             at: 0,
             base: now,
         }
@@ -576,9 +587,12 @@ impl History {
     /// copy it made instead of snapshotting the cut twice.
     fn push_snapshot(&mut self, now: Snapshot) {
         self.snapshots.truncate(self.at + 1);
+        self.marks.truncate(self.at + 1);
         self.snapshots.push(now);
+        self.marks.push(new_mark());
         if self.snapshots.len() > UNDO_DEPTH + 1 {
             self.snapshots.remove(0);
+            self.marks.remove(0);
         }
         self.at = self.snapshots.len() - 1;
     }
@@ -633,6 +647,20 @@ impl History {
 
     pub fn current(&self) -> Snapshot {
         self.snapshots[self.at].clone()
+    }
+
+    /// The number of the step on screen. A drag's later moves ([`History::amend`]) stay that step; every new step
+    /// gets a number no step had before, so the same cut reached again is not taken for an older step.
+    pub fn mark(&self) -> u64 {
+        self.marks[self.at]
+    }
+
+    /// 05 F2.14: whether the step `mark` still stands — it is the one on screen, or one the edits on screen were made
+    /// on top of. ↶ past it, or a new edit after that ↶, and it does not; ↷ back to it and it does again. What the
+    /// passes after a suggestion ask before they land (`cut_suggest_passes::land_after_cut`). A step more than
+    /// [`UNDO_DEPTH`] edits back is no longer kept, and then it is not said to stand.
+    pub fn stands_on(&self, mark: u64) -> bool {
+        self.marks[..=self.at].contains(&mark)
     }
 }
 

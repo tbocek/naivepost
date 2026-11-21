@@ -31,15 +31,27 @@ pub enum RunOutcome {
     Cached {
         marks: usize,
     },
-    /// The ask failed at the wire; a server that is not there answers the same each time, so the pool carries on without re-dialling.
+    /// The model answered nothing usable (rounds spent, nothing to read); the pool carries on with the other draws.
     Failed {
         reason: String,
+    },
+    /// No answer reached the draw — the server down or refusing after §3's patience, or ⏹ — in the ask's own words.
+    /// A server that is not there answers every draw the same way, so the pool ends here rather than dialling it for the
+    /// draws left (§09 §2 S8; first rewrite: "no answer from it" per draw, each draw walking §3's patience again).
+    /// `marks` counts what the draw marked through the tool before then: those went through the tool like a finished
+    /// draw's and stand.
+    Unreached {
+        reason: String,
+        marks: usize,
     },
 }
 
 impl RunOutcome {
     pub fn answered(&self) -> bool {
-        !matches!(self, RunOutcome::Failed { .. })
+        !matches!(
+            self,
+            RunOutcome::Failed { .. } | RunOutcome::Unreached { .. }
+        )
     }
 }
 
@@ -94,6 +106,23 @@ pub fn run_pass(
                 }
                 last = Some(reason);
             }
+            RunOutcome::Unreached {
+                reason,
+                marks: named,
+            } => {
+                // Draws already in still stand, and so does what this one marked before its server went; the draws
+                // left are not asked of a server that gave none.
+                if named > 0 {
+                    standing += 1;
+                    log(&tools::retakes::run_unreached_log(run, &reason, named));
+                } else if standing > 0 {
+                    for line in tools::retakes::run_set_aside_log(run, &reason, standing) {
+                        log(&line);
+                    }
+                }
+                last = Some(reason);
+                break;
+            }
         }
     }
     if cached > 0 {
@@ -102,9 +131,7 @@ pub fn run_pass(
     // No run answered: said ONCE; the empty file is still owed (tells Cut this pass ran).
     if standing == 0 {
         if let Some(reason) = last {
-            log(&format!(
-                "!!! retakes: the fixer answered nothing -- {reason}"
-            ));
+            log(&format!("!!! retakes: no run answered -- {reason}"));
         }
         retakes::write_marks(tree, &[], &[], &[])?;
         return Ok(());
@@ -295,7 +322,9 @@ pub fn ask_run(
                 )
             },
             &crate::ui::window::log_line,
-        )?;
+        )
+        // Failure is specific: the sentence names the model it could not get an answer from (§00).
+        .map_err(|why| format!("{STEP} call to {}: {why}", conf.model))?;
         let reply = llm_request::reply_from(&sent.content_type, &sent.body)
             .map_err(|why| format!("{STEP}: {why}"))?;
         let finishing = reply
@@ -311,6 +340,7 @@ pub fn ask_run(
             finish: finishing,
         })
     };
+    let events = crate::fix_session::session_events(tree);
     let mut run_tool = |asked: &crate::exchanges::ToolCall| -> String {
         // §3.1's shared reads answered from the batch. `get_lines` is NOT taken here: §3.4 wants it with the pause before every line, which this job answers below.
         if !matches!(asked.name.as_str(), "get_lines") {
@@ -321,7 +351,9 @@ pub fn ask_run(
                 policy: &marking_policy_fields(),
                 // The transcript rows in the request numbering; `get_context` reads this batch's extent.
                 lines: &shared_lines(marks.lines()),
-                events: &[],
+                // What was on screen beside those lines, on their clock: a cut back to the title card is how a restart looks (11-news, 2026-11-21: `[]` for a session of 34 events).
+                events: &events,
+                // No picture travels with this job, and `get_frames` is not offered to it.
                 frames: &[],
             };
             if let Some(answer) = crate::tool_reads::dispatch(&ctx, asked) {
@@ -364,13 +396,31 @@ pub fn ask_run(
             other => tools::error(&format!("{other} is not one of this job's tools")),
         }
     };
-    let run = tool_loop::run(STEP, messages, &offered, &mut ask, &mut run_tool);
+    // The loop's lines are said as each round goes, between that round's exchange lines and the next's (first rewrite:
+    // after the whole draw, so a run's eight round lines followed its nine requests).
+    let run = tool_loop::run_saying(
+        STEP,
+        messages,
+        &offered,
+        &mut ask,
+        &mut run_tool,
+        &mut |line| crate::ui::window::log_line(line),
+    );
     match run.outcome {
+        // §09 §2 S8: no answer reached this draw. The server's own sentence goes up, and the pool ends there.
+        tool_loop::Outcome::Failed(reason) => RunOutcome::Unreached {
+            reason,
+            marks: named,
+        },
+        // Out of rounds after marking: each mark went through the tool and stands like a finished run's. A model that
+        // marks one stretch a round runs out of rounds on any session with more retakes than rounds, and every mark it
+        // had placed was set aside with it (11-news, 2026-11-21: seven marks, then "no answer from it").
+        tool_loop::Outcome::Exhausted if named > 0 => {
+            crate::ui::window::log_line(&out_of_rounds_log(draw, named));
+            RunOutcome::Answered { marks: named }
+        }
         tool_loop::Outcome::Exhausted => {
-            // §2 S4's line is the loop's own; say which run answered nothing.
-            for line in &run.logs {
-                crate::ui::window::log_line(line);
-            }
+            // §2 S4's line is the loop's own and was said; the pool says which run answered nothing.
             RunOutcome::Failed {
                 reason: "no answer from it".to_string(),
             }
@@ -395,6 +445,14 @@ pub fn ask_run(
             }
         }
     }
+}
+
+/// The line for a run that ran out of rounds after placing marks: they stand.
+pub fn out_of_rounds_log(draw: usize, named: usize) -> String {
+    format!(
+        ">>> retakes: run {} ran out of rounds after {named} mark(s) -- they stand",
+        draw + 1
+    )
 }
 
 /// Feed one run's answer into the shared marks. Reads both §S3 shapes: tool calls (counted by the caller) and strict JSON in the content. Returns how many stretches the JSON named.
@@ -454,7 +512,7 @@ fn rehear(
     // A different message is a different question, so it gets its own cache slot. The answer lands in a scratch set; only the refused stretch is read back.
     let mut scratch = Marks::new(marks.lines().to_vec(), 0.0);
     match ask_run(tree, paths, conf, &message, retakes::RUNS, &mut scratch) {
-        RunOutcome::Failed { .. } => None,
+        RunOutcome::Failed { .. } | RunOutcome::Unreached { .. } => None,
         _ => scratch
             .marks()
             .iter()
@@ -470,8 +528,8 @@ fn shared_lines(lines: &[Line]) -> Vec<crate::textfmt::Line> {
         .map(|line| crate::textfmt::Line {
             start: line.start,
             end: line.end,
-            speaker: String::new(),
-            text: String::new(),
+            speaker: line.who.clone(),
+            text: line.text.clone(),
         })
         .collect()
 }
@@ -495,13 +553,16 @@ pub fn lines_answer(marks: &Marks, from: u32, to: u32) -> String {
     let rows: Vec<String> = marks
         .lines_with_pause(from, to)
         .into_iter()
+        // The line as the brief spells it, the pause in front of it said too, short or long (§3.4).
         .map(|(line, pause)| {
             format!(
-                "{} [{}-{}] ({}s pause)",
+                "{} ({}s pause) [{}-{}] {}: {}",
                 line.n,
-                line.start,
-                line.end,
-                trim(pause)
+                trim(pause),
+                crate::preview::clock(Some(line.start)),
+                crate::preview::clock(Some(line.end)),
+                line.who,
+                line.text
             )
         })
         .collect();
@@ -529,17 +590,7 @@ pub fn numbered_lines(tree: &Tree, project: &Project) -> (Vec<Line>, Vec<u32>) {
 
 /// How many transcript rows one lane has, by `spoken_lines`' filter.
 fn transcript_count(tree: &Tree, lane: &str) -> usize {
-    let Ok(text) = std::fs::read_to_string(tree.transcript_tsv(lane)) else {
-        return 0;
-    };
-    text.lines()
-        .filter(|row| {
-            let fields: Vec<&str> = row.split('\t').collect();
-            fields.len() >= 4
-                && fields[0].parse::<f64>().is_ok()
-                && fields[1].parse::<f64>().is_ok()
-        })
-        .count()
+    retakes::lane_rows(tree, lane).len()
 }
 
 /// One word of the session: the spelled list when F1.13 wrote one, else the ASR's own words (as `joins::session_words_with_list`).

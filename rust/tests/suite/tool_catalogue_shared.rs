@@ -172,9 +172,10 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per
             which != Job::Describe,
             "{which:?}"
         );
+        // §3.4: no picture travels with a retake request, so the read is not offered there either.
         assert_eq!(
             list.contains(&Tool::GetFrames),
-            which != Job::Describe,
+            which != Job::Describe && which != Job::Retakes,
             "{which:?}"
         );
     }

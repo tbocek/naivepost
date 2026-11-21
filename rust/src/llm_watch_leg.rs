@@ -113,11 +113,28 @@ fn now_secs() -> u64 {
 
 /// Run `send` under §4's watch: heartbeats out of the calling thread every minute, and a give-up when the silence
 /// bound passes.
+///
+/// ⏹ is read here too, every [`crate::server_leg::LET_GO_POLL`], from the first moment the request is out — while it
+/// waits for its first byte and while its reply streams in — and a stop answers at once, as stopped (F0.3 S3: "⏹
+/// reaches the call in flight"). Both endings set `let_go`, which the detached send's connection reads before every
+/// wait, so the socket is closed and the server is free for the next request instead of answering nobody (first
+/// rewrite: this loop never read the switch, so ⏹ waited for the whole reply, up to a thinking model's 65 536 tokens,
+/// and the abandoned read went on holding the server).
 pub fn guarded<T: Send + 'static>(
     liveness: &Liveness,
     probe: &Arc<Probe>,
+    cancelled: &dyn Fn() -> bool,
+    let_go: &crate::server_leg::LetGo,
     send: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
+    let stopped = || {
+        let_go.now();
+        Err(crate::server_leg::stopped_on_the_wire(&liveness.step))
+    };
+    if cancelled() {
+        let_go.now();
+        return Err(crate::server_leg::stopped_before_sending(&liveness.step));
+    }
     // One clock for the whole call. The worker holds its OWN clone of it (a clock is two numbers), so its stamps and
     // the ticker's `now` share one origin — otherwise the differences the watch takes are not elapsed time.
     let clock = WatchClock::start();
@@ -139,8 +156,11 @@ pub fn guarded<T: Send + 'static>(
         false => Watch::unstreamed(&liveness.step, clock.now()),
     }
     .with_stall_seconds(llm_liveness::stall_seconds());
+    // The watch still looks four times per heartbeat (§4); ⏹ is read between its looks, far more often.
+    let look = poll_wait();
+    let mut looked = std::time::Instant::now();
     loop {
-        match receiver.recv_timeout(poll_wait()) {
+        match receiver.recv_timeout(look.min(crate::server_leg::LET_GO_POLL)) {
             Ok(answer) => return answer,
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 return Err(format!(
@@ -150,6 +170,13 @@ pub fn guarded<T: Send + 'static>(
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
         }
+        if cancelled() {
+            return stopped();
+        }
+        if looked.elapsed() < look {
+            continue;
+        }
+        looked = std::time::Instant::now();
         if let Some(secs) = probe.last_byte_seen() {
             watch.byte_arrived(secs);
         }
@@ -168,8 +195,9 @@ pub fn guarded<T: Send + 'static>(
                     &liveness.step,
                     std::time::Duration::from_secs(watch.quiet(now)),
                 );
-                // §4's give-up ENDS the call here and now: no wait on the worker, no wait on the server. Dropping the
-                // receiver leaves the abandoned read to finish on its own and drop its own socket.
+                // §4's give-up ENDS the call here and now: no wait on the worker, no wait on the server. The abandoned
+                // read is let go of, so it closes its socket at its next look instead of holding the server.
+                let_go.now();
                 return Err(blame);
             }
         }

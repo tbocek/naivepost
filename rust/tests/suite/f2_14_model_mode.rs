@@ -582,3 +582,93 @@ fn f2_14_s2b_an_attempt_without_finish_cut_is_told_to_call_it() {
     );
     assert!(!retry.contains("That is not a valid cut: ."), "{retry}");
 }
+
+/// §S3 "hand-placed inserts kept", asked of a RE-suggest in the model's arm: the cut on screen holds a title card
+/// spliced at 0:00 and a pasted copy taken from camera 2 (row 1), and ▶ asks the model again, twice. The run hands
+/// its cards back in the answer (`kept_inserts`) and the landing keeps the cut's own (`cut::keep_inserts`): each card
+/// lands exactly once, as it was, its row with it. First rewrite: the answer's cards were chained into the footage
+/// and the cut's cards added again, so the title played twice (▶✂ and the render alike) and twice more with each
+/// later ▶; and every card was put on §9's row 0, so the copy of camera 2 replayed camera 1.
+#[test]
+fn f2_14_s3_a_resuggest_lands_each_insert_once_with_its_own_camera() {
+    let s = Scenario::fresh("cards-once")
+        .with_timeline()
+        .with_words("cam0", &[("hi", 2.0), ("yo", 40.0)]);
+    let title = Seg {
+        s: 0.0,
+        e: 0.0,
+        dur: 3.0,
+        ins: "cards/title.svg".to_string(),
+        ..Default::default()
+    };
+    let copy = Seg {
+        s: 30.0,
+        e: 30.0,
+        dur: 2.0,
+        ins: "copy:12.000".to_string(),
+        cam: 1,
+        ..Default::default()
+    };
+    let mut on_screen = Cut {
+        segs: vec![
+            title.clone(),
+            Seg {
+                s: 0.0,
+                e: 30.0,
+                cam: 0,
+                ..Default::default()
+            },
+            copy.clone(),
+            Seg {
+                s: 30.0,
+                e: 60.0,
+                cam: 1,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    for press in 1..=2 {
+        let mut scripted = Scripted::new(vec![turn(vec![
+            add(2.0, 20.0),
+            add(25.0, 45.0),
+            call("finish_cut", "{}"),
+        ])]);
+        let made = model::run_model(
+            &s.tree,
+            &s.project,
+            &on_screen,
+            0.0,
+            Some(&s.paths),
+            |conversation, tools| scripted.ask(conversation, tools),
+        );
+        assert!(made.wrote, "press {press} landed a cut: {:?}", made.said);
+        let landed = naivepost::ui::cut_suggest_land::suggested_cut(&on_screen, &made.applied);
+        let cards: Vec<&Seg> = landed
+            .segs
+            .iter()
+            .filter(|seg| !seg.ins.is_empty())
+            .collect();
+        assert_eq!(
+            cards,
+            vec![&title, &copy],
+            "press {press}: each card lands once, as it was, the copy still on camera 2: {:?}",
+            landed.segs
+        );
+        on_screen = landed;
+    }
+    // The words arm lands through the same door with no cards in its answer: the copy keeps its row there too.
+    let by_words = naivepost::ui::cut_suggest_land::suggested_cut(
+        &on_screen,
+        &suggest::Applied {
+            segs: vec![(2.0, 20.0)],
+            ..Default::default()
+        },
+    );
+    let cards: Vec<&Seg> = by_words
+        .segs
+        .iter()
+        .filter(|seg| !seg.ins.is_empty())
+        .collect();
+    assert_eq!(cards, vec![&title, &copy], "{:?}", by_words.segs);
+}

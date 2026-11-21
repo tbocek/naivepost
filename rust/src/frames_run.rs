@@ -245,7 +245,9 @@ fn rename_session_named(tree: &Tree, lane: &str, zero: f64) -> Result<usize, Str
     Ok(renamed)
 }
 
-/// One chunk's frames, extracted for real: `frames::extract_plan`'s command per frame, each with `-progress pipe:1` (S3) parsed through [`frames::progress`] and said once per chunk.
+/// One chunk's frames, extracted for real: `frames::extract_plan`'s command per frame. The bar moves by chunk (S3); the
+/// recording's own line says how many frames it has once they are all in (first rewrite: each worker also said
+/// "N frames extracted (ffmpeg T s)", T being where a one-frame call's output ended, so 0.0 s, beside the real total).
 ///
 /// Frames go out on scoped threads bounded by the spec's worker count (one ffmpeg per frame on a 250 ms grid is many short processes). Each thread collects its own log lines, appended in order after the join:
 /// `log` is `&mut dyn FnMut` and cannot cross threads, and interleaved raw lines would read as noise.
@@ -274,7 +276,7 @@ fn extract_chunk(
     let mut notes: Vec<String> = Vec::new();
     // The per-chunk progress goes first, beside this door's own lines about that chunk.
     log(chunk_step);
-    // Every frame's path, taken from its argv before `-progress` is appended: the file's existence afterwards is the only proof the frame exists.
+    // Every frame's path, the last word of its argv: the file's existence afterwards is the only proof the frame exists.
     let expected: Vec<String> = plans
         .iter()
         .map(|plan| plan.last().cloned().unwrap_or_default())
@@ -295,21 +297,11 @@ fn extract_chunk(
             handles.push(scope.spawn(move || {
                 let mut lines: Vec<String> = Vec::new();
                 let mut count = 0usize;
-                let mut furthest: Option<f64> = None;
                 let mut failure: Option<String> = None;
                 for (plan, out) in group {
-                    let mut argv = plan.clone();
-                    // `-progress` goes last: ffmpeg takes it as an output option, beside the file it reports on.
-                    argv.extend(["-progress".to_string(), "pipe:1".to_string()]);
-                    let owned: Vec<&str> = argv.iter().map(String::as_str).collect();
+                    let owned: Vec<&str> = plan.iter().map(String::as_str).collect();
                     match subprocess::run(&ffmpeg, &owned, |line| lines.push(line.to_string())) {
-                        Ok(stdout) => {
-                            // `-progress` prints `key=value` lines to the end; the last one carrying a time is how far this ffmpeg got.
-                            for line in stdout.lines() {
-                                if let Some(at) = frames::progress(line) {
-                                    furthest = Some(furthest.map_or(at, |seen: f64| seen.max(at)));
-                                }
-                            }
+                        Ok(_) => {
                             // A command that exits 0 having written nothing is a failure.
                             if Path::new(&out).exists() {
                                 count += 1;
@@ -338,11 +330,11 @@ fn extract_chunk(
                         }
                     }
                 }
-                (count, furthest, lines, failure)
+                (count, lines, failure)
             }));
         }
         for handle in handles {
-            let (count, furthest, lines, failure) = handle
+            let (count, lines, failure) = handle
                 .join()
                 .map_err(|_| "a frame extraction thread panicked".to_string())?;
             notes.extend(lines);
@@ -350,11 +342,6 @@ fn extract_chunk(
                 return Err(why);
             }
             written += count;
-            if let Some(at) = furthest {
-                notes.push(format!(
-                    ">>> [{lane}] {count} frames extracted (ffmpeg {at:.1} s)"
-                ));
-            }
         }
         Ok::<(), String>(())
     })?;

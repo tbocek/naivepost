@@ -144,7 +144,7 @@ fn checks(app: &adw::Application) {
             .expect("the run bar has a ▶")
             .icon_name()
             .map(|n| n.to_string()),
-        Some("media-playback-start-symbolic".to_string()),
+        Some(naivepost::run::PLAY_ICON.to_string()),
         "no run began, so no ⏸ appeared"
     );
     RAN_NO_TIMELINE.store(true, Ordering::SeqCst);

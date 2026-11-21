@@ -7,6 +7,34 @@ use std::path::{Path, PathBuf};
 /// The folder holding the icon theme tree, wherever the app itself was found.
 pub const ICONS_DIR: &str = "icons";
 
+/// The run bar's ▶ at rest: a play with a cog, drawn as a symbolic icon so the theme colours it.
+pub const RUN_ICON: &str = "naivepost-run-symbolic";
+pub const RUN_ICON_SVG: &str = include_str!("../data/icons/naivepost-run-symbolic.svg");
+
+/// The symbolic icons the app ships itself ([`own_icons_dir`]), not looked up in the theme.
+pub const OWN_SYMBOLIC_ICONS: [&str; 1] = [RUN_ICON];
+
+/// The app's own button icons, written once into the user's cache (`$XDG_CACHE_HOME/naivepost/icons`, else
+/// `~/.cache/naivepost/icons`, else the temp folder) so GTK can find them by name; the folder, or `None` when it could
+/// not be written. Written through a `.part` and only when the content differs, so two windows starting at once
+/// never read half a file.
+pub fn own_icons_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
+        .unwrap_or_else(std::env::temp_dir);
+    let dir = base.join("naivepost").join(ICONS_DIR);
+    let file = dir.join(format!("{RUN_ICON}.svg"));
+    if fs::read_to_string(&file).ok().as_deref() != Some(RUN_ICON_SVG) {
+        fs::create_dir_all(&dir).ok()?;
+        let part = dir.join(format!("{RUN_ICON}.svg.part{}", std::process::id()));
+        fs::write(&part, RUN_ICON_SVG).ok()?;
+        fs::rename(&part, &file).ok()?;
+    }
+    Some(dir)
+}
+
 pub fn search_paths(exe_dir: &Path, app_root: &Path, cwd: &Path) -> Vec<PathBuf> {
     [exe_dir, app_root, cwd]
         .into_iter()

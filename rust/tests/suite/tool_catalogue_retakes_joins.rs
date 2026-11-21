@@ -18,6 +18,7 @@ fn session() -> Marks {
                 n,
                 start,
                 end: start + 2.0,
+                ..Default::default()
             }
         })
         .collect();
@@ -117,16 +118,19 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_every_refusal_names_i
                 n: 1,
                 start: 0.0,
                 end: 2.0,
+                ..Default::default()
             },
             Line {
                 n: 2,
                 start: 182.0,
                 end: 184.0,
+                ..Default::default()
             },
             Line {
                 n: 3,
                 start: 400.0,
                 end: 402.0,
+                ..Default::default()
             },
         ],
         6.0,
@@ -144,16 +148,19 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_every_refusal_names_i
                 n: 1,
                 start: 0.0,
                 end: 2.0,
+                ..Default::default()
             },
             Line {
                 n: 2,
                 start: 182.1,
                 end: 184.0,
+                ..Default::default()
             },
             Line {
                 n: 3,
                 start: 400.0,
                 end: 402.0,
+                ..Default::default()
             },
         ],
         6.0,
@@ -174,11 +181,13 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_every_refusal_names_i
                 n: 1,
                 start: 0.0,
                 end: 0.3,
+                ..Default::default()
             },
             Line {
                 n: 2,
                 start: 5.0,
                 end: 6.0,
+                ..Default::default()
             },
         ],
         10.0,
@@ -195,11 +204,13 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_every_refusal_names_i
                 n: 1,
                 start: 0.0,
                 end: 0.29,
+                ..Default::default()
             },
             Line {
                 n: 2,
                 start: 5.0,
                 end: 6.0,
+                ..Default::default()
             },
         ],
         10.0,
@@ -274,21 +285,25 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_the_short_pauses_are_
                 n: 1,
                 start: 0.0,
                 end: 2.0,
+                ..Default::default()
             },
             Line {
                 n: 2,
                 start: 2.9,
                 end: 4.0,
+                ..Default::default()
             },
             Line {
                 n: 3,
                 start: 5.4,
                 end: 6.0,
+                ..Default::default()
             },
             Line {
                 n: 4,
                 start: 8.0,
                 end: 9.0,
+                ..Default::default()
             },
         ],
         9.0,
@@ -353,6 +368,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_finish_reads_the_shar
             n: 1,
             start: 0.0,
             end: 5.0,
+            ..Default::default()
         }],
         0.0,
     );

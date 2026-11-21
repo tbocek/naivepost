@@ -342,7 +342,11 @@ fn f1_1_s4_an_empty_context_sends_no_line() {
         !lines.iter().any(|line| line.contains("session context")),
         "no context, no claim that one was sent: {lines:?}"
     );
-    assert_eq!(lines.len(), 3, "count + file + summary: {lines:?}");
+    assert_eq!(
+        lines.len(),
+        2,
+        "count + file; nothing on disk, so no summary: {lines:?}"
+    );
 }
 
 /// S4: the count is characters, not bytes — a multi-byte context must not inflate it.

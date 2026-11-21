@@ -124,6 +124,13 @@ pub fn set_game_volume(value: f64) {
     keep_settings();
 }
 
+/// The voice picked on the Narrate page, on the Produce page's state as Game audio is: ▶'s gate, stamp and speaking
+/// pass read it from there (first rewrite: read once when the page was wired, so the render spoke every line with the
+/// voice the project had opened with, and looked for takes that voice never made).
+pub fn set_voice(voice: &str) {
+    mutate(|s| s.voice = voice.to_string());
+}
+
 pub(crate) fn encoder_state(produce: &crate::project::Produce) -> ProduceState {
     let mut s = read_state_default();
     set_encoder_fields(&mut s, produce);

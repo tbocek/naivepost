@@ -2,10 +2,11 @@
 //! Most of §9 is kept elsewhere: `mute`/stop silencing the whole bed ([`crate::render_fx::mute_expr`]); the 0.15 s dip ([`crate::fx_lane::SOUND_DIP_SECONDS`], [`crate::effect_details::dip_each_side`]); a volume's default reach ([`crate::fx_record::rides_whole_bed`], [`crate::render_fx::audio_order`]); text/svg/label having no camera or lane ([`crate::fx_record::uses`], [`crate::render_fx::is_rendered`]); dropped footage ([`crate::cut_clamp::clamp_to_cut`]).
 //! Here: which scene an effect acts on, the lens-switch sentence, whether a second can be held, what the preview owes the render about sound, and whose frame "source" means.
 
-use crate::cut::{EffectKind, Fx, Seg};
+use crate::cut::{Cut, EffectKind, Fx, Seg};
 use crate::cut_cam;
 use crate::cut_effects_pass;
 use crate::cut_hear;
+use crate::fx_zoom;
 
 /// §9 (`A zoom SHOULD carry `cam`...`; `Over inserts: none`): which scene an effect draws on. Only a zoom has a camera (its fractions are of one camera's frame); everything else is composed after the camera or heard, so it acts on every scene including a card.
 pub fn acts_on_scene(fx: &Fx, scene: &Seg) -> bool {
@@ -21,6 +22,30 @@ pub fn drawn_on_scene(fx: &[Fx], scene: &Seg) -> Vec<Fx> {
         .filter(|effect| acts_on_scene(effect, scene))
         .cloned()
         .collect()
+}
+
+/// §9, the preview's half of [`acts_on_scene`]: does `fx` act on the picture at session second `t`, as the render's
+/// clip there draws it? The scene holding `t` decides; a second no scene holds keeps every effect (nothing is
+/// rendered there to disagree with).
+pub fn acts_at(cut: &Cut, fx: &Fx, t: f64) -> bool {
+    cut_hear::scene_at(&cut.segs, t).is_none_or(|index| acts_on_scene(fx, &cut.segs[index]))
+}
+
+/// The effects the preview draws the picture at `t` with: the list [`drawn_on_scene`] gives the render's clip there.
+pub fn drawn_at(cut: &Cut, t: f64) -> Vec<Fx> {
+    cut.fx
+        .iter()
+        .filter(|effect| acts_at(cut, effect, t))
+        .cloned()
+        .collect()
+}
+
+/// §9 (first rewrite: the preview walked every zoom whatever its `cam`, so after a lens switch, or past a zoom's
+/// scene into another camera's, it zoomed a picture the render shows whole): where the preview's camera is at `t`,
+/// [`fx_zoom::camera_at`] over [`drawn_at`] — the walk the render samples for the clip holding `t`. Paused frame,
+/// playing mask, a stop's still, a press on a box and the zoom's plate all read it.
+pub fn camera_shown(cut: &Cut, t: f64) -> fx_zoom::Camera {
+    fx_zoom::camera_at(&drawn_at(cut, t), t)
 }
 
 /// §9 (`A zoom does not cross into a clip from another camera`) at placement: how long its band may be. `Some((length, row))` gives the trimmed length and the row that ended it, for [`lens_switch`]; `None` when it never crosses a row change or trimming would leave under [`crate::cut_clamp::MIN_SURVIVING_SECONDS`].

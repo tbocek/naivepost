@@ -349,12 +349,6 @@ fn f1_6_s3_extraction_runs_in_parallel_chunks_and_reports_progress() {
     for pair in extract.seconds().windows(2) {
         assert!(pair[1] > pair[0], "{:?}", extract.seconds());
     }
-
-    // ffmpeg's `-progress` line, read as seconds for the bar F0.5 owns. Both spellings are microseconds
-    // in its output; a millisecond reading would put the bar a thousand times too fast.
-    assert_eq!(frames::progress("out_time_ms=1234567\n"), Some(1.234_567));
-    assert_eq!(frames::progress("out_time_us=1234567\n"), Some(1.234_567));
-    assert_eq!(frames::progress("progress=continue\n"), None);
 }
 
 /// S4: a frame is named by its exact second on the file's own clock.

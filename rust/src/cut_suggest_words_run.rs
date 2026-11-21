@@ -40,46 +40,69 @@ pub fn runs_of(tree: &Tree, cut: &Cut) -> Vec<SpokenRun> {
     } else {
         tape
     };
+    let project = crate::project::load(tree.dir()).unwrap_or_default();
     // The envelopes the edges are placed on, as the marks' are (F1.11). A recording with none takes the word pad.
-    let sources: Vec<String> = crate::project::load(tree.dir())
-        .map(|project| {
-            project
-                .sources
-                .iter()
-                .map(|source| source.path.clone())
-                .collect()
-        })
-        .unwrap_or_default();
+    let sources: Vec<String> = project
+        .sources
+        .iter()
+        .map(|source| source.path.clone())
+        .collect();
+    // Where each source starts by its name, for the words a video hears off another row (04 F1.15).
+    let placed = crate::fix_session::placed_sources(&project);
+    let placed_at = |base: &str| {
+        placed
+            .iter()
+            .find(|source| source.base == base)
+            .map(|source| source.start)
+    };
     let held = crate::edges::load(tree, &crate::hand_edit::session_lanes(tree, &sources));
     let edge_of = crate::edges::finder(&held);
     let mut runs = Vec::new();
     for span in crate::timeline::filmed_runs(&recordings) {
-        let Some(rec) = recordings
+        // The words of EVERY recording the run shows, each through the sound it carries and each carrier read once:
+        // a run is merged from recordings that overlap or touch, and reading the first alone left a second
+        // camera's speech out, dropped a run whose first second was a lane's, and gave a sound-off camera listed
+        // first "0 segments" (2026-11-21).
+        let mut read: Vec<String> = Vec::new();
+        let mut inside: Vec<(f64, f64)> = Vec::new();
+        for rec in recordings
             .iter()
-            .find(|rec| rec.start <= span.0 && span.0 < rec.end)
-            .cloned()
-        else {
-            continue;
-        };
-        // §04 F1.9's preference, spelled once: the aligner's times when it answered, the ASR's otherwise.
-        let spoken = word_spans(tree, &rec.base);
-        // A tape's own second onto the session clock: `sessionAt(local)` for this recording, exactly as
-        // §B defines it, so a word 5 s into a tape that opened at 0:20 is a word at 0:25 of the session.
-        let on_session = |local: f64| {
-            crate::timeline::session_at(
-                local,
-                rec.start,
-                0.0,
-                crate::timeline::shift_of(cut, &rec.base),
-            )
-        };
-        // Only words the run actually shows count; a recording that ran twice in the session keeps each
-        // stretch to its own words.
-        let mut inside: Vec<(f64, f64)> = spoken
-            .iter()
-            .map(|(from, to)| (on_session(*from), on_session(*to)))
-            .filter(|(from, _)| *from >= span.0 && *from < span.1)
-            .collect();
+            .filter(|rec| rec.start < span.1 && span.0 < rec.end)
+        {
+            let carrier =
+                crate::sync_sound::same_as(tree, &rec.base).unwrap_or_else(|| rec.base.clone());
+            if read.contains(&carrier) {
+                continue;
+            }
+            read.push(carrier.clone());
+            // §04 F1.9's preference, spelled once: the aligner's times when it answered, the ASR's otherwise.
+            let spoken = word_spans(tree, &carrier);
+            // Another row's words count from that row's start: moved onto this recording's own clock first.
+            let lead = if carrier == rec.base {
+                0.0
+            } else {
+                placed_at(&carrier).unwrap_or(0.0) - placed_at(&rec.base).unwrap_or(0.0)
+            };
+            // A tape's own second onto the session clock: `sessionAt(local)` for this recording, exactly as
+            // §B defines it, so a word 5 s into a tape that opened at 0:20 is a word at 0:25 of the session.
+            let on_session = |local: f64| {
+                crate::timeline::session_at(
+                    local + lead,
+                    rec.start,
+                    0.0,
+                    crate::timeline::shift_of(cut, &rec.base),
+                )
+            };
+            // Only words the run actually shows count; a recording that ran twice in the session keeps each
+            // stretch to its own words.
+            inside.extend(
+                spoken
+                    .iter()
+                    .map(|(from, to)| (on_session(*from), on_session(*to)))
+                    .filter(|(from, _)| *from >= span.0 && *from < span.1),
+            );
+        }
+        inside.sort_by(|a, b| a.0.total_cmp(&b.0));
         // The same correction the word list makes: a first word stamped ahead of its sound starts on the sound.
         if let Some(sound) = inside.first().and_then(|first| edge_of(first.0)) {
             if let Some(moved) =

@@ -153,7 +153,12 @@ pub fn speech_call(
         endpoint.url.trim_end_matches('/'),
         Kind::Speech.path(None)
     );
-    let builder = ureq::post(&url)
+    // ⏹ reaches the synthesis on the wire (F0.3 S3): the connection reads the shell's switch at every wait and closes,
+    // so a long line neither holds the stop nor keeps audio.cpp speaking for nobody (prototype: a synthesis in flight
+    // could not be stopped).
+    let agent = server_leg::agent_letting_go(std::sync::Arc::new(crate::cancel_leg::cancelled));
+    let builder = agent
+        .post(&url)
         .config()
         .timeout_connect(Some(server_leg::CONNECT_TIMEOUT))
         // `Kind::Speech` has no ceiling (a long line is long work, §1); only the connect is bounded.
@@ -204,6 +209,10 @@ pub fn speech_call(
         Err(why) => {
             timer.finished(epoch_ms());
             drop(slot);
+            if crate::cancel_leg::cancelled() {
+                landed(&timer, crate::requests::Outcome::Cancelled, 0);
+                return Err(server_leg::stopped_on_the_wire("speech"));
+            }
             landed(&timer, crate::requests::Outcome::Error(why.to_string()), 0);
             return Err(format!("audio.cpp ({url}) is not answering: {why}"));
         }
@@ -213,6 +222,16 @@ pub fn speech_call(
     let mut bytes = Vec::new();
     match std::io::Read::read_to_end(&mut reader, &mut bytes) {
         Ok(_) => timer.first_byte(started_ms),
+        Err(_) if crate::cancel_leg::cancelled() => {
+            timer.finished(epoch_ms());
+            drop(slot);
+            landed(
+                &timer,
+                crate::requests::Outcome::Cancelled,
+                bytes.len() as i64,
+            );
+            return Err(server_leg::stopped_on_the_wire("speech"));
+        }
         Err(why) => {
             timer.finished(epoch_ms());
             drop(slot);

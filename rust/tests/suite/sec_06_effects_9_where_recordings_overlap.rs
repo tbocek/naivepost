@@ -690,46 +690,56 @@ fn sec_06_effects_9_s12_a_suggested_scene_says_which_camera_it_is_shown_from() {
         );
         assert!(cut_cam::shown_from(seg.cam, effect_overlap::SUGGESTED_ROW));
     }
-    // And a scene that DOES name a row the session has keeps it through the same door.
-    let named_card = Seg {
+    // The door's rule, read off a scene: one that DOES name a row the session has keeps it, and one naming a row
+    // this session has not is placed on §9's row, not on a camera nothing records.
+    let rows = naivepost::cut_suggest_words::depended_cam_slots(&before);
+    assert_eq!(
+        effect_overlap::suggested_scene_cam_of(&scene(0.0, 10.0, 1), &rows),
+        1,
+        "a named row of this session survives placement"
+    );
+    assert_eq!(
+        effect_overlap::suggested_scene_cam_of(&scene(0.0, 10.0, 4), &[0]),
+        effect_overlap::SUGGESTED_ROW,
+        "a scene naming a row this session has not is placed on §9's row"
+    );
+    // A card is no suggested scene: it is the cut's own, carried over as it stands, its row with it (05 F2.14
+    // S3; first rewrite: §9's row was asked of the cards too, so a copy pasted from camera 2 replayed camera 1).
+    let laid_over = Seg {
         s: 5.0,
         e: 6.0,
         dur: 0.0,
         ins: "cards/title.svg".into(),
         ..Default::default()
     };
-    let with_named = naivepost::suggest::Applied {
-        segs: Vec::new(),
-        kept_inserts: vec![scene(0.0, 10.0, 1), named_card],
-        effects: Vec::new(),
-        log: Vec::new(),
-    };
-    let landed_named = naivepost::ui::cut_suggest_land::suggested_cut(&before, &with_named);
-    assert_eq!(
-        landed_named.segs[0].cam, 1,
-        "a named row of this session survives placement"
-    );
-    // A card names no camera of its own — §9's `Over inserts: none` — and takes the default.
-    assert_eq!(landed_named.segs[1].cam, effect_overlap::SUGGESTED_ROW);
-    // And the placement path is the one that ASKS: with the scene's own row outside the session's rows, §9's
-    // fallback answers the landed scene, which only happens inside `suggested_cut`.
-    let one_row_session = Cut {
-        segs: vec![scene(0.0, 20.0, 0)],
+    let copy_of_camera_2 = Seg {
+        s: 30.0,
+        e: 30.0,
+        dur: 2.0,
+        ins: "copy:21.000".into(),
+        cam: 1,
         ..Default::default()
     };
-    let out_of_range = naivepost::ui::cut_suggest_land::suggested_cut(
-        &one_row_session,
-        &naivepost::suggest::Applied {
-            segs: Vec::new(),
-            kept_inserts: vec![scene(0.0, 10.0, 4)],
-            effects: Vec::new(),
-            log: Vec::new(),
-        },
-    );
+    let with_cards = Cut {
+        segs: vec![
+            scene(0.0, 20.0, 0),
+            laid_over.clone(),
+            scene(20.0, 40.0, 1),
+            copy_of_camera_2.clone(),
+        ],
+        ..Default::default()
+    };
+    let landed_cards = naivepost::ui::cut_suggest_land::suggested_cut(&with_cards, &answer);
+    let cards: Vec<&Seg> = landed_cards
+        .segs
+        .iter()
+        .filter(|seg| !seg.ins.is_empty())
+        .collect();
     assert_eq!(
-        out_of_range.segs[0].cam,
-        effect_overlap::SUGGESTED_ROW,
-        "a scene naming a row this session has not is placed on §9's row, not on a camera nothing records"
+        cards,
+        vec![&laid_over, &copy_of_camera_2],
+        "each card lands as it was, its row with it: {:?}",
+        landed_cards.segs
     );
     // The door is called from the same place the page lands a WORDS cut with no model at all (§S2a), so the
     // rule runs on every suggestion whether or not a model spoke: `land_spans` goes through `suggested_cut`.

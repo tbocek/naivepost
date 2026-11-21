@@ -125,6 +125,8 @@ flowchart LR
 | Produce | youtube ×1 (+web) · sd.cpp ×1 when drawn · translate ×(languages × batches) | translation batches run side by side up to the same `slots` |
 | Setup | policy ×1 | new; on the next ▶ after the context changed |
 
+The log says a ▶'s row before it asks, as "Prepare: describe ×10 · fix ×4 · retake ×3 — an unchanged ask is answered from the cache" (the cache said once, in words; where only some calls are cached, "captions, speed answered from the cache when unchanged"). Prepare's row is said after the audio check and before any stage, so on a first run the frames and the words are not on disk yet: describe and fix are left out of it and named instead, "Prepare: retake ×3 — describe and fix are counted once the frames and the words are in; an unchanged ask is answered from the cache" (first rewrite: each call carried the table's "· cached", and a first run said "Prepare: retake ×3 · cached", as if it asked nothing else and had its answers in hand).
+
 ## 5. Where each kind of decision lives (directive A)
 
 - **What the video becomes** (lengths, thresholds, budgets): editing policy ([`10-parameters.md` §2](10-parameters.md#2-editing-policy-project-derived-from-the-user-context-by-f07-else-defaults)), derived from the User Context, changed by changing it; the numbers without a policy field are constants catalogued in `rust/src/params.rs`.

@@ -837,3 +837,61 @@ fn f5_6_s2_a_model_still_asking_when_the_rounds_run_out_gave_no_answer() {
         "nothing is written"
     );
 }
+
+/// §02 §3.9: `get_events` is offered to the upload text, so it answers: the clip blocks of the stretch asked about,
+/// whose SEEN lines are what was on screen, on the produced clock the brief speaks. First rewrite: offered, and
+/// answered "no such tool for this job: get_events".
+#[test]
+fn f5_6_s2_get_events_reads_what_was_on_screen() {
+    let rounds = vec![
+        tool_calls(&[("get_events", serde_json::json!({ "from": 0, "to": 30 }))]),
+        tool_calls(&[
+            (
+                "set_title",
+                serde_json::json!({ "text": "Apps anyone can build" }),
+            ),
+            ("set_description", serde_json::json!({ "text": "the body" })),
+        ]),
+        tool_calls(&[("finish", serde_json::json!({}))]),
+    ];
+    let llm = FakeLlm::start(rounds);
+    let scene = fixture("upload_events", &llm.url());
+    let clips = [naivepost::produce_upload::BriefClip {
+        number: 1,
+        at_output: 0.0,
+        seconds: 30.0,
+        session: "00:00-00:30".into(),
+        seen: vec!["a slide about apps built by AI".into()],
+        seen_at: vec![4.0],
+        said: vec!["the first topic".into()],
+        rate: 1.0,
+        marked: Vec::new(),
+    }];
+    let frames = call::Frames {
+        moments: &[],
+        starts: &[0.0],
+        interval: 1.0,
+        clips: &clips,
+        narration: &[],
+    };
+    let collected = call::call(
+        &scene.tree,
+        "",
+        "BRIEF",
+        &empty(),
+        &frames,
+        false,
+        &cancelled(),
+        silent,
+    )
+    .expect("the fake answers");
+    let first = collected.answers.first().cloned().unwrap_or_default();
+    assert!(
+        !first.contains("no such tool"),
+        "an offered read is answered: {first}"
+    );
+    assert!(
+        first.contains("a slide about apps built by AI"),
+        "what was on screen in those seconds is read back: {first}"
+    );
+}

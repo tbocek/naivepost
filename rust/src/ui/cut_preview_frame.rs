@@ -285,7 +285,8 @@ pub fn observe(frame: &Frame, live: Option<f64>) -> Observed {
     Observed {
         held: fx_lane::paused_scene(&frame.cut.fx, frame.t, frame.held, frame.drawing_box),
         titles: fx_lane::playing_scene(&frame.cut.fx, frame.t),
-        camera: fx_zoom::camera_at(&frame.cut.fx, at),
+        // §9: only the zooms the scene under `at` carries, as the render's clip there (paused and playing alike).
+        camera: crate::effect_overlap::camera_shown(&frame.cut, at),
     }
 }
 
@@ -318,6 +319,12 @@ pub fn stop_px(fx: &[crate::cut::Fx], at: f64, fit: (f64, f64)) -> Option<(f64, 
             crate::fx_record::is_stop(effect) && effect.spans().0 <= at && at < effect.spans().1
         })
         .then(|| camera_rect_px(&fx_zoom::camera_at(fx, at), fit))
+}
+
+/// The painters' door to [`stop_px`]: a stop's still on this cut at `at`, framed by the camera the scene under `at`
+/// shows (§9, [`crate::effect_overlap::drawn_at`]), the same one as the mask.
+pub fn stop_box(cut: &Cut, at: f64, fit: (f64, f64)) -> Option<(f64, f64, f64, f64)> {
+    stop_px(&crate::effect_overlap::drawn_at(cut, at), at, fit)
 }
 
 /// The kinds contributing the playing mask: only a zoom's ([`fx_lane::mask_only_while_playing`]), in [`fx_lane::MENU_ORDER`]. Test-only; the painter uses [`playing_mask_px`].
@@ -381,7 +388,7 @@ pub fn paint(cr: &cairo::Context, frame: &Frame, seen: &Observed) {
 pub fn paint_paused(cr: &cairo::Context, frame: &Frame, seen: &Observed) {
     let fit = frame.fit;
     let (x, y, w, h) = camera_rect_px(&seen.camera, fit);
-    if let Some(still) = stop_px(&frame.cut.fx, frame.t, fit) {
+    if let Some(still) = stop_box(&frame.cut, frame.t, fit) {
         paint_still(cr, still, crate::ui::cut_picture::frame_shown().as_deref());
     }
     // §F3.4 S5's snap lines are shown while a caption box is dragged, asked via `fx_text::snap_lines_px`, under the overlays.
@@ -447,7 +454,7 @@ pub fn paint_still(
 
 /// The playing half: the mask over what the finished frame hides (none at the settled framing). PUBLIC so `snapshot_preview` can paint a stop's still and caption (§2 playing half) on its own surface.
 pub fn paint_playing(cr: &cairo::Context, frame: &Frame, seen: &Observed) {
-    if let Some(still) = stop_px(&frame.cut.fx, frame.t, frame.fit) {
+    if let Some(still) = stop_box(&frame.cut, frame.t, frame.fit) {
         // A stop's still is drawn even when nothing is hidden (§2), via [`stop_px`]; ink first, then a solid outline (a dash would mean "unfinished").
         paint_still(cr, still, crate::ui::cut_picture::frame_shown().as_deref());
         draw_box_outline(cr, still, false, [1.0, 1.0, 1.0], 1.0);

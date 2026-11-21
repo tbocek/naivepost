@@ -91,24 +91,131 @@ pub fn walk_after_cut(
     outs
 }
 
-/// Land what [`walk_after_cut`] walked, in its order, and answer §S3's effect line as [`run_after_cut`] does:
-/// what the cut holds afterwards minus what it held before.
+/// 05 F2.14 "Where it runs": the status when the suggestion the passes were asked over was taken back while they ran.
+pub const TAKEN_BACK: &str =
+    "the suggestion was taken back while its passes ran \u{2014} nothing they proposed was placed";
+
+/// 05 F2.14: the status when the sync check found camera `row` (counted from one) with other shifts than it measured
+/// against: the person's shift stands.
+pub fn shift_changed(row: i32) -> String {
+    format!(
+        "the sync check was not placed \u{2014} camera {}'s audio shift was changed by hand while it measured",
+        row + 1
+    )
+}
+
+/// 05 F2.14 "Where it runs": what one pass did — the effects it took out of the cut it was asked over (`over`) and the
+/// ones it placed, read off the cut it left (`left`) — put onto the cut on screen, so what the person did while it ran
+/// stands: a trim, a scene taken out, an effect taken out or placed. Every pass after the cut works on the effects
+/// alone (captions, speeds and decorations place effects; the sync check replaces a camera's audio shifts), so this
+/// is the whole of its work. An effect it takes out that is no longer on screen is already out. `Err` is the status
+/// for the one edit the work would overwrite: a camera it shifts whose shifts were changed meanwhile (F2.16 measures
+/// a camera against the shifts in force on it, so a shift set by hand then stands).
+pub fn onto(
+    screen: &crate::cut::Cut,
+    over: &crate::cut::Cut,
+    left: &crate::cut::Cut,
+) -> Result<crate::cut::Cut, String> {
+    use crate::fx_audio_shift::is_shift;
+    let taken = less(&over.fx, &left.fx);
+    let placed = less(&left.fx, &over.fx);
+    let mut rows: Vec<i32> = taken
+        .iter()
+        .chain(&placed)
+        .filter(|fx| is_shift(fx))
+        .map(|fx| fx.cam)
+        .collect();
+    rows.sort_unstable();
+    rows.dedup();
+    for row in rows {
+        let shifts = |cut: &crate::cut::Cut| -> Vec<crate::cut::Fx> {
+            cut.fx
+                .iter()
+                .filter(|fx| is_shift(fx) && fx.cam == row)
+                .cloned()
+                .collect()
+        };
+        let (now, found) = (shifts(screen), shifts(over));
+        if !less(&now, &found).is_empty() || !less(&found, &now).is_empty() {
+            return Err(shift_changed(row));
+        }
+    }
+    let mut fx = less(&screen.fx, &taken);
+    fx.extend(placed);
+    Ok(crate::cut::Cut {
+        fx,
+        ..screen.clone()
+    })
+}
+
+/// `from` without one of each effect in `take`, in `from`'s order: what one list holds that the other does not.
+fn less(from: &[crate::cut::Fx], take: &[crate::cut::Fx]) -> Vec<crate::cut::Fx> {
+    let mut rest: Vec<&crate::cut::Fx> = take.iter().collect();
+    from.iter()
+        .filter(|fx| match rest.iter().position(|other| other == fx) {
+            Some(at) => {
+                rest.remove(at);
+                false
+            }
+            None => true,
+        })
+        .cloned()
+        .collect()
+}
+
+/// What [`land_after_cut`] came to: §S3's effect line when the passes placed something, and the status when
+/// something they proposed was not placed.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Landed {
+    pub lines: Vec<String>,
+    pub refused: Option<String>,
+}
+
+/// Land what [`walk_after_cut`] walked over `over`, in its order, each pass as what it did onto the cut on screen
+/// ([`onto`]), and answer §S3's effect line as [`run_after_cut`] does: what the cut holds afterwards minus what it held
+/// before. `mark` is the step `over` landed as ([`crate::cut::History::mark`]): with it taken back while the passes ran
+/// (↶ past it, or a new edit after that ↶), nothing they proposed is placed, as landing it would bring back what the
+/// person took back and throw away the step ↷ brings back.
 pub fn land_after_cut(
     window: &adw::ApplicationWindow,
+    over: &crate::cut::Cut,
+    mark: u64,
     outs: &[crate::ui::window::PassOut],
-) -> Vec<String> {
+) -> Landed {
     if outs.is_empty() {
-        return Vec::new();
+        return Landed::default();
+    }
+    let proposed = outs.iter().any(|out| out.cut.is_some());
+    if proposed
+        && !crate::ui::window::cut_history(window)
+            .borrow()
+            .stands_on(mark)
+    {
+        crate::ui::window::log_line(&format!(">>> {TAKEN_BACK}"));
+        return Landed {
+            lines: Vec::new(),
+            refused: Some(TAKEN_BACK.to_string()),
+        };
     }
     let before = crate::ui::window_preview::newest_review_cut().fx.len();
+    let mut over = over.clone();
+    let mut refused: Vec<String> = Vec::new();
     for out in outs {
-        crate::ui::window::land_pass(window, out);
+        if let Some(why) = crate::ui::window::land_pass(window, &over, out) {
+            refused.push(why);
+        }
+        if let Some(left) = &out.cut {
+            over = left.clone();
+        }
     }
     let after = crate::ui::window_preview::newest_review_cut().fx.len();
     let landed = after.saturating_sub(before);
-    if landed > 0 {
-        vec![suggest::effects_line(landed)]
-    } else {
-        Vec::new()
+    Landed {
+        lines: if landed > 0 {
+            vec![suggest::effects_line(landed)]
+        } else {
+            Vec::new()
+        },
+        refused: (!refused.is_empty()).then(|| refused.join("; ")),
     }
 }

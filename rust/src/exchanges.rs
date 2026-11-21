@@ -511,12 +511,20 @@ impl Page {
     /// The call is over: rewrite its section whole from the finished call — the
     /// streamed fragment is replaced, not repeated — and return the verdict lines.
     pub fn complete(&mut self, call: &Call) -> Vec<String> {
+        let began = self.open.is_some();
         if let Some(open) = self.open.take() {
             self.streamed_raw = None;
             self.sections[open] = section_html(open + 1, call);
             self.write();
         }
-        log_lines(call)
+        // The size that went out was said when the request opened ([`Page::begin`]); said again here, every request
+        // put it in the log twice.
+        let lines = log_lines(call);
+        if began {
+            lines.into_iter().skip(1).collect()
+        } else {
+            lines
+        }
     }
 
     /// Write the page.

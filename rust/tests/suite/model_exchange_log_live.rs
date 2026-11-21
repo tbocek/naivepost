@@ -209,32 +209,32 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_real_call_leaves_its_page_and_
     let name = &pages[0];
     assert!(name.ends_with("-Describe.html"), "{name}");
     let stamp = name.trim_end_matches("-Describe.html");
-    assert_eq!(stamp.len(), 14, "{name}");
-    assert!(stamp.chars().all(|c| c.is_ascii_digit()), "{name}");
-    // MMDD-HHMMSS in that order (§7 spells the name), which a year-first stamp would not satisfy.
-    let (month, day, hour, minute, second, year) = (
-        &stamp[0..2],
-        &stamp[2..4],
-        &stamp[4..6],
-        &stamp[6..8],
-        &stamp[8..10],
-        &stamp[10..14],
-    );
-    let month: u32 = month.parse().expect("a month");
-    let day: u32 = day.parse().expect("a day");
-    let hour: u32 = hour.parse().expect("an hour");
-    let minute: u32 = minute.parse().expect("a minute");
-    let second: u32 = second.parse().expect("a second");
-    let year: u32 = year.parse().expect("a year");
+    // MMDD-HHMMSS in that order (§7 spells the name), and TODAY's: a stamp whose calendar is wrong still has a month
+    // and a day in range (11-news, 2026-11-21, was named 0226…2027).
+    assert_eq!(stamp.len(), 11, "{name}");
+    assert_eq!(&stamp[4..5], "-", "{name}");
     assert!(
-        (1..=12).contains(&month)
-            && (1..=31).contains(&day)
-            && hour < 24
-            && minute < 60
-            && second < 60
-            && year > 2020,
-        "MMDD-HHMMSS, month first: {name}"
+        stamp[..4]
+            .chars()
+            .chain(stamp[5..].chars())
+            .all(|c| c.is_ascii_digit()),
+        "{name}"
     );
+    let today = naivepost::requests::format_started(
+        naivepost::server_leg::epoch_ms(),
+        naivepost::server_leg::local_offset_secs(),
+    );
+    assert_eq!(
+        &stamp[..4],
+        format!("{}{}", &today[5..7], &today[8..10]),
+        "named for today, month first: {name} on {today}"
+    );
+    let (hour, minute, second): (u32, u32, u32) = (
+        stamp[5..7].parse().expect("an hour"),
+        stamp[7..9].parse().expect("a minute"),
+        stamp[9..11].parse().expect("a second"),
+    );
+    assert!(hour < 24 && minute < 60 && second < 60, "{name}");
 
     let html = std::fs::read_to_string(tree.llm_dir().join(name)).expect("the page is readable");
     assert!(html.contains("<h1>1. Describe</h1>"), "{html}");

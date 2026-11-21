@@ -48,7 +48,17 @@ fn sec_06_effects_3_flows_s1_captions_tool_call_answer_places_the_caption() {
     let _ = llm.next_seen();
 
     // The call travels to the same door a typed caption travels to: §3.7's `add_caption` decides what lands.
-    match cut_captions::place(&clips(), &answer.calls) {
+    // The batch the brief was about, each clip where it sits: one after the other from second 0.
+    let mut at = 0.0;
+    let placed_clips: Vec<(u32, f64, f64)> = clips()
+        .iter()
+        .map(|(n, length)| {
+            let start = at;
+            at += length;
+            (*n, start, *length)
+        })
+        .collect();
+    match cut_captions::place(&placed_clips, &answer.calls) {
         Reply::Accepted(fx) => {
             assert_eq!(fx.len(), 1, "the caption placed");
             assert_eq!(

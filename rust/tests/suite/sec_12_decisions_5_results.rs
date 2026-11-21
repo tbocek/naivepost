@@ -249,6 +249,7 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s2_s3_the_retake_read_and_mark() {
             n,
             start: (n as f64 - 1.0) * 10.0,
             end: n as f64 * 10.0,
+            ..Default::default()
         })
         .collect();
     let mut marks = Marks::new(lines, 60.0);

@@ -114,6 +114,16 @@ pub fn count(tree: &Tree, project: &Project) -> Counts {
     counts
 }
 
+/// Whether the frames or the words a bill counts are still to come: a footage source with no frame on disk, or a
+/// source with no transcript yet. A first run's bill cannot know how many describe and fix requests it will make.
+pub fn ingest_pending(tree: &Tree, project: &Project) -> bool {
+    project.sources.iter().any(|source| {
+        let lane = lane(source);
+        (source.footage && count_files(&tree.frames_dir(&lane)) == 0)
+            || !tree.transcript_tsv(&lane).exists()
+    })
+}
+
 pub fn inputs_tip(tree: &Tree, project: &Project) -> String {
     project
         .sources

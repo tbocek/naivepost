@@ -215,27 +215,74 @@ fn mtime(path: &std::path::Path) -> Option<SystemTime> {
         .and_then(|meta| meta.modified().ok())
 }
 
-/// The session's spoken words and seconds from each source's `words.json`, in source order (the order `final.txt` was written from, so word *n* matches).
+/// The session's spoken words and their seconds ON THE SESSION CLOCK, in the order `final.txt` was written from, so
+/// word *n* matches and the marks made from them are session seconds like every other mark in `retakes.tsv`.
 ///
-/// `start_sample`/`end_sample` are 16 kHz samples off the source start (§04 F1.3), converted via [`crate::transcribe::SAMPLE_RATE`]; the session offset is not added since the marks are read against the same list.
-/// A source with no `words.json` contributes nothing (never transcribed). Stored paths become the folder key Prepare writes under (`project:sources/lecture.mkv` → `lecture`); the bare form reduces to the same key.
+/// The session word list when Prepare wrote one (the list the text edit wrote `final.txt` from); else each source's
+/// `words.json`, placed on the session clock by its file name ([`crate::fix_transcripts::placement`]) and taken in
+/// clock order. The narrator mic is left out either way: its words are heard, not played, and `final.txt` has none.
+/// (First rewrite: each recording's own seconds in project order, so with two or more recordings a sentence deleted in
+/// recording 2 at its 40 s was cut at session 40 s, inside recording 1.)
 pub fn session_words(tree: &Tree, sources: &[String]) -> (Vec<String>, Vec<(f64, f64)>) {
+    let narrator: Option<String> = crate::project::load(tree.dir()).ok().and_then(|project| {
+        project
+            .sources
+            .iter()
+            .find(|source| crate::sources::is_narrator_mic(source))
+            .map(|source| source_key(&source.path))
+    });
+    let keys: Vec<String> = sources
+        .iter()
+        .map(|source| source_key(source))
+        .filter(|key| Some(key) != narrator.as_ref())
+        .collect();
+    if let Ok(Some(list)) = crate::word_list::load(tree) {
+        let listed: Vec<&crate::word_list::Word> = list
+            .iter()
+            .filter(|word| keys.contains(&word.source) && !word.written.trim().is_empty())
+            .collect();
+        if !listed.is_empty() {
+            return (
+                listed.iter().map(|word| word.written.clone()).collect(),
+                listed.iter().map(|word| (word.start, word.end)).collect(),
+            );
+        }
+    }
     let hz = crate::transcribe::SAMPLE_RATE as f64;
-    let mut words = Vec::new();
-    let mut times = Vec::new();
-    for source in sources {
-        let Ok(Some(doc)) = crate::requests::read_words(tree, &source_key(source)) else {
+    let names: Vec<&str> = sources
+        .iter()
+        .map(|source| source.rsplit('/').next().unwrap_or(source))
+        .collect();
+    let starts = crate::fix_transcripts::placement(&names);
+    let mut placed: Vec<(f64, f64, String)> = Vec::new();
+    for (index, source) in sources.iter().enumerate() {
+        let key = source_key(source);
+        if !keys.contains(&key) {
+            continue;
+        }
+        let Ok(Some(doc)) = crate::requests::read_words(tree, &key) else {
             continue;
         };
+        let off = starts.get(index).copied().unwrap_or(0.0);
         for word in doc.words {
             if word.word.trim().is_empty() {
                 continue;
             }
-            words.push(word.word.clone());
-            times.push((word.start_sample as f64 / hz, word.end_sample as f64 / hz));
+            placed.push((
+                off + word.start_sample as f64 / hz,
+                off + word.end_sample as f64 / hz,
+                word.word.clone(),
+            ));
         }
     }
-    (words, times)
+    placed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    (
+        placed.iter().map(|(_, _, word)| word.clone()).collect(),
+        placed
+            .iter()
+            .map(|(start, end, _)| (*start, *end))
+            .collect(),
+    )
 }
 
 /// S2: the step the next Cut ▶ takes when the text was edited since the marks were written. `None` when the text is not newer than `retakes.tsv` (§F1.12 `N -- no`). Otherwise the lines and marks; marks are already written unless the edit crossed the ceiling (`P.machine.retakeCeil`, [`RETAKE_CEIL`]), when nothing was written.

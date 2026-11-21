@@ -305,6 +305,7 @@ fn sec_09_llm_and_tools_6_cache_s7_retake_files_each_draw_and_replays_it_without
             n,
             start: f64::from(n) - 1.0,
             end: f64::from(n) - 0.5,
+            ..Default::default()
         })
         .collect();
     let speech = naivepost::retakes::speech_seconds(&lines);
@@ -860,6 +861,163 @@ fn sec_09_llm_and_tools_6_cache_s7_the_gap_filling_call_is_never_filed() {
         scene.cached_names(step).is_empty(),
         "§6: the gap-filling call is never filed -- {:?}",
         scene.cached_names(step)
+    );
+    scene.leave();
+}
+
+/// A draw that marks one stretch a round and runs out of rounds still answered: each mark went through the tool. The
+/// first rewrite set the whole draw aside as "no answer from it", and with every draw so, the session got no marks at
+/// all (11-news, 2026-11-21: seven marks placed, then nothing written).
+#[test]
+fn f1_9_s3_a_draw_out_of_rounds_keeps_the_marks_it_placed() {
+    let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Every round marks lines 1-2 as said again at 3 and never calls `finish`.
+    let answer = json!({"choices": [{"message": {"content": "", "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "mark_abandoned", "arguments": "{\"from\": 1, \"to\": 2, \"again\": 3}"}}
+    ]}}]})
+    .to_string();
+    let fake = Fake::start(answer);
+    let scene = Scene::new("retakes-rounds", &fake.url);
+    scene.enter();
+    use naivepost::tools::retakes::{Line, Marks};
+    let lines: Vec<Line> = (1..=6u32)
+        .map(|n| Line {
+            n,
+            start: f64::from(n) * 4.0,
+            end: f64::from(n) * 4.0 + 3.0,
+            who: "SPEAKER_00".into(),
+            text: format!("line {n}"),
+        })
+        .collect();
+    let speech = naivepost::retakes::speech_seconds(&lines);
+    let brief = naivepost::retakes::brief(&lines, &[]);
+    let mut marks = Marks::new(lines, speech);
+    let outcome = naivepost::retakes_ask::ask_run(
+        &scene.tree,
+        &scene.paths,
+        &scene.conf,
+        &brief,
+        0,
+        &mut marks,
+    );
+    assert!(
+        matches!(outcome, naivepost::retakes_ask::RunOutcome::Answered { marks } if marks > 0),
+        "the draw answered with the marks it placed: {outcome:?}"
+    );
+    assert!(!marks.marks().is_empty(), "and the marks stand");
+    scene.leave();
+}
+
+/// §04 F1.9 S3 / §02 §3.4: the retake hunt's `get_events` reads what was on screen, from the session timeline on the
+/// lines' own clock, and `get_frames` is not offered: no picture travels with the job. 11-news (2026-11-21): the
+/// read answered `[]` beside a session of 34 EVENT rows, `get_frames` answered "this request carried no frames to
+/// read", and the model spent its rounds asking both again with other arguments.
+#[test]
+fn f1_9_s3_get_events_reads_the_session_s_events_and_get_frames_is_not_offered() {
+    let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Every round asks for the events of the first two minutes.
+    let answer = json!({"choices": [{"message": {"content": "", "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "get_events", "arguments": "{\"from\": 0, \"to\": 120}"}}
+    ]}}]})
+    .to_string();
+    let fake = Fake::start(answer);
+    let scene = Scene::new("retakes-events", &fake.url);
+    scene.enter();
+    use naivepost::textfmt::SessionLine;
+    use naivepost::tools::retakes::{Line, Marks};
+    let row = |start: f64, end: f64, who: &str, text: &str| SessionLine {
+        start,
+        end,
+        source: "2026-11-21 14-21-55".into(),
+        who: who.into(),
+        text: text.into(),
+    };
+    naivepost::textfmt::write_session(
+        &[
+            row(
+                61.0,
+                72.75,
+                "EVENT",
+                "Static intro shot, the caption reads the speaker's name",
+            ),
+            row(63.61, 75.61, "SPEAKER_00", "This is a weekly summary"),
+            row(
+                200.0,
+                210.0,
+                "EVENT",
+                "A browser page, long after the two minutes asked about",
+            ),
+        ],
+        &scene.tree.session_tsv(),
+    )
+    .expect("the session timeline is written");
+    let lines: Vec<Line> = (1..=6u32)
+        .map(|n| Line {
+            n,
+            start: 60.0 + f64::from(n) * 4.0,
+            end: 60.0 + f64::from(n) * 4.0 + 3.0,
+            who: "SPEAKER_00".into(),
+            text: format!("line {n}"),
+        })
+        .collect();
+    let speech = naivepost::retakes::speech_seconds(&lines);
+    let brief = naivepost::retakes::brief(&lines, &[]);
+    let mut marks = Marks::new(lines, speech);
+    let _ = naivepost::retakes_ask::ask_run(
+        &scene.tree,
+        &scene.paths,
+        &scene.conf,
+        &brief,
+        0,
+        &mut marks,
+    );
+    let asks = fake.waited(2);
+    assert!(
+        asks.len() >= 2,
+        "the read was answered and asked on: {} ask(s)",
+        asks.len()
+    );
+    let second: serde_json::Value = serde_json::from_str(&asks[1]).expect("a JSON request");
+    let offered: Vec<String> = second["tools"]
+        .as_array()
+        .map(|tools| {
+            tools
+                .iter()
+                .filter_map(|tool| tool["function"]["name"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        offered.iter().any(|name| name == "get_events"),
+        "get_events is offered: {offered:?}"
+    );
+    assert!(
+        !offered.iter().any(|name| name == "get_frames"),
+        "no picture travels with a retake request, so get_frames is not offered: {offered:?}"
+    );
+    let answered: Vec<String> = second["messages"]
+        .as_array()
+        .map(|messages| {
+            messages
+                .iter()
+                .filter(|message| message["role"] == "tool")
+                // A string, or the parts as the wire spells them: either way the words are in its JSON.
+                .map(|message| message["content"].to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let events = answered.first().cloned().unwrap_or_default();
+    assert!(
+        events.contains("Static intro shot"),
+        "the session's event in those seconds is read back: {events}"
+    );
+    assert!(
+        !events.contains("A browser page"),
+        "an event outside the seconds asked about is not: {events}"
+    );
+    assert!(
+        !events.contains("This is a weekly summary"),
+        "spoken lines are get_lines', not get_events': {events}"
     );
     scene.leave();
 }

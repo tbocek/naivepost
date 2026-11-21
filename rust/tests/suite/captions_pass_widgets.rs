@@ -33,6 +33,17 @@ fn batch_of_three() -> Vec<(u32, f64)> {
     vec![(1, 10.0), (2, 10.0), (3, 10.0)]
 }
 
+/// Three clips the pass sees as three: the live pass numbers the cut's KEPT runs, and touching segments are one
+/// run, so the clips stand apart -- 0-10, 15-25, 30-40 on the session clock, each 10 s as [`batch_of_three`] says.
+fn three_kept_clips() -> naivepost::cut::Cut {
+    let mut cut_ = common::three_clips_cut();
+    for (seg, start) in cut_.segs.iter_mut().zip([0.0, 15.0, 30.0]) {
+        seg.s = start;
+        seg.e = start + 10.0;
+    }
+    cut_
+}
+
 // --- the round ----------------------------------------------------------------------------------------
 
 fn captions_round(app: &adw::Application) {
@@ -40,7 +51,7 @@ fn captions_round(app: &adw::Application) {
     // The program's own door answers — F3.9 names no control, its trigger is `run_after_cut`. With no model
     // dialled the pass gets no calls, so zero captions land and the cut is
     // untouched — never invented words standing in for a proposal.
-    let window = cut_page(app, &common::three_clips_cut());
+    let window = cut_page(app, &three_kept_clips());
     let before = ui::window_preview::newest_review_cut().fx.len();
     let started = ui::run_captions_pass(&window);
     settle();
@@ -60,7 +71,7 @@ fn captions_round(app: &adw::Application) {
     settle();
 
     // --- (2) S5: a scripted reply lands through the SAME route, on the lane and in the cut --------
-    let window = cut_page(app, &common::three_clips_cut());
+    let window = cut_page(app, &three_kept_clips());
     let good = vec![
         Call {
             clip: 1,
@@ -122,7 +133,7 @@ fn captions_round(app: &adw::Application) {
     settle();
 
     // --- (3) S4: a clip outside the batch loses the WHOLE reply, retried once, then skipped -------
-    let window = cut_page(app, &common::three_clips_cut());
+    let window = cut_page(app, &three_kept_clips());
     let bad = vec![
         Call {
             clip: 1,
@@ -175,7 +186,7 @@ fn captions_round(app: &adw::Application) {
     // --- (4) the gate: captionsPass off makes the pass refuse and place nothing -------------------
     // No control greys out any more — F3.9 is a job of the run after the cut, not a button — so what the
     // switch owns is the refusal itself, the same predicate `cut_suggest_passes::order` filters on.
-    let window = cut_page(app, &common::three_clips_cut());
+    let window = cut_page(app, &three_kept_clips());
     ui::set_captions_pass_for_test(false);
     let refused = ui::run_captions_pass(&window);
     assert!(
@@ -199,7 +210,7 @@ fn captions_round(app: &adw::Application) {
     settle();
 
     // --- (5) ↶ takes the whole pass back ---------------------------------------------------------
-    let window = cut_page(app, &common::three_clips_cut());
+    let window = cut_page(app, &three_kept_clips());
     let placed = vec![
         Call {
             clip: 1,

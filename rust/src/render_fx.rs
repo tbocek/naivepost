@@ -189,19 +189,10 @@ pub fn camera_samples(fx: &[Fx], sess_s: f64, span: f64) -> Vec<Sample> {
     at.dedup_by(|a, b| (*a - *b).abs() < 0.001);
     at.iter()
         .map(|t| {
-            let mut frame = fx_zoom::camera_at(fx, *t);
-            // A staying zoom parks on its rect for good (§A.1), so a later sample is that rect; `camera_at` knows this only up to the zoom's end. Render and preview read the same walk.
-            if let Some(last) = fx
-                .iter()
-                .filter(|e| e.effect_kind() == Some(EffectKind::Zoom) && e.stay && *t >= e.t)
-                .max_by(|a, b| a.t.total_cmp(&b.t))
-            {
-                frame = fx_zoom::Camera {
-                    cx: last.cx.unwrap_or(frame.cx),
-                    cy: last.cy.unwrap_or(frame.cy),
-                    hf: last.hf.unwrap_or(frame.hf),
-                };
-            }
+            // The preview's walk and nothing else: `camera_at` already settles on a staying zoom once it has ended
+            // (F3.2, first rewrite: every sample at or after any staying zoom's start was forced to that zoom's rect,
+            // so its own glide in and every zoom drawn after it never reached the render).
+            let frame = fx_zoom::camera_at(fx, *t);
             Sample {
                 t: *t,
                 cx: frame.cx,

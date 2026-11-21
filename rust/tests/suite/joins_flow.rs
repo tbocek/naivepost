@@ -996,15 +996,35 @@ fn f1_10_the_pass_is_gated_on_the_policy_naming_joins() {
     // Not the joins pass: contributes nothing at all, so one press never speaks for F1.9 too.
     let project = naivepost::project::Project::default();
     assert!(
-        joins::press_joins(&tree, &project, MarkingPass::Retakes, &mut |_, _| {}).is_empty(),
+        joins::press_joins(
+            &tree,
+            &project,
+            MarkingPass::Retakes,
+            &mut |_, _| {},
+            &mut |_| {}
+        )
+        .is_empty(),
         "under the retakes pass the joins flow says nothing"
     );
     assert!(
-        joins::press_joins(&tree, &project, MarkingPass::None, &mut |_, _| {}).is_empty(),
+        joins::press_joins(
+            &tree,
+            &project,
+            MarkingPass::None,
+            &mut |_, _| {},
+            &mut |_| {}
+        )
+        .is_empty(),
         "under no pass it says nothing either"
     );
     // The joins pass on a session with no words at all: S1 answers, and no 0-byte file is left behind (§3).
-    let lines = joins::press_joins(&tree, &project, MarkingPass::Joins, &mut |_, _| {});
+    let lines = joins::press_joins(
+        &tree,
+        &project,
+        MarkingPass::Joins,
+        &mut |_, _| {},
+        &mut |_| {},
+    );
     assert_eq!(
         lines,
         vec![">>> text edit: nothing to repair -- 0 joinable words, fewer than 4"],

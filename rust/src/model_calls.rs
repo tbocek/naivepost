@@ -28,6 +28,13 @@ impl Stage {
     }
 }
 
+/// The cache said in words after a step's calls, when every one of them is answered from it unchanged.
+pub const CACHE_NOTE: &str = "an unchanged ask is answered from the cache";
+/// The same after the names of the calls it holds for, when only some are.
+pub const CACHE_NOTE_SOME: &str = "answered from the cache when unchanged";
+/// A Prepare bill said before the frames and the words exist ([`crate::prepare::ingest_pending`]).
+pub const COUNTED_LATER: &str = "describe and fix are counted once the frames and the words are in";
+
 /// One model's share of a step: how many requests it takes and what rode with them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
@@ -40,6 +47,15 @@ pub struct Call {
 }
 
 impl Call {
+    /// The count as the log says it: `describe ×10 (+web)`, the cache said once for the whole step ([`Summary::one_line`]).
+    pub fn counted(&self) -> String {
+        let mut out = format!("{} \u{d7}{}", self.model, self.calls);
+        if self.web {
+            out.push_str(" (+web)");
+        }
+        out
+    }
+
     /// The table's own notation: `describe ×10 (+web) · cached`.
     pub fn line(&self) -> String {
         if self.calls == 0 {
@@ -76,14 +92,46 @@ impl Summary {
         self.calls.iter().map(|call| call.calls).sum()
     }
 
-    /// The step as one line: its calls joined by ` · `, empty when the step asks nobody.
+    /// The step as the log says it: its calls joined by ` · `, then which of them an unchanged ask answers from the
+    /// cache, in words. Empty when the step asks nobody. (First rewrite: each call carried the table's `· cached`, and
+    /// a first run's "retake ×3 · cached" read as answers already in hand.)
     pub fn one_line(&self) -> String {
-        self.calls
+        self.line_with(None)
+    }
+
+    /// [`Self::one_line`] with a note in front of the cache's, for a count still to come ([`COUNTED_LATER`]).
+    pub fn line_with(&self, later: Option<&str>) -> String {
+        let asked: Vec<&Call> = self.calls.iter().filter(|call| call.calls > 0).collect();
+        let line = asked
             .iter()
-            .map(Call::line)
-            .filter(|line| !line.is_empty())
+            .map(|call| call.counted())
             .collect::<Vec<_>>()
-            .join(" \u{b7} ")
+            .join(" \u{b7} ");
+        let cached: Vec<&str> = asked
+            .iter()
+            .filter(|call| call.cached)
+            .map(|call| call.model)
+            .collect();
+        let cache = match cached.len() {
+            0 => None,
+            n if n == asked.len() => Some(CACHE_NOTE.to_string()),
+            _ => Some(format!("{} {CACHE_NOTE_SOME}", cached.join(", "))),
+        };
+        let notes: Vec<String> = later.map(str::to_string).into_iter().chain(cache).collect();
+        match (line.is_empty(), notes.is_empty()) {
+            (_, true) => line,
+            (true, false) => notes.join("; "),
+            (false, false) => format!("{line} \u{2014} {}", notes.join("; ")),
+        }
+    }
+
+    /// This bill before the frames and the words exist: describe and fix left out, since what is on disk is not
+    /// what they will be asked ([`COUNTED_LATER`] says so instead).
+    pub fn before_ingest(&self) -> Self {
+        let mut out = self.clone();
+        out.calls
+            .retain(|call| !matches!(call.model, "describe" | "fix"));
+        out
     }
 
     /// The call for one model, if this step makes any.

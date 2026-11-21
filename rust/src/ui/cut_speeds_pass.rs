@@ -15,7 +15,7 @@ pub fn run_speeds_pass(window: &adw::ApplicationWindow) -> String {
     let inputs = window::pass_inputs();
     let cut_ = window::newest_review_cut();
     let out = walk_speeds(&inputs, &cut_);
-    window::land_pass(window, &out);
+    window::land_pass(window, &cut_, &out);
     out.said
 }
 
@@ -32,10 +32,9 @@ pub fn run_speeds_pass_with_reply(
     calls: &[crate::cut_speed_pass::Call],
 ) -> String {
     let inputs = window::pass_inputs();
-    let out = walk_speeds_with(&inputs, &window::newest_review_cut(), &|_, _| {
-        calls.to_vec()
-    });
-    window::land_pass(window, &out);
+    let over = window::newest_review_cut();
+    let out = walk_speeds_with(&inputs, &over, &|_, _| calls.to_vec());
+    window::land_pass(window, &over, &out);
     out.said
 }
 

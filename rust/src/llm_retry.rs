@@ -23,8 +23,20 @@ const DEATH_WORDS: [&str; 7] = [
 
 pub const GONE_REPLY: &str = "is not answering";
 
-/// The two ways `server_leg` says the USER ended a call rather than the server dying.
-const CANCELLED_CASES: [&str; 2] = ["cancelled before sending", "cancelled mid-reply"];
+/// The ways a leg says the USER ended a call rather than the server dying: before it went out, on the wire, or while
+/// it waited for its server or for §3's next try.
+const CANCELLED_CASES: [&str; 3] = [
+    "cancelled before sending",
+    "cancelled mid-reply",
+    "cancelled while waiting",
+];
+
+/// Whether a leg's failure is ⏹ ending the call — before it went out or while it was on the wire — rather than the
+/// server failing: the retry leg spends no patience on it and the step reads it as stopped.
+pub fn stopped_call(error: &str) -> bool {
+    let lower = error.to_lowercase();
+    CANCELLED_CASES.iter().any(|case| lower.contains(case))
+}
 
 /// Whether a `server_leg` failure string is a death rather than a stop dressed in the same words.
 fn leg_says_gone(lower: &str) -> bool {

@@ -452,7 +452,8 @@ fn sec_09_llm_and_tools_7_exchange_log_s6_written_at_send_streamed_into_an_open_
     // Finished: the whole file rewritten, one copy of the reply, no internal marker left.
     c.reply = "Split at 12 s".into();
     let verdict = page.complete(&c);
-    assert_eq!(verdict[1], ">>> Cut: 13 B came back in 5s", "{verdict:?}");
+    // The send line was said when the request opened; the answer starts with the verdict.
+    assert_eq!(verdict[0], ">>> Cut: 13 B came back in 5s", "{verdict:?}");
     let whole = fs::read_to_string(page.path()).unwrap();
     assert_eq!(
         whole.matches("Split at 12 s").count(),

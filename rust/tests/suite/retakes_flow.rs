@@ -31,6 +31,7 @@ fn six_lines() -> Vec<Line> {
             n,
             start: (n as f64) - 1.0,
             end: (n as f64) - 0.5,
+            ..Default::default()
         })
         .collect()
 }
@@ -51,16 +52,19 @@ fn f1_9_s1_too_few_lines_marks_nothing_but_still_writes_the_file() {
             n: 1,
             start: 0.0,
             end: 0.5,
+            ..Default::default()
         },
         Line {
             n: 2,
             start: 1.0,
             end: 1.5,
+            ..Default::default()
         },
         Line {
             n: 3,
             start: 2.0,
             end: 2.5,
+            ..Default::default()
         },
     ];
     assert!(retakes::too_few(&short), "three lines is fewer than four");
@@ -86,7 +90,8 @@ fn f1_9_s1_too_few_lines_marks_nothing_but_still_writes_the_file() {
 
 // ---- S2 ---------------------------------------------------------------------
 
-/// S2: a gap of exactly the threshold draws the pause marker; just under it draws nothing.
+/// S2: a gap of exactly the threshold draws the pause marker on its own line in front of the line; just under it draws
+/// nothing.
 /// P.machine.retakePauseSeconds
 #[test]
 fn f1_9_s2_a_pause_of_1_5_seconds_is_drawn_and_1_4_is_not() {
@@ -96,33 +101,71 @@ fn f1_9_s2_a_pause_of_1_5_seconds_is_drawn_and_1_4_is_not() {
             n: 1,
             start: 0.0,
             end: 1.0,
+            ..Default::default()
         },
         Line {
             n: 2,
             start: 2.5,
             end: 3.0,
+            ..Default::default()
         },
         Line {
             n: 3,
             start: 4.4,
             end: 5.0,
+            ..Default::default()
         },
     ];
     let brief = retakes::brief(&lines, &[]);
+    let rows: Vec<&str> = brief.lines().collect();
+    let at = rows
+        .iter()
+        .position(|row| row.trim() == "(1.5s pause)")
+        .expect("exactly 1.5 s draws the marker");
     assert!(
-        brief.contains("2 (1.5s pause)"),
-        "exactly 1.5 s draws the marker: {brief}"
+        rows[at + 1].trim_start().starts_with("2  ["),
+        "in front of the line it comes before: {brief}"
     );
-    assert!(!brief.contains("4.4"), "the raw second is never printed");
     assert!(
-        !brief.contains("3 (1.4s pause)") && !brief.contains("1.4"),
+        !brief.contains("(1.4s pause)"),
         "1.4 s is under the threshold and draws nothing: {brief}"
     );
-    assert!(brief.lines().any(|l| l == "1"), "every line is numbered");
     assert_eq!(
         naivepost::tools::retakes::RETAKE_PAUSE_SECONDS,
         1.5,
         "P.machine.retakePauseSeconds"
+    );
+}
+
+/// S2: every line carries what the retake prompt promises -- its number, its own seconds, who said it and the words
+/// ("the words themselves are the whole of the evidence"). The first rewrite sent the number alone, and the model, with
+/// no word to compare, read frames and events for eight rounds and marked nothing (11-news, 2026-11-21).
+#[test]
+fn f1_9_s2_every_line_carries_its_seconds_its_speaker_and_its_words() {
+    let lines = vec![
+        Line {
+            n: 1,
+            start: 63.6,
+            end: 75.6,
+            who: "SPEAKER_00".into(),
+            text: "und aktuell sehen wir 783".into(),
+        },
+        Line {
+            n: 2,
+            start: 75.8,
+            end: 87.5,
+            who: "SPEAKER_00".into(),
+            text: "Gigabyte, und das wächst".into(),
+        },
+    ];
+    let brief = retakes::brief(&lines, &[]);
+    assert_eq!(
+        brief.lines().collect::<Vec<_>>(),
+        [
+            "   1  [01:03.6-01:15.6] SPEAKER_00: und aktuell sehen wir 783",
+            "   2  [01:15.8-01:27.5] SPEAKER_00: Gigabyte, und das wächst",
+        ],
+        "{brief}"
     );
 }
 
@@ -135,10 +178,9 @@ fn f1_9_s2_a_source_change_inserts_the_separator() {
         .iter()
         .position(|l| *l == "--- the recording stops here; the next one begins ---")
         .expect("the separator is present verbatim");
-    assert_eq!(
-        lines[at + 1],
-        "4",
-        "it sits in front of the line that begins the new recording"
+    assert!(
+        lines[at + 1].trim_start().starts_with("4  ["),
+        "it sits in front of the line that begins the new recording: {brief}"
     );
     assert_eq!(
         retakes::SOURCE_CHANGE_LINE,
@@ -270,16 +312,19 @@ fn f1_9_s4_a_removal_under_the_minimum_is_dropped_as_a_breath() {
             n: 1,
             start: 0.0,
             end: 0.1,
+            ..Default::default()
         },
         Line {
             n: 2,
             start: 0.1,
             end: 0.2,
+            ..Default::default()
         },
         Line {
             n: 3,
             start: 5.0,
             end: 6.0,
+            ..Default::default()
         },
     ];
     let marks = Marks::new(lines.clone(), 10.0);
@@ -418,16 +463,19 @@ fn f1_9_s4_a_rephrase_is_trimmed_to_the_broken_off_tail() {
             n: 1,
             start: 0.0,
             end: 3.0,
+            ..Default::default()
         },
         Line {
             n: 2,
             start: 3.0,
             end: 6.0,
+            ..Default::default()
         },
         Line {
             n: 3,
             start: 6.0,
             end: 8.0,
+            ..Default::default()
         },
     ];
     let marks = Marks::new(lines, 20.0);
@@ -445,11 +493,13 @@ fn f1_9_s4_a_rephrase_is_trimmed_to_the_broken_off_tail() {
             n: 1,
             start: 0.0,
             end: 0.1,
+            ..Default::default()
         },
         Line {
             n: 2,
             start: 0.1,
             end: 0.2,
+            ..Default::default()
         },
     ];
     let marks = Marks::new(tiny, 20.0);
@@ -736,11 +786,13 @@ fn f1_9_s3_the_reach_rule_is_the_parameter_named_in_the_spec() {
             n: 1,
             start: 0.0,
             end: 1.0,
+            ..Default::default()
         },
         Line {
             n: 2,
             start: 200.0,
             end: 201.0,
+            ..Default::default()
         },
     ];
     let mut marks = Marks::new(far, 400.0);

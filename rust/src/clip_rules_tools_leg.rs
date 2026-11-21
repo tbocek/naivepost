@@ -29,6 +29,7 @@ pub fn run_over_batch_from(
             run: tool_loop::Run {
                 messages,
                 logs: vec![crate::tools::exhausted_log(step)],
+                notes: Vec::new(),
                 outcome: tool_loop::Outcome::Finished {
                     asked_finish: false,
                 },

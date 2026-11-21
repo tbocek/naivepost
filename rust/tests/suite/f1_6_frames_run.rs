@@ -474,10 +474,11 @@ fn f1_6_s3_frames_land_on_the_grid_restarted_at_every_change_and_the_pass_report
             .any(|line| line.starts_with("extracting frames 1/")),
         "the chunk progress never reached the run: {log:?}"
     );
+    // The recording's frames are said once, by its own line: no worker says its share beside it (11-news, 2026-11-21:
+    // "1 frames extracted (ffmpeg 0.0 s)" next to "63 frames, 3 scene changes").
     assert!(
-        log.iter()
-            .any(|line| line.contains("frames extracted (ffmpeg ") && line.contains(" s)")),
-        "ffmpeg's -progress was never parsed: {log:?}"
+        !log.iter().any(|line| line.contains("frames extracted")),
+        "a worker's share is not a line of its own: {log:?}"
     );
     // No frame extraction scales or re-times the video: the model's copies are made in F1.7.
     // (The scene sweep and S7's held-picture scan read the video small; neither writes a frame.)
@@ -493,10 +494,6 @@ fn f1_6_s3_frames_land_on_the_grid_restarted_at_every_change_and_the_pass_report
         assert!(
             !line.contains("fps="),
             "an extraction re-timed the video: {line}"
-        );
-        assert!(
-            line.contains("-progress"),
-            "an extraction reported no progress: {line}"
         );
     }
 }

@@ -94,16 +94,19 @@ fn sec_12_decisions_prepare_s1_the_mark_is_trimmed_to_a_fuzzy_matched_word_suffi
                 n: 1,
                 start: 0.0,
                 end: 4.0,
+                ..Default::default()
             },
             Line {
                 n: 2,
                 start: 4.0,
                 end: 8.0,
+                ..Default::default()
             },
             Line {
                 n: 3,
                 start: 8.0,
                 end: 12.0,
+                ..Default::default()
             },
         ],
         12.0,
@@ -185,6 +188,7 @@ fn sec_12_decisions_prepare_s3_each_case_comes_back_with_one_sentence_of_reason(
                 n: i,
                 start: f64::from(i - 1) * 2.0,
                 end: f64::from(i) * 2.0,
+                ..Default::default()
             })
             .collect(),
         40.0,
@@ -259,6 +263,7 @@ fn sec_12_decisions_prepare_s4_over_the_ceiling_finish_tells_the_total_so_marks_
                 n: i,
                 start: f64::from(i - 1) * 2.0,
                 end: f64::from(i) * 2.0,
+                ..Default::default()
             })
             .collect(),
         20.0,
@@ -548,6 +553,7 @@ fn sec_12_decisions_prepare_s12_over_the_ceiling_the_answer_itself_says_the_mark
                 n: i,
                 start: f64::from(i - 1) * 2.0,
                 end: f64::from(i) * 2.0,
+                ..Default::default()
             })
             .collect(),
         20.0,
