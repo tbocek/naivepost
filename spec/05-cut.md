@@ -224,6 +224,8 @@ flowchart TD
 
 ### F2.8 Trim
 
+⌦ on a piece of an insert laid over the footage (in hand, or under the line with nothing in hand) takes the whole insert out and gives the footage under it back, through the same removal as right-click (first rewrite: ⌦ removed the one piece, left a hole where the footage should have come back, and kept the other pieces).
+
 <sub><!-- back -->[← F2.7](#f27-add-split-remove-) · [↑ 05 Cut](#05--cut) · [all flows](11-flow-index.md#3-all-flows) · [F2.9 →](#f29-copy-paste-lane)</sub>
 
 ![Trimming the end of clip 2](img/05-trim.png)

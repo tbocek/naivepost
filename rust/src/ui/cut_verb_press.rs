@@ -51,6 +51,31 @@ pub fn press_delete_key(window: &adw::ApplicationWindow) -> cut_verbs::Outcome {
     let segs = ui::newest_review_cut().segs;
     let band = ui::selection();
     let scene = held_scene_under_line();
+    // A piece of an insert laid OVER the footage, in hand or under the line with nothing else to take: it goes whole
+    // and gives the footage under it back, through the door right-click uses (F2.8 S3). First rewrite: ⌦ removed the
+    // one piece, the footage under it did not come back and the other pieces stayed.
+    if crate::ui::cut_hand::held_effect().is_none() {
+        let piece = match crate::ui::cut_hand::held_clip_or_edge() {
+            Some(held) => Some(held),
+            None if band.is_none() => scene.clone(),
+            None => None,
+        };
+        if let Some(index) = piece
+            .and_then(|piece| segs.iter().position(|seg| *seg == piece))
+            .filter(|index| crate::cut_over_span::span_of(&segs, *index).is_some())
+        {
+            let said = crate::ui::window_insert::remove_insert_at(window, index);
+            crate::ui::cut_hand::clear_all();
+            let outcome = cut_verbs::Outcome::Applied {
+                status: said,
+                segs: ui::newest_review_cut().segs,
+                keeps_selection: false,
+                into_hand: false,
+            };
+            report_verb(window, &outcome);
+            return outcome;
+        }
+    }
     let outcome = cut_verbs::delete_verb(
         crate::ui::cut_hand::held_effect().as_ref(),
         crate::ui::cut_hand::held_clip_or_edge().as_ref(),
