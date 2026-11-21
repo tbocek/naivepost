@@ -206,6 +206,9 @@ pub fn press_transcode(
     mut log: impl FnMut(&str),
 ) -> Outcome {
     let mut out = Outcome::default();
+    if !std::path::Path::new(source).is_file() {
+        return Outcome::refusal(runs::TRANSCODE_NO_VIDEO);
+    }
     // ffmpeg refuses to write onto its own input, so encoding a file again goes through a sibling that
     // replaces it only once the encode succeeded; a failed encode leaves the video as it was.
     let in_place = source == out_path;

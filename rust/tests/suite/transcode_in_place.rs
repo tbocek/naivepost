@@ -85,3 +85,20 @@ fn a_failed_encode_leaves_the_video_as_it_was() {
         "the half-written scratch is removed"
     );
 }
+
+/// ↻ with no video on disk is refused before ffmpeg is asked (first rewrite: ffmpeg ran on a missing file and the
+/// press said the transcode failed).
+#[test]
+fn a_press_with_no_video_is_refused() {
+    let dir = crate::common::temp_dir_created("transcode-none");
+    let video = dir.join("final.mp4").display().to_string();
+    let asked = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = asked.clone();
+    let legs = legs(Box::new(move |_| {
+        seen.set(true);
+        Ok(())
+    }));
+    let out = presses::press_transcode(&video, &video, &Default::default(), &legs, |_| {});
+    assert_eq!(out.status, runs::TRANSCODE_NO_VIDEO);
+    assert!(!asked.get(), "ffmpeg was never asked");
+}

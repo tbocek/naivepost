@@ -347,6 +347,11 @@ pub const TRANSCODE_END: f64 = 0.95;
 
 /// S8: ↻ Transcode is refused while a render runs (two encodes at once halve both and progress lines would mix). `args` is what [`transcode_args`] built;
 /// an empty list means there was no file to read settings from, also refused.
+/// ↻ Transcode with no file to read: refused before ffmpeg is asked (first rewrite: ffmpeg ran and failed on it,
+/// "the transcode failed — see log").
+pub const TRANSCODE_NO_VIDEO: &str =
+    "no video to transcode yet \u{2014} \u{25b6} produces one first";
+
 pub fn transcode_plan(video: &str, args: &[String], running: bool) -> Result<(), String> {
     if running {
         return Err("wait for the current render to finish — ⊘ Cancel first".to_string());
