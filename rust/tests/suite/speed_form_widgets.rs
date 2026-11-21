@@ -168,6 +168,12 @@ fn round(app: &adw::Application) {
             trim(speed::STOP_FADE_SECONDS),
             "...and faded OFF"
         );
+        // At the line, as a volume or a label at the line is (first rewrite: the form opened at 0:00).
+        assert_eq!(
+            ui::speed_form_open().map(|form| form.t),
+            Some(42.0),
+            "the stop stands at the line"
+        );
         RAN_LINE_STOP.store(true, Ordering::SeqCst);
         window.close();
     }

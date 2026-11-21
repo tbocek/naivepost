@@ -40,7 +40,10 @@ pub fn press_speed_item(window: &adw::ApplicationWindow) -> String {
         }
         pressed => {
             // `initial` opens the form: a half-speed stretch over the marked seconds, or a stop faded on and off; its `t`/`dur` are the form's Length.
-            let fx = cut_speed::initial(pressed).unwrap_or_default();
+            let fx = match (pressed, line) {
+                (cut_speed::Pressed::StopAtLine, Some(at)) => cut_speed::initial_at_line(at),
+                (pressed, _) => cut_speed::initial(pressed).unwrap_or_default(),
+            };
             let title = cut_speed::form_title(fx.t, fx.dur);
             show_speed_form(window, &fx);
             format!("{title} \u{2014} say the rate; it lands as you choose")
