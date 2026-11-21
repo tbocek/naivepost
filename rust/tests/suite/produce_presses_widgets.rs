@@ -394,6 +394,18 @@ fn reset_counters() {
 /// Lay a plain drawn picture on disk so the print leg has a base to copy. Used by the presses that reprint
 /// without drawing first (↻ beside Title, Set Thumbnail): in a real session `thumbnail-plain.png` is what
 /// sd.cpp left behind, and headless this test leaves it there itself.
+/// Real pictures at the row's `project:produce/publish/<name>` entries: Set Thumbnail crops the one it is pressed
+/// on, and a picture that is not there is a failed press (2026-11-21), not a thumbnail taken.
+fn lay_publish_frames(names: &[&str]) {
+    let tree = session_tree();
+    for name in names {
+        let at = tree.dir().join("produce/publish").join(name);
+        std::fs::create_dir_all(at.parent().unwrap()).ok();
+        naivepost::produce_upload_print::flat_png_for_test(&at, 320, 180, 0.5)
+            .expect("a picture in the row");
+    }
+}
+
 fn lay_plain_picture() {
     let tree = session_tree();
     let plain = tree.thumbnail_plain_png();
@@ -739,7 +751,7 @@ fn point_ffmpeg_at_fake_crop() {
            *scale=*) ;;\n\
            *) exec ffmpeg -y -loglevel error \"$@\" ;;\n\
          esac\n\
-         size=${vf#scale*}; wide=${size%%:*}; rest=${size#*:}; high=${rest%%:*}\n\
+         size=${vf#*scale=}; wide=${size%%:*}; rest=${size#*:}; high=${rest%%:*}\n\
          out=\"$last\"\n\
          ffmpeg -y -loglevel error -f lavfi -i \"color=c=0x4060a0:s=${wide}x${high}:d=1\" -frames:v 1 \"$out\"\n",
     )
@@ -793,6 +805,7 @@ fn check_set_thumbnail_marks_own(root: &Path) {
     let _tree = session(root);
     let _fake = script_legs();
     lay_plain_picture();
+    lay_publish_frames(&["frame-1.jpg", "frame-2.jpg"]);
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
     // Three frames in the row, so the press has a row to keep rather than an empty one to fill.
@@ -806,7 +819,7 @@ fn check_set_thumbnail_marks_own(root: &Path) {
     ui::produce_page::refresh(&window);
     settle();
     let before = ui::produce_page::read_state().frames.len();
-    let said = press(&window, "image-set-thumbnail-2");
+    let said = press(&window, "image-set-thumbnail-1");
     assert!(
         said.starts_with("thumbnail taken from"),
         "names the picture: {said:?}"
@@ -1616,6 +1629,7 @@ fn check_taken(root: &Path) {
     let _fake = script_legs();
     // The chosen picture is the base the words print onto; lay it as if a draw had produced it earlier.
     lay_plain_picture();
+    lay_publish_frames(&["frame-1.jpg"]);
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
     // A frame in the row, so slot 0 exists and its `Set Thumbnail` button is drawn.
@@ -1646,6 +1660,19 @@ fn check_taken(root: &Path) {
         ui::produce_page::read_state().own,
         "and the choice is recorded as `own`, which is what keeps a later ↻ from painting over it"
     );
+    // A picture that cannot be cropped is not taken, though a thumbnail stands from before: the press says it
+    // failed (first rewrite: "thumbnail taken from gone.jpg" over the old picture).
+    let mut page = ui::produce_page::read_state();
+    page.frames = vec!["project:produce/publish/gone.jpg".to_string()];
+    ui::produce_page::set_state(page);
+    ui::produce_page::refresh(&window);
+    settle();
+    let said = press(&window, "image-set-thumbnail-0");
+    assert!(
+        !said.starts_with("thumbnail taken"),
+        "a missing picture is not taken: {said:?}"
+    );
+    assert_eq!(said, "the thumbnail failed \u{2014} see log");
     window.close();
     settle();
 }

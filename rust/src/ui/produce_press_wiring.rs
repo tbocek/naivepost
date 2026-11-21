@@ -84,15 +84,15 @@ fn set_thumbnail_walk(
         high,
         crate::ui::window::log_line,
     ) {
-        // With an earlier picture standing the words still go on; with none there is nothing reported as taken.
+        // The press asked for THIS picture: one that could not be cropped is not taken, whatever picture stood
+        // before, and the thumbnail stays as it was (first rewrite: with an earlier picture on disk the press went
+        // on and said "thumbnail taken from …" for the file that failed).
         crate::ui::window::log_line(&format!("!!! {why}"));
-        if !tree.thumbnail_plain_png().is_file() {
-            return crate::produce_presses::Outcome {
-                status: runs::ending("the thumbnail", "", false, false),
-                error: Some(why),
-                ..Default::default()
-            };
-        }
+        return crate::produce_presses::Outcome {
+            status: runs::ending("the thumbnail", "", false, false),
+            error: Some(why),
+            ..Default::default()
+        };
     }
     crate::produce_presses::press_set_thumbnail(path, legs, crate::ui::window::log_line)
 }
