@@ -450,17 +450,18 @@ pub fn press_effect_bar(
             let said = fx_band::picked_up(fx_record::label_of(
                 fx.effect_kind().unwrap_or(cut::EffectKind::Zoom),
             ));
+            // A pick-up changes nothing in the cut: the status line says it, the log keeps the move it ends in
+            // (first rewrite: every drag logged "picked up" and then "moved").
             if let Some(status_line) = ui::find_status(window.upcast_ref()) {
                 status_line.set_text(&said);
             }
-            ui::log_line(&said);
         }
         fx_band::Press::Kill => {
+            // `remove_effect_at` logs the removal; this only puts it on the status line.
             let said = remove_effect_at(window, index);
             if let Some(status_line) = ui::find_status(window.upcast_ref()) {
                 status_line.set_text(&said);
             }
-            ui::log_line(&said);
         }
         fx_band::Press::Dropped => {
             ui::set_held_effect(None);

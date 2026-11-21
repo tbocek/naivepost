@@ -493,11 +493,11 @@ pub fn delete_key(window: &adw::ApplicationWindow, key: gtk::gdk::Key) -> glib::
     }
     // F3.8 S3: `⌦ with an effect held removes it`; the effect comes first, as `cut_verbs::delete_verb` does.
     if crate::ui::cut_hand::held_effect().is_some() {
+        // The removal logs its own sentence; logged here too, every ⌦ said it twice (first rewrite).
         let said = ui::remove_held_effect(window);
         if let Some(status_line) = ui::find_status(window.upcast_ref()) {
             status_line.set_text(&said);
         }
-        ui::log_line(&said);
     } else {
         crate::ui::cut_verb_press::press_delete_key(window);
     }
