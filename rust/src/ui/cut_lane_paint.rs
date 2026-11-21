@@ -59,7 +59,7 @@ pub fn caption_of(effect: &Fx) -> String {
             // "silent". A rate of nought has no sound answer (§A.2's cost note says so), so it says none either.
             let suffix = match effect.snd.as_str() {
                 "" | "mute" if !effect.snd.is_empty() && effect.rate > 0.0 => " silent",
-                "pitched" => " pitched",
+                "pitch" => " pitched",
                 "own" => " \u{00b7} sound 1\u{00d7}",
                 "scene" => " \u{00b7} sound 1\u{00d7} to the scene's end",
                 _ => "",

@@ -265,6 +265,21 @@ fn f2_12_an_over_insert_resizes_by_its_edges_and_no_footage_is_lost() {
         common::click(&window, "undo-button");
         assert_eq!(cut_now(), both, "one ↶ per drag");
 
+        // Its end lands on a scene border within 8 px, as an effect's end does (first rewrite: it never snapped).
+        real_drag(
+            &band,
+            (x_of(22.0), picture_y),
+            (x_of(30.0) - 5.0, picture_y),
+            1,
+        );
+        assert_eq!(
+            span(&cut_now()),
+            (8.0, 30.0),
+            "the end snapped onto the scene's end at 30 s"
+        );
+        common::click(&window, "undo-button");
+        assert_eq!(cut_now(), both);
+
         // --- the user's opaque screenshot: a full-frame ▨ Image over a scene boundary and a gap, no scene cut ----------
         let before = cut_now();
         ui::note_place(true);

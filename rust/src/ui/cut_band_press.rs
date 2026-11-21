@@ -169,14 +169,23 @@ pub(crate) fn end(window: &adw::ApplicationWindow) {
 /// ends: an effect snapping to itself cannot be dragged (`fx_band::move_whole`). The band's move and its ends
 /// (`cut_effect_edge`) ask the same list.
 pub(crate) fn effect_snap_marks(own: &crate::cut::Fx) -> Vec<f64> {
-    let cut_ = crate::ui::window_preview::newest_review_cut();
+    span_snap_marks(
+        &crate::ui::window_preview::newest_review_cut(),
+        own.t,
+        own.t + own.dur,
+    )
+}
+
+/// The marks an edge of the item over `from..to` snaps to on `cut_`: scene and effect ends, lanes, the red line and
+/// the marked selection's two edges, never the item's own two ends. An effect's end and an insert laid over the
+/// footage share it (F3.8 S2, F2.8 S3; first rewrite: an insert's edges never snapped).
+pub(crate) fn span_snap_marks(cut_: &crate::cut::Cut, from: f64, to: f64) -> Vec<f64> {
     let playhead = ui::preview_playhead();
-    let mut marks = cut_select::snap_marks(&cut_, &cut_.lanes, playhead);
+    let mut marks = cut_select::snap_marks(cut_, &cut_.lanes, playhead);
     if let Some(marked) = ui::selection() {
         marks.push(marked.start);
         marks.push(marked.end);
     }
-    let (from, to) = (own.t, own.t + own.dur);
     marks.retain(|mark| (*mark - from).abs() > 1e-9 && (*mark - to).abs() > 1e-9);
     marks.sort_by(f64::total_cmp);
     marks.dedup_by(|a, b| (*a - *b).abs() < 1e-9);

@@ -128,7 +128,9 @@ fn every_kind_says_its_own_thing() {
         "\u{00d7}0.5 \u{00b7} sound 1\u{00d7} to the scene's end",
         "and §A.3's lane suffix after it"
     );
-    slow.snd = "pitched".into();
+    // The record stores what the form writes, `pitch` (2026-11-21: the caption looked for "pitched", a word no record
+    // carries, so a pitched speed's bar never said so).
+    slow.snd = "pitch".into();
     assert_eq!(
         paint::caption_of(&slow),
         "\u{00d7}0.5 pitched",

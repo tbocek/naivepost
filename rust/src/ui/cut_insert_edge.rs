@@ -83,7 +83,9 @@ pub(crate) fn drag_to(window: &adw::ApplicationWindow, dx: f64, last: bool) {
         return;
     };
     let geo = Geometry::of();
-    let t = geo.second_at(drag.press_x + dx);
+    let marks =
+        crate::ui::cut_band_press::span_snap_marks(&drag.base, drag.span.from, drag.span.to);
+    let t = crate::cut_select::snap(geo.second_at(drag.press_x + dx), &marks, geo.pps);
     let wall = crate::ui::window_trim_strip::session_wall();
     let floor = cut_over_span::MIN_SECONDS;
     // Bounds that never cross (`clamp` asks min <= max): a span near the tape's start or its end keeps its edge.
