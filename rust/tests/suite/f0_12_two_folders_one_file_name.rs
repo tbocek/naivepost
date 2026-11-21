@@ -43,7 +43,7 @@ fn f0_12_s2_the_same_name_from_two_folders_is_two_recordings() {
     );
     // Adding B again is the same recording: no third row, no third copy.
     let again =
-        add_sources::add(&mut project, &root, &dir, &[b.clone()], true).expect("added again");
+        add_sources::add(&mut project, &root, &dir, std::slice::from_ref(&b), true).expect("added again");
     assert_eq!(again.added, 0, "{:?}", project.sources);
     assert!(!sources.join("GX010001-3.MP4").exists());
 }
