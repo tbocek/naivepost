@@ -681,6 +681,7 @@ pub(crate) mod _sec_12_walk_back_fixture;
 mod f0_12_two_folders_one_file_name;
 mod f0_2_the_run_button_is_not_a_video_play;
 mod f0_3_s3_stop_reaches_the_call_on_the_wire;
+mod f1_10_s3_a_dead_server_is_asked_one_join_only;
 mod f1_9_retake_marks_are_on_the_session_clock;
 mod f2_14_s2a_a_run_hears_every_recording_it_shows;
 mod f2_14_s2b_the_passes_land_onto_the_cut_on_screen;

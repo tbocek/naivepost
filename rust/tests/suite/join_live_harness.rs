@@ -267,7 +267,7 @@ pub fn point_at(port_url: &str) -> String {
 static FIXTURES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Write one lane's `words.json`: each word one second long, word `n` spanning `n .. n+1`.
-fn seed_words(tree: &Tree, lane: &str, words: &[&str]) {
+pub fn seed_words(tree: &Tree, lane: &str, words: &[&str]) {
     let doc = WordsDoc {
         text: words.join(" "),
         words: words

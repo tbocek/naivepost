@@ -491,10 +491,18 @@ fn seams_pass(
     let mut from_cache = 0usize;
     // Joins whose every ask ended without a usable answer: kept as recorded and said loudly at the end, since quietly keeping every stumble reads like finding none.
     let mut unanswered = 0usize;
+    // §09 §2 S8: the first join no answer reached (server down, refusing after §3's patience, ⏹) ends the asking; the
+    // joins left stay as recorded and are asked on the next run. First rewrite: every join after it dialled the same
+    // dead server again, each through §3's patience.
+    let mut gone: Option<usize> = None;
     for (index, seam) in seams.iter().enumerate() {
         let k = index + 1;
         // What the joins before this one said goes out now, before this one is asked.
         flush(&pass.logs);
+        if gone.is_some() {
+            unanswered += 1;
+            continue;
+        }
         // Each join is a thinking ask that can take minutes: say which one, so the bar moves and the status names it.
         reached(
             index as f64 / n as f64,
@@ -604,6 +612,7 @@ fn seams_pass(
                         pass.logs
                             .push(joins::refusal_line(k, &reason, "nothing removed there"));
                         unanswered += 1;
+                        gone = Some(k);
                         break;
                     }
                     let tail = asking.refused();
@@ -624,6 +633,9 @@ fn seams_pass(
                 }
             }
         }
+    }
+    if let Some(k) = gone.filter(|k| *k < n) {
+        pass.logs.push(server_gone_log(k, n));
     }
     if unanswered > 0 {
         pass.logs.push(unanswered_log(unanswered, n));
@@ -712,6 +724,11 @@ pub const JOIN_PREFIX: &str = ">>> text edit:";
 pub const WIDE_WORDS: usize = 60;
 
 /// The pass's loud line when joins ended with no usable answer: they are kept as recorded, stumbles and all.
+/// The line for the joins a dead server left unasked: kept as recorded, asked on the next run.
+pub fn server_gone_log(k: usize, n: usize) -> String {
+    format!("!!! text edit: no answer reached join {k} -- joins {} to {n} are kept as recorded and asked on the next run", k + 1)
+}
+
 pub fn unanswered_log(unanswered: usize, n: usize) -> String {
     format!("!!! text edit: {unanswered} of {n} join(s) got no usable answer -- kept as recorded")
 }

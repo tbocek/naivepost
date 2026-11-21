@@ -297,6 +297,8 @@ S1 Runs as the fix stage's merge row ([F1.8](#f18-fix-the-transcripts-blocks-of-
 
 ### F1.10 Repair the joins
 
+The first join no answer reached (the server down, refusing after [09 §3](09-llm-and-tools.md#3-retries-f62)'s patience, or ⏹) ends the asking: the joins after it stay as recorded and are asked on the next run, said once ("!!! text edit: no answer reached join K -- joins K+1 to N are kept as recorded and asked on the next run") ([09 §2](09-llm-and-tools.md#2-tool-protocol-f61) S8; first rewrite: every later join dialled the same dead server again, each through §3's patience).
+
 <sub><!-- back -->[← F1.9](#f19-mark-retakes) · [↑ 04 Prepare](#04--prepare) · [all flows](11-flow-index.md#3-all-flows) · [F1.11 →](#f111-place-the-edges-of-a-mark)</sub>
 
 ```mermaid
