@@ -147,6 +147,75 @@ pub struct Sample {
     pub hf: f64,
 }
 
+/// How deep a zoom is before its window is wholly the output's shape on the picture ([`window_on_picture`]): from the
+/// whole frame at rest (hf 1) the window moves to it linearly, so a glide never jumps.
+pub const SHAPED_BY_HF: f64 = 0.75;
+
+/// §06 §4, answer A (2026-11-21): where a zoom looks when the output's shape is not the recording's, a 9:16 short cut
+/// from 16:9 footage. The window is the OUTPUT's shape, `hf` of the picture's height (narrowed to fit its width), centred
+/// on (cx, cy) of the picture and kept inside it, so the zoomed frame is all picture and fills the output; the bars a
+/// letterboxed frame carries are never zoomed into. Returns `(x, y, w, h)` in the picture's own units, `pic` its size.
+pub fn window_on_picture(
+    cx: f64,
+    cy: f64,
+    hf: f64,
+    pic: (f64, f64),
+    out_a: f64,
+) -> (f64, f64, f64, f64) {
+    let mut h = hf.clamp(0.0, 1.0) * pic.1;
+    let mut w = h * out_a;
+    if w > pic.0 {
+        w = pic.0;
+        h = w / out_a;
+    }
+    let x = (cx * pic.0 - w / 2.0).clamp(0.0, (pic.0 - w).max(0.0));
+    let y = (cy * pic.1 - h / 2.0).clamp(0.0, (pic.1 - h).max(0.0));
+    (x, y, w, h)
+}
+
+/// How far a zoom of depth `hf` has moved from the whole frame toward [`window_on_picture`]: 0 at rest, 1 from
+/// [`SHAPED_BY_HF`] deeper.
+pub fn shaped_weight(hf: f64) -> f64 {
+    ((1.0 - hf.min(1.0)) / (1.0 - SHAPED_BY_HF)).clamp(0.0, 1.0)
+}
+
+/// The render's camera samples moved onto the picture inside the output frame ([`window_on_picture`]): the frame holds
+/// the recording fitted inside it (bars where the shapes differ), and the camera chain measures its window on that
+/// frame. Unchanged where the output is the recording's shape. First rewrite: the window was measured on the frame,
+/// bars included, so a 9:16 zoom magnified the blurred bars with the picture between them.
+pub fn onto_picture(samples: &[Sample], src: (i32, i32), frame: (i32, i32)) -> Vec<Sample> {
+    let (sw, sh) = (f64::from(src.0), f64::from(src.1));
+    let (fw, fh) = (f64::from(frame.0), f64::from(frame.1));
+    if sw <= 0.0 || sh <= 0.0 || fw <= 0.0 || fh <= 0.0 {
+        return samples.to_vec();
+    }
+    let out_a = fw / fh;
+    if (sw / sh - out_a).abs() < 1e-3 {
+        return samples.to_vec();
+    }
+    let scale = (fw / sw).min(fh / sh);
+    let (pw, ph) = (sw * scale, sh * scale);
+    let (px, py) = ((fw - pw) / 2.0, (fh - ph) / 2.0);
+    samples
+        .iter()
+        .map(|sample| {
+            let (x, y, w, h) = window_on_picture(sample.cx, sample.cy, sample.hf, (pw, ph), out_a);
+            let k = shaped_weight(sample.hf);
+            // From the whole frame (0, 0, fw, fh) to the window on the picture: both the output's shape, so every step is.
+            let left = k * (px + x);
+            let top = k * (py + y);
+            let wide = fw + k * (w - fw);
+            let high = fh + k * (h - fh);
+            Sample {
+                t: sample.t,
+                cx: (left + wide / 2.0) / fw,
+                cy: (top + high / 2.0) / fh,
+                hf: high / fh,
+            }
+        })
+        .collect()
+}
+
 /// §4 (2026-11-20): how far apart a glide is sampled. A glide is a curve (eased, and even in how close the picture
 /// is: `fx_zoom::camera_at`), so the straight lines between samples must be short to follow it: one frame at 30.
 pub const GLIDE_SAMPLE_SECONDS: f64 = 1.0 / 30.0;

@@ -704,6 +704,7 @@ mod prepare_stage_shares;
 mod prop_cut_math;
 mod sec_03_shell_7_the_page_is_named_for_its_day;
 pub(crate) mod sec_06_effects_3_flows_s1_shared;
+mod sec_06_effects_4_a_zoom_in_a_short_is_all_picture;
 mod sec_06_effects_4_burned_cues_ride_over_the_camera;
 mod sec_06_effects_9_a_zoom_is_framed_on_the_camera_shown_widgets;
 mod sec_06_effects_9_the_preview_frames_a_zoom_on_its_own_camera;

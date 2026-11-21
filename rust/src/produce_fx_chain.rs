@@ -40,6 +40,8 @@ pub fn for_clip(clip: &Clip, fx: &[Fx], src: (i32, i32), scratch: &Path) -> Buil
     if let Some(line) = capped {
         built.logs.push(line);
     }
+    // §06 §4 A: a zoom looks at the picture in the output's shape, never into the bars around it.
+    let samples = render_fx::onto_picture(&samples, src, clip.frame);
     // A parked camera that looks at the full frame needs no crop+scale (§4's static branch is a CROP).
     if !samples.is_empty() && (!render_fx::is_static(&samples) || !fills_frame(&samples[0])) {
         let rate = if clip.rate > 0.0 { clip.rate } else { 1.0 };

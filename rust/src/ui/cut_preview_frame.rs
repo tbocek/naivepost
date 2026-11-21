@@ -292,6 +292,39 @@ pub fn observe(frame: &Frame, live: Option<f64>) -> Observed {
 
 /// The rectangle the camera keeps, in px of the fitted box; §2 dims everything outside. A camera is a fraction OF THE FOOTAGE ([`fx_zoom::Camera`]: `hf`, `cx`/`cy`), converted like [`crate::fx_text::Box_::to_px`], so `fit` ([`fit_size`]) is carried in. A rect falling outside is clamped.
 pub fn camera_rect_px(camera: &Camera, fit: (f64, f64)) -> (f64, f64, f64, f64) {
+    camera_rect_px_shaped(camera, fit, output_aspect())
+}
+
+/// The output's shape, width over height, when the cut has one of its own; `None` for the recording's (§06 §4).
+fn output_aspect() -> Option<f64> {
+    let aspect = crate::ui::window::newest_review_cut().aspect;
+    if aspect.is_empty() || aspect == crate::fx_aspect::SOURCE {
+        return None;
+    }
+    // The ratio itself: the box is measured on any picture, and compared with the real one beside it.
+    let (w, h) = crate::render_fx::frame_box(&aspect, 1600, 1600);
+    (h > 0).then(|| f64::from(w) / f64::from(h))
+}
+
+/// [`camera_rect_px`] with the output's shape: where it is not the picture's, the zoom's window is the output's shape on
+/// the picture, as the render frames it ([`crate::render_fx::window_on_picture`]), moving there from the whole picture as
+/// the zoom deepens. The same rule as the render, so the preview shows what the finished short will (§06 §4, answer A).
+pub fn camera_rect_px_shaped(
+    camera: &Camera,
+    fit: (f64, f64),
+    out_a: Option<f64>,
+) -> (f64, f64, f64, f64) {
+    if let Some(out_a) = out_a.filter(|a| fit.1 > 0.0 && (a - fit.0 / fit.1).abs() > 1e-3) {
+        let (x, y, w, h) =
+            crate::render_fx::window_on_picture(camera.cx, camera.cy, camera.hf, fit, out_a);
+        let k = crate::render_fx::shaped_weight(camera.hf);
+        return (
+            k * x,
+            k * y,
+            (fit.0 + k * (w - fit.0)).max(1.0),
+            (fit.1 + k * (h - fit.1)).max(1.0),
+        );
+    }
     let share = camera.hf.min(1.0);
     let w = share * fit.0;
     let h = share * fit.1;
