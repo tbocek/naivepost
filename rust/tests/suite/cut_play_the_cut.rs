@@ -423,7 +423,10 @@ fn f2_2_s5_speed_plays_flat_stops_show_their_still_volume_applies() {
         }],
         ..Default::default()
     };
-    assert!(cut_play::shows_a_still(&short, 4.4), "inside the half second");
+    assert!(
+        cut_play::shows_a_still(&short, 4.4),
+        "inside the half second"
+    );
     assert!(
         !cut_play::shows_a_still(&short, 4.7),
         "past it the picture moves again, where the video's does"
