@@ -2,8 +2,8 @@
 //! closing the window with changes not saved asks "Discard your changes to ‹name›?", Keep editing the default. First
 //! rewrite: the edits were dropped without a word.
 
-use gtk4 as gtk;
 use adw::prelude::*;
+use gtk4 as gtk;
 use naivepost::profile;
 
 use crate::common;

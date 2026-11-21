@@ -526,6 +526,8 @@ S1 **When.** The first stage of ▶ Prepare, before frames and speech, since eve
 
 ### F1.15 A video whose own sound is off hears the separate recording (new)
 
+A row that is given another recording's sound, or taken off it, is transcribed again, and everything made from its old transcript goes with it: the decode, the recogniser's and aligner's files, the fixer's `transcript.fixed.tsv` / `commentary.fixed.tsv` and the `subtitles.srt` cut from them (first rewrite: the fixed copies stayed, so the merge read the old conversation beside the new one and `session.tsv` held it three times).
+
 <sub><!-- back -->[← F1.14](#f114-line-the-recordings-up-by-sound-new) · [↑ 04 Prepare](#04--prepare) · [all flows](11-flow-index.md#3-all-flows) · [F1.16 →](#f116-who-is-who-new)</sub>
 
 An interview filmed by two cameras with one recorder on the table has its sound in the recorder's file; the cameras' own sound is a guide track, and on the interview this was written for it was the damaged one ([F1.14](#f114-line-the-recordings-up-by-sound-new) S4). Left as it is, every source is heard ([F1.3](#f13-per-source-audio--text--word-times--speakers--segments) S0): an hour of talk is transcribed three times and is in the session three times, while the recorder's file, a row that is not footage, is in no picture's sound at all: a separate recording is heard only once a person gives it a lane ([05 F2.5](05-cut.md#f25-hush-and-mix-what-the-preview-hears)), and a lane's player is started to the tenth of a second, too coarse for lips.

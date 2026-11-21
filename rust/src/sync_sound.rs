@@ -854,8 +854,14 @@ pub fn mix_args(
 }
 
 /// The sound-derived files of one row: gone when the sound it was transcribed from is.
-fn forget_transcript(tree: &Tree, base: &str) {
+/// Everything a recording's transcript was made into, so it is made again under its new sound: the decode, the
+/// recogniser's and aligner's files, and the fixer's copies with the subtitles cut from them (first rewrite: the fixed
+/// copies stayed, so the merge read the old conversation beside the new one and `session.tsv` held it three times).
+pub fn forget_transcript(tree: &Tree, base: &str) {
     for file in [
+        tree.transcript_fixed_tsv(base),
+        tree.commentary_fixed_tsv(base),
+        tree.subtitles_srt(base),
         tree.voice16k_wav(base),
         tree.input_dir(base).join("voice16k.clock"),
         tree.words_json(base),
