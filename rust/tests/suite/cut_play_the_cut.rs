@@ -411,6 +411,23 @@ fn f2_2_s5_speed_plays_flat_stops_show_their_still_volume_applies() {
         ),
         "a clip with no speed effect never shows a still"
     );
+    // §06 F3.3: a short stop holds for its own length, as the render holds it (first rewrite: two seconds at least).
+    let short = Cut {
+        segs: vec![plain.clone()],
+        fx: vec![naivepost::cut::Fx {
+            kind: "speed".into(),
+            t: 4.0,
+            dur: 0.5,
+            rate: 0.0,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    assert!(cut_play::shows_a_still(&short, 4.4), "inside the half second");
+    assert!(
+        !cut_play::shows_a_still(&short, 4.7),
+        "past it the picture moves again, where the video's does"
+    );
 
     assert!(
         cut_play::volume_applies(&sped) && cut_play::volume_applies(&plain),

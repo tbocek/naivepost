@@ -238,12 +238,11 @@ pub fn cut_clock_note() -> &'static str {
 /// because this is the module whose rule reads it; [`crate::cut_speed`] owns the rates themselves.
 pub const FLAT_RATE: f64 = 1.0;
 
+/// §06 F3.3: a stop holds the frame for its own length, the seconds the render holds it for (first rewrite: at least
+/// [`crate::cut_speed::STOP_SECONDS`], so a 0.5 s stop stood 2 s in ▶✂ and half a second in the video).
 pub fn shows_a_still(cut: &Cut, session_t: f64) -> bool {
     cut.fx.iter().any(|fx| {
-        fx.kind == "speed"
-            && fx.rate == 0.0
-            && session_t >= fx.t
-            && session_t < fx.t + fx.dur.max(crate::cut_speed::STOP_SECONDS)
+        fx.kind == "speed" && fx.rate == 0.0 && session_t >= fx.t && session_t < fx.t + fx.dur
     })
 }
 
