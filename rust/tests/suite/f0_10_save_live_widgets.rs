@@ -172,6 +172,31 @@ fn check_rename_moves_the_window_too(app: &adw::Application) {
         ui::window_logs()
     );
     assert_eq!(status(&window).text().as_str(), SAVED);
+    // The next launch opens the renamed folder from this root, and the header names it now. First rewrite: the
+    // remembered pair still named jan.naivepost, gone, so the next launch opened a blank session, and the header
+    // kept the old path until a tab switch.
+    let paths = naivepost::settings::from_environment().expect("the run's own settings folder");
+    let conf = naivepost::settings::read(&paths).expect("the settings read back");
+    let root_key = std::env::current_dir().unwrap().display().to_string();
+    assert_eq!(
+        conf.projects.get(&root_key).map(String::as_str),
+        Some(
+            feb.join(project::PROJECT_FILE)
+                .display()
+                .to_string()
+                .as_str()
+        ),
+        "the remembered project for this root is the renamed one: {:?}",
+        conf.projects
+    );
+    let title = ui::window_doors::project_title_of()
+        .expect("the header's title")
+        .text()
+        .to_string();
+    assert!(
+        title.contains("feb"),
+        "the header names the renamed folder: {title}"
+    );
 
     // And the SECOND save goes to the new folder: same name as it now is, so nothing moves again and
     // no second `>>> moved` line appears. This is the whole point of remembering the folder — without

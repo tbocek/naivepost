@@ -212,6 +212,8 @@ S0 Refused during a run ("stop the run first — opening another project would l
 
 ### F0.10 Save as
 
+A save, renaming or not, makes the saved folder this root's remembered project, as an Open does, and repaints the header with its name (first rewrite: a renaming Save did neither, so the header kept the old path until a tab switch, and the next launch found a remembered folder that was gone and opened a blank session).
+
 <sub><!-- back -->[← F0.9](#f09-open-a-project) · [↑ 03 The shell](#03--the-shell-window-tabs-run-bar-log-settings-projects) · [all flows](11-flow-index.md#3-all-flows) · [F0.11 →](#f011-rescan)</sub>
 
 ```mermaid
