@@ -102,3 +102,72 @@ fn a_press_with_no_video_is_refused() {
     assert_eq!(out.status, runs::TRANSCODE_NO_VIDEO);
     assert!(!asked.get(), "ffmpeg was never asked");
 }
+
+/// ↻ keeps every track: two subtitle languages in, two out, with their tags (first rewrite: ffmpeg's default pick
+/// kept the first subtitle stream only). Runs the real ffmpeg on a one-second file.
+#[test]
+fn a_transcode_keeps_every_subtitle_track() {
+    let dir = crate::common::temp_dir_created("transcode-tracks");
+    let srt = |name: &str, text: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("1\n00:00:00,000 --> 00:00:00,800\n{text}\n")).unwrap();
+        path.display().to_string()
+    };
+    let (en, de) = (srt("en.srt", "hello"), srt("de.srt", "hallo"));
+    let source = dir.join("final.mp4").display().to_string();
+    let made = std::process::Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=64x36:d=1",
+        ])
+        .args(["-f", "lavfi", "-t", "1", "-i", "anullsrc=r=48000:cl=stereo"])
+        .args(["-i", &en, "-i", &de])
+        .args(["-map", "0:v", "-map", "1:a", "-map", "2:s", "-map", "3:s"])
+        .args(["-c:v", "libx264", "-c:a", "aac", "-c:s", "mov_text"])
+        .args([
+            "-metadata:s:s:0",
+            "language=eng",
+            "-metadata:s:s:1",
+            "language=deu",
+        ])
+        .arg(&source)
+        .status()
+        .expect("ffmpeg runs");
+    assert!(made.success(), "the two-track video was made");
+    let out = dir.join("again.mp4").display().to_string();
+    let args = runs::transcode_args(&source, &out, &Default::default());
+    let ran = std::process::Command::new(&args[0])
+        .args(&args[1..])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("ffmpeg runs");
+    assert!(ran.success(), "the transcode ran: {args:?}");
+    let probe = std::process::Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "s",
+            "-show_entries",
+            "stream_tags=language",
+        ])
+        .args(["-of", "csv=p=0", &out])
+        .output()
+        .expect("ffprobe runs");
+    let langs = String::from_utf8_lossy(&probe.stdout).to_string();
+    let found: Vec<&str> = langs
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    assert_eq!(
+        found,
+        vec!["eng", "deu"],
+        "both subtitle tracks, in order, tagged: {langs:?}"
+    );
+}

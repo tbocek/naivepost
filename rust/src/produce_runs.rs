@@ -372,6 +372,20 @@ pub fn transcode_args(source: &str, out: &str, settings: &Produce) -> Vec<String
         "-i".into(),
         source.to_string(),
     ];
+    // Every track the video carries, not ffmpeg's pick of one per kind: the picture, each sound and each language's
+    // subtitles, which keep their language tags (first rewrite: no `-map`, so only the first subtitle stream
+    // survived). WebM carries no srt track (the render gives it none), so there the subtitles stay out.
+    argv.extend(["-map".into(), "0:v:0".into(), "-map".into(), "0:a?".into()]);
+    if settings.container == Container::Webm {
+        argv.push("-sn".into());
+    } else {
+        argv.extend([
+            "-map".into(),
+            "0:s?".into(),
+            "-c:s".into(),
+            crate::produce_render::subtitle_codec(settings.container).into(),
+        ]);
+    }
     // No -ss: this file is the whole thing, seeked or not.
     argv.extend(crate::produce_render::codec_args(settings));
     argv.extend(crate::produce_render::frame_rate_args(
