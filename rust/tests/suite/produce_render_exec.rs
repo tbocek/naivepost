@@ -2002,3 +2002,65 @@ fn f5_2_s5_a_heard_lane_is_mixed_into_the_bed() {
         "a clip with no seam where its sound rejoins the picture is not dipped: {graph}"
     );
 }
+
+/// F5.2 S6: a ⏹ that ends the encoder is a stop, not the encoder's failure, at every tool step (an encode, the join,
+/// the mux); an encoder that dies with no ⏹ is still the failure. First rewrite: a stop during an encode ended the
+/// run with "production failed".
+#[test]
+fn f5_2_s6_a_stop_that_ends_the_encoder_is_a_stop() {
+    for (tag, dies_at) in [("stop-encode", 0usize), ("stop-join", 2), ("stop-mux", 3)] {
+        for pressed in [true, false] {
+            let (tree, run) = run_over(
+                tag,
+                vec![common::seg(0.0, 10.0), common::seg(10.0, 20.0)],
+                vec![],
+                Default::default(),
+                "",
+            );
+            let stopped = Rc::new(std::cell::Cell::new(false));
+            let spawned = Rc::new(std::cell::Cell::new(0usize));
+            let (stop_asked, stop_set) = (stopped.clone(), stopped.clone());
+            let made = exec::run_render(
+                &run,
+                &tree,
+                &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+                |_line| {},
+                |_line| Ok(()),
+                move |_at, _which| !stop_asked.get(),
+                move |command: &exec::Command| {
+                    let n = spawned.get();
+                    spawned.set(n + 1);
+                    if n == dies_at {
+                        // ⏹ ends the child; with no ⏹ it died on its own.
+                        stop_set.set(pressed);
+                        return Err("ffmpeg exited with signal 9".to_string());
+                    }
+                    if let Some(out) = command.argv.last() {
+                        let path = Path::new(out);
+                        if let Some(dir) = path.parent() {
+                            let _ = std::fs::create_dir_all(dir);
+                        }
+                        let _ = std::fs::write(path, b"a rendered file");
+                    }
+                    Ok(())
+                },
+            );
+            let ending = flow::finish(&flow::Halves {
+                words_ok: true,
+                words_reason: None,
+                render_ok: made.ok,
+                tag_ok: made.tag_ok,
+                stopped: made.stopped,
+                seconds: made.seconds,
+                size: made.size.clone(),
+            });
+            if pressed {
+                assert!(made.stopped, "{tag}: a ⏹ is a stop");
+                assert_eq!(ending.status, render::stopped_log(), "{tag}");
+            } else {
+                assert!(!made.stopped && !made.ok, "{tag}: no ⏹ is a failure");
+                assert_eq!(ending.status, render::failure_log(), "{tag}");
+            }
+        }
+    }
+}

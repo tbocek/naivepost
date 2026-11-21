@@ -300,10 +300,8 @@ pub fn render_half(
         crate::ui::produce_page_rows::render_checkpoint,
         crate::ui::produce_languages::spawn,
     );
-    // A stopped or failed render says so in the log with the spec's own line, besides the ending's status word.
-    if let Some(why) = crate::ui::produce_page_rows::render_failure_note(&render) {
-        crate::ui::window::log_line(&crate::produce_flow::failed_log(&why));
-    }
+    // A failed render's reason is `run_render`'s own "produce FAILED: <why>" line, said once (first rewrite: a second
+    // line followed it with the file's size as the reason, "produce FAILED: 212 MB").
     render
 }
 

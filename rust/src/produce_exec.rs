@@ -906,7 +906,12 @@ where
             Ok(()) => ran.encoded.push(encode.stem.clone()),
             Err(why) => {
                 crate::run_stages::encoding_done();
-                ran.failed = Some(format!("clip {}: {why}", encode.stem));
+                ended_early(
+                    &mut ran,
+                    &mut ask,
+                    "while encoding",
+                    format!("clip {}: {why}", encode.stem),
+                );
                 return ran;
             }
         }
@@ -933,7 +938,12 @@ where
         }
         log(&join.log);
         if let Err(why) = spawn(join) {
-            ran.failed = Some(format!("{}: {why}", render::JOINING));
+            ended_early(
+                &mut ran,
+                &mut ask,
+                render::JOINING,
+                format!("{}: {why}", render::JOINING),
+            );
             return ran;
         }
         ran.joined = true;
@@ -1041,7 +1051,7 @@ where
         },
         Err(why) => {
             let _ = std::fs::remove_file(&muxing);
-            ran.failed = Some(format!("mux: {why}"));
+            ended_early(&mut ran, &mut ask, "while muxing", format!("mux: {why}"));
             return ran;
         }
     }
@@ -1116,6 +1126,20 @@ fn human_size(bytes: u64) -> String {
         return format!("{} KB", bytes.div_ceil(1024));
     }
     format!("{} MB", (bytes + MIB / 2) / MIB)
+}
+
+/// F5.2 S6: a tool step that ended without finishing. A ⏹ ends the encoder it runs under, and that is a stop, said
+/// as one ("production stopped"), not the encoder's failure; anything else is the failure `why`. First rewrite: a
+/// stop during an encode, the join or the mux read "production failed".
+fn ended_early<FAsk>(ran: &mut Ran, ask: &mut FAsk, during: &'static str, why: String)
+where
+    FAsk: FnMut(At, &'static str) -> bool,
+{
+    if ask(At::BeforeTools, during) {
+        ran.failed = Some(why);
+    } else {
+        ran.stopped_at = Some(during);
+    }
 }
 
 /// The program every tool step runs, via PATH. §10 gives no `P.machine.*` row for a path, so this is the one place the name is written.
