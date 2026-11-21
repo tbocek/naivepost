@@ -5,8 +5,16 @@ use naivepost::degraded::tools_refused;
 
 #[test]
 fn f6_1_s5_a_broken_server_is_no_tools_refusal() {
-    assert!(!tools_refused("at http://127.0.0.1:8080 answered 500: tool call parse failed"));
-    assert!(!tools_refused("at http://127.0.0.1:8080 answered 503: tools backend busy"));
-    assert!(tools_refused("at http://127.0.0.1:8080 answered 400: tools are not supported"));
-    assert!(tools_refused("at http://127.0.0.1:8080 answered 501: tool calling not implemented"));
+    assert!(!tools_refused(
+        "at http://127.0.0.1:8080 answered 500: tool call parse failed"
+    ));
+    assert!(!tools_refused(
+        "at http://127.0.0.1:8080 answered 503: tools backend busy"
+    ));
+    assert!(tools_refused(
+        "at http://127.0.0.1:8080 answered 400: tools are not supported"
+    ));
+    assert!(tools_refused(
+        "at http://127.0.0.1:8080 answered 501: tool calling not implemented"
+    ));
 }
