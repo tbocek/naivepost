@@ -41,12 +41,21 @@ fn f0_12_where_it_runs_the_copy_returns_with_the_run_open() {
             Some(naivepost::run::Step::Prepare),
             "the copy stands as the run while its bytes go down"
         );
+        // And the bar shows it: ⏹ is live for the copy (2026-11-21: never repainted, ⏹ stayed grey).
+        assert!(
+            ui::stop_button(&window).expect("⏹").is_sensitive(),
+            "⏹ can stop the copy"
+        );
         assert!(
             ui::session_sources().is_empty(),
             "no row before its file has landed"
         );
         common::settle_workers();
         assert_eq!(ui::running_step(), None, "the copy ended its own run");
+        assert!(
+            !ui::stop_button(&window).expect("⏹").is_sensitive(),
+            "and the bar is idle again"
+        );
         assert_eq!(
             ui::session_sources(),
             ["project:sources/2026-10-18 19-21-52.mkv"],

@@ -488,6 +488,9 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
         log_expanded: true,
         sources: run::snapshot_sources(&session.borrow()),
     });
+    // The bar says it: ⏸/⏹ live for the copy, as for any run (first rewrite: the bar was never repainted, so ⏹ stayed
+    // grey through a copy of gigabytes and ▶ still looked pressable).
+    repaint_run_bar(window, &bar);
     // One job on the first track; each file is one task, so the tooltip counts the pick, not survivors.
     queue.borrow_mut().job(TRACK_IMPORT, IMPORT_JOB, 0, 0);
     queue.borrow_mut().push(TRACK_IMPORT, files.len(), "file");
@@ -529,12 +532,14 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
         }
     };
     let finish = {
+        let window = window.clone();
         move |copied: Result<bool, String>| {
             queue.borrow_mut().done(TRACK_IMPORT, 1.0);
             // Set the status by hand: `end_run` clears it, and this flow needs it for S5's sentence.
             bar.borrow_mut().running = None;
             bar.borrow_mut().stop_flag = false;
             crate::cancel_leg::clear();
+            repaint_run_bar(&window, &bar);
             match copied {
                 Ok(stopped) => {
                     let (went_in, already) = counted.get();
@@ -835,4 +840,21 @@ pub(crate) fn remember_opened(
                 .map(|_| open_project::remember(&mut projects, root, file))
         },
     )
+}
+
+/// Paint ▶, ⏹ and ↺ from `bar` as it stands, the face every run's own press paints.
+fn repaint_run_bar(window: &adw::ApplicationWindow, bar: &Rc<RefCell<run::RunBar>>) {
+    let (Some(play), Some(stop_)) = (
+        crate::ui::window::play_button(window),
+        crate::ui::window::stop_button(window),
+    ) else {
+        return;
+    };
+    crate::ui::window::paint_run_bar(
+        &play,
+        &stop_,
+        &bar.borrow(),
+        crate::ui::window::state(window).page,
+        crate::ui::window::preview_player().transport,
+    );
 }
