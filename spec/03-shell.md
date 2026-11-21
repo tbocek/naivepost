@@ -237,6 +237,8 @@ S1 Refused during a run ("stop the run first — saving under a new name moves t
 
 ### F0.11 Rescan
 
+The sources list on Prepare is drawn again from the pruned session, so a row dropped from it is gone from the screen too (first rewrite: the list was never redrawn, and every row button below a dropped row acted on the wrong source).
+
 <sub><!-- back -->[← F0.10](#f010-save-as) · [↑ 03 The shell](#03--the-shell-window-tabs-run-bar-log-settings-projects) · [all flows](11-flow-index.md#3-all-flows) · [F0.12 →](#f012-add-sources-from-prepare)</sub>
 
 ```mermaid

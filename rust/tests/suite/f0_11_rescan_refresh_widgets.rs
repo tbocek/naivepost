@@ -37,6 +37,8 @@ fn window_round() {
         RAN_WRITEBACK.store(true, Ordering::SeqCst);
         check_slot_1_persisted(app);
         RAN_SLOT1.store(true, Ordering::SeqCst);
+        check_a_file_gone_while_open_leaves_the_list(app);
+        RAN_REDRAWN.store(true, Ordering::SeqCst);
     });
 }
 
@@ -45,6 +47,7 @@ static RAN_CUT: AtomicBool = AtomicBool::new(false);
 static RAN_NARRATE: AtomicBool = AtomicBool::new(false);
 static RAN_WRITEBACK: AtomicBool = AtomicBool::new(false);
 static RAN_SLOT1: AtomicBool = AtomicBool::new(false);
+static RAN_REDRAWN: AtomicBool = AtomicBool::new(false);
 
 /// The session folder of a check's own root. `startup::session_dir(cwd)` is what the shell resolves
 /// the session to, so every check pins cwd to a root named after ITSELF: a pid-only name is shared by
@@ -395,6 +398,30 @@ fn check_pruned_list_written_back(app: &adw::Application) {
     .ok();
 }
 
+/// F0.11: a file that goes while the window is open is dropped by ⟳ Rescan from the list on screen too: a row left
+/// drawn for it sent every row button below it to the wrong source (first rewrite: the list was never redrawn).
+fn check_a_file_gone_while_open_leaves_the_list(app: &adw::Application) {
+    let (dir, _tree) = plant("f11-redrawn");
+    fs::write(dir.join("sources/gone.mkv"), b"video").expect("there when the window opens");
+    let window = prepare_window(app, &dir);
+    common::settle();
+    let before = naivepost::ui::source_rows_refresh::drawn_rows(&window);
+    assert_eq!(before, 2, "both rows drawn at the start");
+    fs::remove_file(dir.join("sources/gone.mkv")).expect("gone while the window is open");
+    press_rescan(&window);
+    common::settle();
+    assert_eq!(
+        naivepost::ui::source_rows_refresh::drawn_rows(&window),
+        1,
+        "the list on screen is the pruned one"
+    );
+    retire(window);
+    fs::remove_dir_all(naivepost::startup::session_dir(
+        &std::env::current_dir().unwrap(),
+    ))
+    .ok();
+}
+
 /// S1's other half through the button: the row on voice 1 is dropped, and what lands on disk is the pruned
 /// list with the survivor as it was (voices are shared, so nothing is handed on).
 fn check_slot_1_persisted(app: &adw::Application) {
@@ -480,5 +507,14 @@ fn f0_11_s1_a_rescan_reassigns_slot_1_and_persists_it() {
     assert!(
         RAN_SLOT1.load(Ordering::SeqCst),
         "the slot-1 check never ran"
+    );
+}
+
+#[test]
+fn f0_11_a_rescan_redraws_the_sources_list() {
+    window_round();
+    assert!(
+        RAN_REDRAWN.load(Ordering::SeqCst),
+        "the redraw check never ran"
     );
 }

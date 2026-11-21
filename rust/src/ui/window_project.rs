@@ -187,7 +187,7 @@ pub(crate) fn wire_rescan(
     let root = std::env::current_dir().unwrap_or_default();
     let project = session.clone();
     let shell = shell.clone();
-    button.connect_clicked(move |_| {
+    button.connect_clicked(move |button| {
         let dir = startup::open_dir();
         let tree = layout::Tree::new(&dir).ok();
         let found = rescan::rescan(&mut project.borrow_mut(), &root, &dir, tree.as_ref());
@@ -202,6 +202,19 @@ pub(crate) fn wire_rescan(
             &status,
             &shell,
         );
+        // The list is drawn again from the pruned session: a row dropped from it but left on screen sent every row
+        // button below it to the wrong source (first rewrite: nothing redrew it).
+        if let Some(list) = button
+            .root()
+            .and_then(|root| find_widget_by_name(root.upcast_ref(), "sources-list"))
+            .and_then(|widget| widget.downcast::<gtk::ListBox>().ok())
+        {
+            source_rows::repaint(&source_rows::Rows {
+                session: Rc::clone(&project),
+                status: status.clone(),
+                list,
+            });
+        }
     });
 }
 
