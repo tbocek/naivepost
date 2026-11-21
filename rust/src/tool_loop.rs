@@ -391,6 +391,9 @@ pub fn run_saying(
                     if decision_audit::change_is_announced(finish_home)
                         && finish_home.may_act_in_same_conversation()
                     {
+                        // The model's own reply stays in the conversation, before the nudge that answers it (first
+                        // rewrite: dropped, so the next round was asked to finish work it could no longer see).
+                        run.messages.push(assistant_turn(&turn));
                         run.messages.push(Message {
                             role: "user".to_string(),
                             parts: vec![Part::Text(FINISH_NUDGE.to_string())],
