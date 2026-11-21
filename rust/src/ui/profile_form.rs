@@ -409,6 +409,16 @@ fn paint(form: &Rc<Form>) {
     show(form);
 }
 
+thread_local! {
+    /// The lock last said, so a repaint does not say it again.
+    static LOCK_TOLD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// F0.14 S7: why the context box is read-only, in the profile's own error.
+pub fn locked_line(why: &str) -> String {
+    format!("{why} \u{2014} the User Context stays as stored, read-only; fix the profile in Profiles or pick another")
+}
+
 /// Which of the form and the text box the scroller shows, and whether the text box may be typed in.
 fn show(form: &Rc<Form>) {
     form.row.set_visible(form.on_context.get());
@@ -419,6 +429,23 @@ fn show(form: &Rc<Form>) {
     let locked = form.on_context.get() && matches!(template, Some(Err(_)));
     form.editor.set_editable(!locked);
     form.editor.set_cursor_visible(!locked);
+    // The box says why it cannot be typed in, and the log says it once per profile (first rewrite: it only went
+    // read-only, with no word of the profile's error).
+    match (&template, locked) {
+        (Some(Err(why)), true) => {
+            let said = locked_line(why);
+            form.editor.set_tooltip_text(Some(&said));
+            let fresh =
+                LOCK_TOLD.with(|told| told.replace(Some(said.clone())) != Some(said.clone()));
+            if fresh {
+                crate::ui::window::log_line(&format!("!!! {said}"));
+            }
+        }
+        _ => {
+            form.editor.set_tooltip_text(None);
+            LOCK_TOLD.with(|told| told.replace(None));
+        }
+    }
     let child = form.scroller.child();
     if wants_form {
         if child.as_ref() != Some(form.form_view.upcast_ref()) {
