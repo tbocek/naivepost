@@ -127,9 +127,13 @@ pub fn hang_dumps(paths: &naivepost::settings::Paths) -> Vec<std::path::PathBuf>
     let mut files: Vec<std::path::PathBuf> = entries
         .flatten()
         .map(|entry| entry.path())
+        // A dump still being written is a `.part` beside its name (settings files are written whole): not one yet.
         .filter(|path| {
             path.file_name()
-                .map(|name| name.to_string_lossy().starts_with("hang-"))
+                .map(|name| {
+                    let name = name.to_string_lossy();
+                    name.starts_with("hang-") && !name.ends_with(".part")
+                })
                 .unwrap_or(false)
         })
         .collect();
