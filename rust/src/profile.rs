@@ -419,6 +419,10 @@ pub fn join_options(text: &str, rows: &[(String, String)]) -> String {
 /// The row of the peak-rate (VFR) tick, gone (08 §1): an older profile's line for it is skipped, never an error.
 const DROPPED_ROW: &str = "Frame timing";
 
+/// Rows read under an older name (2026-11-22: "Game audio", the gaming videos' word, is "Original audio"): a profile
+/// or a project's carried template written before still reads, and is written back under the new name.
+const RENAMED_ROWS: &[(&str, &str)] = &[("Game audio", "Original audio")];
+
 /// One `## produce` line: `Row: value`, the row and the value as the Produce page spells them; `None` for a dropped row.
 fn produce_row(line: &str) -> Result<Option<(String, String)>, String> {
     use crate::produce_screen as screen;
@@ -431,6 +435,10 @@ fn produce_row(line: &str) -> Result<Option<(String, String)>, String> {
     if row == DROPPED_ROW {
         return Ok(None);
     }
+    let row = RENAMED_ROWS
+        .iter()
+        .find(|(was, _)| *was == row)
+        .map_or(row, |(_, now)| *now);
     let rows: Vec<&str> = screen::defaults().iter().map(|(row, _)| *row).collect();
     if !rows.contains(&row) {
         return Err(format!(
@@ -448,7 +456,7 @@ fn produce_row(line: &str) -> Result<Option<(String, String)>, String> {
                     .map(str::trim)
                     .all(|language| screen::TRANSLATE_LANGUAGES.contains(&language))
         }
-        "Game audio" => value.parse::<f64>().is_ok_and(|v| (0.0..=1.0).contains(&v)),
+        "Original audio" => value.parse::<f64>().is_ok_and(|v| (0.0..=1.0).contains(&v)),
         "Quality (CRF)" => value
             .parse::<u32>()
             .is_ok_and(|v| (screen::CRF_MIN..=screen::CRF_MAX).contains(&v)),
@@ -461,7 +469,7 @@ fn produce_row(line: &str) -> Result<Option<(String, String)>, String> {
                 "none, or some of {}",
                 screen::TRANSLATE_LANGUAGES.join(", ")
             ),
-            "Game audio" => "a number from 0 to 1".to_string(),
+            "Original audio" => "a number from 0 to 1".to_string(),
             "Quality (CRF)" => format!("{} to {}", screen::CRF_MIN, screen::CRF_MAX),
             _ => screen::options(row)
                 .map(|options| options.join(", "))

@@ -966,7 +966,7 @@ fn check_settings_wire(root: &std::path::Path) {
     for (name, value) in screen::defaults() {
         match name {
             "Quality (CRF)" => state.crf = value.parse().expect("crf parses"),
-            "Game audio" => state.game_volume = value.parse().expect("volume parses"),
+            "Original audio" => state.game_volume = value.parse().expect("volume parses"),
             _ => (),
         }
     }

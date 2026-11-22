@@ -552,3 +552,26 @@ fn f0_14_s1_new_is_one_big_template_with_every_section() {
         .contains(&("Preset".to_string(), "slow".to_string())));
     assert_eq!(template.fields.len(), 1);
 }
+
+/// 2026-11-22: the row that sets how loud the recording plays under the narration is "Original audio" (it was "Game
+/// audio", from the gaming videos the app began with). A profile, or a project's carried template, written before
+/// still reads, under the new name, so saving it writes the new name.
+#[test]
+fn f0_14_an_old_game_audio_row_reads_as_original_audio() {
+    let template =
+        naivepost::profile::parse("A lecture.\n\n## produce\nGame audio: 0.3\nPreset: veryslow\n")
+            .expect("an older profile parses");
+    assert_eq!(
+        template.produce,
+        vec![
+            ("Original audio".to_string(), "0.3".to_string()),
+            ("Preset".to_string(), "veryslow".to_string()),
+        ]
+    );
+    let now = naivepost::profile::parse("A lecture.\n\n## produce\nOriginal audio: 0.3\n")
+        .expect("the new name parses");
+    assert_eq!(
+        now.produce,
+        vec![("Original audio".to_string(), "0.3".to_string())]
+    );
+}

@@ -140,7 +140,11 @@ fn show_template(state: &Editor, source: &str) {
         &seeded,
         &crate::produce_screen::settings_rows_shown(),
     );
-    crate::ui::produce_page_layout::build_settings_flow(&state.narrate, &seeded, &["Game audio"]);
+    crate::ui::produce_page_layout::build_settings_flow(
+        &state.narrate,
+        &seeded,
+        &["Original audio"],
+    );
 }
 
 fn text_of(editor: &gtk::TextView) -> String {

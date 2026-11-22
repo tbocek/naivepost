@@ -170,12 +170,12 @@ pub fn build() -> gtk::Widget {
     top_row.append(&spacer);
     let game_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     game_row.set_widget_name("narrate-game-row");
-    let game_label = gtk::Label::new(Some("Game audio:"));
+    let game_label = gtk::Label::new(Some("Original audio:"));
     game_label.add_css_class("dim-label");
     let game = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.02);
     game.set_widget_name("narrate-game-audio");
     game.set_size_request(140, -1);
-    game.set_tooltip_text(Some(crate::produce_screen::tooltip("Game audio")));
+    game.set_tooltip_text(Some(crate::produce_screen::tooltip("Original audio")));
     game_row.append(&game_label);
     game_row.append(&game);
     top_row.append(&game_row);
@@ -1192,7 +1192,7 @@ pub(crate) fn paint_game_audio(window: &adw::ApplicationWindow) {
              game_guard: guard, ..
          }| guard.set(false),
     );
-    let set_by = crate::ui::profile_form::sets_row("Game audio");
+    let set_by = crate::ui::profile_form::sets_row("Original audio");
     row.set_sensitive(set_by.is_none());
     row.set_tooltip_text(
         set_by

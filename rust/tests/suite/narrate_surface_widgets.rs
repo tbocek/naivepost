@@ -305,7 +305,7 @@ fn narrate_round(app: &adw::Application) {
     let game_row = widget_in(&window, "narrate-game-row").expect("the game audio row is drawn");
     assert!(
         game_row.is_visible() && game_row.is_sensitive(),
-        "the Game audio slider is shown and live"
+        "the Original audio slider is shown and live"
     );
     assert!(
         widget_in(&window, "narrate-game-audio").is_some(),

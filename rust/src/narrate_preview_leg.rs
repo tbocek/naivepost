@@ -742,7 +742,7 @@ pub fn voice() -> String {
 /// S3: how loud the voice plays while it speaks: in full, as the render mixes every take over the bed turned down to
 /// the game volume (§08 F5.2); `game_volume` is the BED's level ([`narrate_preview::duck`]) and never the voice's.
 /// Public because the row's ▶ audition (`ui::narrate_page::speak_this_line`) must ask the level a running preview
-/// would give. First rewrite: the voice played at the game volume, so at Game audio 0.22 the preview spoke at a
+/// would give. First rewrite: the voice played at the game volume, so at Original audio 0.22 the preview spoke at a
 /// fifth of what the finished video says.
 pub fn voice_gain(game_volume: f64) -> f64 {
     let _ = game_volume;

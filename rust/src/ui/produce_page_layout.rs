@@ -7,19 +7,19 @@ use gtk4 as gtk;
 use crate::produce_screen as screen;
 use crate::ui::produce_page::{read_state, row_widget, ProduceState};
 
-/// The picture's lines by §1 item: **11** two dropdown lines, **12** Subtitles · Translate, **13**/**14** Quality beside Channels, then Frame edges (the picture still draws Frame timing, the VFR tick that is gone). Game audio gets its own line (a slider ran past the column); it is left out when narration is off.
+/// The picture's lines by §1 item: **11** two dropdown lines, **12** Subtitles · Translate, **13**/**14** Quality beside Channels, then Frame edges (the picture still draws Frame timing, the VFR tick that is gone). Original audio gets its own line (a slider ran past the column); it is left out when narration is off.
 const LINES: [&[&str]; 6] = [
     &["Container", "Codec", "Preset"],
     &["Resolution", "Frame rate", "Audio"],
     &["Subtitles", "Translate"],
-    &["Game audio"],
+    &["Original audio"],
     &["Quality (CRF)", "Channels"],
     &["Frame edges"],
 ];
 
 const DROPDOWN_LINES: usize = 2;
 
-/// Build the settings into `settings` with the page's current values already in them, so `refresh` can rebuild rows without a repaint landing on a default. Rows come from `settings_rows_shown` (Game audio is absent when narration is off, §F4.8).
+/// Build the settings into `settings` with the page's current values already in them, so `refresh` can rebuild rows without a repaint landing on a default. Rows come from `settings_rows_shown` (Original audio is absent when narration is off, §F4.8).
 pub(crate) fn build_settings(settings: &gtk::Box) {
     let s = read_state();
     build_settings_from(settings, &s, &screen::settings_rows_shown());
@@ -59,8 +59,8 @@ pub(crate) fn build_settings_from(settings: &gtk::Box, s: &ProduceState, shown: 
 
 fn control(s: &ProduceState, name: &str) -> gtk::Widget {
     match name {
-        "Game audio" | "Quality (CRF)" => {
-            let (low, high, step, value) = if name == "Game audio" {
+        "Original audio" | "Quality (CRF)" => {
+            let (low, high, step, value) = if name == "Original audio" {
                 (0.0, 1.0, 0.02, s.game_volume)
             } else {
                 (screen::CRF_MIN as f64, screen::CRF_MAX as f64, 1.0, s.crf)
@@ -188,7 +188,7 @@ pub(crate) fn rows_from(settings: &gtk::Widget) -> Vec<(String, String)> {
                         ticked.join(", ")
                     }
                 }
-                "Game audio" => format!(
+                "Original audio" => format!(
                     "{:.2}",
                     find(&row_widget(row))?
                         .downcast::<gtk::Scale>()

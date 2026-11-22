@@ -32,7 +32,7 @@ static RAN_WORDS: AtomicBool = AtomicBool::new(false);
 static RAN_SLOTS: AtomicBool = AtomicBool::new(false);
 static RAN_TEXT: AtomicBool = AtomicBool::new(false);
 static RAN_INPUTS: AtomicBool = AtomicBool::new(false);
-/// Set once the app round has checked that the Game audio row follows the SESSION's narration switch.
+/// Set once the app round has checked that the Original audio row follows the SESSION's narration switch.
 static RAN_SESSION_OFF: AtomicBool = AtomicBool::new(false);
 
 /// §A's fifteen, by the name a test finds each one by. The item id is spelled in every entry's comment
@@ -151,7 +151,7 @@ fn produce_page(app: &adw::Application) -> adw::ApplicationWindow {
 }
 
 /// §08-produce#1-screen — the tab is the page: fifteen widgets, the twelve settings rows (eleven
-/// drawn, Game audio being the Narrate page's), webm forcing its codec and dropping the subtitle track, and the images row
+/// drawn, Original audio being the Narrate page's), webm forcing its codec and dropping the subtitle track, and the images row
 /// answering an add.
 fn produce_round(_app: &adw::Application) {
     // --- (a) the plate draws §A's fifteen ------------------------------------------
@@ -189,10 +189,10 @@ fn produce_round(_app: &adw::Application) {
     ui::produce_page::set_state(published());
     ui::produce_page::refresh(&window);
     let rows_with_narration = drawn_setting_rows(&window);
-    // Game audio is the narration's level and sits on the Narrate page (§07 §1), so this page draws eleven.
+    // Original audio is the narration's level and sits on the Narrate page (§07 §1), so this page draws eleven.
     assert!(
         !rows_with_narration.contains(&"setting-game-audio".to_string()),
-        "the Game audio row is not on the Produce page"
+        "the Original audio row is not on the Produce page"
     );
     // The peak-rate (VFR) tick is gone (08 §1).
     assert!(
@@ -202,7 +202,7 @@ fn produce_round(_app: &adw::Application) {
     assert_eq!(
         rows_with_narration.len(),
         11,
-        "§A's rows but Game audio, each found by its control name: {rows_with_narration:?}"
+        "§A's rows but Original audio, each found by its control name: {rows_with_narration:?}"
     );
     RAN_SETTINGS.store(true, Ordering::SeqCst);
     window.close();
@@ -622,7 +622,7 @@ fn produce_round(_app: &adw::Application) {
     // --- (j) §15's Inputs readout counts the session's own files -------------------
     check_inputs_read_the_session(_app);
 
-    // --- (k) §1 item 12: the Game audio row follows the project's own narration switch --
+    // --- (k) §1 item 12: the Original audio row follows the project's own narration switch --
     check_game_audio_follows_the_project(_app);
 }
 
@@ -959,7 +959,7 @@ fn sec_08_produce_1_screen_s11_typing_into_the_four_boxes_reaches_the_state() {
     );
 }
 
-/// §1 item **12** through the real page: the Game audio row is not a decoration that ignores the tick.
+/// §1 item **12** through the real page: the Original audio row is not a decoration that ignores the tick.
 /// The row's presence was already checked against the HELD flag; what this adds is that `refresh` asks the
 /// SESSION, because the shot and any window opened after a Narration tick had only the file to go by — a
 /// page whose Inputs line read "no narration" while drawing the game-volume slider described two projects
@@ -969,6 +969,6 @@ fn sec_08_produce_1_screen_s12_the_game_audio_row_is_hidden_when_narration_is_of
     run_app_round();
     assert!(
         RAN_SESSION_OFF.load(Ordering::SeqCst),
-        "the session-driven Game audio row check never ran inside the app round"
+        "the session-driven Original audio row check never ran inside the app round"
     );
 }

@@ -6,7 +6,7 @@
 //! thumbnail's text-overlay editor; the title printed on the thumbnail once only; the Inputs and Outputs
 //! readouts.
 //!
-//! Ids cited: `P.policy.gameVolume` (0.22, the Game audio row) and `tool:ffmpeg.encode` — the presets, CRF
+//! Ids cited: `P.policy.gameVolume` (0.22, the Original audio row) and `tool:ffmpeg.encode` — the presets, CRF
 //! range and audio bitrates are ffmpeg's own numbers, which is why this page offers a list rather than a
 //! measurement.
 
@@ -32,7 +32,7 @@ fn sec_08_produce_1_screen_s1_settings_rows_and_options() {
             "Audio",
             "Subtitles",
             "Translate",
-            "Game audio",
+            "Original audio",
             "Quality (CRF)",
             "Channels",
             "Frame edges"
@@ -87,7 +87,7 @@ fn sec_08_produce_1_screen_s1_settings_rows_and_options() {
     assert_eq!(ps::EDGES_TICK, "blurred");
 
     // A row with no list is a slider or a tick — never a guessed one.
-    for row in ["Game audio", "Quality (CRF)", "Channels", "Frame edges"] {
+    for row in ["Original audio", "Quality (CRF)", "Channels", "Frame edges"] {
         assert_eq!(ps::options(row), None, "{row} has no option list");
     }
     assert_eq!(ps::options("Whatever"), None);
@@ -114,7 +114,7 @@ fn sec_08_produce_1_screen_s2_defaults() {
     assert_eq!(of("Audio"), Some("128"));
     assert_eq!(of("Subtitles"), Some("none in the video"));
     assert_eq!(of("Translate"), Some(""));
-    assert_eq!(of("Game audio"), Some("0.22"));
+    assert_eq!(of("Original audio"), Some("0.22"));
     assert_eq!(of("Quality (CRF)"), Some("24"));
     assert_eq!(of("Frame timing"), None);
     assert_eq!(of("Channels"), Some("off"));
@@ -134,11 +134,11 @@ fn sec_08_produce_1_screen_s2_defaults() {
     assert!(!settings.mono);
     assert!(settings.blurred_edges);
 
-    // P.policy.gameVolume: the Game audio row's default is §10's number, not a second copy of it. The row
+    // P.policy.gameVolume: the Original audio row's default is §10's number, not a second copy of it. The row
     // lives in the project record (params::narrate_preview says so), so the value this page shows is read
     // from there rather than catalogued twice.
     assert_eq!(settings.game_volume, 0.22);
-    assert_eq!(of("Game audio"), Some("0.22"));
+    assert_eq!(of("Original audio"), Some("0.22"));
 }
 
 // ---- s3: each row's tooltip says why ---------------------------------------------
@@ -166,7 +166,8 @@ fn sec_08_produce_1_screen_s3_tooltips_name_the_rule() {
     assert_eq!(ps::tooltip("Frame rate"), "output frame rate");
     assert!(ps::tooltip("Quality (CRF)").contains("lower is better and bigger"));
     assert!(ps::tooltip("Frame edges").contains("blurred copy of the picture itself"));
-    assert!(ps::tooltip("Game audio").contains("original game audio sits under the narration"));
+    assert!(ps::tooltip("Original audio")
+        .contains("the recording's own sound sits under the narration"));
     assert!(ps::tooltip("Subtitles").contains(".srt is written beside the video either way"));
     assert!(ps::tooltip("Channels").contains("single channel"));
 

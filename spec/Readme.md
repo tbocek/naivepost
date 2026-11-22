@@ -537,7 +537,7 @@ this page, and when it does not you leave it alone. A video is narrated exactly 
 its narration has lines with words; Produce speaks those, and with none it renders
 without a voice and its Inputs say "no narration".
 
-The page itself splits into a working column and the lines. Top left: the **Game audio** slider, the preview
+The page itself splits into a working column and the lines. Top left: the **Original audio** slider, the preview
 with its transport (back 3 s · ▶ · forward 3 s) and ＋ to start a line at this second, a slider on the
 cut's own clock with the readout `session · cut/length`, and the shared volume. Below it: the voice
 picker — *No audio — captions only*, then Narrator 1..4 (up to the highest voice a

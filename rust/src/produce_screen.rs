@@ -18,19 +18,19 @@ pub const SETTINGS_ROWS: [&str; 12] = [
     "Audio",
     "Subtitles",
     "Translate",
-    "Game audio",
+    "Original audio",
     "Quality (CRF)",
     "Channels",
     "Frame edges",
 ];
 
-/// The encoder rows the Produce page draws: every stored row but `Game audio`, which lives on the Narrate
+/// The encoder rows the Produce page draws: every stored row but `Original audio`, which lives on the Narrate
 /// page (§07 §1) but is still stored with the encoder settings.
 pub fn settings_rows_shown() -> Vec<&'static str> {
     SETTINGS_ROWS
         .iter()
         .copied()
-        .filter(|row| *row != "Game audio")
+        .filter(|row| *row != "Original audio")
         .collect()
 }
 
@@ -86,7 +86,7 @@ pub fn defaults() -> [(&'static str, &'static str); 12] {
         ("Subtitles", "none in the video"),
         // No language ticked: translating is asked for, never assumed.
         ("Translate", ""),
-        ("Game audio", "0.22"),
+        ("Original audio", "0.22"),
         ("Quality (CRF)", "24"),
         ("Channels", "off"),
         // The one tick that starts on: a black band is the uglier answer to an odd-shaped frame.
@@ -105,7 +105,7 @@ pub fn tooltip(row: &str) -> &'static str {
         "Audio" => "audio bitrate in kbit/s",
         "Subtitles" => "what the VIDEO carries; an .srt is written beside the video either way, one per language ticked",
         "Translate" => "Also write the subtitles in these languages, translated — this video's own language is not offered",
-        "Game audio" => "how loud the original game audio sits under the narration",
+        "Original audio" => "how loud the recording's own sound sits under the narration",
         "Quality (CRF)" => "quality: lower is better and bigger (18–24 is the usual range; 24 is the default, marked)",
         "Channels" => "Mix the finished audio down to a single channel",
         "Frame edges" => "Fill the empty edges of the frame with a blown-up, blurred copy of the picture itself, instead of black",
