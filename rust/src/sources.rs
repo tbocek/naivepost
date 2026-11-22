@@ -64,6 +64,8 @@ pub enum Control {
     Footage,
     /// §4 (new): whether a video's own sound is used (04 F1.15).
     Sound,
+    /// §4 (new, 2026-11-22): a clip from elsewhere, not a recording of the session (`Source::clip`).
+    Clip,
     Narrator,
     Name,
     Tracks,
@@ -96,13 +98,15 @@ pub fn row_controls(source: &Source, stream_count: usize) -> Vec<Control> {
     if is_video(Path::new(base_name(&source.path))) {
         controls.push(Control::Footage);
         controls.push(Control::Sound);
+        controls.push(Control::Clip);
     }
     controls.push(Control::Narrator);
     controls.push(Control::Name);
     if stream_count >= 2 {
         controls.push(Control::Tracks);
     }
-    if clock::name_stamp(base_name(&source.path)).is_none() {
+    // A clip from elsewhere has no time in the session to read off its name, so none is missing.
+    if !source.clip && clock::name_stamp(base_name(&source.path)).is_none() {
         controls.push(Control::Warning);
     }
     // Greyed on a split product (see `separable`), never dropped: a row without it would pull the
@@ -157,6 +161,37 @@ pub fn toggle_footage(project: &mut Project, index: usize, on: bool) -> bool {
 
 /// §4's sound button: `on` = the video's own sound is used. Only a video has the button: a sound
 /// recording with its sound off would be a row that is nothing.
+/// §4's 🎞: what a clip from elsewhere is, said where the switch is.
+pub const CLIP_TIP: &str =
+    "Clip from elsewhere \u{2014} not a recording of this session (a demo filmed apart,\n\
+    a video from the web). \u{25b6} Prepare takes only its frames. On the Cut page it has a row\n\
+    of its own, starting at 0:00: drag its name to where it belongs, then select on its row\n\
+    and press \u{ff0b} Add to show it there.";
+
+/// §4's 🎞 on a video row: a clip from elsewhere, or a recording of the session again. A clip is footage (its
+/// frames are taken), so marking one marks it footage too. `false` for a row that is not a video.
+pub fn set_clip(project: &mut Project, index: usize, on: bool) -> bool {
+    let Some(source) = project.sources.get_mut(index) else {
+        return false;
+    };
+    if !is_video(Path::new(base_name(&source.path))) {
+        return false;
+    }
+    source.clip = on;
+    if on {
+        source.footage = true;
+    }
+    true
+}
+
+/// 🎞 on the header: every video of the group a clip from elsewhere, or none.
+pub fn group_set_clip(project: &mut Project, group: &str, on: bool) -> usize {
+    group_members(project, group)
+        .into_iter()
+        .filter(|index| set_clip(project, *index, on))
+        .count()
+}
+
 pub fn set_own_sound(project: &mut Project, index: usize, on: bool) -> bool {
     let Some(source) = project.sources.get_mut(index) else {
         return false;

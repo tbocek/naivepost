@@ -47,6 +47,7 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
         vec![
             Control::Footage,
             Control::Sound,
+            Control::Clip,
             Control::Narrator,
             Control::Name,
             Control::Tracks,
@@ -421,7 +422,76 @@ fn window_round() {
         RAN_SHOT.store(true, Ordering::SeqCst);
         check_the_sound_chooser(app);
         RAN_CHOOSER.store(true, Ordering::SeqCst);
+        check_the_clip_switch(app);
+        RAN_CLIP.store(true, Ordering::SeqCst);
     });
+}
+
+static RAN_CLIP: AtomicBool = AtomicBool::new(false);
+
+/// §4 (new, 2026-11-22) 🎞: a video row marked a clip from elsewhere, in the session and on the status line.
+fn check_the_clip_switch(app: &adw::Application) {
+    let window = ui::build_window(app, &fixture(), "Prepare");
+    window.present();
+    naivepost::snapshot_sources::stage(&window);
+    let drawn = naivepost::ui::source_rows_refresh::drawn_rows(&window);
+    let video = (0..drawn)
+        .find(|i| widget::<gtk::ToggleButton>(&window, &format!("clip-{i}")).is_some())
+        .expect("a video row with a clip switch");
+    let clip: gtk::ToggleButton = widget(&window, &format!("clip-{video}")).unwrap();
+    assert!(
+        !clip.is_active(),
+        "{ITEM}: a recording of the session to begin with"
+    );
+    clip.emit_clicked();
+    let session = naivepost::ui::window::session_handle();
+    assert!(
+        session.borrow().sources[video].clip,
+        "{ITEM}: the row is a clip from elsewhere now"
+    );
+    assert!(
+        session.borrow().sources[video].footage,
+        "{ITEM}: and footage, its frames are taken"
+    );
+    let status = naivepost::ui::window::find_status(window.upcast_ref())
+        .map(|label| label.text().to_string())
+        .unwrap_or_default();
+    assert!(status.contains("a clip from elsewhere"), "{ITEM}: {status}");
+    window.close();
+}
+
+/// §4 (new) 🎞 by the rules: only a video can be a clip, marking one marks it footage, a header sets the group, and a
+/// clip's name owes no time stamp.
+#[test]
+fn sec_03_shell_4_a_video_can_be_marked_a_clip_from_elsewhere() {
+    common::pin_private_cwd();
+    let mut project = Project {
+        sources: vec![row("demo.mp4", false, 1), row("card/mic.wav", false, 0)],
+        ..Default::default()
+    };
+    project.sources[0].group = "extras".into();
+    project.sources[1].group = "extras".into();
+    assert!(
+        sources::row_controls(&project.sources[0], 1).contains(&Control::Warning),
+        "no stamp in the name"
+    );
+    assert!(sources::set_clip(&mut project, 0, true));
+    assert!(project.sources[0].clip && project.sources[0].footage);
+    assert!(
+        !sources::row_controls(&project.sources[0], 1).contains(&Control::Warning),
+        "a clip owes no time"
+    );
+    assert!(
+        !sources::set_clip(&mut project, 1, true),
+        "a sound recording is no clip"
+    );
+    assert!(!sources::row_controls(&project.sources[1], 1).contains(&Control::Clip));
+    assert_eq!(
+        sources::group_set_clip(&mut project, "extras", false),
+        1,
+        "the header sets the group's one video"
+    );
+    assert!(!project.sources[0].clip);
 }
 
 static RAN_ROW: AtomicBool = AtomicBool::new(false);
@@ -631,6 +701,10 @@ fn sec_03_shell_4_the_sound_chooser_is_on_the_row() {
     assert!(
         RAN_CHOOSER.load(Ordering::SeqCst),
         "{ITEM}: the sound chooser check never ran"
+    );
+    assert!(
+        RAN_CLIP.load(Ordering::SeqCst),
+        "{ITEM}: the clip switch check never ran"
     );
 }
 
@@ -848,13 +922,14 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
         vec![
             Control::Footage,
             Control::Sound,
+            Control::Clip,
             Control::Narrator,
             Control::Name,
             Control::Tracks,
             Control::Separate,
             Control::Remove
         ],
-        "{ITEM}: 🎥 🎤 name tracks 🗣 🗑"
+        "{ITEM}: 🎥 🔈 🎞 🎤 name tracks 🗣 🗑"
     );
     // An unstamped single-stream audio file: no frames, nothing to choose, so no 🎥 and no menu.
     let mic = row("mic.wav", false, 1);
