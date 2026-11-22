@@ -618,25 +618,40 @@ fn ask(
     ];
     let offered: Vec<Tool> = crate::tools::offered(Job::Describe);
     // §4: thinking OFF, read from [`crate::prompts::mode_of`] so it cannot drift from the catalogue.
-    let body = llm_request::body(
-        STEP,
-        model,
-        &messages,
-        crate::prompts::mode_of(STEP),
-        Some(&offered),
-        true,
-    )?
-    .to_string();
+    let build = |tools: Option<&[Tool]>| {
+        llm_request::body(
+            STEP,
+            model,
+            &messages,
+            crate::prompts::mode_of(STEP),
+            tools,
+            true,
+        )
+        .map(|body| body.to_string())
+    };
+    build(Some(&offered))?;
     let endpoint = services::llm_endpoint(&settings::read(paths).unwrap_or_default());
     let base = crate::server_leg::base_row(Server::Llm, model, "POST", "", STEP, "describe");
+    let cancelled = crate::cancel_leg::cancel_check_now();
     // §03-shell §7 wants the exchange page even when §F1.7 S4 later finds the reply in its cache; `chat` takes the tree by value.
-    let reply = crate::llm_retry_leg::chat(
+    // §2 S5: a server that refused the `tools` field is asked without it, and the prose floor reads the answer
+    // (first rewrite: the field went out on every chunk, and every chunk failed the same way).
+    let reply = crate::llm_tool_refusal_leg::dial_honouring_refusal(
         STEP,
-        tree,
-        &base,
-        &endpoint,
-        &body,
-        &crate::cancel_leg::cancel_check_now(),
+        &endpoint.url,
+        Some(&offered),
+        &build,
+        &|body: &str| {
+            crate::llm_retry_leg::chat(
+                STEP,
+                tree,
+                &base,
+                &endpoint,
+                body,
+                &cancelled,
+                &crate::ui::window::log_line,
+            )
+        },
         &crate::ui::window::log_line,
     )?;
     Ok((reply.content_type, reply.body))

@@ -44,11 +44,24 @@ pub fn system(paths: Option<&Paths>) -> String {
 /// The body of one batch's request: the system message, §3.10's numbered-lines message verbatim, thinking
 /// off, and ONLY the two tools §3.10 lists. `llm_request::body` writes the thinking switch and token cap.
 pub fn body(model: &str, system: &str, user: &str) -> Result<String, String> {
-    let offered = crate::tools::offered(crate::roles::Job::Subtitles);
-    let tools: Vec<Tool> = offered
+    body_offering(model, system, user, Some(&translate_tools()))
+}
+
+/// The two tools §3.10 lists, in the catalogue's order.
+fn translate_tools() -> Vec<Tool> {
+    crate::tools::offered(crate::roles::Job::Subtitles)
         .into_iter()
         .filter(|tool| matches!(tool, Tool::TranslateLine | Tool::Finish))
-        .collect();
+        .collect()
+}
+
+/// [`body`] with the tools a server still takes: `None` once it refused the field (§2 S5).
+fn body_offering(
+    model: &str,
+    system: &str,
+    user: &str,
+    tools: Option<&[Tool]>,
+) -> Result<String, String> {
     let messages = vec![
         Message {
             role: "system".to_string(),
@@ -66,7 +79,7 @@ pub fn body(model: &str, system: &str, user: &str) -> Result<String, String> {
         model,
         &messages,
         crate::prompts::mode_of(STEP),
-        Some(&tools),
+        tools,
         true,
     )?;
     Ok(body.to_string())
@@ -255,15 +268,26 @@ pub fn ask_at(
         return Ok(parse_answer("application/json", &cached, numbers));
     }
     // No model configured is §02-services' own refusal, named.
-    let body = body(&model, &system, message)?;
+    body(&model, &system, message)?;
     let endpoint = services::llm_endpoint(conf);
-    let reply = crate::llm_retry_leg::chat(
+    // §2 S5: a server that refused the `tools` field is asked without it, and the numbered answer is read instead
+    // (first rewrite: the field went out on every batch, and every batch failed the same way).
+    let reply = crate::llm_tool_refusal_leg::dial_honouring_refusal(
         STEP,
-        tree,
-        &base_row(&model),
-        &endpoint,
-        &body,
-        cancelled,
+        &endpoint.url,
+        Some(&translate_tools()),
+        &|offer| body_offering(&model, &system, message, offer),
+        &|body: &str| {
+            crate::llm_retry_leg::chat(
+                STEP,
+                tree,
+                &base_row(&model),
+                &endpoint,
+                body,
+                cancelled,
+                &crate::ui::window::log_line,
+            )
+        },
         &crate::ui::window::log_line,
     );
     match reply {

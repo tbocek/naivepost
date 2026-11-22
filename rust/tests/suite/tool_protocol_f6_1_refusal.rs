@@ -441,3 +441,39 @@ impl Scene {
         }
     }
 }
+
+/// §2 S5 for translate: a server that refuses the `tools` field gets the batch again without it, and the numbered
+/// answer §3.10's prompt asks for is read (first rewrite: the field went out on every batch, and every batch failed).
+#[test]
+fn f6_1_s5_translate_asks_again_without_the_tools_field() {
+    let answer =
+        serde_json::json!({ "choices": [ { "message": { "content": "1\tHallo Welt\n2\tZweite Zeile" } } ] })
+            .to_string();
+    let llm = RefusingLlm::start(answer);
+    let scene = Scene::new("translate", &llm.url);
+    let got = naivepost::produce_translate_ask::ask_at(
+        &scene.tree(),
+        &scene.conf(),
+        "1. Hello world\n2. Second line",
+        &[1, 2],
+        &|| false,
+    )
+    .expect("a server without tools still translates the batch");
+    assert_eq!(got.get(&1).map(String::as_str), Some("Hallo Welt"));
+    assert_eq!(got.get(&2).map(String::as_str), Some("Zweite Zeile"));
+    let asked = llm.waited(2);
+    assert!(
+        offers_tools(&asked[0]),
+        "the first ask offered translate_line and finish"
+    );
+    assert!(
+        !offers_tools(asked.last().expect("an ask")),
+        "the ask that answered carried no `tools` field"
+    );
+    assert_eq!(
+        messages_of(&asked[0]),
+        messages_of(asked.last().expect("an ask")),
+        "the same batch, minus the field"
+    );
+    scene.drop_root();
+}

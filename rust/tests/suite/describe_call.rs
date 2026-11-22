@@ -63,6 +63,10 @@ fn events_answer(frames: usize) -> String {
 /// The reply marker that means "answer each request with exactly the frames it carried"; see `serve`.
 const BY_SIZE: &str = "@by-size";
 
+/// A prefix on the answer: a request carrying a `tools` key gets a 400 naming the field, as a server without
+/// tool support answers; one without it gets the rest of the answer.
+const REFUSE_TOOLS: &str = "@refuse-tools:";
+
 /// What the fake answers with, and how many chat asks it has taken.
 struct Fake {
     url: String,
@@ -188,6 +192,27 @@ fn serve(mut stream: TcpStream, answer: &str) -> Option<ChatAsk> {
     // The reply is chosen from the request, because one fake answers several chunk sizes: `BY_SIZE` means
     // "one record_event per picture THIS request carried", which is the only way a chunk-size test can
     // prove the batch the stage chose without the answer giving away the frame count first.
+    let (refusing, answer) = match answer.strip_prefix(REFUSE_TOOLS) {
+        Some(rest) => (true, rest),
+        None => (false, answer),
+    };
+    let offered = serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .is_some_and(|value| value.get("tools").is_some());
+    if refusing && offered {
+        let payload = r#"{"error":{"message":"the requested tools field is not supported by this server","type":"invalid_request_error"}}"#;
+        let framed = format!(
+            "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            payload.len()
+        );
+        let _ = stream.write_all(framed.as_bytes());
+        let _ = stream.flush();
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        return Some(ChatAsk {
+            path,
+            body: String::from_utf8_lossy(&body).into_owned(),
+        });
+    }
     let text = match answer {
         BY_SIZE => events_answer(
             String::from_utf8_lossy(&body)
@@ -901,6 +926,44 @@ fn sec_02_services_3_tool_catalogue_s3_2_describe_reads_a_prose_reply_beside_a_b
         "each line on the frame its stamp names: {events}"
     );
     assert_eq!(scene.state().trim(), "Live demo on the swap page.");
+}
+
+/// §2 S5 for describe: a server that refuses the `tools` field is asked the same chunk again without it, and the
+/// prose answer fills the chunk (first rewrite: describe sent the field on every ask, and every chunk failed).
+#[test]
+fn f6_1_s5_describe_asks_again_without_the_tools_field() {
+    let at = |index: usize| index as f64 * SCENE_INTERVAL;
+    let content = format!(
+        "EVENT [+{:.1}s]: A slide on idempotency.\\nEVENT [+{:.1}s]: same\\nEVENT [+{:.1}s]: He points at the retry arrow.\\nEVENT [+{:.1}s]: The class looks up.\\nSTATE: Lecture on API design.",
+        at(0),
+        at(1),
+        at(2),
+        at(3)
+    );
+    let fake = Fake::start(format!(
+        r#"{REFUSE_TOOLS}{{"choices":[{{"message":{{"content":"{content}"}}}}]}}"#
+    ));
+    let scene = Scene::new("refused", 4, &fake.url);
+    walk(&scene, &mut |_line| {}).expect("a server without tools still describes the chunk");
+    let asked = fake.waited(2);
+    let offers = |body: &str| {
+        serde_json::from_str::<serde_json::Value>(body)
+            .ok()
+            .is_some_and(|value| value.get("tools").is_some())
+    };
+    assert!(
+        offers(&asked[0].body),
+        "the first ask offered describe's tools"
+    );
+    assert!(
+        !offers(&asked.last().expect("an ask").body),
+        "the ask that answered carried no `tools` field"
+    );
+    let events = scene.events();
+    assert!(
+        events.contains("He points at the retry arrow."),
+        "the prose answer filled the chunk: {events}"
+    );
 }
 
 /// The other shape the user's model answers with (08-dex 19-30-48, 1 of 4 replays): every frame as text, and
