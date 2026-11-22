@@ -1751,3 +1751,100 @@ fn f1_7_describe_hears_the_aligned_words_and_a_lent_rows_carrier() {
     );
     assert_eq!(lent[0].word, "hello");
 }
+
+/// Review Prepare #10: a video that hears another recording's sound hears it on that recording's clock. The camera
+/// started a minute after the recorder, so the recorder's word at its 70 s is said over the camera's 10 s, and one at
+/// its 20 s was said before the camera ran (first rewrite: taken on the camera's own clock, the minute-old word was
+/// sent as "spoken during these frames").
+#[test]
+fn f1_7_a_video_hears_its_carrier_on_the_carrier_s_clock() {
+    const VIDEO: &str = "2026-11-05 10-01-00";
+    const CARRIER: &str = "2026-11-05 10-00-00";
+    let fake = Fake::start(String::new());
+    fake.answer_batch_sizes();
+    let scene = Scene::new("carrier-clock", 4, &fake.url);
+    let tree = scene.tree();
+    std::fs::rename(tree.frames_dir("lecture"), tree.frames_dir(VIDEO))
+        .expect("the frames under the video's name");
+    std::fs::create_dir_all(
+        tree.llm_frames_dir(VIDEO)
+            .parent()
+            .expect("a describe folder"),
+    )
+    .expect("the video's describe folder");
+    std::fs::rename(tree.llm_frames_dir("lecture"), tree.llm_frames_dir(VIDEO))
+        .expect("the scaled copies too");
+    let source = |path: &str, footage: bool| naivepost::project::Source {
+        path: path.to_string(),
+        footage,
+        ..Default::default()
+    };
+    let project = naivepost::project::Project {
+        sources: vec![
+            source(&format!("project:sources/{VIDEO}.mkv"), true),
+            source(&format!("project:sources/{CARRIER}.wav"), false),
+        ],
+        context: SCENE_CONTEXT.to_string(),
+        ..Default::default()
+    };
+    naivepost::project::save(&project, &scene.session()).expect("the project file");
+    scene.lock_project();
+    std::fs::create_dir_all(tree.prepare_dir()).expect("prepare/");
+    std::fs::write(
+        naivepost::sync_sound::same_sound_path(&tree),
+        format!("{VIDEO}\t{CARRIER}\n"),
+    )
+    .expect("same_sound.tsv");
+    let word = |text: &str, at: f64| naivepost::requests::Word {
+        word: text.to_string(),
+        start_sample: (at * 16000.0) as u64,
+        end_sample: ((at + 0.5) * 16000.0) as u64,
+    };
+    naivepost::requests::write_aligned(
+        &tree,
+        CARRIER,
+        &naivepost::requests::AlignedDoc {
+            words: vec![word("zufrüh", 20.0), word("rechtzeitig", 70.0)],
+        },
+    )
+    .expect("the carrier's words");
+
+    let described = {
+        let _guard = env_lock();
+        scene.enter();
+        let conf = scene.leg_conf();
+        let out = naivepost::describe_call::stage_chunk(
+            &scene.tree(),
+            &scene.paths,
+            &conf,
+            VIDEO,
+            Some(0),
+            &mut |_| {},
+        );
+        Scene::leave();
+        out
+    };
+    described.expect("the video is described");
+    let asks = fake.waited(1);
+    let body = &asks.first().expect("an ask went out").body;
+    let text: String = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let during_at = text
+        .find("--- spoken during these frames ---")
+        .expect("the speech sections");
+    let after_at = text[during_at..]
+        .find("--- context after")
+        .map(|at| during_at + at)
+        .unwrap_or(text.len());
+    let during = &text[during_at..after_at];
+    assert!(
+        during.contains("rechtzeitig"),
+        "the word said over the frames is heard there: {during}"
+    );
+    assert!(
+        !during.contains("zufrüh"),
+        "a word from before the camera ran is not: {during}"
+    );
+}

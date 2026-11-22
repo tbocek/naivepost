@@ -701,15 +701,30 @@ pub fn timed_words(tree: &Tree, lane: &str) -> Vec<crate::requests::Word> {
         .unwrap_or_default()
 }
 
+/// How far `other`'s own seconds sit from `lane`'s: a word at `t` in `other` is heard at `t + shift` over `lane`'s
+/// frames, both placed on the session clock as every stage places them ([`describe_scale::lane_clock`]).
+fn clock_shift(project: Option<&crate::project::Project>, lane: &str, other: &str) -> f64 {
+    if other == lane {
+        return 0.0;
+    }
+    describe_scale::lane_clock(project, other) - describe_scale::lane_clock(project, lane)
+}
+
 fn speech_in(tree: &Tree, lane: &str, from: f64, to: f64) -> Speech {
     let words = timed_words(tree, lane);
     let rate = crate::transcribe::SAMPLE_RATE as f64;
+    // A video that hears another row's sound hears it on that row's clock: its words move by the two recordings'
+    // distance on the session (first rewrite: taken on the video's own clock, so a camera started a minute after the
+    // recorder was told the words of a minute before).
+    let heard = crate::sync_sound::same_as(tree, lane).unwrap_or_else(|| lane.to_string());
+    let project = crate::project::load(tree.dir()).ok();
+    let shift = clock_shift(project.as_ref(), lane, &heard);
     let lines: Vec<crate::tools::describe::Spoken> = words
         .iter()
         .map(|word| crate::tools::describe::Spoken {
             source: lane.to_string(),
-            start: word.start_sample as f64 / rate,
-            end: word.end_sample as f64 / rate,
+            start: word.start_sample as f64 / rate + shift,
+            end: word.end_sample as f64 / rate + shift,
             text: word.word.clone(),
         })
         .collect();
@@ -863,10 +878,12 @@ fn speech_answer(tree: &Tree, lane: &str, args: &serde_json::Value) -> String {
         if crate::sync_sound::same_as(tree, &other).is_some() {
             continue;
         }
+        // Each recording's words on the asking video's clock, as the frames are.
+        let shift = clock_shift(Some(&project), lane, &other);
         for word in timed_words(tree, &other) {
             let (start, end) = (
-                word.start_sample as f64 / rate,
-                word.end_sample as f64 / rate,
+                word.start_sample as f64 / rate + shift,
+                word.end_sample as f64 / rate + shift,
             );
             if start < to && end > from {
                 hits.push((start, end, other.clone(), word.word.clone()));

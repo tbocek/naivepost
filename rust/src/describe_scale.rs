@@ -230,6 +230,18 @@ pub fn clock_start(project: Option<&crate::project::Project>, index: usize) -> f
         .unwrap_or(0.0)
 }
 
+/// [`clock_start`] of the row filed under `lane`, by the name every stage files it under; the session's start for a
+/// lane no row names.
+pub fn lane_clock(project: Option<&crate::project::Project>, lane: &str) -> f64 {
+    let index = project.and_then(|project| {
+        project
+            .sources
+            .iter()
+            .position(|source| crate::audio_task::source_lane(&source.path) == lane)
+    });
+    index.map_or(0.0, |index| clock_start(project, index))
+}
+
 /// The recordings heard alongside this video, each with the offset its words are placed at (§F1.7 S1 wants
 /// the sentence before the count). "Alongside" is every non-footage row of the session (§4).
 pub fn alongside(project: Option<&crate::project::Project>, index: usize) -> Vec<(String, f64)> {
