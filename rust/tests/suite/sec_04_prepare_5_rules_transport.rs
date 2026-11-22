@@ -53,6 +53,7 @@ fn source(path: &str, footage: bool) -> Source {
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     }
 }
 

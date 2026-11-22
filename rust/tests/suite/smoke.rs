@@ -20,6 +20,7 @@ fn project_round_trip() {
             sound_off: false,
             sound_from: Vec::new(),
             group: String::new(),
+            clip: false,
         }],
         policy: naivepost::project::Policy {
             language: naivepost::project::Field {

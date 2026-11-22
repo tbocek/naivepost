@@ -128,7 +128,7 @@ fn say_describe_plan(tree: &Tree, asked: &Project) {
     let lanes: Vec<String> = asked
         .sources
         .iter()
-        .filter(|source| source.footage)
+        .filter(|source| source.footage && !source.clip)
         // The lane Describe files a source's work under, by the one rule every stage uses.
         .map(|source| crate::audio_task::source_lane(&source.path))
         .collect();

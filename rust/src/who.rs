@@ -237,7 +237,8 @@ pub fn cameras(project: &Project) -> Vec<(String, String)> {
     project
         .sources
         .iter()
-        .filter(|source| source.footage)
+        // A clip from elsewhere shows nobody of the session.
+        .filter(|source| source.footage && !source.clip)
         .map(|source| {
             (
                 crate::audio_task::source_lane(&source.path),
@@ -322,8 +323,12 @@ pub fn pass(
         .iter()
         .map(|source| crate::audio_task::source_lane(&source.path))
         .collect();
-    let borrowed: Vec<&str> = names.iter().map(String::as_str).collect();
-    let clock = crate::clock::clock(&borrowed);
+    let clocked: Vec<&str> = project
+        .sources
+        .iter()
+        .map(|source| source.clock_name())
+        .collect();
+    let clock = crate::clock::clock(&clocked);
     let mut frames = Vec::new();
     for (name, stored) in &rows {
         let index = names.iter().position(|other| other == name).unwrap_or(0);

@@ -35,7 +35,7 @@ pub fn stage(project: &crate::project::Project) -> Stage {
         project
             .sources
             .iter()
-            .filter(|source| source.footage)
+            .filter(|source| source.footage && !source.clip)
             .map(|source| Task {
                 label: format!("smoothing {}", crate::audio_task::source_lane(&source.path)),
                 program: SMOOTH_TASK.to_string(),

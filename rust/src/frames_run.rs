@@ -183,7 +183,7 @@ fn clock_start(tree: &Tree, index: usize) -> f64 {
     let names: Vec<&str> = project
         .sources
         .iter()
-        .map(|source| source.path.rsplit('/').next().unwrap_or(&source.path))
+        .map(|source| source.clock_name())
         .collect();
     let clock = crate::clock::clock(&names);
     if index >= names.len() {
@@ -200,7 +200,7 @@ pub fn session_zero(tree: &Tree) -> f64 {
     let names: Vec<&str> = project
         .sources
         .iter()
-        .map(|source| source.path.rsplit('/').next().unwrap_or(&source.path))
+        .map(|source| source.clock_name())
         .collect();
     crate::clock::clock(&names).zero
 }

@@ -55,11 +55,7 @@ pub fn runs_of(tree: &Tree, cut: &Cut) -> Vec<SpokenRun> {
     let recordings = recordings_of(cut);
     let project = crate::project::load(tree.dir()).unwrap_or_default();
     // The envelopes the edges are placed on, as the marks' are (F1.11). A recording with none takes the word pad.
-    let sources: Vec<String> = project
-        .sources
-        .iter()
-        .map(|source| source.path.clone())
-        .collect();
+    let sources: Vec<String> = project.talk_paths();
     // Where each source starts by its name, for the words a video hears off another row (04 F1.15).
     let placed = crate::fix_session::placed_sources(&project);
     let placed_at = |base: &str| {

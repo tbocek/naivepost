@@ -118,6 +118,7 @@ fn cut_window(
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     }];
     let window = ui::build_window(app, &model, "Prepare");
     hold_last_window(window.clone());

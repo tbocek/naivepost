@@ -168,6 +168,7 @@ impl Scene {
                 sound_off: false,
                 sound_from: Vec::new(),
                 group: String::new(),
+                clip: false,
             }],
             context: "a lecture on linear algebra".to_string(),
             ..Default::default()
@@ -203,6 +204,7 @@ impl Scene {
             sound_off: false,
             sound_from: Vec::new(),
             group: String::new(),
+            clip: false,
         });
         naivepost::project::save(&project, self.tree.dir()).expect("the session saves");
     }

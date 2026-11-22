@@ -70,6 +70,37 @@ pub struct Source {
     /// are drawn under one header whose controls set every row of it. Empty = no group. Written only when set.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group: String,
+    /// §4's 🎞: a clip from elsewhere (a demo filmed apart, a video from the web), not a recording of the session. Prepare
+    /// leaves it out of the talk (no sound lined up, no words, no description) and only takes its frames; it is not
+    /// placed by the time in its name, but at the session's start, and moved on its row on the Cut page, where ＋ Add
+    /// cuts to it as to a camera. Written only when set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clip: bool,
+}
+
+impl Source {
+    /// The name the session clock places this source by: its file name, or nothing for a clip, which has no time in
+    /// the session and so sits at its start and never moves zero (a phone video's `VID_20260101_…` would put every
+    /// recording a year later).
+    pub fn clock_name(&self) -> &str {
+        if self.clip {
+            ""
+        } else {
+            self.path.rsplit('/').next().unwrap_or(&self.path)
+        }
+    }
+}
+
+impl Project {
+    /// The stored paths of the sources that are the talk: every source but a clip from elsewhere. What the stages that
+    /// read words, marks and envelopes walk.
+    pub fn talk_paths(&self) -> Vec<String> {
+        self.sources
+            .iter()
+            .filter(|source| !source.clip)
+            .map(|source| source.path.clone())
+            .collect()
+    }
 }
 
 /// Every recording is a voice, 1..N: there is no "no voice", so a row starts at voice 1, the one the
@@ -85,6 +116,7 @@ impl Default for Source {
             sound_off: false,
             sound_from: Vec::new(),
             group: String::new(),
+            clip: false,
         }
     }
 }

@@ -377,11 +377,7 @@ pub(crate) fn wire_play(
             if run::step(shell.borrow().page) == run::Step::Suggest {
                 let dir = crate::startup::open_dir();
                 if let Ok(tree) = layout::Tree::new(&dir) {
-                    let sources: Vec<String> = project
-                        .sources
-                        .iter()
-                        .map(|source| source.path.clone())
-                        .collect();
+                    let sources: Vec<String> = project.talk_paths();
                     if let Some(outcome) = hand_edit::before_cut(&tree, &sources) {
                         for line in &outcome.logs {
                             ui::log_line(line);

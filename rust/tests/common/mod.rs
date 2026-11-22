@@ -365,6 +365,7 @@ pub fn footage(path: &str) -> Source {
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     }
 }
 

@@ -61,7 +61,7 @@ pub fn meta(project: &Project, root: &Path, tree_dir: &Path) -> Vec<(String, Str
     if let Some(video) = project
         .sources
         .iter()
-        .filter(|source| source.footage)
+        .filter(|source| source.footage && !source.clip)
         .find(|source| is_video(Path::new(source.path.rsplit('/').next().unwrap_or(""))))
     {
         stored("VIDEO_FILE", "VIDEO_BASE", &video.path);

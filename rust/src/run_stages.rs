@@ -157,9 +157,11 @@ pub const TEXT_TASK: &str = "naivepost:text";
 pub const AUDIO_TASK: &str = "naivepost:audio";
 
 fn speech_stage(project: &Project) -> Stage {
+    // A clip from elsewhere is not the talk: its sound is not transcribed.
     let tasks = project
         .sources
         .iter()
+        .filter(|source| !source.clip)
         .map(|source| Task {
             label: format!(
                 "transcribing {}",

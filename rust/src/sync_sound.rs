@@ -574,8 +574,12 @@ pub fn pass(
         .iter()
         .map(|source| crate::audio_task::source_lane(&source.path))
         .collect();
-    let borrowed: Vec<&str> = names.iter().map(String::as_str).collect();
-    let clock = crate::clock::clock(&borrowed);
+    let clocked: Vec<&str> = project
+        .sources
+        .iter()
+        .map(|source| source.clock_name())
+        .collect();
+    let clock = crate::clock::clock(&clocked);
 
     // S1 before S3: only a recording that shares seconds with another has anything to be lined up by, and whether it
     // does is read off its name and its length (a probe) before anything is decoded (first rewrite: every recording
@@ -612,7 +616,8 @@ pub fn pass(
         // A camera whose own sound is off, or that is linked to a recording, is read whatever it shares: what it is
         // to hear is said of it (F1.15).
         let lends = source.sound_off || !source.sound_from.is_empty();
-        if !path.exists() || !(shares(index) || lends) {
+        // A clip from elsewhere is not lined up by sound: it is placed by hand on the Cut page.
+        if source.clip || !path.exists() || !(shares(index) || lends) {
             continue;
         }
         // A file with no sound, or one ffmpeg cannot read, has nothing to be lined up by: it stays where

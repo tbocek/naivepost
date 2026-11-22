@@ -82,6 +82,7 @@ impl FixScene {
                     sound_off: false,
                     sound_from: Vec::new(),
                     group: String::new(),
+                    clip: false,
                 },
                 Source {
                     path: format!("project:sources/{AUDIO}"),
@@ -92,6 +93,7 @@ impl FixScene {
                     sound_off: false,
                     sound_from: Vec::new(),
                     group: String::new(),
+                    clip: false,
                 },
             ],
             ..Project::default()

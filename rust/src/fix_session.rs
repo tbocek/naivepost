@@ -121,30 +121,36 @@ fn session_tree() -> Result<Tree, String> {
 
 /// The project's rows in session-clock order: by the start each file name's timestamp places it at ([`placed_sources`]); stable, so unstamped rows keep their added order.
 pub fn in_clock_order(project: &Project) -> Vec<&crate::project::Source> {
+    // The talk in the order it was recorded: [`placed_sources`] holds the talk alone, a clip from elsewhere left out.
+    let talk: Vec<&crate::project::Source> = project
+        .sources
+        .iter()
+        .filter(|source| !source.clip)
+        .collect();
     let placed = placed_sources(project);
-    let mut order: Vec<usize> = (0..project.sources.len()).collect();
+    let mut order: Vec<usize> = (0..talk.len()).collect();
     order.sort_by(|a, b| {
         let at = |index: usize| placed.get(index).map_or(0.0, |source| source.start);
         at(*a)
             .partial_cmp(&at(*b))
             .unwrap_or(std::cmp::Ordering::Equal)
     });
-    order
-        .into_iter()
-        .map(|index| &project.sources[index])
-        .collect()
+    order.into_iter().map(|index| talk[index]).collect()
 }
 
 pub fn placed_sources(project: &Project) -> Vec<fix_transcripts::Source> {
-    let names: Vec<&str> = project
+    // The talk only: a clip from elsewhere has no transcript to fix and no place on the session's clock.
+    let talk: Vec<&crate::project::Source> = project
         .sources
+        .iter()
+        .filter(|source| !source.clip)
+        .collect();
+    let names: Vec<&str> = talk
         .iter()
         .map(|source| source.path.rsplit('/').next().unwrap_or(&source.path))
         .collect();
     let starts = fix_transcripts::placement(&names);
-    project
-        .sources
-        .iter()
+    talk.into_iter()
         .enumerate()
         .map(|(index, source)| {
             let name = names[index];

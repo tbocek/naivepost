@@ -1,7 +1,6 @@
 //! F1.13 The session's word list (spec/04-prepare.md) — the one list retakes, joins, `final.txt` and
 //! subtitles all read.
 
-use crate::prepare::base_name;
 use crate::tools::mm_ss;
 
 /// A word whose loudest moment is under 1/N of its recording's median word was put on no sound.
@@ -684,7 +683,7 @@ fn lane_offsets(project: &crate::project::Project) -> std::collections::HashMap<
     let names: Vec<&str> = project
         .sources
         .iter()
-        .map(|source| base_name(&source.path))
+        .map(|source| source.clock_name())
         .collect();
     project
         .sources
@@ -710,7 +709,7 @@ fn lane_stats(tree: &crate::layout::Tree, project: &crate::project::Project) -> 
     let names: Vec<&str> = project
         .sources
         .iter()
-        .map(|source| base_name(&source.path))
+        .map(|source| source.clock_name())
         .collect();
     let offsets = crate::fix_transcripts::placement(&names);
     project

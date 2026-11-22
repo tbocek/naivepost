@@ -70,6 +70,7 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
             sound_off: false,
             sound_from: Vec::new(),
             group: String::new(),
+            clip: false,
         }],
         reference_sources: true,
         vid_dir: Some("clips".to_string()),

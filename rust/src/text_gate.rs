@@ -391,7 +391,8 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
         // (`describe_scale::clock_start`, `alongside`) read it so (first rewrite: counted among footage rows only, so a
         // microphone listed before a camera put the camera on the microphone's clock).
         .enumerate()
-        .filter(|(_, source)| source.footage)
+        // A clip from elsewhere is not the session's picture: it is not read or described.
+        .filter(|(_, source)| source.footage && !source.clip)
         .map(|(index, source)| crate::run_stages::Task {
             label: format!(
                 "reading the text of {}",

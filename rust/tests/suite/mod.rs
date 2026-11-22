@@ -29,6 +29,7 @@ mod caption_text_widgets;
 mod captions_pass_widgets;
 mod cards_length_widget;
 mod clamp_effects_widget;
+mod clip_from_elsewhere_prepare;
 mod context_budgets;
 mod cut_aspect_ratio;
 mod cut_band_hold;

@@ -222,7 +222,7 @@ pub fn clock_start(project: Option<&crate::project::Project>, index: usize) -> f
     let names: Vec<&str> = project
         .sources
         .iter()
-        .map(|source| source.path.rsplit('/').next().unwrap_or(&source.path))
+        .map(|source| source.clock_name())
         .collect();
     crate::fix_transcripts::placement(&names)
         .into_iter()
@@ -251,7 +251,7 @@ pub fn alongside(project: Option<&crate::project::Project>, index: usize) -> Vec
     let names: Vec<&str> = project
         .sources
         .iter()
-        .map(|source| source.path.rsplit('/').next().unwrap_or(&source.path))
+        .map(|source| source.clock_name())
         .collect();
     let offsets = crate::fix_transcripts::placement(&names);
     let video = offsets.get(index).copied().unwrap_or(0.0);

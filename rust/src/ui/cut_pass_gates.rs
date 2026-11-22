@@ -47,7 +47,8 @@ pub fn pass_inputs() -> PassInputs {
         policy: crate::ui::window_policy::live_session_policy(),
         context: ui::user_context(),
         tree: ui::narrate_session_tree(),
-        sources: ui::session_sources(),
+        // The talk's recordings: a clip from elsewhere has no words to caption.
+        sources: ui::session_handle().borrow().talk_paths(),
         cameras: camera_names(),
         sync_cameras: sync_cameras(),
     }

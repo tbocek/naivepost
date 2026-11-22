@@ -305,6 +305,7 @@ impl Scene {
                 sound_off: false,
                 sound_from: Vec::new(),
                 group: String::new(),
+                clip: false,
             }],
             context: SCENE_CONTEXT.to_string(),
             ..Default::default()
@@ -378,6 +379,7 @@ impl Scene {
                     sound_off: false,
                     sound_from: Vec::new(),
                     group: String::new(),
+                    clip: false,
                 }],
                 context: SCENE_CONTEXT.to_string(),
                 ..Default::default()
@@ -1156,6 +1158,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_speech_around_answers
                 sound_off: false,
                 sound_from: Vec::new(),
                 group: String::new(),
+                clip: false,
             },
             naivepost::project::Source {
                 path: "project:sources/commentary.wav".to_string(),
@@ -1166,6 +1169,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_speech_around_answers
                 sound_off: false,
                 sound_from: Vec::new(),
                 group: String::new(),
+                clip: false,
             },
         ],
         context: "a lecture on linear algebra".to_string(),

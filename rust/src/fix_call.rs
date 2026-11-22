@@ -19,6 +19,7 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
     let tasks: Vec<crate::run_stages::Task> = project
         .sources
         .iter()
+        .filter(|source| !source.clip)
         .map(|source| crate::run_stages::Task {
             label: format!("fixing {}", crate::audio_task::source_lane(&source.path)),
             program: crate::run_stages::TEXT_TASK.to_string(),

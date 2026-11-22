@@ -51,6 +51,7 @@ fn project() -> Project {
             sound_off: false,
             sound_from: Vec::new(),
             group: String::new(),
+            clip: false,
         }],
         ..Project::default()
     }

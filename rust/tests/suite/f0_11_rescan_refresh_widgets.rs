@@ -71,6 +71,7 @@ fn source(path: &str, footage: bool, narrator: u32) -> Source {
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     }
 }
 

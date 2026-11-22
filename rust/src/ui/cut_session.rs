@@ -23,8 +23,14 @@ pub fn session_recordings(
     // position in the project is its place on this clock. First rewrite: the clock held the footage alone and
     // was asked by project position, so a sound recording listed between two cameras put the second camera
     // past the clock's end (10-interview 2026-11-19: cam2, final.synced, cam1.deblurred).
-    let names: Vec<String> = project.sources.iter().map(base).collect();
-    let clock = clock::clock(&names.iter().map(String::as_str).collect::<Vec<_>>());
+    // A clip from elsewhere has no name on the clock: it sits at the session's start, and its row's shift moves it.
+    let clock = clock::clock(
+        &project
+            .sources
+            .iter()
+            .map(|source| source.clock_name())
+            .collect::<Vec<_>>(),
+    );
     let configured = configured_ffmpeg();
     let mut recordings: Vec<Recording> = Vec::new();
     for (index, source) in project

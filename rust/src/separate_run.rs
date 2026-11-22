@@ -25,7 +25,7 @@ pub fn stage(project: &Project) -> Stage {
         .sources
         .iter()
         .enumerate()
-        .filter(|(_, source)| source.sepvoice && crate::sources::separable(source))
+        .filter(|(_, source)| source.sepvoice && !source.clip && crate::sources::separable(source))
         .map(|(index, source)| Task {
             // The lane is the same word the recording's own rows use (§F1.3's stem rule), so one
             // recording reads as one thing in the run log however many stages touch it.

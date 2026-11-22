@@ -21,6 +21,7 @@ fn source(path: &str, footage: bool, sepvoice: bool) -> Source {
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     }
 }
 

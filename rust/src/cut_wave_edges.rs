@@ -44,8 +44,13 @@ pub fn read_lanes_as_stored(tree: &Tree, sources: &[crate::project::Source]) -> 
             )
         })
         .collect();
-    let offsets =
-        crate::fix_transcripts::placement(&named.iter().map(|(name, _)| *name).collect::<Vec<_>>());
+    // Placed by the clock's names: a clip from elsewhere has none and sits at the session's start.
+    let offsets = crate::fix_transcripts::placement(
+        &sources
+            .iter()
+            .map(|source| source.clock_name())
+            .collect::<Vec<_>>(),
+    );
     named
         .iter()
         .zip(offsets)

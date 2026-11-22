@@ -41,6 +41,7 @@ fn camera_rows() -> Vec<Source> {
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     })
     .collect()
 }
@@ -105,6 +106,7 @@ pub fn staged() -> Project {
             sound_off: false,
             sound_from: Vec::new(),
             group: String::new(),
+            clip: false,
         });
     }
     // The fixture's real separate recording: an audio row, which earns no footage toggle.
@@ -117,6 +119,7 @@ pub fn staged() -> Project {
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     });
     Project {
         sources,
