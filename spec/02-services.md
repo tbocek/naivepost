@@ -101,7 +101,7 @@ First rewrite: `drop_words(side, count)`, `keep_join`, `get_words` offered as to
 
 | tool | args | result |
 |---|---|---|
-| `add_segment` | `start`, `end` (session seconds copied off lines), `why` | ok with **what the segment became**: the snapped edges and how far each moved, the seconds a mark will take out of it, whether it survives P.policy.minSceneSeconds, and the running footage total against the target window — or the error (no footage under an edge, so the segment would be dropped; past the end, with the mm:ss reading of the model's own number; ends before start; overlaps an added segment) |
+| `add_segment` | `start`, `end` (session seconds copied off lines), `why` | ok with **what the segment became**: the snapped edges and how far each moved, the seconds a mark will take out of it, whether it survives P.policy.minSceneSeconds, and the running footage total against the target window — or the error (no footage under an edge, so the segment would be dropped; past the end, with the mm:ss reading of the model's own number — footage being every filmed run, spoken in or not, so a recording nobody spoke in is footage a segment may sit on (first rewrite: only the runs with words were footage); ends before start; overlaps an added segment) |
 | `remove_segment` | `start` | ok |
 | `set_speed` | `start`, `rate` | ok with the rate as applied (P.eng.minRate…maxRate, lowered where the clip would otherwise render under P.eng.minClipSeconds) and the resulting on-screen length |
 | `cut_status` | – | kept footage so far, the target window, segment count against its floor and ceiling, and the marks and dead air still to come out — the reading `finish_cut` would give, at any time |

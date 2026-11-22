@@ -23,8 +23,15 @@ pub const PROMPT_KEY: &str = "cut";
 /// §S2b's first pass, counted from 1. The bound itself is `P.eng.llmAttempts` and is asked through
 /// [`roles::cut_attempts_exhausted`], so the loop never repeats the number.
 pub const FIRST_ATTEMPT: u32 = 1;
+/// The footage the model may cut from: every filmed run, spoken in or not (first rewrite: only the runs with words, so a
+/// recording nobody spoke in was "no footage" to the gaps, the footage's end and every refusal that names them).
 pub fn filmed_spans(inputs: &cut_suggest_words_run::Inputs) -> Vec<(f64, f64)> {
-    let spoken: Vec<(f64, f64)> = inputs.runs.iter().map(|run| run.span).collect();
+    let spoken: Vec<(f64, f64)> = inputs
+        .runs
+        .iter()
+        .map(|run| run.span)
+        .chain(inputs.filmed.iter().copied())
+        .collect();
     let recordings: Vec<timeline::Recording> = spoken
         .iter()
         .map(|(start, end)| timeline::Recording {
@@ -158,17 +165,16 @@ pub fn walk_of(inputs: &cut_suggest_words_run::Inputs) -> suggest::Walk {
 /// The footage end the model may not cut past: the last second any kept run reaches. `Plan` answers a
 /// segment that goes further with §3.6's "past the end" fault, mm:ss reading included.
 pub fn footage_end(inputs: &cut_suggest_words_run::Inputs) -> f64 {
-    inputs
-        .runs
+    filmed_spans(inputs)
         .iter()
-        .map(|run| run.span.1)
+        .map(|span| span.1)
         .fold(0.0_f64, f64::max)
 }
 
 /// The holes: every second up to `end` that no kept run films. `Plan::with_gaps` answers a segment
 /// spending length in one as "no footage under an edge" rather than placing a piece of nothing.
 pub fn gaps_of(inputs: &cut_suggest_words_run::Inputs, end: f64) -> Vec<(f64, f64)> {
-    let mut filmed: Vec<(f64, f64)> = inputs.runs.iter().map(|run| run.span).collect();
+    let mut filmed: Vec<(f64, f64)> = filmed_spans(inputs);
     filmed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     let mut holes: Vec<(f64, f64)> = Vec::new();
     let mut cursor = 0.0;

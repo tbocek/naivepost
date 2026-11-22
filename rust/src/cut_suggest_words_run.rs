@@ -10,6 +10,9 @@ pub struct Inputs {
     pub runs: Vec<SpokenRun>,
     pub marks: Vec<(f64, f64)>,
     pub silences: Vec<(f64, f64)>,
+    /// Every filmed run on the session clock, spoken in or not: the footage the model cut may place a segment on.
+    /// A run with no words is footage too (a demo, a slide shown in silence); `runs` holds only the spoken ones.
+    pub filmed: Vec<(f64, f64)>,
 }
 
 /// Where one word starts and ends, in its recording's own seconds: the aligner's times when it answered and
@@ -33,13 +36,23 @@ fn word_spans(tree: &Tree, source: &str) -> Vec<(f64, f64)> {
 
 /// §S2a's runs: every filmed run of the cut on screen, each carrying the seconds of the words its own
 /// recording holds, MOVED ONTO THE SESSION CLOCK (§04 F1.9 keeps a tape's seconds in its own file).
-pub fn runs_of(tree: &Tree, cut: &Cut) -> Vec<SpokenRun> {
+/// The recordings the runs are read from: the page's tape, or the cut's own when the page has none.
+fn recordings_of(cut: &Cut) -> Vec<crate::timeline::Recording> {
     let tape = crate::ui::page_recordings();
-    let recordings = if tape.is_empty() {
+    if tape.is_empty() {
         crate::timeline::kept_footage_recordings(cut)
     } else {
         tape
-    };
+    }
+}
+
+/// Every filmed run on the session clock, spoken in or not ([`Inputs::filmed`]).
+pub fn filmed_of(cut: &Cut) -> Vec<(f64, f64)> {
+    crate::timeline::filmed_runs(&recordings_of(cut))
+}
+
+pub fn runs_of(tree: &Tree, cut: &Cut) -> Vec<SpokenRun> {
+    let recordings = recordings_of(cut);
     let project = crate::project::load(tree.dir()).unwrap_or_default();
     // The envelopes the edges are placed on, as the marks' are (F1.11). A recording with none takes the word pad.
     let sources: Vec<String> = project
@@ -196,6 +209,7 @@ pub fn inputs(tree: &Tree, project: &crate::project::Project, cut: &Cut) -> Inpu
         runs: runs_of(tree, cut),
         marks: marks_of(tree),
         silences: silences_of(tree, project),
+        filmed: filmed_of(cut),
     }
 }
 
