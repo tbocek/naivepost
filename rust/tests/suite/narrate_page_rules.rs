@@ -174,15 +174,15 @@ fn sec_07_narrate_5_rules_s3_a_line_never_starts_in_the_last_second() {
 #[test]
 fn sec_07_narrate_5_rules_s4_empty_text_is_an_answer_not_a_blank() {
     let blank = line(10.0, 20.0, 0.0, "");
-    assert_eq!(page::status(&blank, false), page::RowStatus::Silent);
+    assert_eq!(page::status(&blank, false, 0.0), page::RowStatus::Silent);
     // A take under a silent line does not unsay it: the row still reads as silence.
-    assert_eq!(page::status(&blank, true), page::RowStatus::Silent);
+    assert_eq!(page::status(&blank, true, 1.0), page::RowStatus::Silent);
 
     let caption = Entry {
         pos: "top".into(),
         ..line(10.0, 20.0, 0.0, "read this")
     };
-    assert_eq!(page::status(&caption, false), page::RowStatus::Caption);
+    assert_eq!(page::status(&caption, false, 1.0), page::RowStatus::Caption);
 
     // En dash U+2013 as the inventory writes it.
     assert_eq!(

@@ -149,21 +149,22 @@ fn sec_07_narrate_1_screen_s6_the_row_says_where_the_line_ends_and_whether_that_
         "the take's name always exists; the file need not"
     );
 
-    assert_eq!(page::status(&spoken, false), RowStatus::Estimated(64.0));
-    // The end is a session second — the row's own time entry reads the same clock — so the estimate carries the
-    // clip's head (60 s) plus the placement inside it, and never prints a bare 4 s.
+    // The end is where the line stops speaking (2026-11-22): its start (the clip's head, 60 s, plus 4 s into it) plus
+    // how long it speaks — the page's estimate before the take exists, the take's own length after. A session second,
+    // as the row's own time entry reads. First rewrite: the line's start, "01:04.0 – 01:04.0 (~)", take or no take.
+    assert_eq!(page::status(&spoken, false, 2.5), RowStatus::Estimated(66.5));
     assert_eq!(
-        page::status_line(page::status(&spoken, false)),
-        "\u{2013} 01:04.0 (~)"
+        page::status_line(page::status(&spoken, false, 2.5)),
+        "\u{2013} 01:06.5 (~)"
     );
     assert_eq!(
-        page::status_line(page::status(&spoken, true)),
-        "\u{2013} 01:04.0"
+        page::status_line(page::status(&spoken, true, 3.2)),
+        "\u{2013} 01:07.2"
     );
 
     // A deliberate silence and a caption answer before the take question: neither will ever have one.
     let silent = line(60.0, 90.0, 0.0, "");
-    assert_eq!(page::status(&silent, false), RowStatus::Silent);
+    assert_eq!(page::status(&silent, false, 0.0), RowStatus::Silent);
     assert_eq!(
         page::status_line(RowStatus::Silent),
         "(no line \u{2014} this clip plays on its own audio)"
@@ -172,7 +173,7 @@ fn sec_07_narrate_1_screen_s6_the_row_says_where_the_line_ends_and_whether_that_
         pos: "top".into(),
         ..line(60.0, 90.0, 0.0, "words")
     };
-    assert_eq!(page::status(&caption, false), RowStatus::Caption);
+    assert_eq!(page::status(&caption, false, 1.0), RowStatus::Caption);
     assert_eq!(
         page::status_line(RowStatus::Caption),
         "(caption \u{2014} the viewer reads it; never spoken)"

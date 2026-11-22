@@ -17,6 +17,7 @@ pub fn build(
     entry: &Entry,
     session_second: f64,
     fit: narrate_screen::Fit,
+    status: narrate_screen::RowStatus,
 ) -> gtk::ListBoxRow {
     let row = gtk::ListBoxRow::new();
     row.set_widget_name(&format!("narrate-line-{index}"));
@@ -34,9 +35,7 @@ pub fn build(
     time.set_tooltip_text(Some(crate::ui::narrate_lines::TIME_FIELD_TIP));
     header.append(&time);
 
-    let status = gtk::Label::new(Some(&narrate_screen::status_line(narrate_screen::status(
-        entry, false,
-    ))));
+    let status = gtk::Label::new(Some(&narrate_screen::status_line(status)));
     status.set_widget_name(&format!("line-status-{index}"));
     // Fixed parts come first; a status that cannot fit ellipsizes rather than shoving them out.
     status.set_ellipsize(gtk::pango::EllipsizeMode::End);

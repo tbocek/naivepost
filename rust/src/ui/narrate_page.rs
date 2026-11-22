@@ -536,12 +536,15 @@ fn draw_rows_now(window: &adw::ApplicationWindow, s: &NarrateState) {
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal))
     });
+    let tree = crate::ui::window::narrate_session_tree();
     for (index, entry) in ordered.clone() {
+        let (speech, measured) = line_speech(tree.as_ref(), entry, &s.voice);
         let row = crate::ui::narrate_row::build(
             index,
             entry,
             entry.s + entry.at,
             fit_for(entry, &ordered, &s.voice),
+            narrate_screen::status(entry, measured, speech),
         );
         list.append(&row);
     }
@@ -585,14 +588,22 @@ fn fit_for(entry: &Entry, all: &[(usize, &Entry)], voice: &str) -> Fit {
 
 /// How long one line runs on the page: §F4.3's measured rate once its wav is on disk, else §C.2's 15 chars/s, clamped to 8..28.
 fn speech_for(tree: Option<&crate::layout::Tree>, entry: &Entry, voice: &str) -> f64 {
+    line_speech(tree, entry, voice).0
+}
+
+/// [`speech_for`], and whether it was measured off the line's take (the row's end then carries no "(~)").
+fn line_speech(tree: Option<&crate::layout::Tree>, entry: &Entry, voice: &str) -> (f64, bool) {
     let chars = entry.text.chars().count();
     let measured = tree.and_then(|tree| {
         crate::narrate_tts::take_seconds(tree, &crate::narration::key_for(entry, Some(voice)))
     });
     // Only a wild measurement (past 8 or 28 chars/s) is moved; no wav means §C.2's estimate answers.
     match narrate_screen::measured_char_rate(chars, measured.unwrap_or(0.0)) {
-        Some(rate) if measured.is_some() => (chars as f64 / rate).max(f64::EPSILON),
-        _ => narrate_screen::page_speech_seconds(chars, narrate_screen::SPEECH_CHARS_PER_SECOND),
+        Some(rate) if measured.is_some() => ((chars as f64 / rate).max(f64::EPSILON), true),
+        _ => (
+            narrate_screen::page_speech_seconds(chars, narrate_screen::SPEECH_CHARS_PER_SECOND),
+            false,
+        ),
     }
 }
 

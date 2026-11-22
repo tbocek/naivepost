@@ -352,9 +352,11 @@ pub enum RowStatus {
     Known(f64),
 }
 
-/// §1: which of the four. Estimated means the take does not exist yet (`wav_exists`, asked by the caller); a caption never has one, so it answers first.
-pub fn status(entry: &Entry, wav_exists: bool) -> RowStatus {
-    let end = entry.s + entry.at;
+/// §1: which of the four. `speech` is how long the line speaks: its take's own length when `wav_exists` (asked by the
+/// caller), else the page's estimate (§F4.3), and the end is the line's start plus that. A caption never has a take, so it
+/// answers first. First rewrite: the end was the line's own start, "00:03.5 – 00:03.5 (~)", take or no take.
+pub fn status(entry: &Entry, wav_exists: bool, speech: f64) -> RowStatus {
+    let end = entry.s + entry.at + speech.max(0.0);
     if entry.text.is_empty() {
         return RowStatus::Silent;
     }
