@@ -149,6 +149,7 @@ mod f0_2_s4_the_press_asks_no_model;
 mod f0_5_bookkeeping_live;
 mod f0_6_a_project_file_is_never_emptied_by_a_load;
 mod f0_6_open_at_start_launch;
+mod f0_7_cut_press_derives;
 mod f0_7_derive_doors;
 mod f0_7_s1_derivation_keeps_the_window_live;
 mod f0_7_s2_a_down_llm_is_reported_and_names_the_model;

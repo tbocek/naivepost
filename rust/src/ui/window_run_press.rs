@@ -19,6 +19,11 @@ use crate::ui::window as ui;
 use crate::ui::window::{paint_progress, paint_run_bar};
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
+thread_local! {
+    /// Cut's ▶ pressed again by its own derivation's landing (F0.7's second door): that press derives nothing.
+    static FORWARDED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The transport every run-bar paint and the ▶ press read: this window's live preview, never a default, or `run::RunBar::press`'s S2
 /// ("playback beats the page's action") could not fire while a preview plays or waits parked (§11 §2).
 pub(crate) fn live_transport() -> run::Transport {
@@ -242,6 +247,55 @@ pub(crate) fn wire_play(
                 status.set_text(&reason);
                 paint_run_bar(play, &stop_, &bar.borrow(), shell.borrow().page, transport);
                 return;
+            }
+        }
+        // F0.7's second door on Cut (Shell #7): Suggest answers ▶ below and returns, so the derivation every other step
+        // runs after `press` is asked here first. A context nobody has derived from is derived on a worker with the bar
+        // open (⏹ reaches it), and this same ▶ is pressed again once the answer has landed on the session; a ⏹ that
+        // came first leaves the policy derived and starts no suggestion (first rewrite: Cut's ▶ never derived, and the
+        // suggestion ran on the policy of a context since rewritten).
+        // The ▶ forwarded after a derivation is not asked again: one the model failed leaves the context underived,
+        // and the suggestion runs on the policy the session has, as Narrate's and Produce's steps do.
+        let forwarded = FORWARDED.with(|cell| cell.replace(false));
+        if suggest_asked && !forwarded && !transport.started && bar.borrow().running.is_none() {
+            let context = ui::user_context();
+            if super::window_policy::derive_owed(&context) {
+                if super::window_policy::answerer_installed() || crate::policy::is_empty(&context) {
+                    let derived = ui::derive_policy();
+                    if !derived.used_defaults {
+                        ui::log_line(&format!("policy: {}", derived.status()));
+                    }
+                } else {
+                    let live = crate::ui::window_policy::live_session_policy();
+                    let _ = bar
+                        .borrow_mut()
+                        .press(shell.borrow().page, transport, &project);
+                    paint_run_bar(play, &stop_, &bar.borrow(), shell.borrow().page, transport);
+                    status.set_text(crate::policy::DERIVING_FIRST);
+                    let (bar, play) = (bar.clone(), play.clone());
+                    super::background::run(
+                        "policy",
+                        move || {
+                            crate::policy_call::set_live_policy(&live);
+                            let mut policy = live.clone();
+                            let derived = crate::policy::derive(
+                                &mut policy,
+                                &context,
+                                &mut crate::policy_call::answer,
+                            );
+                            (policy, derived, context)
+                        },
+                        move |(policy, derived, context)| {
+                            super::window_policy::apply_derivation(policy, derived, &context);
+                            if bar.borrow_mut().running.take().is_none() {
+                                return;
+                            }
+                            FORWARDED.with(|cell| cell.set(true));
+                            play.emit_clicked();
+                        },
+                    );
+                    return;
+                }
             }
         }
         // Read before the call: a borrow taken inside the condition lives through it, and Suggest's model mode opens the bar's run itself.

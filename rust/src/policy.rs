@@ -38,6 +38,10 @@ impl Applied {
     }
 }
 
+/// The status line while Cut's ▶ derives the policy before its suggestion (F0.7's second door).
+pub const DERIVING_FIRST: &str =
+    "reading the User Context for the editing policy first \u{2014} the suggestion follows";
+
 /// Is this context empty enough to skip the model? Whitespace counts as empty.
 pub fn is_empty(context: &str) -> bool {
     context.trim().is_empty()

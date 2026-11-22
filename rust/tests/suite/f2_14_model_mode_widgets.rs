@@ -99,6 +99,9 @@ fn broken_settings(paths: &Paths) {
 fn checks(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
+    // The fixture's User Context is one this window never derived from, so Cut's ▶ would ask the policy first
+    // (F0.7's second door) and spend a scripted reply on it; this test is about the suggestion, so the policy answers nothing.
+    ui::set_policy_sender_for_tests(|_req, _refusals| Vec::new());
     window.present();
     ui::tab_button(&window, Page::Cut)
         .expect("the shell has a Cut tab")
