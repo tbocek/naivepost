@@ -199,15 +199,16 @@ pub fn ask_once(
     let endpoint = services::llm_endpoint(conf);
     let base = crate::server_leg::base_row(Server::Llm, &conf.model, "POST", "", STEP, "fix");
     // §2's row says thinking OFF: `mode_of` reads it from the prompt table so this cannot drift.
-    let body = llm_request::body(
+    let mut body = llm_request::body(
         STEP,
         &conf.model,
         &messages,
         crate::prompts::mode_of(STEP),
         None,
         true,
-    )?
-    .to_string();
+    )?;
+    body["temperature"] = serde_json::json!(fix_transcripts::FIX_TEMPERATURE);
+    let body = body.to_string();
     // A server that does not answer costs this block its fix, not the run; it is not filed, so the next run asks again.
     let sent = match crate::llm_retry_leg::chat(
         STEP,
@@ -245,9 +246,10 @@ pub fn ask_once(
 /// What a block is asked under besides its rows, as its cache key holds it: the fix system wording and the project's User Context. A change to either asks every block again.
 pub fn cache_prompt(paths: &Paths, context: &str) -> String {
     format!(
-        "{}\n\n{}",
+        "{}\n\n{}\ntemperature {}",
         fix_system(paths),
-        crate::prompt_assembly::without_script(context)
+        crate::prompt_assembly::without_script(context),
+        fix_transcripts::FIX_TEMPERATURE
     )
 }
 

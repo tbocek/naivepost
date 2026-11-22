@@ -14,6 +14,13 @@ use crate::tools::fix::{Block, FIX_CONTEXT_SECONDS};
 /// The cache/step key for these replies, so a re-run reads its own answers back.
 pub const FIX_STEP: &str = "fix";
 
+/// The transcript fixer's temperature: greedy, under the 0.6 of the other execute jobs (§09 §1). Repairing a heard line
+/// has one right answer, and sampling it lost one now and then: on 10-api (2026-11-22) "und mit warrants" came back as
+/// "Varints" in 6 of 8 asks at 0.6 and in 8 of 8 at 0 (the run had kept "warnts", and the join then cut the words as a
+/// stumble). It rides in the block's cache key, so an answer drawn at another temperature is asked again.
+/// `P.machine.fixTemperature`.
+pub const FIX_TEMPERATURE: f64 = 0.0;
+
 /// Tries per block before the ASR original is kept.
 pub const BLOCK_TRIES: u32 = 2;
 

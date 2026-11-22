@@ -38,6 +38,7 @@ How the servers are driven and how the passes are sized: request sizes, windows,
 | P.machine.seamNoiseWords | 2 | stretches this short elsewhere are respellings (measured: 5→2) | seamNoise |
 | P.machine.textEditThinking | on | thinking for the join pass (measured: 15/29 → 20/29 joins right, ~2 min a join) |  |
 | P.machine.joinTemperature | 0.6 | the join pass's temperature, under the 1.0 of the other thinking jobs: a join has one right answer, and at 1.0 the same join came back differently from run to run (09-account, 2026-11-05); it is part of the join's cache key |  |
+| P.machine.fixTemperature | 0 | the transcript fixer's temperature, under the 0.6 of the other execute jobs: repairing a heard line has one right answer, and sampling lost it now and then (10-api, 2026-11-22: "und mit warrants" came back as "Varints" in 6 of 8 asks at 0.6 and in 8 of 8 at 0; the run had kept "warnts", and the join then cut the words as a stumble); it is part of the block's cache key |  |
 | P.machine.describeFramesPerReq | 4 | frames per vision request | framesPerReq |
 | P.machine.describeRecentEvents | 3 | previous EVENT lines carried along | recentEvents |
 | P.machine.describeCtxSegs | 2 | speech context: segments per side per source | ctxSegs |
