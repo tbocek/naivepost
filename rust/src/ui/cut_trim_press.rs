@@ -91,20 +91,49 @@ pub fn edge_second(index: usize, border: cut_trim::Border) -> f64 {
     }
 }
 
-/// F2.8 S1: re-seek the RUNNING preview to the second the dragged border just landed on, in the built-in player
-/// the footage plays through. Answers whether anything was re-seeked: with no preview running there is no
-/// picture to scrub. The release calls this too, so the LAST edge always reaches the picture despite the
-/// [`crate::cut_trim::SCRUB_MS`] throttle.
-pub fn scrub_picture(at_secs: f64) -> bool {
-    if !crate::ui::window::preview_player().transport.playing {
+/// How far before an end edge a paused picture is shown: inside the last frame the scene keeps, not on the first one
+/// cut away (and the red line inside the scene, so the preview shows the scene's own camera).
+pub const END_PICTURE_LEAD_S: f64 = 0.01;
+
+/// F2.8 S1: the picture follows the dragged edge, playing or paused. Playing, the preview is re-sought to the edge;
+/// paused, the red line goes to it and the still shows that frame, a start its first frame and an end its last kept
+/// one. `false` when the scene is gone (a release that joined two scenes) or nothing could be shown.
+pub fn scrub_edge(index: usize, border: cut_trim::Border) -> bool {
+    let Some(seg) = crate::ui::window::newest_review_cut()
+        .segs
+        .get(index)
+        .cloned()
+    else {
         return false;
+    };
+    let shown = match border {
+        cut_trim::Border::Start => seg.s,
+        cut_trim::Border::End if crate::ui::window::preview_player().transport.playing => seg.e,
+        cut_trim::Border::End => (seg.e - END_PICTURE_LEAD_S).max(seg.s),
+    };
+    scrub_picture(shown)
+}
+
+/// F2.8 S1: the picture to `at_secs`. A RUNNING preview is re-sought there in the built-in player the footage plays
+/// through; a paused one (2026-11-22, the person: "it follows the drag") gets the red line there and shows that
+/// second's still, as a frame step does. The release calls this too, so the LAST edge always reaches the picture
+/// despite the [`crate::cut_trim::SCRUB_MS`] throttle. Answers whether the picture was moved.
+pub fn scrub_picture(at_secs: f64) -> bool {
+    let Some(window) = crate::ui::window_policy::built_window() else {
+        return false;
+    };
+    if !crate::ui::window::preview_player().transport.playing {
+        crate::ui::window_line_step::move_line_and_save(
+            &window,
+            crate::cut_line::LinePos { t: at_secs },
+            crate::ui::window_line_step::now_ms(),
+        );
+        crate::ui::cut_picture::note_line_moved(&window, at_secs);
+        return true;
     }
     if crate::play_built_in::file().is_none() {
         return false;
     }
-    let Some(window) = crate::ui::window_policy::built_window() else {
-        return false;
-    };
     crate::ui::cut_record_play::follow_in_video(&window, at_secs)
 }
 
@@ -159,8 +188,11 @@ pub fn press_border_move(
         // The drag's own Undo step is amended.
         crate::ui::window_history_zoom::amend_edit(window, &cut_);
     }
-    // S1: the picture follows the edge, at the second the cut now holds (a clamp may stop short of the pointer).
-    scrub_picture(edge_second(index, border));
+    // S1: a playing picture follows the edge, at the second the cut now holds (a clamp may stop short of the
+    // pointer). A paused one is moved by the drag's own callers: a nudge of a held edge never moves the line (F2.4 S2).
+    if crate::ui::window::preview_player().transport.playing {
+        scrub_edge(index, border);
+    }
     if !status.is_empty() {
         if let Some(status_line) = window::find_status(window.upcast_ref()) {
             status_line.set_text(&status);

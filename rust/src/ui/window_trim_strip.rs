@@ -396,8 +396,7 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
                     x / strip_pps(),
                     first,
                 );
-                let landed = crate::ui::cut_trim_press::edge_second(drag.index, drag.border);
-                crate::ui::cut_trim_press::scrub_picture(landed);
+                crate::ui::cut_trim_press::scrub_edge(drag.index, drag.border);
                 *cell.borrow_mut() = Some(drag);
             },
         );
@@ -414,8 +413,7 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
         if let Some(drag) = done {
             press_trim_border(&win_end, drag.index, drag.border, x / strip_pps());
             // The LAST edge always reaches the picture, even when the throttle swallowed the updates before it.
-            let landed = crate::ui::cut_trim_press::edge_second(drag.index, drag.border);
-            crate::ui::cut_trim_press::scrub_picture(landed);
+            crate::ui::cut_trim_press::scrub_edge(drag.index, drag.border);
         } else {
             // A release with no border in hand: the picture goes to the released pixel.
             crate::ui::cut_trim_press::scrub_picture(x / strip_pps());

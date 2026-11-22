@@ -70,8 +70,7 @@ fn trim_to(window: &adw::ApplicationWindow, drag: &mut BorderDrag, x: f64, last:
         drag.pushed = true;
         cut_trim_press::press_border_move(window, drag.index, drag.border, to, first);
     }
-    let landed = cut_trim_press::edge_second(drag.index, drag.border);
-    cut_trim_press::scrub_picture(landed);
+    cut_trim_press::scrub_edge(drag.index, drag.border);
     cut_view::repaint_page(window);
 }
 

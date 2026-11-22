@@ -235,6 +235,7 @@ mod f2_6_s1_a_wave_strip_names_its_own_row;
 mod f2_7_shot_states;
 mod f2_7_verb_badges;
 mod f2_7_verbs_live;
+mod f2_8_a_paused_trim_moves_the_picture;
 mod f2_8_shot_state;
 mod f2_8_trim_move_live;
 mod f2_9_copy_scope_live;
