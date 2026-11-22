@@ -998,7 +998,15 @@ pub(crate) use crate::ui::window_history_zoom::{
 
 struct CutPreviewSlot(adw::ApplicationWindow);
 
+/// Is `window` still one of the app's? A closed window leaves the application, and every per-window tick stops on it.
+pub fn window_alive(window: &adw::ApplicationWindow) -> bool {
+    window.application().is_some()
+}
+
 impl cut_play_leg::CutPreviewPage for CutPreviewSlot {
+    fn alive(&self) -> bool {
+        window_alive(&self.0)
+    }
     fn cut_only(&self) -> bool {
         preview_player().cut_only
     }

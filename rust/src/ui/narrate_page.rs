@@ -607,6 +607,9 @@ impl PageDriver {
 }
 
 impl narrate_preview_leg::PreviewPage for PageDriver {
+    fn alive(&self) -> bool {
+        crate::ui::window::window_alive(&self.0)
+    }
     fn running(&self) -> bool {
         read_state().playing
     }

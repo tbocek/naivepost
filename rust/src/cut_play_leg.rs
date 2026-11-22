@@ -254,6 +254,9 @@ pub fn start_cut_preview_tick(page: Rc<dyn CutPreviewPage>) {
     glib::timeout_add_local(
         std::time::Duration::from_millis(crate::preview::TICK_MS),
         move || {
+            if !page.alive() {
+                return glib::ControlFlow::Break;
+            }
             // Only a PLAYING ▶✂ drives this loop; a paused cut's line and picture stand.
             if !page.cut_only() || !page.playing() {
                 return glib::ControlFlow::Continue;
@@ -356,6 +359,11 @@ pub fn still_step(was_held: bool, hold: bool) -> (StillStep, bool) {
 
 /// What the tick loop needs from the page; `src/ui/window.rs` implements it over its player and cut slots.
 pub trait CutPreviewPage {
+    /// Is the page's window still the app's? A closed one (Open and New build a new window) ends its tick; it went on
+    /// ticking beside the new window's in the first rewrite. Defaults to alive (a test's page).
+    fn alive(&self) -> bool {
+        true
+    }
     fn cut_only(&self) -> bool;
     /// Is the transport playing? A paused ▶✂ holds its line (S4); defaults to playing.
     fn playing(&self) -> bool {

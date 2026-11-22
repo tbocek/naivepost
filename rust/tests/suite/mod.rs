@@ -747,6 +747,7 @@ mod lane_rule;
 mod malformed_answers;
 mod prepare_stage_shares;
 mod prop_cut_math;
+mod sec_03_shell_1_a_closed_window_s_ticks_stand_down;
 mod sec_03_shell_7_the_page_is_named_for_its_day;
 mod sec_05_cut_1_the_sound_plate_says_its_line_once;
 pub(crate) mod sec_06_effects_3_flows_s1_shared;

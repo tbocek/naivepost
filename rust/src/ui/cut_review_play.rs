@@ -200,6 +200,10 @@ pub fn tick_once(window: &adw::ApplicationWindow) {
 /// Own the review loop for this window, on the preview's one cadence.
 pub fn start(window: Rc<adw::ApplicationWindow>) {
     glib::timeout_add_local(Duration::from_millis(preview::TICK_MS), move || {
+        // A closed window's tick ends: Open and New build a new window with a tick of its own.
+        if !crate::ui::window::window_alive(&window) {
+            return glib::ControlFlow::Break;
+        }
         tick_once(&window);
         glib::ControlFlow::Continue
     });

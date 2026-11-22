@@ -496,6 +496,11 @@ pub fn tick_loop(
 
 /// What the tick loop needs from the page, so this module holds no GTK-slot knowledge (as [`crate::cut_play_leg::CutPreviewPage`]).
 pub trait PreviewPage {
+    /// Is the page's window still the app's? A closed one ends its tick (first rewrite: it ticked on beside the
+    /// window Open or New built). Defaults to alive (a test's page).
+    fn alive(&self) -> bool {
+        true
+    }
     fn running(&self) -> bool;
     fn head(&self) -> f64;
     fn set_head(&self, at: f64);
@@ -517,6 +522,9 @@ pub fn start_tick(page: Rc<dyn PreviewPage>) {
     glib::timeout_add_local(
         std::time::Duration::from_millis(crate::narrate_screen::TICK_MS),
         move || {
+            if !page.alive() {
+                return glib::ControlFlow::Break;
+            }
             if !page.running() {
                 return glib::ControlFlow::Continue;
             }

@@ -132,6 +132,10 @@ pub fn start(window: Rc<adw::ApplicationWindow>) {
     let page = Rc::new(WindowPage(window));
     let last = Rc::new(RefCell::new(Instant::now()));
     glib::timeout_add_local(Duration::from_millis(TICK_MS), move || {
+        // A closed window's tick ends: Open and New build a new window with a tick of its own.
+        if !crate::ui::window::window_alive(&page.0) {
+            return glib::ControlFlow::Break;
+        }
         // ▶ plays everything, cuts and all: no stretch end ▶✂ set may silence it, also when ▶ took over mid-play
         // without a new cue (F2.1 S1). First rewrite: the dropped stretches played silent after a ▶✂.
         if !ui::preview_player().cut_only {
