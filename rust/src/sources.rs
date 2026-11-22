@@ -298,14 +298,17 @@ pub fn removal_status(path: &str, left: usize) -> String {
     format!("removed {} -- {left} source(s) left", base_name(path))
 }
 
+/// Two sources Prepare would file under one folder: the name without its extension, as every stage names it
+/// ([`crate::audio_task::source_lane`]). First rewrite: whole names were compared, so `talk.mkv` beside `talk.wav`
+/// passed and both wrote into `inputs/talk`.
 pub fn clash(project: &Project) -> Option<(String, String)> {
-    let mut seen: Vec<(&str, &str)> = vec![];
+    let mut seen: Vec<(String, &str)> = vec![];
     for source in &project.sources {
-        let base = base_name(&source.path);
-        if let Some((_, first)) = seen.iter().find(|(earlier, _)| *earlier == base) {
+        let lane = crate::audio_task::source_lane(&source.path);
+        if let Some((_, first)) = seen.iter().find(|(earlier, _)| *earlier == lane) {
             return Some(((*first).to_string(), source.path.clone()));
         }
-        seen.push((base, &source.path));
+        seen.push((lane, &source.path));
     }
     None
 }
