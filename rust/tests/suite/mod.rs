@@ -304,6 +304,7 @@ mod f5_6_thumbnail_frames_follow_the_camera;
 mod f5_7_s5_the_words_box_snaps;
 mod f5_7_s6_s7_paths_and_ladder;
 mod f5_7_where_it_runs_a_press_returns_busy_then_lands;
+mod f6_batch_calls_stay_off_the_window_log;
 mod file_chooser_stays_open;
 mod fix_bare_answer;
 mod fix_call;

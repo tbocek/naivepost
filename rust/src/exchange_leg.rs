@@ -333,7 +333,7 @@ impl Live {
         let call = call_of(&self.step, &self.model, &self.body, "", "", 0, None);
         let stamp = stamp();
         let lines = write_to(&self.run).begin(&self.tree, &stamp, &self.step, &call);
-        for line in lines {
+        for line in crate::exchanges::for_window_log(&self.step, lines) {
             log(&line);
         }
     }
@@ -441,7 +441,7 @@ impl Live {
             }
             lines
         };
-        for line in lines {
+        for line in crate::exchanges::for_window_log(&self.step, lines) {
             log(&line);
         }
     }
@@ -459,7 +459,7 @@ pub fn record(tree: &Tree, step: &str, call: &Call, log: &dyn Fn(&str)) {
         }
         lines
     };
-    for line in lines {
+    for line in crate::exchanges::for_window_log(step, lines) {
         log(&line);
     }
 }

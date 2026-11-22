@@ -184,6 +184,30 @@ fn came_back(call: &Call) -> String {
     line
 }
 
+/// The steps that ask the LLM once per piece of a stage — a fix block, a described stretch, a judged line, a join, a
+/// translated batch — hundreds of requests in one ▶ Prepare or Produce.
+pub const BATCH_STEPS: &[&str] = &["fix", "describe", "textgate", "textedit", "translate"];
+
+/// The line that links the run's exchange page, said once per run.
+const RUN_PAGE_LINE: &str = "this run's exchanges";
+
+/// What of one call's lines reaches the window log. A batch step's calls say nothing there unless one failed or came
+/// back empty (the run's page link, said once, stays): the stage says what it did, and every call stays on the exchange page and in `requests.tsv` (review
+/// LLM #9, 2026-11-22; first rewrite: three lines a request, so a lecture's fix pass wrote hundreds).
+pub fn for_window_log(step: &str, lines: Vec<String>) -> Vec<String> {
+    if !BATCH_STEPS.contains(&step) {
+        return lines;
+    }
+    lines
+        .into_iter()
+        .filter(|line| {
+            line.contains(": the call failed after ")
+                || line.contains(": the model answered nothing at all")
+                || line.contains(RUN_PAGE_LINE)
+        })
+        .collect()
+}
+
 /// The two lines one call puts in the app log, plus the reply preview.
 pub fn log_lines(call: &Call) -> Vec<String> {
     let (text, images) = call.sent();
