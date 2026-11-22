@@ -449,9 +449,11 @@ fn f2_14_s2b_a_failed_suggestion_touches_nothing() {
 
 #[test]
 fn f2_14_s2b_the_answer_is_walked_back_before_it_is_a_suggestion() {
+    // "mid" at 20.3 s is somebody talking in the hole the model leaves at 20-21 s (2026-11-22: the hole is asked of
+    // the words; first rewrite: of the recording from "hi" to "yo", so any hole between them read as talked in).
     let s = Scenario::fresh("walkback")
         .with_timeline()
-        .with_words("cam0", &[("hi", 2.0), ("yo", 40.0)]);
+        .with_words("cam0", &[("hi", 2.0), ("mid", 20.3), ("yo", 40.0)]);
     let mut cut = cam_cut(0.0, 60.0);
     // One hand-placed card: §S3 keeps it, and says so by handing it back rather than re-proposing it.
     cut.segs.push(Seg {
@@ -502,7 +504,7 @@ fn f2_14_s2b_the_answer_is_walked_back_before_it_is_a_suggestion() {
     ));
     let direct = suggest::close_holes(
         &[(2.0, 20.0), (21.0, 45.0)],
-        &walk.talked,
+        suggest::spoken_spans(&walk),
         suggest::SEAM_MAX_SECONDS,
     );
     assert_eq!(direct.len(), 1, "and the pure rule agrees: {direct:?}");

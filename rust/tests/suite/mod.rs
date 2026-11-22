@@ -208,6 +208,7 @@ mod f2_12_s5_modes_paint_differently;
 mod f2_12_s6_hold_card_widgets;
 mod f2_12_s7_card_preview;
 mod f2_12_s7_card_preview_widgets;
+mod f2_14_a_quiet_hole_stays_open;
 mod f2_14_breath_after_stop;
 mod f2_14_guard_order;
 mod f2_14_model_mode;

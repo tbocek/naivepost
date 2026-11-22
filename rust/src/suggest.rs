@@ -434,6 +434,17 @@ pub fn hole_has_speech(gap: (f64, f64), talked: &[(f64, f64)]) -> bool {
     })
 }
 
+/// Where somebody talked, as [`close_holes`] asks it: the spoken words when the runs know them, else each run from its
+/// first word to its last. First rewrite: always the runs, so every hole inside a recording read as talked in and a
+/// pause the model left out was closed again (review Cut #9).
+pub fn spoken_spans(walk: &Walk) -> &[(f64, f64)] {
+    if walk.words.is_empty() {
+        &walk.talked
+    } else {
+        &walk.words
+    }
+}
+
 /// S3: close the small holes the model left, only where somebody talked; a quiet hole stays open (closing it would join scenes across a silence the speaker made).
 pub fn close_holes(segs: &[(f64, f64)], talked: &[(f64, f64)], seam_max: f64) -> Vec<(f64, f64)> {
     let mut sorted = coalesce(&[]);
@@ -633,7 +644,7 @@ pub struct Walked {
 
 /// §12 §4's fourth bullet as one function: hole closing, edge snapping, mark removal, dead-air removal, coalescing, in that order. Shared by [`apply`] (adds the audit gate and effect clamp) and [`crate::cut_suggest_words_run::run_words`], so words-mode replies get the same walk and [`walk_report`]. Edge moves are bounded ([`decisions::SNAP_TOLERANCE_SECONDS`]), holes close only where [`hole_has_speech`], a snap crossing its own segment keeps the stamp.
 pub fn walk_back_spans(segs: &[(f64, f64)], walk: &Walk) -> Walked {
-    let closed = close_holes(segs, &walk.talked, SEAM_MAX_SECONDS);
+    let closed = close_holes(segs, spoken_spans(walk), SEAM_MAX_SECONDS);
     let snapped: Vec<(f64, f64)> = closed
         .iter()
         .map(|(from, to)| {
