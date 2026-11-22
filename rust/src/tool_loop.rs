@@ -422,9 +422,16 @@ pub fn run_saying(
         let repeats = same_calls(&previous, &turn.calls);
         log(&mut run, round_log(step, round, &turn.calls, repeats));
         run.messages.push(assistant_turn(&turn));
+        // A `finish` its own checks refused (the tools' `{"error": …}`: retakes over the ceiling, upload text still
+        // missing) does not end the run: the model hears why and goes on (first rewrite: the run ended on the call, so
+        // the check list it answered with never reached the model).
+        let mut finish_refused = false;
         for asked in &turn.calls {
             let mut done = asked.clone();
             done.result = call(asked);
+            if asked.name == Tool::Finish.name() && is_refusal(&done.result) {
+                finish_refused = true;
+            }
             // §09 §5: the answer joins a request held to P.machine.promptMaxChars, so one that has no room is refused
             // to the model here rather than refusing the next request (and the job's answer with it).
             let room =
@@ -442,7 +449,7 @@ pub fn run_saying(
         }
         previous = turn.calls;
         silent_rounds = 0;
-        if closed {
+        if closed && !finish_refused {
             // A `finish` that arrived with calls still ends the flow; its verdict on the WHOLE travelled in that result,
             // so this run used §1's third home as well.
             note_home(&mut run.announced, decision_audit::Home::FinishAnswer);
@@ -457,6 +464,13 @@ pub fn run_saying(
     log(&mut run, exhausted(step));
     run.outcome = Outcome::Exhausted;
     run
+}
+
+/// Is a tool's answer a refusal (`{"error": "…"}`, [`crate::tools::error`])?
+fn is_refusal(result: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(result)
+        .ok()
+        .is_some_and(|value| value.get("error").is_some_and(serde_json::Value::is_string))
 }
 
 /// Record that one of §1's hearing homes carried news to the model during this run, once per home.
