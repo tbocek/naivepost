@@ -763,7 +763,30 @@ fn write_bytes(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|err| format!("{}: {err}", parent.display()))?;
     }
-    fs::write(path, bytes).map_err(|err| format!("{}: {err}", path.display()))?;
-    fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode))
-        .map_err(|err| format!("{}: {err}", path.display()))
+    // Atomic: the bytes go to a sibling made with the file's own mode, then take its name in one step, so a crash or
+    // a full disk mid-write leaves the old settings whole, and a key is never on disk at a wider mode (first
+    // rewrite: written in place, then chmod-ed).
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let part = path.with_file_name(format!("{name}.part"));
+    let written = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(mode)
+            .open(&part)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::set_permissions(&part, std::os::unix::fs::PermissionsExt::from_mode(mode))?;
+        fs::rename(&part, path)
+    })();
+    written.map_err(|err| {
+        let _ = fs::remove_file(&part);
+        format!("{}: {err}", path.display())
+    })
 }

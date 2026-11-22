@@ -51,7 +51,7 @@ A project is a folder ending in `.naivepost`. The folder **is** the output folde
   requests.tsv                       every request sent outside, timed (new; [09 §10](09-llm-and-tools.md#10-every-request-timed-new))
 ```
 
-Directories 0755, files 0644, except prompts, the settings file and the machine's watchdog dumps (0700 / 0600).
+Directories 0755, files 0644, except prompts, the settings file and the machine's watchdog dumps (0700 / 0600). The settings folder's files are written whole: to a sibling made at the file's own mode, which then takes the name in one step (first rewrite: written in place and chmod-ed after, so a crash mid-write left half a file).
 
 Paths written into any project file follow one rule: inside the project → `project:<slash-relative>`; under the application root → root-relative; else absolute. One reader resolves them.
 
