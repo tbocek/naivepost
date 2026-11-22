@@ -276,6 +276,7 @@ mod f3_9_s1_a_fifteen_clip_run_asks_three_batches_over_the_wire;
 mod f3_9_s3_a_live_captions_answer_is_cached;
 mod f3_9_s4_a_live_captions_reply_is_never_cached;
 mod f3_9_s4_a_live_out_of_batch_clip_is_asked_once_more_and_the_retry_lands;
+mod f4_1_a_clip_left_silent_is_not_narrated;
 mod f4_1_s6_a_refusal_names_its_reason;
 mod f4_1_s6_the_speaking_half_dials_audio_cpp;
 mod f4_2_narration_call;

@@ -104,10 +104,24 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s1_prev
         "the kept file is the record the run replaced, not the one it wrote"
     );
 
-    // "silent list cleared with the replacement": the marker a user left goes with the narration it
-    // was written against as soon as a line lands on those same bounds.
-    let replaced = fold_written(
+    // A clip left silent on purpose takes no line from a run (12 §3.24, 2026-11-22): the marker stands.
+    let kept = fold_written(
         &before,
+        &[naivepost::narrate_run::Written {
+            start: 24.0,
+            end: 31.0,
+            at: 0.0,
+            text: "a line over the clip left to its own audio".to_string(),
+            emotion: String::new(),
+        }],
+    );
+    assert!(kept.left_silent(24.0, 31.0), "the person's silence stands");
+    // "silent list cleared with the replacement": a marker on a clip that got a line by hand since goes with the
+    // narration it was written against as soon as a line lands on those same bounds.
+    let mut typed = before.clone();
+    typed.entries.push(entry(24.0, 31.0, 0.0, "typed by hand"));
+    let replaced = fold_written(
+        &typed,
         &[naivepost::narrate_run::Written {
             start: 24.0,
             end: 31.0,

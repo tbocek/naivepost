@@ -13,13 +13,11 @@ pub fn clips_to_write(
     clips: &[(f64, f64)],
     narration: &Narration,
 ) -> Vec<(f64, f64)> {
-    if rewrite {
-        return clips.to_vec();
-    }
     clips
         .iter()
         .copied()
-        .filter(|(start, end)| !narration.has_line(*start, *end))
+        .filter(|(start, end)| !narration.left_silent(*start, *end))
+        .filter(|(start, end)| rewrite || !narration.has_line(*start, *end))
         .collect()
 }
 
@@ -29,6 +27,7 @@ pub fn unwritten(clips: &[(f64, f64)], narration: &Narration) -> usize {
     clips
         .iter()
         .filter(|(start, end)| !narration.has_line(*start, *end))
+        .filter(|(start, end)| !narration.left_silent(*start, *end))
         .count()
 }
 
@@ -71,6 +70,7 @@ pub fn indexes_without_line(clips: &[(f64, f64)], narration: &Narration) -> Vec<
         .iter()
         .enumerate()
         .filter(|(_, (start, end))| !narration.has_line(*start, *end))
+        .filter(|(_, (start, end))| !narration.left_silent(*start, *end))
         .map(|(index, _)| index)
         .collect()
 }
@@ -78,6 +78,11 @@ pub fn indexes_without_line(clips: &[(f64, f64)], narration: &Narration) -> Vec<
 /// The whole log line, in the shape F4.1 S3 spells: `>>> narrate: <why> — writing N clip(s), one LLM
 /// call, then speaking them`. Owns the frame so the wording of `<why>` cannot drift from it.
 pub fn log_line(reason: &str, clips: usize) -> String {
+    if clips == 0 {
+        return format!(
+            ">>> narrate: {reason} \u{2014} nothing to write, speaking the lines there"
+        );
+    }
     format!(
         ">>> narrate: {reason} \u{2014} writing {clips} clip(s), one LLM call, then speaking them"
     )

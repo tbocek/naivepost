@@ -49,7 +49,11 @@ fn p_policy_narrationrewrite_s1_off_is_the_default() {
 
 #[test]
 fn p_policy_narrationrewrite_s2_off_writes_only_clips_without_a_line() {
-    let n = narration();
+    // B with no line and not left silent (a clip left silent is S5's).
+    let n = Narration {
+        silent: vec![],
+        ..narration()
+    };
     let clips = [A, B];
     // A already has a line and is left exactly as it is; B, which has none, is what gets written.
     assert_eq!(rw::clips_to_write(false, &clips, &n), vec![B]);
@@ -73,7 +77,10 @@ fn p_policy_narrationrewrite_s2_off_writes_only_clips_without_a_line() {
 
 #[test]
 fn p_policy_narrationrewrite_s3_on_rewrites_every_line() {
-    let n = narration();
+    let n = Narration {
+        silent: vec![],
+        ..narration()
+    };
     let clips = [A, B];
     // The toggle buys the whole redo: A's existing line is included, because the user asked for the
     // narration to be done again rather than filled in.
@@ -90,10 +97,18 @@ fn p_policy_narrationrewrite_s3_on_rewrites_every_line() {
 
 #[test]
 fn p_policy_narrationrewrite_s4_the_reason_names_the_cause() {
-    let n = narration();
+    // B with no line and no silence: a gap the run has to fill (a clip left silent is no gap, S5).
+    let n = Narration {
+        silent: vec![],
+        ..narration()
+    };
     let clips = [A, B];
     let missing = rw::indexes_without_line(&clips, &n);
     assert_eq!(missing, vec![1]);
+    assert!(
+        rw::indexes_without_line(&clips, &narration()).is_empty(),
+        "B left silent on purpose is not missing"
+    );
 
     // Toggle on wins over staleness: the cause is the user's request, not a gap.
     assert_eq!(rw::why(true, &missing, 2, 1, 0), "rewriting every line");
@@ -150,10 +165,11 @@ fn p_policy_narrationrewrite_s5_the_silent_list_is_untouched_either_way() {
         "even a rewrite-everything pass leaves the markers alone"
     );
     assert!(n.is_silent(B.0, B.1));
-    // A silent clip is still written for when it has no line: it needs a caption even with no voice on
-    // it, so silence is not a filter on this list.
-    assert!(off.contains(&B));
-    assert!(on.contains(&B));
+    // A clip left silent on purpose is not written, off or on (12 §3.24; 2026-11-22, the person: "Both A").
+    // First rewrite: it was written for, on the grounds that it needed a caption, and the narrator spoke over
+    // the clip the person had left to its own audio.
+    assert!(!off.contains(&B));
+    assert!(!on.contains(&B));
     assert_eq!(
         naivepost::audit_gaps::silent_survives_entry_rewrite(&n.silent, &[], &[]),
         n.silent

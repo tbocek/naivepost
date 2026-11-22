@@ -521,6 +521,12 @@ fn narrate_on_worker(
     voice: &str,
     note: &dyn Fn(NarrateNote),
 ) -> NarrateEnd {
+    // Nothing to write (every clip has a line, or the rest were left silent on purpose): no call, the lines there
+    // are spoken (12 §3.24; first rewrite: the model was asked about zero clips and the run ended "no usable answer").
+    if clips.is_empty() {
+        note(NarrateNote::Written(record.clone(), 0, 0));
+        return speak_record(tree, &record, &[], captions_only, voice, note);
+    }
     let written = match reply(tree, clips, &|written, of| {
         note(NarrateNote::Streaming(written, of))
     }) {
@@ -569,10 +575,24 @@ fn narrate_on_worker(
         clips.len(),
     ));
 
+    speak_record(tree, &record, &written, captions_only, voice, note)
+}
+
+/// S5 to S7 after the write: a captions-only voice ends here, else the record's lines are spoken. `written` is what
+/// this run wrote (none when nothing was asked).
+fn speak_record(
+    tree: &layout::Tree,
+    record: &Narration,
+    written: &[narrate_run::Written],
+    captions_only: bool,
+    voice: &str,
+    note: &dyn Fn(NarrateNote),
+) -> NarrateEnd {
+    let written = written.len();
     // S5: a captions-only voice stops here, but the speaking job (opened with the run) is still closed (§6).
     if captions_only {
         return NarrateEnd {
-            said: narrate_run::captions_only_done(written.len()),
+            said: narrate_run::captions_only_done(written),
             close_speaking: true,
         };
     }
@@ -618,7 +638,7 @@ fn narrate_on_worker(
     ui::log_line(&narrate_run::spoken_log(run.spoken, run.cached));
     NarrateEnd {
         said: narrate_run::Outcome::Spoken {
-            written: written.len(),
+            written,
             spoken: run.spoken,
         }
         .status(),

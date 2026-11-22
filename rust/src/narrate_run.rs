@@ -101,12 +101,8 @@ pub fn plan_run(rewrite: bool, clips: &[(f64, f64)], narration: &Narration, voic
     );
     Plan {
         // With the toggle off, the clips to write are exactly the ones with no line; with it on they are
-        // all of them.
-        clips: if rewrite {
-            clips.to_vec()
-        } else {
-            without.iter().map(|i| clips[*i]).collect()
-        },
+        // all of them. Either way a clip left silent on purpose is not asked about (12 §3.24).
+        clips: crate::narrate_rewrite::clips_to_write(rewrite, clips, narration),
         why: reason.clone(),
         log: log_line(&reason, written_count(rewrite, clips, narration)),
         captions_only: voice_is_captions_only(voice),
@@ -172,10 +168,14 @@ pub struct Written {
     pub emotion: String,
 }
 
-/// Fold the written lines into the record and return the result.
+/// Fold the written lines into the record and return the result. A line for a clip left silent on purpose is not
+/// landed: the run was not asked about it, and the person's choice stands (12 §3.24).
 pub fn fold_written(record: &Narration, written: &[Written]) -> Narration {
     let mut folded = record.clone();
-    for line in written {
+    for line in written
+        .iter()
+        .filter(|line| !record.left_silent(line.start, line.end))
+    {
         folded
             .entries
             .retain(|entry| !(entry.s == line.start && entry.e == line.end));
