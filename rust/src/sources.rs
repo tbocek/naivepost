@@ -241,7 +241,9 @@ pub fn is_narrator_mic(source: &Source) -> bool {
 /// narration's voice).
 pub fn slot_tip(slot: u32) -> String {
     match slot {
-        0 | 1 => "voice 1: the narration is spoken in this voice \u{2014} click for voice 2".into(),
+        // Nought is nobody (`is_narrator_mic`): not voice 1, which a click makes it (first rewrite: said voice 1).
+        0 => "no voice yet \u{2014} click for voice 1, the one the narration is spoken in".into(),
+        1 => "voice 1: the narration is spoken in this voice \u{2014} click for voice 2".into(),
         slot if slot >= NARRATOR_SLOTS as u32 => {
             format!("voice {slot} \u{2014} click for voice 1")
         }

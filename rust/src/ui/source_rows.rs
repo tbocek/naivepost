@@ -367,7 +367,12 @@ pub fn row_at(rows: &Rows, index: usize) -> gtk::ListBoxRow {
         box_.append(&from);
     }
 
-    let narrator = icon_button("", &format!("narrator-{index}"), sources::NARRATOR_TIP);
+    // The row's own slot from the first paint, the tip a press leaves (first rewrite: the generic tip until a press).
+    let narrator = icon_button(
+        "",
+        &format!("narrator-{index}"),
+        &sources::slot_tip(source.narrator),
+    );
     // §4's face is the mic AND the slot: the mic says what the button is for, the number says which
     // slot it holds.
     let face = gtk::Box::new(gtk::Orientation::Horizontal, 3);

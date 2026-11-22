@@ -393,6 +393,11 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
     assert!(!sources::WARN_TIP.contains("The symbols on every row"));
 
     let slot = |n| sources::slot_tip(n);
+    assert!(
+        slot(0).starts_with("no voice yet"),
+        "nought is nobody, not voice 1: {}",
+        slot(0)
+    );
     assert!(slot(1).starts_with("voice 1: the narration is spoken in this voice"));
     assert_eq!(slot(3), "voice 3 \u{2014} click for voice 4");
     assert_eq!(slot(4), "voice 4 \u{2014} click for voice 1");
@@ -530,6 +535,14 @@ fn staged_shot_draws_every_row(app: &adw::Application) {
         narrator_slot_face(&window, 0).as_deref(),
         Some("1"),
         "{ITEM}: slot 1 is on the first staged row"
+    );
+    // Its tip is its own slot's from the first paint, not the generic one (2026-11-21: generic until a press).
+    assert!(
+        narrator
+            .tooltip_text()
+            .is_some_and(|tip| tip.starts_with(&naivepost::sources::slot_tip(1))),
+        "{ITEM}: the tip says this row's voice: {:?}",
+        narrator.tooltip_text()
     );
     // …and §4's face is BOTH parts: a microphone so the button says what it is for (a bare digit read as a
     // row index), and the emphasis class that marks slot 1 as the voice the narration is spoken in.
