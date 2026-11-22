@@ -92,15 +92,19 @@ fn sec_12_decisions_4_what_stays_out_of_the_models_hands_on_purpose_s1_the_words
         "`closed_len` counts the stretches LEFT after closing, not the holes shut: {walked:?}"
     );
     assert_eq!(
-        walked.moved, 2,
-        "both stamped edges moved onto word edges, and the count says so: {walked:?}"
+        walked.moved, 3,
+        "the first stretch's two edges and the second's end moved onto word edges, and the count says so: {walked:?}"
     );
     // §4's "the page shows what it did": the account names the stretch count AND the edge moves.
     let said = suggest::walk_report(walked.closed_len, walked.moved);
     assert!(
-        said.contains("2 stretch") && said.contains("2 edge(s) moved"),
+        said.contains("2 stretch") && said.contains("3 edge(s) moved"),
         "{said}"
     );
+    // The count is of EDGES: one stretch whose start and end both snap moved two of them.
+    let one = suggest::walk_back_spans(&[(4.0, 39.5)], &walk);
+    assert_eq!(one.segs, vec![(5.0, 39.0)]);
+    assert_eq!(one.moved, 2, "both edges of the one stretch moved: {one:?}");
     // And a walk that changes nothing says nothing rather than claiming work: `apply` prints its own §S3
     // line unconditionally, but the words door appends this one only when the spans actually moved.
     let still = suggest::walk_back_spans(&[(5.0, 39.0)], &walk);

@@ -647,12 +647,14 @@ pub fn walk_back_spans(segs: &[(f64, f64)], walk: &Walk) -> Walked {
             }
         })
         .collect();
-    // One count per step: an edge landing where it started is not a move; a mark over gone footage is not a removal.
+    // One count per EDGE: a stretch whose start and end both snapped moved two (first rewrite: it counted the
+    // stretch once, so "N edge(s) moved" was a count of stretches). An edge landing where it started is not a move;
+    // a mark over gone footage is not a removal.
     let moved = snapped
         .iter()
         .zip(closed.iter())
-        .filter(|((start, end), (from, to))| start != from || end != to)
-        .count();
+        .map(|((start, end), (from, to))| usize::from(start != from) + usize::from(end != to))
+        .sum();
     let (unmarked, marks_out) = remove_marks(&snapped, &walk.marks);
     let (kept, silence_out) = remove_dead_air(
         &unmarked,
