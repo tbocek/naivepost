@@ -130,6 +130,21 @@ fn check_autosave_beat(app: &adw::Application) {
         &format!("the timer's write on the beat (the box says {shown:?})"),
         || typed_written(&tree, "half-typed"),
     );
+    // §F4.7: a later key moves the deadline: 400 ms after the LAST key, not the first.
+    ui::shell_beats::advance_clock_for_test(Duration::from_secs(10));
+    ui::note_typing(&window, 0, "a first key");
+    ui::shell_beats::advance_clock_for_test(Duration::from_millis(300));
+    ui::note_typing(&window, 0, "a first key, then more");
+    ui::shell_beats::advance_clock_for_test(Duration::from_millis(200));
+    assert!(
+        !ui::shell_beats::narration_due_for_test(),
+        "500 ms after the first key but 200 ms after the second: not due yet"
+    );
+    ui::shell_beats::advance_clock_for_test(Duration::from_millis(250));
+    assert!(
+        ui::shell_beats::narration_due_for_test(),
+        "400 ms after the last key: due"
+    );
     // Only a `[@N]` differs from the record: the words match, and the line still moves.
     let line = ui::read_state().entries[0].clone();
     let words = line.text.clone();

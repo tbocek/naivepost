@@ -25,7 +25,8 @@ fn live_shell() -> Option<Rc<RefCell<crate::shell::Shell>>> {
 }
 
 /// Where the UI clock stands, as the absolute [`Duration`] the shell's `Pending` speaks in (see `window::mark_narration_owed`).
-fn elapsed() -> Duration {
+/// The window's clock: what a keystroke stamps its deadline with and what the autosave timer asks it against.
+pub(crate) fn elapsed() -> Duration {
     let base = WINDOW_PAGE.with(|WindowPage { clock, .. }| {
         let instant = *clock.get_or_init(Instant::now);
         instant
@@ -39,6 +40,11 @@ pub fn advance_clock_for_test(extra: Duration) {
         clock.get_or_init(Instant::now);
     });
     WINDOW_PAGE.with(|WindowPage { shift, .. }| shift.set(shift.get() + extra));
+}
+
+/// Whether the narration write is due on this module's clock now: what the autosave timer asks on its tick.
+pub fn narration_due_for_test() -> bool {
+    live_shell().is_some_and(|shell| shell.borrow().narration_pending.writable(elapsed()))
 }
 
 /// Whether a timer is worth standing: exactly when the shell owes a write and names when; keeps an untouched Narrate page from ticking.

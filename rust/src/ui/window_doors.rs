@@ -111,7 +111,9 @@ pub fn mark_narration_owed() {
         shell
             .borrow_mut()
             .narration_pending
-            .touched(std::time::Duration::from_secs(0));
+            // On the window's clock, so each keystroke pushes the deadline back (first rewrite: every key stamped
+            // 0 + 400 ms, already past, and the write came on the timer's first tick mid-sentence).
+            .touched(crate::ui::shell_beats::elapsed());
     }
 }
 
