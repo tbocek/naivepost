@@ -292,6 +292,64 @@ fn says_missing(status: &u16, body: &str, model: &str) -> bool {
 }
 
 /// The server's own model list, for the message that names what it does serve.
+/// How long one model list answers the recordings of a run ([`catalog_for_run`]). A Prepare over many recordings asks for
+/// the list once a stretch instead of once a recording (first rewrite: 132 model-list requests in one Prepare of
+/// 10-api, 2026-11-22, each a `requests.tsv` row). P.eng.catalogReuseSeconds
+pub const CATALOG_REUSE: std::time::Duration = std::time::Duration::from_secs(300);
+
+fn held_catalogs() -> &'static std::sync::Mutex<
+    std::collections::HashMap<String, (std::time::Instant, Vec<services::AudioModel>)>,
+> {
+    static HELD: std::sync::OnceLock<
+        std::sync::Mutex<
+            std::collections::HashMap<String, (std::time::Instant, Vec<services::AudioModel>)>,
+        >,
+    > = std::sync::OnceLock::new();
+    HELD.get_or_init(Default::default)
+}
+
+/// [`catalog`] for a stage that asks once per recording: a list the same server gave within [`CATALOG_REUSE`] is
+/// used again. Only an answer is kept; a failure is asked again next time.
+pub fn catalog_for_run(
+    tree: &Option<Tree>,
+    paths: &crate::settings::Paths,
+    step: &str,
+) -> Result<Vec<services::AudioModel>, String> {
+    let url = services::endpoint_for(paths, Server::Audio, |name| std::env::var(name).ok()).url;
+    if let Some((asked, models)) = held_catalogs()
+        .lock()
+        .ok()
+        .and_then(|held| held.get(&url).cloned())
+    {
+        if asked.elapsed() < CATALOG_REUSE {
+            return Ok(models);
+        }
+    }
+    let models = catalog(tree, paths, step)?;
+    if let Ok(mut held) = held_catalogs().lock() {
+        held.insert(url, (std::time::Instant::now(), models.clone()));
+    }
+    Ok(models)
+}
+
+/// Whether `line` is news: not said within [`CATALOG_REUSE`]. A refusal the run's every recording would repeat (the
+/// configured aligner not served) is said once a stretch, not once a recording.
+pub fn first_saying(line: &str) -> bool {
+    static SAID: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+    > = std::sync::OnceLock::new();
+    let Ok(mut said) = SAID.get_or_init(Default::default).lock() else {
+        return true;
+    };
+    match said.get(line) {
+        Some(at) if at.elapsed() < CATALOG_REUSE => false,
+        _ => {
+            said.insert(line.to_string(), std::time::Instant::now());
+            true
+        }
+    }
+}
+
 pub fn catalog(
     tree: &Option<Tree>,
     paths: &crate::settings::Paths,
@@ -945,11 +1003,13 @@ pub fn transcribe_source(
     let asr_model = services::asr_model(&conf).to_string();
     let diar_model = services::diar_model(&conf).to_string();
     let endpoint = services::endpoint_for(paths, Server::Audio, |name| std::env::var(name).ok());
-    let models = catalog(&Some(tree.clone()), paths, "align")?;
+    let models = catalog_for_run(&Some(tree.clone()), paths, "align")?;
     let aligners = match crate::align::aligners(&conf.align_model, &endpoint.url, &models) {
         Ok(ids) => ids,
         Err(refusal) => {
-            log(&refusal);
+            if first_saying(&refusal) {
+                log(&refusal);
+            }
             Vec::new()
         }
     };

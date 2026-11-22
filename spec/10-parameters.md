@@ -130,6 +130,7 @@ Those the chapters cite by name:
 
 | constant | value | meaning |
 |---|---|---|
+| P.eng.catalogReuseSeconds | 300 | how long one audio.cpp model list answers the recordings of a Prepare (the aligner's choice): asked once a stretch, not once a recording (10-api, 2026-11-22: 132 requests in one Prepare) |
 | P.eng.llmToolRounds | 8 | tool rounds per call (`09` [F6.1](09-llm-and-tools.md#2-tool-protocol-f61)) |
 | P.eng.llmAttempts | 3 | validation attempts per job (cut, narrate, upload text) |
 | P.eng.llmStallMinutes | 5 | a streamed call with no byte for this long is given up |
