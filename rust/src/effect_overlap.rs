@@ -13,7 +13,10 @@ pub fn acts_on_scene(fx: &Fx, scene: &Seg) -> bool {
     if fx.effect_kind() != Some(EffectKind::Zoom) {
         return true;
     }
-    !scene.is_insert() && cut_cam::shown_from(fx.cam, cut_cam::scene_row(scene))
+    // Over inserts: none, spliced or laid over the footage, whose picture is its file and not the camera's (first
+    // rewrite: only a spliced card was left alone, so a video laid over took the zoom framed on the camera under it).
+    let laid_over = !scene.ins.is_empty() && !scene.ins.starts_with("copy:");
+    !scene.is_insert() && !laid_over && cut_cam::shown_from(fx.cam, cut_cam::scene_row(scene))
 }
 
 /// §9 (`Over inserts: none`; MUST row `the render MUST apply a volume over a card's own sound`): the effects a scene carries, minus what [`acts_on_scene`] excludes. A zoom framed on a camera stops at a splice; a volume rides over it.
