@@ -15,7 +15,6 @@ use crate::narrate_details;
 use crate::narrate_run::{
     self, JOBS, JOB_NARRATION, JOB_SPEAKING, SPEAKING_STATUS, STAGE_THINKING,
 };
-use crate::narrate_screen;
 use crate::narration::{self, Narration};
 use crate::project::Project;
 use crate::run;
@@ -646,22 +645,14 @@ pub fn pull_half_typed(window: &adw::ApplicationWindow, existing: &Narration) ->
         if typed.trim().is_empty() {
             continue;
         }
-        let parsed = narrate_screen::parse_box(&typed);
+        // The one parse typing goes through (`narrate_text::apply_quietly`), so ▶ reads a box as the autosave did
+        // (first rewrite: a parser of its own here filed every caption at the bottom, a `[top]` too, and read an
+        // unknown tag such as `[Applause]` as an emotion where typing kept it as words).
         let entry = &mut record.entries[index];
-        match parsed.role {
-            narrate_screen::BoxRole::Caption => {
-                entry.pos = if parsed.tag.is_empty() {
-                    "bottom".to_string()
-                } else {
-                    parsed.tag
-                };
-                entry.emotion = String::new();
-            }
-            _ => {
-                entry.emotion = parsed.tag;
-            }
-        }
-        entry.text = parsed.body;
+        let parsed = crate::narrate_edit::parsed_text(&typed, &entry.emotion);
+        entry.text = parsed.words;
+        entry.emotion = parsed.emotion;
+        entry.pos = parsed.pos;
     }
     record.sort();
     record
