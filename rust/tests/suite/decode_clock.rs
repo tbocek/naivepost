@@ -246,3 +246,100 @@ fn f1_3_s1_an_older_decode_is_moved_to_the_recordings_clock_once() {
         1600 + lead
     );
 }
+
+/// Review Prepare #7: a move cut short is tried again, and each time moves once: what moved before the failure is
+/// not moved a second time (first rewrite: the retry moved every file again, so those drifted 21 ms further).
+#[test]
+fn f1_3_s1_a_move_cut_short_moves_each_time_once_when_tried_again() {
+    if !have_ffmpeg() {
+        eprintln!("no ffmpeg here: not checked");
+        return;
+    }
+    let (root, tree) = common::tree_in("decode-clock-retry");
+    let source = obs_like(&root);
+    let lane = "2026-11-05 11-11-47";
+    let old = tree.voice16k_wav(lane);
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    ffmpeg(&[
+        "-i",
+        source.to_str().unwrap(),
+        "-vn",
+        "-ar",
+        "16000",
+        "-ac",
+        "1",
+        "-c:a",
+        "pcm_s16le",
+        old.to_str().unwrap(),
+    ]);
+    let before = samples(&old);
+    let w = |word: &str, s: u64, e: u64| Word {
+        word: word.into(),
+        start_sample: s,
+        end_sample: e,
+    };
+    requests::write_words(
+        &tree,
+        lane,
+        &WordsDoc {
+            text: "eins".into(),
+            words: vec![w("eins", 1600, 8000)],
+        },
+    )
+    .unwrap();
+    // The speaker turns will not read: the move stops there, after the words have moved.
+    std::fs::write(tree.turns_json(lane), b"not json").unwrap();
+    let mut said = Vec::new();
+    decode_audio::ensure(&tree, lane, &source, "", &mut |line| {
+        said.push(line.to_string())
+    })
+    .expect("the older decode stays");
+    assert!(
+        said.iter()
+            .any(|line| line.contains("could not decode again")),
+        "the move was cut short: {said:?}"
+    );
+    assert!(
+        !decode_audio::clock_mark(&tree, lane).exists(),
+        "not on the clock yet"
+    );
+    assert_eq!(
+        samples(&old),
+        before,
+        "the older decode is still the one in place"
+    );
+    let moved_once = requests::read_words(&tree, lane).unwrap().unwrap().words[0].start_sample;
+    assert!(
+        moved_once > 1600,
+        "the words moved before the failure: {moved_once}"
+    );
+
+    // The turns read again, and the move is tried again: the words do not move a second time.
+    requests::write_turns(
+        &tree,
+        lane,
+        &[Turn {
+            start_sample: 1600,
+            end_sample: 16000,
+            speaker_id: 0,
+        }],
+    )
+    .unwrap();
+    decode_audio::ensure(&tree, lane, &source, "", &mut |_| {}).expect("moved over");
+    let lead = (samples(&old) - before) as u64;
+    assert_eq!(
+        requests::read_words(&tree, lane).unwrap().unwrap().words[0].start_sample,
+        1600 + lead,
+        "the words moved once in all"
+    );
+    assert_eq!(
+        requests::read_turns(&tree, lane).unwrap()[0].start_sample,
+        1600 + lead,
+        "and the turns once"
+    );
+    assert!(decode_audio::clock_mark(&tree, lane).exists());
+    assert!(
+        !decode_audio::moving_journal(&tree, lane).exists(),
+        "the journal goes with the move"
+    );
+}

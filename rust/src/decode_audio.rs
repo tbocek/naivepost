@@ -137,7 +137,7 @@ fn move_to_the_recordings_clock(
     let lead = new as i64 - old as i64;
     if (0..=MOST_LEAD_SAMPLES as i64).contains(&lead) {
         if lead > 0 {
-            shift_times(tree, lane, lead as u64)?;
+            shift_times(tree, lane, lead as u64, &moving_journal(tree, lane))?;
         }
         log(&moved_log(lane, lead as u64));
     } else {
@@ -155,6 +155,7 @@ fn move_to_the_recordings_clock(
         ));
     }
     std::fs::rename(&fresh, &out).map_err(|err| format!("{}: {err}", out.display()))?;
+    let _ = std::fs::remove_file(moving_journal(tree, lane));
     // Made again from the new file: the envelope by `wave_build::ensure` right after, the word list by the merge.
     let _ = std::fs::remove_file(tree.wave(lane));
     let _ = std::fs::remove_file(tree.session_word_list_json());
@@ -168,49 +169,97 @@ pub fn moved_log(lane: &str, lead: u64) -> String {
     )
 }
 
-/// Every time the older decode gave this lane, `lead` samples later.
-fn shift_times(tree: &Tree, lane: &str, lead: u64) -> Result<(), String> {
+/// The move's journal beside the decode: the lead, then the name of each file already moved by it. A move cut short
+/// (a file that would not read or write) leaves it, and the next try moves only the files not named: each time
+/// moves once. First rewrite: the retry moved every file again, so the ones moved before the failure drifted 21 ms
+/// further each time.
+pub fn moving_journal(tree: &Tree, lane: &str) -> PathBuf {
+    tree.voice16k_wav(lane).with_file_name("voice16k.moving")
+}
+
+/// Every time the older decode gave this lane, `lead` samples later, each file once ([`moving_journal`]).
+fn shift_times(tree: &Tree, lane: &str, lead: u64, journal: &Path) -> Result<(), String> {
     use crate::requests;
+    let held = std::fs::read_to_string(journal).unwrap_or_default();
+    let mut lines = held.lines();
+    let mut done: Vec<String> = match lines.next() {
+        Some(first) if first.trim() == lead.to_string() => {
+            lines.map(|line| line.trim().to_string()).collect()
+        }
+        _ => {
+            std::fs::write(journal, format!("{lead}\n"))
+                .map_err(|err| format!("{}: {err}", journal.display()))?;
+            Vec::new()
+        }
+    };
+    let mut step =
+        |name: &str, shift: &mut dyn FnMut() -> Result<(), String>| -> Result<(), String> {
+            if done.iter().any(|held| held == name) {
+                return Ok(());
+            }
+            shift()?;
+            done.push(name.to_string());
+            let mut text = format!("{lead}\n");
+            for held in &done {
+                text.push_str(held);
+                text.push('\n');
+            }
+            std::fs::write(journal, text).map_err(|err| format!("{}: {err}", journal.display()))
+        };
     let later = |w: &mut requests::Word| {
         w.start_sample += lead;
         w.end_sample += lead;
     };
-    if let Some(mut doc) = requests::read_words(tree, lane)? {
-        doc.words.iter_mut().for_each(later);
-        requests::write_words(tree, lane, &doc)?;
-    }
-    if let Some(mut doc) = requests::read_aligned(tree, lane)? {
-        doc.words.iter_mut().for_each(later);
-        requests::write_aligned(tree, lane, &doc)?;
-    }
-    if tree.turns_json(lane).exists() {
-        let mut turns = requests::read_turns(tree, lane)?;
-        for turn in &mut turns {
-            turn.start_sample += lead;
-            turn.end_sample += lead;
+    step("words", &mut || {
+        if let Some(mut doc) = requests::read_words(tree, lane)? {
+            doc.words.iter_mut().for_each(later);
+            requests::write_words(tree, lane, &doc)?;
         }
-        requests::write_turns(tree, lane, &turns)?;
-    }
-    let seconds = lead as f64 / transcribe::SAMPLE_RATE as f64;
-    if tree.asrchunks_json(lane).exists() {
-        let mut chunks = requests::read_chunks(tree, lane)?;
-        for chunk in &mut chunks {
-            // The first piece still starts at the file's first sample: the lead is silence, and it belongs to it.
-            if chunk.s > 0.0 {
-                chunk.s += seconds;
+        Ok(())
+    })?;
+    step("aligned", &mut || {
+        if let Some(mut doc) = requests::read_aligned(tree, lane)? {
+            doc.words.iter_mut().for_each(later);
+            requests::write_aligned(tree, lane, &doc)?;
+        }
+        Ok(())
+    })?;
+    step("turns", &mut || {
+        if tree.turns_json(lane).exists() {
+            let mut turns = requests::read_turns(tree, lane)?;
+            for turn in &mut turns {
+                turn.start_sample += lead;
+                turn.end_sample += lead;
             }
-            chunk.e += seconds;
+            requests::write_turns(tree, lane, &turns)?;
         }
-        requests::write_chunks(tree, lane, &chunks)?;
-    }
-    let fixed = tree.transcript_fixed_tsv(lane);
-    if fixed.exists() {
-        let mut lines = crate::textfmt::read_lines(&fixed)?;
-        for line in &mut lines {
-            line.start += seconds;
-            line.end += seconds;
+        Ok(())
+    })?;
+    let seconds = lead as f64 / transcribe::SAMPLE_RATE as f64;
+    step("chunks", &mut || {
+        if tree.asrchunks_json(lane).exists() {
+            let mut chunks = requests::read_chunks(tree, lane)?;
+            for chunk in &mut chunks {
+                // The first piece still starts at the file's first sample: the lead is silence, and it belongs to it.
+                if chunk.s > 0.0 {
+                    chunk.s += seconds;
+                }
+                chunk.e += seconds;
+            }
+            requests::write_chunks(tree, lane, &chunks)?;
         }
-        crate::textfmt::write_lines(&lines, &fixed)?;
-    }
-    Ok(())
+        Ok(())
+    })?;
+    step("fixed", &mut || {
+        let fixed = tree.transcript_fixed_tsv(lane);
+        if fixed.exists() {
+            let mut lines = crate::textfmt::read_lines(&fixed)?;
+            for line in &mut lines {
+                line.start += seconds;
+                line.end += seconds;
+            }
+            crate::textfmt::write_lines(&lines, &fixed)?;
+        }
+        Ok(())
+    })
 }
