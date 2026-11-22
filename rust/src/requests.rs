@@ -241,6 +241,21 @@ pub fn record(tree: &layout::Tree, request: &Request) -> Result<(), String> {
             .and_then(|_| file.write_all(b"\n"))
             .map_err(|err| format!("{}: {err}", path.display()))?;
     }
+    // §09 §5: every row says when it was asked. One built without the stamp gets the moment it is filed (first
+    // rewrite: such rows went out with `started` empty).
+    let stamped;
+    let request = if request.started.is_empty() {
+        stamped = Request {
+            started: format_started(
+                crate::server_leg::epoch_ms(),
+                crate::server_leg::local_offset_secs(),
+            ),
+            ..request.clone()
+        };
+        &stamped
+    } else {
+        request
+    };
     file.write_all(write_line(request).as_bytes())
         .map_err(|err| format!("{}: {err}", path.display()))?;
     // §1's 0644, set after the creation because a new file's mode is masked by the umask.

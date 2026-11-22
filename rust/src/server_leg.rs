@@ -732,6 +732,9 @@ pub fn call_dialed(
     // §10's run column: the run's `llm/` page name, empty outside a run. Every call site leaves it
     // blank because only the exchange recorder knows the page, so it is stamped here instead.
     request_timing::stamp_run(&mut row);
+    // This dial's own moment: a retry rides the first try's base row, and every try said the first one's time
+    // (first rewrite).
+    row.started = requests::format_started(timer_start, local_offset_secs());
     // Written first, used after.
     let _ = requests::record(tree, &row);
     (row, result)

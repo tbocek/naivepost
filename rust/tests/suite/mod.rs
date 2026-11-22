@@ -733,6 +733,7 @@ mod f6_1_web_tools_need_a_firefox_to_drive;
 mod f6_2_a_retry_says_its_wait_before_it_waits;
 mod f6_3_s1_the_heartbeat_counts_what_the_stream_carried;
 mod f6_3_s2_the_wait_line_names_steps_not_queue_ids;
+mod f6_5_every_request_row_says_when_it_was_asked;
 pub(crate) mod joined_answer;
 mod lane_rule;
 mod malformed_answers;
