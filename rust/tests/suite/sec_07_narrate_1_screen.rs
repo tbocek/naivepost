@@ -698,6 +698,7 @@ fn base_state() -> ui::NarrateState {
         playing: false,
         started: false,
         busy: false,
+        sample_busy: false,
         covered_spans: Vec::new(),
     }
 }

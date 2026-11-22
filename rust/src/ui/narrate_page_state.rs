@@ -71,7 +71,7 @@ thread_local! {
         duration: std::cell::Cell::new(0.0),
         envelope: std::cell::RefCell::new(None),
         tape_seen: std::cell::RefCell::new(None),
-        narrate_state: std::cell::RefCell::new(crate::ui::narrate_page::NarrateState { entries: Vec::new(), segs: Vec::new(), takes: Vec::new(), voice: String::new(), pitch: 0.0, session: 0.0, cut_at: 0.0, length: 0.0, clips: 0, unwritten: 0, off_cut: 0, has_cut: false, has_timeline: false, narrators: 0, voice_files: Vec::new(), recording_covers_clip: true, playing: false, started: false, busy: false, covered_spans: Vec::new(), language: String::new(), }),
+        narrate_state: std::cell::RefCell::new(crate::ui::narrate_page::NarrateState { entries: Vec::new(), segs: Vec::new(), takes: Vec::new(), voice: String::new(), pitch: 0.0, session: 0.0, cut_at: 0.0, length: 0.0, clips: 0, unwritten: 0, off_cut: 0, has_cut: false, has_timeline: false, narrators: 0, voice_files: Vec::new(), recording_covers_clip: true, playing: false, started: false, busy: false, sample_busy: false, covered_spans: Vec::new(), language: String::new(), }),
         page_css_loaded: std::cell::Cell::new(false),
         syncing_scrub: std::cell::Cell::new(false),
         rebuilding_rows: std::cell::Cell::new(false),

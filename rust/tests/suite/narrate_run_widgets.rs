@@ -152,6 +152,7 @@ fn narrate_window(
         playing: false,
         started: false,
         busy: false,
+        sample_busy: false,
         // F4.4's inputs, left at "nothing checked": this file drives the F4.1 run, not the speak flow.
         language: String::new(),
         // F4.5's coverage spans: unpublished, read as full coverage of the cut.

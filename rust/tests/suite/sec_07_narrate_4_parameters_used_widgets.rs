@@ -61,6 +61,7 @@ fn state_at(session: f64) -> ui::NarrateState {
         playing: false,
         started: false,
         busy: false,
+        sample_busy: false,
         language: String::new(),
         covered_spans: vec![],
     }

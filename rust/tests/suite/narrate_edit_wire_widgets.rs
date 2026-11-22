@@ -139,6 +139,7 @@ fn text_block(app: &adw::Application) {
         playing: false,
         started: false,
         busy: false,
+        sample_busy: false,
         covered_spans: vec![],
         language: "en".to_string(),
     };
@@ -498,6 +499,7 @@ fn run_round(app: &adw::Application) {
         playing: false,
         started: false,
         busy: false,
+        sample_busy: false,
         covered_spans: vec![],
         language: "en".to_string(),
     };

@@ -273,6 +273,7 @@ fn state_with(voice: &str, narrators: usize, files: Vec<String>) -> ui::NarrateS
         playing: false,
         started: false,
         busy: false,
+        sample_busy: false,
         language: String::new(),
         covered_spans: vec![],
     }

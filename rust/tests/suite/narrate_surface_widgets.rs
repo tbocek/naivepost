@@ -230,6 +230,7 @@ fn base_state() -> ui::NarrateState {
         playing: false,
         started: false,
         busy: false,
+        sample_busy: false,
         // F4.4's three inputs, published by the flow that reads the project. Left at "nothing checked":
         // block (4) drives the refusals, and block (11) sets these where it wants a server that answers.
         language: String::new(),

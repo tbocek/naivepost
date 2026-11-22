@@ -42,6 +42,9 @@ pub struct NarrateState {
     /// §5: has this preview been cued and not ⏹-ed since. `started` (not `playing`) makes the run bar serve the preview rather than the step.
     pub started: bool,
     pub busy: bool,
+    /// ▶ Sample's synthesis is out on a worker: its own flag, so ⏹ on the sample cannot give up a line's take and a
+    /// line's cannot answer for the sample (first rewrite: one `busy` for both).
+    pub sample_busy: bool,
     /// Session spans a recording covers (F4.5 S1 checks before cueing). Empty means nothing was published, read as full coverage.
     pub covered_spans: Vec<(f64, f64)>,
 }
