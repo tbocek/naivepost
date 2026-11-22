@@ -52,6 +52,7 @@ fn sec_04_prepare_4_parameters_used_s1_every_parameter_the_section_names_is_cata
         "P.machine.seamReachWords",
         "P.machine.seamMaxWords",
         "P.machine.seamCeil",
+        "P.machine.seamSaidAgain",
         "P.machine.seamSnapWords",
         "P.machine.seamNoiseWords",
         "P.machine.describeFramesPerReq",

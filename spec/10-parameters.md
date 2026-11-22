@@ -31,6 +31,7 @@ How the servers are driven and how the passes are sized: request sizes, windows,
 | P.machine.seamReachWords | 140 | words shown each side of a join (measured: failures at 63 and 71 abandoned words with 70) | seamReach |
 | P.machine.seamMaxWords | 40 | most words a join may remove (words said: an entry the fixed transcript left empty is not counted, here or in seamCeil; 09-dao: a 34-word first take with 12 empty entries counted 46 and was refused) | seamMaxWords |
 | P.machine.seamCeil | 0.6 | most of the shown words a join may remove | seamCeil |
+| P.machine.seamSaidAgain | 0.55 | how much of a removal from BEFORE past seamMaxWords the take after the join must say again, in order (its content words, three letters or more, as a common subsequence of AFTER's opening): a first take abandoned whole goes however long it is; measured 2026-11-22 over every join of the lecture projects, the eight answers the 40-word maximum refused were restarts said again at 0.58–0.75 (one 0.31) and the 164 joins kept whole scored at most 0.48 | seamSaidAgain |
 | P.machine.seamSnapWords | 3 | at-the-join tolerance (measured: refusals 4→2) | seamSnap |
 | P.machine.seamRetries | 1 | a refused join is asked again this many times (new 2026-09-18) | seamRetries |
 | P.machine.strayWordRatio | 10 | a word whose loudest moment is under 1/N of its recording's median word is "on no sound" (F1.13; measured: 1 of 18 155 words in three lectures) | strayRatio |

@@ -532,3 +532,48 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s5_keeping_is_an_answer_
     assert_eq!(small.get_words(Side::Before, 2), vec!["two", "three"]);
     assert_eq!(small.get_words(Side::After, 2), vec!["four", "five"]);
 }
+
+/// P.machine.seamSaidAgain (2026-11-22): a first take abandoned whole goes even past the 40-word maximum when the take
+/// after the join says it again. 10-api, session 77:06: a 49-word take was refused and both takes stayed in the cut.
+#[test]
+fn sec_02_services_3_5_a_take_said_again_whole_goes_past_the_word_maximum() {
+    let first_take = "die vierte die entscheidung ist das partial update aus der letzten vorlesung wissen sie put \
+        ersetzt eine ressource ganz patch ändert einen teil und die frage ist wie die anfrage bei patch aussieht die \
+        einfachere variante ist json ich bin nicht der typ der sich in die kamera schaut";
+    let earlier = "viele apis für finanzdaten schicken deshalb alle beträge und kurse als strings oder eben in der \
+        kleinsten einheit";
+    let before_text = format!("{earlier} {first_take}");
+    let before: Vec<&str> = before_text.split_whitespace().collect();
+    let after_text = "Die vierte Entscheidung ist das Partial Update. Aus der letzten Vorlesung wissen Sie: PUT ersetzt \
+        eine Ressource ganz, PATCH ändert ein Teil, und der Standard zu PATCH legt aber nicht fest, wie der Body der \
+        Anfrage aussieht, und das müssen Sie entscheiden. Und dafür gibt es auch zwei standardisierte Formate. Das \
+        einfachere hier ist der JSON Merge Patch aus dem folgenden RFC hier. Der Client schickt ein JSON, das aussieht \
+        wie die Ressource, aber nur die Felder enthält, die sich auch ändern.";
+    let after: Vec<&str> = after_text.split_whitespace().collect();
+    let taken = first_take.split_whitespace().count();
+    assert_eq!(taken, 49);
+    let mut join = Join::new(&before, &after);
+    let body = join.drop_words(Side::Before, taken);
+    assert!(
+        !body.contains("error"),
+        "the take said again goes whole: {body}"
+    );
+    assert_eq!(join.dropped_count(Side::Before), taken);
+
+    // The same length that the take after does not say again is still refused.
+    let unrelated = "Ganz andere Worte folgen hier nach dem Schnitt, über Wetter, Berge, Seen und Wanderwege im Herbst, \
+        dazu Brot und Käse, Kaffee am Morgen, Zeitungen am Kiosk und Züge, die pünktlich fahren, wie immer.";
+    let other: Vec<&str> = unrelated.split_whitespace().collect();
+    let mut refused = Join::new(&before, &other);
+    let body = refused.drop_words(Side::Before, taken);
+    assert!(body.contains("at most 40"), "{body}");
+    assert!(
+        textedit::said_again_share(
+            &before[before.len() - taken..]
+                .iter()
+                .map(|w| w.to_string())
+                .collect::<Vec<_>>(),
+            &after.iter().map(|w| w.to_string()).collect::<Vec<_>>()
+        ) >= textedit::SEAM_SAID_AGAIN
+    );
+}

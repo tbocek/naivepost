@@ -162,6 +162,11 @@ pub fn prepare() -> Vec<Param> {
             "tools::textedit::SEAM_CEIL",
         ),
         param(
+            "P.machine.seamSaidAgain",
+            num(textedit::SEAM_SAID_AGAIN),
+            "tools::textedit::SEAM_SAID_AGAIN",
+        ),
+        param(
             "P.machine.seamSnapWords",
             textedit::SEAM_SNAP_WORDS.to_string(),
             "tools::textedit::SEAM_SNAP_WORDS",
