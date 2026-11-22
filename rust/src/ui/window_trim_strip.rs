@@ -1,4 +1,4 @@
-//! §F2.8 — trim on the track strip, the copy/paste hand, and the lane press that places a line.
+//! §F2.8 — trim on the track strip, the copy/paste hand, whether a line is placed, and the delete keys.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -223,50 +223,6 @@ pub fn press_paste(window: &adw::ApplicationWindow) -> String {
         Err(refusal) => refusal,
     }
 }
-/// F2.9 S3: ⇲ Lane. [`cut_copy::lane_start`] says whether the line may open a row and [`cut_copy::lane`]
-/// builds it. NOTHING is cut to the new row (a lane that arrived already green would be a cut nobody made).
-/// Name: `Copied`, then `Copied-2`, `Copied-3`… since `Lane::name` keys `Cut::rows` and every `quiet` list.
-/// The ⇲ button's door: [`press_lane`], except with nothing in hand the footage file is probed on a worker
-/// (§03-shell §1: ffprobe can take half a second) and the row is filed when the length lands.
-pub fn press_lane_from_button(window: &adw::ApplicationWindow) -> String {
-    if copy_hand().is_some() {
-        return press_lane(window);
-    }
-    crate::ui::cut_lane::lane_for_footage_file_on_worker(window)
-}
-
-pub fn press_lane(window: &adw::ApplicationWindow) -> String {
-    let Some(hand) = copy_hand() else {
-        // §B's other half: nothing in hand, so a footage FILE gets the row.
-        return crate::ui::cut_lane::lane_for_footage_file(window);
-    };
-    let at = crate::ui::cut_lane::paste_line();
-    let mut cut_ = ui::newest_review_cut();
-    // The session's FILMED runs, as `lane_start`'s "nothing is rolling at m:ss" asks. Where no session was
-    // resolved the page's list is the kept clips' spans, so this only adds a real project's tape.
-    let mut spans = crate::ui::cut_folds::page_recordings();
-    spans.extend(crate::timeline::kept_footage_recordings(&cut_));
-    let filmed: Vec<(f64, f64)> = crate::timeline::filmed_runs(&spans);
-    match cut_copy::lane_start(Some(at), &hand, &filmed) {
-        cut_copy::LaneStart::Refusal(say) => say,
-        cut_copy::LaneStart::Start(at) => {
-            let taken: Vec<String> = cut_.lanes.iter().map(|lane| lane.name.clone()).collect();
-            let name = cut_copy::lane_name("Copied", &taken);
-            let source = hand_file(&hand, &ui::session_sources())
-                .or_else(|| hand.recording().map(str::to_string))
-                .unwrap_or_default();
-            let file_seconds =
-                cut_copy::file_seconds(&cut_, &crate::ui::cut_folds::page_recordings(), &hand);
-            let Some(lane) = cut_copy::lane(&hand, &source, file_seconds, at, name.clone()) else {
-                return cut_copy::too_short().to_string();
-            };
-            cut_.lanes.push(lane);
-            ui::save_insert_cut(&cut_);
-            ui::record_edit(window, &cut_);
-            cut_copy::lane_status(hand.length, hand.from, &name, at)
-        }
-    }
-}
 /// Record whether a second has been placed. `false` clears the flag AND drops the line to zero, so the page
 /// never says it has no target while showing one. `true` only claims the target.
 pub fn note_place(placed: bool) {
@@ -369,8 +325,8 @@ pub(crate) fn wire_hand_esc(window: &adw::ApplicationWindow) {
 pub const HAND_EDGE_DOWN: &str = "the edge in hand is put down";
 pub const HAND_CLIP_DOWN: &str = "the clip in hand is put down";
 pub const SELECTION_DROPPED: &str = "the selection is cleared";
-/// F2.9: set the three copy buttons from live ui::state. Copy is live with a band a second or longer; Paste
-/// and Lane only while a hand is held.
+/// F2.9: set the two copy buttons from live ui::state. Copy is live with a band a second or longer; Paste
+/// only while a hand is held.
 pub(crate) fn refresh_copy_buttons(window: &adw::ApplicationWindow) {
     let copy_live = ui::selection()
         .map(|band| band.length() >= cut_select::MIN_SCENE_SECONDS)
@@ -379,12 +335,8 @@ pub(crate) fn refresh_copy_buttons(window: &adw::ApplicationWindow) {
     if let Some(button) = ui::line_step_button(window, "copy-button") {
         button.set_sensitive(copy_live);
     }
-    for name in ["paste-button", "lane-button"] {
-        let live =
-            held || (name == "lane-button" && crate::ui::cut_lane::footage_source_path().is_some());
-        if let Some(button) = ui::line_step_button(window, name) {
-            button.set_sensitive(live);
-        }
+    if let Some(button) = ui::line_step_button(window, "paste-button") {
+        button.set_sensitive(held);
     }
 }
 /// Attach the trim gesture to `track-strip`: the left button trims a border.

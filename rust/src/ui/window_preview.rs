@@ -228,7 +228,7 @@ pub fn seed_review_cut(cut_: &cut::Cut) {
             }
         },
     );
-    // F2.10/F2.11: rows, fold badges and ⇲ Lane's "anything rolling" read this page's session spans, so a cut seeded after open moves them. A session DECLARED through `set_session_recordings` is never rewritten.
+    // F2.10/F2.11: rows and fold badges read this page's session spans, so a cut seeded after open moves them. A session DECLARED through `set_session_recordings` is never rewritten.
     if !crate::ui::cut_folds::session_declared() {
         crate::ui::cut_folds::set_session_recordings(&crate::ui::cut_session::session_or_kept(
             cut_,

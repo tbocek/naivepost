@@ -474,7 +474,7 @@ pub fn press_effect_bar(
 /// F3.8 S3: take ONE record out by index via `ui::record_edit`, NEVER `ui::seed_review_cut`, so F2.13's ↶ restores it.
 pub fn remove_effect_at(window: &adw::ApplicationWindow, index: usize) -> String {
     // An Insert form standing on this record (a picture laid on as an overlay) goes first, as its own form would.
-    crate::ui::window_insert::close_insert_form_on(window, Some(index), None);
+    crate::ui::window_insert::close_insert_form_on(window, index);
     let mut cut_ = crate::ui::window_preview::newest_review_cut();
     if index >= cut_.fx.len() {
         return fx_band::GONE.to_string();

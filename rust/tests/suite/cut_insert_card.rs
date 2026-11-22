@@ -312,7 +312,6 @@ fn f2_12_s4_the_radios_say_what_they_do_in_few_words() {
         ins::OVER_LABEL,
         "Over the footage \u{2014} replaces those seconds"
     );
-    assert_eq!(ins::LANE_LABEL, "On a lane of its own");
     assert_eq!(
         ins::FULL_LABEL,
         "Over the footage \u{2014} fills the frame, sound plays on"
@@ -323,37 +322,14 @@ fn f2_12_s4_the_radios_say_what_they_do_in_few_words() {
     assert!(ins::between_offered(ins::Kind::Video));
 }
 
-/// F2.12 S4 — `LANE … (video only)`: a still on a lane would be a row that never changes and an audio file has
-/// no picture for the green to choose.
-#[test]
-fn f2_12_s4_only_a_moving_picture_may_have_a_row() {
-    assert!(ins::lane_offered(ins::Kind::Video));
-    assert!(
-        !ins::lane_offered(ins::Kind::Still),
-        "a row that never changes"
-    );
-    assert!(
-        !ins::lane_offered(ins::Kind::Svg),
-        "a card is drawn where it lands"
-    );
-    assert!(
-        !ins::lane_offered(ins::Kind::Audio),
-        "and sound has no picture to cut to"
-    );
-}
-
-/// F2.12 S4 — `sound tick — shown only when there is a sound to answer for`: a sound insert IS the sound, and a
-/// lane cuts nothing, so both have no question to ask. Over footage that carries sound, the question opens even
+/// F2.12 S4 — `sound tick — shown only when there is a sound to answer for`: a sound insert IS the sound, so it has
+/// no question to ask. Over footage that carries sound, the question opens even
 /// for a file that brought none.
 #[test]
 fn f2_12_s4_the_sound_question_opens_only_when_it_has_an_answer() {
     assert!(
         !ins::sound_open(ins::Kind::Audio, ins::Mode::Over, true, true),
         "it is the sound"
-    );
-    assert!(
-        !ins::sound_open(ins::Kind::Video, ins::Mode::Lane, true, true),
-        "nothing under it yet"
     );
     // Spliced: only the file's own sound is in play — there is no footage under a splice.
     assert!(ins::sound_open(
@@ -554,31 +530,6 @@ fn f2_12_s5_a_sound_with_no_picture_under_it_refuses() {
     assert_eq!(cut, before, "a refusal edits nothing");
 }
 
-/// F2.12 S5 — `LANE … a row of its own`: the file becomes a row and NOTHING is added to the cut, because a lane
-/// that arrived already green would be a cut nobody made. A second copy of the same file cannot share the name.
-#[test]
-fn f2_12_s5_a_lane_is_a_row_and_cuts_nothing() {
-    let mut cut = footage(&[(0.0, 30.0)]);
-    let before = cut.segs.clone();
-    let placed = ins::place(&mut cut, STING, 12.0, ins::Mode::Lane, 8.0, false).unwrap();
-
-    assert_eq!(cut.segs, before, "nothing is added to the cut by this");
-    assert!(placed.segs.is_empty());
-    assert_eq!(cut.lanes.len(), 1);
-    let lane = &cut.lanes[0];
-    assert_eq!((lane.src.as_str(), lane.at, lane.dur), (STING, 12.0, 8.0));
-    assert_eq!(lane.name, "sting.mp4", "named off the file");
-
-    // A second copy gets its own name: Lane::name keys Cut::rows and every scene's quiet list.
-    ins::place(&mut cut, STING, 20.0, ins::Mode::Lane, 8.0, false).unwrap();
-    assert_eq!(cut.lanes[1].name, "sting.mp4-2");
-    assert_eq!(
-        cut_seconds(&cut),
-        cut_seconds(&footage(&[(0.0, 30.0)])),
-        "a lane is not a scene"
-    );
-}
-
 /// F2.12 S5 — the status line, whole: §G's template in its own order, including what the finished video now
 /// measures and the ↶ that takes it back. One decimal for the card's length, as §G spells `X s`.
 #[test]
@@ -611,10 +562,6 @@ fn f2_12_s5_the_status_names_the_card_and_both_lengths() {
         over.how,
         "over the footage \u{2014} drag its edges to retime it"
     );
-    // A lane names itself in the sentence and says what to press next.
-    let mut fourth = footage(&[(0.0, 30.0)]);
-    let lane = ins::place(&mut fourth, STING, 5.0, ins::Mode::Lane, 4.0, false).unwrap();
-    assert_eq!(lane.how, "on a lane of its own (sting.mp4) \u{2014} select on that row and press \u{ff0b} Add to cut to it");
 }
 
 // --- S6: a held card is edited, not duplicated -----------------------------------------------------------------

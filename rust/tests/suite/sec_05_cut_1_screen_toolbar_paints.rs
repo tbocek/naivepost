@@ -18,8 +18,8 @@ static RAN_PAINTS: AtomicBool = AtomicBool::new(false);
 static RAN_S31: AtomicBool = AtomicBool::new(false);
 static RAN_S15_S16: AtomicBool = AtomicBool::new(false);
 
-/// §1 items **5**-**22**, by the names every flow's tests already use.
-const BAR_CONTROLS: [(&str, &str); 18] = [
+/// §1 items **5**-**22** (16, ⇲ Lane, is gone since 2026-11-22), by the names every flow's tests already use.
+const BAR_CONTROLS: [(&str, &str); 17] = [
     ("play-recording-button", "5 \u{25b6} the recording"),
     ("play-cut-button", "6 \u{25b6}\u{2702} the cut"),
     (
@@ -34,7 +34,6 @@ const BAR_CONTROLS: [(&str, &str); 18] = [
     ("copy-button", "13 Copy"),
     ("paste-button", "14 Paste"),
     ("insert-button", "15 Insert"),
-    ("lane-button", "16 Lane"),
     ("effect-button", "17 Effect"),
     ("undo-button", "18 Undo"),
     ("redo-button", "19 Redo"),
@@ -256,7 +255,7 @@ fn round() {
         println!("CHECK 3 the row list (\u{a7}1's name plates and sound switches) is painted");
         check_the_row_list_is_painted(app);
         RAN_ROW_LIST.store(true, Ordering::SeqCst);
-        println!("CHECK 4 badges 15/16 fit inside `group-verbs` in the shot's own layout");
+        println!("CHECK 4 badge 15 fits inside `group-verbs` in the shot's own layout");
         check_the_verbs_fit_without_clipping(app);
     });
 }
@@ -375,9 +374,9 @@ fn cut_page_as_shot(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Badges **15** and **16**: `Insert` and `⇲ Lane` are on the page, visible, and stand in the verbs group
-/// rather than being pushed out of it, and the verbs row holds §1's seven controls in §1's order —
-/// `＋ Add | Split － Remove ⧉ Copy ⧉ Paste Insert ⇲ Lane`. Identity and order, not pixels: how wide each one
+/// Badge **15**: `Insert` is on the page, visible, and stands in the verbs group rather than being pushed out of it
+/// (badge 16, ⇲ Lane, is gone since 2026-11-22), and the verbs row holds §1's six controls in §1's order —
+/// `＋ Add | Split － Remove ⧉ Copy ⧉ Paste Insert`. Identity and order, not pixels: how wide each one
 /// ends up inside its group is check 1's question (`check_every_control_paints_inside_its_group`).
 ///
 /// The state is the one `just snapshot 05-cut` renders, which check 1 does not see: with the transport live the
@@ -389,23 +388,22 @@ fn check_the_verbs_fit_without_clipping(app: &adw::Application) {
     let window = cut_page_as_shot(app);
     println!("SHOT window {}x{}", window.width(), window.height());
     let mut wrong: Vec<String> = Vec::new();
-    for (name, what) in [("insert-button", "15 Insert"), ("lane-button", "16 Lane")] {
-        let widget = common::find_named(&window, name)
-            .unwrap_or_else(|| panic!("\u{a7}1 item {what} is missing from the page: `{name}`"));
-        let group = group_of(&widget);
-        println!(
-            "BTN {name}: visible={} mapped={} in {group:?}",
-            widget.is_visible(),
-            widget.is_mapped()
-        );
-        if !widget.is_visible() {
-            wrong.push(format!("{name} ({what}) is not visible on the shot's page"));
-        }
-        if group.as_deref() != Some("group-verbs") {
-            wrong.push(format!(
-                "{name} ({what}) stands in {group:?}, not in `group-verbs` where \u{a7}1 puts it"
-            ));
-        }
+    let (name, what) = ("insert-button", "15 Insert");
+    let widget = common::find_named(&window, name)
+        .unwrap_or_else(|| panic!("\u{a7}1 item {what} is missing from the page: `{name}`"));
+    let group = group_of(&widget);
+    println!(
+        "BTN {name}: visible={} mapped={} in {group:?}",
+        widget.is_visible(),
+        widget.is_mapped()
+    );
+    if !widget.is_visible() {
+        wrong.push(format!("{name} ({what}) is not visible on the shot's page"));
+    }
+    if group.as_deref() != Some("group-verbs") {
+        wrong.push(format!(
+            "{name} ({what}) stands in {group:?}, not in `group-verbs` where \u{a7}1 puts it"
+        ));
     }
     // §1's list, as identity and order read off the row the buttons were packed into.
     let row = common::find_named(&window, "group-verbs-row")
@@ -428,7 +426,7 @@ fn check_the_verbs_fit_without_clipping(app: &adw::Application) {
     );
     assert!(
         wrong.is_empty(),
-        "{} of \u{a7}1's two last verb controls are not on the shot's page in their own group: {}",
+        "{} of \u{a7}1's last verb control is not on the shot's page in its own group: {}",
         wrong.len(),
         wrong.join("; ")
     );
@@ -479,6 +477,6 @@ fn sec_05_cut_1_screen_s15_s16_verbs_fit_without_clipping() {
     round();
     assert!(
         RAN_S15_S16.load(Ordering::SeqCst),
-        "check 4 (badges 15/16 unclipped) did not run"
+        "check 4 (badge 15 unclipped) did not run"
     );
 }

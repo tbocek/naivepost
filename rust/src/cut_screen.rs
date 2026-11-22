@@ -49,7 +49,6 @@ pub fn tool_icon(name: &str) -> Option<&'static str> {
         "remove-button" => "list-remove-symbolic",
         "copy-button" => "edit-copy-symbolic",
         "paste-button" => "edit-paste-symbolic",
-        // ⇲ Lane keeps its words: a down chevron beside Insert read as Insert's dropdown (10-interview 2026-11-19).
         "undo-button" => "edit-undo-symbolic",
         "redo-button" => "edit-redo-symbolic",
         "revert-button" => "document-revert-symbolic",
@@ -315,11 +314,12 @@ pub const TRANSPORT_BUTTONS: [Tool; 7] = [
     },
 ];
 
-/// Verbs, §1 items 10 → 15 in one row: ＋ Add, | Split, － Remove, ⧉ Copy, ⧉ Paste, Insert, ⇲ Lane.
+/// Verbs, §1 items 10 → 15 in one row: ＋ Add, | Split, － Remove, ⧉ Copy, ⧉ Paste, Insert. (⇲ Lane is gone, 2026-11-22: a
+/// picture from elsewhere is a clip on a row of its own from Prepare, 05 F2.10 S5.)
 ///
 /// This table only ORDERS the controls; names, labels and tooltips stay in `cut_verbs::BUTTONS` and `cut_copy::BUTTONS`,
 /// and `verb_tools()` builds this list from them plus [`INSERT_TOOL`].
-pub const VERB_BUTTONS: [Tool; 7] = [
+pub const VERB_BUTTONS: [Tool; 6] = [
     Tool {
         name: "add-button",
         label: "\u{ff0b} Add",
@@ -343,14 +343,14 @@ pub const VERB_BUTTONS: [Tool; 7] = [
         tip: "put what is in hand where the red line is \u{2014} footage splices in, sound lays over kept footage",
     },
     INSERT_TOOL,
-    Tool { name: "lane-button", label: "\u{21f2} Lane", tip: "give the copy a row of its own \u{2014} nothing is cut to it yet" },
 ];
 
 /// Insert/Edit, §1 item 15. `cut_insert.rs` owns the form; this is only the button that opens it.
 pub const INSERT_TOOL: Tool = Tool {
     name: "insert-button",
     label: "Insert",
-    tip: "put a clip, image, animation or sound into the cut \u{2014} between the footage, over it, or on a lane",
+    tip:
+        "put a clip, image, animation or sound into the cut \u{2014} between the footage or over it",
 };
 
 pub const EFFECT_MENU_TITLE: &str = "\u{271a} Effect \u{2713}";

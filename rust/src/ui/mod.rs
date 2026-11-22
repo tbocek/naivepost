@@ -265,7 +265,7 @@ pub mod cut_cut_play;
 pub mod cut_effects_pass;
 mod cut_folds;
 mod cut_label_hand;
-/// §05-cut#2 §B — ⇲ Lane with nothing in hand: a footage file on a row of its own, probed.
+/// The red line a paste, an insert or an effect lands on, and the session's footage file.
 pub mod cut_lane;
 /// F2.4 S1/S1b — one press on the painted band, read where it actually landed (row, gutter, zoom,
 /// scroll).
@@ -448,7 +448,6 @@ pub use window::play_cut_button;
 pub use window::play_recording_button;
 pub use window::press_copy;
 pub use window::press_fx_lane;
-pub use window::press_lane;
 pub use window::press_paste;
 pub use window::press_play_recording;
 pub use window::pressed_surface;

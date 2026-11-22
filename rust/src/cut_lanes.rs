@@ -1,27 +1,8 @@
-//! §05-cut#2 — cut lanes built from a source's own metadata. `spec/05-cut.md` §B: "Cut lanes: {name, src,
-//! at, off, dur} windows of a file on a row of its own; **built from the source's metadata or probed**; name,
-//! name-2 …".
+//! §05-cut#2 — cut lanes: `{name, src, at, off, dur}` windows of a file on a row of its own, as an older `cut.json`
+//! carries them (nothing on the page makes a new one since ⇲ Lane went, 2026-11-22): their plates, their channels,
+//! and a file's length.
 
 use crate::cut::Lane;
-
-pub fn lane_name(taken: &[String], src: &str) -> String {
-    crate::cut_copy::lane_name(src, taken)
-}
-
-pub fn lane_from(source_path: &str, at: f64, duration_seconds: f64, taken: &[String]) -> Lane {
-    let stem = std::path::Path::new(source_path)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or(source_path)
-        .to_string();
-    Lane {
-        name: lane_name(taken, &stem),
-        src: source_path.to_string(),
-        at,
-        off: 0.0,
-        dur: duration_seconds,
-    }
-}
 
 pub fn probe_duration(
     configured_ffmpeg: &str,
@@ -29,10 +10,6 @@ pub fn probe_duration(
     log: &mut impl FnMut(&str),
 ) -> Result<f64, String> {
     crate::run_stages::probe_duration(configured_ffmpeg, std::path::Path::new(path), log)
-}
-
-pub fn no_probe_status(path: &str, reason: &str) -> String {
-    format!("{path}: no length from ffprobe \u{2014} {reason}")
 }
 
 pub fn channel_layout(

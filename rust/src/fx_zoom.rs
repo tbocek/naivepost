@@ -9,7 +9,7 @@ use crate::tools;
 
 // --- S1: arming -----------------------------------------------------------------------------------------------
 
-/// F3.1 S1 (`a line?` → no): ✚ Zoom's own refusal, worded apart from [`crate::cut_copy::NO_LINE_YET`], [`crate::cut_insert::NO_LINE_YET`] and [`crate::cut_copy::NO_LANE_LINE_YET`].
+/// F3.1 S1 (`a line?` → no): ✚ Zoom's own refusal, worded apart from [`crate::cut_copy::NO_LINE_YET`] and [`crate::cut_insert::NO_LINE_YET`].
 pub const NO_LINE: &str = "click a track first \u{2014} the effect needs a moment to happen at";
 
 /// F3.1 S1: what pressing ⊕ Zoom did.

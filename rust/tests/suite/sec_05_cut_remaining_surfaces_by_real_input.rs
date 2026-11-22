@@ -293,7 +293,7 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
         real_key(&window, "ctrl+z");
         assert_eq!(segs(), before, "Ctrl+Z took it out again");
 
-        // F2.9 Copy, then Paste at the line, then a Lane for the copy.
+        // F2.9 Copy, then Paste at the line.
         // The view can follow the line between two presses; the drag is measured on a view at its start.
         to_start(&window);
         real_drag(&band, (x_of(9.0), ruler_y), (x_of(11.0), ruler_y), 1);
@@ -313,20 +313,6 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
         assert_ne!(segs(), before, "and the cut changed");
         real_key(&window, "ctrl+z");
         assert_eq!(segs(), before, "Ctrl+Z undid the paste");
-        let lanes = ui::review_lanes().len();
-        // The view can follow the line between two presses; the drag is measured on a view at its start.
-        to_start(&window);
-        real_drag(&band, (x_of(9.0), ruler_y), (x_of(11.0), ruler_y), 1);
-        real_click_centre(&button(&window, "copy-button"));
-        real_click_centre(&button(&window, "lane-button"));
-        assert_eq!(
-            ui::review_lanes().len(),
-            lanes + 1,
-            "Lane gave the copy a row (status \"{}\")",
-            status(&window)
-        );
-        real_key(&window, "ctrl+z");
-        real_key(&window, "Escape");
 
         // F2.12 S1: Insert with the line on footage raises its chooser, once.
         to_start(&window);

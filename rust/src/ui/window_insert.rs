@@ -175,7 +175,6 @@ pub(crate) fn show_insert_form(
     );
     let over = radio(plan.over_shown, cut_insert::OVER_LABEL, "insert-mode-over");
     let full = radio(plan.full_shown, cut_insert::FULL_LABEL, "insert-mode-full");
-    let lane = radio(plan.lane_shown, cut_insert::LANE_LABEL, "insert-mode-lane");
     let overlay = radio(
         plan.overlay_shown,
         cut_insert::OVERLAY_LABEL,
@@ -185,7 +184,6 @@ pub(crate) fn show_insert_form(
         cut_insert::Mode::Between => between.as_ref(),
         // A still's scene laid over (an older cut, read before it was turned into its frame) lights the frame.
         cut_insert::Mode::Over | cut_insert::Mode::Full => over.as_ref().or(full.as_ref()),
-        cut_insert::Mode::Lane => lane.as_ref(),
         cut_insert::Mode::Overlay => overlay.as_ref(),
     };
     if let Some(lit) = lit.or(radios.first()) {
@@ -278,16 +276,13 @@ fn wrapped_check(label: &str) -> gtk::CheckButton {
     check
 }
 
-/// Read the mode the radios hold right now. No lane widget means no lane was offered, so the answer
-/// is never `Lane` for a still, a card or a sound.
+/// Read the mode the radios hold right now.
 pub(crate) fn insert_mode_now(window: &adw::ApplicationWindow) -> cut_insert::Mode {
     let radio = |name: &str| {
         ui::find_widget_by_name(window.upcast_ref(), name)
             .and_then(|w| w.downcast::<gtk::CheckButton>().ok())
     };
-    if radio("insert-mode-lane").is_some_and(|b| b.is_active()) {
-        cut_insert::Mode::Lane
-    } else if radio("insert-mode-full").is_some_and(|b| b.is_active()) {
+    if radio("insert-mode-full").is_some_and(|b| b.is_active()) {
         cut_insert::Mode::Full
     } else if radio("insert-mode-overlay").is_some_and(|b| b.is_active()) {
         cut_insert::Mode::Overlay
@@ -299,7 +294,7 @@ pub(crate) fn insert_mode_now(window: &adw::ApplicationWindow) -> cut_insert::Mo
 }
 
 /// Re-label and re-enable the sound tick after a mode change: the sentence comes from
-/// [`cut_insert::tick_label`], the greying from the fact that a LANE has nothing under it.
+/// [`cut_insert::tick_label`], the greying from the fact that an overlay or a full frame replaces no sound.
 pub(crate) fn refresh_insert_tick(window: &adw::ApplicationWindow) {
     let Some(tick) = ui::find_widget_by_name(window.upcast_ref(), "insert-sound-tick")
         .and_then(|w| w.downcast::<gtk::CheckButton>().ok())
@@ -312,7 +307,7 @@ pub(crate) fn refresh_insert_tick(window: &adw::ApplicationWindow) {
     )));
     tick.set_sensitive(!matches!(
         mode,
-        cut_insert::Mode::Lane | cut_insert::Mode::Overlay | cut_insert::Mode::Full
+        cut_insert::Mode::Overlay | cut_insert::Mode::Full
     ));
 }
 
@@ -367,7 +362,7 @@ fn card_arrival(path: &str, answers: &[(String, String)]) -> Option<String> {
 
 /// F2.12 S4/S5 (2026-11-19): ONE answer of the live form. Reads the form's own widgets — mode, sound tick, Seconds,
 /// the card's fields — takes the insert the form stands on out of the cut ([`cut_insert::take_placement`]) and puts
-/// the answer in its place ([`cut_insert::place_answer`]): a splice, pieces over the footage, a lane or an ▨ Image
+/// the answer in its place ([`cut_insert::place_answer`]): a splice, pieces over the footage or an ▨ Image
 /// overlay, by the mode. It lands through [`cut_form_live::land_placed`], so the visit's first answer takes one ↶ and
 /// every later one rides on it. A refusal (a length under the floor, OVER where the cut keeps no footage) writes
 /// nothing and says why inside the form. Answers the status line.
@@ -472,14 +467,10 @@ pub fn land_insert_form(window: &adw::ApplicationWindow) -> String {
     }
 }
 
-/// §06 §2: the effect at `effect` or the lane at `lane` is being taken out (a right-click, its ✕, ⌦). An Insert form
-/// standing on it — a picture laid on as an overlay, a video on its lane — closes first, as an effect's own form does:
-/// left open, its next answer would put the item back.
-pub(crate) fn close_insert_form_on(
-    window: &adw::ApplicationWindow,
-    effect: Option<usize>,
-    lane: Option<usize>,
-) {
+/// §06 §2: the effect at `effect` is being taken out (a right-click, its ✕, ⌦). An Insert form standing on it — a
+/// picture laid on as an overlay — closes first, as an effect's own form does: left open, its next answer would put the
+/// item back.
+pub(crate) fn close_insert_form_on(window: &adw::ApplicationWindow, effect: usize) {
     let Some(placed) = cut_form_live::target()
         .filter(|target| target.kind == INSERT)
         .and_then(|target| target.placed)
@@ -488,8 +479,7 @@ pub(crate) fn close_insert_form_on(
     };
     let mut probe = ui::newest_review_cut();
     let standing_on = match cut_insert::take_placement(&mut probe, &placed) {
-        Some(cut_insert::Taken::Overlay(_, index)) => Some(index) == effect,
-        Some(cut_insert::Taken::Lane(index)) => Some(index) == lane,
+        Some(cut_insert::Taken::Overlay(_, index)) => index == effect,
         _ => false,
     };
     if standing_on && insert_open().is_some() {
@@ -919,7 +909,6 @@ pub(crate) fn mode_word(mode: cut_insert::Mode) -> &'static str {
     match mode {
         cut_insert::Mode::Between => "spliced between the footage",
         cut_insert::Mode::Over => "over the footage",
-        cut_insert::Mode::Lane => "on a lane of its own",
         cut_insert::Mode::Overlay => "on the picture as an \u{25a8} Image overlay",
         cut_insert::Mode::Full => "filling the frame as an \u{25a8} Image, black around it",
     }

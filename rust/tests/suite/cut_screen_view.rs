@@ -175,9 +175,9 @@ fn verb_names() -> Vec<&'static str> {
 }
 
 #[test]
-fn sec_05_cut_1_screen_s11_the_seven_verbs_are_in_spec_order_with_insert_between_paste_and_lane() {
-    // §1: "10 Add · 11 Split · 12 Remove · 13 Copy · 14 Paste · 15 Insert · 16 Lane" and §A's
-    // linked(＋ Add, | Split, － Remove, ⧉ Copy, ⧉ Paste, Insert/Edit, ⇲ Lane).
+fn sec_05_cut_1_screen_s11_the_six_verbs_are_in_spec_order_with_insert_last() {
+    // §1: "10 Add · 11 Split · 12 Remove · 13 Copy · 14 Paste · 15 Insert" (16 Lane is gone, 2026-11-22) and §A's
+    // linked(＋ Add, | Split, － Remove, ⧉ Copy, ⧉ Paste, Insert/Edit).
     assert_eq!(
         verb_names(),
         [
@@ -187,12 +187,11 @@ fn sec_05_cut_1_screen_s11_the_seven_verbs_are_in_spec_order_with_insert_between
             "copy-button",
             "paste-button",
             "insert-button",
-            "lane-button",
         ],
-        "seven verbs, and Insert sits between Paste and Lane"
+        "six verbs, Insert last: no \u{21f2} Lane"
     );
 
-    // One spelling of each name: the three F2.7 verbs come from cut_verbs and the three F2.9 ones from
+    // One spelling of each name: the three F2.7 verbs come from cut_verbs and the two F2.9 ones from
     // cut_copy, so this table cannot invent a fourth spelling of a control those modules already own.
     let verbs: Vec<&str> = cut_screen::VERB_BUTTONS[..3]
         .iter()
@@ -206,21 +205,17 @@ fn sec_05_cut_1_screen_s11_the_seven_verbs_are_in_spec_order_with_insert_between
             .collect::<Vec<_>>(),
         "Add/Split/Remove keep cut_verbs' names"
     );
-    let copies: Vec<&str> = [
-        cut_screen::VERB_BUTTONS[3],
-        cut_screen::VERB_BUTTONS[4],
-        cut_screen::VERB_BUTTONS[6],
-    ]
-    .iter()
-    .map(|t| t.name)
-    .collect();
+    let copies: Vec<&str> = [cut_screen::VERB_BUTTONS[3], cut_screen::VERB_BUTTONS[4]]
+        .iter()
+        .map(|t| t.name)
+        .collect();
     assert_eq!(
         copies,
         naivepost::cut_copy::BUTTONS
             .iter()
             .map(|(n, _, _)| *n)
             .collect::<Vec<_>>(),
-        "Copy/Paste/Lane keep cut_copy's names"
+        "Copy/Paste keep cut_copy's names"
     );
 
     // Insert is the one control no other module owns; its label and tooltip are its own.

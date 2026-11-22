@@ -298,17 +298,6 @@ pub fn run(
             for _ in 0..6 {
                 ui::press_zoom(&window, true);
             }
-            // S3: a lane survives the paste, so it goes first. Windows the file from the FILE second it was taken at.
-            ui::draw_selection(
-                &window,
-                crate::cut_select::Surface::PictureRow(0),
-                None,
-                20.0,
-                32.0,
-            );
-            let copied = ui::press_copy(&window);
-            ui::set_line_position(&window, cut_line::LinePos { t: 70.0 });
-            let said = ui::press_lane(&window);
             ui::draw_selection(
                 &window,
                 crate::cut_select::Surface::PictureRow(0),
@@ -343,7 +332,7 @@ pub fn run(
             let refused = ui::press_paste(&window);
             // Queue the repaint the view's own door would; otherwise the pre-press picture is painted.
             ui::cut_view::repaint_page(&window);
-            println!("snapshot: 05-copy | {copied} | {said} | {recopied} | {pasted}");
+            println!("snapshot: 05-copy | {recopied} | {pasted}");
             println!("snapshot: 05-copy sound | {sound_copied} | {laid} | {held_again} | {refused}");
             ui::refresh_camera_rows(&window);
         }

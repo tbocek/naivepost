@@ -138,15 +138,15 @@ fn check_the_group_order_is_the_table_order(app: &adw::Application) {
         found, expected,
         "the six groups sit on the bar in TOOLBAR_GROUPS' order, each holding its table's controls"
     );
-    // Insert sits where §1 puts it: after Paste, before Lane.
+    // Insert sits where §1 puts it: after Paste, the last verb (⇲ Lane is gone, 2026-11-22).
     let at = |n: &str| found.iter().position(|x| x == n).expect(n);
     assert!(
         at("paste-button") + 1 == at("insert-button"),
         "Insert follows Paste"
     );
     assert!(
-        at("insert-button") + 1 == at("lane-button"),
-        "Lane follows Insert"
+        !found.iter().any(|name| name == "lane-button"),
+        "no \u{21f2} Lane on the bar: {found:?}"
     );
 
     // The effects dropdown's six rows exist by name. Asserted on their existence and order rather than

@@ -92,55 +92,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_sound_co
     );
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `Lane refuses with its three sentences`: no
-/// line yet, a line nothing is running at, and a copy too short for a row. Each names the missing thing rather
-/// than failing quietly, and each is ⇲ Lane's own wording, not ⧉ Paste's.
-#[test]
-fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_lane_refusals() {
-    let filmed = [(0.0, 30.0), (40.0, 90.0)];
-    let cp::Take::Taken(hand) = cp::copy(Some(&footage(10.0, 20.0))) else {
-        panic!("ten seconds are copyable")
-    };
-
-    // No red line: the page has never been clicked, so "where the lane starts" has no answer.
-    assert_eq!(
-        cp::lane_start(None, &hand, &filmed),
-        cp::LaneStart::Refusal("click the timeline where the new lane starts first".to_string())
-    );
-    // The line stands in a hole between two recordings — nothing was filmed there.
-    assert_eq!(
-        cp::lane_start(Some(35.0), &hand, &filmed),
-        cp::LaneStart::Refusal(format!(
-            "nothing is rolling at {} any more",
-            naivepost::tools::mm_ss(35.0)
-        ))
-    );
-    // A copy barely over the floor makes a row, one under it does not.
-    // P.policy.minSceneSeconds
-    let short = cp::Hand {
-        length: 0.5,
-        ..hand.clone()
-    };
-    assert_eq!(
-        cp::lane_start(Some(45.0), &short, &filmed),
-        cp::LaneStart::Refusal("that copy is too short to be a lane of its own".to_string())
-    );
-    // Where all three are answered, the line is the start.
-    assert_eq!(
-        cp::lane_start(Some(45.0), &hand, &filmed),
-        cp::LaneStart::Start(45.0)
-    );
-    // A recording's first second is rolling; its last one is not — the run's end is exclusive.
-    assert_eq!(
-        cp::lane_start(Some(90.0), &hand, &filmed),
-        cp::LaneStart::Refusal(cp::not_rolling(90.0))
-    );
-    assert_eq!(
-        cp::lane_start(Some(40.0), &hand, &filmed),
-        cp::LaneStart::Start(40.0)
-    );
-}
-
 /// §05-cut#8-details-confirmed-against-the-code-verification-pass — `Paste refuses a recording that left the
 /// session`, and leaves the copy in hand to be aimed again: "<base> is not in the session any more — the copied
 /// sound has nowhere to come from".

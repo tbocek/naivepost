@@ -203,7 +203,7 @@ pub(crate) fn is_zero_i32(v: &i32) -> bool {
 
 impl Cut {
     pub fn row_count(&self, recording_rows: usize) -> usize {
-        // A lane is a row of its own while it exists (§F2.9 `⇲ Lane`), so the rows the page draws
+        // A lane (an older cut's window of a file) is a row of its own while it exists, so the rows the page draws
         // are the footage rows plus the lanes.
         recording_rows
             .max(self.lanes.len())

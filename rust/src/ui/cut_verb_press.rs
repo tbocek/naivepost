@@ -202,8 +202,6 @@ pub fn press_badge(window: &adw::ApplicationWindow, badge: Badge, target: usize)
             if name.is_empty() {
                 return format!("no lane at #{target} \u{2014} nothing to take away");
             }
-            // An Insert form standing on this lane goes with it (F2.12, 2026-11-19).
-            crate::ui::window_insert::close_insert_form_on(window, None, Some(target));
             cut_folds::press_lane_cross(window, &name)
         }
         Badge::EmptyRow => cut_folds::press_row_cross(window, target).unwrap_or_else(|| {

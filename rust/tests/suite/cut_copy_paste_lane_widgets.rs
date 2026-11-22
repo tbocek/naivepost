@@ -1,4 +1,4 @@
-// F2.9 — the wire: ⧉ Copy / ⧉ Paste at the red line / ⇲ Lane are real buttons on the Cut page, and each
+// F2.9 — the wire: ⧉ Copy / ⧉ Paste at the red line are real buttons on the Cut page, and each
 // press reaches `cut_copy`'s rule rather than a copy of it. The logic tests (tests/suite/cut_copy_paste_lane.rs)
 // prove the rules; this proves a click arrives, and that the status line prints what the rule returned.
 //
@@ -252,58 +252,20 @@ fn check_a_footage_paste_splices_at_the_line_and_consumes_the_copy(app: &adw::Ap
     window.close();
 }
 
-/// S3 lane: the copy gets a row of its own and NOTHING is cut — no segment appears.
-fn check_a_lane_gives_the_copy_its_own_row_without_cutting(app: &adw::Application) {
+/// ⇲ Lane is gone (2026-11-22, 05 F2.10 S5): a copy in hand offers ⧉ Paste and nothing else; a picture from elsewhere
+/// is a clip on a row of its own from Prepare.
+fn check_there_is_no_lane_button(app: &adw::Application) {
     let window = cut_window(app);
-    remember_esc();
-
     seed_band(&window, 12.0, 20.0);
     settle();
     ui::line_step_button(&window, "copy-button")
         .expect("copy-button exists")
         .emit_clicked();
     settle();
-    let hand = ui::copy_hand().expect("the copy is in hand");
-
-    let before_lanes = ui::review_lanes().len();
-    let before_segs = ui::review_cut_segs_count();
-    // Inside a filmed run, so `lane_start` accepts the second.
-    ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 15.0 });
-    let lane_ =
-        ui::line_step_button(&window, "lane-button").expect("the Cut page carries lane-button");
-    assert!(lane_.is_sensitive(), "a hand held makes ⇲ Lane live");
-
-    lane_.emit_clicked();
-    settle();
-
-    let lanes = ui::review_lanes();
-    assert_eq!(lanes.len(), before_lanes + 1, "one row arrived");
-    let fresh = lanes.last().expect("the new lane");
-    assert_eq!(fresh.at, 15.0, "the row starts at the line");
-    assert_eq!(fresh.dur, hand.length, "and runs for the copied length");
-    assert_eq!(
-        ui::review_cut_segs_count(),
-        before_segs,
-        "nothing was cut to the new row — ＋ Add does that later"
-    );
-    assert_eq!(
-        status_text(&window),
-        cp::lane_status(hand.length, hand.from, &fresh.name, 15.0),
-        "the status line IS the lane's own sentence"
-    );
-    // A second copy of the same thing cannot share the name: `Lane::name` keys `Cut::rows`.
-    ui::line_step_button(&window, "copy-button")
-        .expect("copy-button exists")
-        .emit_clicked();
-    settle();
-    ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 16.0 });
-    lane_.emit_clicked();
-    settle();
-    let names: Vec<String> = ui::review_lanes().iter().map(|l| l.name.clone()).collect();
-    assert_eq!(names.len(), 2, "a second row arrived");
-    assert_ne!(
-        names[0], names[1],
-        "and it does not reuse the first row's name: {names:?}"
+    assert!(ui::copy_hand().is_some(), "the copy is in hand");
+    assert!(
+        ui::line_step_button(&window, "lane-button").is_none(),
+        "the Cut page carries no \u{21f2} Lane"
     );
     window.close();
 }
@@ -359,7 +321,7 @@ fn window_round() {
         RAN_TAKEN.store(true, Ordering::SeqCst);
         check_a_footage_paste_splices_at_the_line_and_consumes_the_copy(app);
         RAN_PASTED.store(true, Ordering::SeqCst);
-        check_a_lane_gives_the_copy_its_own_row_without_cutting(app);
+        check_there_is_no_lane_button(app);
         RAN_LANE.store(true, Ordering::SeqCst);
         check_esc_drops_the_copy(app);
         RAN_ESC.store(true, Ordering::SeqCst);
@@ -369,7 +331,7 @@ fn window_round() {
 }
 
 #[test]
-fn f2_9_s1_s2_s3_copy_paste_and_lane_reach_the_window_through_real_widgets() {
+fn f2_9_s1_s2_copy_and_paste_reach_the_window_through_real_widgets() {
     common::pin_private_cwd();
     window_round();
     assert!(
@@ -384,7 +346,10 @@ fn f2_9_s1_s2_s3_copy_paste_and_lane_reach_the_window_through_real_widgets() {
         RAN_PASTED.load(Ordering::SeqCst),
         "the footage-paste check never ran"
     );
-    assert!(RAN_LANE.load(Ordering::SeqCst), "the lane check never ran");
+    assert!(
+        RAN_LANE.load(Ordering::SeqCst),
+        "the no-lane-button check never ran"
+    );
     assert!(
         RAN_ESC.load(Ordering::SeqCst),
         "the Esc-drops-the-copy check never ran"
@@ -398,7 +363,7 @@ fn f2_9_s1_s2_s3_copy_paste_and_lane_reach_the_window_through_real_widgets() {
 /// F2.9 S1+S2 through the REAL buttons: `copy-button` then `paste-button` on a footage band of >= 1 s
 /// splices a `copy:<seconds>` card at the red line, the cut gets longer, the copy is consumed, and the
 /// buttons' sensitivity follows `refresh_copy_buttons`' rule -- Copy live only with a band at least
-/// `cut_select::MIN_SCENE_SECONDS` long (// P.policy.minSceneSeconds), Paste/Lane only while a hand is held.
+/// `cut_select::MIN_SCENE_SECONDS` long (// P.policy.minSceneSeconds), Paste only while a hand is held.
 fn check_copy_then_paste_lengthens_through_the_real_buttons(app: &adw::Application) {
     let window = cut_window(app);
     drop_copy();

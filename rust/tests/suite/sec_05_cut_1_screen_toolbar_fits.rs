@@ -67,8 +67,8 @@ fn cut_page(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// §1 items **5**-**22**, by the names every flow's tests already use.
-const BAR_CONTROLS: [(&str, &str); 18] = [
+/// §1 items **5**-**22** (16, ⇲ Lane, is gone since 2026-11-22), by the names every flow's tests already use.
+const BAR_CONTROLS: [(&str, &str); 17] = [
     ("play-recording-button", "5 \u{25b6} the recording"),
     ("play-cut-button", "6 \u{25b6}\u{2702} the cut"),
     (
@@ -83,7 +83,6 @@ const BAR_CONTROLS: [(&str, &str); 18] = [
     ("copy-button", "13 Copy"),
     ("paste-button", "14 Paste"),
     ("insert-button", "15 Insert"),
-    ("lane-button", "16 Lane"),
     ("effect-button", "17 Effect \u{25be}"),
     ("undo-button", "18 Undo"),
     ("redo-button", "19 Redo"),

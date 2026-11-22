@@ -75,9 +75,8 @@ pub(crate) use crate::ui::window_selection::{
 };
 
 pub use crate::ui::window_trim_strip::{
-    copy_esc_controller, copy_hand, delete_key_controller, note_place, press_copy, press_lane,
-    press_paste, press_row, press_trim_border, track_strip, trim_gesture, TRACK_REC_END,
-    TRACK_STRIP_PPS,
+    copy_esc_controller, copy_hand, delete_key_controller, note_place, press_copy, press_paste,
+    press_row, press_trim_border, track_strip, trim_gesture, TRACK_REC_END, TRACK_STRIP_PPS,
 };
 pub(crate) use crate::ui::window_trim_strip::{
     refresh_copy_buttons, wire_copy_esc, wire_delete_keys, wire_track_strip,
@@ -689,10 +688,6 @@ the Produce settings",
             press_copy as fn(&adw::ApplicationWindow) -> String,
         ),
         ("paste-button", press_paste),
-        (
-            "lane-button",
-            crate::ui::window_trim_strip::press_lane_from_button,
-        ),
     ] {
         if let Some(button) = line_step_button(&window, name) {
             let win = window.clone();

@@ -7,7 +7,7 @@
 //   `Surface::WaveStrip` and ⧉ Copy could not be aimed at a recording's sound. `cut_tracks::bands_for` now
 //   splits each camera row into picture + wave strip, so a press in the lower third answers `WaveStrip` and
 //   `sound_scope` names THAT row's own camera (`cam<N>`), never a stand-in literal.
-// * S2/S3 passed the SESSION second straight through as a FILE second, so on any recording that does not
+// * S2 passed the SESSION second straight through as a FILE second, so on any recording that does not
 //   start at 0:00 a pasted span asked the tape for material from later than the person pointed at.
 //   `cut_copy::file_seconds` converts through §B's `at(t)` now, shift included, clamped at the tape's head.
 //
@@ -30,9 +30,7 @@ use common::{fixture_dir, settle};
 static RAN_FILE_SECONDS: AtomicBool = AtomicBool::new(false);
 static RAN_BAND_SCOPE: AtomicBool = AtomicBool::new(false);
 static RAN_FORK: AtomicBool = AtomicBool::new(false);
-static RAN_LANE_FILMED: AtomicBool = AtomicBool::new(false);
 static RAN_PIECES_NOT_STAND_IN: AtomicBool = AtomicBool::new(false);
-static RAN_LANE_OFF_PERSISTS: AtomicBool = AtomicBool::new(false);
 
 /// §B's `at(t)`, asked of the hand: which second INSIDE the source do these seconds come from?
 fn s2_the_paste_asks_the_source_for_the_file_second_under_it() {
@@ -129,48 +127,6 @@ fn s2_the_paste_asks_the_source_for_the_file_second_under_it() {
         "f2_9 file_seconds: mic@40=10 (+shift5=15), early=0, cam0@10=10, mic-run@40=10, ghost=0"
     );
     RAN_FILE_SECONDS.store(true, Ordering::SeqCst);
-}
-
-/// ⇲ Lane's "nothing is rolling at m:ss" must ask the FILMED runs, not the kept ones: a second inside a
-/// dropped stretch of a take really was filmed, and refusing it would be refusing something the tape has.
-fn s3_a_lane_starts_where_the_session_actually_filmed() {
-    let hand = Hand {
-        from: 20.0,
-        length: 8.0,
-        scope: Scope::Footage { row: 0 },
-    };
-    // One take, 0-120, but the cut keeps only 10-40: 60 is inside the take and outside every kept clip.
-    let takes = vec![Recording {
-        base: "session-tape".to_string(),
-        start: 0.0,
-        end: 120.0,
-    }];
-    let filmed = naivepost::timeline::filmed_runs(&takes);
-    let kept: Vec<(f64, f64)> = vec![(10.0, 40.0)];
-    assert!(
-        matches!(
-            cp::lane_start(Some(60.0), &hand, &filmed),
-            cp::LaneStart::Start(60.0)
-        ),
-        "a second inside a take may open a row even where the cut kept nothing"
-    );
-    assert!(
-        !matches!(
-            cp::lane_start(Some(60.0), &hand, &kept),
-            cp::LaneStart::Start(_)
-        ),
-        "…which the kept-footage stand-in would have refused — that is the difference being pinned"
-    );
-    // Outside every take, nothing is rolling and the refusal says so.
-    match cp::lane_start(Some(200.0), &hand, &filmed) {
-        cp::LaneStart::Refusal(said) => assert!(
-            said.contains("nothing is rolling at"),
-            "the refusal names what is missing: {said}"
-        ),
-        other => panic!("a line past the last take must refuse, got {other:?}"),
-    }
-    println!("f2_9 lane_start: filmed 0-120 accepts 60 (kept-only refuses it); 200 refuses");
-    RAN_LANE_FILMED.store(true, Ordering::SeqCst);
 }
 
 /// The band's own geometry decides the scope, and the two halves of a camera row answer differently. Then the
@@ -349,122 +305,11 @@ fn s2_the_strip_draws_the_pieces_the_paste_laid() {
     RAN_PIECES_NOT_STAND_IN.store(true, Ordering::SeqCst);
 }
 
-/// Stage a temp root as the cwd: `save_insert_cut` writes through `std::env::current_dir()`, so the reopen
-/// check pins it here and reads the same file back (the idiom tests/suite/f2_7_verbs_live.rs uses).
-fn stage(tag: &str) -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!("naivepost-f29-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let session = naivepost::startup::session_dir(&root);
-    std::fs::create_dir_all(session.join("cut")).expect("a session cut folder");
-    std::fs::create_dir_all(session.join("prepare")).expect("a session prepare folder");
-    std::env::set_current_dir(&root).expect("cwd pinned to the temp root");
-    root
-}
-
-/// S3's "the row is a window on the FILE": ⇲ Lane files a row whose `off` is the converted FILE second, and
-/// it survives a reopen — §B's four keys, with `off` the one that may be dropped and here must not be.
-fn s3_the_lane_windows_the_file_and_reopens_with_it() {
-    let root = stage("laneoff");
-    let app = adw::Application::builder()
-        .application_id("org.gtk.naivepost.test.f29laneoff")
-        .build();
-    let done = std::cell::RefCell::new(None);
-    let out = done.clone();
-    app.connect_activate(move |app| {
-        let dir = fixture_dir();
-        let model = naivepost::project::load(&dir).expect("fixture loads");
-        let window = ui::build_window(app, &model, "Prepare");
-        window.present();
-        ui::tab_button(&window, Page::Cut)
-            .expect("the shell has a Cut tab")
-            .emit_clicked();
-        let seeded = Cut {
-            segs: vec![Seg {
-                s: 0.0,
-                e: 60.0,
-                cam: 0,
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        ui::seed_review_cut(&seeded);
-        // A recording that does NOT open at 0:00 — the only case where `off` can be told from 0.
-        ui::set_session_recordings(&[Recording {
-            base: "mic".to_string(),
-            start: 30.0,
-            end: 90.0,
-        }]);
-        settle();
-
-        ui::draw_selection(&window, Surface::WaveStrip, Some("mic"), 40.0, 46.0);
-        let said = ui::press_copy(&window);
-        assert!(
-            said.starts_with("copied "),
-            "\u{29c9} Copy took the lane band: {said}"
-        );
-        // Inside a filmed run, so `lane_start` accepts the second.
-        ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 44.0 });
-        let status = ui::press_lane(&window);
-        println!("f2_9 lane press: {status}");
-
-        let lanes = ui::review_lanes();
-        let fresh = lanes.last().expect("the new row");
-        assert_eq!(fresh.at, 44.0, "the row starts at the line");
-        assert_eq!(fresh.dur, 6.0, "and runs the copied length");
-        assert_eq!(
-            fresh.off, 10.0,
-            "the row windows the FILE from its tenth second, not from 0"
-        );
-        assert!(
-            fresh.src.contains("mic"),
-            "and names its file: {:?}",
-            fresh.src
-        );
-
-        // And it is on disk: re-read the written cut.json rather than trusting the in-memory mirror.
-        let written = std::fs::read_to_string(
-            naivepost::layout::Tree::new(naivepost::startup::session_dir(&root))
-                .expect("a project")
-                .cut_json(),
-        )
-        .expect("the lane press wrote cut.json");
-        let back: Cut = serde_json::from_str(&written).expect("cut.json parses");
-        let reopened = back
-            .lanes
-            .iter()
-            .find(|lane| lane.name == fresh.name)
-            .expect("the row is in the file");
-        assert_eq!(
-            reopened.off, 10.0,
-            "`off` survived the write — a dropped `off` would reopen as 0"
-        );
-        assert_eq!(
-            (reopened.at, reopened.dur),
-            (44.0, 6.0),
-            "and so did `at` and `dur`"
-        );
-        println!(
-            "f2_9 lane after reopen: off {} at {} dur {} src {:?}",
-            reopened.off, reopened.at, reopened.dur, reopened.src
-        );
-        RAN_LANE_OFF_PERSISTS.store(true, Ordering::SeqCst);
-        out.borrow_mut().replace(app.clone());
-        app.quit();
-    });
-    app.run_with_args::<String>(&[]);
-    assert!(
-        RAN_LANE_OFF_PERSISTS.load(Ordering::SeqCst),
-        "the lane-offset check ran"
-    );
-}
-
 #[test]
-fn f2_9_s1_s2_s3_the_scope_is_aimable_and_the_source_is_asked() {
+fn f2_9_s1_s2_the_scope_is_aimable_and_the_source_is_asked() {
     let _ = fixture_dir();
     s2_the_paste_asks_the_source_for_the_file_second_under_it();
-    s3_a_lane_starts_where_the_session_actually_filmed();
     s2_the_strip_draws_the_pieces_the_paste_laid();
     s1_a_picture_row_is_footage_and_a_wave_strip_names_that_rows_recording();
-    s3_the_lane_windows_the_file_and_reopens_with_it();
     let _ = cut::Cut::default();
 }

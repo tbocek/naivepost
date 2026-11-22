@@ -76,7 +76,7 @@ flowchart LR
 | [F2.6](05-cut.md#f26-select) | Select | [05](05-cut.md) |
 | [F2.7](05-cut.md#f27-add-split-remove-) | Add, Split, Remove, ⌦ | [05](05-cut.md) |
 | [F2.8](05-cut.md#f28-trim) | Trim | [05](05-cut.md) |
-| [F2.9](05-cut.md#f29-copy-paste-lane) | Copy, Paste, Lane | [05](05-cut.md) |
+| [F2.9](05-cut.md#f29-copy-paste) | Copy, Paste | [05](05-cut.md) |
 | [F2.10](05-cut.md#f210-cameras-and-hearing) | Cameras and hearing | [05](05-cut.md) |
 | [F2.11](05-cut.md#f211-folds-and-rows) | Folds and rows | [05](05-cut.md) |
 | [F2.12](05-cut.md#f212-insert-a-card-still-video-or-sound) | Insert a card, still, video or sound | [05](05-cut.md) |
