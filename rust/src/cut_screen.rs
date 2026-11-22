@@ -422,6 +422,21 @@ as they were loaded (\u{21b6} Undo brings them back)",
     },
 ];
 
+/// The ✚ Effect menu's tooltip for one kind, in words (first rewrite: the kind's id read into a sentence, so ▨ Image
+/// said "add a svg effect").
+pub fn effect_item_tip(kind: &str) -> String {
+    match kind {
+        "zoom" => "add a zoom \u{2014} drag a box on the video".to_string(),
+        "text" => "add a caption \u{2014} words in a box on the picture".to_string(),
+        "svg" => "add an image \u{2014} a drawing or a picture over the video".to_string(),
+        "speed" => "add a speed change or a stop".to_string(),
+        "volume" => "add a volume change".to_string(),
+        "label" => "add a label \u{2014} a name for a moment".to_string(),
+        "audioshift" => "add an audio shift".to_string(),
+        other => format!("add {other}"),
+    }
+}
+
 pub const ZOOM_BUTTONS: [Tool; 2] = [
     Tool {
         name: "zoom-out-button",
