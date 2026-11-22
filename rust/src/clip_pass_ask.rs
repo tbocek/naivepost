@@ -144,7 +144,6 @@ pub fn run<C: PartialEq>(
         // §3's answered question on this item: the tools ARE on the wire, and a reply carrying a JSON document
         // instead of calling `add_effect` has not answered. Ask again, once, with the correction in the
         // conversation (§3's repair); a second prose answer is this pass's failure, said by name.
-        let went_out = std::time::Instant::now();
         let dial = |body: &str| chat(body).map(|sent| (sent.content_type, sent.body));
         let second = match crate::clip_rules_tools_leg::ask_again_for_calls(
             pass.step,
@@ -158,9 +157,8 @@ pub fn run<C: PartialEq>(
             Ok(second) => second,
             Err(reason) => return Asked::failed(reason),
         };
-        // That retry was a request, and §09 §10 wants every request on the record; the repair leg owns the dial,
-        // so the row is written here (`chat` files rows only for what IT dials -- one line per request).
-        crate::clip_rules_tools_leg::record_repair_row(tree, base_row(pass.step, model), went_out);
+        // That retry is on the record already: `chat` writes one timed row per request it dials, this one too
+        // (first rewrite: a second, empty row was written here by hand for the same request).
         keep(&second);
         return Asked::answered(calls_of(&second));
     }

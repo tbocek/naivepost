@@ -370,25 +370,6 @@ pub fn asks_for_anything(reply: &crate::llm_request::Reply) -> bool {
         .any(|call| call.name != Tool::Finish.name() && call.name != Tool::GetFrames.name())
 }
 
-/// The one timed row `llm_retry_leg::chat` would have written for a request an ask sent WITHOUT riding that
-/// door -- which is exactly the ask-again round: the repair leg owns how the retry is built and dialled, so it
-/// cannot also go through the patience ladder, and §09 §10 still wants the request on the record ("every request
-/// to any of them is timed and written to the project's `requests.tsv`"; a refused answer is still a request the
-/// run paid for).
-pub fn record_repair_row(
-    tree: &crate::layout::Tree,
-    mut base: crate::requests::Request,
-    went_out: std::time::Instant,
-) {
-    let sent_ms = crate::server_leg::epoch_ms();
-    let mut timer =
-        crate::request_timing::Timer::sent(sent_ms - went_out.elapsed().as_millis() as i64);
-    timer.finished(sent_ms);
-    crate::request_timing::stamp_run(&mut base);
-    let row = crate::request_timing::finish_row(&base, &timer, crate::requests::Outcome::Ok, 1);
-    let _ = crate::requests::record(tree, &row);
-}
-
 /// The batch a §3.7 ask was built about, in the shape [`Clips`] wants.
 pub fn batch_of(clips: &[(u32, f64)]) -> Clips {
     Clips::new(

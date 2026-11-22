@@ -153,7 +153,6 @@ pub fn ask_at(
                 Err(problem) => failed(problem),
             };
         }
-        let went_out = std::time::Instant::now();
         let dial = |body: &str| {
             crate::llm_retry_leg::chat(
                 STEP,
@@ -182,13 +181,8 @@ pub fn ask_at(
             Ok(second) => second,
             Err(reason) => return failed(reason),
         };
-        // That retry was a request too, and §09 §10 wants every request on the record: this ask cannot route it
-        // through `llm_retry_leg::chat` itself (the repair leg owns the dial), so the row is written here.
-        crate::clip_rules_tools_leg::record_repair_row(
-            tree,
-            crate::clip_pass_ask::base_row(STEP, &model),
-            went_out,
-        );
+        // That retry is on the record already: `dial` goes through `llm_retry_leg::chat`, which writes one timed row
+        // per request (first rewrite: a second, empty row was written here by hand for the same request).
         // The retry answered by calling: its `add_caption` calls ARE the answer.
         let calls: Vec<Call> = second
             .tool_calls
