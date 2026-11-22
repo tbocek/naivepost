@@ -2,10 +2,9 @@
 //! §F5.2, wording in `spec/inventory/produce.md` §B). Nothing is executed here: each step's decision, log line and
 //! ffmpeg argv come back as plain data (S1–S10), and the caller runs them in order ([`crate::produce_exec`]).
 //! Ids cited: `P.eng.minClipSeconds` ([`crate::tools::cutpass::MIN_CLIP_SECONDS`]), `P.policy.gameVolume`,
-//! `P.eng.laneMinMixSeconds`, `tool:ffmpeg.encode`.
+//! `tool:ffmpeg.encode`.
 
-use crate::cut::{Fx, Lane, Seg};
-use crate::cut_hear;
+use crate::cut::{Fx, Seg};
 use crate::narrate_preview;
 use crate::narrate_screen;
 use crate::narration::{self, Entry};
@@ -90,7 +89,6 @@ pub struct Clip {
     pub rate: f64,
     pub source: String,
     pub frame: (i32, i32),
-    pub lanes: Vec<String>,
     pub lines: Vec<Placed>,
     pub cues: usize,
     pub camera_depth: f64,
@@ -101,7 +99,6 @@ pub struct Clip {
     pub on_recording: bool,
     pub src: (i32, i32),
     pub scratch: std::path::PathBuf,
-    pub lane_files: Vec<LaneFile>,
     pub ss: f64,
     pub sound_input: usize,
     pub voice_files: Vec<String>,
@@ -124,14 +121,6 @@ pub struct Clip {
     pub under_sound: bool,
     /// The camera row the scene is shown from (`Seg::cam`): which recording a footage clip is cut from.
     pub cam: i32,
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct LaneFile {
-    pub name: String,
-    pub path: String,
-    pub seek: f64,
-    pub delay: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -174,15 +163,13 @@ pub fn unknown_footage(_: &Seg) -> f64 {
 }
 
 /// S3: one clip per segment, in order, over the list AFTER the speed splits ([`crate::cut_speed`]). `exists` says whether an
-/// insert's file is there ([`Seg::insert_asset`]); `entries` are matched by [matches](fn@matches) and fitted by [`fit`];
-/// `lanes` are asked per clip through [`cut_hear`].
+/// insert's file is there ([`Seg::insert_asset`]); `entries` are matched by [matches](fn@matches) and fitted by [`fit`].
 #[allow(clippy::too_many_arguments)] // the plan reads the session through these doors by design
 pub fn plan_clips(
     segs: &[Seg],
     fx_for: impl Fn(&Seg) -> Vec<Fx>,
     aspect: &str,
     exists: impl Fn(&str) -> bool,
-    lanes: &[Lane],
     entries: &[Entry],
     src_shape: (i32, i32),
     on_recording: bool,
@@ -212,17 +199,8 @@ pub fn plan_clips(
             ));
             continue;
         }
-        let heard: Vec<String> = lanes
-            .iter()
-            .filter(|lane| lane_heard(lane, seg))
-            .map(|lane| lane.name.clone())
-            .collect();
-        // §9's reach rule: a lane-named cue acts only where that lane is heard; a whole-bed cue reaches whatever the scene hears,
-        // INCLUDING nothing (a card's own sound), which a "is any lane heard" test dropped.
-        let cues = render_fx::all_gain_cues(&fx, seg.s, rate, on_screen)
-            .into_iter()
-            .filter(|cue| cue.reaches_the_clip(&heard))
-            .count();
+        // Every volume is the whole bed's, and reaches whatever the scene hears, a card's own sound included.
+        let cues = render_fx::all_gain_cues(&fx, seg.s, rate, on_screen).len();
         let mine: Vec<(usize, f64, f64)> = entries
             .iter()
             .enumerate()
@@ -253,7 +231,6 @@ pub fn plan_clips(
             rate,
             source: seg.ins.clone(),
             frame,
-            lanes: heard,
             lines,
             cues,
             camera_depth: 1.0,
@@ -262,7 +239,6 @@ pub fn plan_clips(
             on_recording: false,
             src: src_shape,
             scratch: std::path::PathBuf::new(),
-            lane_files: Vec::new(),
             voice_files: Vec::new(),
             frames: 0,
             fps: 0.0,
@@ -476,10 +452,6 @@ pub fn sped_up_log(no: usize, speech: f64, room: f64, tempo: f64) -> String {
     )
 }
 
-fn lane_heard(lane: &Lane, seg: &Seg) -> bool {
-    seg.hears(&lane.name) && cut_hear::lane_covers(lane, cut_hear::lane_seconds(lane, seg.s), seg.s)
-}
-
 /// S3 (`sound plan for own-clock runs`): a speed effect whose sound stayed at 1× is read on its own clock while the picture
 /// runs ahead; [`render_fx`] puts the 0.15 s dips ([`crate::fx_lane::SOUND_DIP_SECONDS`]) at its ends. Pitched or muted sound has no run.
 pub fn read_head_plan(seg: &Seg, fx: &[Fx]) -> Option<(f64, f64)> {
@@ -684,18 +656,12 @@ fn frame_rate_filter(frame_rate: &str) -> Vec<String> {
     vec![format!("fps=fps={frame_rate}")]
 }
 
-/// S5's audio chain in §B/S5's order: speed → hush → lane bed → gain cues → seam dips → narration at `P.policy.gameVolume` →
-/// limiter → format. Each `amix` is a mix point and exists only when something joins; [`audio_graph`] wires the same steps
-/// with labels, and [`lane_chain`] and [`voice_chain`] cover what happens before an input joins.
-pub fn audio_chain(
-    clip: &Clip,
-    settings: &Produce,
-    lanes: usize,
-    hush: &[(f64, f64)],
-) -> Vec<String> {
-    let parts = audio_parts(clip, settings, lanes, spoken_lines(clip).len(), hush);
+/// S5's audio chain in §B/S5's order: speed → hush → gain cues → seam dips → narration at `P.policy.gameVolume` →
+/// limiter → format. The `amix` is the narration's mix point and exists only when a line joins; [`audio_graph`] wires the
+/// same steps with labels, and [`voice_chain`] covers what happens before a line joins.
+pub fn audio_chain(clip: &Clip, settings: &Produce, hush: &[(f64, f64)]) -> Vec<String> {
+    let parts = audio_parts(clip, settings, spoken_lines(clip).len(), hush);
     let mut chain = parts.head;
-    chain.extend(parts.lane_mix);
     chain.extend(parts.middle);
     if let Some((volume, mix)) = parts.voice_mix {
         chain.push(volume);
@@ -711,19 +677,12 @@ fn spoken_lines(clip: &Clip) -> Vec<&Placed> {
 
 struct AudioParts {
     head: Vec<String>,
-    lane_mix: Option<String>,
     middle: Vec<String>,
     voice_mix: Option<(String, String)>,
     tail: Vec<String>,
 }
 
-fn audio_parts(
-    clip: &Clip,
-    settings: &Produce,
-    lanes: usize,
-    voices: usize,
-    hush: &[(f64, f64)],
-) -> AudioParts {
+fn audio_parts(clip: &Clip, settings: &Produce, voices: usize, hush: &[(f64, f64)]) -> AudioParts {
     let mut head = Vec::new();
     // Frame-exact clips (§5): the sound starts on the picture's first frame, silence filling a later first sample.
     if clip.frames > 0 {
@@ -737,8 +696,7 @@ fn audio_parts(
             "volume=0:eval=frame:enable='between(t,{from:.3},{to:.3})'"
         ));
     }
-    let lane_mix = (lanes > 0).then(|| mix(lanes + 1));
-    // §4's volume cues: one `volume=<expr>:eval=frame` per cue, chained so overlapping ones multiply, after the bed and before the narration.
+    // §4's volume cues: one `volume=<expr>:eval=frame` per cue, chained so overlapping ones multiply, before the narration.
     // A clip with no seam has no dip: `afade=t=out:st=0` on such clips silenced them after 0.15 s.
     let built = crate::produce_fx_chain::for_clip(clip, &clip.fx, clip.src, &clip.scratch);
     let middle: Vec<String> = built.audio.to_vec();
@@ -760,7 +718,6 @@ fn audio_parts(
     }
     AudioParts {
         head,
-        lane_mix,
         middle,
         voice_mix,
         tail,
@@ -878,24 +835,10 @@ pub fn voice_chain(line: &Placed, settings: &Produce) -> Vec<String> {
     ]
 }
 
-pub fn lane_chain(lane: &LaneFile, clip: &Clip, settings: &Produce) -> Vec<String> {
-    let layout = if settings.mono { "mono" } else { "stereo" };
-    let mut chain = vec![format!(
-        "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts={layout}"
-    )];
-    if (clip.rate - 1.0).abs() > f64::EPSILON {
-        chain.push(render_fx::atempo_chain(clip.rate));
-    }
-    let ms = (lane.delay * 1000.0).round() as i64;
-    if ms > 0 {
-        chain.push(format!("adelay={ms}ms|{ms}ms"));
-    }
-    chain
-}
-
-/// The clip's sound as `-filter_complex` wires it, ending in `[a]`: lanes join the bed at inputs `lane_base + k` and spoken lines the narration mix at `voice_base + k`.
-pub fn audio_graph(clip: &Clip, settings: &Produce, lane_base: usize, voice_base: usize) -> String {
-    audio_graph_from(clip, settings, lane_base, voice_base, None)
+/// The clip's sound as `-filter_complex` wires it, ending in `[a]`: spoken lines join the narration mix at inputs
+/// `voice_base + k`.
+pub fn audio_graph(clip: &Clip, settings: &Produce, voice_base: usize) -> String {
+    audio_graph_from(clip, settings, voice_base, None)
 }
 
 /// [`audio_graph`], the clip's camera sound taken from the moved pieces (F3.13, [`shift_graph`]) at inputs from
@@ -903,7 +846,6 @@ pub fn audio_graph(clip: &Clip, settings: &Produce, lane_base: usize, voice_base
 fn audio_graph_from(
     clip: &Clip,
     settings: &Produce,
-    lane_base: usize,
     voice_base: usize,
     shifted: Option<(usize, &[ShiftPiece])>,
 ) -> String {
@@ -911,7 +853,7 @@ fn audio_graph_from(
         .into_iter()
         .take(clip.voice_files.len())
         .collect();
-    let parts = audio_parts(clip, settings, clip.lane_files.len(), voices.len(), &[]);
+    let parts = audio_parts(clip, settings, voices.len(), &[]);
     let mut graph = String::new();
     let mut current = format!("{}:a", clip.sound_input);
     if let Some((base, pieces)) = shifted.filter(|(_, pieces)| !pieces.is_empty()) {
@@ -924,31 +866,7 @@ fn audio_graph_from(
             *current = to.to_string();
         }
     };
-    let built_gains =
-        crate::produce_fx_chain::for_clip(clip, &clip.fx, clip.src, &clip.scratch).lane_gains;
     step(&mut graph, &mut current, &parts.head, "own");
-    if let Some(mix) = &parts.lane_mix {
-        let mut joined = String::new();
-        for (k, lane) in clip.lane_files.iter().enumerate() {
-            graph.push_str(&format!(
-                "[{}:a]{}[ln{k}];",
-                lane_base + k,
-                lane_chain(lane, clip, settings)
-                    .into_iter()
-                    .chain(
-                        built_gains
-                            .iter()
-                            .filter(|(name, _)| *name == lane.name)
-                            .map(|(_, filter)| filter.clone()),
-                    )
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ));
-            joined.push_str(&format!("[ln{k}]"));
-        }
-        graph.push_str(&format!("[{current}]{joined}{mix}[bed];"));
-        current = "bed".to_string();
-    }
     step(&mut graph, &mut current, &parts.middle, "mid");
     let tail = parts.tail.join(",");
     match &parts.voice_mix {
@@ -1132,17 +1050,8 @@ pub fn encode_command_with(
         }
         filter_inputs += 1;
     }
-    // Lanes then spoken lines go after everything the picture reads, so indices only append (§5).
-    let lane_base = argv.iter().filter(|arg| *arg == "-i").count();
-    for lane in &clip.lane_files {
-        argv.extend([
-            SEEK_FLAG.into(),
-            format!("{:.3}", lane.seek.max(0.0)),
-            "-i".into(),
-            lane.path.clone(),
-        ]);
-    }
-    let voice_base = lane_base + clip.lane_files.len();
+    // Spoken lines go after everything the picture reads, so indices only append (§5).
+    let voice_base = argv.iter().filter(|arg| *arg == "-i").count();
     for take in &clip.voice_files {
         argv.extend(["-i".into(), take.clone()]);
     }
@@ -1158,14 +1067,8 @@ pub fn encode_command_with(
         shift_pieces(clip, seek)
     };
     argv.extend(shift_inputs(&pieces, own_file));
-    let video = video_graph(clip, settings, burned, lane_base);
-    let audio = audio_graph_from(
-        clip,
-        settings,
-        lane_base,
-        voice_base,
-        Some((shift_base, &pieces)),
-    );
+    let video = video_graph(clip, settings, burned, voice_base);
+    let audio = audio_graph_from(clip, settings, voice_base, Some((shift_base, &pieces)));
     argv.extend([
         "-filter_complex".into(),
         format!("{video};{audio}"),

@@ -150,7 +150,6 @@ fn planned(
     let mats = exec::Materials {
         exists: &exists,
         fx_for: &fx_for,
-        lanes: &[] as &[naivepost::cut::Lane],
         src_shape: (1920, 1080),
         wav_of: &wav_of,
         wav_seconds: &|_entry| None,
@@ -477,7 +476,6 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_a_wa
     let mats = exec::Materials {
         exists: &|_f| true,
         fx_for: &|_s: &Seg| Vec::new(),
-        lanes: &[] as &[naivepost::cut::Lane],
         src_shape: (1920, 1080),
         wav_of: &|_e| None,
         wav_seconds: &|_e| None,

@@ -217,7 +217,6 @@ pub fn render_half(
             // S3's effects: the cut's own list. `plan_clips` filters per scene (`effect_overlap::drawn_on_scene`), so
             // the whole list drops nothing; an empty one would render a cut with no zoom, volume or text.
             fx_for: &|_| snap.cut.fx.clone(),
-            lanes: &snap.cut.lanes,
             // §9: the first footage clip's frame is the whole video's; §10's resolution can only shrink it.
             // `frame_box` falls back to this when the cut names no aspect.
             src_shape: snap.src_shape,

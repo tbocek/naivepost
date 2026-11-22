@@ -257,8 +257,6 @@ fn scene() -> Scene {
         watched_row: None,
         row_count: 1,
         shift: Default::default(),
-        lanes: Vec::new(),
-        lane_plates: Vec::new(),
         thumbs: Vec::new(),
         line: 0.0,
     }
@@ -323,7 +321,7 @@ fn run_widget_round() {
             SCROLLBAR_RAN.store(true, Ordering::SeqCst);
             page_hangs_band_and_red_line_on_two_layers(app);
             LAYERS_RAN.store(true, Ordering::SeqCst);
-            page_band_grows_for_a_lane(app);
+            page_band_grows_for_more_rows(app);
             GROWTH_RAN.store(true, Ordering::SeqCst);
             page_band_spans_the_page(app);
             SPAN_RAN.store(true, Ordering::SeqCst);
@@ -521,7 +519,7 @@ fn sec_05_cut_1_screen_s16_the_band_spans_the_page_width() {
 }
 
 #[test]
-fn sec_05_cut_1_screen_an_added_lane_grows_the_drawn_band() {
+fn sec_05_cut_1_screen_added_rows_grow_the_drawn_band() {
     common::pin_private_cwd();
     run_widget_round();
     assert!(
@@ -603,10 +601,10 @@ fn page_hangs_band_and_red_line_on_two_layers(app: &adw::Application) {
     common::hold_last_window(window);
 }
 
-/// Badge **31** on the real page: an edit that adds a lane must also make the drawn band taller, or the row
-/// it added is painted outside the surface's allocation and nobody sees it. The paint checks above size their
+/// Badge **31** on the real page: an edit that adds rows must also make the drawn band taller, or the rows
+/// it added are painted outside the surface's allocation and nobody sees them. The paint checks above size their
 /// own `cairo` surface and so cannot see this: only the page's own `track-band` can.
-fn page_band_grows_for_a_lane(app: &adw::Application) {
+fn page_band_grows_for_more_rows(app: &adw::Application) {
     let model = naivepost::project::load(&common::fixture_dir()).expect("fixture loads");
     let window = naivepost::ui::build_window(app, &model, "Cut");
     window.present();
@@ -615,44 +613,29 @@ fn page_band_grows_for_a_lane(app: &adw::Application) {
         .expect("the Cut page draws the track band")
         .downcast::<gtk::DrawingArea>()
         .expect("the band is a drawing area");
-    // One lane, on the cut the page actually paints from. Two, so "it grew" is a comparison the page can
-    // not answer by coincidence: one lane could already fit inside the height the page opened with.
-    let with_lane = naivepost::cut::Cut {
+    // Four rows (the `nrows` floor), on the cut the page actually paints from, so "it grew" is a comparison
+    // the page can not answer by coincidence: one more row could already fit inside the height it opened with.
+    let with_rows = naivepost::cut::Cut {
         segs: vec![naivepost::cut::Seg {
             s: 0.0,
             e: 20.0,
             ..Default::default()
         }],
-        lanes: vec![
-            naivepost::cut::Lane {
-                name: "mic-lav".to_string(),
-                src: "project:sources/mic-lav.wav".to_string(),
-                at: 2.0,
-                off: 0.0,
-                dur: 10.0,
-            },
-            naivepost::cut::Lane {
-                name: "mic-boom".to_string(),
-                src: "project:sources/mic-boom.wav".to_string(),
-                at: 2.0,
-                off: 0.0,
-                dur: 10.0,
-            },
-        ],
+        nrows: 4,
         ..Default::default()
     };
-    naivepost::ui::seed_review_cut(&with_lane);
+    naivepost::ui::seed_review_cut(&with_rows);
     naivepost::ui::set_session_recordings(&[naivepost::timeline::Recording {
         base: "take-a".to_string(),
         start: 0.0,
         end: 60.0,
     }]);
-    // What the band's surfaces were sized to when the page opened, and what the two new lanes make it need.
+    // What the band's surfaces were sized to when the page opened, and what the new rows make it need.
     let opened = band.size_request().1;
     let need = tracks::band_height_for(&naivepost::ui::cut_view::band_scene_for());
     assert!(
         need > opened,
-        "two lanes must cost rows the page did not open with: sized {opened} px, scene needs {need} px"
+        "four rows must cost height the page did not open with: sized {opened} px, scene needs {need} px"
     );
     // Drive the page's own redraw door — the one every verb already calls — and then ask what it sized to.
     // The REQUEST is the number to compare: a window that has not been allocated yet measures 0 or its old
@@ -662,7 +645,7 @@ fn page_band_grows_for_a_lane(app: &adw::Application) {
     assert!(
         band.size_request().1 >= need,
         "the band's surface is sized {} px but its own scene needs {need} px (it opened at {opened} px): a \
-         cut lane's row would be painted outside what the page allocated",
+         row would be painted outside what the page allocated",
         band.size_request().1
     );
     // §1: the red line crosses BOTH layers, so the layer above the band grows with it or stops short.
@@ -1013,28 +996,20 @@ fn sec_05_cut_1_screen_the_playhead_is_a_two_px_red_line_on_its_own_layer() {
     assert_eq!(at(102), (255, 255, 255), "the line is 2 px, not a band");
 }
 
-/// §1's badge 28 as text: a lane's `from m:ss` and a hand correction's `+1.23 s` both come off the cut's own
-/// numbers, so a plate can never disagree with the lane it names.
+/// §1's badge 28 as text: a hand correction's `+1.23 s` comes off the cut's own numbers, so a plate can never
+/// disagree with the row it names.
 #[test]
-fn sec_05_cut_1_screen_a_name_plate_names_the_row_its_window_and_its_correction() {
+fn sec_05_cut_1_screen_a_name_plate_names_the_row_and_its_correction() {
     common::pin_private_cwd();
     let mut scene = scene();
-    scene.lanes = vec![naivepost::cut::Lane {
-        name: "take-a".into(),
-        src: "project:take-a.mp4".into(),
-        at: 75.0,
-        off: 0.0,
-        dur: 10.0,
-    }];
     scene.shift.insert("take-a".to_string(), 1.234);
     let words = tracks::plates(&scene, &scene.recordings[0].clone());
     assert_eq!(
         words[0], "take-a",
         "the plate starts with the recording's base name"
     );
-    assert_eq!(words[1], "from 01:15", "a lane is spelled `from m:ss`");
     assert_eq!(
-        words[2], "+1.23 s",
+        words[1], "+1.23 s",
         "a hand correction is spelled to two decimals"
     );
 }

@@ -349,13 +349,6 @@ fn cut_page_as_shot(app: &adw::Application) -> adw::ApplicationWindow {
                 ..Default::default()
             },
         ],
-        lanes: vec![naivepost::cut::Lane {
-            name: "mic-lav".to_string(),
-            src: "project:sources/mic-lav.wav".to_string(),
-            at: 12.0,
-            off: 0.0,
-            dur: 46.0,
-        }],
         ..Default::default()
     };
     naivepost::ui::seed_review_cut(&folded);

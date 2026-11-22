@@ -157,7 +157,7 @@ fn f2_9_s1_under_a_second_there_is_nothing_worth_copying() {
     };
     assert_eq!(
         why,
-        "select a stretch of the pictures or of a lane first \u{2014} \u{29c9} Copy takes the selection in hand"
+        "select a stretch of the pictures or of their sound first \u{2014} \u{29c9} Copy takes the selection in hand"
     );
 }
 

@@ -124,7 +124,6 @@ fn joins(earlier: &Seg, later: &Seg) -> bool {
         && (earlier.e - later.s).abs() <= TOUCH_SECONDS
         && earlier.cam == later.cam
         && earlier.mute == later.mute
-        && earlier.quiet == later.quiet
         && earlier.lane == later.lane
         && earlier.rate == later.rate
 }

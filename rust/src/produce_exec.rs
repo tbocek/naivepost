@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::cut::{Fx, Lane, Seg};
+use crate::cut::{Fx, Seg};
 use crate::layout::Tree;
 use crate::narration::Entry;
 use crate::produce_details as details;
@@ -86,7 +86,6 @@ pub struct Materials<'a> {
     /// S3: whether an insert's asset is still on disk; the caller resolves the cut-relative spelling.
     pub exists: &'a dyn Fn(&str) -> bool,
     pub fx_for: &'a dyn Fn(&Seg) -> Vec<Fx>,
-    pub lanes: &'a [Lane],
     pub src_shape: (i32, i32),
     pub wav_of: &'a dyn Fn(&Entry) -> Option<PathBuf>,
     /// F4.3: how long a line's synthesis IS, in seconds (`None` without a wav). The only source of the render's speech length.
@@ -347,7 +346,6 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         mats.fx_for,
         &run.aspect,
         mats.exists,
-        mats.lanes,
         &run.lines,
         mats.src_shape,
         mats.on_recording,
@@ -360,7 +358,6 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         mats.fx_for,
         &run.lines,
         &crate::produce_plan_logs::Doors {
-            lanes: mats.lanes,
             runs: mats.filmed_runs,
             base_of: mats.base_of,
             wav_of: mats.wav_of,
@@ -488,7 +485,6 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         voice: &run.voice,
         // Taken from the hands that feed the encoder; a stamp that missed them could skip a render that had never seen them.
         fx: &run.cut.fx,
-        lanes: &run.cut.lanes,
         shape: mats.src_shape,
         rows: &run.cut.rows,
         shift: &run.cut.shift,
@@ -511,26 +507,6 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
             let stem = render::clip_stem(index, &stamp);
             let file = scratch.join(format!("{stem}.{}", render::CLIP_EXT));
             let mut clip = clip.clone();
-            clip.lane_files = mats
-                .lanes
-                .iter()
-                .filter(|lane| {
-                    clip.lanes.contains(&lane.name)
-                        && crate::cut_hear::lane_covers(
-                            lane,
-                            crate::cut_hear::lane_seconds(lane, clip.seg_s),
-                            clip.seg_s,
-                        )
-                })
-                .map(|lane| render::LaneFile {
-                    name: lane.name.clone(),
-                    path: crate::layout::resolve(tree.dir(), tree.dir(), &lane.src)
-                        .display()
-                        .to_string(),
-                    seek: crate::cut_hear::lane_seconds(lane, clip.seg_s),
-                    delay: 0.0,
-                })
-                .collect();
             clip.voice_files = clip
                 .lines
                 .iter()

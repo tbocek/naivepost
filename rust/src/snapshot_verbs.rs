@@ -45,7 +45,7 @@ pub fn stage(window: &adw::ApplicationWindow, screen: &str, dir: &Path) -> Vec<S
     for _ in 0..6 {
         ui::press_zoom(window, true);
     }
-    // Badge 1 (the preview plate) needs a frame of THIS session, staged like the `05-cut` and `05-lanes` shots. The base is `session-tape`, which `row_spans` answers with after `set_session_recordings`;
+    // Badge 1 (the preview plate) needs a frame of THIS session, staged like the `05-cut` shot. The base is `session-tape`, which `row_spans` answers with after `set_session_recordings`;
     // otherwise the panel finds no recording and paints an empty plate. The line must stand INSIDE kept footage for a frame to be asked for (`cut_picture::refresh`), so each arm parks it where its subject is kept.
     seed_snapshot_frame(dir, "session-tape", 0.0);
     ui::cut_picture::set_preview_camera_base("session-tape");

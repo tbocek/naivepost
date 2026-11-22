@@ -224,8 +224,6 @@ fn sec_05_cut_1_screen_a_bar_cross_is_plated_dark_on_the_green() {
         watched_row: None,
         row_count: 1,
         shift: Default::default(),
-        lanes: Vec::new(),
-        lane_plates: Vec::new(),
         thumbs: Vec::new(),
         line: 0.0,
     };

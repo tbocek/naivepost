@@ -387,7 +387,7 @@ fn sec_08_produce_3_data_s4_the_join_is_matroska_whatever_the_container_and_shar
             Vec::new(),
             settings.clone(),
         );
-        let plan = exec::plan(&run, &tree2, &mats(&[], exec::Cues::default()));
+        let plan = exec::plan(&run, &tree2, &mats(exec::Cues::default()));
         // Frame-exact clips (§5): the clips and their join are Matroska whatever the final container, so the sound
         // can stay uncompressed until the mux.
         let want = tree.clips_dir().join("joined.mkv");
@@ -432,7 +432,7 @@ fn sec_08_produce_3_data_s5_no_run_leaves_a_bin_named_join_behind() {
         },
     );
     let spy = Spy::new();
-    spy.run(&run, &tree2, &mats(&[], exec::Cues::default()));
+    spy.run(&run, &tree2, &mats(exec::Cues::default()));
     let all = spy.joined();
     assert!(
         !all.contains("joined.bin"),
@@ -470,13 +470,10 @@ fn sec_08_produce_3_data_s6_the_cue_sheet_lands_beside_the_video_when_there_are_
     let rendered = spy.run(
         &run,
         &tree,
-        &mats(
-            &[],
-            exec::Cues {
-                languages: vec![],
-                ..Default::default()
-            },
-        ),
+        &mats(exec::Cues {
+            languages: vec![],
+            ..Default::default()
+        }),
     );
     assert!(
         rendered.ok,
@@ -510,7 +507,7 @@ fn sec_08_produce_3_data_s6_the_cue_sheet_lands_beside_the_video_when_there_are_
         },
     );
     let quiet = Spy::new();
-    quiet.run(&run2, &tree3, &mats(&[], exec::Cues::default()));
+    quiet.run(&run2, &tree3, &mats(exec::Cues::default()));
     assert!(
         !tree3.final_srt(None).is_file(),
         "with no cue there is no track to write: {}",
@@ -678,7 +675,7 @@ fn sec_08_produce_3_data_s8_publish_json_survives_a_render() {
         Produce::default(),
     );
     let spy = Spy::new();
-    spy.run(&run, &tree2, &mats(&[], exec::Cues::default()));
+    spy.run(&run, &tree2, &mats(exec::Cues::default()));
     assert_eq!(
         std::fs::read(tree.publish_json()).unwrap(),
         before,
@@ -713,7 +710,7 @@ fn sec_08_produce_3_data_s9_the_scratch_sweep_clears_every_clips_kind() {
         Produce::default(),
     );
     let spy = Spy::new();
-    spy.run(&run, &tree2, &mats(&[], exec::Cues::default()));
+    spy.run(&run, &tree2, &mats(exec::Cues::default()));
     // The sweep is S1, so the leftovers are judged as the run SAW them: read the log's own count and check
     // that every §6 name the test planted is gone from what this run did NOT write.
     let left: Vec<String> = std::fs::read_dir(&scratch)
@@ -833,11 +830,10 @@ fn no_translate(
 }
 
 /// THE Materials constructor: one door, nothing to mangle (same shape `tests/suite/produce_render_exec.rs` uses).
-fn mats<'a>(lanes: &'a [naivepost::cut::Lane], cues: exec::Cues) -> exec::Materials<'a> {
+fn mats<'a>(cues: exec::Cues) -> exec::Materials<'a> {
     exec::Materials {
         exists: &missing_is_gone,
         fx_for: &no_fx,
-        lanes,
         src_shape: (1920, 1080),
         wav_of: &no_wav,
         source_file: &any_source,

@@ -26,8 +26,6 @@ pub const INSERT_VIOLET: Rgb = (0.55, 0.35, 0.75);
 pub const FILM_GROUND: Rgb = (0.18, 0.18, 0.2);
 /// A picture cell whose frame has not been decoded yet.
 pub const SLATE: Rgb = (0.25, 0.26, 0.29);
-/// A cut lane's own row: a plate grey the footage rows do not use, so a lane reads as another row.
-pub const LANE_GROUND: Rgb = (0.2, 0.21, 0.25);
 pub const LANE_BORDER: Rgb = (0.35, 0.35, 0.4);
 
 /// A recording's striped edge, where its tape starts and ends (§1's "amber striped").

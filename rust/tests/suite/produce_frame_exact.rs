@@ -266,7 +266,6 @@ fn f5_2_s5_the_video_is_as_long_as_the_cut_and_in_sync() {
         let mats = exec::Materials {
             exists: &|_f| true,
             fx_for: &|_s: &Seg| Vec::new(),
-            lanes: &[] as &[naivepost::cut::Lane],
             src_shape: (640, 360),
             wav_of: &|_e| None,
             wav_seconds: &|_e| None,

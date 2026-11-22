@@ -134,7 +134,6 @@ fn encoded_over(
         &naivepost::produce_exec::Materials {
             exists: &exists,
             fx_for: &fx_for,
-            lanes: &[],
             src_shape: (640, 360),
             wav_of: &wav_of,
             source_file: &source_file,

@@ -43,7 +43,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_copy_ref
     assert_eq!(
         cp::copy(None),
         cp::Take::NothingSelected(
-            "select a stretch of the pictures or of a lane first \u{2014} \u{29c9} Copy takes the selection in hand",
+            "select a stretch of the pictures or of their sound first \u{2014} \u{29c9} Copy takes the selection in hand",
         )
     );
 

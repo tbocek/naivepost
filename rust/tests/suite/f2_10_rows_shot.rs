@@ -14,7 +14,7 @@
 //! second `adw::Application` in a process is refused by GIO, and a panic inside `connect_activate` escapes
 //! into GTK's C loop and aborts without a message, so each check runs under `catch_unwind` inside the single
 //! activation and its failures are asserted outside it. Each check gets its own temp folder — the stage writes
-//! a lane file and a frame into the tree the cwd resolves to, and the page's slots are process-wide, so two
+//! a frame into the tree the cwd resolves to, and the page's slots are process-wide, so two
 //! fixtures in one binary would race.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -306,52 +306,45 @@ fn check_the_lens_badge_moves_the_picture_to_the_other_row(app: &adw::Applicatio
     window.close();
 }
 
-/// S2 on the real badges: a speaker badge silences the microphone IN THIS SCENE, the gutter switch is the
-/// whole cut, and the two are different questions.
-fn check_a_speaker_badge_silences_one_scene_and_the_switch_the_cut(app: &adw::Application) {
+/// S2 on the real badge: the speaker badge on the scene's sound strip silences that camera's sound IN THIS
+/// SCENE, says so, and a second press takes it back. Pressed where the band drew it, through the band's own
+/// click gesture.
+fn check_a_speaker_badge_silences_one_scene(app: &adw::Application) {
     let window = shot_window(app, "hearing");
     snapshot_rows::stage(&window, &fixture_dir());
     settle();
-    let scene = ui::window_preview::newest_review_cut();
+    let badge = || {
+        ui::cut_band_marks::placed_on()
+            .into_iter()
+            .find(|placed| matches!(placed.mark, ui::cut_band_marks::Mark::SceneSound(_)))
+            .expect("the scene under the line drew its speaker badge")
+    };
     assert!(
-        naivepost::cut_hear::lane_is_heard_anywhere(&scene, &[snapshot_rows::MIC]),
-        "a fresh cut hears the microphone everywhere"
+        !scene_at_line().mute,
+        "a fresh cut plays the camera's sound"
     );
-    ui::line_step_button(&window, &format!("speaker-badge-{}", snapshot_rows::MIC))
-        .expect("the row drew the lane's speaker badge")
-        .emit_by_name::<()>("clicked", &[]);
+    let gesture = ui::window::band_line_gesture_for_test().expect("the band takes clicks");
+    let at = badge();
+    gesture.emit_by_name::<()>("released", &[&1i32, &at.x, &at.y]);
     settle();
-    let hushed = ui::window_preview::newest_review_cut();
-    let index = naivepost::cut_hear::scene_at(&hushed.segs, ui::line_position().t)
-        .expect("the line stands in the staged scene");
     assert!(
-        !hushed.segs[index].hears(snapshot_rows::MIC),
-        "S2: the scene under the line no longer hears the microphone"
+        scene_at_line().mute,
+        "S2: the scene under the line no longer plays its camera's sound"
     );
     let status = status_text(&window);
     println!("speaker status: {status}");
     assert!(
-        status.starts_with(snapshot_rows::MIC) && status.contains("is silent in the scene at"),
-        "and the status says which lane and which scene: {status}"
+        status.contains("is silent in the scene at"),
+        "and the status says which scene: {status}"
     );
-    // The gutter switch: the same lane for every scene of the cut. One scene exists here, so the proof is
-    // that the switch's OWN answer flipped, which is `cut_hear::lane_is_heard_anywhere`'s reading.
-    ui::line_step_button(&window, &format!("gutter-switch-{}", snapshot_rows::MIC))
-        .expect("the row drew the lane's gutter switch")
-        .emit_by_name::<()>("clicked", &[]);
+    let at = badge();
+    gesture.emit_by_name::<()>("released", &[&1i32, &at.x, &at.y]);
     settle();
-    let switched = ui::window_preview::newest_review_cut();
-    // The switch's face is `lane_is_heard_anywhere`'s reading, so pressing it can never contradict what the
-    // switch claimed -- which is the wire here. The scene the badge silenced stays silenced either way.
+    assert!(!scene_at_line().mute, "a second press takes the sound back");
     assert!(
-        naivepost::cut_hear::lane_is_heard_anywhere(&switched, &[snapshot_rows::MIC])
-            != naivepost::cut_hear::lane_is_heard_anywhere(&hushed, &[snapshot_rows::MIC]),
-        "the gutter switch answers for the whole cut, so its own reading flipped: {:?}",
-        switched
-            .segs
-            .iter()
-            .map(|seg| seg.quiet.clone())
-            .collect::<Vec<_>>()
+        status_text(&window).contains("is heard in the scene at"),
+        "and says heard now: {}",
+        status_text(&window)
     );
     RAN_HEARING.store(true, Ordering::SeqCst);
     window.close();
@@ -490,10 +483,7 @@ fn round() {
                     "lens",
                     check_the_lens_badge_moves_the_picture_to_the_other_row,
                 ),
-                (
-                    "hearing",
-                    check_a_speaker_badge_silences_one_scene_and_the_switch_the_cut,
-                ),
+                ("hearing", check_a_speaker_badge_silences_one_scene),
                 (
                     "add",
                     check_add_over_the_same_seconds_on_the_other_camera_adds_nothing,
@@ -573,7 +563,7 @@ fn f2_10_s1_the_lens_badge_names_the_row_the_scene_is_shown_from() {
 }
 
 #[test]
-fn f2_10_s2_a_speaker_badge_silences_one_scene_and_the_gutter_switch_the_whole_cut() {
+fn f2_10_s2_a_speaker_badge_silences_one_scene() {
     round();
     assert!(
         RAN_HEARING.load(Ordering::SeqCst),

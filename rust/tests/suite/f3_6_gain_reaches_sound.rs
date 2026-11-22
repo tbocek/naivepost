@@ -119,7 +119,6 @@ fn volume(percent: f64, dur: f64) -> Fx {
         trans: 0.0,
         tout: 0.0,
         curve: String::new(),
-        lane: String::new(),
     })
     .expect("a volume record over the parked second")
 }

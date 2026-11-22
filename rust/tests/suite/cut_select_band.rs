@@ -3,7 +3,7 @@
 // with ends that snap, a middle that moves and a ✕ (S2), the marks and readout that follow it (S3), and
 // what a sound selection does to the verbs (S4). Every rule is a plain function in naivepost::cut_select.
 
-use naivepost::cut::{Cut, Fx, Lane, Seg};
+use naivepost::cut::{Cut, Fx, Seg};
 use naivepost::cut_screen;
 use naivepost::cut_select as sel;
 
@@ -72,7 +72,7 @@ fn f2_6_s1_only_the_effects_lane_refuses_a_selection_and_puts_a_held_effect_down
         sel::Surface::SelectionBand,
         sel::Surface::PictureRow(0),
         sel::Surface::WaveStrip,
-        sel::Surface::Lane,
+        sel::Surface::BelowRows,
     ] {
         let band = sel::draw(surface, Some("mic"), 1.0, 4.0);
         assert!(
@@ -103,8 +103,8 @@ fn f2_6_s1_a_drag_keeps_the_surface_it_started_on() {
         "same the other way: a row drag stays on its row"
     );
     assert_eq!(
-        sel::keep_started_surface(None, sel::Surface::Lane),
-        sel::Surface::Lane,
+        sel::keep_started_surface(None, sel::Surface::BelowRows),
+        sel::Surface::BelowRows,
         "with nothing remembered yet the current surface is used"
     );
     // The kept surface keeps its scope too, which is the point of remembering it.
@@ -248,16 +248,9 @@ fn f2_6_s2_the_marks_are_every_border_the_hand_is_aiming_at() {
         }],
         ..Default::default()
     };
-    let lanes = [Lane {
-        name: REC.into(),
-        src: "project:audio/rec.wav".into(),
-        at: 74.0,
-        off: 0.0,
-        dur: 45.0,
-    }];
-    let marks = sel::snap_marks(&cut, &lanes, 65.0);
+    let marks = sel::snap_marks(&cut, 65.0);
 
-    for wanted in [0.0, 30.0, 40.0, 70.0, 74.0, 119.0, 20.0, 65.0] {
+    for wanted in [0.0, 30.0, 40.0, 70.0, 20.0, 65.0] {
         assert!(
             marks.contains(&wanted),
             "{wanted} is a border the hand aims at: {marks:?}"
@@ -270,21 +263,6 @@ fn f2_6_s2_the_marks_are_every_border_the_hand_is_aiming_at() {
         marks.iter().filter(|m| **m == 30.0).count(),
         1,
         "a clip's end and an effect's end are one landmark"
-    );
-
-    // A separate recording writes no length: it runs for its whole file, so it has no end to snap to.
-    let open = [Lane {
-        name: REC.into(),
-        src: "project:audio/rec.wav".into(),
-        at: 74.0,
-        off: 0.0,
-        dur: 0.0,
-    }];
-    let marks = sel::snap_marks(&Cut::default(), &open, 74.0);
-    assert_eq!(
-        marks,
-        [74.0],
-        "its start is the one landmark — a file with no written length has no end"
     );
 }
 

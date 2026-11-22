@@ -260,7 +260,6 @@ fn stale_stamp(tree: &Tree) {
         aspect: "",
         voice: "",
         fx: &[],
-        lanes: &[],
         shape: (1920, 1080),
         rows: &naivepost::produce_stamp::NO_ROWS,
         shift: &naivepost::produce_stamp::NO_SHIFT,
@@ -393,7 +392,6 @@ fn run_round(app: &adw::Application) {
             // The page's own gate hashes the cut's effects and beds too; a seed that left them out would
             // never match and the press would ask to overwrite instead of skipping.
             fx: &cut.fx,
-            lanes: &cut.lanes,
             shape: (1920, 1080),
             rows: &naivepost::produce_stamp::NO_ROWS,
             shift: &naivepost::produce_stamp::NO_SHIFT,

@@ -31,21 +31,20 @@ pub fn user_message(
     captioned: &[(u32, usize)],
     total_seconds: f64,
 ) -> String {
-    user_message_over(clips, captioned, total_seconds, &[], &[])
+    user_message_over(clips, captioned, total_seconds, &[])
 }
 
-/// §9 (`With more than one camera row or lane the cut brief names the rows and lanes`): the
-/// speed ask with the session's camera rows and heard lanes named above the clip list.
+/// §9 (`With more than one camera row the cut brief names the rows`): the
+/// speed ask with the session's camera rows named above the clip list.
 pub fn user_message_over(
     clips: &[(u32, f64)],
     captioned: &[(u32, usize)],
     total_seconds: f64,
     rows: &[String],
-    lanes: &[String],
 ) -> String {
     let gap = gap_seconds();
     let mut lines = vec![clip_pass_ask::footage_line(total_seconds, clips.len())];
-    lines.extend(crate::effect_overlap::brief_lines(rows, lanes));
+    lines.extend(crate::effect_overlap::brief_lines(rows));
     lines.push(String::new());
     lines.push(crate::cut_captions::CLIPS_HEADER.to_string());
     for (number, length) in clips {
@@ -109,25 +108,24 @@ pub fn ask(
     attempt: u32,
     cancel: &dyn Fn() -> bool,
 ) -> Asked {
-    ask_named(tree, context, clips, captioned, &[], &[], attempt, cancel)
+    ask_named(tree, context, clips, captioned, &[], attempt, cancel)
 }
 
-/// [`ask`] with the session's camera rows and heard lanes named in the brief (§9: the passes
-/// know nothing of cameras and lanes until there is more than one of either to tell apart).
-#[allow(clippy::too_many_arguments)] // the ask carries the brief's rows and lanes beside its clips
+/// [`ask`] with the session's camera rows named in the brief (§9: the passes
+/// know nothing of cameras until there is more than one to tell apart).
+#[allow(clippy::too_many_arguments)] // the ask carries the brief's rows beside its clips
 pub fn ask_named(
     tree: &Tree,
     context: &str,
     clips: &[(u32, f64)],
     captioned: &[(u32, usize)],
     rows: &[String],
-    lanes: &[String],
     attempt: u32,
     cancel: &dyn Fn() -> bool,
 ) -> Asked {
     match clip_pass_ask::settings_with_address() {
         Ok(conf) => ask_at_over(
-            tree, &conf, context, clips, captioned, rows, lanes, attempt, cancel,
+            tree, &conf, context, clips, captioned, rows, attempt, cancel,
         ),
         Err(reason) => Asked::failed(reason),
     }
@@ -143,21 +141,11 @@ pub fn ask_at(
     attempt: u32,
     cancel: &dyn Fn() -> bool,
 ) -> Asked {
-    ask_at_over(
-        tree,
-        conf,
-        context,
-        clips,
-        captioned,
-        &[],
-        &[],
-        attempt,
-        cancel,
-    )
+    ask_at_over(tree, conf, context, clips, captioned, &[], attempt, cancel)
 }
 
-/// [`ask_at`] with the session's camera rows and heard lanes named in the brief (§9).
-#[allow(clippy::too_many_arguments)] // as [`ask_named`]: the brief's rows and lanes ride along
+/// [`ask_at`] with the session's camera rows named in the brief (§9).
+#[allow(clippy::too_many_arguments)] // as [`ask_named`]: the brief's rows ride along
 pub fn ask_at_over(
     tree: &Tree,
     conf: &Conf,
@@ -165,7 +153,6 @@ pub fn ask_at_over(
     clips: &[(u32, f64)],
     captioned: &[(u32, usize)],
     rows: &[String],
-    lanes: &[String],
     attempt: u32,
     cancel: &dyn Fn() -> bool,
 ) -> Asked {
@@ -192,7 +179,7 @@ pub fn ask_at_over(
             system: &speeds_system(context),
             user: &clip_pass_ask::with_context(
                 context,
-                &user_message_over(clips, captioned, total, rows, lanes),
+                &user_message_over(clips, captioned, total, rows),
             ),
             attempt,
             batch,

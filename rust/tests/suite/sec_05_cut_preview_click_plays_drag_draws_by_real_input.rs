@@ -168,7 +168,7 @@ fn sec_05_cut_a_click_on_the_preview_plays_and_a_drag_draws_by_real_input() {
         assert!(
             !ui::cut_zoom_hand::framed_boxes(
                 &ui::window_preview::newest_review_cut(),
-                ui::cut_lane::paste_line(),
+                ui::cut_paste_line::paste_line(),
                 (w, h)
             )
             .is_empty(),
@@ -190,7 +190,7 @@ fn sec_05_cut_a_click_on_the_preview_plays_and_a_drag_draws_by_real_input() {
         );
         // ...and a click INSIDE the zoom's box is the same click: it plays and pauses, and takes nothing in hand.
         let fit = ui::cut_preview_frame::fit_size_of(ui::PREVIEW_PANEL_W, ui::PREVIEW_PANEL_H);
-        let line_at = ui::cut_lane::paste_line();
+        let line_at = ui::cut_paste_line::paste_line();
         let (_, zoom_box) =
             ui::cut_zoom_hand::framed_boxes(&ui::window_preview::newest_review_cut(), line_at, fit)
                 [0];

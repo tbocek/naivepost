@@ -191,7 +191,7 @@ pub fn gaps_of(inputs: &cut_suggest_words_run::Inputs, end: f64) -> Vec<(f64, f6
 }
 
 pub fn user_turn(user_context: &str, session_len: f64, target: f64, session_txt: &str) -> String {
-    user_turn_named(user_context, session_len, target, session_txt, &[], &[])
+    user_turn_named(user_context, session_len, target, session_txt, &[])
 }
 
 pub fn user_turn_named(
@@ -200,7 +200,6 @@ pub fn user_turn_named(
     target: f64,
     session_txt: &str,
     rows: &[String],
-    lanes: &[String],
 ) -> String {
     crate::prompt_assembly::user_message(
         user_context,
@@ -211,7 +210,6 @@ pub fn user_turn_named(
             suggest::DEAD_AIR_MAX_SECONDS,
             session_txt,
             rows,
-            lanes,
         ),
     )
 }
@@ -536,14 +534,12 @@ where
         .collect();
     rows.sort();
     rows.dedup();
-    let lanes: Vec<String> = cut.lanes.iter().map(|lane| lane.name.clone()).collect();
     let user = user_turn_named(
         &project.context,
         end,
         target,
         &read_session_txt(tree),
         &rows,
-        &lanes,
     );
     let inserts: Vec<crate::cut::Seg> = cut
         .segs

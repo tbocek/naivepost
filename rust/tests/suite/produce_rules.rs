@@ -91,7 +91,7 @@ fn sec_08_produce_5_rules_s1_every_clip_comes_out_at_one_size_and_layout() {
 
     // Every branch ends at 48 kHz in a named layout — mono when the row says so, stereo otherwise.
     for (mono, layout) in [(false, "stereo"), (true, "mono")] {
-        let sound = render::audio_chain(&clip, &Produce { mono, ..settings() }, 0, &[]);
+        let sound = render::audio_chain(&clip, &Produce { mono, ..settings() }, &[]);
         let last = sound.last().expect("a chain");
         assert!(
             last.starts_with("aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts="),
@@ -241,7 +241,7 @@ fn sec_08_produce_5_rules_s1_delays_in_whole_milliseconds_and_inputs_append_only
         assert!(number.parse::<i64>().is_ok(), "{delay} is not an integer");
     }
     assert_eq!(value, "346ms|346ms", "rounded, not truncated: {delay}");
-    let bed = render::audio_chain(&clip, &settings(), 0, &[]).join(",");
+    let bed = render::audio_chain(&clip, &settings(), &[]).join(",");
     assert!(bed.contains("volume=0.22"), "{bed}");
 
     // Input indices append-only: one -i per pair, in the order given, and the `anullsrc` branch takes a slot
@@ -300,7 +300,6 @@ fn sec_08_produce_5_rules_s1_the_clip_floor_and_the_log_it_owes() {
         "16:9",
         |_| false,
         &[],
-        &[],
         (1920, 1080),
         true,
         render::unknown_footage,
@@ -336,7 +335,6 @@ fn sec_08_produce_5_rules_s1_the_clip_floor_and_the_log_it_owes() {
         no_fx,
         "16:9",
         |_| true,
-        &[],
         &[],
         (1920, 1080),
         true,
@@ -469,7 +467,6 @@ fn sec_08_produce_5_rules_s3_a_run_leaves_an_up_to_date_video_alone() {
         aspect: "16:9",
         voice: "1",
         fx: &[],
-        lanes: &[],
         shape: (1920, 1080),
         rows: &naivepost::produce_stamp::NO_ROWS,
         shift: &naivepost::produce_stamp::NO_SHIFT,

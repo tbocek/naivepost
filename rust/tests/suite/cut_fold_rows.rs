@@ -5,7 +5,7 @@
 
 use crate::common;
 use common::seg as clip;
-use naivepost::cut::{Cut, Lane, Seg, Snapshot};
+use naivepost::cut::{Cut, Seg, Snapshot};
 use naivepost::cut_fold as fold;
 use naivepost::cut_screen::GUTTER_PX;
 use naivepost::timeline::{self, filmed_runs, Recording, Span};
@@ -644,76 +644,4 @@ fn f2_11_s2_the_last_row_survives_being_empty() {
         "but it is the last row"
     );
     assert_eq!(cut.nrows, 1, "spent by nothing");
-}
-
-/// F2.11 (Folds and rows) S2 — `a cut lane's ✕ removes the lane, its pins, shift, pictures and sound`: everything
-/// that spoke for that row goes with it. Folding a lane's clips to nothing cuts no scene, so
-/// `P.policy.minSceneSeconds` never enters — which is what lets a whole row go. What is deliberately left alone is every scene's `quiet` list naming it:
-/// a lane that no longer exists silences nothing, and rewriting saved scenes to change nothing heard would move
-/// bytes the autosave compares.
-#[test]
-fn f2_11_s2_a_lanes_cross_takes_everything_with_it() {
-    const LANE: &str = "Second pass";
-    let mut cut = Cut::default();
-    cut.lanes.push(Lane {
-        name: LANE.to_string(),
-        src: "project:media/pass.mp4".into(),
-        at: 0.0,
-        off: 0.0,
-        dur: 30.0,
-    });
-    cut.rows.insert(LANE.to_string(), 1);
-    cut.shift.insert(LANE.to_string(), -19.0);
-    // The lane's picture, its sound laid over footage, and another lane's business.
-    cut.segs.push(Seg {
-        s: 5.0,
-        e: 15.0,
-        ins: "project:media/pass.mp4".into(),
-        dur: 10.0,
-        ..Default::default()
-    });
-    cut.segs.push(Seg {
-        s: 20.0,
-        e: 25.0,
-        lane: LANE.to_string(),
-        quiet: vec![LANE.to_string()],
-        ..Default::default()
-    });
-    cut.segs.push(Seg {
-        s: 40.0,
-        e: 50.0,
-        lane: "Desk mic".to_string(),
-        quiet: vec![LANE.to_string(), "Desk mic".to_string()],
-        ..Default::default()
-    });
-
-    assert_eq!(
-        fold::remove_lane(&mut cut, LANE),
-        "removed the Second pass lane"
-    );
-    assert!(cut.lanes.is_empty(), "the lane is gone");
-    assert!(!cut.rows.contains_key(LANE), "its pin with it");
-    assert!(!cut.shift.contains_key(LANE), "and its shift correction");
-    assert_eq!(
-        cut.segs.len(),
-        1,
-        "its pictures and its sound laid over footage too"
-    );
-
-    let kept = &cut.segs[0];
-    assert_eq!(kept.lane, "Desk mic", "another lane's scene stays");
-    assert_eq!(
-        kept.quiet,
-        vec![LANE.to_string(), "Desk mic".to_string()],
-        "and its quiet list is left as saved"
-    );
-
-    // A name nothing holds says the same sentence and changes nothing.
-    let before = cut.clone();
-    assert_eq!(
-        fold::remove_lane(&mut cut, "Already gone"),
-        "removed the Already gone lane"
-    );
-    assert_eq!(cut.lanes, before.lanes);
-    assert_eq!(cut.segs, before.segs);
 }

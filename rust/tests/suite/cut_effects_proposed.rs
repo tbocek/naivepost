@@ -282,12 +282,9 @@ fn f3_11_s4_the_apps_defaults_per_kind() {
         0.5,
     );
 
-    // The record carries nothing else: no words, no file, no lane — §1's table marks all of those "–" for these kinds,
-    // and the box belongs to a zoom alone.
-    assert_eq!(
-        (zoom.text.as_str(), zoom.src.as_str(), zoom.lane.as_str()),
-        ("", "", "")
-    );
+    // The record carries nothing else: no words, no file — §1's table marks those "–" for these kinds, and the
+    // box belongs to a zoom alone.
+    assert_eq!((zoom.text.as_str(), zoom.src.as_str()), ("", ""));
     assert_eq!((volume.cx, volume.hf), (None, None));
 }
 

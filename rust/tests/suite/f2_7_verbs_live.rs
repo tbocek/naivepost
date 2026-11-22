@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
 use gtk4 as gtk;
-use naivepost::cut::{self, Cut, Fx, Lane, Seg};
+use naivepost::cut::{self, Cut, Fx, Seg};
 use naivepost::cut_select::{Scope, Surface, ANY_ROW};
 use naivepost::shell::Page;
 use naivepost::ui;
@@ -465,6 +465,5 @@ fn f2_7_s1_s2_and_s4_the_verb_doors_write_the_file_the_snap_list_and_the_hand() 
     );
 }
 
-// Keep the imports honest: `Lane`/`ANY_ROW` document the shapes the checks avoid inventing.
-const _: Option<Lane> = None;
+// Keep the imports honest: `ANY_ROW` documents the shape the checks avoid inventing.
 const _: usize = ANY_ROW;

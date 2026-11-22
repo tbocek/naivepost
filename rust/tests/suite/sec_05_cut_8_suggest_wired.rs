@@ -128,7 +128,7 @@ fn sec_06_effects_9_where_recordings_overlap_s15_the_cut_pass_puts_the_naming_li
         .first()
         .expect("the pass asked at least once")
         .clone();
-    let header = naivepost::effect_overlap::brief_lines(&camera_rows(&two), &[])
+    let header = naivepost::effect_overlap::brief_lines(&camera_rows(&two))
         .expect("two camera rows are named");
     assert!(turn.contains(&header), "{turn}");
     assert!(turn.contains("camera 1, camera 2"), "{turn}");

@@ -181,7 +181,7 @@ pub(crate) fn effect_snap_marks(own: &crate::cut::Fx) -> Vec<f64> {
 /// footage share it (F3.8 S2, F2.8 S3; first rewrite: an insert's edges never snapped).
 pub(crate) fn span_snap_marks(cut_: &crate::cut::Cut, from: f64, to: f64) -> Vec<f64> {
     let playhead = ui::preview_playhead();
-    let mut marks = cut_select::snap_marks(cut_, &cut_.lanes, playhead);
+    let mut marks = cut_select::snap_marks(cut_, playhead);
     if let Some(marked) = ui::selection() {
         marks.push(marked.start);
         marks.push(marked.end);

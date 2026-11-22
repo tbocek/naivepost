@@ -18,7 +18,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use adw::prelude::*;
 use gtk4 as gtk;
 use naivepost::cut::{self, Seg};
-use naivepost::cut_hear as hear;
 use naivepost::cut_line::LinePos;
 use naivepost::shell::Page;
 use naivepost::ui;
@@ -28,14 +27,10 @@ use common::{fixture_dir, settle, status_text};
 
 static RAN_ROWS: AtomicBool = AtomicBool::new(false);
 static RAN_WATCH: AtomicBool = AtomicBool::new(false);
-static RAN_LENS: AtomicBool = AtomicBool::new(false);
-static RAN_SPEAKER: AtomicBool = AtomicBool::new(false);
 static RAN_GUTTER: AtomicBool = AtomicBool::new(false);
-static RAN_HELD: AtomicBool = AtomicBool::new(false);
 static RAN_PREVIEW: AtomicBool = AtomicBool::new(false);
 static RAN_HANDED_BACK: AtomicBool = AtomicBool::new(false);
 static RAN_ROW_SWITCH: AtomicBool = AtomicBool::new(false);
-static RAN_ONE_PRESS: AtomicBool = AtomicBool::new(false);
 
 /// Kept footage on camera `row`.
 fn film(s: f64, e: f64, row: i32) -> Seg {
@@ -48,21 +43,13 @@ fn film(s: f64, e: f64, row: i32) -> Seg {
 }
 
 /// The two-camera fixture of `spec/img/05-rows.png`: camera 0 for 0–37 and a second recording that
-/// starts at 20, which is what puts them on two rows, plus one lane so there is a speaker badge and a
-/// gutter switch to press. The lane is named `cam1` because that is the recording whose shift the name
-/// plate carries (`shift["cam1"] = -19.0`, **2**'s "−19.00 s").
+/// starts at 20, which is what puts them on two rows; `cam1` carries the shift the name plate shows
+/// (`shift["cam1"] = -19.0`, **2**'s "−19.00 s").
 fn seeded_cut() -> cut::Cut {
     let mut fresh = cut::Cut {
         segs: vec![film(0.0, 37.0, 0), film(20.0, 37.0, 1)],
         ..Default::default()
     };
-    fresh.lanes = vec![cut::Lane {
-        name: "cam1".to_string(),
-        src: "cam1".to_string(),
-        at: 20.0,
-        off: 0.0,
-        dur: 17.0,
-    }];
     fresh.shift.insert("cam1".to_string(), -19.0);
     fresh
 }
@@ -71,7 +58,6 @@ fn seeded_cut() -> cut::Cut {
 fn cut_of() -> cut::Cut {
     cut::Cut {
         segs: ui::review_cut_segs(),
-        lanes: ui::review_lanes(),
         ..Default::default()
     }
 }
@@ -225,118 +211,6 @@ fn check_the_lens_badge_moves_the_picture_to_that_row(app: &adw::Application) {
     window.close();
 }
 
-/// S2: the speaker badge silences the lane in THIS scene and lights as silent; pressing again un-silences
-/// it, both read back off the window's own cut.
-fn check_the_speaker_badge_silences_this_scene(app: &adw::Application) {
-    let window = cut_window(app);
-    // The badges answer about the CHOSEN scene (S1's held one), so this check holds nothing: with no hold
-    // the line at 25 s stands inside scene 0, which is the scene whose hearing is being asked about.
-    ui::set_held_clip(None);
-    let badge =
-        ui::toggle_button(&window, "speaker-badge-cam1").expect("`speaker-badge-cam1` exists");
-    assert!(badge.is_sensitive(), "a footage scene can be silenced");
-    assert!(
-        !badge.is_active(),
-        "at first the scene hears the lane, so the badge is not struck through"
-    );
-
-    badge.set_active(true);
-    settle();
-    let segs = ui::review_cut_segs();
-    assert!(
-        !segs[0].hears("cam1"),
-        "the press put the lane in this scene's quiet list: {:?}",
-        segs[0].quiet
-    );
-    let printed = status_text(&window);
-    assert!(printed.contains("silent in"), "and said so: {printed}");
-
-    badge.set_active(false);
-    settle();
-    let segs = ui::review_cut_segs();
-    assert!(
-        segs[0].hears("cam1"),
-        "pressing again took the lane back: {:?}",
-        segs[0].quiet
-    );
-    assert!(
-        status_text(&window).contains("heard in"),
-        "and says heard now"
-    );
-    window.close();
-}
-
-/// S2: a HELD scene is the scene the badges speak of — not wherever the red line happens to stand. The
-/// spec's sentence names a time ("silent in the scene at 0:42"), so a badge that could only read the
-/// line's own scene would describe a scene nobody picked; holding a later clip and pressing must silence
-/// THAT clip and print its own seconds.
-fn check_a_held_scene_is_the_one_the_badge_silences(app: &adw::Application) {
-    let window = cut_window(app);
-    // Hold the SECOND camera's scene (20-37). The red line stays where `cut_window` put it, at 25 s, so
-    // the two candidates for "this scene" differ only while the hold is ignored.
-    ui::set_held_clip(Some(film(20.0, 37.0, 1)));
-    ui::refresh_camera_rows(&window);
-    settle();
-    let badge =
-        ui::toggle_button(&window, "speaker-badge-cam1").expect("`speaker-badge-cam1` exists");
-    assert!(
-        badge.is_sensitive(),
-        "a held footage scene is a scene that can be silenced"
-    );
-
-    badge.set_active(true);
-    settle();
-    let segs = ui::review_cut_segs();
-    assert!(
-        !segs[1].hears("cam1"),
-        "the press silenced the HELD scene (index 1), not the line's: {:?}",
-        segs.iter().map(|seg| seg.quiet.clone()).collect::<Vec<_>>()
-    );
-    assert!(
-        segs[0].hears("cam1"),
-        "and left the scene under the line alone: {:?}",
-        segs[0].quiet
-    );
-    let printed = status_text(&window);
-    assert!(printed.contains("silent in"), "and said so: {printed}");
-    assert!(
-        printed.contains("0:20"),
-        "naming the HELD scene's own seconds, which is what makes the time true: {printed}"
-    );
-    window.close();
-}
-
-/// S2: the gutter switch speaks for the whole cut — after one press EVERY kept scene lists the lane, which
-/// is the pair `refresh_camera_rows` reads to show the switch OFF.
-fn check_the_gutter_switch_speaks_for_the_whole_cut(app: &adw::Application) {
-    let window = cut_window(app);
-    let switch =
-        ui::toggle_button(&window, "gutter-switch-cam1").expect("`gutter-switch-cam1` exists");
-    assert!(
-        switch.is_active(),
-        "everything is heard at first, so the switch stands ON"
-    );
-
-    switch.set_active(false);
-    settle();
-    let cut_now = cut_of();
-    assert!(
-        hear::all_silent(&cut_now, &["cam1"]),
-        "every kept scene now lists the lane: {:?}",
-        cut_now
-            .segs
-            .iter()
-            .map(|seg| seg.quiet.clone())
-            .collect::<Vec<_>>()
-    );
-    assert!(
-        !hear::lane_is_heard_anywhere(&cut_now, &["cam1"]),
-        "and nothing hears it anywhere -- which is why the face goes OFF"
-    );
-    assert!(status_text(&window).contains("off for the whole cut"));
-    window.close();
-}
-
 /// S3: ▶✂ takes the preview back off the watched row — both slots cleared, and the status says the cut
 /// is playing rather than the row.
 fn check_play_takes_the_preview_back(app: &adw::Application) {
@@ -450,12 +324,6 @@ fn window_round() {
         RAN_ROWS.store(true, Ordering::SeqCst);
         check_the_lens_badge_moves_the_picture_to_that_row(app);
         RAN_WATCH.store(true, Ordering::SeqCst);
-        check_the_speaker_badge_silences_this_scene(app);
-        RAN_LENS.store(true, Ordering::SeqCst);
-        check_a_held_scene_is_the_one_the_badge_silences(app);
-        RAN_HELD.store(true, Ordering::SeqCst);
-        check_the_gutter_switch_speaks_for_the_whole_cut(app);
-        RAN_SPEAKER.store(true, Ordering::SeqCst);
         check_play_takes_the_preview_back(app);
         RAN_GUTTER.store(true, Ordering::SeqCst);
         check_a_row_watch_moves_the_preview_frame(app);
@@ -463,8 +331,6 @@ fn window_round() {
         RAN_HANDED_BACK.store(true, Ordering::SeqCst);
         check_the_row_switch_speaks_for_the_whole_row(app);
         RAN_ROW_SWITCH.store(true, Ordering::SeqCst);
-        check_a_switch_whose_press_changes_nothing_presses_once(app);
-        RAN_ONE_PRESS.store(true, Ordering::SeqCst);
     });
 }
 
@@ -504,46 +370,6 @@ fn check_the_row_switch_speaks_for_the_whole_row(app: &adw::Application) {
     window.close();
 }
 
-/// A switch whose press changes nothing (a lane in no scene yet) leaves at most one undo step, and its face reads
-/// what the cut says, not what the click asked for.
-fn check_a_switch_whose_press_changes_nothing_presses_once(app: &adw::Application) {
-    let window = cut_window(app);
-    // A lane and no scene to say anything about it: `toggle_lane_all` answers "in no scene yet" and changes nothing.
-    let mut seeded = cut::Cut::default();
-    seeded.lanes.push(cut::Lane {
-        name: "ghost".to_string(),
-        src: "ghost".to_string(),
-        at: 0.0,
-        off: 0.0,
-        dur: 5.0,
-    });
-    ui::seed_review_cut(&seeded);
-    ui::reopen_history_on(&seeded);
-    ui::refresh_camera_rows(&window);
-    settle();
-    let switch =
-        ui::toggle_button(&window, "gutter-switch-ghost").expect("`gutter-switch-ghost` exists");
-    let face = switch.is_active();
-    switch.set_active(!face);
-    settle();
-    assert_eq!(
-        switch.is_active(),
-        face,
-        "nothing changed, so the face reads what the cut says"
-    );
-    let undo = common::widget(&window, "undo-button")
-        .downcast::<gtk::Button>()
-        .expect("the undo button");
-    if undo.is_sensitive() {
-        common::click(&window, "undo-button");
-    }
-    assert!(
-        !undo.is_sensitive(),
-        "at most ONE step was recorded for one press"
-    );
-    window.close();
-}
-
 #[test]
 fn f2_10_wire_the_camera_row_widgets_reach_the_rules_through_real_clicks() {
     // Pin cwd to our own temp root before anything builds: the press resolves the project through
@@ -560,18 +386,6 @@ fn f2_10_wire_the_camera_row_widgets_reach_the_rules_through_real_clicks() {
     );
     assert!(RAN_WATCH.load(Ordering::SeqCst), "the lens check never ran");
     assert!(
-        RAN_LENS.load(Ordering::SeqCst),
-        "the speaker-badge check never ran"
-    );
-    assert!(
-        RAN_SPEAKER.load(Ordering::SeqCst),
-        "the gutter-switch check never ran"
-    );
-    assert!(
-        RAN_HELD.load(Ordering::SeqCst),
-        "the held-scene badge check never ran"
-    );
-    assert!(
         RAN_PREVIEW.load(Ordering::SeqCst),
         "the preview-follows-the-watch check never ran"
     );
@@ -586,9 +400,5 @@ fn f2_10_wire_the_camera_row_widgets_reach_the_rules_through_real_clicks() {
     assert!(
         RAN_ROW_SWITCH.load(Ordering::SeqCst),
         "the row-switch check never ran"
-    );
-    assert!(
-        RAN_ONE_PRESS.load(Ordering::SeqCst),
-        "the one-press check never ran"
     );
 }

@@ -1,5 +1,5 @@
-//! §06-effects#1-record — the two NEW columns of §1's table: `cam` (the camera row a zoom was framed on) and
-//! `lane` (`""` = the whole bed, a lane's name = that lane only).
+//! §06-effects#1-record — the NEW column of §1's table: `cam` (the camera row a zoom was framed on). (`lane`, a
+//! volume's lane, went with the cut lanes, 2026-11-22.)
 //!
 //! The other §1 tests prove the fields a record carries when it is created; this file proves the two columns a
 //! PRESS has to fill in. Both are written by the page, not typed into a form: §A.1 gives the zoom form no row
@@ -9,8 +9,8 @@
 //! the logic checks assert.
 
 use adw::prelude::*;
-use naivepost::cut::{Cut, Fx, Lane, Seg};
-use naivepost::{fx_volume as vol, fx_zoom as zoom, ui};
+use naivepost::cut::{Cut, Fx, Seg};
+use naivepost::{fx_zoom as zoom, ui};
 
 use crate::common;
 use common::{cut_button as button, fixture_dir, hold_last_window, release_last_window, settle};
@@ -256,253 +256,36 @@ fn a_reopened_zoom_keeps_its_own_row() {
 
 // --- S9: the volume names the lane it works on ------------------------------------------------------------------
 
-fn lanes() -> Vec<Lane> {
-    vec![Lane {
-        name: "mic-lav".to_string(),
-        src: "project:sources/mic-lav.wav".to_string(),
-        at: 12.0,
-        off: 0.0,
-        dur: 46.0,
-    }]
-}
-
-/// Seconds wholly inside one named lane → that lane; anything else → `""`, the whole bed.
-fn lane_comes_from_the_seconds() {
-    let bed = lanes();
-    assert_eq!(
-        vol::lane_for_press(&bed, 20.0, 4.0),
-        "mic-lav",
-        "inside the row, that row only"
-    );
-    assert_eq!(
-        vol::lane_for_press(&bed, 12.0, 46.0),
-        "mic-lav",
-        "exactly its span counts as inside"
-    );
-    assert_eq!(
-        vol::lane_for_press(&bed, 10.0, 4.0),
-        "",
-        "before the row starts: the bed"
-    );
-    assert_eq!(
-        vol::lane_for_press(&bed, 50.0, 10.0),
-        "",
-        "crossing its end: the bed, not half a lane"
-    );
-    assert_eq!(
-        vol::lane_for_press(&[], 20.0, 4.0),
-        "",
-        "no lanes at all: the bed"
-    );
-    let both = vec![
-        Lane {
-            name: "a".into(),
-            src: "x".into(),
-            at: 0.0,
-            off: 0.0,
-            dur: 100.0,
-        },
-        Lane {
-            name: "b".into(),
-            src: "y".into(),
-            at: 0.0,
-            off: 0.0,
-            dur: 100.0,
-        },
-    ];
-    assert_eq!(
-        vol::lane_for_press(&both, 10.0, 4.0),
-        "",
-        "two lanes over the same seconds cannot be guessed"
-    );
-}
-
-/// A name the cut still has is kept verbatim; a name it no longer has costs the record nothing. That is what
-/// makes renaming or deleting a lane safe instead of leaving a volume gained against a lane that is gone.
-/// The check belongs to the PAGE (which holds the cut and asks when an answer lands), so `fx_volume::apply` stays a
-/// pure form → record step and never sees the lane list.
-fn a_lane_that_is_gone_costs_nothing() {
-    let bed = lanes();
-    assert_eq!(vol::lane_answer(&bed, "mic-lav"), "mic-lav");
-    assert_eq!(
-        vol::lane_answer(&bed, ""),
-        "",
-        "the whole bed stays the whole bed"
-    );
-    assert_eq!(
-        vol::lane_answer(&bed, "renamed-away"),
-        "",
-        "a lane that is not there is not named"
-    );
-    assert_eq!(
-        vol::lane_answer(&[], "mic-lav"),
-        "",
-        "and neither is one after every lane went"
-    );
-    // Storage follows: an unnamed bed writes no key, a named lane writes its spelling back unchanged.
-    let bed_fx = Fx {
-        kind: "volume".into(),
-        t: 20.0,
-        dur: 4.0,
-        gain: 2.0,
-        ..Default::default()
-    };
-    let written = serde_json::to_value(&bed_fx).expect("an effect serialises");
-    assert!(
-        written.get("lane").is_none(),
-        "and the whole bed costs no `lane` key: {written}"
-    );
-    let named = Fx {
-        lane: "mic-lav".to_string(),
-        ..bed_fx
-    };
-    assert_eq!(
-        serde_json::to_value(&named).expect("serialises")["lane"].as_str(),
-        Some("mic-lav"),
-        "a real lane is kept exactly as spelled"
-    );
-}
-
-/// A volume placed over the marked seconds of a cut that HAS a lane stores that lane; one placed outside every
-/// lane stores the bed. Through the page's own press + the form's answer, so the wire is proven, not just the function.
-fn volume_lane_round(app: &adw::Application) {
-    let with_lane = Cut {
-        segs: vec![Seg {
-            s: 0.0,
-            e: tape_end(),
-            cam: 0,
-            ..Default::default()
-        }],
-        lanes: lanes(),
-        ..Default::default()
-    };
-    let window = cut_page(app, &with_lane);
-    ui::note_place(true);
-    // 20 s sits inside mic-lav's 12–58; the form opens two seconds wide from the line.
-    ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 20.0 });
-    click(&window, "effect-item-volume");
-    let opened = ui::volume_form_open().expect("the row opened the form");
-    assert_eq!(
-        opened.lane, "mic-lav",
-        "the press asked the cut which lane these seconds belong to"
-    );
-    let _ = ui::land_volume_form(&window);
-    let placed = ui::window_preview::newest_review_cut();
-    let loud = placed
-        .fx
-        .iter()
-        .find(|fx| fx.kind == "volume")
-        .expect("the answer placed the volume");
-    assert_eq!(
-        loud.lane, "mic-lav",
-        "§1's `lane`: a lane's name means that lane only"
-    );
-
-    // Outside every lane: the whole bed, spelled "" and costing no key.
-    ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 80.0 });
-    click(&window, "effect-item-volume");
-    let outside = ui::volume_form_open().expect("the row opened again");
-    assert_eq!(outside.lane, "", "seconds no lane covers are the bed");
-    let _ = ui::land_volume_form(&window);
-    let after = ui::window_preview::newest_review_cut();
-    let bed_fx = after
-        .fx
-        .iter()
-        .rev()
-        .find(|fx| fx.kind == "volume")
-        .expect("the second volume");
-    assert_eq!(bed_fx.lane, "");
-    let written = serde_json::to_value(bed_fx).expect("an effect serialises");
-    assert!(
-        written.get("lane").is_none(),
-        "the whole bed writes no `lane` key: {written}"
-    );
-    window.close();
-}
-
-/// ✎ Edit of a volume that already names a lane keeps naming it — the form is built out of the record, and the
-/// lane rides along even though no field shows it.
-fn editing_a_volume_keeps_its_lane() {
-    let mut stored = vol::initial_at_line(20.0);
-    stored.lane = "mic-lav".to_string();
-    let reopened = vol::Form {
-        t: stored.t,
-        percent: vol::percent_of(stored.gain),
-        dur: stored.dur,
-        trans: stored.trans,
-        tout: stored.tout,
-        curve: zoom::CURVE_CHOICES[0].to_string(),
-        lane: stored.lane.clone(),
-    };
-    assert_eq!(
-        reopened.lane, "mic-lav",
-        "the live record's lane is what the form starts from (§F3.8)"
-    );
-    assert_eq!(
-        vol::apply(&reopened).expect("applied").lane,
-        "mic-lav",
-        "and what it writes back"
-    );
-}
-
 // --- the runner: one application per binary, every check in order ----------------------------------------------
 
 // --- the runner: one application per binary, every check in order ----------------------------------------------
 
 /// One `Application::run` per BINARY (two tests each calling `app.run()` aborts on "default main context already
 /// acquired"), so the second-named test holds both rounds and the first only proves its own checks ran.
-static RAN_ZOOM_ROW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_ROWS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_NEW_ZOOM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_REOPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static RAN_LANE_SECONDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static RAN_LANE_ANSWER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static RAN_EDIT_LANE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static RAN_VOLUME_LANE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn click(window: &adw::ApplicationWindow, name: &str) {
     button(window, name).emit_by_name::<()>("clicked", &[]);
     settle();
 }
 
+/// The zoom's drag round, in the one `Application::run` this binary gets.
 #[test]
-fn sec_06_effects_1_record_s9_a_volume_names_the_lane_it_works_on() {
-    lane_comes_from_the_seconds();
-    RAN_LANE_SECONDS.store(true, std::sync::atomic::Ordering::SeqCst);
-    a_lane_that_is_gone_costs_nothing();
-    RAN_LANE_ANSWER.store(true, std::sync::atomic::Ordering::SeqCst);
-    editing_a_volume_keeps_its_lane();
-    RAN_EDIT_LANE.store(true, std::sync::atomic::Ordering::SeqCst);
+fn sec_06_effects_1_record_s8_the_drag_records_its_row() {
     let app = adw::Application::builder()
         .application_id("net.tomp2p.naivepost.sec06e1columns")
         .build();
     let done = std::rc::Rc::new(std::cell::Cell::new(false));
     let flag = done.clone();
     app.connect_activate(move |app| {
-        volume_lane_round(app);
         zoom_row_round(app);
         flag.set(true);
         app.quit();
     });
     app.run_with_args::<&str>(&[]);
-    assert!(done.get(), "both rounds ran");
-    RAN_VOLUME_LANE.store(true, std::sync::atomic::Ordering::SeqCst);
-    RAN_ZOOM_ROW.store(true, std::sync::atomic::Ordering::SeqCst);
-    for (what, ran) in [
-        ("the seconds decide the lane", &RAN_LANE_SECONDS),
-        ("a gone lane costs nothing", &RAN_LANE_ANSWER),
-        ("an edit keeps its lane", &RAN_EDIT_LANE),
-        ("the press placed its lane", &RAN_VOLUME_LANE),
-        ("the row clamps to the cut's rows", &RAN_ROWS),
-        ("new_zoom stores its row", &RAN_NEW_ZOOM),
-        ("a reopened zoom keeps its row", &RAN_REOPEN),
-        ("the drag recorded its row", &RAN_ZOOM_ROW),
-    ] {
-        assert!(
-            ran.load(std::sync::atomic::Ordering::SeqCst),
-            "{what} was checked"
-        );
-    }
+    assert!(done.get(), "the round ran");
 }
 
 #[test]

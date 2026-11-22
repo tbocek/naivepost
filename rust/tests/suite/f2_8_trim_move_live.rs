@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
-use naivepost::cut::{self, Cut, Lane, Seg};
+use naivepost::cut::{self, Cut, Seg};
 use naivepost::cut_trim::{self, Border};
 use naivepost::shell::Page;
 use naivepost::timeline::Recording;
@@ -39,16 +39,6 @@ fn footage(s: f64, e: f64) -> Seg {
     }
 }
 
-fn lane(name: &str, at: f64, dur: f64) -> Lane {
-    Lane {
-        name: name.into(),
-        src: format!("project:sources/{name}.wav"),
-        at,
-        dur,
-        ..Default::default()
-    }
-}
-
 fn recording(base: &str, start: f64, end: f64) -> Recording {
     Recording {
         base: base.into(),
@@ -66,12 +56,10 @@ fn tape() -> Vec<Recording> {
     ]
 }
 
-/// Three scenes plus two separate lanes. Both plates (96..116 s, 120..140 s) lie past the last scene, so a
-/// press inside one is far from any clip border.
-fn lanes_cut() -> Cut {
+/// Three scenes on the lecture take.
+fn three_scenes() -> Cut {
     Cut {
         segs: vec![footage(0.0, 9.5), footage(10.0, 30.0), footage(40.0, 70.0)],
-        lanes: vec![lane("mic-main", 96.0, 20.0), lane("mic-boom", 120.0, 20.0)],
         ..Default::default()
     }
 }
@@ -145,7 +133,7 @@ fn cut_window(
 /// S1 persistence: a trim's trimmed seconds are IN cut.json, so a reopen reads them back, and the second the
 /// picture is asked for is the edge the cut holds.
 fn f2_8_s1_a_trim_survives_reopen(app: &adw::Application) {
-    let cut_ = lanes_cut();
+    let cut_ = three_scenes();
     let tape = tape();
     let (window, _pps) = cut_window(app, "persist", &cut_, &tape);
     let landed = ui::press_trim_border(&window, 0, Border::Start, 1.25);

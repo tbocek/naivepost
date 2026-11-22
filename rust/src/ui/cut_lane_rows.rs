@@ -83,7 +83,7 @@ pub fn refresh_effects_lane(window: &adw::ApplicationWindow) {
     install_lane_css_once();
 
     let cut_ = crate::ui::window_preview::newest_review_cut();
-    let t = crate::ui::cut_lane::paste_line();
+    let t = crate::ui::cut_paste_line::paste_line();
     // The held effect is identified by its index in the cut's list; one not on this cut holds no overlay.
     let mut held_index = crate::ui::cut_hand::held_effect().and_then(|held| {
         cut_.fx

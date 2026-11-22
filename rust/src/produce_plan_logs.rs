@@ -15,9 +15,6 @@ use crate::produce_render as render;
 
 /// What the walk needs beyond the segments: the doors only a caller with the session in hand can answer.
 pub struct Doors<'a> {
-    /// The project's lanes, asked per clip through `cut_hear` as `plan_clips` asks: a clip hearing no lane has
-    /// no sound at all (§6's "with no sound — it plays silent").
-    pub lanes: &'a [crate::cut::Lane],
     /// The filmed spans, so a SECOND can be placed on tape: `Materials::on_recording` only says whether the
     /// session has tape at all. Empty means no tape anywhere. Built by [`crate::timeline::filmed_runs`].
     pub runs: &'a [(f64, f64)],
@@ -107,12 +104,8 @@ pub fn refusals(
             ));
         }
         // "clip N keeps the sound under it — it plays silent": an insert keeps what ran beneath it; with no tape
-        // there is nothing to keep, or the scene silences every lane.
-        if !seg.ins.is_empty()
-            && !copied
-            && crate::cut_hear::footage_sound_heard(seg)
-            && (!on_tape || heard_lanes(doors.lanes, seg) == 0)
-        {
+        // there is nothing to keep (first rewrite: also where no cut lane was heard, which with no lane was every insert).
+        if !seg.ins.is_empty() && !copied && crate::cut_hear::footage_sound_heard(seg) && !on_tape {
             logs.push(details::insert_plays_silent_log(no));
         }
         // "a stop at T s falls in no recording — its still is skipped": a freeze needs one real frame.
@@ -144,22 +137,6 @@ pub fn refusals(
         }
     }
     logs
-}
-
-/// How many of the scene's heard lanes a clip actually hears (the "or with no sound" half of §6's insert
-/// sentence). One rule with `plan_clips`'s filter, whose copy in `produce_render` is private.
-fn heard_lanes(lanes: &[crate::cut::Lane], seg: &Seg) -> usize {
-    lanes
-        .iter()
-        .filter(|lane| {
-            seg.hears(&lane.name)
-                && crate::cut_hear::lane_covers(
-                    lane,
-                    crate::cut_hear::lane_seconds(lane, seg.s),
-                    seg.s,
-                )
-        })
-        .count()
 }
 
 /// Is this the clip's line? The half-overlap rule the fit uses for a line with a session span, and §6's

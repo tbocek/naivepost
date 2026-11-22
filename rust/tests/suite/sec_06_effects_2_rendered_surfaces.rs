@@ -161,8 +161,6 @@ fn probe_scene(cut: &Cut, width: i32) -> Scene {
         watched_row: None,
         row_count: 1,
         shift: Default::default(),
-        lanes: Vec::new(),
-        lane_plates: Vec::new(),
         thumbs: Vec::new(),
         line: 0.0,
     }

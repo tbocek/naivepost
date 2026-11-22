@@ -130,7 +130,6 @@ fn f5_2_s5_burned_in_subtitles_are_on_the_picture() {
     let mats = exec::Materials {
         exists: &|_f| true,
         fx_for: &|_s: &Seg| Vec::new(),
-        lanes: &[] as &[naivepost::cut::Lane],
         src_shape: (640, 360),
         wav_of: &|_e| None,
         wav_seconds: &|_e| None,

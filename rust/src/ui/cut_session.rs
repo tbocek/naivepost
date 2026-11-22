@@ -10,7 +10,7 @@ use crate::settings;
 use crate::timeline::Recording;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 
-/// The session's recordings, in the order the project lists its footage sources, then the cut's lanes.
+/// The session's recordings, in the order the project lists its footage sources.
 pub fn session_recordings(
     project: &Project,
     cut_: &Cut,
@@ -60,22 +60,7 @@ pub fn session_recordings(
             end: start + length,
         });
     }
-    recordings.extend(lane_recordings(cut_));
     recordings
-}
-
-/// The cut's own lanes as recordings: a lane IS a span of a file laid on the session clock (`at`, `dur`),
-/// which is exactly what a row needs.
-pub fn lane_recordings(cut_: &Cut) -> Vec<Recording> {
-    cut_.lanes
-        .iter()
-        .filter(|lane| lane.dur > 0.0)
-        .map(|lane| Recording {
-            base: lane.name.clone(),
-            start: lane.at,
-            end: lane.at + lane.dur,
-        })
-        .collect()
 }
 
 /// Where to resolve a stored path from: the application root (the process cwd, which is what every other
@@ -98,7 +83,7 @@ fn open_tree() -> Option<layout::Tree> {
 
 /// The door an open or a Rescan calls: this window's session spans, asked of the OPEN PROJECT through
 /// [`for_open_session`] and written into the page's own session slot, so every reader of
-/// `page_recordings()` (the row list, folds, lanes, the painter) sees the same spans.
+/// `page_recordings()` (the row list, folds, the painter) sees the same spans.
 pub fn refresh_page_spans(cut_: &Cut) -> Option<Vec<Recording>> {
     // §7's `the page is rebuilt only when Prepare's output changed`: the spans come from what Prepare wrote
     // (`transcript/session.tsv` places every take on the session clock), so when that file has not moved since
@@ -167,9 +152,11 @@ fn ask_length(configured: String, key: String) {
     super::background::run(
         "length",
         move || {
-            crate::cut_lanes::probe_duration(&configured, &probed, &mut |line| {
-                crate::ui::window::log_line(line)
-            })
+            crate::run_stages::probe_duration(
+                &configured,
+                std::path::Path::new(&probed),
+                &mut |line| crate::ui::window::log_line(line),
+            )
             .ok()
             .filter(|seconds| *seconds > 0.0)
         },
@@ -255,27 +242,15 @@ fn base(source: &crate::project::Source) -> String {
 pub fn session_or_kept(cut_: &Cut) -> Vec<Recording> {
     let mut spans = for_open_session(cut_).unwrap_or_default();
     let mut named: Vec<String> = spans.iter().map(|span| span.base.clone()).collect();
-    // The cut's camera spans (`cam<N>`) stand in for recordings only when the session named no footage FILE (its
-    // list also carries the cut's lanes, which are not files of the session): their names never match a file, so
-    // added beside the real recordings they drew one phantom row spanning the cut.
-    let lanes = lane_recordings(cut_);
-    let files_named = spans
-        .iter()
-        .any(|span| !lanes.iter().any(|lane| lane.base == span.base));
+    // The cut's camera spans (`cam<N>`) stand in for recordings only when the session named no footage FILE: their
+    // names never match a file, so added beside the real recordings they drew one phantom row spanning the cut.
+    let files_named = !spans.is_empty();
     let implied = if !files_named {
         kept_cam_spans(cut_)
     } else {
         Vec::new()
     };
     for span in implied {
-        if named.contains(&span.base) {
-            continue;
-        }
-        named.push(span.base.clone());
-        spans.push(span);
-    }
-    // A lane is a window of a file on a row of its own (§B): same standing as a take for what rows exist.
-    for span in lane_recordings(cut_) {
         if named.contains(&span.base) {
             continue;
         }

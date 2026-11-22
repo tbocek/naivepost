@@ -32,7 +32,7 @@ pub fn press_speed_item(window: &adw::ApplicationWindow) -> String {
              ..
          }| *cell.borrow(),
     ) == Some(true);
-    let line = known.then(crate::ui::cut_lane::paste_line);
+    let line = known.then(crate::ui::cut_paste_line::paste_line);
     match cut_speed::press(band, line) {
         cut_speed::Pressed::Refused => {
             close_speed_form(window);

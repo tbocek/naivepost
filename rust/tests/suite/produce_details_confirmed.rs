@@ -285,13 +285,12 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s6_tran
 
 // ---- this round: the three §6 rules that were only in a test before ---------------------
 
-/// A `produce_exec::Materials` with nothing behind it: no lanes, no wav, no words, no translation reply.
+/// A `produce_exec::Materials` with nothing behind it: no wav, no words, no translation reply.
 /// Built the way `tests/suite/produce_render_flow.rs` builds its one door — the closures and the list they read are
 /// leaked, because a per-test local cannot outlive the borrow `Materials` holds.
 fn bare_materials(
     cues: naivepost::produce_exec::Cues,
 ) -> naivepost::produce_exec::Materials<'static> {
-    static LANES: &[naivepost::cut::Lane] = &[];
     let exists: &'static dyn Fn(&str) -> bool = Box::leak(Box::new(|_file: &str| true));
     let fx_for: &'static dyn Fn(&naivepost::cut::Seg) -> Vec<naivepost::cut::Fx> =
         Box::leak(Box::new(|_seg: &naivepost::cut::Seg| Vec::new()));
@@ -323,7 +322,6 @@ fn bare_materials(
     naivepost::produce_exec::Materials {
         exists,
         fx_for,
-        lanes: LANES,
         src_shape: (1920, 1080),
         wav_of,
         source_file,

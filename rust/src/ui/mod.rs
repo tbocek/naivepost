@@ -265,13 +265,13 @@ pub mod cut_cut_play;
 pub mod cut_effects_pass;
 mod cut_folds;
 mod cut_label_hand;
-/// The red line a paste, an insert or an effect lands on, and the session's footage file.
-pub mod cut_lane;
 /// F2.4 S1/S1b — one press on the painted band, read where it actually landed (row, gutter, zoom,
 /// scroll).
 pub mod cut_line_press;
 /// §F3.9/§F3.10/§F3.11 — the ✐ Captions, ⏩ Speeds and ✨ Decorations run-bar jobs and their gates.
 mod cut_pass_gates;
+/// The red line a paste, an insert or an effect lands on, and the session's footage file.
+pub mod cut_paste_line;
 /// F2.10: the session's recordings — stamped names, hand shifts and probed lengths.
 pub mod cut_rebuild;
 /// F2.1 ▶'s page half: the filmed runs and footage files a press hands the media leg, and the
@@ -456,7 +456,6 @@ pub use window::preview_volume_scale;
 pub use window::review_cut_segs;
 pub use window::review_cut_segs_count;
 pub use window::review_cuts_button;
-pub use window::review_lanes;
 pub use window::seed_review_cut;
 pub use window::selection;
 pub use window::selection_gesture;
@@ -468,8 +467,8 @@ pub use window::TRACK_REC_END;
 pub use window::TRACK_STRIP_PPS;
 // F2.7: the three verb buttons, the ⌦ key and the two "what is in hand" seams.
 pub use cut_cameras::{
-    camera_rows_box, camera_watch, hand_preview_back, press_gutter_switch, press_watch_row,
-    preview_row, refresh_camera_rows, toggle_button,
+    camera_rows_box, camera_watch, hand_preview_back, press_watch_row, preview_row,
+    refresh_camera_rows, toggle_button,
 };
 pub use window::apply_pick;
 pub use window::find_status;

@@ -87,7 +87,6 @@ fn cut_page(
 fn cut_of() -> cut::Cut {
     cut::Cut {
         segs: ui::review_cut_segs(),
-        lanes: ui::review_lanes(),
         ..Default::default()
     }
 }

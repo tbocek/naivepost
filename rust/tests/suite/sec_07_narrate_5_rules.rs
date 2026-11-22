@@ -138,16 +138,12 @@ fn sec_07_narrate_5_rules_the_mix_reaches_the_bed_and_a_still_second_requeues_no
     // A hushed second is mute by property, not a paused stream (§05-cut#8 bullet 1).
     let hushed = Cut {
         segs: vec![Seg {
-            quiet: vec!["cam0".into()],
+            mute: true,
             ..clip(0.0, 20.0)
         }],
         ..Default::default()
     };
     assert_eq!(media::bed_gain(&hushed, 5.0, false, game, 1.0), 0.0);
-    assert_eq!(
-        leg::heard_at(&hushed, 5.0, false, game).hushed,
-        vec!["cam0".to_string()]
-    );
 
     // The stamp: asking for the level the bed already runs at answers `false`, so the tick spawns nothing.
     let mut preview = leg::Preview::default();

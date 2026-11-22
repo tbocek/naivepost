@@ -23,8 +23,6 @@ pub const CAM2_SHIFT: f64 = -19.0;
 pub const CAM2_STAMP: f64 = 39.0;
 /// The line's second of camera 2's OWN file, which is `timeline::local_at`'s answer for the line below:
 pub const CAM2_FILE_SECOND: f64 = -14.0;
-/// The microphone the shot needs a speaker badge and a gutter switch for (badges on S2's row).
-pub const MIC: &str = "mic-lav";
 
 /// Width the shot's preview keeps (the panel's own opening width; the tape is beside it, not under it).
 pub const PREVIEW_SHOT_W: f64 = 240.0;
@@ -81,13 +79,6 @@ fn figure() -> cut::Cut {
             e: 37.0,
             cam: 0,
             ..Default::default()
-        }],
-        lanes: vec![cut::Lane {
-            name: MIC.to_string(),
-            src: format!("project:sources/{MIC}.wav"),
-            at: 12.0,
-            off: 0.0,
-            dur: 45.0,
         }],
         shift: [(CAM2.to_string(), CAM2_SHIFT)].into_iter().collect(),
         ..Default::default()
@@ -280,16 +271,6 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
     // Declared BEFORE the seed: `set_session_recordings` marks the session as declared, so the seed below
     // cannot trade these spans for what its segments imply (`ui::cut_folds::SESSION_DECLARED`).
     ui::set_session_recordings(&recordings());
-    let root = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-    let wav = crate::layout::resolve(
-        &root,
-        &crate::startup::session_dir(&root),
-        &format!("project:sources/{MIC}.wav"),
-    );
-    if let Some(folder) = wav.parent() {
-        let _ = std::fs::create_dir_all(folder);
-    }
-    let _ = crate::snapshot::write_silence_wav(&wav, 8000, 8000 * 45);
 
     ui::seed_review_cut(&figure());
     // The band's red line: the band paints the PREVIEW's playhead (`band_scene_for`), so `set_line_position`

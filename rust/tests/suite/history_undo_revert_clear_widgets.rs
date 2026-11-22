@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
 use gtk4 as gtk;
-use naivepost::cut::{self, Cut, Fx, Lane};
+use naivepost::cut::{self, Cut, Fx};
 use naivepost::cut_select::Surface;
 use naivepost::shell::Page;
 use naivepost::timeline::Recording;
@@ -211,7 +211,7 @@ fn f2_13_s2_revert_refuses_then_returns_to_the_base(app: &adw::Application) {
     window.close();
 }
 
-/// S3: ✗ Clear takes every scene and every effect off in one step and leaves shift, rows, lanes and the
+/// S3: ✗ Clear takes every scene and every effect off in one step and leaves shift, rows and the
 /// row-count floor exactly where they were.
 fn f2_13_s3_clear_takes_scenes_and_effects_and_keeps_the_recordings(app: &adw::Application) {
     // DECISION (spec silent): a cut that arrives from OUTSIDE — a suggestion, or a project reopened with
@@ -227,7 +227,7 @@ fn f2_13_s3_clear_takes_scenes_and_effects_and_keeps_the_recordings(app: &adw::A
     click(&window, "add-button");
     seed_band(&window, 50.0, 65.0);
     click(&window, "add-button");
-    // Lay one effect and one lane under hand too, so there is something of each kind to lose.
+    // Lay one effect under hand too, so there is something of each kind to lose.
     let mut with_fx = ui::window_preview::newest_review_cut();
     with_fx.fx.push(Fx {
         kind: "zoom".into(),
@@ -237,13 +237,6 @@ fn f2_13_s3_clear_takes_scenes_and_effects_and_keeps_the_recordings(app: &adw::A
     });
     with_fx.shift.insert("cam2".to_string(), -1.25);
     with_fx.rows.insert("cam2".to_string(), 1);
-    with_fx.lanes.push(Lane {
-        name: "cam-2".into(),
-        src: "project:sources/cam.mkv".into(),
-        at: 100.0,
-        dur: 20.0,
-        ..Default::default()
-    });
     with_fx.nrows = 2;
     // Hand-laid, not handed in from outside: seed the state, then say it is an edit, the way a door that
     // changed one of the seven things does through `record_edit`.
@@ -272,7 +265,6 @@ fn f2_13_s3_clear_takes_scenes_and_effects_and_keeps_the_recordings(app: &adw::A
         "shifts survive: Clear is not an undo of where a file was parked"
     );
     assert_eq!(after.rows, with_fx.rows, "row pins survive");
-    assert_eq!(ui::review_lanes(), with_fx.lanes, "lanes survive");
     assert_eq!(
         after.nrows, 2,
         "and the floor under the row count survives, or the tracks blank out"

@@ -70,14 +70,13 @@ fn ask_speeds(
         .map(|clip| (clip.n, batch.captions_of(clip.n).len()))
         .filter(|(_, count)| *count > 0)
         .collect();
-    let (rows, lanes) = clip_pass::rows_and_lanes(cut_);
+    let rows = clip_pass::rows_of(cut_);
     let asked = crate::speeds_ask::ask_named(
         tree,
         &inputs.context,
         &clips,
         &captioned,
         &rows,
-        &lanes,
         attempt,
         &crate::cancel_leg::cancel_check_now(),
     );

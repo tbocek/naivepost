@@ -26,7 +26,7 @@ fn screen_page(screen: &str) -> Option<&'static str> {
         "03-runbar" | "03-runbar-busy" => Some("Prepare"),
         "04-prepare" | "04-prompt-picker" => Some("Prepare"),
         "05-cut" | "05-add" | "05-fold" | "05-rows" | "05-split" | "05-trim" | "05-remove"
-        | "05-lanes" | "05-copy" | "05-insert" | "05-suggest" | "05-words" => Some("Cut"),
+        | "05-copy" | "05-insert" | "05-suggest" | "05-words" => Some("Cut"),
         "06-preview"
         | "06-zoom"
         | "06-speed"
@@ -111,53 +111,6 @@ pub fn run(
             // `build_window` drew the camera rows before the seed landed.
             ui::refresh_camera_rows(&window);
         }
-        if screen == "05-lanes" {
-            let lanes_shot = cut::Cut {
-                segs: vec![
-                    cut::Seg { s: 10.0, e: 30.0, cam: 0, ..Default::default() },
-                    cut::Seg { s: 30.0, e: 60.0, cam: 0, quiet: vec!["mic-lav".into()], ..Default::default() },
-                ],
-                lanes: vec![cut::Lane {
-                    name: "mic-lav".to_string(),
-                    src: "project:sources/mic-lav.wav".to_string(),
-                    at: 12.0,
-                    off: 0.0,
-                    dur: 45.0,
-                }],
-                ..Default::default()
-            };
-            ui::set_session_recordings(&[crate::timeline::Recording {
-                base: "session-tape".to_string(),
-                start: 0.0,
-                end: 120.0,
-            }]);
-            // The plate's channel layout needs the lane file to exist (ffprobe), where `layout::resolve` points.
-            let root = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-            let wav = crate::layout::resolve(
-                &root,
-                &crate::startup::session_dir(&root),
-                "project:sources/mic-lav.wav",
-            );
-            if let Some(folder) = wav.parent() {
-                let _ = std::fs::create_dir_all(folder);
-            }
-            let _ = write_silence_wav(&wav, 8000, 8000 * 45);
-            ui::seed_review_cut( &lanes_shot);
-            ui::refresh_camera_rows(&window);
-            let plates = crate::cut_lanes::plates(&lanes_shot.lanes);
-            println!("snapshot: 05-lanes plates | {}", plates.join(" | "));
-            ui::set_line_position(&window, cut_line::LinePos { t: 40.0 });
-            seed_snapshot_frame(&dir, "session-tape", 0.0);
-            ui::cut_picture::set_preview_camera_base("session-tape");
-            ui::cut_picture::set_snapshot_dir(&dir);
-        }
-        // §F2.5's band is drawn under the ruler: grow `track-layers` as `repaint_page` does after layout settles.
-        if screen == "05-lanes" {
-            crate::ui::cut_tracks::fit_band_height_for_window(
-                &window,
-                &crate::ui::cut_view::band_scene_for(),
-            );
-        }
         if screen == "05-cut" || screen == "05-fold" {
             if screen == "05-cut" {
                 crate::snapshot_layout::stage_cut_transport(&window);
@@ -169,13 +122,6 @@ pub fn run(
             // F2.8 S2: the band and wave rows exist only with a lane and the session tape.
             let folded = cut::Cut {
                 segs: folded_segs,
-                lanes: vec![cut::Lane {
-                    name: "mic-lav".to_string(),
-                    src: "project:sources/mic-lav.wav".to_string(),
-                    at: 12.0,
-                    off: 0.0,
-                    dur: 46.0,
-                }],
                 ..Default::default()
             };
             ui::set_session_recordings(&[crate::timeline::Recording {
@@ -1057,7 +1003,7 @@ fn recording_seconds_of(path: &Path) -> Option<f64> {
     let configured = crate::settings::from_environment()
         .map(|paths| crate::settings::read(&paths).unwrap_or_default().ffmpeg)
         .unwrap_or_default();
-    crate::cut_lanes::probe_duration(&configured, &path.display().to_string(), &mut |_| {})
+    crate::run_stages::probe_duration(&configured, path, &mut |_| {})
         .ok()
         .filter(|seconds| *seconds > 0.0)
 }

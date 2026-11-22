@@ -3,7 +3,7 @@
 use crate::cut::Cut;
 use crate::cut_screen;
 
-/// One recording's span on the session clock. A cut lane is a recording too, its window starting at `at + off` (§3).
+/// One recording's span on the session clock.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Recording {
     pub base: String,

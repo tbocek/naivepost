@@ -143,10 +143,10 @@ pub fn paint_track_area(window: &adw::ApplicationWindow, out: &Path) -> Result<S
         .unwrap_or(0);
     Ok(format!(
         "track area cropped from the live page at x={x},y={y}: {wide}x{tall} px \
-         (ruler + selection band + {} lane row(s) + {} row(s) of film with their wave strips; \
+         (ruler + selection band + {} effect row(s) + {} row(s) of film with their wave strips; \
          {} frame(s) listed by the band's door)",
         crate::fx_lane::row_count(&scene.fx),
-        scene.row_count.max(1) + crate::ui::cut_tracks::lane_rows(&scene),
+        scene.row_count.max(1),
         listed,
     ))
 }
@@ -237,8 +237,6 @@ fn scene(cut: &Cut) -> Scene {
         watched_row: None,
         row_count: 1,
         shift: Default::default(),
-        lanes: Vec::new(),
-        lane_plates: Vec::new(),
         thumbs: Vec::new(),
         line: 0.0,
     }

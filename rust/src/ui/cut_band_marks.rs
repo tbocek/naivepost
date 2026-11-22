@@ -1,6 +1,6 @@
 //! §05-cut#1-screen "Tracks" — every mark on the band a hand can press, drawn on the band and pressed there.
-//! §06 §2 (2026-11-19): ONE rule for every item on the band — the round badges, an effect's bar, an insert's plate and
-//! a cut lane's file: the one under the pointer is outlined white and named in a tooltip ("‹what› ‹name› ‹when› —
+//! §06 §2 (2026-11-19): ONE rule for every item on the band — the round badges, an effect's bar and an insert's plate:
+//! the one under the pointer is outlined white and named in a tooltip ("‹what› ‹name› ‹when› —
 //! click to edit · right-click to remove"), and a right-click takes it out through the door that already removes that
 //! kind of thing (one ↶ brings it back).
 
@@ -61,21 +61,15 @@ pub fn hovered() -> Option<Mark> {
 pub fn plate_radius(mark: &Mark) -> f64 {
     match mark {
         // A box, outlined rather than ringed ([`outline`]); no radius of its own.
-        Mark::Bar(_) | Mark::Insert(_) | Mark::LaneItem(_) => 0.0,
+        Mark::Bar(_) | Mark::Insert(_) => 0.0,
         Mark::SceneCross(_)
         | Mark::RowCross(_)
-        | Mark::LaneCross(_)
         | Mark::Fold(..)
         | Mark::FoldAll(_)
         | Mark::SelectionCross
         | Mark::EffectCross(_)
         | Mark::InsertCross(_) => PLATE_R,
-        Mark::RowSound(..)
-        | Mark::LaneSound(..)
-        | Mark::SceneSound(_)
-        | Mark::SceneLane(..)
-        | Mark::Lens(..)
-        | Mark::Effect(_) => HEAR_PLATE_R,
+        Mark::RowSound(..) | Mark::SceneSound(_) | Mark::Lens(..) | Mark::Effect(_) => HEAR_PLATE_R,
     }
 }
 
@@ -144,17 +138,7 @@ pub fn insert_tooltip(seg: &Seg) -> String {
     item_tooltip("Insert", &crate::cut_insert::insert_name(seg), &when, click)
 }
 
-/// A cut lane's tooltip. A click on its row does what a click on a row does; ＋ Add is how the cut takes from it.
-pub fn lane_tooltip(lane: &cut::Lane) -> String {
-    item_tooltip(
-        "Lane",
-        &lane.name,
-        &span_words(lane.at, lane.at + lane.dur),
-        "select on its row and \u{ff0b} Add cuts to it",
-    )
-}
-
-/// The tooltip of a mark: an item's (an effect's badge or bar, an insert, a lane), else none.
+/// The tooltip of a mark: an item's (an effect's badge or bar, an insert), else none.
 pub fn tooltip_of(scene: &Scene, mark: &Mark) -> Option<String> {
     match mark {
         Mark::Effect(index) | Mark::Bar(index) => effect_tooltip(scene.fx.get(*index)?),
@@ -170,7 +154,6 @@ pub fn tooltip_of(scene: &Scene, mark: &Mark) -> Option<String> {
             },
             None => scene.segs.get(*index)?.clone(),
         })),
-        Mark::LaneItem(lane) => Some(lane_tooltip(scene.lanes.get(*lane)?)),
         Mark::EffectCross(index) => {
             let effect = scene.fx.get(*index)?;
             let named: Vec<String> = [
@@ -239,8 +222,6 @@ pub struct BandMarks {
     pub folded: bool,
     /// Each camera row: what a status calls it and whether its own sound is heard in any scene.
     pub rows: Vec<(String, bool)>,
-    /// Each cut lane (the scene's `lanes` order): heard in any scene.
-    pub lanes_heard: Vec<bool>,
     /// The emptied bottom row its ✕ may take (F2.11 S2).
     pub empty_row: Option<usize>,
     /// The scene the speaker and lens badges are about: held, else under the line.
@@ -260,8 +241,6 @@ pub struct HearScene {
     pub has_own: bool,
     /// Its own footage sound is heard (`!mute`).
     pub own_heard: bool,
-    /// Each cut lane, heard in this scene.
-    pub lanes_heard: Vec<bool>,
     /// The rows that filmed any of its seconds; a lens is drawn on each when there are two or more.
     pub filming: Vec<usize>,
 }
@@ -275,10 +254,7 @@ pub enum Mark {
     FoldAll(bool),
     RowSound(usize, bool),
     RowCross(usize),
-    LaneSound(usize, bool),
-    LaneCross(usize),
     SceneSound(bool),
-    SceneLane(usize, bool),
     Lens(usize, bool),
     /// §06-effects#2: an effect too short for a bar at the band's scale, as a round badge on the effects lane; the
     /// record's index in the cut's `fx`.
@@ -287,8 +263,6 @@ pub enum Mark {
     Bar(usize),
     /// §06 §2 (2026-11-19): an insert's name plate over the picture rows; its index in `segs`.
     Insert(usize),
-    /// §06 §2 (2026-11-19): a cut lane's file on its own row; the lane's index in `lanes`.
-    LaneItem(usize),
     /// §06 §2 (2026-11-20): the round ✕ at the right end of an effect's bar; a click takes the effect out. The
     /// record's index in `fx`.
     EffectCross(usize),
@@ -298,15 +272,14 @@ pub enum Mark {
 }
 
 impl Mark {
-    /// Whether a left press on it is its own (a badge's door, an item's form). A lane's file is hovered and
-    /// right-clicked like every item, but a click on its row keeps the row's meaning.
+    /// Whether a left press on it is its own (a badge's door, an item's form): every mark's is.
     pub fn claims_click(&self) -> bool {
-        !matches!(self, Mark::LaneItem(_))
+        true
     }
 
     /// An item the band draws as a box (outlined when hovered) rather than a round badge (ringed).
     pub fn is_box(&self) -> bool {
-        matches!(self, Mark::Bar(_) | Mark::Insert(_) | Mark::LaneItem(_))
+        matches!(self, Mark::Bar(_) | Mark::Insert(_))
     }
 }
 
@@ -377,11 +350,6 @@ pub fn marks_for(
                 .zip(rows)
                 .any(|(rec, placed)| *placed == row && rec.start < seg.e && rec.end > seg.s),
             own_heard: cut_hear::footage_sound_heard(seg),
-            lanes_heard: cut_
-                .lanes
-                .iter()
-                .map(|lane| seg.hears(&lane.name))
-                .collect(),
             filming: cut_cam::filming_rows(seg, recordings, rows)
                 .into_iter()
                 .map(|row| row.max(0) as usize)
@@ -394,11 +362,6 @@ pub fn marks_for(
             .into_iter()
             .enumerate()
             .map(|(row, name)| (name, cut_hear::row_is_heard_anywhere(cut_, row as i32)))
-            .collect(),
-        lanes_heard: cut_
-            .lanes
-            .iter()
-            .map(|lane| cut_hear::lane_is_heard_anywhere(cut_, &[lane.name.as_str()]))
             .collect(),
         empty_row: (row_count > 1 && cut_fold::row_is_empty(last, recordings, rows, &cut_.segs))
             .then_some(last),
@@ -466,11 +429,6 @@ pub fn placed(scene: &Scene, rows: Rows) -> Vec<Placed> {
             Mark::RowCross(row),
             picture + (rows.row_h - cut_tracks::row_wave_px()) / 2.0,
         ));
-    }
-    for (lane, heard) in marks.lanes_heard.iter().enumerate() {
-        let middle = rows.lane_top(scene, lane) + rows.row_h / 2.0;
-        out.push(pin(Mark::LaneSound(lane, *heard), middle - HIT_PX));
-        out.push(pin(Mark::LaneCross(lane), middle + HIT_PX));
     }
     for (index, (x, w)) in cut_tracks::band_boxes(scene).into_iter().enumerate() {
         // An insert laid over is not a section: no scene ✕ on it (its plate's right-click takes it out whole).
@@ -555,12 +513,6 @@ pub fn placed(scene: &Scene, rows: Rows) -> Vec<Placed> {
                     rows.wave_top(hear.row) + cut_tracks::row_wave_px() / 2.0,
                 ));
             }
-            for (lane, heard) in hear.lanes_heard.iter().enumerate() {
-                out.push(at(
-                    Mark::SceneLane(lane, *heard),
-                    rows.lane_top(scene, lane) + rows.row_h / 2.0,
-                ));
-            }
             if hear.filming.len() >= 2 {
                 for row in &hear.filming {
                     let picture = rows.pictures + *row as f64 * rows.row_h;
@@ -634,11 +586,6 @@ pub fn placed(scene: &Scene, rows: Rows) -> Vec<Placed> {
             crate::ui::cut_tracks_draw::insert_plate(scene, rows, index, x, w),
         ));
     }
-    for lane in 0..scene.lanes.len() {
-        if let Some(rect) = crate::ui::cut_tracks_draw::lane_item_box(scene, rows, lane) {
-            out.push(Placed::boxed(Mark::LaneItem(lane), rect));
-        }
-    }
     out
 }
 
@@ -649,9 +596,6 @@ pub fn paint_tape(cr: &cairo::Context, scene: &Scene, rows: Rows) {
         let (x, w) = cut_tracks::band_span_px(scene, seg.s, seg.e);
         if hear.has_own {
             wash(cr, hear.own_heard, x, rows.wave_top(hear.row), w);
-        }
-        for (lane, heard) in hear.lanes_heard.iter().enumerate() {
-            wash(cr, *heard, x, rows.lane_top(scene, lane), w);
         }
     }
     for placed in placed(scene, rows)
@@ -696,11 +640,7 @@ fn wash(cr: &cairo::Context, heard: bool, x: f64, top: f64, w: f64) {
 
 fn paint_mark(cr: &cairo::Context, mark: &Mark, cx: f64, cy: f64) {
     match mark {
-        Mark::SceneCross(_)
-        | Mark::RowCross(_)
-        | Mark::LaneCross(_)
-        | Mark::EffectCross(_)
-        | Mark::InsertCross(_) => {
+        Mark::SceneCross(_) | Mark::RowCross(_) | Mark::EffectCross(_) | Mark::InsertCross(_) => {
             plate(cr, cx, cy, PLATE_R, PLATE_DARK);
             cross(cr, cx, cy, 4.0, (1.0, 1.0, 1.0, 0.9));
         }
@@ -711,10 +651,7 @@ fn paint_mark(cr: &cairo::Context, mark: &Mark, cx: f64, cy: f64) {
             plate(cr, cx, cy, PLATE_R, PLATE_DARK);
             sign(cr, cx, cy, *folded);
         }
-        Mark::RowSound(_, on)
-        | Mark::LaneSound(_, on)
-        | Mark::SceneSound(on)
-        | Mark::SceneLane(_, on) => {
+        Mark::RowSound(_, on) | Mark::SceneSound(on) => {
             plate(
                 cr,
                 cx,
@@ -736,7 +673,7 @@ fn paint_mark(cr: &cairo::Context, mark: &Mark, cx: f64, cy: f64) {
         }
         // Painted by `paint_tape` with the record in hand (`cut_lane_paint::paint_badge`); the boxes by their own
         // passes (`cut_tracks_draw`), outlined here only when hovered.
-        Mark::Effect(_) | Mark::Bar(_) | Mark::Insert(_) | Mark::LaneItem(_) => {}
+        Mark::Effect(_) | Mark::Bar(_) | Mark::Insert(_) => {}
     }
 }
 
@@ -874,9 +811,6 @@ pub fn right_press_at(window: &adw::ApplicationWindow, x: f64, y: f64) -> bool {
         Some(Mark::Insert(index) | Mark::InsertCross(index)) => {
             crate::ui::window_insert::remove_insert_at(window, index)
         }
-        Some(Mark::LaneItem(lane)) => {
-            crate::ui::cut_verb_press::press_badge(window, Badge::CutLane, lane)
-        }
         _ => return false,
     };
     set_hovered(None);
@@ -889,7 +823,6 @@ pub fn right_press_at(window: &adw::ApplicationWindow, x: f64, y: f64) -> bool {
 
 fn fire(window: &adw::ApplicationWindow, scene: &Scene, mark: &Mark) -> Option<String> {
     use crate::ui::{cut_cameras, cut_folds, cut_verb_press::press_badge};
-    let lane_name = |lane: usize| scene.lanes.get(lane).map(|lane| lane.name.clone());
     match mark {
         Mark::SceneCross(index) => Some(press_badge(window, Badge::GreenBar, *index)),
         Mark::SelectionCross => Some(press_badge(window, Badge::Selection, 0)),
@@ -900,12 +833,7 @@ fn fire(window: &adw::ApplicationWindow, scene: &Scene, mark: &Mark) -> Option<S
             Some(cut_cameras::press_row_switch(window, *row as i32, &name))
         }
         Mark::RowCross(row) => Some(press_badge(window, Badge::EmptyRow, *row)),
-        Mark::LaneSound(lane, _) => {
-            Some(cut_cameras::press_gutter_switch(window, &lane_name(*lane)?))
-        }
-        Mark::LaneCross(lane) => Some(press_badge(window, Badge::CutLane, *lane)),
         Mark::SceneSound(_) => cut_cameras::press_scene_sound(window),
-        Mark::SceneLane(lane, _) => cut_cameras::press_speaker_badge(window, &lane_name(*lane)?),
         Mark::Lens(row, _) => cut_cameras::press_lens_row(window, *row),
         // A bar: its form, as a click on its badge opens it; with an effect in hand the
         // press puts that one down instead (F2.6 S1).
@@ -914,7 +842,6 @@ fn fire(window: &adw::ApplicationWindow, scene: &Scene, mark: &Mark) -> Option<S
             None
         }
         Mark::Insert(index) => Some(crate::ui::window_insert::press_edit_insert(window, *index)),
-        Mark::LaneItem(_) => None,
         // The round ✕ at a bar's or an insert's right end takes it out, as its right-click does (one ↶ back).
         Mark::EffectCross(index) => {
             if let Some(kind) = scene.fx.get(*index).and_then(|fx| fx.effect_kind()) {

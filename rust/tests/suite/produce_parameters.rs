@@ -90,7 +90,6 @@ fn sec_08_produce_4_parameters_used_s1_the_shortest_clip_and_the_bed_under_the_n
         "16:9",
         |_| true,
         &[],
-        &[],
         (1920, 1080),
         true,
         render::unknown_footage,
@@ -121,7 +120,7 @@ fn sec_08_produce_4_parameters_used_s1_the_shortest_clip_and_the_bed_under_the_n
         }],
         ..Default::default()
     };
-    let chain = render::audio_chain(&clip, &settings(), 0, &[]).join(",");
+    let chain = render::audio_chain(&clip, &settings(), &[]).join(",");
     assert!(chain.contains("volume=0.22"), "{chain}");
 }
 
@@ -240,7 +239,7 @@ fn sec_08_produce_4_parameters_used_s4_the_loudness_target_and_the_ceiling() {
         }],
         ..Default::default()
     };
-    let chain = render::audio_chain(&clip, &settings(), 0, &[]);
+    let chain = render::audio_chain(&clip, &settings(), &[]);
     let bed = chain
         .iter()
         .position(|f| f == "volume=0.22")
@@ -369,7 +368,6 @@ fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
         aspect: &aspect,
         voice: &voice,
         fx: &[],
-        lanes: &[],
         shape: (1920, 1080),
         rows: &naivepost::produce_stamp::NO_ROWS,
         shift: &naivepost::produce_stamp::NO_SHIFT,
@@ -385,7 +383,6 @@ fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
         aspect: &aspect,
         voice: &voice,
         fx: &[],
-        lanes: &[],
         shape: (1920, 1080),
         rows: &naivepost::produce_stamp::NO_ROWS,
         shift: &naivepost::produce_stamp::NO_SHIFT,
@@ -687,7 +684,6 @@ fn stamp_input<'a>(
         aspect: "",
         voice: "",
         fx: &[],
-        lanes: &[],
         shape: (1920, 1080),
         rows: &naivepost::produce_stamp::NO_ROWS,
         shift: &naivepost::produce_stamp::NO_SHIFT,

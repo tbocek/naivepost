@@ -41,7 +41,7 @@ pub fn press_volume_item(window: &adw::ApplicationWindow) -> String {
              ..
          }| *cell.borrow(),
     ) == Some(true);
-    let line = known.then(crate::ui::cut_lane::paste_line);
+    let line = known.then(crate::ui::cut_paste_line::paste_line);
     match fx_volume::press(band, line) {
         fx_volume::Pressed::Refused => {
             close_volume_form(window);
@@ -51,15 +51,6 @@ pub fn press_volume_item(window: &adw::ApplicationWindow) -> String {
             let fx = match (pressed, line) {
                 (fx_volume::Pressed::LoudAtLine, Some(at)) => fx_volume::initial_at_line(at),
                 (pressed, _) => fx_volume::initial(pressed).unwrap_or_default(),
-            };
-            // A NEW volume over one lane's seconds is that lane's; one over the footage, or over two lanes, is the bed's.
-            let fx = cut::Fx {
-                lane: fx_volume::lane_for_press(
-                    &crate::ui::window_preview::newest_review_cut().lanes,
-                    fx.t,
-                    fx.dur,
-                ),
-                ..fx
             };
             let title = fx_volume::form_title(fx.t, fx.dur);
             show_volume_form(window, &fx);
@@ -109,16 +100,6 @@ pub(crate) fn show_volume_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
              ..
          }| *cell.borrow_mut() = Some(window.clone()),
     );
-    // The record's own answer: a placed volume on the whole bed stays the bed's when its form opens, even inside a
-    // lane's seconds (first rewrite: the form re-derived the lane from the seconds, so the first answer made a
-    // whole-bed volume lane-only). A lane that is gone from the cut leaves the bed's.
-    let fx = &cut::Fx {
-        lane: crate::fx_volume::lane_answer(
-            &crate::ui::window_preview::newest_review_cut().lanes,
-            &fx.lane,
-        ),
-        ..fx.clone()
-    };
 
     let heading = gtk::Label::new(Some(&fx_volume::form_title(fx.t, fx.dur)));
     heading.set_xalign(0.0);
@@ -192,7 +173,6 @@ fn volume_form_of(fx: &cut::Fx) -> fx_volume::Form {
         trans: fx.trans,
         tout: fx.tout,
         curve: fx_zoom::CURVE_CHOICES[0].to_string(),
-        lane: fx.lane.clone(),
     }
 }
 
@@ -292,10 +272,6 @@ pub fn land_volume_form(window: &adw::ApplicationWindow) -> String {
         trans: read("volume-field-fade-in", stored.trans),
         tout: read("volume-field-fade-out", stored.tout),
         curve,
-        // §1's `lane`: not a field, so nothing re-derives it here — [`show_volume_form`] settled it against this
-        // window's lanes when the form opened (the press's own seconds, or the edited record's answer), and no
-        // field the user can type moves who owns those seconds.
-        lane: stored.lane,
     };
     set_volume_form(Some(form.clone()));
     match fx_volume::apply(&form) {

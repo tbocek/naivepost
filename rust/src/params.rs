@@ -864,11 +864,6 @@ pub fn cut() -> Vec<Param> {
         ),
         colour("cut.colour.ground", ui::cut_colours::GROUND, "ui::cut_colours::GROUND"),
         colour(
-            "cut.colour.laneGround",
-            ui::cut_colours::LANE_GROUND,
-            "ui::cut_colours::LANE_GROUND",
-        ),
-        colour(
             "cut.colour.gutterGround",
             ui::cut_colours::GUTTER_GROUND,
             "ui::cut_colours::GUTTER_GROUND",

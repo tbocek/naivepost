@@ -27,8 +27,6 @@ pub struct Cut {
     pub shift: BTreeMap<String, f64>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub rows: BTreeMap<String, i32>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub lanes: Vec<Lane>,
     #[serde(skip_serializing_if = "is_zero_i32", default)]
     pub nrows: i32,
     /// 05 F2.10 S5 (new, 2026-11-22): where each clip from elsewhere starts on the session clock, by its base name. A
@@ -38,10 +36,6 @@ pub struct Cut {
     /// View only — ignored by the render (05 F2.11).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub folds: Vec<[f64; 2]>,
-    /// Legacy whole-cut `sound`: one recording the cut was heard on, before each scene said for
-    /// itself.
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub sound: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -65,24 +59,12 @@ pub struct Seg {
     pub mute: bool,
     #[serde(skip_serializing_if = "is_zero_i32", default)]
     pub cam: i32,
+    /// A laid sound's piece: the recording it was copied from, drawn on the piece.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub lane: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub quiet: Vec<String>,
     /// Starts at a Split border, so it is never merged automatically.
     #[serde(skip_serializing_if = "is_false")]
     pub split: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Lane {
-    pub name: String,
-    pub src: String,
-    pub at: f64,
-    #[serde(skip_serializing_if = "is_zero_f64", default)]
-    pub off: f64,
-    pub dur: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -129,9 +111,6 @@ pub struct Fx {
     pub src: String,
     #[serde(skip_serializing_if = "is_zero_i32", default)]
     pub cam: i32,
-    /// volume (new): `""` is the whole bed, a lane's name that lane only.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub lane: String,
     #[serde(skip_serializing_if = "is_false", default)]
     pub mute: bool,
     /// audio shift (new): seconds the camera's sound is moved against its picture, + later, − earlier
@@ -203,35 +182,7 @@ pub(crate) fn is_zero_i32(v: &i32) -> bool {
 
 impl Cut {
     pub fn row_count(&self, recording_rows: usize) -> usize {
-        // A lane (an older cut's window of a file) is a row of its own while it exists, so the rows the page draws
-        // are the footage rows plus the lanes.
-        recording_rows
-            .max(self.lanes.len())
-            .max(self.nrows.max(0) as usize)
-    }
-
-    /// The legacy whole-cut `sound` spread scene by scene (§3), returning the note to show or
-    /// `None` when there was nothing to migrate. Taking the key out means a cut that went through
-    /// here never writes it again.
-    pub fn migrate_sound(&mut self, recordings: &[String]) -> Option<String> {
-        let heard = self.sound.take()?;
-        if heard.trim().is_empty() || self.segs.is_empty() {
-            return None;
-        }
-        for seg in &mut self.segs {
-            if !seg.quiet.is_empty() {
-                continue;
-            }
-            seg.quiet = recordings
-                .iter()
-                .filter(|lane| *lane != &heard)
-                .cloned()
-                .collect();
-        }
-        Some(format!(
-            "this cut was heard on {heard} from end to end; that is now said scene by scene, \
-             and every scene has been set to silence the other lanes"
-        ))
+        recording_rows.max(self.nrows.max(0) as usize)
     }
 
     /// The legacy spellings of `fx` resolved: `view` becomes a zoom, a per-effect
@@ -254,10 +205,6 @@ impl Seg {
     /// `dur` of its own.
     pub fn is_overwrite_insert(&self) -> bool {
         !self.ins.is_empty() && self.s != self.e
-    }
-
-    pub fn hears(&self, lane: &str) -> bool {
-        !self.quiet.iter().any(|q| q == lane)
     }
 
     pub fn lane(&self) -> Option<&str> {
@@ -309,12 +256,6 @@ impl Fx {
     /// bar runs exactly this wide (06-effects.md §1).
     pub fn spans(&self) -> (f64, f64) {
         (self.t, self.t + self.dur)
-    }
-
-    /// The recording a volume effect rides: `None` is the whole bed. Same shape as
-    /// [`Seg::lane`], because it answers the same question.
-    pub fn lane(&self) -> Option<&str> {
-        (!self.lane.is_empty()).then_some(self.lane.as_str())
     }
 
     pub fn has_box(&self) -> bool {
@@ -387,36 +328,15 @@ pub fn load_noted(tree: &layout::Tree) -> Result<(Cut, Option<String>), String> 
         })
 }
 
-/// The lane names this cut itself knows, in the order it lists them: its own `lanes`, and nothing
-/// else.
-pub fn lane_names(cut: &Cut) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
-    for lane in &cut.lanes {
-        add_lane_name(&mut names, &lane.name);
-    }
-    names
-}
-
-fn add_lane_name(names: &mut Vec<String>, name: &str) {
-    if !name.is_empty() && !names.iter().any(|have| have == name) {
-        names.push(name.to_string());
-    }
-}
-
 /// The one function that writes `cut.json` (§3): every change to the cut lands here, so there is no
 /// second writer whose shape could disagree with this one.
 pub fn save(cut: &Cut, tree: &layout::Tree) -> Result<(), String> {
-    let mut migrated = cut.clone();
-    let note = migrated.migrate_sound(&lane_names(&migrated));
-    let text = serde_json::to_string_pretty(&migrated).map_err(|err| err.to_string())?;
+    let text = serde_json::to_string_pretty(cut).map_err(|err| err.to_string())?;
     let file = tree.cut_json();
     let rel = file
         .strip_prefix(tree.dir())
         .unwrap_or(Path::new("cut/cut.json"));
     tree.write_file(rel, text.as_bytes())?;
-    if let Some(said) = note {
-        crate::ui::window::log_line(&said);
-    }
     Ok(())
 }
 
@@ -501,7 +421,6 @@ pub struct Snapshot {
     pub aspect: String,
     pub shift: BTreeMap<String, f64>,
     pub rows: BTreeMap<String, i32>,
-    pub lanes: Vec<Lane>,
     pub nrows: i32,
     pub placed: BTreeMap<String, f64>,
 }
@@ -514,7 +433,6 @@ impl Snapshot {
             aspect: cut.aspect.clone(),
             shift: cut.shift.clone(),
             rows: cut.rows.clone(),
-            lanes: cut.lanes.clone(),
             nrows: cut.nrows,
             placed: cut.placed.clone(),
         }
@@ -526,7 +444,6 @@ impl Snapshot {
         cut.aspect = self.aspect.clone();
         cut.shift = self.shift.clone();
         cut.rows = self.rows.clone();
-        cut.lanes = self.lanes.clone();
         cut.nrows = self.nrows;
         cut.placed = self.placed.clone();
     }
@@ -712,8 +629,8 @@ pub fn reverted(base_segs: usize, hand_made: usize) -> String {
 /// sentence names the timeline rather than the button's target, because at this point there is no target.
 pub const NOTHING_TO_CLEAR: &str = "nothing to clear \u{2014} the timeline holds no cut yet";
 
-/// F2.13 S3 (`"cleared N scene(s) and M effect(s)"`): what one Clear took off. Recordings, rows,
-/// shifts and lanes are NOT mentioned because they stay (see [`cleared`]).
+/// F2.13 S3 (`"cleared N scene(s) and M effect(s)"`): what one Clear took off. Recordings, rows and
+/// shifts are NOT mentioned because they stay (see [`cleared`]).
 pub fn cleared_message(scenes: usize, effects: usize) -> String {
     format!("cleared {} scene(s) and {} effect(s)", scenes, effects)
 }

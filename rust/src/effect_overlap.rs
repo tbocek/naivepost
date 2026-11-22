@@ -110,27 +110,6 @@ pub fn preview_plays_pitch_as_render(snd: &str) -> bool {
     matches!(snd, "" | "pitch")
 }
 
-/// §9 (`A volume SHOULD carry `lane``): which sound a gain acts on. Unnamed is the whole bed ([`crate::cut_hear::gain_under`]); a named one reaches that lane alone.
-pub fn gain_reaches(fx: &Fx, lane: &str) -> bool {
-    match fx.lane() {
-        None => true,
-        Some(name) => name == lane,
-    }
-}
-
-/// §9 (`The render MUST apply a volume over a card's own sound`): does this gain act on a clip hearing exactly the lanes in `heard`? A whole-bed volume reaches every clip (a card hears no lane, its own sound is the bed); a lane-named cue needs that lane heard.
-pub fn gain_reaches_the_clip(fx: &Fx, heard: &[String]) -> bool {
-    match fx.lane() {
-        None => true,
-        Some(name) => heard.iter().any(|lane| lane == name),
-    }
-}
-
-/// §9 (`or one lane's name, gained before the mix`): a named lane is gained before the lanes are summed; the whole bed after the mix and before the narration ([`crate::render_fx::audio_order`]).
-pub fn gained_before_the_mix(fx: &Fx) -> bool {
-    fx.lane().is_some()
-}
-
 /// §9 (`While an effect form is open, the preview MUST show the lens camera`): which row the preview draws; with a form open the watched row steps aside.
 pub fn preview_camera(form_open: bool, watched: Option<i32>, lens: i32) -> i32 {
     if form_open {
@@ -150,14 +129,14 @@ pub const FALLBACK_SHAPE: (i32, i32) = (
     crate::ui::window::PREVIEW_PANEL_H as i32,
 );
 
-/// §9 (`With more than one camera row or lane the cut brief names the rows and lanes`): whether a brief needs to say anything about cameras and lanes.
-pub fn names_rows_and_lanes(rows: usize, lanes: usize) -> bool {
-    rows > 1 || lanes > 1
+/// §9 (`With more than one camera row the cut brief names the rows`): whether a brief needs to say anything about cameras.
+pub fn names_rows(rows: usize) -> bool {
+    rows > 1
 }
 
-/// The brief's one header line naming camera rows and heard lanes, or `None` in the single-camera case ([`names_rows_and_lanes`]). Models know nothing of them unless told, hence a proposed volume hits the whole bed (§9).
-pub fn brief_lines(rows: &[String], lanes: &[String]) -> Option<String> {
-    if !names_rows_and_lanes(rows.len(), lanes.len()) {
+/// The brief's one header line naming the camera rows, or `None` in the single-camera case ([`names_rows`]). Models know nothing of them unless told.
+pub fn brief_lines(rows: &[String]) -> Option<String> {
+    if !names_rows(rows.len()) {
         return None;
     }
     let mut line = String::from("SHOWN FROM: ");
@@ -165,11 +144,6 @@ pub fn brief_lines(rows: &[String], lanes: &[String]) -> Option<String> {
         line.push_str(&format!("camera {}", rows.join(", camera ")));
     } else {
         line.push_str("one camera");
-    }
-    if lanes.len() > 1 {
-        line.push_str(&format!(", HEARD LANES: {}", lanes.join(", ")));
-    } else if lanes.len() == 1 {
-        line.push_str(&format!(", HEARD LANE: {}", lanes[0]));
     }
     Some(line)
 }

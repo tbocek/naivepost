@@ -303,7 +303,6 @@ fn sec_05_cut_6_parameters_used_s8_the_catalogued_tints_are_the_ones_painted() {
         None,
         1,
         &Default::default(),
-        &[],
         pps,
         0.0,
         0.0,

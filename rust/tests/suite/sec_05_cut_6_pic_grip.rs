@@ -166,7 +166,7 @@ fn check_a_picture_grab_reaches_10_px_where_the_band_reaches_6() {
         "the wave strip is aimed at, not through"
     );
     assert_eq!(cut_select::grip_px(Surface::Ruler), 6.0);
-    assert_eq!(cut_select::grip_px(Surface::Lane), 6.0);
+    assert_eq!(cut_select::grip_px(Surface::BelowRows), 6.0);
     assert_eq!(cut_select::grip_px(Surface::FxLane), 6.0);
 
     // The thin-band rule survives the wider reach: a band narrower than two grips answers an END, because a

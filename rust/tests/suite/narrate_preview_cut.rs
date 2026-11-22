@@ -4,7 +4,7 @@
 // until its own ▶ retries it, sound as the cut says, and ⏹ stopping both players. Every rule is a plain
 // function in naivepost::narrate_preview, so nothing here needs a display or a player.
 
-use naivepost::cut::{Cut, Fx, Seg};
+use naivepost::cut::Fx;
 use naivepost::cut_hear;
 use naivepost::narrate_preview as view;
 use naivepost::narrate_preview::Take;
@@ -217,28 +217,6 @@ fn f4_5_s3_sound_equals_the_render_and_speed_applies_at_seeks() {
         view::duck(false, 0.22),
         1.0,
         "nothing spoken, nothing ducked"
-    );
-
-    // Lanes and hushes follow the cut: same scene, same answer as the owner gives it, so the preview cannot
-    // disagree with the video it is supposed to be showing.
-    let quiet = Seg {
-        s: 10.0,
-        e: 20.0,
-        quiet: vec!["mic.mkv".into()],
-        ..Default::default()
-    };
-    let cut = Cut {
-        segs: vec![quiet.clone()],
-        ..Default::default()
-    };
-    assert_eq!(
-        view::lanes_heard(&cut, 15.0),
-        cut_hear::hush(&quiet).to_vec()
-    );
-    assert_eq!(
-        view::lanes_heard(&cut, 25.0),
-        Vec::<String>::new(),
-        "a removed second hushes nothing"
     );
 
     // Speed effects apply at seeks: the rate under the target, and the footage's own speed outside it.

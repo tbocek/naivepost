@@ -483,15 +483,14 @@ fn f2_7_s4_delete_refuses_with_nothing_in_hand() {
 // --- the ✕ badges -----------------------------------------------------------------------------------
 
 #[test]
-fn f2_7_s5_the_five_badge_places() {
+fn f2_7_s5_the_four_badge_places() {
     use cut_verbs::{badge_action, Badge, BADGE_TARGETS};
-    assert_eq!(BADGE_TARGETS.len(), 5);
+    assert_eq!(BADGE_TARGETS.len(), 4);
     assert_eq!(
         BADGE_TARGETS,
         [
             Badge::GreenBar,
             Badge::Selection,
-            Badge::CutLane,
             Badge::EmptyRow,
             Badge::Effect
         ]
@@ -501,7 +500,6 @@ fn f2_7_s5_the_five_badge_places() {
         badge_action(Badge::Selection),
         "clear the selection \u{2014} nothing is removed"
     );
-    assert_eq!(badge_action(Badge::CutLane), "take this lane away");
     assert_eq!(badge_action(Badge::EmptyRow), "drop this row");
     assert_eq!(badge_action(Badge::Effect), "put this effect down");
 }

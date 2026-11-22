@@ -44,13 +44,6 @@ fn seeded() -> cut::Cut {
                 ..Default::default()
             },
         ],
-        lanes: vec![cut::Lane {
-            name: "mic-lav".to_string(),
-            src: "project:sources/mic-lav.wav".to_string(),
-            at: 12.0,
-            off: 0.0,
-            dur: 46.0,
-        }],
         ..Default::default()
     }
 }

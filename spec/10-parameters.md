@@ -226,7 +226,6 @@ Consequences of a format, a server, a standard or a measurement: nothing a user 
 | P.eng.refLoudness | I −16, TP −1.5, LRA 7 | reference levelling | refLoud |
 | P.eng.loudness | I −14, TP −1.5, LRA 11 | final mix | loudFlt |
 | P.eng.clipLimiter | −1 dBFS (0.891) | per-clip ceiling | clipCeil |
-| P.eng.laneMinMixSeconds | 0.1 | shortest lane overlap worth an ffmpeg input | produce.go 0.1 |
 | P.eng.publishMaxFrames | 8 | row cap | maxPubFrames |
 | P.eng.titleBand | {0.5, 0.25, 1, 0.4} |  | pubTitleBox |
 | P.eng.thumbnailJPEGMax | 2 MiB |  | pubJPEGMax |

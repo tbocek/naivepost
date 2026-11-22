@@ -20,7 +20,7 @@ const KINDS: [EffectKind; 6] = [
 
 /// §06-effects#1-record — every row of §1's table except `t`, which needs no row: an effect that happens at no
 /// second is not an effect. Walked by s11 below, so the table cannot lose a column unnoticed.
-const FIELDS: [rec::Field; 16] = [
+const FIELDS: [rec::Field; 15] = [
     rec::Field::Dur,
     rec::Field::Trans,
     rec::Field::Tout,
@@ -36,7 +36,6 @@ const FIELDS: [rec::Field; 16] = [
     rec::Field::Words,
     rec::Field::Source,
     rec::Field::Cam,
-    rec::Field::Lane,
 ];
 
 fn fx(kind: &str, t: f64) -> Fx {
@@ -140,37 +139,15 @@ fn sec_06_effects_1_record_s7_words_and_drawing() {
     assert_eq!(rec::drawing(&drawn), "assets/tier.svg");
 }
 
-/// §06-effects#1-record — `lane (new)` on a volume: "" is the whole bed, a lane's name that lane only.
+/// §06-effects#1-record — a volume rides the whole bed; another kind rides nothing.
 #[test]
-fn sec_06_effects_1_record_s9_lane() {
-    for kind in KINDS {
-        assert_eq!(
-            rec::uses(kind, rec::Field::Lane),
-            matches!(kind, EffectKind::Volume),
-            "{kind:?}"
-        );
-    }
+fn sec_06_effects_1_record_s9_a_volume_rides_the_whole_bed() {
     let bed = Fx {
         dur: 2.0,
         gain: 0.5,
         ..fx("volume", 6.0)
     };
-    assert!(rec::rides_whole_bed(&bed), "an empty lane is the whole bed");
-    assert_eq!(bed.lane(), None);
-
-    let named = Fx {
-        dur: 2.0,
-        gain: 0.5,
-        lane: "mic".into(),
-        ..fx("volume", 6.0)
-    };
-    assert!(
-        !rec::rides_whole_bed(&named),
-        "a named lane is that lane only"
-    );
-    assert_eq!(named.lane(), Some("mic"));
-
-    // A kind with no `lane` row rides nothing, not even the bed: an empty string there means nothing.
+    assert!(rec::rides_whole_bed(&bed), "a volume is the whole bed");
     assert!(!rec::rides_whole_bed(&fx("text", 6.0)));
 }
 
@@ -242,7 +219,6 @@ fn sec_06_effects_1_record_s11_the_table_has_no_other_answers() {
                 rec::Field::Tout,
                 rec::Field::Ease,
                 rec::Field::Gain,
-                rec::Field::Lane,
             ],
         ),
         (EffectKind::Label, &[rec::Field::Dur, rec::Field::Words]),

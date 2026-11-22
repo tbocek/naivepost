@@ -76,7 +76,7 @@ fn png(dir: &std::path::Path, name: &str, see_through: bool) -> std::path::PathB
 }
 
 /// The segments that are inserts, and the overlays: everything an insert can have become.
-fn inserts(cut: &Cut) -> (Vec<Seg>, usize, usize) {
+fn inserts(cut: &Cut) -> (Vec<Seg>, usize) {
     (
         cut.segs
             .iter()
@@ -84,7 +84,6 @@ fn inserts(cut: &Cut) -> (Vec<Seg>, usize, usize) {
             .cloned()
             .collect(),
         cut.fx.iter().filter(|fx| fx.kind == "svg").count(),
-        cut.lanes.len(),
     )
 }
 
@@ -193,9 +192,9 @@ fn round(app: &adw::Application) {
 
         // Placed before any other press: the whole frame (an opaque still), 4 s from the line — an ▨ Image effect,
         // black around the still; no scene is written.
-        let (segs, overlays, lanes) = inserts(&cut_now());
+        let (segs, overlays) = inserts(&cut_now());
         assert!(segs.is_empty(), "no scene laid over: {:?}", cut_now().segs);
-        assert_eq!((overlays, lanes), (1, 0), "{:?}", cut_now().fx);
+        assert_eq!(overlays, 1, "{:?}", cut_now().fx);
         let full = image(&cut_now()).expect("placed");
         assert_eq!(
             (
@@ -258,7 +257,7 @@ fn round(app: &adw::Application) {
         // ...in its corner box: no scene cut, one effect, see-through to the camera around it.
         press_radio(&window, "insert-mode-overlay");
         let now = cut_now();
-        let (segs, overlays, _) = inserts(&now);
+        let (segs, overlays) = inserts(&now);
         assert!(segs.is_empty(), "no insert segment left: {:?}", now.segs);
         assert_eq!(overlays, 1, "one overlay: {:?}", now.fx);
         assert_eq!(now.segs, before.segs, "the footage untouched under it");
@@ -269,7 +268,7 @@ fn round(app: &adw::Application) {
         );
         // ...and back to the whole frame.
         press_radio(&window, "insert-mode-full");
-        let (segs, overlays, _) = inserts(&cut_now());
+        let (segs, overlays) = inserts(&cut_now());
         assert_eq!((segs.len(), overlays), (0, 1));
         let back = image(&cut_now()).unwrap();
         assert_eq!(
@@ -411,7 +410,7 @@ fn round(app: &adw::Application) {
         assert_eq!(pinned_title(&window), "new Insert", "nothing placed yet");
         // The overlay box needs no footage under it: it lands, and the note comes back.
         press_radio(&window, "insert-mode-overlay");
-        let (_, overlays, _) = inserts(&cut_now());
+        let (_, overlays) = inserts(&cut_now());
         assert_eq!(overlays, 1, "laid on at 30");
         assert_eq!(ui::cut_form_live::refusal_shown(&window, "insert"), None);
         assert_eq!(pinned_title(&window), "edit Insert");

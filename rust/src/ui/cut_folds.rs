@@ -386,21 +386,6 @@ pub fn press_row_cross(window: &adw::ApplicationWindow, row: usize) -> Option<St
     Some(said)
 }
 
-/// F2.11 S2 (`a cut lane's \u{2715} removes the lane, its pins, shift, pictures and sound`): the
-/// lane cross's seam.
-pub fn press_lane_cross(window: &adw::ApplicationWindow, name: &str) -> String {
-    let mut cut_ = newest_review_cut();
-    let said = cut_fold::remove_lane(&mut cut_, name);
-    record_edit(window, &cut_);
-    save_folds(&cut_);
-    refresh_camera_rows(window);
-    refresh_fold_badges(window);
-    if let Some(status) = find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
-    said
-}
-
 pub(crate) fn sync_page_folds(cut: &mut crate::cut::Cut) {
     let mut spans = page_recordings();
     spans.extend(crate::timeline::kept_footage_recordings(cut));

@@ -122,7 +122,7 @@ pub fn arrange(page_box: &gtk::Box, window: &adw::ApplicationWindow) {
     );
 }
 
-/// `arrange` with the tape's height ask supplied: §1's band costs a row per camera AND per cut lane, so a caller with a cut must
+/// `arrange` with the tape's height ask supplied: §1's band costs a row per camera, so a caller with a cut must
 /// charge the bottom pane for the rows THAT scene paints.
 pub fn arrange_priced(page_box: &gtk::Box, band_ask: i32, window: Option<&adw::ApplicationWindow>) {
     let pane_floor_px = cut_bottom_floor_px(band_ask);

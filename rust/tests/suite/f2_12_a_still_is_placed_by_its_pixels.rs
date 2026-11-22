@@ -187,9 +187,7 @@ fn an_opaque_still_fills_the_frame_as_an_image_effect_and_cuts_no_scene() {
         // It spans the scene boundary at 13:42.2: the effect does not care where a scene ends.
         assert!(fx.t < 822.2 && fx.t + fx.dur > 822.2);
         // The camera's sound plays on under it: an effect mutes nothing.
-        assert!(
-            !naivepost::cut_hear::mix_at(&cut.segs, &cut.lanes, &cut.fx, 825.0, 1.0).footage_muted
-        );
+        assert!(!naivepost::cut_hear::mix_at(&cut.segs, &cut.fx, 825.0, 1.0).footage_muted);
     }
     // Where the cut keeps no footage, the frame it would fill is never seen: refused, nothing written.
     let mut bare = footage(&[(0.0, 5.0, 0)]);

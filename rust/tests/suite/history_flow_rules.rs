@@ -7,13 +7,13 @@
 //! S1 Undo/Redo walk the snapshots ("undone — N segment(s) left"), depth 50 (`P.layout.undoDepth`).
 //! S2 Revert goes back to the base — the last suggestion or what the page opened with — and refuses when
 //!    nothing changed since it.
-//! S3 Clear takes every scene and every effect off in one step while sources, rows, shifts and lanes stay.
+//! S3 Clear takes every scene and every effect off in one step while sources, rows and shifts stay.
 //! S4 Only a real change reaches the stack: a write that changed none of the seven snapshot things records
 //!    no step, which is what keeps a fold toggle from becoming an Undo that visibly does nothing.
 
 use std::collections::BTreeMap;
 
-use naivepost::cut::{Cut, Fx, History, Lane, Seg};
+use naivepost::cut::{Cut, Fx, History, Seg};
 
 /// A cut with one of every editable thing in it, in the style of `tests/suite/cut_history_model.rs`: scenes, an
 /// effect, an aspect, a shift, a row pin, a lane and a floor under the row count.
@@ -35,13 +35,6 @@ fn full_cut(segs: usize) -> Cut {
         aspect: "9:16".to_string(),
         shift: BTreeMap::from([("cam2".to_string(), -1.25)]),
         rows: BTreeMap::from([("cam2".to_string(), 1)]),
-        lanes: vec![Lane {
-            name: "cam-2".into(),
-            src: "project:sources/cam.mkv".into(),
-            at: 100.0,
-            dur: 20.0,
-            ..Default::default()
-        }],
         nrows: 2,
         ..Default::default()
     }
@@ -156,7 +149,7 @@ fn f2_13_s2_no_change_since_the_base_is_a_refusal_not_a_revert() {
 }
 
 /// S3: Clear empties the scenes and the effects and leaves every recording-side thing exactly where it was —
-/// the shift, the row pins, the lanes and the row-count floor are all still there.
+/// the shift, the row pins and the row-count floor are all still there.
 #[test]
 fn f2_13_s3_clear_takes_scenes_and_effects_not_recordings() {
     let before = full_cut(3);
@@ -168,7 +161,6 @@ fn f2_13_s3_clear_takes_scenes_and_effects_not_recordings() {
         "shifts stay: Clear is not an undo of where a file was parked"
     );
     assert_eq!(after.rows, before.rows, "row pins stay");
-    assert_eq!(after.lanes, before.lanes, "lanes stay");
     assert_eq!(
         after.nrows, before.nrows,
         "and the floor under the row count stays, or the tracks blank out"
@@ -234,10 +226,10 @@ fn f2_13_s4_only_a_real_change_reaches_the_stack() {
     assert!(history.can_undo(), "which is exactly why the button lights");
 }
 
-/// S4: the difference is measured over all seven editable things, not only the scenes — a shift, a lane or
-/// the aspect is a change someone made and must be undoable.
+/// S4: the difference is measured over every editable thing, not only the scenes — a shift or the aspect is
+/// a change someone made and must be undoable.
 #[test]
-fn f2_13_s4_shift_lanes_and_aspect_are_changes_too() {
+fn f2_13_s4_shift_and_aspect_are_changes_too() {
     let opened = full_cut(2);
     let mut history = History::open(&opened);
 
@@ -256,28 +248,14 @@ fn f2_13_s4_shift_lanes_and_aspect_are_changes_too() {
         "an aspect change is an edit"
     );
 
-    let longer_lane = Cut {
-        lanes: vec![Lane {
-            name: "cam-2".into(),
-            src: "project:sources/cam.mkv".into(),
-            at: 140.0,
-            dur: 20.0,
-            ..Default::default()
-        }],
-        ..rebranched.clone()
-    };
-    assert!(
-        history.note_change(&longer_lane),
-        "moving a lane is an edit"
-    );
-    assert_eq!(history.depth(), 4, "three changes over the opened state");
+    assert_eq!(history.depth(), 3, "two changes over the opened state");
 
     // And repeating one of them changes nothing, so it is refused again.
     assert!(
-        !history.note_change(&longer_lane),
+        !history.note_change(&rebranched),
         "the same state twice is still not an edit"
     );
-    assert_eq!(history.depth(), 4, "the stack did not grow");
+    assert_eq!(history.depth(), 3, "the stack did not grow");
 }
 
 /// S4: the bound is real under the door every app write uses — sixty distinct changes leave fifty states

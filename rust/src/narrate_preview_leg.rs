@@ -1,7 +1,7 @@
 //! F4.5: the leg the preview runs ON, over the two real players (§A.3: video `n.player`, narration audio `n.voice`).
 //! Decides nothing: every answer is a call into [`crate::narrate_preview`], which holds the rules and no process state.
 //! The seam is the player PROGRAM, read per spawn from Settings (`llm.conf`) or `NAIVEPOST_*_PLAYER` (§02-services#1).
-//! No sound hardware here (`/dev/snd` is absent), so tests assert the argv, the registered pid, the duck/rate/lanes
+//! No sound hardware here (`/dev/snd` is absent), so tests assert the argv, the registered pid, the duck/rate
 //! numbers and the synthesized file, not what is heard.
 
 use std::process::Child;
@@ -114,20 +114,10 @@ impl Preview {
         let (picture, _cue) = player(&program, tree, cut, from, gain, false, spawn)?;
         self.picture = Some(picture);
         self.bed_gain = Some(gain);
-        // S3: said out loud so a hush typed into a scene shows on the run.
-        let hushed = narrate_preview::lanes_heard(cut, from);
-        if hushed.is_empty() {
-            Ok(format!(
-                "playing the cut from {}",
-                crate::narrate_screen::time_field(from)
-            ))
-        } else {
-            Ok(format!(
-                "playing the cut from {} \u{b7} {} hushed",
-                crate::narrate_screen::time_field(from),
-                hushed.join(", ")
-            ))
-        }
+        Ok(format!(
+            "playing the cut from {}",
+            crate::narrate_screen::time_field(from)
+        ))
     }
 
     /// S2's wait: the picture is PAUSED at `t` (its child stays) while line `line` is synthesized; `t` feeds
@@ -619,15 +609,8 @@ pub fn start_tick(page: Rc<dyn PreviewPage>) {
                 page.say(&said);
             }
             // S3: name the mix on the log only, so a hush typed into a scene shows on the run; once when it changes.
-            let news = MIX_SAID.with(|said| {
-                mix_news(
-                    &mut said.borrow_mut(),
-                    heard.at,
-                    heard.duck,
-                    heard.rate,
-                    &heard.hushed,
-                )
-            });
+            let news = MIX_SAID
+                .with(|said| mix_news(&mut said.borrow_mut(), heard.at, heard.duck, heard.rate));
             if let Some(line) = news {
                 crate::ui::window::log_line(&line);
             }
@@ -646,24 +629,15 @@ thread_local! {
     static MIX_SAID: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
-/// §07 S3: the log line for the mix the preview plays at `at`, only when it is news: a duck, a rate or a hush that
-/// differs from the one last said. A plain mix says nothing and forgets the last, so the next duck is said again.
+/// §07 S3: the log line for the mix the preview plays at `at`, only when it is news: a duck or a rate that differs
+/// from the one last said. A plain mix says nothing and forgets the last, so the next duck is said again.
 /// First rewrite: the line went out on every tick of the preview, ten a second for as long as a voice spoke.
-pub fn mix_news(
-    last: &mut Option<String>,
-    at: f64,
-    duck: f64,
-    rate: f64,
-    hushed: &[String],
-) -> Option<String> {
-    if hushed.is_empty() && duck >= 1.0 {
+pub fn mix_news(last: &mut Option<String>, at: f64, duck: f64, rate: f64) -> Option<String> {
+    if duck >= 1.0 {
         *last = None;
         return None;
     }
-    let mix = format!(
-        "duck {duck:.2} rate {rate:.2} hushed [{}]",
-        hushed.join(", ")
-    );
+    let mix = format!("duck {duck:.2} rate {rate:.2}");
     if last.as_deref() == Some(mix.as_str()) {
         return None;
     }
@@ -1100,7 +1074,6 @@ pub fn game_volume_for(tree: &crate::layout::Tree) -> f64 {
 pub struct Heard {
     pub duck: f64,
     pub rate: f64,
-    pub hushed: Vec<String>,
     pub at: f64,
 }
 
@@ -1108,7 +1081,6 @@ pub fn heard_at(cut: &Cut, at: f64, line_speaking: bool, game_volume: f64) -> He
     Heard {
         duck: narrate_preview::duck(line_speaking, game_volume),
         rate: crate::cut_hear::rate_under(&cut.fx, at),
-        hushed: narrate_preview::lanes_heard(cut, at),
         at,
     }
 }

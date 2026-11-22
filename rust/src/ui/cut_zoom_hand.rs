@@ -82,7 +82,7 @@ pub fn press_on_release(
     fit: (f64, f64),
 ) -> String {
     let cut_ = crate::ui::window_preview::newest_review_cut();
-    let at = crate::ui::cut_lane::paste_line();
+    let at = crate::ui::cut_paste_line::paste_line();
     let drawn = fx_zoom::free_rectangle(from, to);
     match preview_press(win, at, box_under_pointer(&cut_, at, fit, from), drawn, fit) {
         Pressed::Silent => String::new(),
@@ -348,7 +348,7 @@ pub fn press_zoom_item(window: &adw::ApplicationWindow) -> String {
              }| *cell.borrow(),
         ) == Some(true);
     let line = if known {
-        Some(crate::ui::cut_lane::paste_line())
+        Some(crate::ui::cut_paste_line::paste_line())
     } else {
         None
     };
@@ -449,7 +449,7 @@ pub fn zoom_drag_ended_with_source(
         set_camera_layer_down(window, false);
         return fx_zoom::too_small();
     }
-    let at = crate::ui::cut_lane::paste_line();
+    let at = crate::ui::cut_paste_line::paste_line();
     let cut_ = crate::ui::window_preview::newest_review_cut();
     let box_ = match fx_zoom::free_rectangle(from, to) {
         Some(box_) => box_,

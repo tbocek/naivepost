@@ -107,7 +107,7 @@ Prototype: the Cut page is one editor (`cutEditor`, `cut.go`, 6 874 lines) that 
 - **Row / camera**: a horizontal timeline band of non-overlapping recordings; a scene names the row its picture comes from.
 - **Lane**: the waveform of one audio track (a recording, or a further track of a capture).
 - **Scene / clip / segment**: a kept stretch `[s, e)` of session time on one row (one thing, three words: *scene* on the Cut page, *clip* in the model's briefs and the render, *segment* in `cut.json`'s `segs` and the code's `Seg`); a *spliced insert* is a card with `s == e` and its own duration; an *overwriting insert* replaces footage seconds.
-- **Cut**: the list of scenes plus effects, aspect, corrections and lanes (`cut/cut.json`).
+- **Cut**: the list of scenes plus effects, aspect, corrections and where each clip from elsewhere is placed (`cut/cut.json`).
 - **Join / seam**: where one kept scene ends and the next begins; in a lecture, also where one recording stopped and the next started (F1.10 "Repair the joins" says *join*; its constants and the `textedit` tools say *seam*; its log lines start "text edit:").
 - **Retake / mark**: a stretch that was said, broken off and said again; marked, never deleted. Every removal the text passes make (F1.9's retakes, F1.10's join repairs, a hand edit of `final.txt`) is a *mark* in `retakes.tsv`.
 - **Effect**: zoom, speed (incl. stop), text, svg, volume, label; spans `[t, t+dur)` of session time.

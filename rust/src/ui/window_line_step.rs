@@ -495,7 +495,6 @@ pub(crate) fn pause_for_step(window: &adw::ApplicationWindow) {
     if crate::play_back::running() {
         crate::play_back::halt();
     }
-    crate::lane_hear::halt_all();
     crate::ui::cut_record_play::paint_transport(window);
 }
 /// A coarse millisecond clock for the write throttle (it only asks whether a second has passed).

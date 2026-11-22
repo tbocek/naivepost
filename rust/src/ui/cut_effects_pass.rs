@@ -54,7 +54,7 @@ fn ask_effects(
     // S1 says the call is told the captions AND the speeds, and both come off the batch itself so the brief
     // cannot disagree with the rules that read it. `effects_ask::user_message` lays the brief out.
     let rates = clip_rates(batch);
-    let (rows, lanes) = clip_pass::rows_and_lanes(cut_);
+    let rows = clip_pass::rows_of(cut_);
     // Who each clip shows and what is said over it, so the User Context's "whose answers come closer" can be followed.
     let people = crate::who::read(tree)
         .map(|who| who.people)
@@ -68,7 +68,6 @@ fn ask_effects(
         batch,
         &rates,
         &rows,
-        &lanes,
         &notes,
         attempt,
         &crate::cancel_leg::cancel_check_now(),

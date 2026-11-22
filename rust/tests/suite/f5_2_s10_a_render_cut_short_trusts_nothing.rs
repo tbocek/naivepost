@@ -45,7 +45,6 @@ fn run_once(tree: &naivepost::layout::Tree, mux_fails: bool) -> (exec::Plan, exe
     let mats = exec::Materials {
         exists: &|_f| true,
         fx_for: &|_s: &Seg| Vec::new(),
-        lanes: &[] as &[naivepost::cut::Lane],
         src_shape: (640, 360),
         wav_of: &|_e| None,
         wav_seconds: &|_e| None,

@@ -156,15 +156,8 @@ fn hand_file(hand: &cut_copy::Hand, sources: &[String]) -> Option<String> {
             .find(|source| stem_of(source) == stem_of(name))
             .cloned()
     };
-    if let Some(recording) = hand.recording() {
-        let lane = ui::newest_review_cut()
-            .lanes
-            .iter()
-            .find(|lane| lane.name == recording)
-            .map(|lane| lane.src.clone());
-        if let Some(file) = lane.or_else(|| named(recording)) {
-            return Some(file);
-        }
+    if let Some(file) = hand.recording().and_then(named) {
+        return Some(file);
     }
     crate::ui::cut_folds::page_recordings()
         .iter()
@@ -203,7 +196,7 @@ pub fn press_paste(window: &adw::ApplicationWindow) -> String {
     let outcome = cut_copy::paste(
         &mut cut_,
         &mut hand,
-        crate::ui::cut_lane::paste_line_opt(),
+        crate::ui::cut_paste_line::paste_line_opt(),
         &path,
         file_seconds,
         &session,

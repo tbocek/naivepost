@@ -526,19 +526,16 @@ pub enum Badge {
     GreenBar,
     /// On the selection: clear it — nothing is removed (`clear-selection`, F2.6 S2).
     Selection,
-    /// On a cut lane: take the lane away.
-    CutLane,
     /// On an empty row: drop the row.
     EmptyRow,
     /// On an effect: put the effect down.
     Effect,
 }
 
-/// The five places, in the order the spec lists them.
-pub const BADGE_TARGETS: [Badge; 5] = [
+/// The four places, in the order the spec lists them.
+pub const BADGE_TARGETS: [Badge; 4] = [
     Badge::GreenBar,
     Badge::Selection,
-    Badge::CutLane,
     Badge::EmptyRow,
     Badge::Effect,
 ];
@@ -548,7 +545,6 @@ pub fn badge_action(badge: Badge) -> &'static str {
     match badge {
         Badge::GreenBar => "drop that scene",
         Badge::Selection => "clear the selection \u{2014} nothing is removed",
-        Badge::CutLane => "take this lane away",
         Badge::EmptyRow => "drop this row",
         Badge::Effect => "put this effect down",
     }

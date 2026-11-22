@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use crate::common;
 use common::seg;
-use naivepost::cut::{Cut, Fx, Seg};
+use naivepost::cut::Fx;
 use naivepost::cut_hear;
 use naivepost::narrate_preview as view;
 use naivepost::narrate_rules as rules;
@@ -206,35 +206,10 @@ fn sec_07_narrate_5_rules_s4_empty_text_is_an_answer_not_a_blank() {
 // --- clause 5: preview plays the cut, sound equals the render's ---------------------------------------------------
 
 /// §07-narrate#5-rules (`preview plays the cut, sound equals the render's`): the preview asks [`cut_hear`] the same
-/// two questions the render asks — which lanes are hushed here, what rate runs under this second.
+/// question the render asks — what rate runs under this second.
 #[test]
 fn sec_07_narrate_5_rules_s5_the_preview_hears_what_the_render_will_hear() {
-    let quiet = Seg {
-        s: 10.0,
-        e: 20.0,
-        quiet: vec!["mic.mkv".into()],
-        ..Default::default()
-    };
-    let plain = seg(30.0, 40.0);
-    let cut = Cut {
-        segs: vec![quiet.clone(), plain.clone()],
-        ..Default::default()
-    };
-
-    // Same scene, same answer as the owner gives it — and nothing outside every clip.
-    for t in [12.0, 19.9, 35.0, 45.0] {
-        let heard = view::lanes_heard(&cut, t);
-        let want: Vec<String> =
-            match cut_hear::scene_at(&cut.segs, t).and_then(|scene| cut.segs.get(scene)) {
-                Some(scene) => cut_hear::hush(scene).to_vec(),
-                None => Vec::new(),
-            };
-        assert_eq!(heard, want, "the preview hushed differently at {t}");
-    }
-    assert_eq!(view::lanes_heard(&cut, 12.0), vec!["mic.mkv".to_string()]);
-    assert!(view::lanes_heard(&cut, 45.0).is_empty());
-
-    // And the rate: one question, one owner, so a hurried clip is hurried in both.
+    // One question, one owner, so a hurried clip is hurried in both.
     let fast = vec![Fx {
         kind: "speed".into(),
         t: 10.0,

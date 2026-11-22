@@ -457,7 +457,7 @@ pub(crate) fn wire_zoom_drag(window: &adw::ApplicationWindow) {
         // snap to. Asked before the armed dispatch because this is the one left-button gesture on the panel; the
         // door answers `None` for every other press (anything armed or held, no travel, no box under the pointer),
         // so an armed drag still gets only the box the flow that owns it draws.
-        let at = crate::ui::cut_lane::paste_line();
+        let at = crate::ui::cut_paste_line::paste_line();
         // Measured on the picture, as the release is (F3.8 S3); the shown box goes back into the panel's px.
         let (from, to, fit) = crate::ui::cut_preview_frame::drag_on_picture(
             &win_update,
@@ -489,7 +489,7 @@ pub(crate) fn wire_zoom_drag(window: &adw::ApplicationWindow) {
             // Every placed box (caption, drawing, zoom) is measured on the PICTURE: the pointer is carried past the
             // letterbox bars and read against the picture's displayed size, the one mapping drawing, moving and
             // sizing share (F3.1, F3.4 S5, F3.5, F3.8 S3).
-            let at = crate::ui::cut_lane::paste_line();
+            let at = crate::ui::cut_paste_line::paste_line();
             let (from, to, fit) = crate::ui::cut_preview_frame::drag_on_picture(
                 &win_end,
                 (sx, sy),

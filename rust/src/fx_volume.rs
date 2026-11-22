@@ -119,9 +119,6 @@ pub struct Form {
     pub tout: f64,
     /// The curve's display name; [`fx_zoom::curve_stored`] decides what gets written.
     pub curve: String,
-    /// §1's new column, carried in by the page rather than typed: `""` is the whole bed, a lane's name that lane
-    /// only. Read off the press's seconds by [`lane_for_press`] and checked against the cut by [`lane_answer`].
-    pub lane: String,
 }
 
 /// F3.6 S3: the percent a stored gain is worth — 100 for untouched, 0 for silence, [`max_percent`] at the ceiling.
@@ -149,30 +146,8 @@ pub fn apply(form: &Form) -> Result<Fx, String> {
         tout,
         gain: gain_of_percent(form.percent),
         ease: fx_zoom::curve_stored(&form.curve).to_string(),
-        lane: form.lane.clone(),
         ..Default::default()
     })
-}
-
-/// §06-effects#1-record (`lane … "" = the whole bed; a lane's name = that lane only`): which lane a press works on.
-pub fn lane_for_press(lanes: &[crate::cut::Lane], t: f64, dur: f64) -> String {
-    let inside = |lane: &crate::cut::Lane| lane.at <= t && t + dur <= lane.at + lane.dur;
-    let mut names = lanes
-        .iter()
-        .filter(|lane| inside(lane))
-        .map(|lane| lane.name.clone());
-    match (names.next(), names.next()) {
-        (Some(one), None) => one,
-        _ => String::new(),
-    }
-}
-
-pub fn lane_answer(lanes: &[crate::cut::Lane], named: &str) -> String {
-    if lanes.iter().any(|lane| lane.name == named) {
-        named.to_string()
-    } else {
-        String::new()
-    }
 }
 
 // --- S5: what the page says -----------------------------------------------------------------------------------------

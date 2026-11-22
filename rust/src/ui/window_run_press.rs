@@ -605,7 +605,6 @@ pub(crate) fn wire_stop(
                 crate::ui::cut_review_play::clear();
             }
             crate::ui::cut_cut_play::pause_media();
-            crate::lane_hear::halt_all();
             crate::ui::cut_record_play::paint_transport(&window);
         }
         // S5: a stop inside Describe arms the next Prepare run to start over.

@@ -1,6 +1,6 @@
 //! F2.6 (Select) — `spec/05-cut.md` F2.6.
 
-use crate::cut::{Cut, Lane};
+use crate::cut::Cut;
 
 /// F2.6 S1: the tooltip on the drag area, naming what a press there does before a person tries it.
 pub const SURFACE_TIP: &str =
@@ -21,7 +21,7 @@ pub const READOUT_NONE: &str = "Selection: --:--.- \u{2013} --:--.-";
 pub const READOUT_PREFIX: &str = "Selection:";
 
 /// F2.6 S1: the ground a left-drag started on — every track area no control claimed: a picture row, a
-/// wave strip, a lane, the ruler, the empty part of the selection band, or the effects lane (which is the
+/// wave strip, the ground below the rows, the ruler, the empty part of the selection band, or the effects lane (which is the
 /// only one that refuses).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
@@ -29,8 +29,8 @@ pub enum Surface {
     PictureRow(usize),
     /// The wave strip under a row: that row's camera's own sound.
     WaveStrip,
-    /// A separate recording's lane: that one recording's sound.
-    Lane,
+    /// Below every row: ground with no recording on it (cut lanes stood here until 2026-11-22).
+    BelowRows,
     /// The ruler: ground that belongs to no row.
     Ruler,
     /// The empty part of the selection band, where a drag starts a new band.
@@ -73,7 +73,7 @@ pub fn draw(surface: Surface, recording: Option<&str>, from: f64, to: f64) -> Op
     let scope = match surface {
         Surface::PictureRow(row) => Scope::Footage { row },
         Surface::Ruler | Surface::SelectionBand => Scope::Footage { row: ANY_ROW },
-        Surface::WaveStrip | Surface::Lane => Scope::Sound {
+        Surface::WaveStrip | Surface::BelowRows => Scope::Sound {
             recording: recording?.to_string(),
         },
         Surface::FxLane => return None,
@@ -171,8 +171,8 @@ pub fn surface_at(y: f64, bands: &SurfaceBands, row_count: usize) -> Surface {
                         Surface::WaveStrip
                     };
                 }
-                // Past every drawn row: a separate recording's lane.
-                return Surface::Lane;
+                // Past every drawn row.
+                return Surface::BelowRows;
             }
         }
         // Zero-height rows: nothing to land on but the band.
@@ -206,7 +206,7 @@ pub fn grip_px(surface: Surface) -> f64 {
     match surface {
         Surface::PictureRow(_) => PIC_GRIP_PX,
         Surface::WaveStrip
-        | Surface::Lane
+        | Surface::BelowRows
         | Surface::Ruler
         | Surface::SelectionBand
         | Surface::FxLane => GRIP_PX,
@@ -247,18 +247,13 @@ pub fn part_at_reach(px: f64, from_px: f64, to_px: f64, grip_px: f64) -> Part {
 pub const SNAP_PX: f64 = 8.0;
 
 /// F2.6 S2: the landmarks a dragged end lands on — every border of the cut (what an end is nearly always
-/// aimed at), every recording's start and end, the ends of every effect's band, and the red line last.
-pub fn snap_marks(cut: &Cut, lanes: &[Lane], playhead: f64) -> Vec<f64> {
+/// aimed at), the ends of every effect's band, and the red line last. S2's recording ends are not among them:
+/// only a cut lane's ends ever were, and the lanes went 2026-11-22.
+pub fn snap_marks(cut: &Cut, playhead: f64) -> Vec<f64> {
     let mut marks: Vec<f64> = Vec::new();
     for seg in &cut.segs {
         marks.push(seg.s);
         marks.push(seg.e);
-    }
-    for lane in lanes {
-        marks.push(lane.at);
-        if lane.dur > 0.0 {
-            marks.push(lane.at + lane.dur);
-        }
     }
     for effect in &cut.fx {
         let (from, to) = effect.spans();

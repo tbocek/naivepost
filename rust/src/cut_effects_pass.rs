@@ -12,16 +12,11 @@ pub use crate::cut_speed_pass::{Answer, Reply};
 /// what has already been decided about it — a caption means it runs at 1, a rate means the picture is already moving —
 /// because both change what a decoration should be ("never zoom past captions").
 pub fn brief(clips: &Clips, speeds: &[(u32, f64)]) -> String {
-    brief_over(clips, speeds, &[], &[])
+    brief_over(clips, speeds, &[])
 }
 
-pub fn brief_over(
-    clips: &Clips,
-    speeds: &[(u32, f64)],
-    rows: &[String],
-    lanes: &[String],
-) -> String {
-    brief_with(clips, speeds, rows, lanes, &[])
+pub fn brief_over(clips: &Clips, speeds: &[(u32, f64)], rows: &[String]) -> String {
+    brief_with(clips, speeds, rows, &[])
 }
 
 /// [`brief_over`] with each clip's notes ([`clip_notes`]) under its line: who is on screen and what is said.
@@ -29,10 +24,9 @@ pub fn brief_with(
     clips: &Clips,
     speeds: &[(u32, f64)],
     rows: &[String],
-    lanes: &[String],
     notes: &[(u32, Vec<String>)],
 ) -> String {
-    let mut lines = crate::effect_overlap::brief_lines(rows, lanes)
+    let mut lines = crate::effect_overlap::brief_lines(rows)
         .into_iter()
         .collect::<Vec<_>>();
     lines.push(cut_captions::CLIPS_HEADER.to_string());

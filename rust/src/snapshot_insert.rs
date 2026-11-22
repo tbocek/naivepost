@@ -220,19 +220,15 @@ fn find_form_entry(window: &adw::ApplicationWindow, name: &str) -> gtk::Entry {
         .expect("the seconds entry is an entry")
 }
 
-/// The band's arithmetic behind the shot, for the log line: the lanes and the video's new length.
+/// The band's arithmetic behind the shot, for the log line: the segments and the video's new length.
 pub fn describe() -> String {
     let held = cut::Cut {
         segs: ui::review_cut_segs(),
-        lanes: ui::review_lanes(),
         ..Default::default()
     };
-    let lane_names: Vec<&str> = held.lanes.iter().map(|lane| lane.name.as_str()).collect();
     format!(
-        "{} segs, {} lane(s) [{}], {} s of video",
+        "{} segs, {} s of video",
         held.segs.len(),
-        held.lanes.len(),
-        lane_names.join(", "),
         cut_screen::cut_seconds(&held).round(),
     )
 }

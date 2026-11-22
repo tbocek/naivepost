@@ -109,13 +109,13 @@ pub fn clear_selection(window: &adw::ApplicationWindow) -> bool {
     had
 }
 
-/// F2.6 S2: drag one part of the band to `to` (session seconds) at `pps`. Snap marks are rebuilt each call from the cut, lanes and playhead. `Part::Outside` moves nothing (a new selection is S1's job).
+/// F2.6 S2: drag one part of the band to `to` (session seconds) at `pps`. Snap marks are rebuilt each call from the cut and playhead. `Part::Outside` moves nothing (a new selection is S1's job).
 pub fn nudge_selection(window: &adw::ApplicationWindow, part: cut_select::Part, to: f64, pps: f64) {
     let Some(band) = selection() else {
         return;
     };
-    let (cut_, lanes) = selection_snap_inputs(window);
-    let marks = cut_select::snap_marks(&cut_, &lanes, preview_playhead());
+    let cut_ = selection_snap_inputs(window);
+    let marks = cut_select::snap_marks(&cut_, preview_playhead());
     let moved = match part {
         cut_select::Part::Start => cut_select::resize(&band, false, to, &marks, pps),
         cut_select::Part::End => cut_select::resize(&band, true, to, &marks, pps),
@@ -136,15 +136,15 @@ pub fn nudge_selection(window: &adw::ApplicationWindow, part: cut_select::Part, 
 
 /// F2.6 S4: the verbs' state for the current band: Add/Split/Remove greyed for a sound selection, Copy and Insert re-aimed; `refresh_verb_buttons` reads this.
 pub fn selection_verbs(window: &adw::ApplicationWindow) -> cut_select::Verbs {
-    let (cut_, _) = selection_snap_inputs(window);
+    let cut_ = selection_snap_inputs(window);
     // "is there a recording to cut": a cut with no segment has nothing to split.
     let has_footage = !cut_.segs.is_empty();
     cut_select::verbs(selection().as_ref(), has_footage)
 }
 
 /// What this window can offer the snap-mark builder: the review-cut slot until the cut model round supplies a real `Cut`.
-fn selection_snap_inputs(_window: &adw::ApplicationWindow) -> (cut::Cut, Vec<cut::Lane>) {
-    let cut_ = WINDOW_PAGE.with(
+fn selection_snap_inputs(_window: &adw::ApplicationWindow) -> cut::Cut {
+    WINDOW_PAGE.with(
         |WindowPage {
              review_cuts: slots, ..
          }| {
@@ -154,9 +154,7 @@ fn selection_snap_inputs(_window: &adw::ApplicationWindow) -> (cut::Cut, Vec<cut
                 .map(|slot| slot.borrow().clone())
                 .unwrap_or_default()
         },
-    );
-    let lanes = cut_.lanes.clone();
-    (cut_, lanes)
+    )
 }
 
 /// F2.7: which of the three buttons is live, as (add, split, remove). Split stays live with no band (F2.6's `verbs()` says false): one border at the red line, right half in hand. With a band up, `verbs()` decides all three.
@@ -753,8 +751,8 @@ pub fn preview_volume() -> f64 {
 }
 
 /// F2.5: ask the hearing rules what this tick means and store it on this window's player. `cut_hear::mix_at` decides lanes, footage mute, loudness and speed; this lands `footage_muted` for the pipeline.
-pub fn apply_mix(segs: &[cut::Seg], lanes: &[cut::Lane], fx: &[cut::Fx], t: f64) -> cut_hear::Mix {
-    let mut mix = cut_hear::mix_at(segs, lanes, fx, t, preview_volume());
+pub fn apply_mix(segs: &[cut::Seg], fx: &[cut::Fx], t: f64) -> cut_hear::Mix {
+    let mut mix = cut_hear::mix_at(segs, fx, t, preview_volume());
     // F2.5 S6a: a quiet recording is played louder, on top of the slider and the cut's own gain, under the ceiling.
     let sources = crate::ui::window::session_handle().borrow().sources.clone();
     mix.gain = crate::preview_level::levelled(

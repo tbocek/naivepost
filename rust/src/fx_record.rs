@@ -25,7 +25,6 @@ pub enum Field {
     /// The `src` key: an svg's file.
     Source,
     Cam,
-    Lane,
     /// F3.13 (new): an audio shift's seconds.
     Delay,
     /// F3.13 (new): an audio shift's reach — every scene of its camera, or one.
@@ -49,7 +48,6 @@ pub fn uses(kind: EffectKind, field: Field) -> bool {
         F::Words => matches!(kind, K::Text | K::Label),
         F::Source => matches!(kind, K::Svg),
         F::Cam => matches!(kind, K::Zoom | K::AudioShift),
-        F::Lane => matches!(kind, K::Volume),
         F::Delay | F::Global => matches!(kind, K::AudioShift),
     }
 }
@@ -87,11 +85,10 @@ pub fn gain_ceiling() -> f64 {
     cut_hear::MAX_GAIN
 }
 
-/// §06-effects#1-record (`lane (new): "" = the whole bed; a lane's name = that lane only`): does this volume
-/// ride everything? Asked through [`Fx::lane`] so the empty string is read in one place. A kind with no `lane`
-/// row never rides the whole bed either — it rides nothing.
+/// §06-effects#1-record: does this effect ride the whole bed? Every volume does (a volume for one lane went with the
+/// cut lanes, 2026-11-22); another kind rides nothing.
 pub fn rides_whole_bed(fx: &Fx) -> bool {
-    fx.effect_kind() == Some(EffectKind::Volume) && fx.lane().is_none()
+    fx.effect_kind() == Some(EffectKind::Volume)
 }
 
 /// §06-effects#1-record (`text / src … the words | the file | – | the name`): the `text` key, which is a

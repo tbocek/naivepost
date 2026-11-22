@@ -1086,7 +1086,7 @@ pub use crate::ui::window_preview::{
     play_cut_button, play_recording_button, press_play_cut, press_play_recording,
     press_review_cuts, preview_player, preview_volume_scale, publish_preview_transport,
     register_preview_player_slot, review_cut_segs, review_cut_segs_count, review_cut_shift,
-    review_cuts_button, review_lanes, seed_review_cut, set_playhead, set_preview_state,
+    review_cuts_button, seed_review_cut, set_playhead, set_preview_state,
 };
 
 thread_local! {

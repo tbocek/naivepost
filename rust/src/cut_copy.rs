@@ -72,7 +72,7 @@ pub enum Take {
 pub fn copy(selection: Option<&Selection>) -> Take {
     let Some(band) = selection else {
         return Take::NothingSelected(
-            "select a stretch of the pictures or of a lane first \u{2014} \u{29c9} Copy takes the selection in hand",
+            "select a stretch of the pictures or of their sound first \u{2014} \u{29c9} Copy takes the selection in hand",
         );
     };
     // A drag may run either way (F2.6), so the length is measured before anything is compared with
@@ -229,7 +229,6 @@ pub fn lay_over(cut: &mut Cut, path: &str, hand: &Hand, at: f64, file_seconds: f
                     s: from,
                     e: to,
                     cam: seg.cam,
-                    quiet: seg.quiet.clone(),
                     ..piece.clone()
                 });
             }
@@ -269,15 +268,10 @@ pub fn file_seconds(cut: &Cut, filmed: &[Recording], hand: &Hand) -> f64 {
     let Some(recording) = recording else {
         return 0.0;
     };
-    let off = cut
-        .lanes
-        .iter()
-        .find(|lane| lane.name == recording.base)
-        .map_or(0.0, |lane| lane.off);
     timeline::local_at(
         hand.from,
         recording.start,
-        off,
+        0.0,
         timeline::shift_of(cut, &recording.base),
     )
     .max(0.0)

@@ -4,13 +4,13 @@
 //! one encode command looks like, how the clips join, when translation runs, what the mux carries, which
 //! sidecars exist per language, and when the stamp may be written.
 //!
-//! Ids cited: `P.eng.minClipSeconds` (0.5), `P.policy.gameVolume` (0.22), `P.eng.laneMinMixSeconds` (0.1),
+//! Ids cited: `P.eng.minClipSeconds` (0.5), `P.policy.gameVolume` (0.22),
 //! `P.eng.narrationMaxExtendSeconds` (4) and `tool:ffmpeg.encode` — the codec, preset and CRF arguments are
 //! ffmpeg's own numbers, which is why they are asserted as strings rather than measured.
 
 use crate::common;
 use common::entry_at as entry;
-use naivepost::cut::{Fx, Lane, Seg};
+use naivepost::cut::{Fx, Seg};
 use naivepost::produce_render as r;
 use naivepost::project::{self, Container, Produce, Subtitles};
 use naivepost::render_fx;
@@ -29,16 +29,6 @@ fn seg(s: f64, e: f64) -> Seg {
         s,
         e,
         ins: String::new(),
-        ..Default::default()
-    }
-}
-
-fn lane(name: &str, at: f64, dur: f64) -> Lane {
-    Lane {
-        name: name.to_string(),
-        src: "media/game.wav".to_string(),
-        at,
-        dur,
         ..Default::default()
     }
 }
@@ -156,7 +146,6 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         "16:9",
         |_| true,
         &[],
-        &[],
         (1920, 1080),
         true,
         naivepost::produce_render::unknown_footage,
@@ -181,7 +170,6 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         "source",
         |file| !file.contains("gone"),
         &[],
-        &[],
         (1920, 1080),
         true,
         naivepost::produce_render::unknown_footage,
@@ -204,7 +192,6 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         "source",
         |_| false,
         &[],
-        &[],
         (1920, 1080),
         true,
         naivepost::produce_render::unknown_footage,
@@ -220,7 +207,6 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         no_fx,
         "source",
         |_| true,
-        &[],
         &lost,
         (1920, 1080),
         true,
@@ -240,7 +226,6 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         "source",
         |_| true,
         &[],
-        &[],
         (1920, 1080),
         true,
         naivepost::produce_render::unknown_footage,
@@ -257,29 +242,11 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         "source",
         |_| true,
         &[],
-        &[],
         (1920, 1080),
         true,
         naivepost::produce_render::unknown_footage,
     );
     assert_eq!(clips[0].rate, 1.0);
-
-    // A lane the scene hears is on the clip; one it hushes is not.
-    let lanes = vec![lane("Music", 0.0, 30.0), lane("Game", 0.0, 30.0)];
-    let mut quiet = seg(0.0, 10.0);
-    quiet.quiet = vec!["Game".to_string()];
-    let (clips, _) = r::plan_clips(
-        &[quiet],
-        no_fx,
-        "source",
-        |_| true,
-        &lanes,
-        &[],
-        (1920, 1080),
-        true,
-        naivepost::produce_render::unknown_footage,
-    );
-    assert_eq!(clips[0].lanes, vec!["Music".to_string()]);
 
     assert_eq!(r::no_clip_log(), "no clip could be placed on a recording");
 }

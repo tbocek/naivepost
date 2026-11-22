@@ -161,7 +161,6 @@ fn sec_06_effects_9_s_the_preview_frames_what_the_render_frames() {
         "",
         |_| true,
         &[],
-        &[],
         (1920, 1080),
         true,
         render::unknown_footage,

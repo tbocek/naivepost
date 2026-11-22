@@ -14,22 +14,32 @@ fn check_the_probe_answers_or_refuses() {
         Some(path) => path,
         None => {
             // No ffmpeg to make one with: only the refusal half can be checked in this container.
-            let why = naivepost::cut_lanes::probe_duration("", "/no/such/file.mp4", &mut |_| ())
-                .expect_err("a missing file cannot answer a duration");
+            let why = naivepost::run_stages::probe_duration(
+                "",
+                std::path::Path::new("/no/such/file.mp4"),
+                &mut |_| (),
+            )
+            .expect_err("a missing file cannot answer a duration");
             assert!(why.contains("ffprobe"), "the refusal names the tool: {why}");
             return;
         }
     };
     let seconds =
-        naivepost::cut_lanes::probe_duration("", &media, &mut |line| println!("PROBE {line}"))
-            .expect("ffprobe reads a file ffmpeg just wrote");
+        naivepost::run_stages::probe_duration("", std::path::Path::new(&media), &mut |line| {
+            println!("PROBE {line}")
+        })
+        .expect("ffprobe reads a file ffmpeg just wrote");
     assert!(
         (seconds - 7.0).abs() < 0.6,
         "a 7-second clip probes back as ~7 s, got {seconds}"
     );
     // And the same door refuses loudly rather than answering 0 for a file that is not there.
-    let why = naivepost::cut_lanes::probe_duration("", "/no/such/file.mp4", &mut |_| ())
-        .expect_err("a missing file cannot answer a duration");
+    let why = naivepost::run_stages::probe_duration(
+        "",
+        std::path::Path::new("/no/such/file.mp4"),
+        &mut |_| (),
+    )
+    .expect_err("a missing file cannot answer a duration");
     assert!(why.contains("ffprobe"), "the refusal names the tool: {why}");
     let _ = std::fs::remove_file(&media);
 }

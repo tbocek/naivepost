@@ -47,9 +47,6 @@ pub struct Input<'a> {
     /// The selected voice: switching voices keeps every line and every setting and changes only the sound.
     pub voice: &'a str,
     pub fx: &'a [crate::cut::Fx],
-    /// The bed lanes the render mixes into its clips (§F5.2 S3), files included: a replaced bed file changes
-    /// what is heard without touching a single segment.
-    pub lanes: &'a [crate::cut::Lane],
     /// The footage frame the encoder is given (`Materials::src_shape`), which decides the frame box of every
     /// clip when the cut names no aspect. A different camera shape is a different picture.
     pub shape: (i32, i32),
@@ -122,7 +119,9 @@ impl<'a> Input<'a> {
             // wording folds into "the segments" — the effects drawn over them, the beds mixed under them and
             // the frame they are drawn onto. Order is fixed here, like the seven above.
             ("effects", hash_text(&effects_text(self.fx))),
-            ("beds", hash_text(&beds_text(self.lanes, &file_facts))),
+            // The bed lanes are gone (2026-11-22); their part stays as the hash of none, so a video made before is
+            // still up to date.
+            ("beds", hash_text("")),
             (
                 "frame",
                 hash_text(&format!("{}x{}", self.shape.0, self.shape.1)),
@@ -254,21 +253,8 @@ fn effects_text(fx: &[crate::cut::Fx]) -> String {
             "{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}\t{:?}\t{:?}\t{:?}\t{:?}\t{:.6}\t{}\t{:.6}\t{}\t{}\t{}\t{}\n",
             effect.kind, effect.t, effect.dur, effect.trans, effect.tout, effect.ease, effect.stay,
             effect.cx, effect.cy, effect.hf, effect.wf, effect.rate, effect.snd, effect.gain,
-            effect.text, effect.src, effect.cam, effect.lane
-        ));
-    }
-    text
-}
-
-/// The bed lanes: name, the file it plays plus that file's `(size, mtime)`, where it starts, where in the
-/// file it starts and how long it runs. A bed is read by the render, so its bytes weigh here as a source's do.
-fn beds_text(lanes: &[crate::cut::Lane], file_facts: &impl Fn(&Path) -> (u64, u64)) -> String {
-    let mut text = String::new();
-    for lane in lanes {
-        let (size, mtime) = file_facts(Path::new(&lane.src));
-        text.push_str(&format!(
-            "{}\t{}\t{}+{}\t{:.6}\t{:.6}\t{:.6}\n",
-            lane.name, lane.src, size, mtime, lane.at, lane.off, lane.dur
+            // The empty field where a volume's lane was (gone 2026-11-22), so a stamp made before still matches.
+            effect.text, effect.src, effect.cam, ""
         ));
     }
     text
@@ -322,7 +308,6 @@ pub fn gate_stamp(
         aspect: &cut.aspect,
         voice: voice.unwrap_or(""),
         fx: &cut.fx,
-        lanes: &cut.lanes,
         shape,
         rows: &cut.rows,
         shift: &cut.shift,

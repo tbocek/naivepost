@@ -193,17 +193,6 @@ pub fn press_badge(window: &adw::ApplicationWindow, badge: Badge, target: usize)
             ui::clear_selection(window);
             cut_verbs::badge_action(Badge::Selection).to_string()
         }
-        Badge::CutLane => {
-            let name = ui::newest_review_cut()
-                .lanes
-                .get(target)
-                .map(|lane| lane.name.clone())
-                .unwrap_or_default();
-            if name.is_empty() {
-                return format!("no lane at #{target} \u{2014} nothing to take away");
-            }
-            cut_folds::press_lane_cross(window, &name)
-        }
         Badge::EmptyRow => cut_folds::press_row_cross(window, target).unwrap_or_else(|| {
             "this row still has footage \u{2014} nothing to remove here".to_string()
         }),

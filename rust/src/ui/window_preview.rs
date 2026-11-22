@@ -48,10 +48,6 @@ pub fn review_cut_shift() -> std::collections::BTreeMap<String, f64> {
     newest_review_cut().shift
 }
 
-pub fn review_lanes() -> Vec<cut::Lane> {
-    newest_review_cut().lanes
-}
-
 pub fn preview_player() -> Player {
     WINDOW_PAGE.with(
         |WindowPage {

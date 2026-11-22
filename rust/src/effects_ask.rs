@@ -15,16 +15,11 @@ pub fn effects_system(context: &str) -> String {
 }
 
 pub fn user_message(clips: &Clips, speeds: &[(u32, f64)]) -> String {
-    user_message_over(clips, speeds, &[], &[])
+    user_message_over(clips, speeds, &[])
 }
 
-pub fn user_message_over(
-    clips: &Clips,
-    speeds: &[(u32, f64)],
-    rows: &[String],
-    lanes: &[String],
-) -> String {
-    user_message_with(clips, speeds, rows, lanes, &[])
+pub fn user_message_over(clips: &Clips, speeds: &[(u32, f64)], rows: &[String]) -> String {
+    user_message_with(clips, speeds, rows, &[])
 }
 
 /// [`user_message_over`] with each clip's notes under it ([`cut_effects_pass::clip_notes`]).
@@ -32,15 +27,12 @@ pub fn user_message_with(
     clips: &Clips,
     speeds: &[(u32, f64)],
     rows: &[String],
-    lanes: &[String],
     notes: &[(u32, Vec<String>)],
 ) -> String {
     let total: f64 = clips.clips().iter().map(|clip| clip.length).sum();
     let mut lines = vec![clip_pass_ask::footage_line(total, clips.clips().len())];
     lines.push(String::new());
-    lines.push(cut_effects_pass::brief_with(
-        clips, speeds, rows, lanes, notes,
-    ));
+    lines.push(cut_effects_pass::brief_with(clips, speeds, rows, notes));
     lines.push(String::new());
     lines.push(
         "Decorate only what needs it, and answer with those decorations and nothing else \u{2014} a cut that \
@@ -118,50 +110,38 @@ pub fn ask(
     attempt: u32,
     cancel: &dyn Fn() -> bool,
 ) -> Asked {
-    ask_named(tree, context, clips, speeds, &[], &[], attempt, cancel)
+    ask_named(tree, context, clips, speeds, &[], attempt, cancel)
 }
 
-/// [`ask`] with the session's camera rows and heard lanes named in the brief (§9).
-#[allow(clippy::too_many_arguments)] // the ask carries the brief's rows and lanes beside its clips
+/// [`ask`] with the session's camera rows named in the brief (§9).
+#[allow(clippy::too_many_arguments)] // the ask carries the brief's rows beside its clips
 pub fn ask_named(
     tree: &Tree,
     context: &str,
     clips: &Clips,
     speeds: &[(u32, f64)],
     rows: &[String],
-    lanes: &[String],
     attempt: u32,
     cancel: &dyn Fn() -> bool,
 ) -> Asked {
-    ask_noted(
-        tree,
-        context,
-        clips,
-        speeds,
-        rows,
-        lanes,
-        &[],
-        attempt,
-        cancel,
-    )
+    ask_noted(tree, context, clips, speeds, rows, &[], attempt, cancel)
 }
 
 /// [`ask_named`] with each clip's notes in the brief ([`cut_effects_pass::clip_notes`]).
-#[allow(clippy::too_many_arguments)] // the brief's rows, lanes and notes ride along
+#[allow(clippy::too_many_arguments)] // the brief's rows and notes ride along
 pub fn ask_noted(
     tree: &Tree,
     context: &str,
     clips: &Clips,
     speeds: &[(u32, f64)],
     rows: &[String],
-    lanes: &[String],
     notes: &[(u32, Vec<String>)],
     attempt: u32,
     cancel: &dyn Fn() -> bool,
 ) -> Asked {
     match clip_pass_ask::settings_with_address() {
         Ok(conf) => ask_at_noted(
-            tree, &conf, context, clips, speeds, rows, lanes, notes, attempt, cancel,
+            tree, &conf, context, clips, speeds, rows, notes, attempt, cancel,
         ),
         Err(reason) => Asked::failed(reason),
     }
@@ -177,20 +157,10 @@ pub fn ask_at(
     attempt: u32,
     cancel: &dyn Fn() -> bool,
 ) -> Asked {
-    ask_at_over(
-        tree,
-        conf,
-        context,
-        clips,
-        speeds,
-        &[],
-        &[],
-        attempt,
-        cancel,
-    )
+    ask_at_over(tree, conf, context, clips, speeds, &[], attempt, cancel)
 }
 
-#[allow(clippy::too_many_arguments)] // as [`ask_named`]: the brief's rows and lanes ride along
+#[allow(clippy::too_many_arguments)] // as [`ask_named`]: the brief's rows ride along
 pub fn ask_at_over(
     tree: &Tree,
     conf: &Conf,
@@ -198,7 +168,6 @@ pub fn ask_at_over(
     clips: &Clips,
     speeds: &[(u32, f64)],
     rows: &[String],
-    lanes: &[String],
     attempt: u32,
     cancel: &dyn Fn() -> bool,
 ) -> Asked {
@@ -209,7 +178,6 @@ pub fn ask_at_over(
         clips,
         speeds,
         rows,
-        lanes,
         &[],
         attempt,
         cancel,
@@ -224,7 +192,6 @@ pub fn ask_at_noted(
     clips: &Clips,
     speeds: &[(u32, f64)],
     rows: &[String],
-    lanes: &[String],
     notes: &[(u32, Vec<String>)],
     attempt: u32,
     cancel: &dyn Fn() -> bool,
@@ -245,7 +212,7 @@ pub fn ask_at_noted(
             system: &effects_system(context),
             user: &clip_pass_ask::with_context(
                 context,
-                &user_message_with(clips, speeds, rows, lanes, notes),
+                &user_message_with(clips, speeds, rows, notes),
             ),
             attempt,
             batch: clips.clone(),

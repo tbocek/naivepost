@@ -101,12 +101,6 @@ pub fn step(
     // S3: at a recording's end the line walks on; a camera still rolling keeps the line and the player re-cues.
     at = preview::walk_on(runs, at).unwrap_or(at);
     page.set_playhead(at);
-    // F2.5 S1-S6: the mix follows the line, once per tick, after the advance so it is for the second reached.
-    if let Some(mix) = page.mix_now(at) {
-        if let Some(root) = page.root() {
-            crate::lane_hear::tick(&mix, &page.cut().lanes, &root, at, &|line| log_line(line));
-        }
-    }
     let player = preview::Player {
         transport: crate::run::Transport {
             playing: true,
@@ -217,7 +211,7 @@ impl RecordingPreviewPage for WindowPage {
     }
     fn mix_now(&self, at: f64) -> Option<crate::cut_hear::Mix> {
         let cut = self.cut();
-        Some(ui::apply_mix(&cut.segs, &cut.lanes, &cut.fx, at))
+        Some(ui::apply_mix(&cut.segs, &cut.fx, at))
     }
     fn root(&self) -> Option<std::path::PathBuf> {
         ui::line_root()

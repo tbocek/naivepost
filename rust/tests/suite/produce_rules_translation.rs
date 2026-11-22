@@ -89,7 +89,6 @@ impl<'a> Mats<'a> {
         exec::Materials {
             exists: &exists_everything,
             fx_for: &no_fx,
-            lanes: &[] as &[naivepost::cut::Lane],
             src_shape: (1920, 1080),
             wav_of: &no_wav,
             source_file: &any_source,

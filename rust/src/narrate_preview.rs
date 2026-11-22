@@ -1,6 +1,6 @@
 //! F4.5 Preview the cut with narration — `spec/07-narrate.md` F4.5, steps S1–S6.
 
-use crate::cut::{Cut, Seg};
+use crate::cut::Seg;
 use crate::cut_hear;
 use crate::narrate_screen::AUDITION_LEAD_SECONDS;
 use crate::narration::Entry;
@@ -270,14 +270,6 @@ pub fn duck(line_speaking: bool, game_volume: f64) -> f64 {
         game_volume
     } else {
         1.0
-    }
-}
-
-/// S3 (`lanes and hushes follow the cut`): which recordings this second hears.
-pub fn lanes_heard(cut: &Cut, t: f64) -> Vec<String> {
-    match cut_hear::scene_at(&cut.segs, t).and_then(|scene| cut.segs.get(scene)) {
-        Some(scene) => cut_hear::hush(scene).to_vec(),
-        None => Vec::new(),
     }
 }
 

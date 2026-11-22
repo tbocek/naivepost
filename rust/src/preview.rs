@@ -231,7 +231,3 @@ pub fn playback_failure(page: &str, reason: &str) -> String {
 pub fn playback_status(page: &str) -> String {
     format!("{page} would not play \u{2014} see log")
 }
-
-pub fn mix_lane_failure(base: &str, reason: &str) -> String {
-    format!("!!! preview: {base} will not play \u{2014} {reason}")
-}

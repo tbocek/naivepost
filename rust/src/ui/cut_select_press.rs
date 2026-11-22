@@ -3,7 +3,6 @@
 use adw::prelude::*;
 use gtk4 as gtk;
 
-use crate::cut::Cut;
 use crate::cut_select::{self, Part, Surface};
 use crate::timeline;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
@@ -145,31 +144,12 @@ fn row_of(geo: &Geometry, y_px: f64) -> usize {
 }
 
 /// The sound scope for a surface, resolved through live state: a wave strip names the camera of the row it
-/// hangs under, a lane names the separate recording stacked there.
-pub fn sound_scope(geo: &Geometry, surface: Surface, cut_: &Cut, y_px: f64) -> Option<String> {
+/// hangs under.
+pub fn sound_scope(geo: &Geometry, surface: Surface, y_px: f64) -> Option<String> {
     match surface {
         Surface::WaveStrip => camera_for_row(geo.row_count, row_of(geo, y_px)),
-        // A lane press names the recording stacked at THAT y: the lanes are drawn in the order the cut
-        // lists them, one row each, starting under the last camera row.
-        Surface::Lane => {
-            let index = cut_
-                .lanes
-                .len()
-                .saturating_sub(1)
-                .min(lane_row_at(geo, y_px));
-            cut_.lanes.get(index).map(|lane| lane.name.clone())
-        }
         _ => None,
     }
-}
-
-/// Which lane row (0-based, in the cut's own order) a y below the last camera row falls in.
-fn lane_row_at(geo: &Geometry, y_px: f64) -> usize {
-    let row_px = crate::fx_lane::lane_height_px(1).max(1.0);
-    if y_px < geo.bands.fx.0 {
-        return 0;
-    }
-    ((y_px - geo.bands.fx.0) / row_px).floor().max(0.0) as usize
 }
 
 /// Remember where this window's drag started, in session seconds.
@@ -313,8 +293,7 @@ pub fn update(window: &adw::ApplicationWindow, x_px: f64, y_px: f64) {
         return;
     }
     let surface = cut_select::keep_started_surface(Some(drag.surface), geo.surface_at(y_px));
-    let cut_ = ui::newest_review_cut();
-    let recording = sound_scope(&geo, surface, &cut_, y_px);
+    let recording = sound_scope(&geo, surface, y_px);
     ui::draw_selection(window, surface, recording.as_deref(), drag.from, at);
 }
 
@@ -326,10 +305,9 @@ pub fn end(window: &adw::ApplicationWindow) {
     cut_view::repaint_page(window);
 }
 
-/// The recording name a wave-strip or lane selection is scoped to.
+/// The recording name a wave-strip selection is scoped to.
 pub fn recording_for_surface(surface: Surface, y_px: f64) -> Option<String> {
-    let cut_ = ui::newest_review_cut();
-    sound_scope(&Geometry::of(), surface, &cut_, y_px)
+    sound_scope(&Geometry::of(), surface, y_px)
 }
 
 /// Attach this window's selection drag to the PAINTED band and store it for a test to fire.

@@ -777,7 +777,6 @@ fn closed_up(segs: Vec<Seg>, from: f64, to: f64) -> Vec<Seg> {
                 && !seg.split
                 && last.cam == seg.cam
                 && last.mute == seg.mute
-                && last.quiet == seg.quiet
                 && last.lane == seg.lane
                 && last.rate == seg.rate;
             if meets && alike {

@@ -63,7 +63,7 @@ fn check_the_mute_change_logs_one_line_naming_its_reason(app: &adw::Application)
 
     // Tick 1: the line moves under the silent scene. That is a CHANGE — the player started unmuted — so
     // exactly one line, and it names the scene as the cause.
-    let first = ui::apply_mix(&silent, &[], &[], 1.0);
+    let first = ui::apply_mix(&silent, &[], 1.0);
     assert!(
         first.footage_muted,
         "the mix says the footage is silent here"
@@ -86,7 +86,7 @@ fn check_the_mute_change_logs_one_line_naming_its_reason(app: &adw::Application)
     // Ticks 2..6 under the SAME answer: nothing changed, so the log must not grow. This is the half that
     // makes it "one line per change" rather than one per 100 ms tick.
     for tick in 2..=6 {
-        ui::apply_mix(&silent, &[], &[], tick as f64);
+        ui::apply_mix(&silent, &[], tick as f64);
     }
     let after_steady: Vec<String> = log()
         .into_iter()
@@ -124,7 +124,7 @@ fn check_the_mute_change_logs_one_line_naming_its_reason(app: &adw::Application)
         !naivepost::ui::preview_sound::card_holds_for_test(&window, &heard, 3.0),
         "no card, so a silence there can only be the scene's own"
     );
-    ui::apply_mix(&heard, &[], &[], 1.0);
+    ui::apply_mix(&heard, &[], 1.0);
     assert!(
         !ui::preview_player().footage_muted,
         "a plain scene hears the footage, so the next mute has to name a cause"
@@ -143,7 +143,7 @@ fn check_the_mute_change_logs_one_line_naming_its_reason(app: &adw::Application)
         heard_before_card, 1,
         "the step back to a hearing scene was itself the un-mute, and said so once"
     );
-    ui::apply_mix(&card, &[], &[], 2.0);
+    ui::apply_mix(&card, &[], 2.0);
     assert!(
         ui::preview_player().footage_muted,
         "the card's mute reached the player the rest of the app reads"
@@ -159,7 +159,7 @@ fn check_the_mute_change_logs_one_line_naming_its_reason(app: &adw::Application)
     );
     // Back to a plain heard scene with no card: that un-mute is announced too, and once only — the same
     // rule that kept five steady ticks silent, read from the other side.
-    ui::apply_mix(&heard, &[], &[], 3.0);
+    ui::apply_mix(&heard, &[], 3.0);
     let heard_again: Vec<String> = log()
         .into_iter()
         .filter(|line| line.contains("is heard again"))
@@ -256,27 +256,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s2_the_prev
         RAN_FAILURE.load(Ordering::SeqCst),
         "the failing-pipeline check ran"
     );
-}
-
-/// The mix-lane half: the sentence a dropped lane says, pinned against the door the log now carries. The
-/// failure itself (a spawn of a program that is not there) is what
-/// tests/suite/f2_5_lane_pipelines.rs already drives through `lane_hear::apply_for_test`; what was missing, and
-/// what codehalter named, was that the program ever used §8's sentence for it — so this pins that the door
-/// `lane_hear::apply_with` calls is the spec's own, naming the recording.
-#[test]
-fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s2_a_lane_that_drops_is_named()
-{
-    common::pin_private_cwd();
-    let base = "2026-09-16 17-26-20";
-    let said = preview::mix_lane_failure(base, "no such file");
-    assert_eq!(
-        said,
-        format!("!!! preview: {base} will not play \u{2014} no such file"),
-        "the lane's own sentence names the recording that dropped out"
-    );
-    // And it is a different failure from a page that will not play at all: §0's local, specific failure.
-    assert_ne!(said, preview::playback_status("Cut"));
-    assert!(said.starts_with("!!! preview:"), "the log's own prefix");
 }
 
 /// The `Seg` import is what the card segments above are built from; this keeps the card-reason door honest

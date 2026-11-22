@@ -57,7 +57,6 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
 fn cut_of() -> cut::Cut {
     cut::Cut {
         segs: ui::review_cut_segs(),
-        lanes: ui::review_lanes(),
         ..Default::default()
     }
 }

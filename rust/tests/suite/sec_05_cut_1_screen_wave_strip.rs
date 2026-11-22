@@ -108,8 +108,6 @@ fn sec_05_cut_1_screen_the_wave_strip_draws_the_rows_own_sound() {
         watched_row: None,
         row_count: 1,
         shift: Default::default(),
-        lanes: Vec::new(),
-        lane_plates: Vec::new(),
         thumbs: Vec::new(),
         line: 0.0,
     };

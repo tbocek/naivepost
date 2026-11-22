@@ -55,7 +55,7 @@ fn is_insert(clip: &Seg, _effect: &Fx) -> bool {
 }
 
 /// The records of the band's `scene` whose bars wear the tail at the line (the one the effects lane has always read,
-/// `cut_lane::paste_line`): what the band paints
+/// `cut_paste_line::paste_line`): what the band paints
 /// (`cut_tracks_draw::draw_effects_lane`) and what a check reads ([`on_band`]).
 pub fn owed(scene: &crate::ui::cut_tracks::Scene) -> Vec<usize> {
     let cut = Cut {
@@ -68,7 +68,7 @@ pub fn owed(scene: &crate::ui::cut_tracks::Scene) -> Vec<usize> {
             tail_open(
                 &cut,
                 *index,
-                crate::ui::cut_lane::paste_line(),
+                crate::ui::cut_paste_line::paste_line(),
                 &scene.recordings,
             )
         })

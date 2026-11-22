@@ -635,46 +635,16 @@ pub fn title_svg(words: &str, w: i32, h: i32) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-/// §9 (`A volume SHOULD carry `lane`: "" the whole bed (today), or one lane's name, gained before the mix`): a cue's reach and graph place as ONE pair. A naming cue acts on one recording before the mix; an unnamed one is the bed, after it. The render (`render_fx::all_gain_cues`) and preview (`cut_hear::mix_at`) both take their halves from here.
+/// One volume over a clip, in the clip's seconds: the whole bed's gain, before the narration.
 pub struct Cue {
     pub from: f64,
     pub to: f64,
     pub gain: f64,
     pub fin: f64,
     pub fout: f64,
-    pub lane: String,
 }
 
-impl Cue {
-    /// [`crate::effect_overlap::gained_before_the_mix`]: a cue naming one lane runs before the lanes are summed.
-    pub fn before_the_mix(&self) -> bool {
-        crate::effect_overlap::gained_before_the_mix(&self.as_effect())
-    }
-
-    /// [`crate::effect_overlap::gain_reaches`]: does this cue touch the lane named `lane`? Asked per clip, so a duck on a lane nobody hears is not work.
-    pub fn reaches(&self, lane: &str) -> bool {
-        crate::effect_overlap::gain_reaches(&self.as_effect(), lane)
-    }
-
-    /// [`crate::effect_overlap::gain_reaches_the_clip`]: whether it acts on a clip hearing exactly `heard`; a card's own sound is gained (a whole-bed cue needs no heard lane).
-    pub fn reaches_the_clip(&self, heard: &[String]) -> bool {
-        crate::effect_overlap::gain_reaches_the_clip(&self.as_effect(), heard)
-    }
-
-    /// The cue as the record it came from, so §9's reach predicates have one wording in plan and encode.
-    pub fn as_effect(&self) -> Fx {
-        Fx {
-            kind: "volume".to_string(),
-            t: self.from,
-            dur: (self.to - self.from).max(0.0),
-            gain: self.gain,
-            lane: self.lane.clone(),
-            ..Default::default()
-        }
-    }
-}
-
-/// Every volume cue, including lane-naming ones; [`gain_cues`] is the bed's half, split via [`Cue::before_the_mix`].
+/// Every volume cue over a clip.
 pub fn all_gain_cues(fx: &[Fx], sess_s: f64, rate: f64, length: f64) -> Vec<Cue> {
     if length <= 0.0 || rate <= 0.0 {
         return Vec::new();
@@ -705,7 +675,6 @@ pub fn all_gain_cues(fx: &[Fx], sess_s: f64, rate: f64, length: f64) -> Vec<Cue>
             } else {
                 0.0
             },
-            lane: effect.lane().unwrap_or_default().to_string(),
         });
     }
     out
