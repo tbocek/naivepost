@@ -98,15 +98,27 @@ pub fn add(sel: Option<&Selection>, segs: &[Seg], snap_points: &[f64]) -> Outcom
         ));
     }
 
-    let start = snap_end(band.start, snap_points);
-    let end = snap_end(band.end, snap_points);
-    // Snapping may walk the two ends onto each other; a zero-length band keeps nothing.
-    if end - start < cut_rules::floor(Floor::Remove) {
+    // Each end snaps on its own, and two ends within reach of one point both walk onto it: what is kept is the snapped
+    // band where it is a scene, else the band with one end snapped, else the band as drawn (first rewrite: the two
+    // ends met at one point and a 1.5 s selection was refused as "1.5 s selected, a scene is 1 s or more").
+    let snapped = (
+        snap_end(band.start, snap_points),
+        snap_end(band.end, snap_points),
+    );
+    let floor = cut_rules::floor(Floor::Keep);
+    let Some((start, end)) = [
+        snapped,
+        (snapped.0, band.end),
+        (band.start, snapped.1),
+        (band.start, band.end),
+    ]
+    .into_iter()
+    .find(|(from, to)| to - from >= floor) else {
         return Outcome::Refused(format!(
-            "nothing to add: {} selected, a scene is 1 s or more",
-            crate::tools::tenths(band.length())
+            "nothing to add: {} after snapping to the nearest edges, a scene is 1 s or more",
+            crate::tools::tenths(snapped.1 - snapped.0)
         ));
-    }
+    };
 
     let row = match band.scope {
         Scope::Footage { row } => row,
