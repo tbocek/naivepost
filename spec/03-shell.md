@@ -326,7 +326,7 @@ No request count to set: each server is given one of the app's requests at a tim
 
 ```mermaid
 flowchart LR
-  T(["Test on a box"]) --> R["reads what is TYPED"] --> SP["spinner"] --> V["✓ / ✗ · verdict as tooltip"] --> L["mirrored into the main log as “settings: …”"]
+  T(["Test on a box"]) --> R["reads what is TYPED"] --> SP["spinner"] --> V["✓ / ✗ · verdict as tooltip"] --> L["mirrored into the main log as “settings: …”; the dialog's own log opens on a failure and never folds itself (first rewrite: a passing verdict folded a log the person had opened)"]
   ALL(["Test All"]) --> LLM["LLM · one completion, thinking off, 16 tokens, 60 s"]
   ALL --> VIS["LLM vision · a 48×48 red square · reply must contain “red” · 120 s"]
   ALL --> DEC["Decision · the text gate's own request, one picture twice · judge_text must say nothing changed · 120 s"]

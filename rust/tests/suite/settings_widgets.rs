@@ -175,10 +175,34 @@ fn check_press_reads_the_typed_value(app: &adw::Application) {
     ui::entry(&window, "ffmpeg")
         .expect("the ffmpeg row has its value box")
         .set_text(typed);
+    // The person opened the dialog's log: a passing verdict leaves it open (2026-11-21: folded it shut).
+    fn walk(node: &gtk4::Widget, name: &str) -> Option<gtk4::Widget> {
+        if node.widget_name() == name {
+            return Some(node.clone());
+        }
+        let mut child = node.first_child();
+        while let Some(kid) = child {
+            if let Some(found) = walk(&kid, name) {
+                return Some(found);
+            }
+            child = kid.next_sibling();
+        }
+        None
+    }
+    let log = gtk4::Window::list_toplevels()
+        .into_iter()
+        .find_map(|top| walk(&top, "settings-log-expander"))
+        .and_then(|w| w.downcast::<gtk4::Expander>().ok())
+        .expect("the dialog's log");
+    log.set_expanded(true);
     ui::test_button(&window, "ffmpeg")
         .expect("the ffmpeg row has a Test button")
         .emit_clicked();
     crate::common::settle();
+    assert!(
+        ui::dialog_log_open(),
+        "a passing Test does not fold the log the person opened"
+    );
 
     let badge = ui::badge(&window, "ffmpeg").expect("the ffmpeg row has a badge");
     assert_eq!(

@@ -331,7 +331,11 @@ impl Dialog {
             .borrow_mut()
             .push(line.clone(), verdict.is_ok());
         self.paint_log();
-        self.log_expander.set_expanded(self.test_log.borrow().open);
+        // It may open itself, never close: a log the person opened stays open through the next verdict that passed
+        // (first rewrite: every verdict set it to the log's own state, so a passing test folded it shut).
+        if self.test_log.borrow().open {
+            self.log_expander.set_expanded(true);
+        }
         // And the same line goes to the main log, where it is read after this dialog is gone (§5).
         crate::ui::window::log_line(&line);
     }
