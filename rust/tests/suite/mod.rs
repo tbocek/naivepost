@@ -682,6 +682,7 @@ pub(crate) mod _sec_12_walk_back_fixture;
 mod f0_12_two_folders_one_file_name;
 mod f0_13_a_refused_model_list_says_why;
 mod f0_13_settings_are_written_whole;
+mod f0_13_the_video_test_asks_with_the_typed_key;
 mod f0_14_profiles_ask_before_dropping_edits;
 mod f0_14_s7_a_locked_context_says_why;
 mod f0_2_the_run_button_is_not_a_video_play;
