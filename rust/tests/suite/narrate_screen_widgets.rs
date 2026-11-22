@@ -152,7 +152,10 @@ fn sec_07_narrate_1_screen_s6_the_row_says_where_the_line_ends_and_whether_that_
     // The end is where the line stops speaking (2026-11-22): its start (the clip's head, 60 s, plus 4 s into it) plus
     // how long it speaks — the page's estimate before the take exists, the take's own length after. A session second,
     // as the row's own time entry reads. First rewrite: the line's start, "01:04.0 – 01:04.0 (~)", take or no take.
-    assert_eq!(page::status(&spoken, false, 2.5), RowStatus::Estimated(66.5));
+    assert_eq!(
+        page::status(&spoken, false, 2.5),
+        RowStatus::Estimated(66.5)
+    );
     assert_eq!(
         page::status_line(page::status(&spoken, false, 2.5)),
         "\u{2013} 01:06.5 (~)"
