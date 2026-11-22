@@ -219,6 +219,12 @@ impl Tree {
             .join("transcript.fixed.tsv")
     }
 
+    /// The words of one source's fixed transcript written as its script writes them (F1.8 S4a): `start\theard\twritten`.
+    pub fn script_spelling_tsv(&self, source: &str) -> PathBuf {
+        self.transcript_source_dir(source)
+            .join("script_spelling.tsv")
+    }
+
     /// …or the recorder's, which is commentary rather than somebody's speech (§1).
     pub fn commentary_fixed_tsv(&self, source: &str) -> PathBuf {
         self.transcript_source_dir(source)

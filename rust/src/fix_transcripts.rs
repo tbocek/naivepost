@@ -727,6 +727,57 @@ pub enum Reply {
 }
 
 /// S4: the source's own fixed files.
+/// S4a: `lines` with each word the project's script writes otherwise written its way ([`crate::script_spelling`]), and
+/// each change with the second of its line. A project without a script keeps its lines as they are.
+pub fn script_spelled(
+    tree: &Tree,
+    lines: &[Line],
+) -> (Vec<Line>, Vec<(f64, crate::script_spelling::Change)>) {
+    let context = crate::project::load(tree.dir())
+        .map(|project| project.context)
+        .unwrap_or_default();
+    let Some(speller) = crate::script_spelling::Speller::from_context(&context) else {
+        return (lines.to_vec(), Vec::new());
+    };
+    let mut changes = Vec::new();
+    let spelled = lines
+        .iter()
+        .map(|line| {
+            let (text, changed) = speller.respell(&line.text);
+            changes.extend(changed.into_iter().map(|change| (line.start, change)));
+            Line {
+                text,
+                ..line.clone()
+            }
+        })
+        .collect();
+    (spelled, changes)
+}
+
+/// The record of S4a's respellings beside the fixed lines, so they can be read and checked; none, no file.
+fn write_spelling_record(
+    tree: &Tree,
+    source: &str,
+    changes: &[(f64, crate::script_spelling::Change)],
+) -> Result<(), String> {
+    let path = tree.script_spelling_tsv(source);
+    if changes.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        return Ok(());
+    }
+    let mut text = String::from("start\theard\twritten\n");
+    for (start, change) in changes {
+        text.push_str(&format!(
+            "{start:.2}\t{}\t{}\n",
+            change.heard, change.written
+        ));
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|why| format!("{}: {why}", parent.display()))?;
+    }
+    std::fs::write(&path, text).map_err(|why| format!("{}: {why}", path.display()))
+}
+
 pub fn write_fixed(
     tree: &Tree,
     source: &str,
@@ -738,6 +789,10 @@ pub fn write_fixed(
         true => tree.commentary_fixed_tsv(source),
         false => tree.transcript_fixed_tsv(source),
     };
+    // S4a: the words the script writes otherwise, written its way, and the list of them beside the lines.
+    let (spelled, changes) = script_spelled(tree, lines);
+    let lines = spelled.as_slice();
+    write_spelling_record(tree, source, &changes)?;
     textfmt::write_lines(lines, &tsv)?;
     let mut written = vec![tsv];
     if is_video {

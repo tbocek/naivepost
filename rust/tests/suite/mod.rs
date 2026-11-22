@@ -455,6 +455,7 @@ mod run_stages_park;
 mod sample_play_wire_widgets;
 mod save_as;
 mod save_as_widgets;
+mod script_spelling;
 mod sd_cancel_on_stop;
 mod seam_retries;
 mod sec05_cut_2_model_base;

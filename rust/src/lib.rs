@@ -198,6 +198,7 @@ pub mod run;
 pub mod run_stages;
 pub mod runqueue;
 pub mod save_as;
+pub mod script_spelling;
 pub mod seam_retries;
 pub mod separate;
 pub mod separate_media;
