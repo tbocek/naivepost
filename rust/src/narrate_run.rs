@@ -252,6 +252,37 @@ impl Outcome {
     }
 }
 
+/// §07 F4.1 S4: where a run's record lands on the page: its lines for the clips it was `asked` to write, and for
+/// every other clip the lines the page holds now, in time order. A line typed into another clip while the model
+/// answered stands (first rewrite: the record taken at the press replaced everything).
+pub fn landed_over(
+    record: &crate::narration::Narration,
+    now: &[crate::narration::Entry],
+    asked: &[(f64, f64)],
+) -> crate::narration::Narration {
+    let in_asked = |entry: &crate::narration::Entry| {
+        asked
+            .iter()
+            .any(|(s, e)| (entry.s - s).abs() < 1e-6 && (entry.e - e).abs() < 1e-6)
+    };
+    let mut entries: Vec<crate::narration::Entry> = record
+        .entries
+        .iter()
+        .filter(|entry| in_asked(entry))
+        .cloned()
+        .collect();
+    entries.extend(now.iter().filter(|entry| !in_asked(entry)).cloned());
+    entries.sort_by(|a, b| {
+        (a.s, a.at)
+            .partial_cmp(&(b.s, b.at))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    crate::narration::Narration {
+        entries,
+        ..record.clone()
+    }
+}
+
 #[cfg(test)]
 mod smoke {
     use crate::narration::Narration;

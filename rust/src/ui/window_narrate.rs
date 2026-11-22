@@ -421,11 +421,25 @@ pub(crate) fn run_narrate_with(
     let captions_only = plan.captions_only;
     let on_note = {
         let window = window.clone();
+        let asked = clips.clone();
         move |note: NarrateNote| match note {
             NarrateNote::Streaming(written, of) => show_narrate_progress(&window, written, of),
             NarrateNote::Written(record, written, of) => {
                 // Whether this run's first job closed, i.e. whether lines were written before a stop (§F4.1 S7).
                 WINDOW_PAGE.with(|page| page.narrate_wrote.set(written > 0));
+                // The run writes the clips it was asked for; every other clip keeps what the page holds NOW, so a
+                // line typed while the model answered stands (first rewrite: the worker's record from the press
+                // replaced the whole narration, typing included).
+                let record = narrate_run::landed_over(
+                    &record,
+                    &crate::ui::narrate_page::read_state().entries,
+                    &asked,
+                );
+                if let Some(tree) = narrate_session_tree() {
+                    if let Err(error) = narration::save(&record, &tree) {
+                        ui::log_line(&format!("!!! could not write narration.json -- {error}"));
+                    }
+                }
                 crate::ui::narrate_page::publish_lines(record.entries.clone());
                 if let Some(held) = WINDOW_PAGE.with(
                     |WindowPage {
