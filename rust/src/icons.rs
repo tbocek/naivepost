@@ -110,6 +110,8 @@ pub const NAMED_SYMBOLIC_ICONS: &[&str] = &[
     "edit-clear-all-symbolic",
     "zoom-out-symbolic",
     "zoom-in-symbolic",
+    // The sources list's 🎞 clip switch (03 §4).
+    "insert-object-symbolic",
 ];
 
 /// Which of [`NAMED_SYMBOLIC_ICONS`] the themes in `icons_dir` cannot resolve, in list order.
