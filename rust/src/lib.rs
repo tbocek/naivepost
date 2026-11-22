@@ -92,6 +92,7 @@ pub mod lane_hear;
 pub mod layout;
 pub mod llm_budget;
 pub mod llm_cache;
+pub mod llm_live;
 pub mod llm_request;
 pub mod llm_stream_leg;
 pub mod llm_tool_refusal_leg;

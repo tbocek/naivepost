@@ -320,7 +320,7 @@ pub mod window_doors;
 mod window_effect_item;
 pub mod window_log;
 pub(crate) mod window_logs;
-mod window_narrate;
+pub(crate) mod window_narrate;
 /// §F0.1–§F0.12 / §05-cut#1-screen / §06-effects#2.
 mod window_page_box;
 /// §F2.1–§F2.3 / §F2.5 S6 / §F2.8–§F2.9 — the preview player and the review cut: the named widget

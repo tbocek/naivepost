@@ -740,6 +740,32 @@ pub(crate) fn set_narrate_stage(window: &adw::ApplicationWindow, stage: &str, pu
     }
 }
 
+/// The narration call's live reading ([`crate::llm_live`]) on the bar, in place of "thinking about it" while that is
+/// still the stage; the pulse is left as it is. From a worker it is carried to the window's thread first.
+pub fn live_reading(reading: crate::llm_live::Reading) {
+    if crate::ui::background::on_worker() {
+        crate::ui::background::on_window_thread(move || live_reading(reading));
+        return;
+    }
+    let Some(window) = crate::ui::window::built_window() else {
+        return;
+    };
+    let thinking = WINDOW_PAGE.with(
+        |WindowPage {
+             narrate_stage: cell,
+             ..
+         }| *cell.borrow() == STAGE_THINKING,
+    );
+    if !thinking {
+        return;
+    }
+    if let Some(bar) = ui::find_widget_by_name(window.upcast_ref(), "run-progress")
+        .and_then(|w| w.downcast::<gtk::ProgressBar>().ok())
+    {
+        bar.set_text(Some(&crate::llm_live::line(STAGE_THINKING, &reading)));
+    }
+}
+
 /// Whether the run's bar pulsed at any point, the fact §F4.1 S3 asks for and GTK cannot read back.
 /// Set by [`set_narrate_stage`] when it stands the pulse timer.
 pub fn narrate_pulsed() -> bool {

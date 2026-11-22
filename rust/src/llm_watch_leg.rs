@@ -33,6 +33,10 @@ pub struct Probe {
     /// The text the stream carried since the watch last looked, each piece with whether it is reasoning: what §4's
     /// heartbeat counts and quotes. First rewrite: only arrival was told, so every minute said "nothing yet".
     written: std::sync::Mutex<Vec<(String, bool)>>,
+    /// How much thinking and how much answer the stream carried so far, for the run's live reading
+    /// ([`crate::llm_live`]); never drained.
+    thought_bytes: AtomicU64,
+    answered_bytes: AtomicU64,
 }
 
 impl Probe {
@@ -55,6 +59,12 @@ impl Probe {
 
     /// Text the reply carried: the answer, or (`reasoning`) the thinking sent alongside it.
     pub fn wrote(&self, text: &str, reasoning: bool) {
+        let counter = if reasoning {
+            &self.thought_bytes
+        } else {
+            &self.answered_bytes
+        };
+        counter.fetch_add(text.len() as u64, Ordering::Relaxed);
         if let Ok(mut written) = self.written.lock() {
             written.push((text.to_string(), reasoning));
         }
@@ -66,6 +76,14 @@ impl Probe {
             .lock()
             .map(|mut written| std::mem::take(&mut *written))
             .unwrap_or_default()
+    }
+
+    /// The thinking and the answer the stream carried so far, in bytes.
+    pub fn carried(&self) -> (usize, usize) {
+        (
+            self.thought_bytes.load(Ordering::Relaxed) as usize,
+            self.answered_bytes.load(Ordering::Relaxed) as usize,
+        )
     }
 
     /// When the most recent byte arrived; `None` when none has.
@@ -177,6 +195,7 @@ pub fn guarded<T: Send + 'static>(
     // The watch still looks four times per heartbeat (§4); ⏹ is read between its looks, far more often.
     let look = poll_wait();
     let mut looked = std::time::Instant::now();
+    let mut read_out = std::time::Instant::now();
     loop {
         match receiver.recv_timeout(look.min(crate::server_leg::LET_GO_POLL)) {
             Ok(answer) => return answer,
@@ -190,6 +209,19 @@ pub fn guarded<T: Send + 'static>(
         }
         if cancelled() {
             return stopped();
+        }
+        // The run's live reading: how far the call has got, every few seconds, for a step that shows one.
+        if read_out.elapsed() >= crate::llm_live::EVERY {
+            read_out = std::time::Instant::now();
+            let (thought, answered) = probe.carried();
+            crate::llm_live::publish(
+                &liveness.step,
+                &crate::llm_live::Reading {
+                    thought,
+                    answered,
+                    seconds: clock.origin.elapsed().as_secs(),
+                },
+            );
         }
         if looked.elapsed() < look {
             continue;
