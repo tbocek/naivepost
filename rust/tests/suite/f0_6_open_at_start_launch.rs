@@ -262,6 +262,7 @@ fn scenario_handed(app: &adw::Application) {
     record(1, |slot| slot.conf_before = rendered(&paths));
     note_root(1, &root);
     ui::window::clear_logs_for_test();
+    fresh_start(app);
     // What gio would hand `connect_open` after parsing the command line: the folders, in the order given.
     let handed = vec![first, root.join("second.naivepost")];
     naivepost::ui::launch::open_at_start(app, &handed);
@@ -283,6 +284,7 @@ fn scenario_remembered(app: &adw::Application) {
     record(2, |slot| slot.conf_before = rendered(&paths));
     note_root(2, &root);
     ui::window::clear_logs_for_test();
+    fresh_start(app);
     naivepost::ui::launch::open_at_start(app, &[]);
     remember_sources(2, app, &paths);
 }
@@ -303,6 +305,7 @@ fn scenario_session(app: &adw::Application) {
     settings::save(&paths, &Conf::default()).expect("conf with no pairs");
     note_root(3, &root);
     ui::window::clear_logs_for_test();
+    fresh_start(app);
     naivepost::ui::launch::open_at_start(app, &[]);
     remember_sources(3, app, &paths);
 }
@@ -315,6 +318,7 @@ fn scenario_blank(app: &adw::Application) {
     let paths = config_home();
     settings::save(&paths, &Conf::default()).expect("conf with no pairs");
     ui::window::clear_logs_for_test();
+    fresh_start(app);
     naivepost::ui::launch::open_at_start(app, &[]);
     let left: Vec<String> = std::fs::read_dir(&root)
         .expect("root readable")
@@ -458,4 +462,13 @@ fn f0_6_s4_nothing_to_open_is_a_blank_session_and_writes_nothing() {
         "the launch wrote into the folder it started from: {:?}",
         got.root_after_launch
     );
+}
+
+/// Each scenario is a launch of its own: no window of an earlier one is still open (a window that is would make this
+/// one a second launch, which presents it and opens nothing, F0.6 S5).
+fn fresh_start(app: &adw::Application) {
+    for window in app.windows() {
+        window.close();
+    }
+    crate::common::settle();
 }

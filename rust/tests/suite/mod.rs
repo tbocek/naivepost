@@ -687,6 +687,7 @@ mod f0_14_profiles_ask_before_dropping_edits;
 mod f0_14_s7_a_locked_context_says_why;
 mod f0_2_the_run_button_is_not_a_video_play;
 mod f0_3_s3_stop_reaches_the_call_on_the_wire;
+mod f0_6_s5_a_second_launch_brings_the_window_forward;
 mod f0_9_s4_a_launch_moves_old_folder_names;
 mod f0_profile_save_keeps_the_project_s_produce_edits;
 mod f1_10_s3_a_dead_server_is_asked_one_join_only;

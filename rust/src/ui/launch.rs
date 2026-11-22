@@ -60,6 +60,16 @@ pub fn icons_for_launch(exe: &Path, cwd: &Path) -> Option<PathBuf> {
 
 /// Which project this launch opens (F0.6), decided by [`startup::decide`]. The root is the start folder, which S2 keys its remembered project by and S3 looks for the working copy in. A blank session loads empty and writes nothing; an unreadable folder opens blank (F0.9 will say why).
 pub fn open_at_start(app: &adw::Application, handed: &[PathBuf]) {
+    // A second launch reaches the running app: its window comes forward and nothing moves under it, a run least of
+    // all (first rewrite: a second window was built and the open folder moved under the first one's run). A folder
+    // handed in is named, for Open to take when the person chooses to.
+    if let Some(window) = app.windows().into_iter().next() {
+        window.present();
+        if let Some(path) = handed.first() {
+            ui::window::log_line(&already_open_line(path));
+        }
+        return;
+    }
     let root = std::env::current_dir().unwrap_or_default();
     // Environment is read here and handed to settings.rs as strings, keeping its tests off the real `$HOME`.
     let paths = settings_paths();
@@ -176,4 +186,12 @@ pub fn launch_migration(dir: &Path) -> Vec<String> {
     let mut lines = crate::migrate::log_lines(&moved);
     lines.extend(failures);
     lines
+}
+
+/// What a second launch handed a folder says: the window stays on its project, Open is the way over.
+pub fn already_open_line(path: &Path) -> String {
+    format!(
+        ">>> naivepost is already open -- {} was not opened over it; Open it from the header to switch",
+        path.display()
+    )
 }
