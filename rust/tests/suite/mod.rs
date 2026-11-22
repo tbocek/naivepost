@@ -182,6 +182,7 @@ mod f1_1_where_it_runs_the_window_shows_the_run;
 mod f1_2_separate_media;
 mod f1_3_decode;
 mod f1_3_run_path;
+mod f1_4_silences_are_measured_only_when_asked;
 mod f1_5_align_path;
 mod f1_6_frames_run;
 mod f1_6_s6_text_gate;

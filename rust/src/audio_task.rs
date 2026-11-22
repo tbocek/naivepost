@@ -681,6 +681,35 @@ fn diar_file_ask(
     diar_answer(&parse_json(&body)?)
 }
 
+/// A recording's quiet stretches (`separate_media::spans`), measured the first time they are asked and kept for the
+/// second asker; never measured when nothing asks.
+pub struct QuietStretches {
+    program: String,
+    wav: std::path::PathBuf,
+    measured: std::cell::OnceCell<Vec<crate::asr::Silence>>,
+}
+
+impl QuietStretches {
+    pub fn new(program: String, wav: std::path::PathBuf) -> Self {
+        QuietStretches {
+            program,
+            wav,
+            measured: std::cell::OnceCell::new(),
+        }
+    }
+
+    pub fn get(&self) -> &[crate::asr::Silence] {
+        self.measured.get_or_init(|| {
+            crate::separate_media::spans(&self.program, &self.wav).unwrap_or_default()
+        })
+    }
+
+    /// Whether anything asked yet.
+    pub fn measured(&self) -> bool {
+        self.measured.get().is_some()
+    }
+}
+
 /// The `asr` [`crate::transcribe::run`] wants: this source's `words.json` document out.
 #[allow(clippy::too_many_arguments)]
 pub fn transcribe_asr<'a, L>(
@@ -690,7 +719,7 @@ pub fn transcribe_asr<'a, L>(
     model: &'a str,
     language: &'a str,
     duration: f64,
-    silences: &'a [crate::asr::Silence],
+    silences: &'a QuietStretches,
     log: &'a mut L,
 ) -> impl FnOnce() -> Result<WordsDoc, String> + 'a
 where
@@ -704,7 +733,7 @@ where
             duration,
             model,
             language,
-            silences,
+            silences.get(),
             asr_ask(tree, paths, source, model, language),
         )?;
         for line in &outcome.logs {
@@ -1017,16 +1046,17 @@ pub fn transcribe_source(
     let align_lines: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
     let diar_lines: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
     // §F1.4 S2/§F1.5 S2: the quiet stretches of THIS recording, measured once and handed to both
-    // chunking steps so one definition of "quiet" moves both the ASR's cuts and the aligner's windows.
-    let silences = crate::separate_media::spans(
-        &crate::separate_media::program(&conf.ffmpeg),
-        &tree.voice16k_wav(source),
-    )
-    .unwrap_or_default();
+    // chunking steps so one definition of "quiet" moves both the ASR's cuts and the aligner's windows. Measured
+    // only when one of them runs: a recording whose words are on disk asks neither (review Prepare #11; first
+    // rewrite: every recording was read through silencedetect on every ▶).
+    let silences = QuietStretches::new(
+        crate::separate_media::program(&conf.ffmpeg),
+        tree.voice16k_wav(source),
+    );
     let held = Some(tree.clone());
     // Borrowed, not moved: the aligner's closure and the ASR's both need them, and `transcribe::run`
     // calls the ASR first, so whichever were moved would leave the other holding nothing.
-    let silences_ref: &[crate::asr::Silence] = &silences;
+    let silences_ref = &silences;
     let held_ref = &held;
     let align = |doc: &crate::requests::WordsDoc| match aligners.first() {
         None => crate::transcribe::Align::None,
@@ -1037,7 +1067,7 @@ pub fn transcribe_source(
                 source,
                 duration,
                 language,
-                silences_ref,
+                silences_ref.get(),
                 &chunks,
                 &doc.words,
                 &doc.text,
