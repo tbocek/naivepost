@@ -916,6 +916,11 @@ pub fn running() -> bool {
     RUNNING.with(|slot| slot.borrow().is_some())
 }
 
+/// The line the running preview waits on a take for (S2's pause), if any.
+pub fn waiting_on() -> Option<usize> {
+    RUNNING.with(|slot| slot.borrow().as_ref().and_then(Preview::waiting_line))
+}
+
 /// S6: freeze or thaw BOTH players. `None` = no preview, so the press starts one; thawing `false` means nothing was held, so it re-cues.
 pub fn hold_paused(hold: bool) -> Option<bool> {
     RUNNING.with(|slot| slot.borrow_mut().as_mut().map(|p| p.set_paused(hold)))
@@ -1008,6 +1013,14 @@ pub fn seek(
             }
             return;
         };
+        // A jump ends the take that was speaking and any wait for one: the next tick speaks whatever line the new
+        // second is in, from that second's offset (first rewrite: the old take talked on over the new picture, and a
+        // take that landed after the jump pulled the picture back to its line's start).
+        if preview.waiting.take().is_some() {
+            preview.paused = false;
+        }
+        end_child(preview.voice.take());
+        preview.speaking = None;
         let was_held = preview.paused;
         preview.frozen = snapped;
         let gain = narrate_preview_media::bed_gain(

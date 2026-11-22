@@ -347,6 +347,7 @@ mod model_exchange_log_live;
 mod model_list;
 mod model_list_and_tests_f9;
 mod model_roles;
+mod narrate_10_a_jump_while_playing;
 mod narrate_call;
 mod narrate_call_flow;
 mod narrate_data_files;
