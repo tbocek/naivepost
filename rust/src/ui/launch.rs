@@ -78,6 +78,12 @@ pub fn open_at_start(app: &adw::Application, handed: &[PathBuf]) {
         opened.kind(),
         opened.path().display()
     );
+    // F0.9 S4 at launch as on Open: old folder names move before anything is read (first rewrite: only Open
+    // migrated, so a project opened at start read its frames and transcripts from where they no longer are).
+    let migrated = match &opened {
+        startup::Opened::Blank { .. } => Vec::new(),
+        named => launch_migration(named.path()),
+    };
     // §8 [F0.9]: a legacy `out_dir` is reported via `load_report`.
     let (project, load_lines) = match &opened {
         startup::Opened::Blank { .. } => (project::Project::default(), Vec::new()),
@@ -87,7 +93,7 @@ pub fn open_at_start(app: &adw::Application, handed: &[PathBuf]) {
     ui::window::build_window_at(app, &project, "", opened.path()).present();
     let remembered = remember_launch(paths.as_ref(), &conf, &root, &opened);
     // §7: register with the desktop unless this is a build cache or Flatpak; the lines wait in `note_startup` until a window exists.
-    let mut startup_lines = Vec::new();
+    let mut startup_lines = migrated;
     if let (Some(paths), Some(exe)) = (paths.as_ref(), std::env::current_exe().ok()) {
         let mut databases = icons::Databases::new();
         let (log, commands) = machine_store::register_with_desktop(
@@ -156,4 +162,18 @@ fn settings_paths() -> Option<settings::Paths> {
         None,
         var("XDG_DATA_HOME").as_deref(),
     )
+}
+
+/// F0.9 S4's folder moves on `dir`, as Open runs them, and the lines that say what moved or would not.
+pub fn launch_migration(dir: &Path) -> Vec<String> {
+    if !dir.is_dir() {
+        return Vec::new();
+    }
+    let (mut moved, mut failures) = crate::migrate::pass_one(dir);
+    let (two, fail_two) = crate::migrate::pass_two(dir);
+    moved.extend(two);
+    failures.extend(fail_two);
+    let mut lines = crate::migrate::log_lines(&moved);
+    lines.extend(failures);
+    lines
 }
