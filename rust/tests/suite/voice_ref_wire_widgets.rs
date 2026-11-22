@@ -386,10 +386,13 @@ fn take_controls_round(window: &adw::ApplicationWindow, tree: &Tree) {
     // than against a number this test hopes for.
     ui::narrate_band::set_red_bar(0.0);
     let held = ui::read_state().takes;
+    // The walk starts at the first take at or after the red bar, which after the − above is where the cut-out stretch
+    // ended, not 0:00 (the check passed only while the band's scale was still settling and the − took half a second).
+    let (queued, _) = naivepost::narrate_screen::take_queue(&held, 0.0, f64::MAX);
     let want = naivepost::narrate_details::playing_takes(
         held.len(),
         held.iter().map(|(from, to)| to - from).sum(),
-        0.0,
+        queued.first().map_or(0.0, |span| span.0),
     );
     play.emit_by_name::<()>("clicked", &[]);
     settle();
