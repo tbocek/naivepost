@@ -211,6 +211,14 @@ fn locate(fx: &[cut::Fx], target: &Target) -> Option<usize> {
     effect_rules::find_by_value(fx, &record.kind, record.t)
 }
 
+/// Whether an answer from `window`'s form may land: only the app's newest window owns the cut a form writes into.
+/// An answer still inside its typing pause when Open or New built another window lands nothing (first rewrite: it
+/// landed in the new window's cut, through a target the new window's own form had not set yet, and the new form's
+/// first answer then added a second copy).
+fn answers_here(window: &adw::ApplicationWindow) -> bool {
+    crate::ui::window_policy::built_window().is_none_or(|newest| &newest == window)
+}
+
 /// Land one valid answer of the `kind` form: `effect` replaces the target's record, or is added when the form has
 /// none yet. `said` goes on the status line. Returns `false` when no form of that kind is open.
 pub(crate) fn land(
@@ -219,6 +227,9 @@ pub(crate) fn land(
     effect: cut::Fx,
     said: &str,
 ) -> bool {
+    if !answers_here(window) {
+        return false;
+    }
     let Some(mut target) = target().filter(|target| target.kind == kind) else {
         return false;
     };
@@ -263,6 +274,9 @@ pub(crate) fn land_placed(
     placed: cut_insert::Placement,
     said: &str,
 ) -> bool {
+    if !answers_here(window) {
+        return false;
+    }
     let Some(mut target) = target().filter(|target| target.kind == kind) else {
         return false;
     };
