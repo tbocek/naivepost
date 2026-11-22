@@ -285,6 +285,84 @@ pub fn corrected(cut: &Cut, row: i32, lag: f64) -> Cut {
     out
 }
 
+/// The seconds `camera`'s take answers for on its row: from its start (0 for the row's first take, so a shift
+/// still reaches back to the video's first second) to the next take's start on the same row.
+pub fn take_span(cameras: &[Camera], camera: &Camera) -> (f64, f64) {
+    let mut starts: Vec<f64> = cameras
+        .iter()
+        .filter(|other| other.row == camera.row)
+        .map(|other| other.start)
+        .collect();
+    starts.sort_by(f64::total_cmp);
+    let first = starts.first().copied().unwrap_or(camera.start);
+    let from = if (camera.start - first).abs() < 1e-9 {
+        0.0
+    } else {
+        camera.start
+    };
+    let to = starts
+        .iter()
+        .copied()
+        .find(|start| *start > camera.start + 1e-9)
+        .unwrap_or(f64::INFINITY);
+    (from, to)
+}
+
+/// [`in_force`] over the scenes of row `row` whose middle falls in `from..to`.
+pub fn in_force_over(cut: &Cut, row: i32, from: f64, to: f64) -> Option<f64> {
+    let delays: Vec<f64> = cut
+        .segs
+        .iter()
+        .filter(|seg| !seg.is_insert() && crate::cut_cam::scene_row(seg) == row && seg.e > seg.s)
+        .filter(|seg| {
+            let mid = (seg.s + seg.e) / 2.0;
+            from <= mid && mid < to
+        })
+        .map(|seg| crate::fx_audio_shift::delay_at(&cut.segs, &cut.fx, row, (seg.s + seg.e) / 2.0))
+        .collect();
+    let Some(first) = delays.first().copied() else {
+        return Some(0.0);
+    };
+    delays
+        .iter()
+        .all(|delay| (delay - first).abs() < 0.05)
+        .then_some(first)
+}
+
+/// [`corrected`] over `from..to` only: the row's shifts placed in those seconds give way to one at `from`, and a
+/// later take's own shifts stand. A take that does not run to the end hands its seconds back at `to`: the shift in
+/// force there before is placed again, so the take after keeps what it had.
+pub fn corrected_over(cut: &Cut, row: i32, lag: f64, from: f64, to: f64) -> Cut {
+    let after = to
+        .is_finite()
+        .then(|| crate::fx_audio_shift::delay_at(&cut.segs, &cut.fx, row, to));
+    let mut out = cut.clone();
+    out.fx.retain(|fx| {
+        !(crate::fx_audio_shift::is_shift(fx) && fx.cam == row && fx.t >= from && fx.t < to)
+    });
+    let shift = |t: f64, delay: f64| Fx {
+        kind: crate::fx_audio_shift::KIND.to_string(),
+        t,
+        dur: crate::fx_audio_shift::MARK_SECONDS,
+        delay,
+        reach: crate::fx_audio_shift::REACH_ON.to_string(),
+        cam: row,
+        ..Default::default()
+    };
+    // A shift of nought from the video's start is no shift: nothing is written, as [`corrected`] writes nothing.
+    if lag.abs() >= 0.0005 || from > 0.0 {
+        out.fx.push(shift(from, lag));
+    }
+    if let Some(after) = after {
+        if !out.fx.iter().any(|fx| {
+            crate::fx_audio_shift::is_shift(fx) && fx.cam == row && (fx.t - to).abs() < 1e-9
+        }) {
+            out.fx.push(shift(to, after));
+        }
+    }
+    out
+}
+
 fn seconds(value: f64) -> String {
     format!("{value:+.1}s")
 }
@@ -469,9 +547,13 @@ pub fn check(
         };
         let speakers = speakers_for(&camera.stem, people, said);
         let found = measure(&moved, said, camera.start, &speakers);
-        let verdict = decide(found.as_ref(), in_force(&out, camera.row));
+        // A row may hold several takes one after another: each answers for its own seconds, from its start to the
+        // next take's on that row (first rewrite: each file's verdict replaced the whole row's shifts, so the last
+        // take measured won for all of them).
+        let (from, to) = take_span(cameras, camera);
+        let verdict = decide(found.as_ref(), in_force_over(&out, camera.row, from, to));
         if let Verdict::Shift { lag, .. } = verdict {
-            out = corrected(&out, camera.row, lag);
+            out = corrected_over(&out, camera.row, lag, from, to);
         }
         lines.push(line_for(&camera.stem, &verdict));
     }

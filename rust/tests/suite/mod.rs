@@ -697,6 +697,7 @@ mod f2_11_the_scroll_ends_where_the_folded_tape_does;
 mod f2_14_s2a_a_run_hears_every_recording_it_shows;
 mod f2_14_s2b_the_passes_land_onto_the_cut_on_screen;
 mod f2_14_s3b_a_card_at_a_join_is_asked_in_both_arms;
+mod f2_16_two_takes_on_a_row_keep_their_own_shifts;
 mod f2_4_the_zoom_buttons_say_what_they_do;
 mod f2_7_add_over_a_laid_over_insert;
 mod f2_7_the_add_snap_reads_the_row_s_recording;
