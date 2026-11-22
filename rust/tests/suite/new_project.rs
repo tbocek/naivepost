@@ -80,7 +80,7 @@ fn f0_8_s3_a_session_with_something_in_it_is_confirmed_first() {
         "the first paragraph is the spec's own: {detail}"
     );
     assert!(
-        detail.contains("jan.naivepost stays on disk as it is, with everything it has written -- this session simply stops being it."),
+        detail.contains("jan.naivepost stays on disk as it is, with everything it has written \u{2014} this session simply stops being it."),
         "{detail}"
     );
     assert_eq!(new_project::QUESTION, "Start a new project?");
