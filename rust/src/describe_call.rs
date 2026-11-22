@@ -27,8 +27,11 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
     let tasks = project
         .sources
         .iter()
-        .filter(|source| source.footage)
+        // The row's place among ALL the project's rows, as the frames stage numbers it: the clock helpers
+        // (`describe_scale::clock_start`, `alongside`) read it so (first rewrite: counted among footage rows only, so a
+        // microphone listed before a camera put the camera on the microphone's clock).
         .enumerate()
+        .filter(|(_, source)| source.footage)
         .map(|(index, source)| crate::run_stages::Task {
             label: format!(
                 "describing {}",
