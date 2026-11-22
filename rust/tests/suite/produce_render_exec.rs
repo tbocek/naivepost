@@ -2064,3 +2064,38 @@ fn f5_2_s6_a_stop_that_ends_the_encoder_is_a_stop() {
         }
     }
 }
+
+/// F5.2 S4: a full render takes out the sidecars of languages it no longer carries, as ▶ on the languages alone
+/// does; the session's own sheet stays. First rewrite: an unticked language's `final.fr.srt` stood on.
+#[test]
+fn f5_2_s4_a_full_render_takes_out_unticked_languages() {
+    let (tree, run) = run_over(
+        "s4-unticked",
+        vec![common::seg(0.0, 10.0)],
+        vec![],
+        Default::default(),
+        "",
+    );
+    let video = tree.final_video("mp4");
+    let dir = video.parent().expect("the produce folder").to_path_buf();
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["final.fr.srt", "final.fr.vtt", "final.other.srt"] {
+        std::fs::write(dir.join(name), b"1\n00:00:00,000 --> 00:00:01,000\nhi\n").unwrap();
+    }
+    let spy = Spy::new();
+    spy.run(
+        &run,
+        &tree,
+        &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+        None,
+    );
+    assert!(
+        !dir.join("final.fr.srt").exists(),
+        "French is not ticked: its sheet goes"
+    );
+    assert!(!dir.join("final.fr.vtt").exists(), "and its web copy");
+    assert!(
+        dir.join("final.other.srt").exists(),
+        "a sheet no known language names stays"
+    );
+}

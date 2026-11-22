@@ -264,6 +264,17 @@ pub fn language_code(given: &str) -> String {
         .map_or_else(|| given.to_string(), |(code, _, _)| code.to_string())
 }
 
+/// The languages Settings knows (its subtitle list, else the built-in three): what Produce ticks from, and what a
+/// render may find a sheet of beside the video.
+pub fn known_languages() -> Vec<Language> {
+    languages_or_built_in(
+        &crate::settings::from_environment()
+            .and_then(|paths| crate::settings::read(&paths).ok())
+            .map(|conf| conf.subtitle_languages)
+            .unwrap_or_default(),
+    )
+}
+
 /// The name a language is asked for and said by (`de` answers `German`); an unknown one keeps its code.
 pub fn language_name(code: &str) -> String {
     BUILT_IN_LANGUAGES

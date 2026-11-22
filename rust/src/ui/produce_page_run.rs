@@ -76,12 +76,7 @@ pub fn press_produce_run(window: &adw::ApplicationWindow) -> String {
 
 /// The subtitle languages the app knows, as the render tags its tracks with them.
 fn known_languages() -> Vec<crate::roles::Language> {
-    crate::roles::languages_or_built_in(
-        &crate::settings::from_environment()
-            .and_then(|paths| crate::settings::read(&paths).ok())
-            .map(|conf| conf.subtitle_languages)
-            .unwrap_or_default(),
-    )
+    crate::roles::known_languages()
 }
 
 /// F5.3 S2b: the words half as an up-to-date video gets it, then the subtitles brought to the ticked languages

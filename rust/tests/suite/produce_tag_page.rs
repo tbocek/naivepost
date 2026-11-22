@@ -484,7 +484,8 @@ fn press_play(window: &adw::ApplicationWindow) -> String {
         .to_string()
 }
 
-/// Check A: the real ▶ reaches S5 and `produce/final.html` comes back with both tracks.
+/// Check A: the real ▶ reaches S5 and `produce/final.html` comes back with the tracks the video carries; a sheet
+/// of a language no longer ticked is taken out.
 fn check_press_writes_the_tag_page(root: &Path) {
     let tree = session(root);
     write_cut(&tree);
@@ -512,12 +513,17 @@ fn check_press_writes_the_tag_page(root: &Path) {
     let own_at = body
         .find(r#"<track src="final.vtt" srclang="en" default>"#)
         .unwrap_or_else(|| panic!("the own-language default track is missing: {body}"));
-    let de_at = body
-        .find(r#"<track src="final.de.vtt" srclang="de">"#)
-        .unwrap_or_else(|| panic!("the German track is missing: {body}"));
+    // German is not ticked: the earlier render's German sheet goes with this full render, so the page lists no track
+    // the video was not made with (2026-11-22: it stood on and the page listed it). The order of several tracks is
+    // the pure check's (`f5_5_s5_the_page_is_the_bare_tag_with_every_vtt_on_disk`).
+    let _ = own_at;
     assert!(
-        own_at < de_at,
-        "the video's own language comes first: {body}"
+        !tree.final_vtt(Some("de")).exists(),
+        "the unticked language's sheet is gone"
+    );
+    assert!(
+        !body.contains("final.de.vtt"),
+        "and the page lists no German track: {body}"
     );
     let logs = ui::window::window_logs();
     assert!(

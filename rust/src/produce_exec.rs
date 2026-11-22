@@ -430,6 +430,17 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         &scratch,
         &sheet_sides,
     );
+    crate::produce_subtitles_run::clear_unticked_sidecars(
+        &tree.final_video(container_ext(settings)),
+        &crate::roles::known_languages()
+            .into_iter()
+            .map(|language| language.code)
+            .collect::<Vec<String>>(),
+        &crate::produce_subtitles::track_languages(
+            &mats.cues.session_language,
+            &mats.cues.languages,
+        ),
+    );
 
     let mut cues = Cues {
         all: Vec::new(),
