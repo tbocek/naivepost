@@ -143,8 +143,9 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
         let picture_y = bands.first_picture + bands.row_height / 2.0;
         let ruler_y = (bands.ruler.0 + bands.ruler.1) / 2.0;
 
-        // F2.12 S6: a double left click on the card holds it, and Insert becomes Edit.
-        real_double_click(&band, x_of(14.0), picture_y, 1);
+        // F2.12 S6: a double left click on the card holds it, and Insert becomes Edit. A spliced card is drawn as a
+        // marker at its second (13 s), so the click lands there, not in the seconds after it.
+        real_double_click(&band, x_of(13.0) + 1.0, picture_y, 1);
         let held = ui::cut_hand::held_clip().unwrap_or_else(|| {
             panic!(
                 "a real double click on the card held it (status \"{}\")",
@@ -159,18 +160,14 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
         );
         real_key(&window, "Escape");
         assert!(ui::cut_hand::held_kind().is_none(), "Esc put the card down");
-        // ...and a right click holds it on its first press.
-        real_click(&band, x_of(14.0), picture_y, 3);
+        // ...and a right click holds nothing: the right button takes an insert out from its plate (§06 §2), and
+        // here, on the pictures, it does neither.
+        real_click(&band, x_of(13.0) + 1.0, picture_y, 3);
         assert_eq!(
-            ui::cut_hand::held_clip().map(|seg| seg.ins).as_deref(),
-            Some("assets/tier.svg"),
-            "a real right click on the card held it (status \"{}\")",
+            ui::cut_hand::held_clip(),
+            None,
+            "a real right click held nothing (status \"{}\")",
             status(&window)
-        );
-        real_key(&window, "Escape");
-        assert!(
-            ui::cut_hand::held_kind().is_none(),
-            "Esc put the card down again"
         );
 
         // §1: the wheel over the transport bar steps the line one frame a notch.
