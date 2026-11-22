@@ -268,6 +268,40 @@ fn produce_round(_app: &adw::Application) {
         widget_in(&window, "image-make-base-0").is_none(),
         "and does not offer Make base on the picture that already is the base"
     );
+    // Review Produce #7: each image-row edit is kept on the session's record, and the last picture out leaves
+    // the row empty on purpose: the record says so, and neither the page nor the merge fills it again.
+    assert_eq!(
+        ui::produce_page::kept_publish().map(|kept| kept.frames.len()),
+        Some(1),
+        "the add was kept on the session's record"
+    );
+    ui::produce_page_presses::press_remove_image(&window, 0);
+    let kept = ui::produce_page::kept_publish().expect("the removal was kept");
+    assert!(
+        kept.frames.is_empty(),
+        "the emptied row was kept empty: {:?}",
+        kept.frames
+    );
+    assert!(
+        kept.images_cleared,
+        "and the record says it was emptied on purpose"
+    );
+    let on_disk = naivepost::project::Publish {
+        frames: vec!["frame:5.0".to_string()],
+        ..Default::default()
+    };
+    let merged = ui::produce_snapshot::merge_publish(Some(kept.clone()), &on_disk);
+    assert!(
+        merged.frames.is_empty(),
+        "an earlier run's frames do not refill a row emptied on purpose: {:?}",
+        merged.frames
+    );
+    click_and_pick(&window, "add-image-button", None, "again");
+    let kept = ui::produce_page::kept_publish().expect("the add was kept");
+    assert!(
+        !kept.images_cleared,
+        "a picture added again ends the empty row"
+    );
     RAN_IMAGES.store(true, Ordering::SeqCst);
     window.close();
     settle();

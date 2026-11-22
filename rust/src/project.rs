@@ -371,6 +371,11 @@ pub struct Publish {
     pub prompt: String,
     pub negative: String,
     pub description: String,
+    /// The person emptied the image row: the thumbnail is drawn from the instruction alone, and nothing fills the
+    /// row again until they add a picture (first rewrite: an empty row was read as "never set", and the page, the
+    /// merge and the next run each refilled it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub images_cleared: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -413,6 +418,7 @@ impl Default for Publish {
             prompt: String::new(),
             negative: String::new(),
             description: String::new(),
+            images_cleared: false,
         }
     }
 }
@@ -597,6 +603,7 @@ pub(crate) struct RawPublish {
     prompt: String,
     negative: String,
     description: String,
+    images_cleared: bool,
     base: Option<usize>,
     title_off: Option<bool>,
 }
@@ -616,6 +623,7 @@ impl Default for RawPublish {
             prompt: empty.prompt,
             negative: empty.negative,
             description: empty.description,
+            images_cleared: empty.images_cleared,
             base: None,
             title_off: None,
         }
@@ -873,6 +881,7 @@ pub(crate) fn migrate_publish(mut raw: RawPublish) -> Publish {
         prompt: raw.prompt,
         negative: raw.negative,
         description: raw.description,
+        images_cleared: raw.images_cleared,
     }
 }
 

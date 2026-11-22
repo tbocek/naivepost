@@ -1277,6 +1277,32 @@ fn f5_6_s1_pressing_produce_runs_the_upload_half_through_the_real_button() {
     assert!(failed.is_none(), "{}", failed.unwrap_or_default());
 }
 
+/// Review Produce #7: a row the person emptied stays empty through a run: the thumbnail is drawn from the
+/// instruction alone (first rewrite: S4's three spread frames filled it again on every run).
+#[test]
+fn f5_6_s4_a_row_emptied_on_purpose_takes_no_frames() {
+    let rec = Recorder::new();
+    let answers = up::Answers {
+        title: Some("A win nobody expected".into()),
+        instruction: Some("brighten the last frame".into()),
+        negative: None,
+        description: Some("the body".into()),
+        picked_frame: None,
+    };
+    let mut emptied = publish_with(&[], "old", "draw me");
+    emptied.images_cleared = true;
+    let out = walk_with(&rec, &emptied, &answers, None, false, false);
+    assert!(
+        !out.took_three,
+        "S4 takes no frames into a row emptied on purpose"
+    );
+    assert!(
+        published().frames.is_empty(),
+        "the row stays empty: {:?}",
+        published().frames
+    );
+}
+
 #[test]
 fn f5_6_s4_three_frames_from_the_cut_fill_the_row() {
     // S4 is not only a log line: the three frames go INTO the row, because `base_of`/`refs_of` read

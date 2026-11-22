@@ -131,6 +131,7 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
             prompt: "an instruction".to_string(),
             negative: "no words".to_string(),
             description: "the description".to_string(),
+            images_cleared: false,
         }),
         // F0.14: the profile this context is filled in from, and this project's own values.
         profile: Some(project::ProfileUse {

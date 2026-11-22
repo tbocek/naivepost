@@ -7,7 +7,13 @@ use crate::ui::produce_page::*;
 
 /// **1** ＋ Add image…: a ninth picture is refused rather than dropping one (§1).
 pub fn press_add_image(window: &adw::ApplicationWindow, path: &str) -> String {
-    let added = mutate(|s| screen::add_image(&mut s.frames, path));
+    let added = mutate(|s| {
+        let added = screen::add_image(&mut s.frames, path);
+        if added {
+            s.images_cleared = false;
+        }
+        added
+    });
     if !added {
         return say(
             window,
@@ -17,6 +23,7 @@ pub fn press_add_image(window: &adw::ApplicationWindow, path: &str) -> String {
             ),
         );
     }
+    keep_page_publish();
     refresh(window);
     say(window, &format!("image added: {}", short(path)))
 }
@@ -33,6 +40,7 @@ pub fn press_make_base(window: &adw::ApplicationWindow, index: usize) -> String 
     if !moved {
         return say(window, "that slot is already the base");
     }
+    keep_page_publish();
     refresh(window);
     say(
         window,
@@ -45,6 +53,7 @@ pub fn press_change_image(window: &adw::ApplicationWindow, index: usize, path: &
     if !changed {
         return say(window, "there is no such slot to change");
     }
+    keep_page_publish();
     refresh(window);
     say(window, &format!("image changed: {}", short(path)))
 }
@@ -55,11 +64,17 @@ pub fn press_remove_image(window: &adw::ApplicationWindow, index: usize) -> Stri
         if index >= s.frames.len() {
             return None;
         }
-        Some(s.frames.remove(index))
+        let path = s.frames.remove(index);
+        // The last picture out: the row is empty on purpose, and stays so.
+        s.images_cleared = s.frames.is_empty();
+        Some(path)
     });
     let Some(path) = removed else {
         return say(window, "there is no such slot to remove");
     };
+    // Each image-row edit is kept, as a word box's is (first rewrite: none of the four presses kept theirs, so the
+    // next open or run showed the row as it was).
+    keep_page_publish();
     refresh(window);
     if read_state().frames.is_empty() {
         return say(window, screen::EMPTY_IMAGES);

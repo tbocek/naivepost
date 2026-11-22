@@ -539,7 +539,7 @@ pub fn walk(
         }
     }
 
-    if next.frames.is_empty() && !out.own {
+    if next.frames.is_empty() && !out.own && !next.images_cleared {
         let spread = (mats.spread_frames)();
         if spread.is_empty() {
             log(crate::produce_details::NO_FRAMES_LOG);

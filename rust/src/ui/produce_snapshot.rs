@@ -117,6 +117,7 @@ pub fn gather(
 pub fn publish_of_state(s: &ProduceState) -> Publish {
     Publish {
         frames: s.frames.clone(),
+        images_cleared: s.images_cleared,
         own: s.own,
         texts: s.texts.clone(),
         title: s.title.clone(),
@@ -146,7 +147,7 @@ pub fn publish_of(snap: &Snapshot) -> Publish {
 pub fn merge_publish(held: Option<Publish>, on_disk: &Publish) -> Publish {
     match held {
         Some(mut held) => {
-            if held.frames.is_empty() {
+            if held.frames.is_empty() && !held.images_cleared {
                 held.frames = on_disk.frames.clone();
             }
             if held.crop == crate::project::Crop::default() {

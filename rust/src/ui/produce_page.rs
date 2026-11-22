@@ -19,6 +19,8 @@ pub use crate::ui::produce_page_wire::*;
 #[derive(Debug, Clone, Default)]
 pub struct ProduceState {
     pub frames: Vec<String>,
+    /// The person emptied the image row ([`crate::project::Publish::images_cleared`]).
+    pub images_cleared: bool,
     pub own: bool,
     pub texts: Vec<crate::project::TextMark>,
     pub title: String,
@@ -535,7 +537,7 @@ pub fn load_page(tree: &crate::layout::Tree) -> ProduceState {
         fill(&mut publish.prompt, &written.prompt);
         fill(&mut publish.negative, &written.negative);
         fill(&mut publish.description, &written.description);
-        if publish.frames.is_empty() {
+        if publish.frames.is_empty() && !publish.images_cleared {
             publish.frames = written.frames;
         }
         if publish.texts.is_empty() {
@@ -553,6 +555,7 @@ pub fn load_page(tree: &crate::layout::Tree) -> ProduceState {
     let narration = crate::narration::load(tree).unwrap_or_default();
     ProduceState {
         frames: publish.frames.clone(),
+        images_cleared: publish.images_cleared,
         own: publish.own,
         texts: publish.texts.clone(),
         title: publish.title.clone(),

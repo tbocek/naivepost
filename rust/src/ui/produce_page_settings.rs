@@ -244,6 +244,21 @@ pub(crate) fn keep_record() {
     session.borrow_mut().publish = Some(merged);
 }
 
+/// The publish record the window's session holds: what [`keep_record`] last kept.
+pub fn kept_publish() -> Option<crate::project::Publish> {
+    WINDOW_PAGE.with(
+        |WindowPage {
+             play_session: slots,
+             ..
+         }| {
+            slots
+                .borrow()
+                .last()
+                .and_then(|session| session.borrow().publish.clone())
+        },
+    )
+}
+
 /// The encoder settings kept in both places: the window's session (written whole by autosave and close) and the file.
 /// The file alone let the next autosave put back the settings the window opened with.
 pub(crate) fn keep_produce(produce: &crate::project::Produce) -> Result<(), String> {

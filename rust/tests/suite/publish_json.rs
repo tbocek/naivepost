@@ -295,6 +295,7 @@ fn sec_01_project_and_files_5_producepublishpublishjson_the_record_written_here_
         prompt: "an instruction".to_string(),
         negative: "no words".to_string(),
         description: "the description".to_string(),
+        images_cleared: false,
     };
 
     let (_root, t) = with_file("one-record", None);
