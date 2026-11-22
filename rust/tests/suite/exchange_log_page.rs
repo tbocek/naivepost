@@ -662,3 +662,41 @@ fn a_streamed_answer_that_is_json_stays_on_the_page() {
     assert_eq!(call.reply, r#"{"drop_before":""}"#);
     assert_eq!(call.reasoning.as_deref(), Some("read it"));
 }
+
+/// Review LLM #9: a reply that calls nothing, after a round whose results came back, lists no calls of its own.
+/// The results are the request's, numbered in their blocks; the first rewrite also wrote each as a nameless
+/// "[tool call ()]" under the reply, as if the model had made it.
+#[test]
+fn sec_09_llm_and_tools_7_exchange_log_a_reply_without_calls_lists_none() {
+    let next_round = serde_json::json!({
+        "model": "qwen3-32b",
+        "messages": [
+            {"role": "system", "content": [{"type": "text", "text": "house rules"}]},
+            {"role": "tool", "content": [{"type": "text", "text": "{\"done\":true}"}]}
+        ]
+    })
+    .to_string();
+    let reply = serde_json::json!({"choices": [{"message": {"content": "all done"}}]}).to_string();
+    let answered = naivepost::exchange_leg::call_of(
+        "Fix",
+        "qwen3-32b",
+        &next_round,
+        &reply,
+        "application/json",
+        1,
+        None,
+    );
+    let page = exchanges::section_html(2, &answered);
+    assert!(
+        page.contains("all done"),
+        "the reply is on the page: {page}"
+    );
+    assert!(
+        !page.contains("[tool call ("),
+        "no nameless call is listed under a reply that called nothing: {page}"
+    );
+    assert!(
+        page.contains("result #1"),
+        "the round's result keeps its block: {page}"
+    );
+}

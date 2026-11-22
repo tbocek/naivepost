@@ -409,8 +409,10 @@ fn section_in_state(seq: usize, call: &Call, answered: bool) -> String {
     } else if !call.reply.trim().is_empty() {
         html.push_str(&format!("<pre>{}</pre>\n", esc(&call.reply)));
     }
-    // §7's wording for the page: each tool call is noted on the reply as `[tool call name(args)]`.
-    for tool in &call.tool_calls {
+    // §7's wording for the page: each tool call is noted on the reply as `[tool call name(args)]`. Only the model's
+    // own calls: a nameless entry is the previous round's result, read off the request and numbered in its block
+    // (first rewrite: each was noted here too, "[tool call ()]", under a reply that called nothing).
+    for tool in call.tool_calls.iter().filter(|tool| !tool.name.is_empty()) {
         // [tool name(args) → outcome] — the same verdict the block itself carries, so the two can never disagree.
         let line = crate::exchange_leg::call_line(tool);
         html.push_str(&format!("<p>{}</p>\n", esc(&line)));
