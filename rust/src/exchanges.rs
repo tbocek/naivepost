@@ -188,25 +188,24 @@ fn came_back(call: &Call) -> String {
 /// translated batch — hundreds of requests in one ▶ Prepare or Produce.
 pub const BATCH_STEPS: &[&str] = &["fix", "describe", "textgate", "textedit", "translate"];
 
-/// The line that links the run's exchange page, said once per run.
-const RUN_PAGE_LINE: &str = "this run's exchanges";
-
-/// What of one call's lines reaches the window log. A batch step's calls say nothing there unless one failed or came
-/// back empty (the run's page link, said once, stays): the stage says what it did, and every call stays on the exchange page and in `requests.tsv` (review
-/// LLM #9, 2026-11-22; first rewrite: three lines a request, so a lecture's fix pass wrote hundreds).
-pub fn for_window_log(step: &str, lines: Vec<String>) -> Vec<String> {
-    if !BATCH_STEPS.contains(&step) {
-        return lines;
-    }
-    lines
-        .into_iter()
-        .filter(|line| {
-            line.contains(": the call failed after ")
-                || line.contains(": the model answered nothing at all")
-                || line.contains(RUN_PAGE_LINE)
-        })
-        .collect()
+/// A batch step's routine line about one call: what went out, what came back, what it called. The log pane leaves
+/// these out ([`crate::log_shown`]); a failed call ("the call failed after …") and an empty answer ("answered nothing
+/// at all") are not routine and stay. The record and the log file keep every line, and every call is on the
+/// exchange page (review LLM #9, 2026-11-22; first rewrite: three lines a request in the pane, hundreds in one
+/// lecture's fix pass).
+pub fn is_batch_call_line(line: &str) -> bool {
+    BATCH_STEPS.iter().any(|step| {
+        let Some(said) = line.strip_prefix(&format!(">>> {step}: ")) else {
+            return false;
+        };
+        said.contains(" went to the LLM")
+            || said.contains(" came back in ")
+            || said.starts_with("the model called ")
+    })
 }
+
+/// The preview line that follows a call's "came back" line.
+pub const REPLY_BEGINS: &str = ">>>   the reply begins: ";
 
 /// The two lines one call puts in the app log, plus the reply preview.
 pub fn log_lines(call: &Call) -> Vec<String> {
@@ -250,7 +249,7 @@ pub fn log_lines(call: &Call) -> Vec<String> {
             call.step
         ));
     } else {
-        lines.push(format!(">>>   the reply begins: {}", preview(&call.reply)));
+        lines.push(format!("{REPLY_BEGINS}{}", preview(&call.reply)));
     }
     lines
 }

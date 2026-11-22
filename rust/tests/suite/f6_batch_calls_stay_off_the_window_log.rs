@@ -1,8 +1,8 @@
-//! 09 §7 / review LLM #9 (2026-11-22): a batch step's calls (a fix block, a described stretch, a judged line, a join, a
-//! translated batch) put nothing in the window log unless one failed or came back empty; the stage says what it did,
-//! and every call stays on the exchange page. A step asked once per press (the cut, the narration) still says its
-//! calls. The person's rule: stage changes and failures only, no per-request lines (a lecture's fix pass wrote three
-//! lines a block, hundreds in all).
+//! 03 §7 / review LLM #9 (2026-11-22): the log pane shows none of a batch step's routine lines about one call (a fix
+//! block, a described stretch, a judged line, a join, a translated batch) unless the call failed or came back empty;
+//! the stage says what it did. The record and the log file keep every line, and every call stays on the exchange page.
+//! A step asked once per press (the cut, the narration) still shows its calls. The person's rule: stage changes and
+//! failures only, no per-request lines (a lecture's fix pass put three lines a block in the pane, hundreds in all).
 
 use naivepost::exchange_leg;
 use naivepost::layout::Tree;
@@ -27,7 +27,7 @@ fn answer(content: &str) -> String {
     .to_string()
 }
 
-/// The window-log lines one finished call writes besides the run's page link, and whether its page was filed.
+/// What the log pane shows of one finished call's lines, besides the run's page link, and whether its page was filed.
 fn logged(step: &str, reply: &str, error: Option<&str>) -> (Vec<String>, bool) {
     let tree = tree(step);
     let log = std::cell::RefCell::new(Vec::new());
@@ -47,9 +47,10 @@ fn logged(step: &str, reply: &str, error: Option<&str>) -> (Vec<String>, bool) {
     exchange_leg::note_run_ended();
     exchange_leg::reset_run_for_test();
     let filed = std::fs::read_dir(tree.llm_dir()).is_ok_and(|mut pages| pages.next().is_some());
-    // The run's page link is said once per run, whichever step opened it; it is not a request's line.
-    let lines = log
-        .into_inner()
+    let record = log.into_inner();
+    assert!(!record.is_empty(), "{step}: the record keeps every line");
+    // What the pane shows, less the run's page link (said once per run, whichever step opened it).
+    let lines = naivepost::log_shown::shown(&record)
         .into_iter()
         .filter(|line| !line.contains("this run's exchanges"))
         .collect();
@@ -57,7 +58,7 @@ fn logged(step: &str, reply: &str, error: Option<&str>) -> (Vec<String>, bool) {
 }
 
 #[test]
-fn f6_a_batch_steps_calls_say_nothing_in_the_window_log_unless_one_failed() {
+fn f6_a_batch_steps_calls_are_left_out_of_the_log_pane_unless_one_failed() {
     for step in naivepost::exchanges::BATCH_STEPS {
         let (lines, filed) = logged(step, &answer("fixed words"), None);
         assert!(
@@ -82,7 +83,7 @@ fn f6_a_batch_steps_calls_say_nothing_in_the_window_log_unless_one_failed() {
             "{step}: an empty answer is said: {lines:?}"
         );
     }
-    // A step asked once per press keeps its lines.
+    // A step asked once per press shows its lines.
     let (lines, _) = logged("cut", &answer("SEGMENTS"), None);
     assert!(
         lines.len() >= 2,
