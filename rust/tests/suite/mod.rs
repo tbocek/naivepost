@@ -81,6 +81,7 @@ mod cut_six_effects_record;
 mod cut_six_lane_preview;
 mod cut_sound_migration;
 mod cut_speed_stop;
+mod cut_stutters;
 mod cut_suggest_details;
 mod cut_svg_drawing;
 mod cut_text_caption;
@@ -140,6 +141,7 @@ mod f0_14_profile_carried_in_the_project;
 /// F0.7's one door (the next ▶) — the widget paths that
 /// demand a derivation; what a derivation set is said in the log, since F0.7 has no form.
 mod f0_14_profiles;
+mod f0_14_profiles_cut_stutters_option;
 mod f0_14_profiles_dialog_every_press;
 mod f0_14_profiles_window;
 mod f0_14_s9_profile_rows_follow_an_opened_project;

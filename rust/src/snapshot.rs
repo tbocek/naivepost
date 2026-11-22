@@ -17,7 +17,9 @@ use crate::ui;
 
 fn screen_page(screen: &str) -> Option<&'static str> {
     match screen {
-        "03-window" | "03-settings" | "03-sources" | "03-new-confirm" => Some("Prepare"),
+        "03-window" | "03-settings" | "03-sources" | "03-new-confirm" | "03-profiles" => {
+            Some("Prepare")
+        }
         // Program-side screens: no `spec/img` counterpart.
         "03-log-link" => Some("Prepare"),
         "04-prepared" => Some("Prepare"),
@@ -458,6 +460,13 @@ pub fn run(
             "03-new-confirm" => {
                 let shown = ui::new_project_confirm(None, &new_project::confirm_detail(&dir));
                 shown.set_default_size(560, 240);
+                shown.present();
+                Some(shown.upcast())
+            }
+            // §5b's Profiles window as New opens it: the template, then the Cut, Narrate and Produce settings.
+            "03-profiles" => {
+                let shown = ui::profiles_dialog::open_edit(None, None);
+                shown.set_default_size(900, 1100);
                 shown.present();
                 Some(shown.upcast())
             }

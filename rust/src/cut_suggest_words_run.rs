@@ -203,11 +203,35 @@ pub fn silences_of(tree: &Tree, project: &crate::project::Project) -> Vec<(f64, 
     crate::cut_wave_edges::dead_air(&lanes)
 }
 
+/// The stutters to take out of the sound, when the project's profile says `Cut stutters: yes`
+/// ([`crate::word_list::stutters`]); none otherwise. Taken out as the marked stretches are, so both arms of the cut and
+/// the walk-back after them leave them out.
+pub fn stutters_of(tree: &Tree, project: &crate::project::Project) -> Vec<(f64, f64)> {
+    // This machine's profile as it stands (a switch just saved in the Profiles window counts at once), else the copy
+    // the project carries.
+    let on = project.profile.as_ref().is_some_and(|used| {
+        let text = crate::settings::from_environment()
+            .and_then(|paths| crate::profile::load(&paths, &used.name).ok())
+            .unwrap_or_else(|| used.template.clone());
+        crate::profile::option_on(&text, crate::profile::OPTION_CUT_STUTTERS)
+    });
+    if !on {
+        return Vec::new();
+    }
+    crate::word_list::load(tree)
+        .ok()
+        .flatten()
+        .map(|words| crate::word_list::stutters(&words))
+        .unwrap_or_default()
+}
+
 /// All three inputs, read together.
 pub fn inputs(tree: &Tree, project: &crate::project::Project, cut: &Cut) -> Inputs {
+    let mut marks = marks_of(tree);
+    marks.extend(stutters_of(tree, project));
     Inputs {
         runs: runs_of(tree, cut),
-        marks: marks_of(tree),
+        marks,
         silences: silences_of(tree, project),
         filmed: filmed_of(cut),
     }

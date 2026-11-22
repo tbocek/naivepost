@@ -469,6 +469,38 @@ pub fn save(tree: &crate::layout::Tree, words: &[Word]) -> Result<(), String> {
 /// Read the saved list: `None` when no list was ever written, which is the state before the fix pass
 /// finished and NOT an error. Callers fall back to their own ASR reading in that case rather than
 /// failing a run over a step that has not happened yet.
+/// Fillers as the recogniser writes them bare: what the transcript fix takes out as disfluency.
+/// Not "um" or "eh": German words too ("um zu", "eh schon").
+pub const FILLERS: [&str; 13] = [
+    "äh", "ähm", "äähm", "ehm", "öh", "öhm", "hm", "hmm", "mhm", "uh", "uhm", "umm", "erm",
+];
+
+/// The stutters the transcript fix wrote out of the text, as (start, end) session seconds: a word left with no text
+/// that repeats the word its recording said just before it, a word that kept its text (within a second, "der der"),
+/// or a filler ("ähm"). A word emptied for any other reason is not one: a fix that wrote several heard words as one
+/// empties the rest ("HTTP eins eins" written "HTTP/1.1"), and that is speech. What the profile's `Cut stutters`
+/// option takes out of the sound (F2.14).
+pub fn stutters(words: &[Word]) -> Vec<(f64, f64)> {
+    let mut before: std::collections::HashMap<&str, &Word> = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for word in words {
+        let emptied = word.written.trim().is_empty() && !word.match_word.is_empty();
+        if emptied {
+            let filler = FILLERS.contains(&word.match_word.as_str());
+            let repeat = before.get(word.source.as_str()).is_some_and(|prev| {
+                !prev.written.trim().is_empty()
+                    && prev.match_word == word.match_word
+                    && word.start - prev.end < 1.0
+            });
+            if filler || repeat {
+                out.push((word.start, word.end));
+            }
+        }
+        before.insert(word.source.as_str(), word);
+    }
+    out
+}
+
 pub fn load(tree: &crate::layout::Tree) -> Result<Option<Vec<Word>>, String> {
     let path = tree.session_word_list_json();
     let text = match std::fs::read_to_string(&path) {

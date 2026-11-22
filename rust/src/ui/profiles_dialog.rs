@@ -88,6 +88,8 @@ struct Editor {
     trash: gtk::Button,
     produce: gtk::Box,
     narrate: gtk::Box,
+    /// `## options`' one switch: the cut takes out the sound of the stutters the transcript fix wrote out.
+    stutters: gtk::CheckButton,
     painting: std::cell::Cell<bool>,
     /// What the window showed when the profile was opened or last saved: anything else in it is unsaved.
     shown: RefCell<String>,
@@ -102,11 +104,29 @@ fn composed(state: &Editor) -> String {
     rows.extend(crate::ui::produce_page_layout::rows_from(
         state.produce.upcast_ref(),
     ));
-    profile::join_produce(&text_of(&state.editor), &rows)
+    let options = vec![(
+        profile::OPTION_CUT_STUTTERS.to_string(),
+        if state.stutters.is_active() {
+            "yes"
+        } else {
+            "no"
+        }
+        .to_string(),
+    )];
+    profile::join_options(
+        &profile::join_produce(&text_of(&state.editor), &rows),
+        &options,
+    )
 }
 
 fn show_template(state: &Editor, source: &str) {
-    let (text, rows) = profile::split_produce(source);
+    let (without_options, options) = profile::split_options(source);
+    state.stutters.set_active(
+        options
+            .iter()
+            .any(|(name, value)| name == profile::OPTION_CUT_STUTTERS && value == "yes"),
+    );
+    let (text, rows) = profile::split_produce(&without_options);
     state.editor.buffer().set_text(&text);
     for form in [&state.produce, &state.narrate] {
         while let Some(child) = form.first_child() {
@@ -448,6 +468,19 @@ pub fn open_edit(parent: Option<&gtk::Window>, name: Option<&str>) -> gtk::Windo
     column.append(&row);
     column.append(&scroller);
     column.append(&summary);
+    let cut_heading = gtk::Label::new(Some("Cut settings for projects using this profile"));
+    cut_heading.add_css_class("heading");
+    cut_heading.set_xalign(0.0);
+    let stutters = named(
+        &gtk::CheckButton::with_label("Cut stutters"),
+        "profile-cut-stutters",
+    );
+    stutters.set_tooltip_text(Some(
+        "Take a stutter out of the sound as well as the text: a word said twice in a row (\"der der\") or a filler \
+         (\"ähm\") the transcript fix wrote out. Each is a cut of a fraction of a second, so the picture jumps there.",
+    ));
+    column.append(&cut_heading);
+    column.append(&stutters);
     let narrate_heading = gtk::Label::new(Some("Narrate settings for projects using this profile"));
     narrate_heading.add_css_class("heading");
     narrate_heading.set_xalign(0.0);
@@ -471,6 +504,7 @@ pub fn open_edit(parent: Option<&gtk::Window>, name: Option<&str>) -> gtk::Windo
         trash: trash.clone(),
         produce,
         narrate,
+        stutters,
         painting: std::cell::Cell::new(false),
         shown: RefCell::new(String::new()),
     });
