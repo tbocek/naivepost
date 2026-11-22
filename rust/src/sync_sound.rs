@@ -577,14 +577,42 @@ pub fn pass(
     let borrowed: Vec<&str> = names.iter().map(String::as_str).collect();
     let clock = crate::clock::clock(&borrowed);
 
-    // S3: every source decoded whole, never by seeking.
+    // S1 before S3: only a recording that shares seconds with another has anything to be lined up by, and whether it
+    // does is read off its name and its length (a probe) before anything is decoded (first rewrite: every recording
+    // was decoded at 8 kHz first, minutes and a gigabyte of scratch for a lecture of takes one after another). A
+    // length the probe cannot read counts as sharing, so the decode decides.
+    let spans: Vec<Option<(f64, f64)>> = project
+        .sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| {
+            let path = layout::resolve(tree.dir(), tree.dir(), &source.path);
+            let seconds = probed_seconds(&tools.ffprobe, &path)?;
+            let at = clock.offset(index);
+            Some((at, at + seconds))
+        })
+        .collect();
+    let shares = |index: usize| -> bool {
+        let Some((from, to)) = spans[index] else {
+            return true;
+        };
+        spans.iter().enumerate().any(|(other, span)| {
+            other != index
+                && span.is_none_or(|(other_from, other_to)| from < other_to && other_from < to)
+        })
+    };
+
+    // S3: every source that shares seconds decoded whole, never by seeking.
     let mut heard = Vec::new();
     for (index, source) in project.sources.iter().enumerate() {
         if crate::cancel_leg::cancelled() {
             return Ok(());
         }
         let path = layout::resolve(tree.dir(), tree.dir(), &source.path);
-        if !path.exists() {
+        // A camera whose own sound is off, or that is linked to a recording, is read whatever it shares: what it is
+        // to hear is said of it (F1.15).
+        let lends = source.sound_off || !source.sound_from.is_empty();
+        if !path.exists() || !(shares(index) || lends) {
             continue;
         }
         // A file with no sound, or one ffmpeg cannot read, has nothing to be lined up by: it stays where
@@ -1064,6 +1092,32 @@ fn shifted(samples: &[f32], offset: f64) -> Vec<f32> {
 }
 
 /// Decode a source whole to mono [`RATE`] on its own clock (as F1.3 S1 decodes its wav).
+/// A recording's length in seconds as ffprobe reads its container, `None` when it cannot.
+fn probed_seconds(ffprobe: &str, path: &Path) -> Option<f64> {
+    if !path.exists() {
+        return None;
+    }
+    let shown = path.display().to_string();
+    let out = crate::subprocess::run(
+        ffprobe,
+        &[
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+            &shown,
+        ],
+        |_| {},
+    )
+    .ok()?;
+    out.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|seconds| *seconds > 0.0)
+}
+
 fn decode(
     tree: &Tree,
     path: &Path,
