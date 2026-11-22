@@ -297,14 +297,13 @@ fn says_missing(status: &u16, body: &str, model: &str) -> bool {
 /// 10-api, 2026-11-22, each a `requests.tsv` row). P.eng.catalogReuseSeconds
 pub const CATALOG_REUSE: std::time::Duration = std::time::Duration::from_secs(300);
 
-fn held_catalogs() -> &'static std::sync::Mutex<
+/// The model lists [`catalog_for_run`] holds: by server address, when each was asked and what it answered.
+type HeldCatalogs = std::sync::Mutex<
     std::collections::HashMap<String, (std::time::Instant, Vec<services::AudioModel>)>,
-> {
-    static HELD: std::sync::OnceLock<
-        std::sync::Mutex<
-            std::collections::HashMap<String, (std::time::Instant, Vec<services::AudioModel>)>,
-        >,
-    > = std::sync::OnceLock::new();
+>;
+
+fn held_catalogs() -> &'static HeldCatalogs {
+    static HELD: std::sync::OnceLock<HeldCatalogs> = std::sync::OnceLock::new();
     HELD.get_or_init(Default::default)
 }
 
