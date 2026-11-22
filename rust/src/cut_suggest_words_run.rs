@@ -172,12 +172,22 @@ pub fn marks_of(tree: &Tree) -> Vec<(f64, f64)> {
     }
 }
 
-/// §S2a's silences: the dead air to take out of a kept clip, from each footage row's cached wave.
+/// §S2a's silences: the dead air to take out of a kept clip, from each recording's cached wave: the seconds none of
+/// the recordings running then has sound in ([`crate::cut_wave_edges::dead_air`]). A recording whose sound is off is
+/// heard by nobody, so its level decides nothing.
 pub fn silences_of(tree: &Tree, project: &crate::project::Project) -> Vec<(f64, f64)> {
-    crate::cut_wave_edges::read_lanes(tree, &project.sources)
+    let unheard: std::collections::HashSet<String> = project
+        .sources
         .iter()
-        .flat_map(crate::cut_wave_edges::silences_of)
-        .collect()
+        .filter(|source| source.sound_off)
+        .map(|source| crate::audio_task::source_lane(&source.path))
+        .collect();
+    let lanes: Vec<crate::cut_wave_edges::Envelope> =
+        crate::cut_wave_edges::read_lanes(tree, &project.sources)
+            .into_iter()
+            .filter(|env| !unheard.contains(&env.lane))
+            .collect();
+    crate::cut_wave_edges::dead_air(&lanes)
 }
 
 /// All three inputs, read together.

@@ -81,6 +81,65 @@ pub fn silences_of(env: &Envelope) -> Vec<(f64, f64)> {
         .collect()
 }
 
+/// Dead air across the session: the seconds some recording covers and none has sound in, as (start, end) session
+/// seconds of at least [`SILENCE_MIN_SECONDS`]. A recording's own silence while another one, running at the same time,
+/// hears someone is not dead air (first rewrite: every recording's silences were pooled, so a quiet camera beside the
+/// one recording the speaker cut that speaker's words out).
+pub fn dead_air(lanes: &[Envelope]) -> Vec<(f64, f64)> {
+    let mut covered: Vec<(f64, f64)> = Vec::new();
+    let mut heard: Vec<(f64, f64)> = Vec::new();
+    for env in lanes {
+        if env.hz <= 0.0 {
+            continue;
+        }
+        let (from, to) = (env.at, env.at + env.peaks.len() as f64 / env.hz);
+        covered.push((from, to));
+        let mut at = from;
+        for (quiet_from, quiet_to) in silences_of(env) {
+            if quiet_from > at {
+                heard.push((at, quiet_from));
+            }
+            at = at.max(quiet_to);
+        }
+        if to > at {
+            heard.push((at, to));
+        }
+    }
+    let covered = merged(covered);
+    let heard = merged(heard);
+    let mut out = Vec::new();
+    for (from, to) in covered {
+        let mut at = from;
+        for &(sound_from, sound_to) in &heard {
+            if sound_to <= at || sound_from >= to {
+                continue;
+            }
+            if sound_from > at {
+                out.push((at, sound_from));
+            }
+            at = at.max(sound_to);
+        }
+        if to > at {
+            out.push((at, to));
+        }
+    }
+    out.retain(|(from, to)| to - from >= SILENCE_MIN_SECONDS);
+    out
+}
+
+/// Overlapping or touching spans joined, in time order.
+fn merged(mut spans: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (from, to) in spans {
+        match out.last_mut() {
+            Some(last) if from <= last.1 => last.1 = last.1.max(to),
+            _ => out.push((from, to)),
+        }
+    }
+    out
+}
+
 /// §4.1 — the two ends of a band, each nudged onto the nearer end of the nearest silence on the
 /// row's own lane, or `None` when no silence is near.
 pub fn band_edges(

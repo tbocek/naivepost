@@ -40,6 +40,7 @@ mod cut_clamped_to_cut;
 mod cut_copy_folds_rules;
 mod cut_copy_paste_lane;
 mod cut_copy_paste_lane_widgets;
+mod cut_dead_air_across_recordings;
 mod cut_delete_refusals;
 mod cut_edit_invariants;
 mod cut_effect_decisions;
