@@ -928,6 +928,24 @@ fn sec_02_services_3_tool_catalogue_s3_2_describe_reads_a_prose_reply_beside_a_b
     assert_eq!(scene.state().trim(), "Live demo on the swap page.");
 }
 
+/// Review Prepare #12: rows that cannot be written stop the stage with the reason (first rewrite: the failure was
+/// logged and the chunk counted as described, so a full disk ended in "prepared" with holes in `events.tsv`).
+#[test]
+fn sec_02_services_2_describe_a_chunk_that_cannot_be_written_fails_the_stage() {
+    let fake = Fake::start(String::new());
+    fake.answer_batch_sizes();
+    let scene = Scene::new("unwritable", 4, &fake.url);
+    // A folder where the file goes: the rename onto it fails, as a full or read-only disk does.
+    std::fs::create_dir_all(scene.tree().events_tsv("lecture"))
+        .expect("a folder in the file's place");
+    let walked = walk(&scene, &mut |_line| {});
+    let why = walked.expect_err("a chunk whose rows were not written is not described");
+    assert!(
+        why.contains("could not write this chunk's rows"),
+        "the stage says why: {why}"
+    );
+}
+
 /// §2 S5 for describe: a server that refuses the `tools` field is asked the same chunk again without it, and the
 /// prose answer fills the chunk (first rewrite: describe sent the field on every ask, and every chunk failed).
 #[test]

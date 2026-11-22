@@ -203,7 +203,7 @@ Prototype: a uniform `fps=1/interval` grid (interval = Freq; 0 = every frame, "�
 
 ### F1.7 Describe (per footage source, chunks of P.machine.describeFramesPerReq = 4)
 
-A chunk's EVENT rows take the seconds they cover, from its first row's start to its last row's end: rows an earlier run logged there (under another scene pick, so under other chunk starts) are replaced, and `events.tsv` is written whole, in time order, through a `.part` (first rewrite: the rows were appended, so a changed scene pick left two EVENT rows for every second described twice).
+A chunk's EVENT rows take the seconds they cover, from its first row's start to its last row's end: rows an earlier run logged there (under another scene pick, so under other chunk starts) are replaced, and `events.tsv` is written whole, in time order, through a `.part` (first rewrite: the rows were appended, so a changed scene pick left two EVENT rows for every second described twice). Rows that cannot be written stop the stage with the reason, "[lane] describe: could not write this chunk's rows -- …" (first rewrite: the failure was logged and the chunk counted as described, so a full disk ended in "prepared" with holes).
 
 <sub><!-- back -->[← F1.6](#f16-frames-per-video) · [↑ 04 Prepare](#04--prepare) · [all flows](11-flow-index.md#3-all-flows) · [F1.8 →](#f18-fix-the-transcripts-blocks-of-pmachinefixblocklines--25-lines)</sub>
 

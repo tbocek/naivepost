@@ -483,7 +483,7 @@ fn run_chunk(
         let (calls, answered) = (&kept, &kept_answers);
         let text = serde_json::to_string(&with_results(calls, answered))
             .map_err(|why| format!("tool answer: {why}"))?;
-        let answered = write_batch(tree, lane, batch, interval, &history, &held);
+        let answered = write_batch(tree, lane, batch, interval, &history, &held)?;
         describe::store_reply(tree, &key, &text)?;
         return Ok(ChunkAnswer {
             cached: false,
@@ -502,7 +502,7 @@ fn run_chunk(
         .iter()
         .filter(|gap| gap.reason != MissingReason::FirstFrameWithNoHistory)
         .count();
-    write_batch(tree, lane, batch, interval, &history, &held);
+    write_batch(tree, lane, batch, interval, &history, &held)?;
     log(&stood_in_log(lane, missing, batch.len(), start));
     Ok(ChunkAnswer {
         cached: false,
@@ -912,7 +912,7 @@ fn apply_and_write(
     for (name, args) in &calls {
         describe::apply_tool(&mut held, name, args);
     }
-    Ok(write_batch(tree, lane, batch, interval, history, &held))
+    write_batch(tree, lane, batch, interval, history, &held)
 }
 
 /// One call of a stored reply: `{"0": name, "1": args, "result": …}` as [`with_results`] files it, or a bare `[name, args]` pair.
@@ -936,7 +936,7 @@ fn write_batch(
     interval: f64,
     history: &[String],
     held: &Batch,
-) -> usize {
+) -> Result<usize, String> {
     let rows = describe::events_rows(
         batch,
         held.events(),
@@ -946,13 +946,12 @@ fn write_batch(
     let missing = batch.len().saturating_sub(rows.len());
     if missing > 0 {
         // An incomplete answer leaves both files alone: a half-written `events.tsv` would read as a resumed chunk.
-        return missing;
+        return Ok(missing);
     }
-    // The STATE goes with the rows: a cleared state is itself an answer (§S6).
-    if let Err(why) = describe::write_chunk(tree, lane, &rows, held.state()) {
-        crate::ui::window::log_line(&format!(
-            "!!! [{lane}] describe: could not write this chunk's rows -- {why}"
-        ));
-    }
-    0
+    // The STATE goes with the rows: a cleared state is itself an answer (§S6). Rows that cannot be written stop the
+    // stage (first rewrite: the failure was logged and the chunk counted as described, so a full disk ended in
+    // "prepared" with holes in `events.tsv`).
+    describe::write_chunk(tree, lane, &rows, held.state())
+        .map_err(|why| format!("[{lane}] describe: could not write this chunk's rows -- {why}"))?;
+    Ok(0)
 }
