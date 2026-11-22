@@ -587,7 +587,12 @@ fn narrate_on_worker(
         ui::log_line(&format!("!!! narrate: {line}"));
     }
     if run.not_asked > 0 {
-        ui::log_line(&narrate_speak::not_asked_log(run.not_asked));
+        ui::log_line(&match run.halted {
+            Some(narrate_speak::Halt::VoiceChanged) => {
+                narrate_speak::voice_changed_log(run.not_asked)
+            }
+            _ => narrate_speak::not_asked_log(run.not_asked),
+        });
     }
     // ⏹ cut the pass short: the ending names the stage that stopped (§S7).
     if run.stopped {
