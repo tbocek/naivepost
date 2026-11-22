@@ -180,8 +180,9 @@ fn run_slider(app: &adw::Application) {
         8.0,
         "a drag inside a clip takes its own second"
     );
-    // And a drag into the stretch the edit removed answers the boundary: forward from 5.0 to 22.0 lands on the
-    // next clip's start, the same snap the forward button pins above — never the dragged-to second.
+    // The bar is the finished video (2026-11-22): it has no removed stretch to land in. Its 22nd second is 7 s into
+    // the second clip (the first runs 15 s), which is 32 s on the recordings' clock. First rewrite: the bar's
+    // number was taken as the recordings' second, so 22 fell in the removed stretch and the knob ran ahead.
     window.close();
     settle();
     let window = narrate_page(app, state_at(5.0));
@@ -189,8 +190,18 @@ fn run_slider(app: &adw::Application) {
     wait_settled();
     assert_eq!(
         ui::read_state().session,
-        25.0,
-        "a drag into a gap leaves the playhead on the boundary, not on the dragged-to second"
+        32.0,
+        "the cut's 22nd second is the recordings' 32nd"
+    );
+    // And the knob stands at the red line's second in the cut, not the recordings' second.
+    window.close();
+    settle();
+    let window = narrate_page(app, state_at(32.0));
+    settle();
+    assert_eq!(
+        scale(&window, "narrate-slider").value(),
+        22.0,
+        "the red line at the recordings' 32 s is the cut's 22 s"
     );
     RAN_SLIDER.store(true, Ordering::SeqCst);
     window.close();

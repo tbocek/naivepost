@@ -371,9 +371,12 @@ fn sync_scrub(window: &adw::ApplicationWindow, s: &NarrateState) {
              ..
          }| held.set(true),
     );
+    // The bar is the finished video, end to end: its knob stands at the red line's second IN the cut (first rewrite: at
+    // the recordings' second, so on a cut shorter than its recordings the knob ran to the end early).
     slider.set_range(0.0, s.length.max(1.0));
-    if (slider.value() - s.session).abs() > 0.01 {
-        slider.set_value(s.session);
+    let at = cut_second(s);
+    if (slider.value() - at).abs() > 0.01 {
+        slider.set_value(at);
     }
     NARRATE_PAGE.with(
         |NarratePage {
@@ -412,7 +415,13 @@ fn paint_head(window: &adw::ApplicationWindow) {
 /// §1 badge 5's clock, "session · cut/length"; the middle field is where `session` falls in the finished video, read off the page's clips at every paint.
 /// In a removed stretch it is the kept length before the line; with no clips published the stored number stands.
 pub(crate) fn clock_text(s: &NarrateState) -> String {
-    let cut_at = if s.segs.is_empty() {
+    narrate_screen::clock_line(s.session, cut_second(s), s.length)
+}
+
+/// Where the red line falls in the finished video: its cut second, or in a removed stretch the kept length before it;
+/// with no clips published the stored number. The clock and the slider both read it.
+fn cut_second(s: &NarrateState) -> f64 {
+    if s.segs.is_empty() {
         s.cut_at
     } else {
         crate::cut_play::cut_time(&s.segs, s.session).unwrap_or_else(|| {
@@ -422,8 +431,7 @@ pub(crate) fn clock_text(s: &NarrateState) -> String {
                 .map(|seg| seg.e - seg.s)
                 .sum()
         })
-    };
-    narrate_screen::clock_line(s.session, cut_at, s.length)
+    }
 }
 
 /// The session's recordings were measured: the take band's tape follows, when this page is on screen. Another page is left alone (Produce's run must not wait behind it).
@@ -1039,10 +1047,16 @@ pub fn wire(window: &adw::ApplicationWindow) {
             if scrub_is_being_painted() {
                 return;
             }
-            let target = scale.value();
+            // The bar's second is the finished video's; the red line is a recordings' second (first rewrite: the
+            // bar's number was taken for one, so a drag never reached the recordings past the cut's length).
+            let segs = read_state().segs;
+            let target = if segs.is_empty() {
+                scale.value()
+            } else {
+                crate::cut_play::session_time(&segs, scale.value())
+            };
             let forward = target >= read_state().session;
             // The bar's drag knows which clips the page shows; the session's cut.json is the fallback for the buttons.
-            let segs = read_state().segs;
             note_scrub_drag(&w, target, Some(&segs), forward);
         });
     }

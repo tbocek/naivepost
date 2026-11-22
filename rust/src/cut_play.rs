@@ -229,6 +229,22 @@ pub fn cut_time(segs: &[Seg], session_t: f64) -> Option<f64> {
     None
 }
 
+/// [`cut_time`] the other way: the session second at the cut's own second `cut_t`, inside the clip that holds it;
+/// before the cut its first second, past it its last.
+pub fn session_time(segs: &[Seg], cut_t: f64) -> f64 {
+    let mut out = 0.0;
+    let mut last = None;
+    for seg in segs.iter().filter(|seg| visible(seg)) {
+        let length = seg.e - seg.s;
+        if cut_t < out + length {
+            return seg.s + (cut_t - out).max(0.0);
+        }
+        out += length;
+        last = Some(seg.e);
+    }
+    last.unwrap_or(cut_t.max(0.0))
+}
+
 /// §D: the tooltip that explains the clock while ▶✂ runs — the number is not the session's.
 pub fn cut_clock_note() -> &'static str {
     "the clock reads the cut's own time, not the session's \u{2014} the removed stretches are not counted"

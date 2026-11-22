@@ -93,6 +93,26 @@ pub fn press_picture(
     }
 }
 
+/// S1 (2026-11-22, the person chose it): where ▶ starts. Inside a narration line, at that line's start, so the whole
+/// line is heard; else at the red line when a clip holds it; else at the next clip after it, as Cut's ▶✂ plays on
+/// from the line. `None` past the last clip, which [`start_point`] reads as the cut's own start. First rewrite: any
+/// second outside a line started at the first clip, so a pause at 31:00 and a ▶ went back to 0:00.
+pub fn cue_from(playhead: f64, segs: &[Seg], entries: &[Entry]) -> Option<f64> {
+    if let Some(index) = line_at(playhead, entries) {
+        return Some(entries[index].s + entries[index].at);
+    }
+    let mut clips: Vec<(f64, f64)> = segs
+        .iter()
+        .filter(|seg| seg.e > seg.s)
+        .map(|seg| (seg.s, seg.e))
+        .collect();
+    clips.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if clips.iter().any(|(s, e)| playhead >= *s && playhead < *e) {
+        return Some(playhead);
+    }
+    clips.iter().find(|(s, _)| *s > playhead).map(|(s, _)| *s)
+}
+
 /// S1: the second to start from, and whether anything can be shown there.
 pub fn start_point(segs: &[Seg], line: Option<f64>, covered: &[(f64, f64)]) -> Start {
     let Some(first) = segs.first() else {

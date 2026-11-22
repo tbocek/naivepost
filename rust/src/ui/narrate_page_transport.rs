@@ -16,14 +16,12 @@ fn preview_covered(s: &NarrateState) -> Vec<(f64, f64)> {
 }
 
 /// F4.5 S1: one click on the picture, or the transport's ▶ — the same door, so the two cannot drift.
-/// Asks `narrate_preview::press_picture` with the kept clips, the line under the playhead (at its own start second) and the covered spans; stores the answer in `playing` and says the refusal verbatim or the second playback starts from.
+/// Asks `narrate_preview::press_picture` with the kept clips, where ▶ starts ([`narrate_preview::cue_from`]: the line under the red line at its own start second, else the red line, else the next clip) and the covered spans; stores the answer in `playing` and says the refusal verbatim or the second playback starts from.
 pub fn press_preview_picture(window: &adw::ApplicationWindow) -> String {
     let s = narrate_page::read_state();
     narrate_preview_leg::set_voice(&s.voice);
-    let line_start = narrate_preview::line_at(s.session, &s.entries)
-        .map(|index| s.entries[index].s + s.entries[index].at);
-    let pressed =
-        narrate_preview::press_picture(s.playing, &s.segs, line_start, &preview_covered(&s));
+    let cue = narrate_preview::cue_from(s.session, &s.segs, &s.entries);
+    let pressed = narrate_preview::press_picture(s.playing, &s.segs, cue, &preview_covered(&s));
     let next_playing = pressed.playing();
     narrate_page::mutate(|state| state.playing = next_playing);
     // §5: the bar follows whatever this press decided, before any of the arms below can return early.

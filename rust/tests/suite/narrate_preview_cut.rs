@@ -606,3 +606,58 @@ fn f4_5_s11_stop_reports_both_players_stopped_and_play_returned() {
         "a preview parked part-way is not 'stopped', so ▶ stays the preview's"
     );
 }
+
+/// S1 (2026-11-22, the person chose it): where ▶ starts. Inside a line, at the line's start so it is heard whole; in a
+/// clip with no line under the red line, at the red line; in a removed stretch, at the next clip; past the last clip,
+/// nowhere of its own (the cut's start). First rewrite: anything outside a line started at the first clip.
+#[test]
+fn f4_5_s1_play_starts_at_the_line_else_the_red_line_else_the_next_clip() {
+    let clips = [seg(10.0, 20.0), seg(30.0, 40.0)];
+    let entries = [line(1.5, "a line two seconds into the first clip")];
+    assert_eq!(
+        view::cue_from(12.5, &clips, &entries),
+        Some(11.5),
+        "the line's own start"
+    );
+    assert_eq!(
+        view::cue_from(35.0, &clips, &entries),
+        Some(35.0),
+        "the red line"
+    );
+    assert_eq!(
+        view::cue_from(25.0, &clips, &entries),
+        Some(30.0),
+        "the next clip"
+    );
+    assert_eq!(
+        view::cue_from(0.0, &clips, &entries),
+        Some(10.0),
+        "before the cut: its first clip"
+    );
+    assert_eq!(view::cue_from(45.0, &clips, &entries), None, "past the cut");
+    assert_eq!(
+        view::press_picture(
+            false,
+            &clips,
+            view::cue_from(35.0, &clips, &entries),
+            &covered()
+        ),
+        view::Pressed::Playing { from: 35.0 }
+    );
+}
+
+/// The slider's clock: a cut second back to the recordings' second, the inverse of `cut_play::cut_time`.
+#[test]
+fn f4_5_the_cut_clock_converts_both_ways() {
+    let clips = [seg(10.0, 20.0), seg(30.0, 40.0)];
+    for session in [10.0, 15.0, 30.0, 39.5] {
+        let cut = naivepost::cut_play::cut_time(&clips, session).expect("inside a clip");
+        assert_eq!(naivepost::cut_play::session_time(&clips, cut), session);
+    }
+    assert_eq!(naivepost::cut_play::session_time(&clips, 12.0), 32.0);
+    assert_eq!(
+        naivepost::cut_play::session_time(&clips, 25.0),
+        40.0,
+        "past the cut: its last second"
+    );
+}
