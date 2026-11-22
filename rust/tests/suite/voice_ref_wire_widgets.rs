@@ -469,6 +469,29 @@ fn pitch_slider_round(window: &adw::ApplicationWindow, tree: &Tree) {
         base.exists(),
         "S4: the base stays, because a pitch change re-shifts it rather than re-cutting it"
     );
+    // A drag is many steps: the apply waits for the LAST, once, and the log takes none of them (2026-11-21: every
+    // step applied, saved and logged its own sentence).
+    let logged = ui::window_logs().len();
+    for step in [1.0, 2.0, 3.0, 2.5] {
+        scale.set_value(step);
+    }
+    let rest = std::time::Instant::now()
+        + std::time::Duration::from_millis(naivepost::narrate_screen::PITCH_APPLY_MS + 600);
+    while std::time::Instant::now() < rest {
+        context.iteration(false);
+    }
+    assert!(
+        (ui::read_state().pitch - 2.5).abs() < 1e-9,
+        "the drag landed where the hand stopped: {}",
+        ui::read_state().pitch
+    );
+    assert!(
+        !ui::window_logs()[logged..]
+            .iter()
+            .any(|line| line.contains("semitones")),
+        "no line per step: {:?}",
+        &ui::window_logs()[logged..]
+    );
     assert!(
         status_text(window).contains(&format!("+{:.1} semitones", ui::read_state().pitch)),
         "the slider says what it just shifted to: {}",

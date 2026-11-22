@@ -678,6 +678,11 @@ pub fn offer_voice(name: &str) {
     });
 }
 
+thread_local! {
+    /// The pitch slider's apply still waiting for the hand to rest.
+    static PITCH_PENDING: std::cell::RefCell<Option<glib::SourceId>> = const { std::cell::RefCell::new(None) };
+}
+
 /// The status line only, for an edit that goes on as the hand moves (a pitch step, a typed line): the log keeps what
 /// changed the run, and a sentence per keystroke or slider step is not that (first rewrite: each one was logged).
 pub(crate) fn show(window: &adw::ApplicationWindow, said: &str) -> String {
@@ -988,11 +993,17 @@ pub fn wire(window: &adw::ApplicationWindow) {
         // §1: the shift applies 400 ms after the last move: one re-clone per drag, not per pixel.
         pitch.connect_value_changed(move |scale| {
             let value = scale.value();
-            glib::timeout_add_local(
+            // One pending apply, moved by every later step: the deadline is 400 ms after the LAST move (first rewrite:
+            // each step scheduled its own, so a drag applied, saved and said every pixel of the way).
+            if let Some(earlier) = PITCH_PENDING.with(|slot| slot.borrow_mut().take()) {
+                earlier.remove();
+            }
+            let id = glib::timeout_add_local(
                 std::time::Duration::from_millis(narrate_screen::PITCH_APPLY_MS),
                 {
                     let w = w.clone();
                     move || {
+                        PITCH_PENDING.with(|slot| slot.borrow_mut().take());
                         let pitch = mutate(|s| {
                             s.pitch = narrate_screen::clamp_pitch(value);
                             s.pitch
@@ -1004,11 +1015,13 @@ pub fn wire(window: &adw::ApplicationWindow) {
                         }
                         let voice = read_state().voice;
                         crate::ui::narrate_pitch::show_value(&w, value);
-                        say(&w, &narrate_details::voice_line(&voice, value));
+                        // The status line, as a button step says it; the log keeps what changed the run.
+                        show(&w, &narrate_details::voice_line(&voice, value));
                         glib::ControlFlow::Break
                     }
                 },
             );
+            PITCH_PENDING.with(|slot| *slot.borrow_mut() = Some(id));
         });
     }
     crate::ui::narrate_band::attach(&win);
