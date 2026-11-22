@@ -57,6 +57,8 @@ pub struct Input<'a> {
     /// recording on its camera's row and seeks by that shift (2026-11-20), so both change the video.
     pub rows: &'a std::collections::BTreeMap<String, i32>,
     pub shift: &'a std::collections::BTreeMap<String, f64>,
+    /// Where each clip from elsewhere starts (`Cut::placed`, 05 F2.10 S5): a clip moved under a scene is another picture.
+    pub placed: &'a std::collections::BTreeMap<String, f64>,
 }
 
 /// No rows or shifts: one camera, never moved.
@@ -128,8 +130,11 @@ impl<'a> Input<'a> {
         ];
         // Which recording a scene is cut from and where in it: said only when there is anything to say, so a
         // one-camera project's stamp is what it was and its video is not encoded again for nothing.
-        if !self.rows.is_empty() || !self.shift.is_empty() {
-            parts.push(("cameras", hash_text(&cameras_text(self.rows, self.shift))));
+        if !self.rows.is_empty() || !self.shift.is_empty() || !self.placed.is_empty() {
+            parts.push((
+                "cameras",
+                hash_text(&cameras_text(self.rows, self.shift, self.placed)),
+            ));
         }
         parts
     }
@@ -205,6 +210,7 @@ fn segments_text(segs: &[Seg]) -> String {
 fn cameras_text(
     rows: &std::collections::BTreeMap<String, i32>,
     shift: &std::collections::BTreeMap<String, f64>,
+    placed: &std::collections::BTreeMap<String, f64>,
 ) -> String {
     let mut text = String::new();
     for (base, row) in rows {
@@ -212,6 +218,9 @@ fn cameras_text(
     }
     for (base, by) in shift {
         text.push_str(&format!("shift\t{base}\t{by:.6}\n"));
+    }
+    for (base, at) in placed {
+        text.push_str(&format!("placed\t{base}\t{at:.6}\n"));
     }
     text
 }
@@ -317,6 +326,7 @@ pub fn gate_stamp(
         shape,
         rows: &cut.rows,
         shift: &cut.shift,
+        placed: &cut.placed,
     };
     input.stamp_rolled(tree, voice)
 }

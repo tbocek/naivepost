@@ -233,7 +233,10 @@ pub fn seed_review_cut(cut_: &cut::Cut) {
         crate::ui::cut_folds::set_session_recordings(&crate::ui::cut_session::session_or_kept(
             cut_,
         ));
+        crate::ui::cut_clip_place::laid_with(&cut_.placed);
     }
+    // F2.10 S5: a clip from elsewhere stands where this cut places it.
+    crate::ui::cut_clip_place::follow(cut_);
     // The skipping buttons read this slot: repaint them when it changes.
     crate::ui::cut_cut_play::repaint_soon();
 }

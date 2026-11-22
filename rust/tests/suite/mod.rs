@@ -192,6 +192,7 @@ mod f1_7_s1_the_plan_is_one_line;
 mod f1_8_fix_session;
 mod f1_8_press_widgets;
 mod f1_lane_names_follow_the_last_dot;
+mod f2_10_a_clip_is_placed_by_its_grip;
 mod f2_10_row_order;
 mod f2_10_row_top_to_bottom;
 mod f2_10_rows_named_like_files;

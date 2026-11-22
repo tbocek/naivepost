@@ -682,6 +682,7 @@ pub fn paint_at(cr: &cairo::Context, scene: &Scene, width: f64, height: f64, thu
     draw_gutter(cr, rows, height);
     crate::ui::cut_band_marks::paint_pinned(cr, scene, rows);
     draw_name_plates(cr, scene, rows);
+    crate::ui::cut_clip_place::draw(cr, scene, rows);
 }
 
 pub const THUMB_DEFAULT_PX: u32 = cut_screen::THUMB_AT_OPEN;

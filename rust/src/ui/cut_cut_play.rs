@@ -147,7 +147,12 @@ pub fn hand_gain(gain: f64, at_secs: f64) {
     // holds from the first second on. (First version: only the mix carried it, so ▶✂ started raised and the
     // next tick put the plain gain back.)
     let sources = crate::ui::window::session_handle().borrow().sources.clone();
-    let gain = crate::preview_level::levelled(&sources, gain, at_secs);
+    let gain = crate::preview_level::levelled(
+        &sources,
+        &crate::ui::window::newest_review_cut().placed,
+        gain,
+        at_secs,
+    );
     if let Some(player) = live_player() {
         player.borrow_mut().volume = Some(gain);
     }

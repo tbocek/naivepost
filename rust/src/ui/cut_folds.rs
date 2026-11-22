@@ -46,6 +46,9 @@ pub(crate) fn hold_on_this_thread(recordings: Vec<crate::timeline::Recording>) {
 }
 
 pub fn set_session_recordings(recordings: &[crate::timeline::Recording]) {
+    // Spans handed in carry no clip placement; a caller that laid them out from a cut says so after
+    // (`cut_clip_place::laid_with`).
+    crate::ui::cut_clip_place::laid_with(&std::collections::BTreeMap::new());
     let held = CUT_PAGE.with(
         |CutPage {
              session_recordings: slots,
@@ -93,7 +96,24 @@ pub fn set_session_recordings(recordings: &[crate::timeline::Recording]) {
     crate::ui::narrate_page::recordings_landed();
 }
 
+/// The page's recordings moved where the cut on screen places its clips (`cut_clip_place::follow`): the same slot
+/// rewritten, the session neither declared nor undeclared by it.
+pub(crate) fn move_session_recordings(recordings: &[crate::timeline::Recording]) {
+    let held = CUT_PAGE.with(
+        |CutPage {
+             session_recordings: slots,
+             ..
+         }| slots.borrow().last().cloned(),
+    );
+    if let Some(slot) = held {
+        *slot.borrow_mut() = recordings.to_vec();
+    }
+    crate::ui::narrate_picture::repaint_landed();
+    crate::ui::narrate_page::recordings_landed();
+}
+
 pub(crate) fn push_session_recordings(recordings: Vec<crate::timeline::Recording>) {
+    crate::ui::cut_clip_place::laid_with(&std::collections::BTreeMap::new());
     CUT_PAGE.with(
         |CutPage {
              session_recordings: slots,

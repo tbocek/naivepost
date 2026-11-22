@@ -492,6 +492,7 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         shape: mats.src_shape,
         rows: &run.cut.rows,
         shift: &run.cut.shift,
+        placed: &run.cut.placed,
     };
     let stamp = stamp_input.stamp_rolled(tree, Some(&run.voice));
 

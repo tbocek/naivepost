@@ -188,6 +188,8 @@ pub(crate) fn publish_cut(cut_: &cut::Cut) {
             }
         },
     );
+    // F2.10 S5: a clip from elsewhere stands where this cut places it, so ↶ takes a drag of its grip back.
+    crate::ui::cut_clip_place::follow(cut_);
     // The skipping buttons read this slot: repaint them when it changes.
     crate::ui::cut_cut_play::repaint_soon();
 }

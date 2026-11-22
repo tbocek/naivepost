@@ -31,6 +31,10 @@ pub struct Cut {
     pub lanes: Vec<Lane>,
     #[serde(skip_serializing_if = "is_zero_i32", default)]
     pub nrows: i32,
+    /// 05 F2.10 S5 (new, 2026-11-22): where each clip from elsewhere starts on the session clock, by its base name. A
+    /// clip has no name on the clock (04 F1.4), so the session cannot place it; a drag of its grip does.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub placed: BTreeMap<String, f64>,
     /// View only — ignored by the render (05 F2.11).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub folds: Vec<[f64; 2]>,
@@ -499,6 +503,7 @@ pub struct Snapshot {
     pub rows: BTreeMap<String, i32>,
     pub lanes: Vec<Lane>,
     pub nrows: i32,
+    pub placed: BTreeMap<String, f64>,
 }
 
 impl Snapshot {
@@ -511,6 +516,7 @@ impl Snapshot {
             rows: cut.rows.clone(),
             lanes: cut.lanes.clone(),
             nrows: cut.nrows,
+            placed: cut.placed.clone(),
         }
     }
 
@@ -522,6 +528,7 @@ impl Snapshot {
         cut.rows = self.rows.clone();
         cut.lanes = self.lanes.clone();
         cut.nrows = self.nrows;
+        cut.placed = self.placed.clone();
     }
 }
 

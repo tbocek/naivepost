@@ -473,6 +473,7 @@ fn sec_08_produce_5_rules_s3_a_run_leaves_an_up_to_date_video_alone() {
         shape: (1920, 1080),
         rows: &naivepost::produce_stamp::NO_ROWS,
         shift: &naivepost::produce_stamp::NO_SHIFT,
+        placed: &naivepost::produce_stamp::NO_SHIFT,
     };
     let current = stamp::stamp(&input, |_| None, |_| (0, 0));
     assert!(

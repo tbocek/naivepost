@@ -137,6 +137,7 @@ impl Case {
             shape: self.shape,
             rows: &self.rows,
             shift: &self.shift,
+            placed: &naivepost::produce_stamp::NO_SHIFT,
         }
     }
 

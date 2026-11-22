@@ -132,7 +132,7 @@ fn sec_02_services_4_degraded_modes_s15_an_envelope_off_the_cache_gives_the_band
     };
 
     let (_root, tree) = tree_with_cache("read", "lecture", 0.0);
-    let envs = wave_edges::read_lanes(&tree, &sources());
+    let envs = wave_edges::read_lanes(&tree, &sources(), &Default::default());
     assert_eq!(envs.len(), 1, "the footage lane is read");
     assert_eq!(envs[0].lane, "lecture", "the key drops the extension");
     assert_eq!(envs[0].hz, HZ);
@@ -220,7 +220,7 @@ fn sec_02_services_4_degraded_modes_s15_no_envelope_means_no_cut_points_rather_t
     let tree = naivepost::layout::Tree::new(&dir).unwrap();
     recording(&tree, "lecture.mkv");
     // No cache file at all: not an error, and not a guess either.
-    assert!(wave_edges::read_lanes(&tree, &sources()).is_empty());
+    assert!(wave_edges::read_lanes(&tree, &sources(), &Default::default()).is_empty());
     let (start, end) = wave_edges::band_edges(&[], "lecture", 12.0, 30.0);
     assert_eq!(
         (start, end),
@@ -235,7 +235,7 @@ fn sec_02_services_4_degraded_modes_s15_no_envelope_means_no_cut_points_rather_t
     };
     wave::write(&tree, "lecture", &wave, 1, 1).unwrap();
     assert!(
-        wave_edges::read_lanes(&tree, &sources()).is_empty(),
+        wave_edges::read_lanes(&tree, &sources(), &Default::default()).is_empty(),
         "a cache stamped against another file is not this recording's envelope"
     );
 }

@@ -103,13 +103,14 @@ Autosave: the project is marshalled every 2 s, written only when the bytes diffe
   "rows": {"cam2": 1},
   "lanes": [{"name": "cam-2", "src": "project:sources/cam.mkv", "at": 100.0, "off": 30.0, "dur": 20.0}],
   "nrows": 2,
+  "placed": {"intro": 1204.5},
   "folds": [[34.7, 40.0]]
 }
 ```
 
 Segment fields: `s`, `e` session seconds (`s == e` with `dur > 0` = spliced insert); `ins` asset path by the one path rule of [§1](#1-layout) (`project:…` for a file inside the project, root-relative for a card under `<root>/assets`, else absolute; may carry `?key=value&…`; `copy:<seconds>` = a pasted stretch of the session); `dur` (spliced length); `rate` (written only by the render planner); `ss` (start inside an inserted sound); `mute` (spliced: silent; overwriting: the footage's sound stays); `cam` (picture row); `lane` (which recording an overlaid sound replaces; "" = everything audible); `quiet` (lanes this scene does not hear); `split` (starts at a Split border; never merged automatically).
 
-Effects: see [`06-effects.md` §1](06-effects.md#1-record). `shift`/`rows`: hand corrections of where a recording sits and on which row. `lanes`: windows of a file given a row of their own. `nrows`: floor under the row count. `lanes` rows always write `name`, `src`, `at`, `dur`; only `off` is omitted when 0. `folds`: view only, ignored by the render. Legacy `sound` (whole-cut hearing) is migrated into per-scene `quiet` on first save.
+Effects: see [`06-effects.md` §1](06-effects.md#1-record). `shift`/`rows`: hand corrections of where a recording sits and on which row. `lanes`: windows of a file given a row of their own. `nrows`: floor under the row count. `placed` (new, 2026-11-22): where each clip from elsewhere (`clip` in §2) starts on the session clock, by its base name, written by a drag of its grip on the Cut page ([05 F2.10](05-cut.md#f210-cameras-and-hearing) S5); a clip with no entry starts at 0:00, so an unplaced clip writes none. `lanes` rows always write `name`, `src`, `at`, `dur`; only `off` is omitted when 0. `folds`: view only, ignored by the render. Legacy `sound` (whole-cut hearing) is migrated into per-scene `quiet` on first save.
 
 Existing segments unlock the Narrate and Produce ▶: the live editor's if it has any, else those parsed from `cut.json` — a file holding `{"segs":[]}` unlocks nothing, an unsaved editor with segments does; refusal: "no cut yet — build one on the Cut step first" (the tabs always open). One function writes `cut.json`.
 

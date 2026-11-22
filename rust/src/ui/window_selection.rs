@@ -757,7 +757,12 @@ pub fn apply_mix(segs: &[cut::Seg], lanes: &[cut::Lane], fx: &[cut::Fx], t: f64)
     let mut mix = cut_hear::mix_at(segs, lanes, fx, t, preview_volume());
     // F2.5 S6a: a quiet recording is played louder, on top of the slider and the cut's own gain, under the ceiling.
     let sources = crate::ui::window::session_handle().borrow().sources.clone();
-    mix.gain = crate::preview_level::levelled(&sources, mix.gain, t);
+    mix.gain = crate::preview_level::levelled(
+        &sources,
+        &crate::ui::window::newest_review_cut().placed,
+        mix.gain,
+        t,
+    );
     // F2.12 S7 (`card sound is its own pipeline`): while a SPLICED card plays the footage is held on the wall clock (`card_hold_advance`), so the footage is muted here, never the card.
     let held_by_card = crate::ui::cut_card_preview::card_hearing(
         &cut::Cut {

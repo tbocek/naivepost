@@ -47,7 +47,13 @@ pub fn session_recordings(
             continue;
         };
         let shift = cut_.shift.get(&name).copied().unwrap_or(0.0);
-        let start = clock.offset(index) + shift;
+        // A clip from elsewhere starts where its grip was dragged to (`placed`, F2.10 S5), 0:00 until then.
+        let placed = if source.clip {
+            cut_.placed.get(&name).copied().unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let start = clock.offset(index) + shift + placed;
         recordings.push(Recording {
             base: name.clone(),
             start,
@@ -108,6 +114,7 @@ pub fn refresh_page_spans(cut_: &Cut) -> Option<Vec<Recording>> {
         return None;
     }
     crate::ui::cut_folds::set_session_recordings(&spans);
+    crate::ui::cut_clip_place::laid_with(&cut_.placed);
     Some(spans)
 }
 

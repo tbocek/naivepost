@@ -185,14 +185,15 @@ pub fn marks_of(tree: &Tree) -> Vec<(f64, f64)> {
 /// the recordings running then has sound in ([`crate::cut_wave_edges::dead_air`]). A recording whose sound is off is
 /// heard by nobody, so its level decides nothing.
 pub fn silences_of(tree: &Tree, project: &crate::project::Project) -> Vec<(f64, f64)> {
+    // A clip from elsewhere is not the talk: its sound neither makes nor fills the talk's dead air.
     let unheard: std::collections::HashSet<String> = project
         .sources
         .iter()
-        .filter(|source| source.sound_off)
+        .filter(|source| source.sound_off || source.clip)
         .map(|source| crate::audio_task::source_lane(&source.path))
         .collect();
     let lanes: Vec<crate::cut_wave_edges::Envelope> =
-        crate::cut_wave_edges::read_lanes(tree, &project.sources)
+        crate::cut_wave_edges::read_lanes(tree, &project.sources, &Default::default())
             .into_iter()
             .filter(|env| !unheard.contains(&env.lane))
             .collect();

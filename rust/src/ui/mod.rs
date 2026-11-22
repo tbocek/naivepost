@@ -5,6 +5,7 @@ pub mod bench_paint;
 /// F5.4 §S3/§S7/§S9 — the Produce page's Translate row (its ticks, the state they write) and the
 /// render's spawner seam.
 pub mod chooser_hold;
+pub mod cut_clip_place;
 /// §05-cut#1-screen — the Cut page's two drawing areas: the track band that paints every §1 mark,
 /// and the playhead's own layer.
 pub mod cut_colours;
