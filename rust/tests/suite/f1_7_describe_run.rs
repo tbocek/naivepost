@@ -620,7 +620,7 @@ fn f1_7_s7_the_pass_ends_with_its_chunk_count() {
     );
     // The bound the chunk count came from, spelled out after its token: four frames a call.
     assert_eq!(
-        naivepost::params::find("P.machine.describeFramesPerReq")
+        crate::common::params::find("P.machine.describeFramesPerReq")
             .expect("the row is catalogued")
             .spelled,
         "4",

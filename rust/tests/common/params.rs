@@ -1,60 +1,60 @@
 //! §04-prepare#4-parameters-used — every parameter Prepare may be tuned by, and where its value comes from.
 //! Entries are built from the constants the code already uses, so the catalogue holds no numbers of its own.
 
-use crate::align;
-use crate::asr;
-use crate::cut;
-use crate::cut_captions;
-use crate::cut_cards;
-use crate::cut_clamp;
-use crate::cut_copy;
-use crate::cut_effects_pass;
-use crate::cut_insert;
-use crate::cut_line;
-use crate::cut_play_back;
-use crate::cut_review;
-use crate::cut_screen;
-use crate::cut_select;
-use crate::cut_speed;
-pub(crate) use crate::cut_speed::short_number as num;
-use crate::cut_speed_pass;
-use crate::cut_trim;
-use crate::diarize;
-use crate::edges;
-use crate::frames;
-use crate::fx_aspect;
-use crate::fx_audio_shift;
-use crate::fx_band;
-use crate::fx_lane;
-use crate::fx_record;
-use crate::fx_svg;
-use crate::fx_text;
-use crate::fx_volume;
-use crate::fx_zoom;
-use crate::hand_edit;
-use crate::llm_budget;
-use crate::llm_liveness;
-use crate::llm_retry;
-use crate::prepare;
-use crate::preview;
-use crate::produce_render;
-use crate::produce_runs;
-use crate::produce_screen;
-use crate::produce_subtitles;
-use crate::produce_upload;
-use crate::project;
-use crate::render_fx;
-use crate::requests;
-use crate::roles;
-use crate::runqueue;
-use crate::separate;
-use crate::suggest;
-use crate::tools::{clips, cutpass, describe, retakes, textedit};
-use crate::transcribe;
-use crate::ui;
-use crate::watchdog;
-use crate::wave;
-use crate::word_list;
+use naivepost::align;
+use naivepost::asr;
+use naivepost::cut;
+use naivepost::cut_captions;
+use naivepost::cut_cards;
+use naivepost::cut_clamp;
+use naivepost::cut_copy;
+use naivepost::cut_effects_pass;
+use naivepost::cut_insert;
+use naivepost::cut_line;
+use naivepost::cut_play_back;
+use naivepost::cut_review;
+use naivepost::cut_screen;
+use naivepost::cut_select;
+use naivepost::cut_speed;
+pub use naivepost::cut_speed::short_number as num;
+use naivepost::cut_speed_pass;
+use naivepost::cut_trim;
+use naivepost::diarize;
+use naivepost::edges;
+use naivepost::frames;
+use naivepost::fx_aspect;
+use naivepost::fx_audio_shift;
+use naivepost::fx_band;
+use naivepost::fx_lane;
+use naivepost::fx_record;
+use naivepost::fx_svg;
+use naivepost::fx_text;
+use naivepost::fx_volume;
+use naivepost::fx_zoom;
+use naivepost::hand_edit;
+use naivepost::llm_budget;
+use naivepost::llm_liveness;
+use naivepost::llm_retry;
+use naivepost::prepare;
+use naivepost::preview;
+use naivepost::produce_render;
+use naivepost::produce_runs;
+use naivepost::produce_screen;
+use naivepost::produce_subtitles;
+use naivepost::produce_upload;
+use naivepost::project;
+use naivepost::render_fx;
+use naivepost::requests;
+use naivepost::roles;
+use naivepost::runqueue;
+use naivepost::separate;
+use naivepost::suggest;
+use naivepost::tools::{clips, cutpass, describe, retakes, textedit};
+use naivepost::transcribe;
+use naivepost::ui;
+use naivepost::watchdog;
+use naivepost::wave;
+use naivepost::word_list;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Param {
@@ -79,7 +79,7 @@ pub enum Family {
     Other,
 }
 
-pub(crate) fn secs(values: &[f64]) -> String {
+pub fn secs(values: &[f64]) -> String {
     values
         .iter()
         .copied()
@@ -88,17 +88,13 @@ pub(crate) fn secs(values: &[f64]) -> String {
         .join(", ")
 }
 
-pub(crate) fn param(id: &'static str, spelled: String, from: &'static str) -> Param {
+pub fn param(id: &'static str, spelled: String, from: &'static str) -> Param {
     Param { id, spelled, from }
 }
 
 /// One of §6's colours as three components (`0.2 0.8 0.3`), as in `spec/inventory/cut.md` §D.
-pub(crate) fn colour(
-    id: &'static str,
-    rgb: crate::ui::cut_colours::Rgb,
-    from: &'static str,
-) -> Param {
-    param(id, crate::ui::cut_colours::spell(rgb), from)
+pub fn colour(id: &'static str, rgb: naivepost::ui::cut_colours::Rgb, from: &'static str) -> Param {
+    param(id, naivepost::ui::cut_colours::spell(rgb), from)
 }
 
 /// Every parameter Prepare reads, in §4's order.
@@ -339,7 +335,7 @@ fn audio() -> Vec<Param> {
         param("P.eng.alignSoundPadSeconds", num(align::PAD), "align::PAD"),
         param(
             "P.eng.partReachSeconds",
-            num(crate::edges::PART_REACH),
+            num(naivepost::edges::PART_REACH),
             "edges::PART_REACH",
         ),
         param(
@@ -439,12 +435,12 @@ fn engineering() -> Vec<Param> {
         // How many words may be stepped over inside one repeat.
         param(
             "P.eng.repeatSkip",
-            crate::retakes::REPEAT_SKIP.to_string(),
+            naivepost::retakes::REPEAT_SKIP.to_string(),
             "retakes::REPEAT_SKIP",
         ),
         param(
             "P.eng.repeatShare",
-            num(crate::retakes::REPEAT_SHARE),
+            num(naivepost::retakes::REPEAT_SHARE),
             "retakes::REPEAT_SHARE",
         ),
         param(
@@ -601,7 +597,7 @@ pub fn cut() -> Vec<Param> {
         // --- what the suggest pass and the target arithmetic compute on ---------------------------
         param(
             "P.policy.targetLengthSeconds",
-            format!("{} (none)", num(crate::project::Policy::default().target_length_seconds.value)),
+            format!("{} (none)", num(naivepost::project::Policy::default().target_length_seconds.value)),
             "project::Policy::target_length_seconds",
         ),
         // F2.14 S2a: the dead-air pair, both read by the words path's walk-back in `src/suggest.rs`.
@@ -1104,7 +1100,7 @@ pub fn produce() -> Vec<Param> {
         ),
         param(
             "P.policy.publishFrames",
-            crate::produce_upload_frames::SPREAD_COUNT.to_string(),
+            naivepost::produce_upload_frames::SPREAD_COUNT.to_string(),
             "produce_upload_frames::SPREAD_COUNT",
         ),
         param(
@@ -1120,27 +1116,27 @@ pub fn produce() -> Vec<Param> {
         // §4's engineering sentence: §10 keeps these in prose, so each takes the bare `produce.` prefix (`params_produce` builds the spelling).
         param(
             "produce.exportLadder",
-            crate::params_produce::export_ladder(),
+            crate::common::params_produce::export_ladder(),
             "produce_runs::JPEG_QUALITIES + JPEG_RETRY_LIMIT",
         ),
         param(
             "produce.posterJPEGQuality",
-            crate::params_produce::poster_quality(),
+            crate::common::params_produce::poster_quality(),
             "produce_embed::POSTER_JPEG_QUALITY + POSTER_QSCALE",
         ),
         param(
             "produce.sdWaitSeconds",
-            crate::params_produce::sd_timeouts(),
+            crate::common::params_produce::sd_timeouts(),
             "bodies::sd_waits",
         ),
         param(
             "produce.seekBeforeInput",
-            crate::params_produce::seek_rule(),
+            crate::common::params_produce::seek_rule(),
             "produce_render::SEEK_FLAG + INPUT_FLAG",
         ),
         param(
             "produce.mp4StreamFlags",
-            crate::params_produce::mp4_flags(),
+            crate::common::params_produce::mp4_flags(),
             "produce_render::MP4_STREAM_FLAGS + MP4_START_FLAGS",
         ),
     ]
@@ -1148,7 +1144,7 @@ pub fn produce() -> Vec<Param> {
 
 /// §10's spelling of a `loudnorm` target: the three numbers taken out of the filter string the
 /// renderer is actually sent, so a row cannot disagree with the command line.
-pub(crate) fn loudnorm_spelled(filter: &str) -> String {
+pub fn loudnorm_spelled(filter: &str) -> String {
     let tail = filter.split("loudnorm=").nth(1).unwrap_or_default();
     // `I=-14:TP=-1.5:LRA=11` → `I -14, TP -1.5, LRA 11`: pairs apart on commas, each value off its key.
     tail.split(':')

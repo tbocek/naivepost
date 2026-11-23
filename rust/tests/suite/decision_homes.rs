@@ -1,7 +1,7 @@
 //! §11-flow-index.md §5 — directive A: the four homes, and which one each id belongs to.
 
+use crate::common::params::{self, Family};
 use naivepost::{
-    params::{self, Family},
     project::{self, Origin},
     prompts, settings,
 };
@@ -13,10 +13,8 @@ use homes::Home;
 mod homes {
     // Where each kind of decision lives — directive A, `spec/11-flow-index.md` §5.
 
-    use naivepost::{
-        params::{self, Family},
-        prompts, settings,
-    };
+    use crate::common::params::{self, Family};
+    use naivepost::{prompts, settings};
 
     /// One of directive A's four homes.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -132,7 +130,7 @@ fn catalogued() -> Vec<&'static str> {
         .into_iter()
         .chain(params::cut())
         .chain(params::effects())
-        .chain(naivepost::params_narrate::rows())
+        .chain(crate::common::params_narrate::rows())
         .chain(params::produce())
         .map(|p| p.id)
         .collect();

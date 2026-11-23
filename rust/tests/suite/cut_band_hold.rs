@@ -9,8 +9,9 @@
 //! Strings are compared whole (a reworded refusal is a different refusal), per the house style of
 //! `tests/suite/cut_volume_hand.rs`.
 
+use crate::common::params;
 use naivepost::cut::Fx;
-use naivepost::{cut_select, effect_rules, fx_band, fx_lane, params};
+use naivepost::{cut_select, effect_rules, fx_band, fx_lane};
 
 /// A zoom band with a box, so the S4 "live vs snapshot" test has four real fractions to disagree about.
 fn zoom_at(t: f64, dur: f64) -> Fx {

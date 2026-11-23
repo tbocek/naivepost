@@ -6,9 +6,9 @@
 //! rather than from the prose. A label that stops matching the behaviour fails here instead of
 //! drifting away from it unnoticed.
 
+use crate::common::params;
 use naivepost::decision_audit::{self as audit, Home};
 use naivepost::edges::{self as edge, AlignedWord};
-use naivepost::params;
 use naivepost::textfmt::Retake;
 use naivepost::tools::cutpass::{self, Plan};
 use naivepost::tools::retakes::{Line, Marks, Trim};

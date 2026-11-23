@@ -1,5 +1,5 @@
 //! §07-narrate#4-parameters-used — every parameter the Narrate page may be tuned by, spelled for the
-//! catalogue in its own file because [`crate::params`] is at its size budget. The section moved whole:
+//! catalogue in its own file because [`crate::common::params`] is at its size budget. The section moved whole:
 //! its ids, their spellings and their order are exactly what `params.rs` used to build here, and nothing
 //! in this module owns a number — every row reads the constant its rule reads, so moving a bound in that
 //! module moves the row with it and a row that stops matching its home fails
@@ -7,15 +7,15 @@
 //!
 //! No GTK, and nothing computed: like the rest of `params`, this only spells what lives elsewhere.
 
-use crate::narrate_data;
-use crate::narrate_pass;
-use crate::narrate_preview;
-use crate::narrate_screen;
-use crate::narrate_tts;
-use crate::params::{loudnorm_spelled, num, param, Param};
-use crate::produce_render;
-use crate::project;
-use crate::voice_ref;
+use crate::common::params::{loudnorm_spelled, num, param, Param};
+use naivepost::narrate_data;
+use naivepost::narrate_pass;
+use naivepost::narrate_preview;
+use naivepost::narrate_screen;
+use naivepost::narrate_tts;
+use naivepost::produce_render;
+use naivepost::project;
+use naivepost::voice_ref;
 
 /// Every number the Narrate page draws or waits with, in §1's order: the take band first (its
 /// floor, its label bound, its geometry), then the pitch slider, then the two clocks and the two
@@ -81,7 +81,7 @@ pub fn rows() -> Vec<Param> {
         // The autosave is §10:133's `typing debounce 400 ms`, and the timer itself is the shell's.
         param(
             "narrate.autosaveMs",
-            crate::shell::NARRATION_AUTOSAVE.as_millis().to_string(),
+            naivepost::shell::NARRATION_AUTOSAVE.as_millis().to_string(),
             "shell::NARRATION_AUTOSAVE",
         ),
         // --- what a row says about a line that is not spoken yet (§1's numbers 15, 21) -----------------

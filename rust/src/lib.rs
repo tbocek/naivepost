@@ -125,9 +125,6 @@ pub mod narrate_tts;
 pub mod narration;
 pub mod new_project;
 pub mod open_project;
-pub mod params;
-pub mod params_narrate;
-pub mod params_produce;
 /// F2.1's media leg: the `gst-play-1.0` subprocess ▶ starts and stops over the session's footage.
 pub mod play_back;
 /// F2.1's built-in player: the recording played inside the preview, a playbin into the GTK4 sink.

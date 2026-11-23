@@ -2,7 +2,7 @@
 //! subtitles read. Tested on [`naivepost::word_list`]: gluing, the stray rule, both dressings, and the
 //! join pass matching its answer back against these tokens. Times never change; only the written form.
 
-use naivepost::params;
+use crate::common::params;
 use naivepost::tools::mm_ss;
 use naivepost::word_list::{self as words, Token, Word};
 

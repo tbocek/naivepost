@@ -409,7 +409,7 @@ fn p_machine_describeframewidth_s1_the_scaled_copies_are_made_at_the_catalogued_
         "P.machine.describeFrameWidth"
     );
     assert_eq!(describe::FRAME_WIDTH, naivepost::frames::LLM_FRAME_WIDTH);
-    let row = naivepost::params::prepare()
+    let row = crate::common::params::prepare()
         .into_iter()
         .find(|param| param.id == "P.machine.describeFrameWidth")
         .expect("the frame width is catalogued for Prepare, whose describe pass scales by it");

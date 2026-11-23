@@ -392,7 +392,7 @@ fn sec_07_narrate_1_screen_s10_re_roll_and_removal_say_what_happened_to_the_clip
 #[test]
 fn sec_07_narrate_1_screen_s14_the_numbers_the_page_draws_with_are_catalogued() {
     let row = |id: &str| {
-        naivepost::params_narrate::rows()
+        crate::common::params_narrate::rows()
             .into_iter()
             .find(|param| param.id == id)
             .unwrap_or_else(|| panic!("no catalogue row for {id}"))
@@ -454,7 +454,7 @@ fn sec_07_narrate_1_screen_s14_the_numbers_the_page_draws_with_are_catalogued() 
 
     // The one row §1 needs that §10 has no id for stays absent rather than invented: the ＋'s half-second gap is
     // F4.7's, so it does not pretend to be tuned here. F4.3's fitting trio now HAS ids and rows.
-    let ids: Vec<&str> = naivepost::params_narrate::rows()
+    let ids: Vec<&str> = crate::common::params_narrate::rows()
         .iter()
         .map(|param| param.id)
         .collect();

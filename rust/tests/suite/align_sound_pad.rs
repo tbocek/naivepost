@@ -12,9 +12,9 @@
 //
 // Everything here is pure arithmetic on `align::trim` / `align::bare_voiced` -- no UI, no files.
 
+use crate::common::params;
 use naivepost::align;
 use naivepost::asr::Silence;
-use naivepost::params;
 use naivepost::requests::Word;
 use naivepost::transcribe::SAMPLE_RATE;
 

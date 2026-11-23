@@ -15,10 +15,10 @@
 //!   pinned whole by `tests/suite/model_exchange_log.rs`; what this adds is that the same figure does
 //!   NOT appear in the page's HTML.
 
+use crate::common::params;
 use naivepost::exchanges::{self, Call, Message, Mode, Part};
 use naivepost::layout::Tree;
 use naivepost::llm_budget::{self, PROMPT_MAX_CHARS};
-use naivepost::params;
 use naivepost::produce_subtitles as subs;
 use naivepost::project::{Project, Source};
 use naivepost::run;

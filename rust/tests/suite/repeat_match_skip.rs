@@ -3,7 +3,7 @@
 // (`retakes::repeated_tail_match`). A skip spends a word on both sides: a misheard word in the attempt and its
 // counterpart in the later take are passed together.
 
-use naivepost::params;
+use crate::common::params;
 use naivepost::retakes::{self, REPEAT_SKIP};
 
 use crate::common;

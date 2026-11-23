@@ -17,8 +17,8 @@
 // boundaries `start_at` answers on (`off + j/hz - EDGE_PAD`), not round literals: at 200 Hz the
 // window is `(0.6 * 200) as i64 = 120` buckets and the loops allow `i - j <= window`.
 
+use crate::common::params;
 use naivepost::edges::{self as edge, Edges};
-use naivepost::params;
 use naivepost::textfmt::Retake;
 
 use crate::common;

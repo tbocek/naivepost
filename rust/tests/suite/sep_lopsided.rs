@@ -16,8 +16,8 @@
 // `separate::mean_db` is private, so every level reading goes through the public `lopsided` /
 // `loudness_report`.
 
+use crate::common::params;
 use naivepost::asr;
-use naivepost::params;
 use naivepost::separate;
 
 use crate::common;

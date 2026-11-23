@@ -9,11 +9,11 @@
 //! the segment runs, so it is not decoration and is not charged.
 
 use crate::common;
+use crate::common::params;
 use common::fx;
 use naivepost::cut::EffectKind;
 use naivepost::cut_effects_pass as pass;
 use naivepost::cut_suggest;
-use naivepost::params;
 
 /// Look an id up across every catalogue section and insist on exactly one row.
 fn row(id: &str) -> params::Param {
@@ -21,7 +21,7 @@ fn row(id: &str) -> params::Param {
         .into_iter()
         .chain(params::cut())
         .chain(params::effects())
-        .chain(naivepost::params_narrate::rows())
+        .chain(crate::common::params_narrate::rows())
         .chain(params::produce())
         .filter(|row| row.id == id)
         .collect::<Vec<_>>();
@@ -162,7 +162,7 @@ fn p_machine_maxproposedeffects_s6_no_second_home_for_the_same_bound() {
         .into_iter()
         .chain(params::cut())
         .chain(params::effects())
-        .chain(naivepost::params_narrate::rows())
+        .chain(crate::common::params_narrate::rows())
         .chain(params::produce())
         .map(|r| r.id.to_string())
         .collect();

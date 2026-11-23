@@ -235,7 +235,7 @@ fn sec_07_narrate_5_rules_s5_the_preview_hears_what_the_render_will_hear() {
 #[test]
 fn sec_07_narrate_5_rules_s6_a_boundary_is_held_while_a_line_speaks() {
     // The row's bound and the render's ceiling are one number, or the preview runs on early.
-    let row: f64 = naivepost::params_narrate::rows()
+    let row: f64 = crate::common::params_narrate::rows()
         .into_iter()
         .find(|param| param.id == "P.eng.narrationMaxExtendSeconds")
         .expect("the hold has a catalogue row")

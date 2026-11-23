@@ -6,7 +6,8 @@
 //! what `params::cut()` claims. Clock-free throughout: each door takes its elapsed time as an argument, so no
 //! test waits on anything.
 
-use naivepost::{cut, cut_play, cut_play_back, params, suggest, ui::cut_tracks};
+use crate::common::params;
+use naivepost::{cut, cut_play, cut_play_back, suggest, ui::cut_tracks};
 
 fn row(id: &str) -> String {
     params::cut()

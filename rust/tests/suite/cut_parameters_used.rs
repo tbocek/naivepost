@@ -1,12 +1,12 @@
-// §05-cut#6-parameters-used — spec/05-cut.md §6, checked against naivepost::params::cut().
+// §05-cut#6-parameters-used — spec/05-cut.md §6, checked against crate::common::params::cut().
 //
 // §6 is a list of ids, not of numbers, so what these tests pin is that the two cannot drift: every id §6 names
 // either has a row built from the constant its rule reads, or is absent because no rule in this tree reads it
 // yet — and the second case is asserted too, so a number appearing with nothing behind it is caught here rather
 // than shipping.
 
+use crate::common::params;
 use naivepost::cut;
-use naivepost::params;
 use naivepost::tools::cutpass;
 use naivepost::ui::cut_colours;
 use naivepost::wave;

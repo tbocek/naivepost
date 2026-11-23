@@ -10,6 +10,7 @@
 //! `P.eng.takeMinSeconds`, `P.eng.narrationMaxExtendSeconds`, `tool:ffmpeg.pcm`.
 
 use crate::common;
+use crate::common::params::Param;
 use common::entry_at as entry;
 use naivepost::cut::Seg;
 use naivepost::narrate_details as det;
@@ -18,7 +19,6 @@ use naivepost::narrate_reply as reply;
 use naivepost::narrate_rules as rules;
 use naivepost::narrate_screen as screen;
 use naivepost::narration::{Narration, Silent};
-use naivepost::params::Param;
 
 const ITEM: &str = "sec_07_narrate_6_details_confirmed_against_the_code_verification_pass";
 
@@ -113,7 +113,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s2_vali
     // Every line has to survive the word budget (§10's floor and ceiling per second of video).
     assert_eq!(pass::word_ceiling(5.0), 8);
     assert_eq!(pass::word_ceiling(120.0), 30);
-    let rows = naivepost::params_narrate::rows();
+    let rows = crate::common::params_narrate::rows();
     assert_eq!(
         spelled(&rows, "P.policy.narrationMinWords").as_deref(),
         Some("8")
@@ -253,7 +253,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s5_refe
     // tie-break, takes under P.eng.refMinWordsPerSecond dropped unless that leaves none — is F4.6's decision
     // and deliberately not re-implemented or restated here. Its five numbers are catalogued once each, in
     // §07's section, built from the `voice_ref` constants `plan_reference` reads (§07-narrate#4-parameters-used).
-    let rows = naivepost::params_narrate::rows();
+    let rows = crate::common::params_narrate::rows();
     assert_eq!(
         spelled(&rows, "P.machine.refWantSeconds").as_deref(),
         Some("14")

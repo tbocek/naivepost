@@ -343,7 +343,7 @@ fn sent_lines(body: &str) -> Vec<String> {
 /// `P.machine.translateBatch`, read through the parameter table so the check names the row rather than
 /// a copy of it.
 fn batch_size() -> usize {
-    naivepost::params::produce()
+    crate::common::params::produce()
         .into_iter()
         .find(|row| row.id == "P.machine.translateBatch")
         .expect("the batch row is catalogued")

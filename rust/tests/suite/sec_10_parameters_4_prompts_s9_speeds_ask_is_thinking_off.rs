@@ -11,9 +11,9 @@ use crate::suite::captions_wire_harness as harness;
 use harness::*;
 
 use crate::common;
+use crate::common::params;
 use common::three_clips;
 use naivepost::cut_speed_pass::Call;
-use naivepost::params;
 use naivepost::speeds_ask;
 
 /// The answering shape for this job is a `set_clip_speed` CALL, not a `{"speeds": …}` document (§3's answer on

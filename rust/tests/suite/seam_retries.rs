@@ -6,7 +6,7 @@
 //! refusal · S3 the two log tails · S4 the counter stops at the bound · S5 a refused join keeps the
 //! stumble · S6 where the id sits in the catalogue.
 
-use naivepost::params::{self, Family};
+use crate::common::params::{self, Family};
 use naivepost::seam_retries::{self as sr, SEAM_RETRIES};
 use naivepost::tools::textedit::{Join, Side};
 use serde_json::json;

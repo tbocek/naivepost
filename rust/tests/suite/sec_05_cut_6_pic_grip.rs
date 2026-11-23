@@ -29,8 +29,8 @@ static RAN_REACH: AtomicBool = AtomicBool::new(false);
 static RAN_WIRE: AtomicBool = AtomicBool::new(false);
 
 /// One row by its §6 id.
-fn row(id: &str) -> naivepost::params::Param {
-    naivepost::params::cut()
+fn row(id: &str) -> crate::common::params::Param {
+    crate::common::params::cut()
         .into_iter()
         .find(|param| param.id == id)
         .unwrap_or_else(|| panic!("{id} is one of §6's pixel reaches and so must be catalogued"))

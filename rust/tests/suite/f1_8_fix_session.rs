@@ -15,12 +15,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use crate::common;
+use crate::common::params;
 use common::temp_dir_tagged;
 use naivepost::layout::Tree;
 use naivepost::project::{MarkingPass, Origin, Project, Source};
 use naivepost::settings::{self, Conf, Paths};
 use naivepost::textfmt::{self, FrameEvent, Line, Retake};
-use naivepost::{fix_transcripts, params, run, run_stages};
+use naivepost::{fix_transcripts, run, run_stages};
 
 /// The env and the working folder belong to the PROCESS and cargo runs these tests as threads, so the
 /// tests that move them take them one at a time and put them back before asserting.

@@ -14,10 +14,10 @@
 use std::cell::Cell;
 use std::collections::VecDeque;
 
+use crate::common::params;
 use naivepost::degraded;
 use naivepost::exchanges::Part;
 use naivepost::llm_retry as retry;
-use naivepost::params;
 use naivepost::roles;
 
 const ITEM: &str = "F6.2";

@@ -284,8 +284,8 @@ fn captions_round(app: &adw::Application) {
     // P.machine.captionBatch: five clips per request, three ranges over twelve clips, a short final batch.
     assert_eq!(cut_captions::BATCH, 5, "// P.machine.captionBatch");
     assert_eq!(
-        naivepost::params::family("P.machine.captionBatch"),
-        naivepost::params::Family::Machine
+        crate::common::params::family("P.machine.captionBatch"),
+        crate::common::params::Family::Machine
     );
     let ranges = cut_captions::batches(12);
     assert_eq!(
@@ -307,7 +307,7 @@ fn captions_round(app: &adw::Application) {
         CAPTION_MIN_SECONDS, 0.3,
         "// P.policy.captionMinSeconds -- the value params.rs points at"
     );
-    let row = naivepost::params::cut()
+    let row = crate::common::params::cut()
         .into_iter()
         .find(|param| param.id == "P.policy.captionMinSeconds")
         .expect("the Cut rows carry the caption floor");

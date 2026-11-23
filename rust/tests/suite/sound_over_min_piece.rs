@@ -7,10 +7,11 @@
 // over a blink, AND nothing may be split when no piece was laid. A split around a piece that never arrived is
 // exactly the cost this constant exists to avoid, so s3 checks the footage comes back whole.
 
+use crate::common::params;
 use naivepost::cut::{Cut, Seg};
 use naivepost::cut_copy as cp;
 use naivepost::cut_select::Scope;
-use naivepost::{cut_select, fx_lane, fx_volume, params};
+use naivepost::{cut_select, fx_lane, fx_volume};
 
 use crate::common;
 use common::{all_rows, assert_close_nano as assert_close};

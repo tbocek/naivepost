@@ -8,8 +8,8 @@
 
 use std::cell::Cell;
 
+use crate::common::params::{self, Family};
 use naivepost::fix_transcripts as fix;
-use naivepost::params::{self, Family};
 use naivepost::textfmt::Line;
 
 /// One ASR row, ten seconds long, so a block of N reads as N distinct rows.

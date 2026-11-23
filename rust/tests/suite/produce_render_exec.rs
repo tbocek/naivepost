@@ -558,7 +558,7 @@ fn f5_2_s5_every_clip_gets_its_own_encode_command_logged_before_it_runs() {
 fn f5_2_s5_the_narration_sits_at_the_game_volume() {
     let game_volume = Produce::default().game_volume;
     assert_eq!(game_volume, 0.22, "P.policy.gameVolume is 0.22 (§10)");
-    let row = naivepost::params::produce()
+    let row = crate::common::params::produce()
         .into_iter()
         .find(|r| r.id == "P.policy.gameVolume")
         .expect("P.policy.gameVolume is catalogued");

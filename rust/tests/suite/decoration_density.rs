@@ -9,8 +9,8 @@
 
 use std::path::Path;
 
+use crate::common::params::{self, Family};
 use naivepost::cut_effects_pass::{self as fx};
-use naivepost::params::{self, Family};
 use naivepost::prompts;
 
 /// The shipped effects prompt, read from the spec tree.
@@ -133,7 +133,7 @@ fn p_policy_decorationdensity_row_points_at_the_prompt_clause() {
         .into_iter()
         .chain(params::cut())
         .chain(params::effects())
-        .chain(naivepost::params_narrate::rows())
+        .chain(crate::common::params_narrate::rows())
         .chain(params::produce())
         .filter(|row| row.id == "P.policy.decorationDensity")
         .collect::<Vec<_>>();

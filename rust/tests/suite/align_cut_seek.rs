@@ -13,9 +13,9 @@
 // the filter in `cut_points` is STRICT (`(mid - want).abs() < seek`), so a silence midpoint sitting
 // exactly `seek` away is NOT taken; fixtures are placed strictly inside.
 
+use crate::common::params;
 use naivepost::align;
 use naivepost::asr::{self, Silence};
-use naivepost::params;
 
 use crate::common;
 use common::all_rows;
@@ -301,7 +301,7 @@ fn p_eng_aligncutseekseconds_s5_neighbours_by_home_not_by_number() {
 
     // align::PAD (0.25) is a different thing again: how much of the quiet either side of a window's
     // sound goes up with it, so a word fading below the silence threshold is not clipped. It has no
-    // §10 row of its own in this tree (`grep PAD src/params.rs` finds only edges::WORD_PAD and
+    // §10 row of its own in this tree (`grep PAD tests/common/params.rs` finds only edges::WORD_PAD and
     // cut_review::REVIEW_PAD_SECONDS), so nothing is asserted about an id for it -- only that it is
     // not a cut reach.
     assert_eq!(align::PAD, 0.25);

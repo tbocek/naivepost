@@ -474,12 +474,13 @@ fn f2_6_s4_the_two_floors_are_the_ones_the_catalogue_names() {
     // P.policy.minSceneSeconds — shortest stretch worth suggesting, keeping or copying.
     assert_eq!(sel::MIN_SCENE_SECONDS, 1.0);
     let scene =
-        naivepost::params::find("P.policy.minSceneSeconds").expect("the floor is catalogued");
+        crate::common::params::find("P.policy.minSceneSeconds").expect("the floor is catalogued");
     assert_eq!(scene.spelled, "1", "§10 spells it as a whole number");
     assert_eq!(scene.from, "cut_select::MIN_SCENE_SECONDS");
 
     // P.eng.minPieceSeconds — the shortest band a resize may leave.
-    let piece = naivepost::params::find("P.eng.minPieceSeconds").expect("the other floor is too");
+    let piece =
+        crate::common::params::find("P.eng.minPieceSeconds").expect("the other floor is too");
     assert_eq!(piece.spelled, "0.04");
     assert_eq!(piece.from, "cut_select::MIN_SECONDS");
 }

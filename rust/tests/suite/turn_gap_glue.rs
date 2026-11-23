@@ -9,7 +9,7 @@
 // guards inside the glue arm (never shorten, only the previous kept turn is compared); and the
 // neighbouring constants that share or nearly share the number without sharing the rule.
 
-use naivepost::params;
+use crate::common::params;
 use naivepost::requests::Turn;
 use naivepost::transcribe;
 

@@ -8,8 +8,8 @@
 
 use std::path::Path;
 
+use crate::common::params::{self, Family};
 use naivepost::cut_captions;
-use naivepost::params::{self, Family};
 use naivepost::project;
 
 // --- S1: the default --------------------------------------------------------------------------

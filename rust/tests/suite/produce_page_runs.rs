@@ -12,7 +12,7 @@
 //! render's own settings and no model call.
 
 use crate::common;
-use naivepost::params;
+use crate::common::params;
 use naivepost::produce_render as render;
 use naivepost::produce_runs as runs;
 use naivepost::project::{Codec, Container, Produce, Publish, Resolution, Subtitles, TitleBox};

@@ -15,8 +15,8 @@
 //! and `P.eng.llmTailChars` (90 shown / 360 kept). §4 cites the first three by name; the tail bound comes from
 //! §10's row.
 
+use crate::common::params;
 use naivepost::llm_liveness as live;
-use naivepost::params;
 use naivepost::produce_render as render;
 
 const ITEM: &str = "F6.3";

@@ -7,8 +7,9 @@
 //! bounds the gain that reaches the `volume=` filter, and `P.machine.maxProposedEffects` is compared
 //! against a real reply rather than quoted beside an empty one.
 
+use crate::common::params;
 use naivepost::{
-    cut::Fx, cut_effects_pass as effects_pass, cut_speed, fx_lane, fx_record, params, render_fx,
+    cut::Fx, cut_effects_pass as effects_pass, cut_speed, fx_lane, fx_record, render_fx,
 };
 
 use crate::common;

@@ -8,9 +8,9 @@
 // Fixtures are lifted from `tests/suite/edge_placement.rs` — same hand-written 200 Hz envelope, same `word` /
 // `mark` / `none` helpers — so nothing here invents a second way to build an edge.
 
+use crate::common::params;
 use naivepost::cut_select;
 use naivepost::edges::{self as edge, Edges};
-use naivepost::params;
 use naivepost::textfmt::Retake;
 
 use crate::common;

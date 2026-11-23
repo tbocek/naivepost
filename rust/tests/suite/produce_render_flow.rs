@@ -120,7 +120,7 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
     // P.eng.minClipSeconds: the shortest clip the render makes. Its row lives in §10's effects section, so it
     // is read from params::effects() — params::find only searches Prepare's rows.
     assert_eq!(cutpass::MIN_CLIP_SECONDS, 0.5);
-    let row = naivepost::params::effects()
+    let row = crate::common::params::effects()
         .into_iter()
         .find(|row| row.id == "P.eng.minClipSeconds")
         .expect("P.eng.minClipSeconds is catalogued");

@@ -12,8 +12,8 @@
 // reference is cut from; the three sample rates in this app not being interchangeable and this one not
 // being the render's rate; and the value being a usable ffmpeg argument rather than a decorative number.
 
+use crate::common::params;
 use naivepost::narrate_data;
-use naivepost::params;
 use naivepost::separate;
 use naivepost::transcribe;
 

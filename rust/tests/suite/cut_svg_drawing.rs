@@ -9,10 +9,10 @@
 //! one log line per failing file. Pixel comparisons go through a tolerance; `assert_eq!` is for constants, arrays and
 //! strings.
 
+use crate::common::params;
 use naivepost::fx_svg::{self, Chose, Press, Slot};
 use naivepost::fx_text::{self};
 use naivepost::fx_zoom;
-use naivepost::params;
 use naivepost::tools;
 
 /// The preview is a 640 × 360 window on a 1920 × 1080 finished frame: the box's fractions are always of the FINISHED

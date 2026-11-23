@@ -14,8 +14,8 @@
 // ROOM = 8, WORD = 200. At this rate the cap is 50 buckets and `TROUGH_REACH` is 80, and every
 // fixture here has a mostly-ROOM ±4 s window, so the room floor is 24 and `tail_level` is peak − 44.
 
+use crate::common::params;
 use naivepost::edges::{self as edge, Edges};
-use naivepost::params;
 
 use crate::common;
 use common::{all_rows, anywhere, word};

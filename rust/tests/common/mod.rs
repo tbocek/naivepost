@@ -5,11 +5,13 @@
 use adw::prelude::*;
 use gtk4 as gtk;
 pub mod fit_geometry;
+pub mod params;
+pub mod params_narrate;
+pub mod params_produce;
 pub mod real_input;
 use naivepost::{
     cut::{Cut, Fx, Seg},
     edges::AlignedWord,
-    params,
     project::Source,
     shell::Page,
     timeline::Recording,
@@ -32,7 +34,7 @@ pub fn all_rows() -> Vec<params::Param> {
         .into_iter()
         .chain(params::cut())
         .chain(params::effects())
-        .chain(naivepost::params_narrate::rows())
+        .chain(crate::common::params_narrate::rows())
         .chain(params::produce())
         .collect()
 }

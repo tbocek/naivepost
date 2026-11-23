@@ -1,4 +1,4 @@
-//! Where each Prepare decision lives — `spec/12-decisions.md` §3, "Prepare".
+//! How two heard words compare, for the text edit's dedupe and restart rules and the join pass (`spec/12-decisions.md` §3).
 
 /// Whether two heard words are the same word. Short words are held to exactness because "to" and
 /// "two" differ by one edit and are not the same word.
@@ -44,68 +44,4 @@ fn one_edit(a: &str, b: &str) -> bool {
         }
     }
     !(seen && (long.len() - i > 0 || short.len() - j > 0))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Ruled {
-    pub what: &'static str,
-    /// Where the decision lives now, in §1's terms.
-    pub home: &'static str,
-    pub lives_in: &'static str,
-}
-
-/// The ten rows of §12 §3 Prepare, in order.
-pub fn audit() -> [Ruled; 10] {
-    [
-        Ruled {
-            what: "a retake mark is trimmed to a fuzzy-matched word suffix",
-            home: "mark_abandoned's result: the stretch that will really go",
-            lives_in: "retakes::repeated_tail_match through retakes::verify, reported as tools::retakes::Marks::mark_abandoned's `removed`",
-        },
-        Ruled {
-            what: "both edges of every mark are moved onto the audio envelope",
-            home: "after finish (rule 2.2), with the placed seconds in the same tool result",
-            lives_in: "edges::place_edges",
-        },
-        Ruled {
-            what: "a whole take rewrites its `again` to 0, a rephrase trims to the fragment, a refused mark is re-heard",
-            home: "the result, each with a one-sentence reason",
-            lives_in: "retakes::verify (Applied, Dropped, Refused, Rehear) + the tool's reason sentence",
-        },
-        Ruled {
-            what: "over the ceiling every mark from all three runs is thrown away",
-            home: "finish's answer, with the running total, so marks can be taken back",
-            lives_in: "tools::retakes::Marks::finish + Marks::unmark (P.machine.retakeCeil)",
-        },
-        Ruled {
-            what: "the join pass's counts are snapped to the join and small stretches read as respellings",
-            home: "drop_words takes the counts as arguments and answers with the words that go",
-            lives_in: "tools::textedit::Join::drop_words (P.machine.seamSnapWords, P.machine.seamNoiseWords)",
-        },
-        Ruled {
-            what: "dedupeJoins deletes words the model deliberately kept",
-            home: "after finish -- a rule about the cut, not the sentence -- named in the log",
-            lives_in: "tools::textedit::dedupe_note",
-        },
-        Ruled {
-            what: "one bad row threw away a block of 25 lines, re-asked twice with no word why",
-            home: "each answered row is held against its block; a refusal says why and the retry hears it",
-            lives_in: "fix_transcripts::fix_block",
-        },
-        Ruled {
-            what: "describe discarded drifted stamps, dropped unparseable offsets, flattened multi-line answers, force-wrote the first frame",
-            home: "record_event answers with the frame it landed on; finish names frames still empty",
-            lives_in: "tools::describe::Batch::record_event + Batch::finish + place_offset",
-        },
-        Ruled {
-            what: "two lines of speech context a side, indistinguishable from nobody having spoken",
-            home: "speech_around answers with every overlapping line, capped by nothing",
-            lives_in: "tools::describe::speech_around",
-        },
-        Ruled {
-            what: "retries never told the model it was being re-asked",
-            home: "the tool loop is the correction (F6.1); only a transport retry is silent",
-            lives_in: "tool_loop::tool_result + tool_loop::retry_without_tools",
-        },
-    ]
 }

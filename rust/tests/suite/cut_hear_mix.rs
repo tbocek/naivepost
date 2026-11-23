@@ -188,7 +188,7 @@ fn f2_5_s5_two_volume_effects_multiply_and_fade() {
         "held to what the volume property accepts"
     );
 
-    let row = naivepost::params::find("P.eng.maxGain").expect("the ceiling is catalogued");
+    let row = crate::common::params::find("P.eng.maxGain").expect("the ceiling is catalogued");
     assert_eq!(row.spelled, "10", "§10 spells it as a whole number");
     assert_eq!(
         row.from, "fx_record::gain_ceiling",

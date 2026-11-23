@@ -9,10 +9,10 @@
 use crate::suite::captions_wire_harness as harness;
 
 use crate::common;
+use crate::common::params;
 use common::three_clips;
 use harness::*;
 use naivepost::cut_speed_pass::{self, Call};
-use naivepost::params;
 use naivepost::speeds_ask;
 
 /// The SPEEDS document §`prompts/system.md`'s `speed` row specifies, in the chat envelope a real server

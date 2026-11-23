@@ -3,7 +3,7 @@
 // (`retakes::repeated_tail_match`). It is applied as `ceil(share × words)`, so a word never counts in halves and a
 // short attempt clears a stricter bar than the stated 0.7.
 
-use naivepost::params;
+use crate::common::params;
 use naivepost::retakes::{self, REPEAT_SHARE};
 
 use crate::common;

@@ -7,8 +7,9 @@
 // above" (0.2 is not representable in binary, so a band dragged to exactly the floor can come out a ulp under),
 // and that this bound stays distinct from the four other floors that also sit under an effect's length.
 
+use crate::common::params;
 use naivepost::fx_lane;
-use naivepost::{cut_clamp, cut_select, cut_speed, fx_volume, params};
+use naivepost::{cut_clamp, cut_select, cut_speed, fx_volume};
 
 use crate::common;
 use common::assert_close_nano as assert_close;

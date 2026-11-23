@@ -15,8 +15,8 @@
 // ROOM = 8, WORD = 200. At this rate `EDGE_TAIL_MAX` is 50 buckets and `TROUGH_REACH` 80, and the
 // ±4 s window around these stamps is mostly ROOM, so the room floor they are clamped against is 24.
 
+use crate::common::params;
 use naivepost::edges::{self as edge, Edges};
-use naivepost::params;
 
 use crate::common;
 use common::{all_rows, anywhere, word};

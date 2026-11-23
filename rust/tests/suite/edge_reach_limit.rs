@@ -16,9 +16,9 @@
 // moves the expectation with it instead of failing for the wrong reason.
 
 use crate::common;
+use crate::common::params;
 use common::{all_rows, anywhere};
 use naivepost::edges::{self as edge, Edges};
-use naivepost::params;
 use naivepost::textfmt::Retake;
 
 const HZ: f64 = 200.0;

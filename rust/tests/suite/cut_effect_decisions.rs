@@ -21,11 +21,11 @@ use common::{fx, seg};
 
 /// Look a parameter up across the homes this round's ids live in: `params::find` answers Prepare's list
 /// only, and these rows are spread over §6 (`params::cut`) and §06#6 (`params::effects`).
-fn row(id: &str) -> naivepost::params::Param {
-    let mut found = naivepost::params::prepare()
+fn row(id: &str) -> crate::common::params::Param {
+    let mut found = crate::common::params::prepare()
         .into_iter()
-        .chain(naivepost::params::cut())
-        .chain(naivepost::params::effects())
+        .chain(crate::common::params::cut())
+        .chain(crate::common::params::effects())
         .filter(|row| row.id == id)
         .collect::<Vec<_>>();
     assert_eq!(found.len(), 1, "{id} catalogued {} times", found.len());
@@ -44,6 +44,119 @@ fn error_of(reply: &str) -> String {
 /// A footage scene from `s` to `e`.
 /// An effect record of one kind at one span.
 // --- row 11: the weighted edge contest -----------------------------------------------------------------------------------
+
+// --- the audit table: where each §12 row lives now, read against the code by the checks below -----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Ruled {
+    /// The behaviour as §12 words it.
+    what: &'static str,
+    /// Whose decision it is, in §1's homes.
+    home: &'static str,
+    /// Where it happens in this tree.
+    lives_in: &'static str,
+}
+
+/// The eleven rows of §12 "Cut and effects" (11–21), in order.
+fn audit() -> [Ruled; 11] {
+    [
+        Ruled {
+            // Every segment edge is moved up to five seconds by a weighted contest the model never
+            // sees. P.policy.snapToleranceSeconds
+            what: "every segment edge is moved up to five seconds by a weighted contest",
+            home: "add_segment's result: the snapped edges and how far each moved",
+            lives_in: "cut_effect_decisions::edge_score scores the contest, suggest::snap_edge_among picks the winner; tools::cutpass::Plan::add_segment \
+                      reports `span` + `moved`",
+        },
+        Ruled {
+            what: "a segment with no footage under an edge is refused, and the running total stays honest",
+            home: "tool argument refused when added; tool result keeps the count",
+            lives_in: "tools::cutpass::Plan::add_segment's gap refusal (placed_in_gap); Plan::status and \
+                      cut_problems for the running total at finish_cut",
+        },
+        Ruled {
+            what: "silences over eight seconds are cut out of kept clips",
+            home: "after finish — a policy number, not a silent rule",
+            lives_in: "cut_effect_decisions::dead_air_is_cut (P.policy.deadAirMaxSeconds, stated in the \
+                      cut brief so the model can keep a beat by asking)",
+        },
+        Ruled {
+            what: "a zoom is no longer forced to a centred punch-in: the tool takes a box and the pass \
+                  can look before aiming",
+            home: "tool argument (box) + tool result (the box used)",
+            lives_in: "tools::clips::Clips::add_effect's `box_used` (else DEFAULT_ZOOM_BOX); \
+                      get_frames via Clips::clip_frames; cut_effects_pass::ZOOM_HEIGHT is the pass's own \
+                      default when no box is sent",
+        },
+        Ruled {
+            what: "a rate over 1 on a captioned clip errors, naming the clip that carries the caption",
+            home: "tool argument refused, with the clip number in the reason",
+            lives_in: "tools::clips::Clips::set_clip_speed, whose sentence names the clip whose \
+                      captions list is non-empty",
+        },
+        Ruled {
+            what: "kinds outside zoom/stop/volume, volume gains of exactly 1, captions under 0.3 s and \
+                  empty texts are each an error, not a silent drop",
+            home: "tool result: each is that item's error sentence",
+            lives_in: "tools::clips::Clips::add_effect (unknown kind, gain Some(1.0), empty-after-clamp \
+                      span); Clips::add_caption (empty text, CAPTION_MIN_SECONDS)",
+        },
+        Ruled {
+            what: "a speed with no rate becomes 0.5, a stop with no span 2 s, a caption with no span \
+                  3 s; fades and ramps are invented — and the tool result states what was applied",
+            home: "app defaults, reported back in the tool result",
+            lives_in: "cut_speed::DEFAULT_RATE, cut_speed::STOP_SECONDS, fx_zoom::DEFAULT_SECONDS; \
+                      cut_effects_pass::{glide, stop_fade, ramp}; reported by add_effect/set_speed's \
+                      `applied`/`fade`/`reason`",
+        },
+        Ruled {
+            what: "the whole effect list is replaced, discarding hand-placed labels and zooms",
+            home: "stays: the page's contract with the user (one Undo), not a model decision",
+            lives_in: "05-cut F2.14 S3 (effects replaced as a list); cut_trim::pushes_undo for the one Undo",
+        },
+        Ruled {
+            what: "effects are clamped to the cut as applied, dropped under a second of survivor, and \
+                  only the count reaches the log",
+            home: "after finish (the cut moved under them), but the count is a line the user can act on",
+            lives_in: "cut_clamp::clamp_to_cut, cut_clamp::MIN_SURVIVING_SECONDS, cut_clamp::log_line",
+        },
+        Ruled {
+            what: "web tools are withdrawn after the first rejection and thinking switched off after an \
+                  all-reasoning reply — and the model is told both",
+            home: "the app's, logged, and now announced in the next request",
+            lives_in: "roles::CutAttempt.web_tools, roles::cut_retry_thinking; \
+                      ui::cut_suggest_watch::Call::note_to_model for what the model is told",
+        },
+        Ruled {
+            what: "the target length is a derived policy number said in the log, not a regex \
+                  over free text with no fallback",
+            home: "policy — F0.7's `set_policy`, seen by the model as wording it cannot mis-set",
+            lives_in: "P.policy.targetLengthSeconds, catalogued by params::cut and read by \
+                      tools::cutpass::NO_TARGET and footage_window for both count gates and the \
+                      footage_window read it for both count gates and the length gate",
+        },
+    ]
+}
+
+/// The ids this round's rows turn on, so a test can assert the catalogue still answers for them.
+const CITED_PARAMS: [&str; 5] = [
+    "P.policy.snapToleranceSeconds",
+    "P.policy.targetLengthSeconds",
+    "P.policy.captionMinSeconds",
+    "P.policy.effectDefaultSeconds",
+    "P.policy.effectDefaultFades",
+];
+
+/// The tools this round's rows route through.
+const CITED_TOOLS: [&str; 7] = [
+    "add_segment",
+    "cut_status",
+    "finish_cut",
+    "set_clip_speed",
+    "add_effect",
+    "add_caption",
+    "get_frames",
+];
 
 #[test]
 fn sec_12_decisions_cut_and_effects_s11_weights_are_the_ones_the_contest_is_scored_with() {
@@ -548,7 +661,7 @@ fn sec_12_decisions_cut_and_effects_s21_the_same_number_drives_both_count_gates(
 
 #[test]
 fn sec_12_decisions_cut_and_effects_audit_covers_every_row_in_order() {
-    let table = ced::audit();
+    let table = audit();
     assert_eq!(table.len(), 11, "rows 11–21 of §12's Cut and effects");
     for row in &table {
         assert!(!row.what.is_empty(), "{row:?}");
@@ -572,10 +685,10 @@ fn sec_12_decisions_cut_and_effects_audit_covers_every_row_in_order() {
 #[test]
 fn sec_12_decisions_cut_and_effects_cited_ids_answer_from_the_catalogue() {
     // Every parameter this round names is catalogued, and every tool is one the crate knows.
-    for id in ced::CITED_PARAMS {
+    for id in CITED_PARAMS {
         let _ = row(id);
     }
-    for tool in ced::CITED_TOOLS {
+    for tool in CITED_TOOLS {
         let known = [
             naivepost::tools::Tool::AddSegment,
             naivepost::tools::Tool::CutStatus,

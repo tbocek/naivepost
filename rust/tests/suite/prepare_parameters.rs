@@ -1,5 +1,5 @@
 //! §04-prepare#4-parameters-used — spec/04-prepare.md's list of what Prepare may be tuned by, checked
-//! against [`naivepost::params`]: every id present, each value the one the code actually reads.
+//! against [`crate::common::params`]: every id present, each value the one the code actually reads.
 //!
 //! The catalogue holds no numbers, so what these tests pin is that the two cannot drift: a row's spelling
 //! comes from the constant its rule uses, and §10's row for the same id says the same thing.
@@ -7,9 +7,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::common::params;
 use naivepost::asr::{self, Answer};
 use naivepost::layout::Tree;
-use naivepost::params;
 use naivepost::tools::{describe, retakes, textedit};
 use naivepost::{frames, hand_edit, prepare, requests, roles};
 

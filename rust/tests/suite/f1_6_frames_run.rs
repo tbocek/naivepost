@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use crate::common;
+use crate::common::params;
 use common::temp_dir_tagged;
 use naivepost::layout::Tree;
 use naivepost::project::{Project, Source};
@@ -25,7 +26,7 @@ use naivepost::requests;
 use naivepost::run::{self, Subprocesses};
 use naivepost::run_stages;
 use naivepost::settings::{self, Conf, Paths};
-use naivepost::{clock, frames, params};
+use naivepost::{clock, frames};
 
 /// The stamp the recording's name carries, which is what puts its frames on the file's own clock (§S4).
 /// OBS's spelling, the one `clock::name_stamp` reads year-first; it is the head of [`LANE`].

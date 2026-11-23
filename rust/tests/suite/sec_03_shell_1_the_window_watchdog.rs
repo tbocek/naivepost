@@ -49,7 +49,7 @@ fn assert_dump_names(path: &Path, text: &str) {
 /// catalogue rows built from them. Same shape as `run_bookkeeping.rs`'s check of the checkpoint poll.
 #[test]
 fn sec_03_shell_1_the_window_s10_the_heartbeat_is_200ms_and_the_silence_3s() {
-    use naivepost::params;
+    use crate::common::params;
     assert_eq!(watchdog::HEARTBEAT, Duration::from_millis(200));
     assert_eq!(watchdog::SILENCE_LIMIT, Duration::from_millis(3000));
     assert_eq!(

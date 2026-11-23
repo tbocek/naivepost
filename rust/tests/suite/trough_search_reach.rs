@@ -16,8 +16,8 @@
 // so the tail threshold is 156, the tail walk stops at bucket 320, and the trough scan covers
 // buckets 320..=400 (end + 80).
 
+use crate::common::params;
 use naivepost::edges::{self as edge, Edges};
-use naivepost::params;
 
 use crate::common;
 use common::{all_rows, anywhere, word};

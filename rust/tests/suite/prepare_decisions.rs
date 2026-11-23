@@ -13,7 +13,6 @@
 
 use naivepost::edges::{self as edge, Edges};
 use naivepost::exchanges::ToolCall;
-use naivepost::prepare_decisions as pd;
 use naivepost::textfmt::Retake;
 use naivepost::tool_loop;
 use naivepost::tools::describe::{Batch, Spoken};
@@ -40,6 +39,72 @@ fn error(reply: &str) -> String {
 /// No envelope anywhere on the clock (same helper shape as tests/suite/edge_placement.rs).
 fn no_envelope(_: f64) -> Option<&'static Edges> {
     None
+}
+
+// --- the audit table: where each §12 row lives now, read against the code by the checks below -----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Ruled {
+    what: &'static str,
+    /// Where the decision lives now, in §1's terms.
+    home: &'static str,
+    lives_in: &'static str,
+}
+
+/// The ten rows of §12 §3 Prepare, in order.
+fn audit() -> [Ruled; 10] {
+    [
+        Ruled {
+            what: "a retake mark is trimmed to a fuzzy-matched word suffix",
+            home: "mark_abandoned's result: the stretch that will really go",
+            lives_in: "retakes::repeated_tail_match through retakes::verify, reported as tools::retakes::Marks::mark_abandoned's `removed`",
+        },
+        Ruled {
+            what: "both edges of every mark are moved onto the audio envelope",
+            home: "after finish (rule 2.2), with the placed seconds in the same tool result",
+            lives_in: "edges::place_edges",
+        },
+        Ruled {
+            what: "a whole take rewrites its `again` to 0, a rephrase trims to the fragment, a refused mark is re-heard",
+            home: "the result, each with a one-sentence reason",
+            lives_in: "retakes::verify (Applied, Dropped, Refused, Rehear) + the tool's reason sentence",
+        },
+        Ruled {
+            what: "over the ceiling every mark from all three runs is thrown away",
+            home: "finish's answer, with the running total, so marks can be taken back",
+            lives_in: "tools::retakes::Marks::finish + Marks::unmark (P.machine.retakeCeil)",
+        },
+        Ruled {
+            what: "the join pass's counts are snapped to the join and small stretches read as respellings",
+            home: "drop_words takes the counts as arguments and answers with the words that go",
+            lives_in: "tools::textedit::Join::drop_words (P.machine.seamSnapWords, P.machine.seamNoiseWords)",
+        },
+        Ruled {
+            what: "dedupeJoins deletes words the model deliberately kept",
+            home: "after finish -- a rule about the cut, not the sentence -- named in the log",
+            lives_in: "tools::textedit::dedupe_note",
+        },
+        Ruled {
+            what: "one bad row threw away a block of 25 lines, re-asked twice with no word why",
+            home: "each answered row is held against its block; a refusal says why and the retry hears it",
+            lives_in: "fix_transcripts::fix_block",
+        },
+        Ruled {
+            what: "describe discarded drifted stamps, dropped unparseable offsets, flattened multi-line answers, force-wrote the first frame",
+            home: "record_event answers with the frame it landed on; finish names frames still empty",
+            lives_in: "tools::describe::Batch::record_event + Batch::finish + place_offset",
+        },
+        Ruled {
+            what: "two lines of speech context a side, indistinguishable from nobody having spoken",
+            home: "speech_around answers with every overlapping line, capped by nothing",
+            lives_in: "tools::describe::speech_around",
+        },
+        Ruled {
+            what: "retries never told the model it was being re-asked",
+            home: "the tool loop is the correction (F6.1); only a transport retry is silent",
+            lives_in: "tool_loop::tool_result + tool_loop::retry_without_tools",
+        },
+    ]
 }
 
 #[test]
@@ -129,7 +194,7 @@ fn sec_12_decisions_prepare_s2_both_edges_move_onto_the_envelope_and_are_seen_in
         assert!(!note.contains('\n'), "one sentence: {note}");
     }
     // And the audit says so: after finish, with the placed seconds in the same result.
-    let row = &pd::audit()[1];
+    let row = &audit()[1];
     assert!(row.home.contains("after finish"), "{}", row.home);
     assert!(row.home.contains("rule 2.2"), "{}", row.home);
     assert_eq!(row.lives_in, "edges::place_edges");
@@ -204,7 +269,7 @@ fn sec_12_decisions_prepare_s4_over_the_ceiling_finish_tells_the_total_so_marks_
     assert!(lines[1].contains("going on with 2"), "{lines:?}");
 
     // The audit row says the ceiling is enforced where the pass ends and the model hears it there.
-    let row = &pd::audit()[3];
+    let row = &audit()[3];
     assert!(row.home.contains("finish"), "{}", row.home);
     assert!(row.lives_in.contains("Marks::finish"), "{}", row.lives_in);
 }
@@ -242,7 +307,7 @@ fn sec_12_decisions_prepare_s6_dedupejoins_is_named_in_the_log_not_asked_of_the_
         "not a tool answer: {note}"
     );
 
-    let row = &pd::audit()[5];
+    let row = &audit()[5];
     assert!(row.what.contains("dedupeJoins"), "{}", row.what);
     assert!(row.home.contains("after finish"), "{}", row.home);
     assert!(
@@ -296,7 +361,7 @@ fn sec_12_decisions_prepare_s7_one_bad_row_is_one_refusal_and_a_wrong_speaker_ca
     );
     assert_eq!(block.fixes().len(), 1);
 
-    let row = &pd::audit()[6];
+    let row = &audit()[6];
     assert!(row.home.contains("held against its block"), "{}", row.home);
     assert!(row.home.contains("retry hears it"), "{}", row.home);
 }
@@ -356,7 +421,7 @@ fn sec_12_decisions_prepare_s9_speech_around_returns_every_overlap_with_no_cap()
     // extract was full.
     assert!(batch.speech_around(100.0, 101.0, &lines).is_empty());
     // No cap constant exists to apply.
-    let row = &pd::audit()[8];
+    let row = &audit()[8];
     assert!(row.home.contains("capped by nothing"), "{}", row.home);
     assert!(row.lives_in.contains("speech_around"), "{}", row.lives_in);
 }
@@ -401,7 +466,7 @@ fn sec_12_decisions_prepare_s10_the_tool_loop_is_the_correction_not_a_quiet_repl
         "the model is never told: {logged}"
     );
 
-    let row = &pd::audit()[9];
+    let row = &audit()[9];
     assert!(
         row.home.contains("tool loop is the correction"),
         "{}",
@@ -464,7 +529,7 @@ fn quote(text: &str) -> String {
 
 #[test]
 fn sec_12_decisions_prepare_s11_the_audit_table_covers_all_ten_rows_in_order() {
-    let table = pd::audit();
+    let table = audit();
     assert_eq!(table.len(), 10);
     for row in &table {
         assert!(!row.what.is_empty(), "{row:?}");

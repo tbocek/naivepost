@@ -14,7 +14,7 @@
 // actually carries for a real frame size; and that 0.02 here is a proportion of height rather than the
 // other 0.02s in the tree (a zoom rect's height-factor floor).
 
-use naivepost::params;
+use crate::common::params;
 use naivepost::produce_render as render;
 use naivepost::project::Produce;
 

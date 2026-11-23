@@ -6,9 +6,9 @@
 //! S1 the default is off · S2 off writes only the clip with no line · S3 on writes every clip ·
 //! S4 the log says why · S5 the silent list survives both settings · S6 catalogue and project JSON.
 
+use crate::common::params::{self, Family};
 use naivepost::narrate_rewrite as rw;
 use naivepost::narration::{Entry, Narration, Silent};
-use naivepost::params::{self, Family};
 use naivepost::project;
 
 const A: (f64, f64) = (10.0, 20.0);
@@ -176,7 +176,7 @@ fn p_policy_narrationrewrite_s5_the_silent_list_is_untouched_either_way() {
 fn p_policy_narrationrewrite_s6_rowed_as_off_and_absent_reads_as_off() {
     // `params::find` answers Prepare's rows only, so the Narrate section is searched directly — as
     // every other narrate/produce row's test does.
-    let row = naivepost::params_narrate::rows()
+    let row = crate::common::params_narrate::rows()
         .into_iter()
         .find(|param| param.id == "P.policy.narrationRewrite")
         .expect("§10's row exists");

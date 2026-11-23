@@ -13,9 +13,9 @@
 
 use std::time::Duration;
 
+use crate::common::params;
 use naivepost::exchanges::{self, Call, Message, Mode, Part};
 use naivepost::layout::Tree;
-use naivepost::params;
 use naivepost::run::{RunBar, Snapshot, Step};
 use naivepost::runqueue::{
     self, checkpoint, Checkpoint, Queue, CHECKPOINT_POLL, PROGRESS_PULSE, TRACK_DESCRIBE,

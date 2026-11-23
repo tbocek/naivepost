@@ -16,8 +16,8 @@
 // side; for the stamp at t = 7.0 (bucket 1400) that is buckets 600..2199, 1600 wide, so the 20th
 // percentile is index 320 of the sorted window.
 
+use crate::common::params;
 use naivepost::edges::{self as edge, Edges};
-use naivepost::params;
 
 use crate::common;
 use common::{all_rows, anywhere};

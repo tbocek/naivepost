@@ -2,7 +2,7 @@
 //!
 //! §4 ends with "Engineering: input ordering, faststart flags, sd.cpp timeouts, poster quality, export ladder."
 //! Those five values have no `P.` id in §10's tables — they sit in its prose catch-all line ("sd.cpp timeouts
-//! 15/60/30/1/10 s") — so [`crate::params::produce`] catalogues them under the bare `produce.` prefix AGENT.md
+//! 15/60/30/1/10 s") — so [`crate::common::params::produce`] catalogues them under the bare `produce.` prefix AGENT.md
 //! gives a value §10 does not name, and this module supplies the spelling each row shows.
 //!
 //! It lives in its own file because `params.rs` is at its size budget; nothing here owns a number. Every function
@@ -11,15 +11,15 @@
 //!
 //! No GTK, and nothing computed: like the rest of `params`, this only spells what lives elsewhere.
 
-use crate::bodies::{sd_waits, SdWait};
-use crate::produce_embed::{POSTER_JPEG_QUALITY, POSTER_QSCALE};
-use crate::produce_render::{INPUT_FLAG, MP4_START_FLAGS, MP4_STREAM_FLAGS, SEEK_FLAG};
-use crate::produce_runs::{JPEG_QUALITIES, JPEG_RETRY_LIMIT};
-use crate::services::Kind;
+use naivepost::bodies::{sd_waits, SdWait};
+use naivepost::produce_embed::{POSTER_JPEG_QUALITY, POSTER_QSCALE};
+use naivepost::produce_render::{INPUT_FLAG, MP4_START_FLAGS, MP4_STREAM_FLAGS, SEEK_FLAG};
+use naivepost::produce_runs::{JPEG_QUALITIES, JPEG_RETRY_LIMIT};
+use naivepost::services::Kind;
 
 /// §4's "export ladder": the rungs an over-large thumbnail is re-encoded through, best first, read
 /// from [`JPEG_QUALITIES`] rather than retyped. The rungs whose failure the export reports are
-/// marked, because [`crate::produce_runs::jpeg_target`] names exactly those when it refuses.
+/// marked, because [`naivepost::produce_runs::jpeg_target`] names exactly those when it refuses.
 pub fn export_ladder() -> String {
     let tried = JPEG_RETRY_LIMIT;
     JPEG_QUALITIES

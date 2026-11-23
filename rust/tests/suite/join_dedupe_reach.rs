@@ -12,8 +12,8 @@
 // Word times are one second per word here: only the head word's start second reaches the note, so the
 // shape of the clock does not matter to any assertion below.
 
+use crate::common::params;
 use naivepost::hand_edit;
-use naivepost::params;
 use naivepost::tools::textedit;
 
 use crate::common;

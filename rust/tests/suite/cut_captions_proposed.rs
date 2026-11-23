@@ -10,9 +10,9 @@
 //! compared through a tolerance, since 0.1 and 0.2 are not representable in binary. No widget and no display:
 //! `rust/src/ui/window.rs` renders only Prepare, so there is no ▶ to press yet.
 
+use crate::common::params;
 use naivepost::cut::Fx;
 use naivepost::cut_captions::{self as captions, Call, Reply};
-use naivepost::params;
 use naivepost::roles::Job;
 use naivepost::tools::clips::Clips;
 use naivepost::tools::Tool;

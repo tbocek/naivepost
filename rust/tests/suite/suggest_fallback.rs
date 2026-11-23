@@ -6,8 +6,8 @@
 //! S1 the value and family · S2 the denominator divides · S3 the floor keeps it off zero · S4 clamped
 //! at one · S5 position wins over the count · S6 deliberately unrowed.
 
+use crate::common::params::{self, Family};
 use naivepost::cut_suggest::{self as suggest};
-use naivepost::params::{self, Family};
 
 /// The fraction N moments out of the fallback denominator reads as.
 fn expected(moments: usize) -> f64 {
@@ -125,7 +125,7 @@ fn p_eng_suggestfallbacksegments_s6_no_row_lives_with_the_rule_instead() {
         params::prepare(),
         params::cut(),
         params::effects(),
-        naivepost::params_narrate::rows(),
+        crate::common::params_narrate::rows(),
         params::produce(),
     ] {
         assert_eq!(

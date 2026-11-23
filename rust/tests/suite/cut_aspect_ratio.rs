@@ -5,11 +5,11 @@
 //! step as the shape. Strings are compared whole: this tree treats a reworded status line as a broken one. No
 //! widget and no display — `rust/src/ui/window.rs` still renders only Prepare, so there is no dropdown to click yet.
 
+use crate::common::params;
 use naivepost::cut::{Cut, Fx, History};
 use naivepost::cut_screen;
 use naivepost::fx_aspect as aspect;
 use naivepost::fx_zoom;
-use naivepost::params;
 
 /// A zoom on the lane, staying or pulling back.
 fn zoom_at(t: f64, stay: bool) -> Fx {
