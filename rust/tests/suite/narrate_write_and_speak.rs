@@ -10,9 +10,9 @@ use naivepost::narrate_data::keep_previous;
 use naivepost::narrate_rewrite::{log_line, why};
 use naivepost::narrate_run::{
     captions_only_done, failed_status, fold_written, plan_run, refuse, speak_line, speak_pass,
-    spoken_log, stopped_status, voice_is_captions_only, written_log, Outcome, Speak,
-    Written, DONE_SPOKEN, JOBS, JOB_NARRATION, JOB_SPEAKING, NO_SESSION_TIMELINE,
-    SPEAKING_STATUS, STAGE_THINKING,
+    spoken_log, stopped_status, voice_is_captions_only, written_log, Outcome, Speak, Written,
+    DONE_SPOKEN, JOBS, JOB_NARRATION, JOB_SPEAKING, NO_SESSION_TIMELINE, SPEAKING_STATUS,
+    STAGE_THINKING,
 };
 use naivepost::narrate_screen::CAPTIONS;
 use naivepost::narration::{Entry, Narration, Silent};
@@ -259,7 +259,10 @@ fn f4_1_s5_captions_only_stops_before_speaking() {
 
     let narration = one_line();
     let plan = plan_run(false, &CLIPS, &narration, CAPTIONS);
-    assert!(plan.captions_only, "with that plan the run ends at the write");
+    assert!(
+        plan.captions_only,
+        "with that plan the run ends at the write"
+    );
     assert_eq!(
         captions_only_done(2),
         "narrate: captions only \u{2014} 2 line(s) written, none spoken"

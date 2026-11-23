@@ -62,7 +62,6 @@ pub enum Pressed {
 }
 
 impl Pressed {
-
     /// Whether this press leaves the preview running (the state the page stores).
     pub fn playing(&self) -> bool {
         matches!(self, Self::Playing { .. })

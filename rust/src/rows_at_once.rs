@@ -44,8 +44,7 @@ fn independent(task: &Task) -> bool {
 
 /// Do two or more independent rows to run start at `index`? Asks no server, so the walk asks the slots at most once a stage.
 pub fn starts_run(stage: &Stage, index: usize) -> bool {
-    run_end(stage, index) > index
-        && run_end(stage, index) - index >= 2
+    run_end(stage, index) > index && run_end(stage, index) - index >= 2
 }
 
 fn run_end(stage: &Stage, index: usize) -> usize {

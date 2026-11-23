@@ -23,8 +23,7 @@ use naivepost::narrate_pass as pass;
 use naivepost::narrate_reply as reply;
 use naivepost::narrate_rules as rules;
 use naivepost::narrate_run::{
-    captions_only_done, fold_written, plan_run, JOBS, JOB_NARRATION,
-    JOB_SPEAKING,
+    captions_only_done, fold_written, plan_run, JOBS, JOB_NARRATION, JOB_SPEAKING,
 };
 use naivepost::narrate_screen::{self as screen, CAPTIONS};
 use naivepost::narration::{Entry, Narration, Silent};
@@ -158,7 +157,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s1_prev
     assert_eq!(JOB_NARRATION, "narration");
     assert_eq!(JOB_SPEAKING, "speaking");
     assert!(rules::voice_is_captions(CAPTIONS));
-    assert_eq!(pass::progress(2, 2), "writing 2/2 clips");
+    assert_eq!(naivepost::narrate_run::writing(2, 2), "writing 2/2 clips");
 
     // The plan stops at the write, so the speaking half never runs, and the run ends on the captions line.
     let narration = Narration {

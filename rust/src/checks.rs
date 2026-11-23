@@ -540,7 +540,6 @@ impl TestRow {
     pub fn finish(&mut self, verdict: Result<String, String>) {
         self.phase = Phase::Finished(verdict);
     }
-
 }
 
 /// The Settings dialog's own log of test verdicts; the first failure opens it ([`TestLog::open`], [`TestLog::push`]; spec/03-shell.md §8).

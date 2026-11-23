@@ -226,10 +226,7 @@ fn f1_1_s6_the_walk_puts_each_stage_in_its_slice() {
         &mut procs,
         &slices,
     );
-    assert_eq!(
-        drive,
-        naivepost::run_stages::Drive::Done { ran: 2 }
-    );
+    assert_eq!(drive, naivepost::run_stages::Drive::Done { ran: 2 });
     // The last stage walked was frames, whose slice re-seeded the queue at ingest's base; its own half
     // finished inside that slice, so the bar reads as ingest done — partway up the run, not a full bar.
     // Ingest's END, 30 %: the first rewrite read the pair as base and width, and this read 40 %.

@@ -397,9 +397,7 @@ pub fn dial(
             Err(Failure::Status { status, body }) => crate::degraded::refused_reason(*status, body),
             _ => unreachable!("only a refused answer reaches here"),
         };
-        return Dialled {
-            answer: Err(why),
-        };
+        return Dialled { answer: Err(why) };
     }
     // Everything else rides §3's patience. `attempts` already counts the dial above, so the loop's first call
     // classifies that same result and must NOT dial again.

@@ -19,8 +19,13 @@ fn sec_09_llm_and_tools_1_request_contract_s4_every_live_chat_ask_asks_for_a_str
     use naivepost::clip_pass_ask::{conversation_body, offered_with, two_messages};
     use naivepost::tools::Tool;
     let clip_pass = |step: &str, tool: Tool| {
-        conversation_body(step, MODEL, &two_messages("system", "user"), Some(&offered_with(tool)))
-            .expect("a clip pass body")
+        conversation_body(
+            step,
+            MODEL,
+            &two_messages("system", "user"),
+            Some(&offered_with(tool)),
+        )
+        .expect("a clip pass body")
     };
     let doors: Vec<(&str, String)> = vec![
         (

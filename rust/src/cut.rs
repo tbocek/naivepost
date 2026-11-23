@@ -207,10 +207,6 @@ impl Seg {
         !self.ins.is_empty() && self.s != self.e
     }
 
-    pub fn lane(&self) -> Option<&str> {
-        (!self.lane.is_empty()).then_some(self.lane.as_str())
-    }
-
     /// `copy:<seconds>` is a pasted stretch of the session, not a file.
     pub fn copy_seconds(&self) -> Option<f64> {
         self.ins

@@ -184,10 +184,6 @@ pub fn gaps_of(inputs: &cut_suggest_words_run::Inputs, end: f64) -> Vec<(f64, f6
     holes
 }
 
-pub fn user_turn(user_context: &str, session_len: f64, target: f64, session_txt: &str) -> String {
-    user_turn_named(user_context, session_len, target, session_txt, &[])
-}
-
 pub fn user_turn_named(
     user_context: &str,
     session_len: f64,

@@ -14,14 +14,6 @@ pub fn effects_system(context: &str) -> String {
     clip_pass_ask::system(STEP, context)
 }
 
-pub fn user_message(clips: &Clips, speeds: &[(u32, f64)]) -> String {
-    user_message_over(clips, speeds, &[])
-}
-
-pub fn user_message_over(clips: &Clips, speeds: &[(u32, f64)], rows: &[String]) -> String {
-    user_message_with(clips, speeds, rows, &[])
-}
-
 /// [`user_message_over`] with each clip's notes under it ([`cut_effects_pass::clip_notes`]).
 pub fn user_message_with(
     clips: &Clips,
@@ -91,31 +83,6 @@ pub fn call_of_args(value: &serde_json::Value) -> Option<Call> {
 
 pub type Asked = clip_pass_ask::Asked<Call>;
 
-pub fn ask(
-    tree: &Tree,
-    context: &str,
-    clips: &Clips,
-    speeds: &[(u32, f64)],
-    attempt: u32,
-    cancel: &dyn Fn() -> bool,
-) -> Asked {
-    ask_named(tree, context, clips, speeds, &[], attempt, cancel)
-}
-
-/// [`ask`] with the session's camera rows named in the brief (§9).
-#[allow(clippy::too_many_arguments)] // the ask carries the brief's rows beside its clips
-pub fn ask_named(
-    tree: &Tree,
-    context: &str,
-    clips: &Clips,
-    speeds: &[(u32, f64)],
-    rows: &[String],
-    attempt: u32,
-    cancel: &dyn Fn() -> bool,
-) -> Asked {
-    ask_noted(tree, context, clips, speeds, rows, &[], attempt, cancel)
-}
-
 /// [`ask_named`] with each clip's notes in the brief ([`cut_effects_pass::clip_notes`]).
 #[allow(clippy::too_many_arguments)] // the brief's rows and notes ride along
 pub fn ask_noted(
@@ -134,43 +101,6 @@ pub fn ask_noted(
         ),
         Err(reason) => Asked::failed(reason),
     }
-}
-
-/// [`ask`] with the settings already read, for a caller that resolved them itself.
-pub fn ask_at(
-    tree: &Tree,
-    conf: &Conf,
-    context: &str,
-    clips: &Clips,
-    speeds: &[(u32, f64)],
-    attempt: u32,
-    cancel: &dyn Fn() -> bool,
-) -> Asked {
-    ask_at_over(tree, conf, context, clips, speeds, &[], attempt, cancel)
-}
-
-#[allow(clippy::too_many_arguments)] // as [`ask_named`]: the brief's rows ride along
-pub fn ask_at_over(
-    tree: &Tree,
-    conf: &Conf,
-    context: &str,
-    clips: &Clips,
-    speeds: &[(u32, f64)],
-    rows: &[String],
-    attempt: u32,
-    cancel: &dyn Fn() -> bool,
-) -> Asked {
-    ask_at_noted(
-        tree,
-        conf,
-        context,
-        clips,
-        speeds,
-        rows,
-        &[],
-        attempt,
-        cancel,
-    )
 }
 
 #[allow(clippy::too_many_arguments)] // as [`ask_noted`]
@@ -223,7 +153,7 @@ pub fn cache_file_for_test(
         tree,
         STEP,
         &effects_system(context),
-        &clip_pass_ask::with_context(context, &user_message(clips, speeds)),
+        &clip_pass_ask::with_context(context, &user_message_with(clips, speeds, &[], &[])),
         model,
         attempt,
     )

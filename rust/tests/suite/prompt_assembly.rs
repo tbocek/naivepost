@@ -658,11 +658,12 @@ fn sec_09_llm_and_tools_8_prompt_assembly_s11_describe_system_goes_through_the_t
 fn sec_09_llm_and_tools_8_prompt_assembly_s12_cut_user_message_carries_the_context_and_the_speech_rule(
 ) {
     let material_tail = "[0.0s-5.0s] A: the timeline";
-    let with = naivepost::ui::cut_suggest_model_run::user_turn(
+    let with = naivepost::ui::cut_suggest_model_run::user_turn_named(
         "make it shorter",
         1200.0,
         300.0,
         material_tail,
+        &[],
     );
     let ctx = with
         .find(narrate_pass::CTX_INTRO)
@@ -684,8 +685,13 @@ fn sec_09_llm_and_tools_8_prompt_assembly_s12_cut_user_message_carries_the_conte
     );
 
     // No context: neither the block nor the rule appears — nothing is said about a block the model will not get.
-    let without =
-        naivepost::ui::cut_suggest_model_run::user_turn("   ", 1200.0, 300.0, material_tail);
+    let without = naivepost::ui::cut_suggest_model_run::user_turn_named(
+        "   ",
+        1200.0,
+        300.0,
+        material_tail,
+        &[],
+    );
     assert!(
         !without.contains("USER CONTEXT"),
         "empty context leaked the block:\n{without}"

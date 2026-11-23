@@ -833,7 +833,7 @@ fn sec_06_effects_5_cards_svg_inserts_s15c_the_run_loops_a_card_with_no_own_leng
 
 /// A run carrying this cut, with the settings a render would use.
 fn exec_run(cut: &naivepost::cut::Cut, tree: &Tree) -> naivepost::produce_flow::Run {
-    naivepost::produce_flow::snapshot(
+    crate::common::produce_run(
         Some(cut.clone()),
         tree,
         Vec::new(),

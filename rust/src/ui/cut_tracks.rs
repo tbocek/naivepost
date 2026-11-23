@@ -629,10 +629,6 @@ pub fn grip_at(scene: &Scene, y: f64) -> Option<Grip> {
         .then_some(Grip::Wave)
 }
 
-pub fn paint(cr: &cairo::Context, scene: &Scene, width: f64, height: f64) {
-    paint_at(cr, scene, width, height, THUMB_DEFAULT_PX);
-}
-
 pub fn paint_at(cr: &cairo::Context, scene: &Scene, width: f64, height: f64, thumb_px: u32) {
     fill(cr, GROUND, 0.0, 0.0, width, height, 1.0);
     let rows = rows(scene, thumb_px);

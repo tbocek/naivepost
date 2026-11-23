@@ -213,13 +213,12 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
     // ⏹ pressed during a wait: the run ends there rather than sleeping through eight minutes of dead button.
     let waits = std::cell::RefCell::new(Vec::new());
     let calls = Cell::new(0);
-    let run = retry::run::<(), Failure>(
+    let run = retry::run_saying::<(), Failure>(
         "narrate",
         &mut || {
             calls.set(calls.get() + 1);
             Err(Failure("connection reset by peer"))
-        },
-        // The first wait is granted; during it the user stops the run (the stop lands once the wait began: a stop
+        }, // The first wait is granted; during it the user stops the run (the stop lands once the wait began: a stop
         // already down when the failure is read says no wait at all, 2026-11-21).
         &|seconds| {
             waits.borrow_mut().push(seconds);
@@ -227,6 +226,7 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
         },
         &|| !waits.borrow().is_empty(),
         &died_by_words(),
+        &|_| {},
     );
     assert!(
         run.stopped,
@@ -249,12 +249,13 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
     );
 
     // Or the sleep itself reports the stop (the real one returns false when the context is done).
-    let stopped = retry::run::<(), Failure>(
+    let stopped = retry::run_saying::<(), Failure>(
         "narrate",
         &mut || Err(Failure("broken pipe")),
         &|_| false,
         &|| false,
         &died_by_words(),
+        &|_| {},
     );
     assert!(stopped.stopped);
     assert_eq!(stopped.failures, 1);
@@ -272,7 +273,7 @@ fn f6_2_s2_anything_else_is_asked_again_once_after_2_s() {
     assert_eq!(retry::wait_seconds(false, 2), None);
 
     let calls = Cell::new(0);
-    let run = retry::run::<(), Failure>(
+    let run = retry::run_saying::<(), Failure>(
         "suggest",
         &mut || {
             calls.set(calls.get() + 1);
@@ -281,14 +282,23 @@ fn f6_2_s2_anything_else_is_asked_again_once_after_2_s() {
         &|_| true,
         &|| false,
         &died_by_words(),
+        &|_| {},
     );
     assert_eq!(run.answer, None, "the step fails");
-    assert!(!run.stopped, "a failure is not a stop: {}", run.logs.join("\n"));
+    assert!(
+        !run.stopped,
+        "a failure is not a stop: {}",
+        run.logs.join("\n")
+    );
     assert_eq!(calls.get(), 2, "one retry, first failure only");
     assert_eq!(run.failures, 2);
     // Only the short line — no death was claimed for a server that answered.
     assert_eq!(run.logs.len(), 1, "{}", run.logs.join("\n"));
-    assert!(!run.logs.join("\n").contains("went away"), "{}", run.logs.join("\n"));
+    assert!(
+        !run.logs.join("\n").contains("went away"),
+        "{}",
+        run.logs.join("\n")
+    );
 }
 
 #[test]
@@ -305,7 +315,7 @@ fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
         Ok(()),
     ]);
     let waits = std::cell::RefCell::new(Vec::new());
-    let run = retry::run::<(), Failure>(
+    let run = retry::run_saying::<(), Failure>(
         "narrate",
         &mut || {
             seen.borrow_mut().push(arguments);
@@ -317,6 +327,7 @@ fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
         },
         &|| false,
         &died_by_words(),
+        &|_| {},
     );
     assert_eq!(run.answer, Some(()));
     assert_eq!(run.failures, 2);
@@ -347,12 +358,13 @@ fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
     );
 
     // A call that answers first asks once and logs nothing: no waiting, no apology.
-    let quiet = retry::run::<(), Failure>(
+    let quiet = retry::run_saying::<(), Failure>(
         "narrate",
         &mut || Ok(()),
         &|_| true,
         &|| false,
         &died_by_words(),
+        &|_| {},
     );
     assert_eq!(quiet.answer, Some(()));
     assert_eq!(quiet.failures, 0);

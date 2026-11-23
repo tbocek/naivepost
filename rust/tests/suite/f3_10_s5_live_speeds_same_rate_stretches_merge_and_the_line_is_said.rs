@@ -38,11 +38,12 @@ fn f3_10_s5_live_speeds_same_rate_stretches_merge_and_the_line_is_said() {
     let llm = FakeLlm::start(vec![speeds_json(&[(1, 2.0), (2, 2.0)])]);
     point_at(&llm.url());
 
-    let asked = speeds_ask::ask(
+    let asked = speeds_ask::ask_named(
         &fixture.tree,
         "Run the waits fast.",
         &three_clips(),
         &captioned(),
+        &[],
         1,
         &|| false,
     );
@@ -63,7 +64,11 @@ fn f3_10_s5_live_speeds_same_rate_stretches_merge_and_the_line_is_said() {
 
     let clips = batch();
     let reply = cut_speed_pass::place(&clips, &asked.calls);
-    assert!(reply.usable(), "a clean reply is usable: {:?}", reply.fault);
+    assert!(
+        reply.fault.is_none(),
+        "a clean reply is usable: {:?}",
+        reply.fault
+    );
     assert_eq!(
         reply.effects.len(),
         1,

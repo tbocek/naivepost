@@ -188,7 +188,7 @@ fn sec_06_effects_3_flows_s2_a_tool_call_round_and_one_json_reply_place_the_same
         &mut via_tools,
     );
     assert!(
-        !run.exhausted(),
+        run.run.outcome != naivepost::tool_loop::Outcome::Exhausted,
         "an answer that called finish is a finished run"
     );
     let placed = via_tools.captions_of(1).to_vec();

@@ -56,7 +56,7 @@ fn sec_01_project_and_files_3_cutcutjson_the_specs_example_round_trips() {
     assert!(!c.segs[2].is_insert());
     assert!(c.segs[2].is_overwrite_insert());
     assert_eq!(c.segs[2].ss, 2.0);
-    assert_eq!(c.segs[2].lane(), Some("mic"));
+    assert_eq!(c.segs[2].lane, "mic");
 
     assert_eq!(c.aspect, "9:16");
     assert_eq!(c.fx.len(), 1);

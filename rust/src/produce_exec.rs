@@ -157,8 +157,7 @@ pub struct Plan {
     pub commands: Vec<Command>,
 }
 
-impl Plan {
-}
+impl Plan {}
 
 /// The file the mux writes before it is moved over `video`: `final.muxing.<ext>`, the same ending so ffmpeg picks the
 /// same container.
@@ -212,15 +211,6 @@ pub fn container_ext(settings: &Produce) -> &'static str {
 
 fn is_card_source(source: &str) -> bool {
     crate::cut_insert::kind(source) == crate::cut_insert::Kind::Svg
-}
-
-/// S1: the scratch folder is cleared first (`render::clear_scratch`); a missing folder is made, not an error.
-pub fn clear_scratch(scratch: &Path) -> Result<usize, String> {
-    if !scratch.exists() {
-        std::fs::create_dir_all(scratch).map_err(|why| format!("{}: {why}", scratch.display()))?;
-        return Ok(0);
-    }
-    render::clear_scratch(scratch)
 }
 
 /// S2: what still has to be spoken. Which lines a run may speak comes through `crate::narrate_off::lines_to_speak`

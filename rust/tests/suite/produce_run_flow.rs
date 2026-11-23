@@ -76,7 +76,7 @@ fn project_with_footage() -> Project {
 /// The run one `snapshot` call produces over `cut`, with `publish_written` set by the caller.
 fn run_over(cut: Cut, publish_written: bool) -> flow::Run {
     let (_root, tree) = common::tree_in("run-over");
-    flow::snapshot(
+    crate::common::produce_run(
         Some(cut),
         &tree,
         vec![],
@@ -470,48 +470,6 @@ fn f5_1_s2_no_video_encodes_without_asking() {
 }
 
 // ---- S3: the snapshot, and the one function that answers "what is the cut" ---------------------
-
-#[test]
-fn f5_1_s3_snapshot_is_taken_from_what_is_handed_in() {
-    let project = project_with_footage();
-    let (_root, tree) = common::tree_in("snap");
-    let run = flow::snapshot(
-        Some(cut_two()),
-        &tree,
-        vec![],
-        Default::default(),
-        &project,
-        None,
-        "voice-a".into(),
-    );
-    assert_eq!(
-        run.clips, 2,
-        "clips counted at the press, from the cut handed in"
-    );
-    assert!(!run.publish_written, "no publish record was passed");
-    assert_eq!(run.voice, "voice-a");
-    // Sources come through F0.x's own snapshot rather than being re-derived here.
-    let expected = run::snapshot_sources(&project);
-    assert_eq!(
-        run.sources, expected,
-        "the same snapshot the other steps take"
-    );
-    assert_eq!(run.sources.footage, vec!["/media/take.mp4"]);
-
-    // Mutating the project afterwards does not reach the run: a render that re-asked mid-flight is how
-    // a file ends up missing an angle.
-    let mut later = project.clone();
-    later.sources.push(Source {
-        path: "/media/second.mp4".into(),
-        footage: true,
-        ..Default::default()
-    });
-    assert_eq!(
-        run.sources.footage.len(),
-        1,
-        "the Run holds what it was given; a later edit to the project changes nothing in it"
-    );
-}
 
 #[test]
 fn f5_1_s3_page_cut_beats_the_file() {

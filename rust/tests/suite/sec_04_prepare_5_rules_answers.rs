@@ -149,7 +149,7 @@ fn sec_04_prepare_5_rules_b3_a_retake_answer_in_line_numbers_becomes_seconds() {
     let mut marks = Marks::new(lines, 5.0);
 
     // The model's own answer shape: line numbers, `again` a line number too.
-    let outcome = marks.mark_abandoned(2, 3, Some(5), Trim::none());
+    let outcome = marks.mark_abandoned_at(2, 3, Some(5), Trim::none(), 0.0);
     assert!(
         !tool_refused(&outcome),
         "a mark inside the session is accepted: {outcome}"
@@ -176,7 +176,7 @@ fn sec_04_prepare_5_rules_b3_a_retake_answer_in_line_numbers_becomes_seconds() {
 
     // A line number outside the session is refused rather than guessed at: a model that invents a line
     // has misread the brief, and answering for it would mark arbitrary audio.
-    let bogus = marks.mark_abandoned(2, 99, None, Trim::none());
+    let bogus = marks.mark_abandoned_at(2, 99, None, Trim::none(), 0.0);
     assert!(
         tool_refused(&bogus),
         "line 99 of a five-line session is refused: {bogus}"

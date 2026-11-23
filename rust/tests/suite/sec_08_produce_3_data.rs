@@ -230,9 +230,13 @@ fn check_press_writes_what_the_catalogue_lists(root: &Path) {
     assert!(tree.final_html().is_file(), "and the tag page");
     // The scratch sheet lives under clips/ (§3) and the join carries the container (§6).
     assert!(
-        data::scratch_srt(&tree).is_file(),
+        tree.clips_dir()
+            .join(naivepost::produce_render::final_srt_name())
+            .is_file(),
         "{} is §3's scratch sheet",
-        data::scratch_srt(&tree).display()
+        tree.clips_dir()
+            .join(naivepost::produce_render::final_srt_name())
+            .display()
     );
     let join = tree.clips_dir().join(naivepost::produce_details::joined(
         naivepost::produce_render::CLIP_EXT,
@@ -263,7 +267,10 @@ fn check_press_writes_what_the_catalogue_lists(root: &Path) {
     assert_eq!(data::resolve(&tree, "final.html"), Some(tree.final_html()));
     assert_eq!(
         data::resolve(&tree, "clips/final.srt"),
-        Some(data::scratch_srt(&tree))
+        Some(
+            tree.clips_dir()
+                .join(naivepost::produce_render::final_srt_name())
+        )
     );
     // And §6's sweep already ran: the log line names the scratch groups it cleared.
     let groups = data::scratch_groups();
@@ -485,13 +492,18 @@ fn sec_08_produce_3_data_s6_the_cue_sheet_lands_beside_the_video_when_there_are_
         tree.final_srt(None).display()
     );
     assert!(
-        data::scratch_srt(&tree).is_file(),
+        tree.clips_dir()
+            .join(naivepost::produce_render::final_srt_name())
+            .is_file(),
         "and the scratch sheet §3 lists is there too"
     );
     // The catalogue's scratch entry resolves to the file the run wrote, not to a hand-typed name.
     assert_eq!(
         data::resolve(&tree, "clips/final.srt"),
-        Some(data::scratch_srt(&tree)),
+        Some(
+            tree.clips_dir()
+                .join(naivepost::produce_render::final_srt_name())
+        ),
         "the catalogue's entry and the writer agree"
     );
 
@@ -766,7 +778,7 @@ fn sec_08_produce_3_data_s9_the_scratch_sweep_clears_every_clips_kind() {
     std::fs::write(bare.join("stray.txt"), b"left by a run that was cancelled").unwrap();
     assert_eq!(
         1,
-        data::clear_scratch(&tree2).expect("the sweep reports"),
+        naivepost::produce_render::clear_scratch(&tree2.clips_dir()).expect("the sweep reports"),
         "one file went"
     );
     assert!(bare.is_dir(), "the folder itself stays");
@@ -785,7 +797,7 @@ fn run_over(
     lines: Vec<Entry>,
     settings: Produce,
 ) -> (Tree, flow::Run) {
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(naivepost::cut::Cut {
             segs,
             aspect: "16:9".into(),

@@ -142,14 +142,14 @@ impl Case {
         let fake = Fake {
             facts: self.facts.clone(),
         };
-        stamp::stamp(&self.input(), one_wav, fake.facts())
+        (self.input()).stamp_of(one_wav, fake.facts())
     }
 
     fn parts(&self) -> Vec<(&'static str, String)> {
         let fake = Fake {
             facts: self.facts.clone(),
         };
-        stamp::parts(&self.input(), one_wav, fake.facts())
+        (self.input()).parts_named(one_wav, fake.facts())
     }
 
     /// The same state with one file's facts replaced — what a re-spoken take or a re-recorded source does.
@@ -244,8 +244,8 @@ fn f5_3_s2_the_output_path_is_not_in_it() {
     assert_eq!(base.stamp(), Case::new().stamp());
     let input = base.input();
     let fake = Fake::empty();
-    let first = stamp::stamp(&input, one_wav, fake.facts());
-    let second = stamp::stamp(&input, one_wav, fake.facts());
+    let first = (input).stamp_of(one_wav, fake.facts());
+    let second = (input).stamp_of(one_wav, fake.facts());
     assert_eq!(first, second);
     assert_eq!(first.len(), 16, "a stamp is 16 hex characters: {first}");
     assert!(first.chars().all(|c| c.is_ascii_hexdigit()), "{first}");
@@ -603,7 +603,8 @@ fn f5_3_s11_the_stamp_is_ten_named_parts_not_one_blob() {
     let fake = Fake {
         facts: base.facts.clone(),
     };
-    let joined = stamp::parts(&base.input(), one_wav, fake.facts())
+    let joined = (base.input())
+        .parts_named(one_wav, fake.facts())
         .iter()
         .map(|(name, hash)| format!("{name}={hash}"))
         .collect::<Vec<String>>()
@@ -620,10 +621,7 @@ fn f5_3_s11_the_stamp_is_ten_named_parts_not_one_blob() {
             .join("\n"),
         joined
     );
-    assert_eq!(
-        stamp::stamp(&base.input(), one_wav, fake.facts()),
-        base.stamp()
-    );
+    assert_eq!((base.input()).stamp_of(one_wav, fake.facts()), base.stamp());
 }
 
 // ---- what the RENDER reads beside the segments -----------------------------------

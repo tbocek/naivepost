@@ -135,7 +135,6 @@ impl LiveForm {
         self.undo_pushed = true;
         true
     }
-
 }
 
 /// F3.8 S5 (`every keystroke lands after a debounce`): has `pending_ms` since the last keystroke reached [`DEBOUNCE_MS`]?

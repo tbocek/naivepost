@@ -473,13 +473,14 @@ impl Scene {
     }
 
     fn describe(&self, conf: &Conf, log: &mut impl FnMut(&str)) -> Result<usize, String> {
-        naivepost::describe_call::stage_chunk(
+        naivepost::describe_call::stage_chunk_reached(
             &self.tree(),
             &self.paths,
             conf,
             "lecture",
             Some(0),
             log,
+            &mut |_, _| {},
         )
     }
 
@@ -1817,13 +1818,14 @@ fn f1_7_a_video_hears_its_carrier_on_the_carrier_s_clock() {
         let _guard = env_lock();
         scene.enter();
         let conf = scene.leg_conf();
-        let out = naivepost::describe_call::stage_chunk(
+        let out = naivepost::describe_call::stage_chunk_reached(
             &scene.tree(),
             &scene.paths,
             &conf,
             VIDEO,
             Some(0),
             &mut |_| {},
+            &mut |_, _| {},
         );
         Scene::leave();
         out

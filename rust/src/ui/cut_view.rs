@@ -382,22 +382,6 @@ pub fn line_px(runs: &[(f64, f64)], folds: &[[f64; 2]], pps: f64, at: f64) -> f6
     span.x_of(at)
 }
 
-/// §1's three wheel gestures, attached to the widgets they belong to: transport bar and preview step
-/// frames (Shift five), the tracks zoom around the cursor and pan an eighth with Shift — which gesture a
-/// notch is stays `cut_screen::wheel`'s rule. `wire_wheel_gestures` attaches them; this is what one does.
-pub fn apply_wheel<S: Fn(i64)>(
-    window: &adw::ApplicationWindow,
-    over: cut_screen::WheelOver,
-    shift: bool,
-    dy: f64,
-    dx: f64,
-    on_step: S,
-) -> Option<String> {
-    // A Shift notch pans an eighth of the view the tape is drawn on, so `cut_screen::wheel` gets the page's own
-    // width; the zoom branch below re-reads it over the strip, which is where the ladder's floor lives.
-    apply_wheel_at(window, over, shift, dy, dx, 0.0, on_step)
-}
-
 /// [`apply_wheel`] with the pointer's x on the band (page pixels), so a zoom keeps the second under the
 /// cursor where it is (§1: "over the tracks it zooms around the cursor"); 0.0 means no pointer is known.
 pub fn apply_wheel_at<S: Fn(i64)>(

@@ -305,7 +305,11 @@ fn round(app: &adw::Application) {
         assert!(
             ok,
             "{} played the silenced scene at {:?}",
-            if cut_only { "\u{25b6}\u{2702}" } else { "\u{25b6}" },
+            if cut_only {
+                "\u{25b6}\u{2702}"
+            } else {
+                "\u{25b6}"
+            },
             asked_volume()
         );
         play_back::halt();

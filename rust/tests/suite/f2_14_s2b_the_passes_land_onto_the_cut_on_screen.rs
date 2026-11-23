@@ -344,7 +344,7 @@ fn f2_14_s2b_the_sync_check_replaces_only_the_shifts_it_found() {
         fx: vec![shift(1, 0.0, 0.3), effect("zoom", 2.0)],
         ..Default::default()
     };
-    let left = naivepost::sync_check::corrected(&over, 1, 1.2);
+    let left = naivepost::sync_check::corrected_over(&over, 1, 1.2, 0.0, f64::INFINITY);
     // A trim elsewhere: the shift is replaced, the trim stands.
     let trimmed = Cut {
         segs: vec![scene(0.0, 15.0, 0), scene(20.0, 40.0, 1)],

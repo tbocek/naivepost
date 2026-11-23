@@ -194,7 +194,6 @@ pub struct Choice {
 }
 
 impl Outcome {
-
     /// Whether the answer may be cached. Only a usable one may: caching a refusal turns a join that
     /// could be answered tomorrow into a permanent nothing, and the retry would be served straight
     /// back out of the cache it was supposed to escape.

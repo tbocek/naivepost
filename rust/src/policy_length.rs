@@ -10,8 +10,7 @@ pub struct Reading {
     pub mentioned: bool,
 }
 
-impl Reading {
-}
+impl Reading {}
 
 /// Spelled number words, lower case, as they appear inside a length phrase ("twenty minutes", "two hours").
 const SPELLED_NUMBERS: [(&str, f64); 20] = [

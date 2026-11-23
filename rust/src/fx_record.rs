@@ -71,19 +71,6 @@ pub fn rides_whole_bed(fx: &Fx) -> bool {
     fx.effect_kind() == Some(EffectKind::Volume)
 }
 
-/// §06-effects#1-record (`text / src … the words | the file | – | the name`): the `text` key, which is a
-/// caption's words on a text and a label's name on a label. Which of the two it is comes from the kind, exactly
-/// as the row reads; splitting it into two keys would leave a second answer to keep in step.
-pub fn words(fx: &Fx) -> &str {
-    &fx.text
-}
-
-/// §06-effects#1-record (`src`): an svg's file. Its own key, so a caption that happens to look like a path is
-/// still words.
-pub fn drawing(fx: &Fx) -> &str {
-    &fx.src
-}
-
 /// The length a hand-added effect starts with, so its bar is visible before F3.8 resizes it.
 pub const NEW_EFFECT_SECONDS: f64 = 2.0;
 

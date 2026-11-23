@@ -52,19 +52,6 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
     }
 }
 
-/// The stage's work for one footage source: choose the frames F1.6 extracted, chunk them at four, ask once per chunk.
-/// [`run_task`] resolves the tree and settings folder from the environment and hands them here, so tests avoid the process cwd.
-pub fn stage_chunk(
-    tree: &Tree,
-    paths: &Paths,
-    conf: &settings::Conf,
-    lane: &str,
-    source_index: Option<usize>,
-    log: &mut impl FnMut(&str),
-) -> Result<usize, String> {
-    stage_chunk_reached(tree, paths, conf, lane, source_index, log, &mut |_, _| {})
-}
-
 /// How many requests describing the row `task` takes; the walk counts the stage's total from it.
 pub fn planned_requests(task: &crate::run_stages::Task) -> usize {
     let Some(source) = task.args.first() else {
@@ -258,7 +245,8 @@ fn replayed_chunk(
     let cached = describe::cached_reply(tree, stored.key)?;
     crate::request_timing::record_cached(tree, cache_row(stored.model));
     Some(
-        apply_and_write(tree, lane, batch, interval, history, &cached).map(|_| ChunkAnswer { cached: true }),
+        apply_and_write(tree, lane, batch, interval, history, &cached)
+            .map(|_| ChunkAnswer { cached: true }),
     )
 }
 

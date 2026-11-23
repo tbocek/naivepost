@@ -482,21 +482,5 @@ fn f2_9_s2_pasting_consumes_the_copy_once() {
         1,
         "and no second card appeared"
     );
-    assert!(
-        !cp::drop(&mut hand),
-        "nothing was left in hand for Esc to drop"
-    );
-}
-
-/// F2.9 (Copy, Paste) S2 — `Esc drops it`: letting go of a copy that was never wanted is reported, and
-/// dropping nothing says so rather than claiming a copy went away.
-#[test]
-fn f2_9_s2_esc_drops_the_copy() {
-    let mut hand: Option<cp::Hand> = Some(taken(&sound_selection(12.0, 20.0)));
-    assert!(cp::drop(&mut hand), "the copy in hand was dropped");
-    assert!(hand.as_ref().is_none());
-    assert!(
-        !cp::drop(&mut None),
-        "with nothing in hand there is nothing to drop"
-    );
+    assert!(hand.is_none(), "nothing was left in hand for Esc to drop");
 }

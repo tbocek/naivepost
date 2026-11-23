@@ -221,24 +221,6 @@ pub fn sure(found: &Measure) -> bool {
 
 // --- what is in force, and what to do -----------------------------------------------------------------------
 
-/// The shift in force over camera `row`'s kept scenes (the delay at each one's middle): one value when they all
-/// agree, `None` when shifts placed by hand differ along the video. A camera with no scene answers 0.
-pub fn in_force(cut: &Cut, row: i32) -> Option<f64> {
-    let delays: Vec<f64> = cut
-        .segs
-        .iter()
-        .filter(|seg| !seg.is_insert() && crate::cut_cam::scene_row(seg) == row && seg.e > seg.s)
-        .map(|seg| crate::fx_audio_shift::delay_at(&cut.segs, &cut.fx, row, (seg.s + seg.e) / 2.0))
-        .collect();
-    let Some(first) = delays.first().copied() else {
-        return Some(0.0);
-    };
-    delays
-        .iter()
-        .all(|delay| (delay - first).abs() < 0.05)
-        .then_some(first)
-}
-
 /// What to do about one camera: shift it only when the measure is sure and differs from what is in force by
 /// [`OFF_SECONDS`] or more.
 pub fn decide(found: Option<&Measure>, in_force: Option<f64>) -> Verdict {
@@ -253,25 +235,6 @@ pub fn decide(found: Option<&Measure>, in_force: Option<f64>) -> Verdict {
         Some(kept) if (lag - kept).abs() < OFF_SECONDS => Verdict::InStep { lag, kept },
         Some(was) => Verdict::Shift { lag, was },
     }
-}
-
-/// `cut` with camera `row`'s shifts replaced by one moving its picture `lag` seconds from the video's first second on.
-pub fn corrected(cut: &Cut, row: i32, lag: f64) -> Cut {
-    let mut out = cut.clone();
-    out.fx
-        .retain(|fx| !(crate::fx_audio_shift::is_shift(fx) && fx.cam == row));
-    if lag.abs() >= 0.0005 {
-        out.fx.push(Fx {
-            kind: crate::fx_audio_shift::KIND.to_string(),
-            t: 0.0,
-            dur: crate::fx_audio_shift::MARK_SECONDS,
-            delay: lag,
-            reach: crate::fx_audio_shift::REACH_ON.to_string(),
-            cam: row,
-            ..Default::default()
-        });
-    }
-    out
 }
 
 /// The seconds `camera`'s take answers for on its row: from its start (0 for the row's first take, so a shift

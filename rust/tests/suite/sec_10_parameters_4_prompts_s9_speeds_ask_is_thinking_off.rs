@@ -55,11 +55,12 @@ fn sec_10_parameters_4_prompts_s9_speeds_ask_is_thinking_off() {
         1,
         "the tool placed the caption the brief will name"
     );
-    let asked = speeds_ask::ask(
+    let asked = speeds_ask::ask_named(
         &fixture.tree,
         "Run the dull stretches fast.",
         &three_clips(),
         &captioned(),
+        &[],
         1,
         &|| false,
     );
@@ -204,11 +205,12 @@ fn sec_10_parameters_4_prompts_s9_speeds_ask_is_thinking_off() {
     // The cache half of S1: the same ask again costs no wire. One scripted reply exists, so a second
     // request would be handed the same text and pass for the wrong reason — the WIRE row count is the proof,
     // because §09 §10 writes one row per REQUEST, and a cache hit's row is marked `cache`, not one.
-    let again = speeds_ask::ask(
+    let again = speeds_ask::ask_named(
         &fixture.tree,
         "Run the dull stretches fast.",
         &three_clips(),
         &captioned(),
+        &[],
         1,
         &|| false,
     );
@@ -226,11 +228,12 @@ fn sec_10_parameters_4_prompts_s9_speeds_ask_is_thinking_off() {
     // Delete the cache and the same question is a fresh one: the wire is dialled again, and the row count says so.
     std::fs::remove_dir_all(fixture.root.join("session.naivepost/cache/llm"))
         .expect("cache folder removed");
-    let third = speeds_ask::ask(
+    let third = speeds_ask::ask_named(
         &fixture.tree,
         "Run the dull stretches fast.",
         &three_clips(),
         &captioned(),
+        &[],
         1,
         &|| false,
     );

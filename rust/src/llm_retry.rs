@@ -189,19 +189,7 @@ pub struct Run<T, E> {
     pub last: Option<E>,
 }
 
-impl<T, E> Run<T, E> {
-}
-
-/// Ask until the call answers, the patience runs out, or ⏹ says otherwise.
-pub fn run<T, E: Display>(
-    step: &str,
-    call: &mut dyn FnMut() -> Result<T, E>,
-    sleep: &dyn Fn(u64) -> bool,
-    stopped: &dyn Fn() -> bool,
-    died: &dyn Fn(&E) -> bool,
-) -> Run<T, E> {
-    run_saying(step, call, sleep, stopped, died, &|_| {})
-}
+impl<T, E> Run<T, E> {}
 
 /// [`run`], each line also said through `say` as it happens: a wait is said before it is waited out, not after the
 /// whole ladder (first rewrite: the lines reached the log only once every rung had run, minutes late). A ⏹ that has

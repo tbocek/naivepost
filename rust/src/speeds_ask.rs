@@ -14,16 +14,6 @@ pub fn speeds_system(context: &str) -> String {
     clip_pass_ask::system(STEP, context)
 }
 
-/// The gap two same-rate stretches may come before they are one run.
-fn gap_seconds() -> f64 {
-    crate::params::cut()
-        .into_iter()
-        .find(|row| row.id == "P.policy.speedGapSeconds")
-        .and_then(|row| row.spelled.trim().parse::<f64>().ok())
-        .filter(|gap| gap.is_finite() && *gap > 0.0)
-        .unwrap_or(GAP_SECONDS)
-}
-
 /// §9 (`With more than one camera row the cut brief names the rows`): the
 /// speed ask with the session's camera rows named above the clip list.
 pub fn user_message_over(
@@ -32,7 +22,7 @@ pub fn user_message_over(
     total_seconds: f64,
     rows: &[String],
 ) -> String {
-    let gap = gap_seconds();
+    let gap = GAP_SECONDS;
     let mut lines = vec![clip_pass_ask::footage_line(total_seconds, clips.len())];
     lines.extend(crate::effect_overlap::brief_lines(rows));
     lines.push(String::new());
@@ -77,18 +67,6 @@ pub fn call_of_args(value: &serde_json::Value) -> Option<Call> {
 }
 
 pub type Asked = clip_pass_ask::Asked<Call>;
-
-/// One live speed ask: build the two messages, honour the cache, dial, read the reply.
-pub fn ask(
-    tree: &Tree,
-    context: &str,
-    clips: &[(u32, f64)],
-    captioned: &[(u32, usize)],
-    attempt: u32,
-    cancel: &dyn Fn() -> bool,
-) -> Asked {
-    ask_named(tree, context, clips, captioned, &[], attempt, cancel)
-}
 
 /// [`ask`] with the session's camera rows named in the brief (§9: the passes
 /// know nothing of cameras until there is more than one to tell apart).

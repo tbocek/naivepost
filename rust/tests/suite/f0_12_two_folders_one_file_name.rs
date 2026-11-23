@@ -25,7 +25,8 @@ fn f0_12_s2_the_same_name_from_two_folders_is_two_recordings() {
     write(&b, b"camera B bytes!!");
     let mut project = Project::default();
     let added =
-        add_sources::add(&mut project, &root, &dir, &[a.clone(), b.clone()], true).expect("added");
+        crate::common::add_sources(&mut project, &root, &dir, &[a.clone(), b.clone()], true)
+            .expect("added");
     assert_eq!(added.added, 2, "two rows: {:?}", project.sources);
     let sources = dir.join("sources");
     assert_eq!(
@@ -42,8 +43,9 @@ fn f0_12_s2_the_same_name_from_two_folders_is_two_recordings() {
         Some(">>> GX010001.MP4 is copied as GX010001-2.MP4 -- sources/ already holds a different GX010001.MP4")
     );
     // Adding B again is the same recording: no third row, no third copy.
-    let again = add_sources::add(&mut project, &root, &dir, std::slice::from_ref(&b), true)
-        .expect("added again");
+    let again =
+        crate::common::add_sources(&mut project, &root, &dir, std::slice::from_ref(&b), true)
+            .expect("added again");
     assert_eq!(again.added, 0, "{:?}", project.sources);
     assert!(!sources.join("GX010001-3.MP4").exists());
 }

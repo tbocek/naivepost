@@ -409,8 +409,17 @@ fn f3_11_a_server_that_dies_after_a_read_is_a_failure_not_nothing_proposed() {
     let fake = Fake::start(vec![calls(&[("get_frames", json!({"clip": 1}))])]);
     let scene = scene("effects", &fake.url);
     let clips = naivepost::tools::clips::Clips::new(&[(1, 0.0, 5.0)]);
-    let asked =
-        naivepost::effects_ask::ask_at(&scene.tree, &scene.conf, "", &clips, &[], 1, &|| false);
+    let asked = naivepost::effects_ask::ask_at_noted(
+        &scene.tree,
+        &scene.conf,
+        "",
+        &clips,
+        &[],
+        &[],
+        &[],
+        1,
+        &|| false,
+    );
     assert!(
         asked.failed,
         "a server that died is not a model that proposed nothing: {asked:?}"

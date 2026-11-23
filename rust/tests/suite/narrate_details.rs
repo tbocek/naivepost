@@ -72,7 +72,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s1_prev
     assert!(rules::voice_is_captions(
         naivepost::narrate_screen::CAPTIONS
     ));
-    assert_eq!(pass::progress(2, 2), "writing 2/2 clips");
+    assert_eq!(naivepost::narrate_run::writing(2, 2), "writing 2/2 clips");
 }
 
 // ---- s2 [F4.2] validation: every clip answered, entries matched forward only -------

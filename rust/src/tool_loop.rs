@@ -294,8 +294,7 @@ pub fn unannounced_calls_log(step: &str, unrun: usize) -> String {
     )
 }
 
-impl Run {
-}
+impl Run {}
 
 /// F6.1's loop in one call: ask, run what was asked for, feed the results back, stop at [`roles::TOOL_ROUNDS`].
 ///

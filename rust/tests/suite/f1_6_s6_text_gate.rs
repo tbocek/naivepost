@@ -27,7 +27,6 @@ fn text_at(at: f64) -> &'static str {
     }
 }
 
-
 /// The pixel pass's changes with no scores, judged with the back-off off (its longest wait set to the first,
 /// [`text_gate::PROBE_GAP_S`], the spec's "set to 20 s there is no back-off").
 fn unscored(rough: &[f64]) -> Vec<(f64, f64)> {
@@ -44,7 +43,15 @@ fn f1_6_s6_the_gate_keeps_real_changes_drops_false_ones_and_finds_quiet_ones() {
         asked += 1;
         Ok(text_at(a) != text_at(b))
     };
-    let gate = text_gate::run_backed(&unscored(&rough), 90.0, 0.25, text_gate::PROBE_GAP_S, &mut judge, &mut |_| {}).expect("the gate runs");
+    let gate = text_gate::run_backed(
+        &unscored(&rough),
+        90.0,
+        0.25,
+        text_gate::PROBE_GAP_S,
+        &mut judge,
+        &mut |_| {},
+    )
+    .expect("the gate runs");
     let at: Vec<f64> = gate.changes.iter().map(|(at, _)| *at).collect();
     assert_eq!(
         (gate.kept, gate.dropped),
@@ -95,9 +102,14 @@ fn f1_6_s6_the_gate_says_how_far_it_has_got_after_every_judge() {
         Ok(text_at(a) != text_at(b))
     };
     let mut reports: Vec<text_gate::Reached> = Vec::new();
-    let gate = text_gate::run_backed(&unscored(&[12.0, 30.0, 70.0]), 90.0, 0.25, text_gate::PROBE_GAP_S, &mut judge, &mut |at| {
-        reports.push(at)
-    })
+    let gate = text_gate::run_backed(
+        &unscored(&[12.0, 30.0, 70.0]),
+        90.0,
+        0.25,
+        text_gate::PROBE_GAP_S,
+        &mut judge,
+        &mut |at| reports.push(at),
+    )
     .expect("the gate runs");
     let fractions: Vec<f64> = reports.iter().map(|at| at.fraction()).collect();
     assert!(
@@ -130,7 +142,14 @@ fn f1_6_s6_the_gate_says_how_far_it_has_got_after_every_judge() {
 #[test]
 fn f1_6_s6_a_judge_that_never_answers_leaves_the_pixel_pass() {
     let mut judge = |_: f64, _: f64| -> Result<bool, String> { Err("connection refused".into()) };
-    let gave_up = text_gate::run_backed(&unscored(&[12.0, 30.0]), 90.0, 0.25, text_gate::PROBE_GAP_S, &mut judge, &mut |_| {});
+    let gave_up = text_gate::run_backed(
+        &unscored(&[12.0, 30.0]),
+        90.0,
+        0.25,
+        text_gate::PROBE_GAP_S,
+        &mut judge,
+        &mut |_| {},
+    );
     assert_eq!(
         gave_up,
         Err("connection refused".to_string()),

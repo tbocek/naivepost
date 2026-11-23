@@ -167,10 +167,21 @@ fn f2_16_only_a_shift_that_is_off_is_corrected() {
 #[test]
 fn f2_16_the_shift_in_force_and_its_correction() {
     let mut cut = two_cameras();
-    assert_eq!(in_force(&cut, 0), Some(0.0), "no shift");
+    assert_eq!(
+        in_force_over(&cut, 0, f64::NEG_INFINITY, f64::INFINITY),
+        Some(0.0),
+        "no shift"
+    );
     cut.fx.push(shift(0.0, 1.0, 0));
-    assert_eq!(in_force(&cut, 0), Some(1.0));
-    assert_eq!(in_force(&cut, 1), Some(0.0), "the other camera's own");
+    assert_eq!(
+        in_force_over(&cut, 0, f64::NEG_INFINITY, f64::INFINITY),
+        Some(1.0)
+    );
+    assert_eq!(
+        in_force_over(&cut, 1, f64::NEG_INFINITY, f64::INFINITY),
+        Some(0.0),
+        "the other camera's own"
+    );
     let mut mixed = cut.clone();
     mixed.segs.insert(
         1,
@@ -184,11 +195,11 @@ fn f2_16_the_shift_in_force_and_its_correction() {
     mixed.segs[0].e = 250.0;
     mixed.fx.push(shift(280.0, 0.0, 0));
     assert_eq!(
-        in_force(&mixed, 0),
+        in_force_over(&mixed, 0, f64::NEG_INFINITY, f64::INFINITY),
         None,
         "a 0 from 4:40 on: differs along the video"
     );
-    let fixed = corrected(&mixed, 0, 1.2);
+    let fixed = corrected_over(&mixed, 0, 1.2, 0.0, f64::INFINITY);
     let shifts: Vec<&Fx> = fixed
         .fx
         .iter()
@@ -212,7 +223,7 @@ fn f2_16_the_shift_in_force_and_its_correction() {
         shifts[0].moves.is_empty(),
         "it moves the picture, the sound stays on the session clock"
     );
-    let other = corrected(
+    let other = corrected_over(
         &{
             let mut c = cut.clone();
             c.fx.push(shift(0.0, 0.5, 1));
@@ -220,6 +231,8 @@ fn f2_16_the_shift_in_force_and_its_correction() {
         },
         0,
         1.2,
+        0.0,
+        f64::INFINITY,
     );
     assert!(
         other.fx.iter().any(|fx| fx.cam == 1 && fx.delay == 0.5),

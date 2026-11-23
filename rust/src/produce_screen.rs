@@ -159,10 +159,6 @@ pub fn add_image(frames: &mut Vec<String>, path: &str) -> bool {
     true
 }
 
-/// §10's `P.policy.publishFrames`: the first run hands the model three Prepare frames, not none. Three is a
-/// start, not a cap ([`MAX_IMAGES`]); the first is the base ([`crate::publish::base`]).
-pub const FIRST_IMAGES: usize = 3;
-
 /// §10's `P.machine.thumbnailLongSide`: 1280, the size every uploader displays. The *long* side: a 9:16
 /// thumbnail is 720×1280.
 pub const THUMB_LONG_SIDE: u32 = 1280;

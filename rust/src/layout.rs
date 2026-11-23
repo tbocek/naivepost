@@ -48,10 +48,6 @@ impl Tree {
 
     // --- the project file and the folders beside it -------------------------
 
-    pub fn project_file(&self) -> PathBuf {
-        self.dir.join("naivepost.json")
-    }
-
     /// Copies of added files, when "copy into project" is on.
     pub fn sources_dir(&self) -> PathBuf {
         self.dir.join("sources")

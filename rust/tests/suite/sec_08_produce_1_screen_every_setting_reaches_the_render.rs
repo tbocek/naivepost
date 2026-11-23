@@ -108,12 +108,14 @@ fn sec_08_produce_1_screen_every_setting_reaches_the_project_and_the_render() {
                     // The whole encode: a rate reaches ffmpeg as the `fps` filter in the graph plus
                     // `-fps_mode cfr`, never `-fpsmax` (the VFR tick is gone, 08 §1).
                     let rate = |p: &Produce| {
-                        naivepost::produce_render::encode_command(
+                        naivepost::produce_render::encode_command_with(
                             &naivepost::produce_render::Clip::default(),
                             p,
                             &[],
                             None,
                             std::path::Path::new("out.mp4"),
+                            false,
+                            (naivepost::produce_render::Clip::default()).seg_s,
                         )
                     };
                     assert_ne!(rate(&after), rate(&before), "{row}: ffmpeg's rate changed");

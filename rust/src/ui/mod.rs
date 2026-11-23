@@ -463,11 +463,10 @@ pub use window::selection_surface;
 pub use window::selection_verbs;
 pub use window::set_preview_volume;
 pub use window::TRACK_REC_END;
-pub use window::TRACK_STRIP_PPS;
 // F2.7: the three verb buttons, the ⌦ key and the two "what is in hand" seams.
 pub use cut_cameras::{
     camera_rows_box, camera_watch, hand_preview_back, press_watch_row, preview_row,
-    refresh_camera_rows, toggle_button,
+    refresh_camera_rows,
 };
 pub use window::apply_pick;
 pub use window::find_status;
@@ -523,8 +522,8 @@ pub use cut_effects_pass::run_effects_pass_with_reply;
 /// F3.4 Text (caption) by hand, and F3.2's aspect door — the same seams, so a test presses them by
 /// name.
 pub use cut_text_hand::{
-    land_text_form, press_aspect, press_text_esc, press_text_item,
-    text_armed, text_drag_ended, text_drag_ended_with_source, text_form_open, text_type_words,
+    land_text_form, press_aspect, press_text_esc, press_text_item, text_armed, text_drag_ended,
+    text_drag_ended_with_source, text_form_open, text_type_words,
 };
 pub use window::close_zoom_form;
 pub use window::land_zoom_form;
@@ -548,13 +547,13 @@ pub use window::PREVIEW_PANEL_W;
 // F3.1's module-level seams: the press on the paused preview, and the plate beside the rect.
 pub use cut_verb_press::{press_add, press_delete_key, press_remove, press_split};
 pub use window::history_key_controller;
-pub use window_history_zoom::record_edit;
 pub use window::press_clear_cut;
 pub use window::press_revert;
 pub use window::press_undo;
 pub use window::reopen_history_on;
 pub use window::set_held_clip;
 pub use window::set_held_effect;
+pub use window_history_zoom::record_edit;
 // F2.8: the trim strip and its gesture.
 pub use window::inputs_readout;
 pub use window::mark_narration_owed;
@@ -566,7 +565,6 @@ pub use window::press_trim_border;
 pub use window::preview_player;
 pub use window::publish_preview_transport;
 pub use window::register_preview_player_slot;
-pub use window::review_cut_shift;
 pub use window::select_surface;
 pub use window::set_playhead;
 pub use window::set_preview_state;

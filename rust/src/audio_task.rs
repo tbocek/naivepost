@@ -703,7 +703,6 @@ impl QuietStretches {
             crate::separate_media::spans(&self.program, &self.wav).unwrap_or_default()
         })
     }
-
 }
 
 /// The `asr` [`crate::transcribe::run`] wants: this source's `words.json` document out.

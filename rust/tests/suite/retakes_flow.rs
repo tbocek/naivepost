@@ -805,7 +805,7 @@ fn f1_9_s3_the_reach_rule_is_the_parameter_named_in_the_spec() {
         },
     ];
     let mut marks = Marks::new(far, 400.0);
-    let answer = marks.mark_abandoned(1, 1, Some(2), Trim::none());
+    let answer = marks.mark_abandoned_at(1, 1, Some(2), Trim::none(), 0.0);
     assert!(
         answer.contains("error"),
         "beyond the reach it is refused: {answer}"

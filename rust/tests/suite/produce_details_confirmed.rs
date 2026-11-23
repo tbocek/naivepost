@@ -216,7 +216,11 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s6_tran
     assert_eq!(answers.get(&1).map(String::as_str), Some("eins"));
     assert_eq!(answers.get(&2).map(String::as_str), Some("zwei later"));
     assert_eq!(answers.get(&3).map(String::as_str), Some("drei"));
-    assert_eq!(answers.len(), 3, "skipped, never shifted, and nothing unasked: {answers:?}");
+    assert_eq!(
+        answers.len(),
+        3,
+        "skipped, never shifted, and nothing unasked: {answers:?}"
+    );
 
     // Missing lines are named by number, and a track is never dropped for one bad line.
     let mut got = BTreeMap::new();
@@ -341,7 +345,7 @@ fn plan_run(
     settings: Produce,
     lines: Vec<naivepost::narration::Entry>,
 ) -> naivepost::produce_flow::Run {
-    naivepost::produce_flow::snapshot(
+    crate::common::produce_run(
         Some(naivepost::cut::Cut {
             segs: vec![naivepost::cut::Seg {
                 s: 0.0,

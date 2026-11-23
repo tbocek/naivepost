@@ -48,11 +48,12 @@ fn f3_10_s2_live_speeds_reply_refused_on_a_captioned_clip_is_said() {
     let llm = FakeLlm::start(vec![tool_answer(3, 2.0)]);
     point_at(&llm.url());
 
-    let asked = speeds_ask::ask(
+    let asked = speeds_ask::ask_named(
         &fixture.tree,
         "Run the dull stretches fast.",
         &three_clips(),
         &captioned(),
+        &[],
         1,
         &|| false,
     );
@@ -70,7 +71,7 @@ fn f3_10_s2_live_speeds_reply_refused_on_a_captioned_clip_is_said() {
     let batch = captioned_batch();
     let reply = naivepost::cut_speed_pass::place(&batch, &asked.calls);
     assert!(
-        reply.usable(),
+        reply.fault.is_none(),
         "a per-call refusal does not cost the round: {:?}",
         reply.fault
     );

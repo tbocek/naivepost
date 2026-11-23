@@ -5,14 +5,6 @@ use crate::cut_select::{Scope, Selection, MIN_SCENE_SECONDS};
 use crate::timeline::Recording;
 use crate::{timeline, tools};
 
-/// F2.9: the three buttons' labels and tooltips, spelled once here so the page's widgets and the
-/// tests that read them cannot drift apart.
-pub const COPY_LABEL: &str = "\u{29c9} Copy";
-pub const COPY_TIP: &str =
-    "take the selection in hand \u{2014} a second at least; the band keeps showing it";
-pub const PASTE_LABEL: &str = "\u{29c9} Paste";
-pub const PASTE_TIP: &str = "put what is in hand where the red line is \u{2014} footage splices in, sound lays over kept footage";
-
 /// F2.9 S2: what Esc says when it drops the copy. Plain words, because the person asked for nothing
 /// to happen and the status line is where the app answers.
 pub const DROPPED: &str = "the copy is dropped";
@@ -51,12 +43,6 @@ impl Hand {
         }
     }
 }
-
-/// F2.9: the two buttons as `(widget name, label, tooltip)`, in the order the spec lists them.
-pub const BUTTONS: [(&str, &str, &str); 2] = [
-    ("copy-button", COPY_LABEL, COPY_TIP),
-    ("paste-button", PASTE_LABEL, PASTE_TIP),
-];
 
 /// F2.9 S1: what ⧉ Copy did — took the seconds, refused for length, or found nothing marked.
 #[derive(Debug, Clone, PartialEq)]
@@ -358,11 +344,6 @@ pub fn no_footage_status(at: f64) -> String {
         "the cut keeps no footage at {} \u{2014} a sound needs a picture under it",
         tools::mm_ss(at)
     )
-}
-
-/// F2.9 S2 (`Esc drops it`): let go of the copy.
-pub fn drop(hand: &mut Option<Hand>) -> bool {
-    hand.take().is_some()
 }
 
 /// F2.9 S2: a sound copy whose recording left the session has nowhere to be read from.

@@ -59,10 +59,6 @@ pub fn tool_icon(name: &str) -> Option<&'static str> {
     })
 }
 
-/// The toolbar's groups, left to right (§1); the window builds one box per entry in this order.
-pub const TOOLBAR_GROUPS: [&str; 6] =
-    ["transport", "volume", "verbs", "effects", "history", "zoom"];
-
 // --- Thumbnail size (§1 badge 2: the grip at the bottom of the picture rows, clamp 40..160) --------
 
 /// The smallest picture row: below it a face is a smudge.

@@ -252,11 +252,7 @@ fn s1_and_s2_the_real_band_drag_draws_from_where_it_landed() {
             let geo = Geometry::of();
             println!(
                 "BAND pps={} origin={} first_picture={} row_height={} rows={}",
-                geo.pps,
-                geo.origin,
-                geo.bands.first_picture,
-                geo.bands.row_height,
-                geo.row_count
+                geo.pps, geo.origin, geo.bands.first_picture, geo.bands.row_height, geo.row_count
             );
             assert!(geo.pps > 0.0, "the band is drawn at a real zoom");
             assert!(geo.row_count > 0, "the session has rows to press on");

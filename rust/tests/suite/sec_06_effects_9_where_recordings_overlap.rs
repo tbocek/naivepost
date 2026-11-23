@@ -296,11 +296,12 @@ fn sec_06_effects_9_where_recordings_overlap_s9_the_render_applies_a_volume_over
     let pieces = [scene(0.0, 10.0, 0), card(10.0, 16.0)];
     // A half-loud stretch inside each clip's own seconds.
     fn bed_fx(seg: &Seg) -> Vec<Fx> {
-        vec![cut_effects_pass::defaults(
+        vec![cut_effects_pass::defaults_styled(
             "volume",
             seg.s,
             (2.0, 6.0),
             Some(0.5),
+            &naivepost::cut_effects_pass::ZoomStyle::default(),
         )]
     }
     let (clips, logs) = produce_render::plan_clips(
@@ -389,11 +390,12 @@ fn sec_06_effects_9_s11_the_cut_brief_names_the_rows_and_lanes_when_there_are_mo
         named.find("SESSION TIMELINE").expect("timeline") < named.find(material).expect("body")
     );
     // One camera, one lane: the message is the one this pass always sent, byte for byte.
-    let plain = naivepost::ui::cut_suggest_model_run::user_turn(
+    let plain = naivepost::ui::cut_suggest_model_run::user_turn_named(
         "a lecture about routers",
         1200.0,
         300.0,
         material,
+        &[],
     );
     assert!(!plain.contains("SHOWN FROM"), "{plain}");
     assert_eq!(
@@ -409,9 +411,11 @@ fn sec_06_effects_9_s11_the_cut_brief_names_the_rows_and_lanes_when_there_are_mo
     );
     // The decoration pass, over the same cut, gets the same line from the same rule (§9's naming condition).
     let batch = Clips::new(&[(1, 0.0, 20.0), (2, 20.0, 20.0)]);
-    let decorated = naivepost::effects_ask::user_message_over(&batch, &[], &rows);
+    let decorated = naivepost::effects_ask::user_message_with(&batch, &[], &rows, &[]);
     assert!(decorated.contains(&header), "{decorated}");
-    assert!(!naivepost::effects_ask::user_message(&batch, &[]).contains("SHOWN FROM"));
+    assert!(
+        !naivepost::effects_ask::user_message_with(&batch, &[], &[], &[]).contains("SHOWN FROM")
+    );
 }
 
 /// §9's other half: a suggested scene says which camera it is shown from. The cut pass's `add_segment` tool
@@ -545,13 +549,25 @@ fn sec_06_effects_9_where_recordings_overlap_s8_the_briefs_name_rows_only_when_t
     // A decoration suggestion placed through the pass's own door: row 0, no camera claim, and a
     // volume that therefore hits the whole bed.
     let batch = Clips::new(&[(1, 0.0, 30.0)]);
-    let zoom = cut_effects_pass::defaults("zoom", 0.0, (2.0, 6.0), None);
+    let zoom = cut_effects_pass::defaults_styled(
+        "zoom",
+        0.0,
+        (2.0, 6.0),
+        None,
+        &naivepost::cut_effects_pass::ZoomStyle::default(),
+    );
     assert_eq!(zoom.cam, effect_overlap::SUGGESTED_ROW);
     assert_eq!(
         (zoom.cx, zoom.cy, zoom.hf),
         (Some(0.5), Some(0.5), Some(0.6))
     );
-    let gain = cut_effects_pass::defaults("volume", 0.0, (2.0, 6.0), Some(0.5));
+    let gain = cut_effects_pass::defaults_styled(
+        "volume",
+        0.0,
+        (2.0, 6.0),
+        Some(0.5),
+        &naivepost::cut_effects_pass::ZoomStyle::default(),
+    );
     assert!(naivepost::fx_record::rides_whole_bed(&gain));
     drop(batch);
     // The naming rule, and the one line it produces.
@@ -565,13 +581,13 @@ fn sec_06_effects_9_where_recordings_overlap_s8_the_briefs_name_rows_only_when_t
     );
     // And the real briefs carry that header only when there is something to name.
     let clips = Clips::new(&[(1, 0.0, 30.0), (2, 30.0, 60.0)]);
-    let plain = cut_effects_pass::brief_over(&clips, &[], &["1".into()]);
+    let plain = cut_effects_pass::brief_with(&clips, &[], &["1".into()], &[]);
     assert!(
         !plain.contains("SHOWN FROM"),
         "one camera: nothing to name\n{plain}"
     );
     let rows = ["1".to_string(), "2".to_string()];
-    let many = cut_effects_pass::brief_over(&clips, &[], &rows);
+    let many = cut_effects_pass::brief_with(&clips, &[], &rows, &[]);
     assert!(
         many.contains("SHOWN FROM"),
         "two cameras get named to the model\n{many}"

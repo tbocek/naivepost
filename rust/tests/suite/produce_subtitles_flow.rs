@@ -122,7 +122,7 @@ fn planned(
     words: Vec<subs::Word>,
 ) -> (Tree, exec::Plan) {
     let (_root, tree) = common::tree_in(tag);
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut_of(segs)),
         &tree,
         lines,
@@ -204,7 +204,7 @@ fn f5_4_s1_a_clips_own_words_are_timed_from_the_clip_on_the_videos_clock() {
     };
     let list = vec![word("first", 11.0), word("later", 102.0)];
     let (_root, tree) = common::tree_in("s1-clock");
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut_of(vec![
             common::seg(10.0, 20.0),
             common::seg(100.0, 110.0),
@@ -429,7 +429,7 @@ fn f5_4_s2_the_plan_tidies_across_clips() {
     let mut both = first.clone();
     both.extend(second.clone());
     let (_root, tree) = common::tree_in("s2-across");
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut_of(vec![seg(0.0, 12.0), seg(12.0, 24.0)])),
         &tree,
         Vec::new(),
@@ -591,7 +591,7 @@ fn mats_with<'a>(
 }
 
 fn held_run(tree: &Tree, segs: Vec<Seg>, lines: Vec<Entry>, settings: Produce) -> flow::Run {
-    flow::snapshot(
+    crate::common::produce_run(
         Some(cut_of(segs)),
         tree,
         lines,

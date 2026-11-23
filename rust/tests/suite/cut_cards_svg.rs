@@ -75,7 +75,10 @@ fn sec_06_effects_5_cards_svg_inserts_s2_a_document_declares_its_inputs() {
     // An unknown flag is ignored rather than fatal: a card written for a newer build still fills in.
     assert_eq!(found[3].key, "note");
     assert!(!found[3].keep && !found[3].logo);
-    assert_eq!(found[3].label, "note", "with no label of its own the key is the label");
+    assert_eq!(
+        found[3].label, "note",
+        "with no label of its own the key is the label"
+    );
 
     let names: Vec<&str> = found.iter().map(|i| i.key.as_str()).collect();
     assert_eq!(names, ["title", "logo", "board", "note"]);

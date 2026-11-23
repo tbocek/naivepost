@@ -131,25 +131,6 @@ impl<'a> Input<'a> {
     }
 }
 
-/// The seven groups in the flowchart's order plus the render's own three, hashed one by one. `stamp` is the hash of these joined, so a
-/// group that changes alone still moves it and still names itself.
-pub fn parts(
-    input: &Input,
-    wav: impl Fn(&Entry) -> Option<PathBuf>,
-    file_facts: impl Fn(&Path) -> (u64, u64),
-) -> Vec<(&'static str, String)> {
-    input.parts_named(wav, file_facts)
-}
-
-/// The stamp of one state: 16 hex characters.
-pub fn stamp(
-    input: &Input,
-    wav: impl Fn(&Entry) -> Option<PathBuf>,
-    file_facts: impl Fn(&Path) -> (u64, u64),
-) -> String {
-    input.stamp_of(wav, file_facts)
-}
-
 // ---- what goes into each group ---------------------------------------------------
 
 fn settings_text(settings: &Produce) -> String {

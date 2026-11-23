@@ -49,7 +49,9 @@ fn f5_4_s3_a_language_from_the_settings_list_is_asked_for_by_its_name() {
     );
     let asked = asked.borrow().clone();
     assert!(
-        asked.first().is_some_and(|request| request.contains("Polish")),
+        asked
+            .first()
+            .is_some_and(|request| request.contains("Polish")),
         "the translation is asked for in the list's own name: {asked:?}"
     );
     assert_eq!(roles::language_name("pl"), "Polish");

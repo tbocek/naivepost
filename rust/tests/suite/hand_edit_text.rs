@@ -13,7 +13,6 @@ use naivepost::wave::Wave;
 
 const HZ: f64 = 200.0;
 
-
 /// How many words of the text were never said, as the app says it: in its log line, none when it says nothing.
 fn never_said(outcome: &edit::Outcome) -> usize {
     outcome
@@ -139,7 +138,8 @@ fn f1_12_s1_join_marks_left_in_the_text_are_not_read_as_words() {
     let marked = edit::remake(MARKED, &words(&WORDS), &times(10), |_| None);
     assert_eq!(marked.dropped, 3, "the three the |cut 3| marker stands for");
     assert_eq!(
-        never_said(&marked), 0,
+        never_said(&marked),
+        0,
         "a marker is a mark, never a never-said word"
     );
     assert!(!marked.refused, "3 of 10 is under the ceiling");

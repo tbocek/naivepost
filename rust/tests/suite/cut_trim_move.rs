@@ -86,7 +86,10 @@ fn f2_8_s1_a_drag_back_to_the_border_is_not_an_edit() {
     assert!(!moves(&segs, 30.0), "the value it already has");
     // Past the next clip's start the wall holds at 40, which is a different second from this clip's own end —
     // an edit that costs an Undo step even though the pointer went further than the cut allowed.
-    assert!(moves(&segs, 42.0), "a drag stopped by the wall still moved the border");
+    assert!(
+        moves(&segs, 42.0),
+        "a drag stopped by the wall still moved the border"
+    );
     // The floor is start + 1 s = 11, and a border already sitting on its own floor cannot be trimmed down:
     // the clamp answers the value it holds, so nothing is written and nothing is undone.
     let on_the_floor = vec![clip(0.0, 9.5), clip(10.0, 11.0), clip(40.0, 70.0)];
@@ -134,7 +137,10 @@ fn f2_8_s1_a_neighbour_within_004_s_joins_and_clears_the_split_border() {
     // Joined on release by the border that was dragged (`cut_trim::merge_at_border`, the press's own).
     let joined = trim::merge_at_border(&mut segs, 0, trim::Border::End)
         .expect("a fifth of a frame apart is touching, so the pair joins");
-    assert_eq!(joined, 0, "one clip left the list, and the earlier one is still clip 1");
+    assert_eq!(
+        joined, 0,
+        "one clip left the list, and the earlier one is still clip 1"
+    );
     assert_eq!(segs.len(), 1);
     assert_eq!(
         (segs[0].s, segs[0].e),

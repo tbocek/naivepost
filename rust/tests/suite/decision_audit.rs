@@ -159,7 +159,7 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s6_tool_argument_example_line
         6.0,
     );
 
-    let replied = json(&marks.mark_abandoned(2, 2, None, Trim::none()));
+    let replied = json(&marks.mark_abandoned_at(2, 2, None, Trim::none(), 0.0));
     assert!(replied["error"].is_null(), "{replied}");
     // What was stated comes back as the range it names; what it costs comes back as seconds, plus the
     // running share against the ceiling — both reported, neither asked for.
@@ -167,7 +167,7 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s6_tool_argument_example_line
     assert!((num(&replied, "seconds") - 2.0).abs() < 1e-9);
     assert!((num(&replied, "ceiling") - 0.4).abs() < 1e-9);
 
-    let more = json(&marks.mark_abandoned(3, 3, None, Trim::none()));
+    let more = json(&marks.mark_abandoned_at(3, 3, None, Trim::none(), 0.0));
     assert_eq!(more["lines"], serde_json::json!([3, 3]));
     assert!(
         num(&more, "speech_marked") > num(&replied, "speech_marked"),
@@ -175,7 +175,7 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s6_tool_argument_example_line
     );
 
     // A line that does not exist is refused outright: the model may state only what is there.
-    let bad = error(&marks.mark_abandoned(9, 9, None, Trim::none()));
+    let bad = error(&marks.mark_abandoned_at(9, 9, None, Trim::none(), 0.0));
     assert!(bad.contains("line"), "{bad}");
 }
 

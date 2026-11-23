@@ -48,7 +48,7 @@ pub fn body(model: &str, system: &str, user: &str) -> Result<String, String> {
 }
 
 /// The two tools §3.10 lists, in the catalogue's order.
-fn translate_tools() -> Vec<Tool> {
+pub fn translate_tools() -> Vec<Tool> {
     crate::tools::offered(crate::roles::Job::Subtitles)
         .into_iter()
         .filter(|tool| matches!(tool, Tool::TranslateLine | Tool::Finish))

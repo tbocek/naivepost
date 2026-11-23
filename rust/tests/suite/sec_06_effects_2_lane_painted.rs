@@ -357,7 +357,13 @@ fn band_pixel(cut: &Cut, window: &adw::ApplicationWindow, (x, y): (f64, f64)) ->
             .expect("surface");
     {
         let cr = gtk::cairo::Context::new(&surface).expect("context");
-        ui::cut_tracks::paint(&cr, &scene, f64::from(sx + 20), f64::from(sy + 20));
+        ui::cut_tracks::paint_at(
+            &cr,
+            &scene,
+            f64::from(sx + 20),
+            f64::from(sy + 20),
+            naivepost::ui::cut_tracks::THUMB_DEFAULT_PX,
+        );
     }
     surface.flush();
     let stride = surface.stride() as usize;

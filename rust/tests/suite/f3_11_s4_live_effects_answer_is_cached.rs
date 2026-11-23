@@ -72,7 +72,9 @@ fn f3_11_s4_live_effects_answer_is_cached_so_the_next_identical_ask_opens_no_soc
     point_at(&llm.url());
 
     let batch = batch();
-    let first = effects_ask::ask(&fixture.tree, CTX, &batch, &[], ATTEMPT, &|| false);
+    let first = effects_ask::ask_noted(&fixture.tree, CTX, &batch, &[], &[], &[], ATTEMPT, &|| {
+        false
+    });
     assert_eq!(first.calls.len(), 5, "every line came back: the two volumes the spec ignores are `place`'s call, not the reader's");
     let seen = llm.next_seen();
     assert_eq!(seen.method, "POST", "a chat call is a POST");
@@ -91,7 +93,10 @@ fn f3_11_s4_live_effects_answer_is_cached_so_the_next_identical_ask_opens_no_soc
 
     // Same settings, same prompt, same round: the slot answers it. No socket, so no second WIRE row;
     // §09 §10 does want a line for the hit, marked `cache` with no time on the wire.
-    let second = effects_ask::ask(&fixture.tree, CTX, &batch, &[], ATTEMPT, &|| false);
+    let second =
+        effects_ask::ask_noted(&fixture.tree, CTX, &batch, &[], &[], &[], ATTEMPT, &|| {
+            false
+        });
     assert_eq!(
         second.calls, first.calls,
         "the cached answer is the same decoration list"
@@ -114,7 +119,7 @@ fn f3_11_s4_live_effects_answer_is_cached_so_the_next_identical_ask_opens_no_soc
         slot(&fixture, 2),
         "and the two rounds really do keep separate slots"
     );
-    let retry = effects_ask::ask(&fixture.tree, CTX, &batch, &[], 2, &|| false);
+    let retry = effects_ask::ask_noted(&fixture.tree, CTX, &batch, &[], &[], &[], 2, &|| false);
     assert_eq!(
         retry.calls, first.calls,
         "the retry is answered afresh (the fake repeats; the socket proves it)"
@@ -131,7 +136,7 @@ fn f3_11_s4_live_effects_answer_is_cached_so_the_next_identical_ask_opens_no_soc
     // speed are the app's rules. Every number below is exact in binary at these spans, so a default that moved
     // by a hair shows up as a wrong assertion rather than a rounding argument.
     let reply = cut_effects_pass::place(&batch, &second.calls);
-    assert!(reply.usable(), "every clip named is in the batch");
+    assert!(reply.fault.is_none(), "every clip named is in the batch");
     assert_eq!(
         reply.effects.len(),
         3,

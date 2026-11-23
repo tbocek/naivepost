@@ -76,11 +76,15 @@ fn f3_10_s1_one_call_over_the_whole_cut() {
         50.0,
     );
 
-    let text = pass::brief(&clips, pass::footage_total(&clips));
+    // The message the pass sends (`speeds_ask::user_message_over`, as the page builds it).
+    let text = crate::common::speed_brief(&clips);
     // The footage line first — "longer dull stretch → higher rate" needs a denominator — then the clip list under the
     // app's one header (reused from §F3.9 rather than restated with this pass's own spelling of it).
     assert!(
-        text.starts_with("FOOTAGE: 50 seconds over 5 clips.\n\n"),
+        text.starts_with(&format!(
+            "{}\n\n",
+            naivepost::clip_pass_ask::footage_line(50.0, 5)
+        )),
         "{text}"
     );
     let at = text
@@ -88,7 +92,7 @@ fn f3_10_s1_one_call_over_the_whole_cut() {
         .expect("the header opens the clip list");
     let first_clip = text.find("CLIP 1:").expect("the first clip");
     assert!(at < first_clip, "{text}: a clip line precedes the header");
-    let lines: Vec<&str> = text.lines().skip(2).collect();
+    let lines: Vec<&str> = text.lines().skip(2).take(6).collect();
     assert_eq!(
         lines,
         [
@@ -105,7 +109,7 @@ fn f3_10_s1_one_call_over_the_whole_cut() {
     let mut captioned = five_clips();
     captioned.add_caption(1, 1.0, 3.0, "first line");
     captioned.add_caption(1, 4.0, 6.0, "second line");
-    let shown = pass::brief(&captioned, pass::footage_total(&captioned));
+    let shown = crate::common::speed_brief(&captioned);
     assert!(
         shown.contains("CLIP 1: 10.0 s long, 2 caption(s) -- runs at 1"),
         "{shown}"
@@ -167,7 +171,7 @@ fn f3_10_s2_a_captioned_clip_is_refused_not_dropped() {
     assert_close("the asked-for slow rate stands", slow.effects[0].rate, 0.5);
 
     // And the caption count in the brief is the same fact this refusal enforces — said first, enforced after.
-    assert!(pass::brief(&clips, pass::footage_total(&clips))
+    assert!(crate::common::speed_brief(&clips)
         .contains("CLIP 2: 10.0 s long, 1 caption(s) -- runs at 1"));
 }
 
@@ -190,7 +194,7 @@ fn f3_10_s3_a_rate_near_1_is_ignored() {
 
     let clips = five_clips();
     let reply = pass::place(&clips, &[call(1, 1.0), call(2, 1.004)]);
-    assert!(reply.usable());
+    assert!(reply.fault.is_none());
     assert!(reply.effects.is_empty(), "{:?}", reply.effects);
     assert!(
         reply.answers.iter().all(|a| *a == Answer::Ignored),
@@ -376,7 +380,7 @@ fn f3_10_s6_the_two_lines_and_the_two_round_budget() {
     // A reply that proposes nothing is a right answer to a cut with nothing dull in it: no length gate, and the line
     // still prints, at zero, with the video as long as the footage.
     let none = pass::place(&clips, &[call(1, 1.0)]);
-    assert!(none.usable(), "an empty answer is not a fault");
+    assert!(none.fault.is_none(), "an empty answer is not a fault");
     assert!(none.effects.is_empty());
     assert_eq!(
         pass::runs_fast(&clips, &none.effects, pass::footage_total(&clips)),

@@ -247,7 +247,7 @@ fn f5_2_s5_the_video_is_as_long_as_the_cut_and_in_sync() {
             ..Default::default()
         };
         let project = naivepost::project::Project::default();
-        let run = naivepost::produce_flow::snapshot(
+        let run = crate::common::produce_run(
             Some(cut),
             &tree,
             Vec::new(),

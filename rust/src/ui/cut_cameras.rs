@@ -20,14 +20,6 @@ use crate::ui::window::{
     set_watched_row, watched_row,
 };
 
-/// F2.10: a named `gtk::ToggleButton` in this window — the lens badge, a speaker badge or a gutter
-/// switch.
-pub fn toggle_button(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::ToggleButton> {
-    find_widget_by_name(window.upcast_ref(), name)?
-        .downcast()
-        .ok()
-}
-
 /// F2.10 S3: this window's [`cut_cam::Watch`], created on first ask so a page that was never
 /// clicked still has an empty one to hand to ▶.
 pub fn camera_watch() -> Rc<RefCell<cut_cam::Watch>> {

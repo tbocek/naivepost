@@ -243,8 +243,15 @@ fn the_encoded_clips_show_the_words_only_while_the_band_runs() {
         let path = source.display().to_string();
         let mut inputs: Vec<(&str, Option<&str>)> = vec![("video", Some(path.as_str()))];
         inputs.extend(built.inputs.iter().map(|(k, p)| (k.as_str(), p.as_deref())));
-        let argv =
-            naivepost::produce_render::encode_command(&clip, &settings, &inputs, None, &file);
+        let argv = naivepost::produce_render::encode_command_with(
+            &clip,
+            &settings,
+            &inputs,
+            None,
+            &file,
+            false,
+            (clip).seg_s,
+        );
         let done = std::process::Command::new(&argv[0])
             .args(&argv[1..])
             .output()
@@ -300,7 +307,15 @@ fn encoded(
         blurred_edges: false,
         ..Default::default()
     };
-    let argv = naivepost::produce_render::encode_command(&clip, &settings, &inputs, None, &file);
+    let argv = naivepost::produce_render::encode_command_with(
+        &clip,
+        &settings,
+        &inputs,
+        None,
+        &file,
+        false,
+        (clip).seg_s,
+    );
     let done = std::process::Command::new(&argv[0])
         .args(&argv[1..])
         .output()
@@ -517,12 +532,14 @@ fn a_muted_stretch_is_silent_and_one_keeping_its_own_sound_is_heard_late_in_the_
         blurred_edges: false,
         ..Default::default()
     };
-    let argv = naivepost::produce_render::encode_command(
+    let argv = naivepost::produce_render::encode_command_with(
         &clip,
         &settings,
         &[("video", Some(path.as_str()))],
         None,
         &out,
+        false,
+        (clip).seg_s,
     );
     let done = std::process::Command::new(&argv[0])
         .args(&argv[1..])

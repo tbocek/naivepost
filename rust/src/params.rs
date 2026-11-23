@@ -1104,8 +1104,8 @@ pub fn produce() -> Vec<Param> {
         ),
         param(
             "P.policy.publishFrames",
-            produce_screen::FIRST_IMAGES.to_string(),
-            "produce_screen::FIRST_IMAGES",
+            crate::produce_upload_frames::SPREAD_COUNT.to_string(),
+            "produce_upload_frames::SPREAD_COUNT",
         ),
         param(
             "P.eng.publishMaxFrames",

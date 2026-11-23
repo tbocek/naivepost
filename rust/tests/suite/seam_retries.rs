@@ -93,9 +93,9 @@ fn p_machine_seamretries_s4_the_join_cannot_be_asked_past_the_bound() {
 
     // Each ask of the sequence used its own slot, including the retry.
     let mut fresh = sr::Asking::start(SEAM_RETRIES);
-    let a = fresh.slot("base");
+    let a = sr::ask_slot("base", fresh.attempt);
     fresh.refused();
-    let b = fresh.slot("base");
+    let b = sr::ask_slot("base", fresh.attempt);
     assert_eq!(a, "base");
     assert_eq!(b, "base|try 2");
 }

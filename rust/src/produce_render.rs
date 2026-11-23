@@ -954,17 +954,7 @@ pub fn output_limit(clip: &Clip) -> Option<String> {
     (!clip.source.is_empty() || rated).then(|| format!("{:.3}", clip.on_screen))
 }
 
-pub fn encode_command(
-    clip: &Clip,
-    settings: &Produce,
-    inputs: &[(&str, Option<&str>)],
-    burned: Option<&str>,
-    out: &std::path::Path,
-) -> Vec<String> {
-    encode_command_with(clip, settings, inputs, burned, out, false, clip.seg_s)
-}
-
-/// [`encode_command`] plus whether the clip reads a baked card with no own length; its frames loop (`-stream_loop -1`) and `-t` trims to the cut's seconds.
+/// One clip's encode: whether the clip reads a baked card with no own length; its frames loop (`-stream_loop -1`) and `-t` trims to the cut's seconds.
 pub fn encode_command_with(
     clip: &Clip,
     settings: &Produce,

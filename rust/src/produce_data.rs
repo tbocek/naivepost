@@ -56,23 +56,6 @@ pub fn kind(rel: &str) -> Kind {
 /// `clips/` entries of §3 have one prefix rather than four copies of it.
 pub const SCRATCH: &str = render::SCRATCH;
 
-pub const CONCAT_NAME: &str = "concat.txt";
-
-pub fn concat_path(tree: &Tree) -> PathBuf {
-    tree.clips_dir().join(CONCAT_NAME)
-}
-
-/// The cue sheet on the produced clock, before any language is added to it:
-/// `produce/clips/final.srt`.
-///
-/// §3 lists this file *and* the sidecar beside the video, and they are not the same file: this one
-/// is the working track the mux burns in or maps, written while the clips are still separate; that
-/// one is `<stem>.srt` beside `final.<ext>`, which is what a desktop player and the `.html`'s
-/// tracks read. Both come from [`render::final_srt_name`] so the stems cannot drift apart.
-pub fn scratch_srt(tree: &Tree) -> PathBuf {
-    tree.clips_dir().join(render::final_srt_name())
-}
-
 // --- the three groups, read off the disk ---------------------------------------------
 
 /// §6's five extras in `produce/clips/`, next to §3's four. §3's line names "encodes, final.srt,
@@ -146,8 +129,11 @@ pub fn written(tree: &Tree) -> Vec<&'static str> {
 /// The path §3 spells as `rel` (one entry of [`DATA_FILES`]) inside this project's `produce/`.
 pub fn resolve(tree: &Tree, rel: &str) -> Option<PathBuf> {
     match rel {
-        "clips/final.srt" => Some(scratch_srt(tree)),
-        "clips/concat.txt" => Some(concat_path(tree)),
+        "clips/final.srt" => Some(
+            tree.clips_dir()
+                .join(crate::produce_render::final_srt_name()),
+        ),
+        "clips/concat.txt" => Some(tree.clips_dir().join("concat.txt")),
         produce_stamp::STAMP_FILE => Some(tree.final_stamp()),
         "final.jpg" => Some(tree.final_jpg()),
         "final.html" => Some(tree.final_html()),
@@ -164,11 +150,6 @@ pub fn poster_quality() -> (u8, &'static str) {
         produce_embed::POSTER_JPEG_QUALITY,
         produce_embed::POSTER_QSCALE,
     )
-}
-
-/// The scratch folder as [`render::clear_scratch`] empties it: every file inside, never the folder.
-pub fn clear_scratch(tree: &Tree) -> Result<usize, String> {
-    render::clear_scratch(&tree.clips_dir())
 }
 
 // --- §08 §5's fourth bullet: the two halves of ▶ --------------------------------------

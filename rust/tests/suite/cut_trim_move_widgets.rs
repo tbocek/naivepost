@@ -133,7 +133,7 @@ fn check_a_border_drag_on_the_real_strip_trims_the_clip(app: &adw::Application) 
         "the trim gesture is attached to a widget, not floating unclaimed"
     );
 
-    // The pixel the hand aims at: clip 2's END sits at 30 s * TRACK_STRIP_PPS, well inside the reach.
+    // The pixel the hand aims at: clip 2's END sits at 30 s * ZOOM_AT_OPEN, well inside the reach.
     let boxes = trim::clip_boxes(&ui::review_cut_segs(), ui::window::strip_pps());
     let end_px = boxes[1].x + boxes[1].w;
     assert!(

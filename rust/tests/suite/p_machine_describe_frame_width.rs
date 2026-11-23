@@ -347,7 +347,15 @@ impl Scene {
 
     /// The stage's own door — the one `run_task` opens after resolving the tree and the settings folder.
     fn describe(&self, conf: &Conf, log: &mut impl FnMut(&str)) -> Result<usize, String> {
-        naivepost::describe_call::stage_chunk(&self.tree(), &self.paths, conf, LANE, Some(0), log)
+        naivepost::describe_call::stage_chunk_reached(
+            &self.tree(),
+            &self.paths,
+            conf,
+            LANE,
+            Some(0),
+            log,
+            &mut |_, _| {},
+        )
     }
 }
 

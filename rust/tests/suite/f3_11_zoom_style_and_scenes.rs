@@ -62,7 +62,13 @@ fn f3_11_a_zoom_takes_its_style_from_the_answer() {
         }
     );
     // Left out: the app's own default, as before.
-    let plain = pass::defaults("zoom", 100.0, (5.0, 11.0), None);
+    let plain = pass::defaults_styled(
+        "zoom",
+        100.0,
+        (5.0, 11.0),
+        None,
+        &naivepost::cut_effects_pass::ZoomStyle::default(),
+    );
     assert_eq!(
         (plain.cx, plain.cy, plain.hf),
         (Some(0.5), Some(0.5), Some(pass::ZOOM_HEIGHT))

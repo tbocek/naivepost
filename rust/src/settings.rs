@@ -88,15 +88,6 @@ impl Paths {
     }
 }
 
-/// The remembered project list: a session folder and the project file last open in it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectRef {
-    /// `PROJECT_<n>_ROOT`.
-    pub root: String,
-    /// `PROJECT_<n>_FILE`.
-    pub file: String,
-}
-
 /// The endpoints, the local tools and the remembered state, as `llm.conf` holds them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Conf {
@@ -178,11 +169,6 @@ impl Conf {
 
     pub fn key_names() -> Vec<&'static str> {
         Self::KEYS.iter().map(|(key, _)| *key).collect()
-    }
-
-    /// The remembered projects, ordered by folder — the order `PROJECT_<n>` is numbered in.
-    pub fn projects(&self) -> Vec<ProjectRef> {
-        remembered(&self.projects)
     }
 
     /// The remembered projects, as numbered pairs (§7).
@@ -487,17 +473,6 @@ pub const RETIRED_SLOT_KEYS: [&str; 7] = [
     "AUDIOCPP_SEP_SLOTS",
     "SD_SLOTS",
 ];
-
-pub fn remembered(projects: &BTreeMap<String, String>) -> Vec<ProjectRef> {
-    projects
-        .iter()
-        .filter(|(root, file)| !root.is_empty() && !file.is_empty())
-        .map(|(root, file)| ProjectRef {
-            root: root.clone(),
-            file: file.clone(),
-        })
-        .collect()
-}
 
 pub const DEFAULTED_WHEN_CLEARED: [&str; 5] = [
     "AUDIOCPP_VOICES",

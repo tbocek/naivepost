@@ -97,21 +97,6 @@ pub fn anchor_per(window: f64) -> f64 {
     ANCHOR_PER_SECONDS.min(window / 4.0)
 }
 
-pub fn voices(window_turns: &[Turn]) -> usize {
-    let mut voices: Vec<(u32, f64)> = Vec::new();
-    for turn in window_turns {
-        let seconds = speech(turn);
-        if seconds < ANCHOR_MIN_SECONDS {
-            continue;
-        }
-        match voices.iter_mut().find(|(slot, _)| *slot == turn.speaker_id) {
-            Some((_, held)) => *held += seconds,
-            None => voices.push((turn.speaker_id, seconds)),
-        }
-    }
-    voices.len()
-}
-
 pub fn pick_window(windows: &[&[Turn]]) -> Option<usize> {
     let mut best: Option<(usize, usize, f64)> = None;
     for (index, turns) in windows.iter().enumerate() {

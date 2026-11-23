@@ -8,8 +8,13 @@ fn f6_1_s2_the_modes_the_clip_passes_ask_in_are_the_ones_their_prompts_were_writ
     use naivepost::clip_pass_ask::{conversation_body, offered_with, two_messages};
     use naivepost::tools::Tool;
     let body = |step: &str, tool: Tool| {
-        conversation_body(step, "m", &two_messages("s", "u"), Some(&offered_with(tool)))
-            .expect("a body")
+        conversation_body(
+            step,
+            "m",
+            &two_messages("s", "u"),
+            Some(&offered_with(tool)),
+        )
+        .expect("a body")
     };
     let effects = body(naivepost::effects_ask::STEP, Tool::AddEffect);
     assert!(

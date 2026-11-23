@@ -264,7 +264,7 @@ fn alone_shot(cut: &Cut, dir: &Path, keep: usize, tag: &str) -> (Vec<u8>, usize)
         ..cut.clone()
     };
     let out = dir.join(format!("only-{tag}.png"));
-    snapshot_lane::write_png(&only, dir, &out).expect("one bar paints");
+    crate::common::lane_png(&only, dir, &out).expect("one bar paints");
     let (bytes, stride, _, _) = decode(&out);
     (bytes, stride)
 }
@@ -279,7 +279,7 @@ fn painted_grounds(cut: &Cut, dir: &Path, width: i32) -> Vec<(u32, u32, u32)> {
         ..cut.clone()
     };
     let out = dir.join("bare-lane.png");
-    snapshot_lane::write_png(&bare, dir, &out).expect("the empty lane paints");
+    crate::common::lane_png(&bare, dir, &out).expect("the empty lane paints");
     let (bytes, stride, _, height) = decode(&out);
     let geo = lane_geo();
     assert!(height > 60, "the empty lane still costs its rows");
@@ -443,7 +443,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_the_lane_file_shows_a_wash_per_e
     write_red_probe(&dir); // pins the decode's channel order before any colour is trusted
     let out = dir.join("06-lane.png");
     let cut = snapshot_lane::staged_cut();
-    let said = snapshot_lane::write_png(&cut, &dir, &out).expect("the lane paints");
+    let said = crate::common::lane_png(&cut, &dir, &out).expect("the lane paints");
     assert!(out.is_file(), "{out:?} was never written");
     assert!(
         out.metadata().expect("read it").len() > 2000,
@@ -710,7 +710,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_the_lane_file_ends_below_the_wav
     write_red_probe(&dir);
     let cut = snapshot_lane::staged_cut();
     let out = dir.join("stack.png");
-    snapshot_lane::write_png(&cut, &dir, &out).expect("the lane paints");
+    crate::common::lane_png(&cut, &dir, &out).expect("the lane paints");
     let (bytes, stride, width, height) = decode(&out);
     let geo = stack_geo(&cut);
     // (a) the file is at least as tall as ruler + lane + one picture row + that row's wave strip.
@@ -765,11 +765,11 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_the_lane_file_shows_film_across_
     // door, one file per second of a 5 s grid across the tape the shot paints). `write_png` stages a single frame
     // for its own plate; a ROW of pictures needs a row's worth of files, and their names are the row's grid.
     for second in (0..300).step_by(5) {
-        snapshot_lane::stage_frame(&dir, "session-tape", second as f64)
+        crate::common::stage_lane_frame(&dir, "session-tape", second as f64)
             .expect("a frame is planted where the band lists them");
     }
     let out = dir.join("film.png");
-    snapshot_lane::write_png(&cut, &dir, &out).expect("the lane paints");
+    crate::common::lane_png(&cut, &dir, &out).expect("the lane paints");
     let (bytes, stride, width, height) = decode(&out);
     let geo = stack_geo(&cut);
     // The FILM part of the row only -- the wave strip owns its bottom, and comparing that too would credit the
@@ -784,7 +784,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_the_lane_file_shows_film_across_
         ..cut.clone()
     };
     let bare_out = dir.join("bare-film.png");
-    snapshot_lane::write_png(&bare, &dir, &bare_out).expect("the bare lane paints");
+    crate::common::lane_png(&bare, &dir, &bare_out).expect("the bare lane paints");
     let (bare_bytes, bare_stride, _, _) = decode(&bare_out);
     let ground = pixel(&bare_bytes, bare_stride, width / 2, film_top + 2);
     let is_ground = |x: i32, y: i32| {

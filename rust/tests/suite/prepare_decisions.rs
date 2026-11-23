@@ -69,14 +69,14 @@ fn sec_12_decisions_prepare_s1_the_mark_is_trimmed_to_a_fuzzy_matched_word_suffi
         ],
         12.0,
     );
-    let replied = json(&marks.mark_abandoned(1, 2, None, Trim::none()));
+    let replied = json(&marks.mark_abandoned_at(1, 2, None, Trim::none(), 0.0));
     assert!(replied["error"].is_null(), "{replied}");
     let removed = [
         replied["removed"][0].as_f64().unwrap(),
         replied["removed"][1].as_f64().unwrap(),
     ];
     // A trim of 1.5 s off the front moves the removal inside the marked lines.
-    let trimmed = json(&marks.mark_abandoned(
+    let trimmed = json(&marks.mark_abandoned_at(
         3,
         3,
         None,
@@ -84,6 +84,7 @@ fn sec_12_decisions_prepare_s1_the_mark_is_trimmed_to_a_fuzzy_matched_word_suffi
             lead: 1.5,
             tail: 0.0,
         },
+        0.0,
     ));
     assert!(trimmed["trimmed"].as_bool().unwrap(), "{trimmed}");
     let second = [
@@ -152,14 +153,14 @@ fn sec_12_decisions_prepare_s4_over_the_ceiling_finish_tells_the_total_so_marks_
         20.0,
     );
     // Six of twenty seconds marked is 0.3 -- under the ceiling.
-    marks.mark_abandoned(1, 3, None, Trim::none());
+    marks.mark_abandoned_at(1, 3, None, Trim::none(), 0.0);
     let under = marks.finish();
     assert!(!under.over, "{}", under.share);
     assert!((under.share - 0.3).abs() < 1e-9, "{}", under.share);
 
     // Push past it and finish reports the running total rather than silently discarding. Lines 4-6
     // overlap line 3's mark at a boundary, so they merge into one stretch -- which is itself reported.
-    let merged = json(&marks.mark_abandoned(4, 6, None, Trim::none()));
+    let merged = json(&marks.mark_abandoned_at(4, 6, None, Trim::none(), 0.0));
     assert!(
         merged["merged"].as_bool().unwrap(),
         "touching marks merge: {merged}"
@@ -175,7 +176,7 @@ fn sec_12_decisions_prepare_s4_over_the_ceiling_finish_tells_the_total_so_marks_
     assert_eq!(over.marks, 1, "the two marks merged into one stretch");
 
     // A second, separate stretch keeps the count honest about how many there are.
-    marks.mark_abandoned(9, 10, None, Trim::none());
+    marks.mark_abandoned_at(9, 10, None, Trim::none(), 0.0);
     assert_eq!(marks.finish().marks, 2);
 
     // Taking marks back is the way out -- unmark clears the condition without losing the session.
@@ -430,7 +431,7 @@ fn sec_12_decisions_prepare_s12_over_the_ceiling_the_answer_itself_says_the_mark
             .collect(),
         20.0,
     );
-    marks.mark_abandoned(1, 6, None, Trim::none());
+    marks.mark_abandoned_at(1, 6, None, Trim::none(), 0.0);
     let over = json(&naivepost::retakes_ask::finish_answer(&marks));
     assert!(over["over_ceiling"].as_bool().unwrap(), "{over}");
     assert!(

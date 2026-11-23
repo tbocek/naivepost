@@ -99,7 +99,7 @@ fn f5_2_s5_burned_in_subtitles_are_on_the_picture() {
         ..Default::default()
     };
     let project = naivepost::project::Project::default();
-    let run = naivepost::produce_flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut),
         &tree,
         Vec::new(),

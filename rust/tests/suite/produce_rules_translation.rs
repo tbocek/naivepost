@@ -14,7 +14,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use naivepost::produce_exec as exec;
-use naivepost::produce_flow as flow;
 use naivepost::produce_render as render;
 use naivepost::produce_subtitles as subs;
 use naivepost::project::{Container, Produce, Publish};
@@ -130,7 +129,7 @@ fn drive(
     session_language: &str,
 ) -> Driven {
     let (root, tree) = common::tree_in(tag);
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut_of(segs)),
         &tree,
         Vec::new(),

@@ -301,7 +301,7 @@ fn sec_08_produce_4_parameters_used_s5_three_frames_to_start_and_eight_at_most()
     assert_eq!(ITEM, "§08-produce#4-parameters-used");
     // P.policy.publishFrames — the first run hands the model three frames, the earliest being the base.
     assert_eq!(row("P.policy.publishFrames").spelled, "3");
-    assert_eq!(screen::FIRST_IMAGES, 3);
+    assert_eq!(naivepost::produce_upload_frames::SPREAD_COUNT, 3);
     let seeded: Vec<String> = (0..3).map(|n| format!("project:frame{n}.jpg")).collect();
     // The first of the frames is the base the image model edits.
     let record = project::Publish {
@@ -320,7 +320,7 @@ fn sec_08_produce_4_parameters_used_s5_three_frames_to_start_and_eight_at_most()
     assert!(!screen::add_image(&mut frames, "f8"));
     assert_eq!(frames.len(), 8);
     // The cap and the first-run count are one rule, not two numbers: seeding never overfills the row.
-    const { assert!(screen::FIRST_IMAGES <= screen::MAX_IMAGES) };
+    const { assert!(naivepost::produce_upload_frames::SPREAD_COUNT <= screen::MAX_IMAGES) };
 }
 
 // ---- S6: the settings are the project's own -------------------------------------------
@@ -393,7 +393,8 @@ fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
         first.stamp_of(wav_fn, facts_fn),
         second.stamp_of(wav_fn, facts_fn)
     );
-    let named = stamp::parts(&first, wav_fn, facts_fn)
+    let named = (first)
+        .parts_named(wav_fn, facts_fn)
         .into_iter()
         .map(|(name, _)| name)
         .collect::<Vec<_>>();
@@ -414,12 +415,14 @@ fn sec_08_produce_4_parameters_used_s7_input_order_and_the_faststart_flags() {
         rate: 1.0,
         ..Default::default()
     };
-    let argv = render::encode_command(
+    let argv = render::encode_command_with(
         &clip,
         &settings(),
         &[("picture", Some("media/talk.mkv"))],
         None,
         std::path::Path::new("produce/final.mp4"),
+        false,
+        (clip).seg_s,
     );
     let ss = argv.iter().position(|a| a == "-ss").expect("-ss");
     let input = argv.iter().position(|a| a == "-i").expect("-i");
@@ -790,12 +793,14 @@ fn sec_08_produce_4_parameters_used_s11_the_sd_wait_and_the_command_rules_have_r
         rate: 1.0,
         ..Default::default()
     };
-    let argv = render::encode_command(
+    let argv = render::encode_command_with(
         &clip,
         &settings(),
         &[("picture", Some("media/take.mkv"))],
         None,
         std::path::Path::new("produce/final.mp4"),
+        false,
+        (clip).seg_s,
     );
     let ss = argv
         .iter()

@@ -63,8 +63,7 @@ pub struct Source {
     pub is_commentary: bool,
 }
 
-impl Source {
-}
+impl Source {}
 
 /// S1: every source's first second on the session clock.
 pub fn placement(names: &[&str]) -> Vec<f64> {

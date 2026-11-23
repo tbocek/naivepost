@@ -16,11 +16,13 @@ fn sec_09_llm_and_tools_1_request_contract_s4_a_streamed_answer_is_read_back() {
     let llm = stream::StreamLlm::start(effects_chunks());
     stream::point_at(&llm.url());
     let held = decorated_clips();
-    let asked = naivepost::effects_ask::ask_at(
+    let asked = naivepost::effects_ask::ask_at_noted(
         &tree,
         &stream::conf(),
         "context",
         &held,
+        &[],
+        &[],
         &[],
         1,
         &never_stops(),

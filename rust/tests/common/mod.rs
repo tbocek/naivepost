@@ -528,7 +528,7 @@ pub fn produce_project() -> naivepost::project::Project {
 
 /// A project file's text — the two files that read the whole tree's own file.
 pub fn read_tree(t: &naivepost::layout::Tree) -> String {
-    std::fs::read_to_string(t.project_file()).unwrap()
+    std::fs::read_to_string(t.dir().join(naivepost::project::PROJECT_FILE)).unwrap()
 }
 
 /// A file's text as written, for the sidecar tests.
@@ -1328,7 +1328,10 @@ impl TakeWav for naivepost::narrate_tts::Outcome {
 
 /// `scenes.tsv` read the way describe reads it (`describe::read_pixel_changes_scored`): each change's second and
 /// score, nothing for no file.
-pub fn read_scenes(tree: &naivepost::layout::Tree, source: &str) -> Vec<naivepost::requests::SceneChange> {
+pub fn read_scenes(
+    tree: &naivepost::layout::Tree,
+    source: &str,
+) -> Vec<naivepost::requests::SceneChange> {
     naivepost::describe::read_pixel_changes_scored(tree, source)
         .into_iter()
         .map(|(time, score)| naivepost::requests::SceneChange { time, score })
@@ -1362,4 +1365,145 @@ pub fn band_scene(
         thumbs: Vec::new(),
         line: 0.0,
     }
+}
+
+/// A render's run the way a test hands one over: the page's cut (else `cut.json`), the cut's clip count, and
+/// "written" whenever a publish state is given. The page builds its own from what it shows
+/// (`ui::produce_page_run::snapshot_run`); this is the fixture the render tests share.
+#[allow(clippy::too_many_arguments)]
+pub fn produce_run(
+    page_cut: Option<naivepost::cut::Cut>,
+    tree: &naivepost::layout::Tree,
+    lines: Vec<naivepost::narration::Entry>,
+    settings: naivepost::project::Produce,
+    project: &naivepost::project::Project,
+    publish: Option<naivepost::project::Publish>,
+    voice: String,
+) -> naivepost::produce_flow::Run {
+    let cut = naivepost::produce_flow::what_is_the_cut(page_cut, tree);
+    let aspect = cut.aspect.clone();
+    naivepost::produce_flow::Run {
+        clips: cut.segs.len(),
+        publish_written: publish.is_some(),
+        sources: naivepost::run::snapshot_sources(project),
+        cut,
+        lines,
+        settings,
+        publish,
+        aspect,
+        voice,
+    }
+}
+
+/// The lane picture a test measures: `cut` painted by the band's own painter (`cut_tracks::paint_at`) at 1240 px and
+/// `snapshot_lane::PPS`, over one 400 s take with one staged frame and its wave envelope, into `out`. (The app's
+/// `06-lane` shot paints the window's own band instead, `snapshot_lane::paint_track_area`.) Returns the log sentence.
+pub fn lane_png(
+    cut: &naivepost::cut::Cut,
+    dir: &std::path::Path,
+    out: &std::path::Path,
+) -> Result<String, String> {
+    use naivepost::ui::cut_tracks;
+    const WIDTH: i32 = 1240;
+    let pps = naivepost::snapshot_lane::PPS;
+    cut_tracks::allow_frame_decoding();
+    naivepost::ui::cut_picture::set_snapshot_dir(dir);
+    let thumb_px = cut_tracks::THUMB_DEFAULT_PX;
+    let base = "session-tape";
+    stage_lane_frame(dir, base, 0.0);
+    if let Err(why) = naivepost::snapshot_lane::stage_envelope(dir, base) {
+        eprintln!("lane picture: wave cache | {why}");
+    }
+    let mut scene = band_scene(
+        if cut.segs.is_empty() {
+            vec![naivepost::cut::Seg {
+                s: 0.0,
+                e: WIDTH as f64 / pps,
+                ..Default::default()
+            }]
+        } else {
+            cut.segs.clone()
+        },
+        Default::default(),
+        pps,
+    );
+    scene.fx = cut.fx.clone();
+    scene.recordings = vec![naivepost::timeline::Recording {
+        base: base.to_string(),
+        start: 0.0,
+        end: 400.0,
+    }];
+    scene.thumbs = naivepost::snapshot_lane::staged_tree(dir)
+        .ok()
+        .map(|tree| vec![(base.to_string(), cut_tracks::frame_paths(&tree, base))])
+        .unwrap_or_default();
+    let height = cut_tracks::band_height_px(&scene, thumb_px).ceil() as i32;
+    let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, WIDTH, height)
+        .map_err(|why| format!("the lane surface: {why}"))?;
+    {
+        let cr = cairo::Context::new(&surface).map_err(|why| format!("the lane context: {why}"))?;
+        cut_tracks::paint_at(&cr, &scene, WIDTH as f64, height as f64, thumb_px);
+    }
+    let mut file = std::fs::File::create(out).map_err(|why| format!("{}: {why}", out.display()))?;
+    surface
+        .write_to_png(&mut file)
+        .map_err(|why| format!("writing the lane: {why}"))?;
+    let (w, h) = naivepost::snapshot_face::png_size(out);
+    Ok(format!(
+        "lane painted at {} px/s: {} effect bars in {} rows, {} px tall; file {w}x{h} px on disk",
+        pps,
+        cut.fx.len(),
+        naivepost::fx_lane::row_count(&cut.fx),
+        height,
+    ))
+}
+
+/// One extracted frame staged where Prepare would put it, so the lane picture's row has film to show.
+pub fn stage_lane_frame(
+    dir: &std::path::Path,
+    base: &str,
+    second: f64,
+) -> Option<std::path::PathBuf> {
+    let tree = naivepost::snapshot_lane::staged_tree(dir).ok()?;
+    naivepost::snapshot_face::seed_structured_frame(tree.dir(), base, second)
+}
+
+/// What the Add press does with a pick, without its worker, chooser or repair: each file copied in
+/// (`add_sources::copy_one`, the press's own copy) when `copy`, then the rows (`add_rows_grouped`, no group).
+pub fn add_sources(
+    project: &mut naivepost::project::Project,
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    files: &[std::path::PathBuf],
+    copy: bool,
+) -> Result<naivepost::add_sources::Added, String> {
+    use naivepost::add_sources;
+    if copy {
+        std::fs::create_dir_all(dir.join("sources"))
+            .map_err(|_| add_sources::NO_SOURCES_DIR.to_string())?;
+        for file in files {
+            add_sources::copy_one(file, dir, None)?;
+        }
+    }
+    Ok(add_sources::add_rows_grouped(
+        project, root, dir, files, copy, "",
+    ))
+}
+
+/// The speed ask's message for `clips` as the page builds it (`ui::cut_speeds_pass`): each clip's length, the clips
+/// that carry captions, the footage total, no camera rows — handed to `speeds_ask::user_message_over`.
+pub fn speed_brief(clips: &naivepost::tools::clips::Clips) -> String {
+    let lengths: Vec<(u32, f64)> = clips
+        .clips()
+        .iter()
+        .map(|clip| (clip.n, clip.length))
+        .collect();
+    let captioned: Vec<(u32, usize)> = clips
+        .clips()
+        .iter()
+        .map(|clip| (clip.n, clips.captions_of(clip.n).len()))
+        .filter(|(_, count)| *count > 0)
+        .collect();
+    let total: f64 = lengths.iter().map(|(_, length)| length).sum();
+    naivepost::speeds_ask::user_message_over(&lengths, &captioned, total, &[])
 }

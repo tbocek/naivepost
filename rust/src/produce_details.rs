@@ -1,6 +1,5 @@
 //! §08-produce#6-details-confirmed-against-the-code-verification-pass — 08 §6, the verification pass.
 
-
 use crate::produce_screen as screen;
 use crate::project::{self, Produce, Subtitles};
 use crate::render_fx;

@@ -27,7 +27,7 @@ fn run_once(tree: &naivepost::layout::Tree, mux_fails: bool) -> (exec::Plan, exe
         ..Default::default()
     };
     let project = naivepost::project::Project::default();
-    let run = naivepost::produce_flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut),
         tree,
         Vec::new(),

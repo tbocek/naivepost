@@ -46,11 +46,12 @@ fn f3_10_s4_live_speeds_answer_is_cached_so_the_next_identical_ask_opens_no_sock
     let llm = FakeLlm::start(vec![set_speeds_json(&[(2, 3.0)])]);
     point_at(&llm.url());
 
-    let first = speeds_ask::ask(
+    let first = speeds_ask::ask_named(
         &fixture.tree,
         CTX,
         &three_clips(),
         &captioned(),
+        &[],
         ATTEMPT,
         &|| false,
     );
@@ -77,11 +78,12 @@ fn f3_10_s4_live_speeds_answer_is_cached_so_the_next_identical_ask_opens_no_sock
 
     // Same settings, same prompt, same round: the slot answers it. No socket, so the WIRE row count is
     // unchanged; §09 §10 does want a line for the hit, marked `cache` with no time on the wire.
-    let second = speeds_ask::ask(
+    let second = speeds_ask::ask_named(
         &fixture.tree,
         CTX,
         &three_clips(),
         &captioned(),
+        &[],
         ATTEMPT,
         &|| false,
     );
@@ -111,9 +113,15 @@ fn f3_10_s4_live_speeds_answer_is_cached_so_the_next_identical_ask_opens_no_sock
 
     // A DIFFERENT round of the same cut is a different question and keys elsewhere, so it dials again: §F3.10's
     // second round must not be served the reply that was just refused.
-    let retry = speeds_ask::ask(&fixture.tree, CTX, &three_clips(), &captioned(), 2, &|| {
-        false
-    });
+    let retry = speeds_ask::ask_named(
+        &fixture.tree,
+        CTX,
+        &three_clips(),
+        &captioned(),
+        &[],
+        2,
+        &|| false,
+    );
     assert_eq!(
         retry.calls, first.calls,
         "the retry is answered afresh (the fake repeats; the socket proves it)"

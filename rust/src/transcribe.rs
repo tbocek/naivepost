@@ -395,9 +395,3 @@ fn write_turns(tree: &Tree, source: &str, turns: &[Turn]) -> Result<(), String> 
 pub fn is_short_take(duration: f64) -> bool {
     requests::is_short(duration, requests::MIN_TAKE_SECONDS)
 }
-
-/// A word's span as segments use it: end clamped to [`MERGE_MAX_WORD`] past its start. Public so anything showing words shows the span Cut reads.
-pub fn word_span(word: &Word) -> (f64, f64) {
-    let start = seconds(word.start_sample);
-    (start, seconds(word.end_sample).min(start + MERGE_MAX_WORD))
-}

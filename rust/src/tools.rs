@@ -267,7 +267,12 @@ impl Tool {
             Self::WebSearch => schema(
                 crate::web_tools::WEB_SEARCH_ARGUMENTS
                     .iter()
-                    .map(|(name, said)| (name.to_string(), json!({"type": "string", "description": said})))
+                    .map(|(name, said)| {
+                        (
+                            name.to_string(),
+                            json!({"type": "string", "description": said}),
+                        )
+                    })
                     .collect::<serde_json::Map<_, _>>()
                     .into(),
                 &["broad", "medium", "narrow"],

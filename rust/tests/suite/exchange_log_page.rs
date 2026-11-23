@@ -411,7 +411,10 @@ fn sec_09_llm_and_tools_7_exchange_log_s6_written_at_send_streamed_into_an_open_
 ) {
     let t = tree("s6");
     let mut page = Page::start(&t, "0307-142201", "Cut");
-    assert!(!t.dir().join(page.rel()).exists(), "naming the page writes nothing");
+    assert!(
+        !t.dir().join(page.rel()).exists(),
+        "naming the page writes nothing"
+    );
 
     let mut c = call("Cut", 64, "");
     c.took_secs = 5;
@@ -467,7 +470,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s6_written_at_send_streamed_into_an_open_
 
     // Nothing open any more, so a late chunk goes nowhere.
     assert_eq!(page.stream("late"), None);
-    assert_eq!(page.flush(), None);
 }
 
 // --- S7: what a tool result says about itself ---------------------------------------------------------

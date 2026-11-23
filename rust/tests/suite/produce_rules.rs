@@ -119,7 +119,15 @@ fn sec_08_produce_5_rules_s1_seek_on_input_and_length_on_output() {
         rate: 1.0,
         ..Default::default()
     };
-    let argv = render::encode_command(&seeked, &settings(), &inputs, None, out);
+    let argv = render::encode_command_with(
+        &seeked,
+        &settings(),
+        &inputs,
+        None,
+        out,
+        false,
+        (seeked).seg_s,
+    );
     let ss = argv.iter().position(|a| a == "-ss").expect("-ss");
     let first_input = argv.iter().position(|a| a == "-i").expect("-i");
     assert!(ss < first_input, "{argv:?}");
@@ -145,7 +153,15 @@ fn sec_08_produce_5_rules_s1_seek_on_input_and_length_on_output() {
         rate: 2.0,
         ..Default::default()
     };
-    let argv = render::encode_command(&rated, &settings(), &inputs, None, out);
+    let argv = render::encode_command_with(
+        &rated,
+        &settings(),
+        &inputs,
+        None,
+        out,
+        false,
+        (rated).seg_s,
+    );
     let last_input = argv.iter().rposition(|a| a == "-i").expect("the last -i");
     let t = argv
         .iter()
@@ -164,7 +180,15 @@ fn sec_08_produce_5_rules_s1_seek_on_input_and_length_on_output() {
         source: "media/card.mp4".to_string(),
         ..Default::default()
     };
-    let argv = render::encode_command(&inserted, &settings(), &inputs, None, out);
+    let argv = render::encode_command_with(
+        &inserted,
+        &settings(),
+        &inputs,
+        None,
+        out,
+        false,
+        (inserted).seg_s,
+    );
     assert!(argv.contains(&"-t".to_string()), "{argv:?}");
 }
 
@@ -258,12 +282,14 @@ fn sec_08_produce_5_rules_s1_delays_in_whole_milliseconds_and_inputs_append_only
         ("voice", Some("narrate/line1.wav")),
         ("mix", Some("lane.wav")),
     ];
-    let argv = render::encode_command(
+    let argv = render::encode_command_with(
         &clip,
         &settings(),
         &inputs,
         None,
         std::path::Path::new("produce/clips/c.mp4"),
+        false,
+        (clip).seg_s,
     );
     assert_eq!(argv.iter().filter(|a| **a == "-i").count(), 4, "{argv:?}");
     let paths: Vec<&str> = argv
@@ -471,7 +497,7 @@ fn sec_08_produce_5_rules_s3_a_run_leaves_an_up_to_date_video_alone() {
         shift: &crate::common::NO_SHIFT,
         placed: &crate::common::NO_SHIFT,
     };
-    let current = stamp::stamp(&input, |_| None, |_| (0, 0));
+    let current = (input).stamp_of(|_| None, |_| (0, 0));
     assert!(
         !stamp::skip_encode(stamp::read_stamp(&tree).as_deref(), &current),
         "never produced"
@@ -492,7 +518,7 @@ fn sec_08_produce_5_rules_s3_a_run_leaves_an_up_to_date_video_alone() {
         sources: &[],
         ..input
     };
-    let next = stamp::stamp(&retuned, |_| None, |_| (0, 0));
+    let next = (retuned).stamp_of(|_| None, |_| (0, 0));
     assert_ne!(next, current);
     assert!(!stamp::skip_encode(Some(&current), &next));
 

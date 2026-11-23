@@ -40,7 +40,7 @@ fn f6_2_a_retry_says_its_wait_before_it_waits() {
 #[test]
 fn f6_2_a_stop_says_no_retry() {
     let mut call = || -> Result<(), String> { Err("503 busy".into()) };
-    let made = llm_retry::run("cut", &mut call, &|_| true, &|| true, &|_| false);
+    let made = llm_retry::run_saying("cut", &mut call, &|_| true, &|| true, &|_| false, &|_| {});
     assert!(made.stopped);
     assert!(
         made.logs.is_empty(),

@@ -356,7 +356,6 @@ impl Outcome {
             Self::Take(_) => None,
         }
     }
-
 }
 
 #[allow(clippy::too_many_arguments)] // eleven: the line, its key and S2's two answers are all data, not behaviour

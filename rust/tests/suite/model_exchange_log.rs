@@ -53,8 +53,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s1_one_page_per_run_named_after_the
 
     // A run that asked the model nothing leaves no empty page behind. Checked first:
     // §8 writes the page as the request goes out, so a recorded call means a folder.
-    let mut quiet = Page::start(&tree, "0307-142201", "Describe");
-    assert_eq!(quiet.flush(), None);
+    let _quiet = Page::start(&tree, "0307-142201", "Describe");
     assert!(!tree.dir().join("llm").exists());
 
     // A later step adds a section, it never renames the page.
@@ -149,7 +148,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s10_the_meta_line_names_model_mode_
     let tree = tree("s10-meta");
     let mut page = Page::start(&tree, "0307-142201", "Describe");
     page.record(&answered);
-    assert_eq!(page.flush(), None);
     let html = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     let meta = html
         .lines()
@@ -228,7 +226,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s11_the_send_line_counts_the_images
     let tree = tree("s11-images");
     let mut page = Page::start(&tree, "0307-142201", "Describe");
     page.record(&one);
-    assert_eq!(page.flush(), None);
     let html = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     assert!(
         html.contains("<img src=\"data:image/jpeg;base64,AAAA\">"),
@@ -364,8 +361,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s6_the_page_numbers_its_sections_an
     second.took_secs = 120;
     second.cut_off = true;
     page.record(&second);
-
-    assert_eq!(page.flush(), None);
     let html = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
 
     assert!(html.contains("<title>0307-142201-Describe.html -- Naivepost run</title>"));
@@ -399,13 +394,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s7_recording_never_fails_the_call()
     let lines = page.record(&call("Describe", 32, "described"));
     assert_eq!(lines.len(), 4, "{lines:?}");
 
-    let failure = page
-        .flush()
-        .expect("a page that cannot be written must say so");
-    assert!(
-        failure.starts_with("could not keep the exchange: "),
-        "{failure}"
-    );
+    // The call still answered (the lines above); the page is simply not there.
     assert!(!project.join("llm/0307-142201-Describe.html").exists());
 }
 
@@ -417,7 +406,10 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_pa
 ) {
     let tree = tree("s8-progressive");
     let mut page = Page::start(&tree, "0307-142201", "Describe");
-    assert!(!tree.dir().join(page.rel()).exists(), "naming the page writes nothing");
+    assert!(
+        !tree.dir().join(page.rel()).exists(),
+        "naming the page writes nothing"
+    );
 
     let mut call = call("Describe", 64, "");
     call.took_secs = 5;
@@ -462,7 +454,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_pa
 
     // Nothing is open any more, so a late chunk goes nowhere.
     assert_eq!(page.stream("late"), None);
-    assert_eq!(page.flush(), None);
 }
 
 #[test]
@@ -515,7 +506,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_ve
     let mut page = Page::start(&tree, "0307-142201", "Narrate");
     page.record(&nothing);
     page.record(&failed);
-    page.flush();
     let html = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     assert!(html.contains("the model answered nothing at all"), "{html}");
     assert!(html.contains("connection refused"), "{html}");

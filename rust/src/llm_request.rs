@@ -353,9 +353,7 @@ pub fn from_events(lines: &[&str]) -> Streamed {
         if let Some(reason) = reason {
             let mut reply = assemble(content, reasoning, calls.clone());
             reply.finish_reason = reason;
-            return Streamed {
-                reply,
-            };
+            return Streamed { reply };
         }
     }
     Streamed {

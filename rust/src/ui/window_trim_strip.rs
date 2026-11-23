@@ -5,7 +5,6 @@ use gtk4 as gtk;
 
 use crate::cut_copy;
 use crate::cut_line;
-use crate::cut_screen;
 use crate::cut_select;
 use crate::cut_trim;
 use crate::ui::window as ui;
@@ -26,9 +25,6 @@ pub fn delete_key_controller() -> Option<gtk::EventControllerKey> {
          }| cell.borrow().clone(),
     )
 }
-
-/// Pixels-per-second for the strip: the same zoom `select-surface` runs at.
-pub const TRACK_STRIP_PPS: f64 = cut_screen::ZOOM_AT_OPEN;
 
 pub use crate::ui::cut_view::strip_pps;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};

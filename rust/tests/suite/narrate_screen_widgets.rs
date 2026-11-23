@@ -333,7 +333,10 @@ fn sec_07_narrate_1_screen_s9_a_line_is_added_where_the_cut_can_carry_it() {
     // The row's ＋ (`narrate_edit::add_below`): half a second after a line with words, refused when the clip
     // ends first.
     use naivepost::narrate_edit as edit;
-    assert_eq!(edit::add_below(8.0, 20.0, edit::BELOW_WORDED_SECONDS), Ok(8.5));
+    assert_eq!(
+        edit::add_below(8.0, 20.0, edit::BELOW_WORDED_SECONDS),
+        Ok(8.5)
+    );
     assert_eq!(edit::BELOW_WORDED_SECONDS, 0.5);
     assert_eq!(
         edit::add_below(8.6, 10.0, edit::BELOW_WORDED_SECONDS),

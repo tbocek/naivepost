@@ -283,7 +283,6 @@ impl RunBar {
         self.status = String::new();
         Pressed::Started { step, sources }
     }
-
 }
 
 /// The run bar's two buttons as they should be drawn right now.

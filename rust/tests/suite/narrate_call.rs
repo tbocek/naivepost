@@ -584,7 +584,7 @@ fn f4_2_s12_the_call_runs_three_times_with_thinking_that_stops_and_a_bar_that_on
     );
 
     // The bar counts clips as they close, out of the clips asked about — and a retry never moves it back.
-    assert_eq!(pass::progress(3, 9), "writing 3/9 clips");
+    assert_eq!(naivepost::narrate_run::writing(3, 9), "writing 3/9 clips");
     assert_eq!(
         pass::progress_forward(7, 1),
         7,

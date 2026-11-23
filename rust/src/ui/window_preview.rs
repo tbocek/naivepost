@@ -43,11 +43,6 @@ pub fn review_cut_segs_count() -> usize {
     newest_review_cut().segs.len()
 }
 
-/// This window's shift correction (F2.8 S2), so a test can assert WHICH sources moved and by how much.
-pub fn review_cut_shift() -> std::collections::BTreeMap<String, f64> {
-    newest_review_cut().shift
-}
-
 pub fn preview_player() -> Player {
     WINDOW_PAGE.with(
         |WindowPage {

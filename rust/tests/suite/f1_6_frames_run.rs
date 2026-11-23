@@ -573,8 +573,7 @@ fn f1_6_s5_the_marker_is_written_last_and_a_second_walk_skips_the_pass() {
         "{drive:?} / {log:?}"
     );
     let on_disk = scene.frames_on_disk();
-    let changes = crate::common::read_scenes(&scene.tree, LANE)
-        .len();
+    let changes = crate::common::read_scenes(&scene.tree, LANE).len();
     assert_eq!(
         said(&log).last().copied().unwrap_or_default(),
         frames::done_log(LANE, on_disk.len(), changes).as_str(),
@@ -641,8 +640,7 @@ fn f1_6_s2_a_short_take_gets_its_first_frame_alone() {
         "one worker for one frame: {:?}",
         said(&log)
     );
-    let changes = crate::common::read_scenes(&scene.tree, LANE)
-        .len();
+    let changes = crate::common::read_scenes(&scene.tree, LANE).len();
     assert_eq!(
         said(&log).last().copied().unwrap_or_default(),
         frames::done_log(LANE, 1, changes).as_str(),

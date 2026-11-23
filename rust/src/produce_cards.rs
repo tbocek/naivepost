@@ -897,7 +897,7 @@ pub fn is_card(path: &str) -> bool {
 /// One card staged for its clip's encode: which input ffmpeg should open, and what had to be written first.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Staged {
-    /// `(kind, path)` in the shape [`crate::produce_render::encode_command`] takes. `"card"` is a folder of baked
+    /// `(kind, path)` in the shape [`crate::produce_render::encode_command_with`] takes. `"card"` is a folder of baked
     /// frames read as a sequence; `"svg"` is one static document, looped like any other still picture.
     pub inputs: Vec<(String, String)>,
     /// Files to write before the command is built: the filled card, or one document per frame.

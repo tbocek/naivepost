@@ -20,16 +20,6 @@ fn footage(start: f64, end: f64) -> Seg {
 }
 
 #[test]
-fn sec_05_cut_1_screen_s1_the_toolbar_groups_are_six_and_in_spec_order() {
-    // §1: "Toolbar groups (left to right): transport …; preview volume; verbs …; effects dropdown
-    // …; history …; zoom". The window builds one box per entry, so this list is that order.
-    assert_eq!(
-        cut_screen::TOOLBAR_GROUPS,
-        ["transport", "volume", "verbs", "effects", "history", "zoom"]
-    );
-}
-
-#[test]
 fn sec_05_cut_1_screen_s3_the_lit_state_follows_what_the_preview_is_doing() {
     // ▶✂ is "lit while cutOnly and no review"; ▶✂✂ is lit while the review runs.
     let cut_running = Preview {
@@ -211,11 +201,8 @@ fn sec_05_cut_1_screen_s11_the_six_verbs_are_in_spec_order_with_insert_last() {
         .collect();
     assert_eq!(
         copies,
-        naivepost::cut_copy::BUTTONS
-            .iter()
-            .map(|(n, _, _)| *n)
-            .collect::<Vec<_>>(),
-        "Copy/Paste keep cut_copy's names"
+        ["copy-button", "paste-button"],
+        "Copy and Paste are the verbs' fourth and fifth"
     );
 
     // Insert is the one control no other module owns; its label and tooltip are its own.
@@ -480,7 +467,7 @@ fn sec_05_cut_1_screen_s6_the_zoom_ladder_steps_by_the_ratio_and_clamps_both_end
     // The floor is the CALLER'S number, not a constant of its own: zooming out cannot pass "all of it
     // fits". A page whose session is 100 s wide and 400 px across floors at 4 px/s; hand it a wider
     // session and the floor moves with it. That is the rule the page relies on when it passes
-    // `ui::TRACK_STRIP_PPS` (which is itself `layout.zoomAtOpen`) as the floor.
+    // `cut_screen::ZOOM_AT_OPEN` (which is itself `layout.zoomAtOpen`) as the floor.
     let wide_floor = 1.0;
     let mut pps = cut_screen::ZOOM_MAX;
     for _ in 0..200 {

@@ -80,7 +80,13 @@ fn pixel(x: f64, y: f64) -> [u8; 3] {
         gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, w, h).expect("surface");
     {
         let cr = gtk::cairo::Context::new(&surface).expect("context");
-        ui::cut_tracks::paint(&cr, &scene, w as f64, h as f64);
+        ui::cut_tracks::paint_at(
+            &cr,
+            &scene,
+            w as f64,
+            h as f64,
+            naivepost::ui::cut_tracks::THUMB_DEFAULT_PX,
+        );
     }
     surface.flush();
     let stride = surface.stride() as usize;

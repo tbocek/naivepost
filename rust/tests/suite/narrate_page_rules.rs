@@ -159,7 +159,10 @@ fn sec_07_narrate_5_rules_s3_a_line_never_starts_in_the_last_second() {
     // ＋ on a row with words (`narrate_edit::add_below`): half a second after the line above, unless that lands in
     // the clip's last second.
     use naivepost::narrate_edit as edit;
-    assert_eq!(edit::add_below(12.0, 20.0, edit::BELOW_WORDED_SECONDS), Ok(12.5));
+    assert_eq!(
+        edit::add_below(12.0, 20.0, edit::BELOW_WORDED_SECONDS),
+        Ok(12.5)
+    );
     let refused = edit::add_below(19.0, 20.0, edit::BELOW_WORDED_SECONDS);
     assert!(
         refused

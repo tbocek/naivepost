@@ -2,7 +2,7 @@
 
 use crate::{
     cut::{Cut, Seg},
-    cut_fold, cut_review, cut_screen,
+    cut_review, cut_screen,
     preview::{self, Player},
 };
 
@@ -267,10 +267,4 @@ pub fn played_rate(seg: &Seg) -> f64 {
 /// so the page reads a decision instead of hard-coding one, and so a later change of mind has a home.
 pub fn volume_applies(_seg: &Seg) -> bool {
     true
-}
-
-/// S6: the spans to draw dimmed while ▶✂ runs — the removed stretches, computed once in
-/// [`crate::cut_fold::dropped_gaps`] rather than re-derived here.
-pub fn dimmed_spans(runs: &[(f64, f64)], cut: &Cut) -> Vec<(f64, f64)> {
-    cut_fold::dropped_gaps(runs, &cut.segs)
 }

@@ -31,7 +31,7 @@ static RAN_NO_ROOM: AtomicBool = AtomicBool::new(false);
 static RAN_ROW_CROSS: AtomicBool = AtomicBool::new(false);
 
 /// Pixels-per-second the placeholder strip (and therefore the badges) is drawn at.
-const PPS: f64 = ui::TRACK_STRIP_PPS;
+const PPS: f64 = naivepost::cut_screen::ZOOM_AT_OPEN;
 
 /// Kept footage on camera 0.
 /// A window on the Cut tab with `seeded` as its cut and `tape` as the session's filmed recordings.

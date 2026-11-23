@@ -29,21 +29,6 @@ pub fn footage_total(clips: &Clips) -> f64 {
     clips.clips().iter().map(|clip| clip.length).sum()
 }
 
-/// F3.10 S1 (`briefs note captions ("…, N caption(s) -- runs at 1") and the footage total`): the
-/// whole request, one call for the entire cut.
-pub fn brief(clips: &Clips, footage: f64) -> String {
-    let mut lines = vec![format!(
-        "{FOOTAGE_HEADER} {footage:.0} seconds over {} clips.",
-        clips.clips().len()
-    )];
-    lines.push(String::new());
-    lines.push(cut_captions::CLIPS_HEADER.to_string());
-    for clip in clips.clips() {
-        lines.push(noted_clip_line(clips, clip.n, clip.length));
-    }
-    lines.join("\n")
-}
-
 /// One clip's brief line, marked when it carries captions.
 pub fn noted_clip_line(clips: &Clips, n: u32, length: f64) -> String {
     let mut line = cut_captions::clip_line(n, length);
@@ -79,11 +64,7 @@ pub struct Reply {
     pub fault: Option<String>,
 }
 
-impl Reply {
-    pub fn usable(&self) -> bool {
-        self.fault.is_none()
-    }
-}
+impl Reply {}
 
 /// F3.10 S3 (`rate ≈ 1?`): is this rate the footage's own speed, so that saying it changes nothing?
 pub fn is_neutral(rate: f64) -> bool {

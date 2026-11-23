@@ -79,8 +79,8 @@ fn f4_2_progress_reports_one_step_per_closed_clip() {
     );
     // And each step is worded by the module that owns the stage, so the bar shows a sentence and not
     // a bare count.
-    assert_eq!(pass::progress(1, 2), "writing 1/2 clips");
-    assert_eq!(pass::progress(2, 2), "writing 2/2 clips");
+    assert_eq!(naivepost::narrate_run::writing(1, 2), "writing 1/2 clips");
+    assert_eq!(naivepost::narrate_run::writing(2, 2), "writing 2/2 clips");
 }
 
 #[test]

@@ -259,7 +259,7 @@ fn f2_13_s3_clear_takes_scenes_and_effects_and_keeps_the_recordings(app: &adw::A
     assert!(after.segs.is_empty(), "every scene is off");
     assert!(after.fx.is_empty(), "and every effect");
     assert_eq!(
-        ui::review_cut_shift(),
+        ui::window_preview::newest_review_cut().shift,
         BTreeMap::from([("cam2".to_string(), -1.25)]),
         "shifts survive: Clear is not an undo of where a file was parked"
     );

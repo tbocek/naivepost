@@ -552,14 +552,6 @@ impl Page {
         }
     }
 
-    /// Write the page.
-    pub fn flush(&mut self) -> Option<String> {
-        if self.sections.is_empty() {
-            return None;
-        }
-        write_page(&self.dir, &self.name, &self.sections).err()
-    }
-
     /// Rewrite the page.
     fn write(&mut self) {
         let _ = write_page(&self.dir, &self.name, &self.sections);

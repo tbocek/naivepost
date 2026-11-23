@@ -7,7 +7,6 @@
 //! only agree if both name the same folder. No display needed; `set_snapshot_dir` is thread-local, so this stays a
 //! plain `#[test]`.
 
-use naivepost::snapshot_lane;
 use naivepost::ui::cut_tracks;
 
 /// Each check gets its own temp dir: the suite runs files in parallel and both doors are process/thread state.
@@ -21,7 +20,8 @@ fn temp_root(tag: &str) -> std::path::PathBuf {
 #[test]
 fn f1_6_snapshot_staging_lists_what_it_staged() {
     let dir = temp_root("frame-door");
-    let planted = snapshot_lane::stage_frame(&dir, "session-tape", 0.0).expect("a frame staged");
+    let planted =
+        crate::common::stage_lane_frame(&dir, "session-tape", 0.0).expect("a frame staged");
     assert!(planted.is_file(), "{} was not written", planted.display());
     naivepost::ui::cut_picture::set_snapshot_dir(&dir);
     let tree =

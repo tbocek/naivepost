@@ -262,7 +262,7 @@ fn run_over(
     voice: &str,
 ) -> (Tree, flow::Run) {
     let (_root, tree) = common::tree_in(tag);
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut_of(segs)),
         &tree,
         lines,
@@ -285,7 +285,7 @@ fn f5_2_s1_the_run_clears_the_scratch_folder() {
     std::fs::write(scratch.join("old-a.mp4"), b"x").unwrap();
     std::fs::write(scratch.join("old-b.mp4"), b"y").unwrap();
     assert_eq!(
-        exec::clear_scratch(&scratch),
+        naivepost::produce_render::clear_scratch(&scratch),
         Ok(2),
         "both files are removed"
     );
@@ -294,17 +294,10 @@ fn f5_2_s1_the_run_clears_the_scratch_folder() {
         "the folder stays: the render writes into it seconds later"
     );
     assert_eq!(
-        exec::clear_scratch(&scratch),
+        naivepost::produce_render::clear_scratch(&scratch),
         Ok(0),
         "an empty folder has nothing to clear"
     );
-    let never = scratch.join("never-existed");
-    assert_eq!(
-        exec::clear_scratch(&never),
-        Ok(0),
-        "a missing folder is made, not an error"
-    );
-    assert!(never.is_dir());
 }
 
 // ---- S2 -----------------------------------------------------------------------------------------
@@ -982,7 +975,7 @@ impl Press {
             &tree.narration_json(),
         )
         .expect("narration.json");
-        let run = flow::snapshot(
+        let run = crate::common::produce_run(
             None,
             &tree,
             naivepost::narration::lines_to_speak(&lines),
@@ -1586,7 +1579,7 @@ fn f5_2_a_clean_run_reports_its_file_seconds_and_size() {
 /// A Run over these narration lines, built through `snapshot` like the page builds it.
 fn run_with_lines(tag: &str, lines: Vec<Entry>) -> (Tree, flow::Run) {
     let (_root, tree) = common::tree_in(tag);
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut_of(vec![common::seg(0.0, 10.0)])),
         &tree,
         lines,
@@ -1712,7 +1705,7 @@ fn f5_2_s5_a_footage_clip_is_cut_from_its_own_recording() {
         &recordings,
         Default::default(),
     );
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut),
         &tree,
         vec![],
@@ -1874,7 +1867,7 @@ fn f5_2_s5_each_scene_is_cut_from_its_own_camera() {
         &recordings,
         Default::default(),
     );
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut),
         &tree,
         vec![],

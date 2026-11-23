@@ -371,10 +371,6 @@ fn vtt_timecode(secs: f64) -> String {
 
 pub const BATCH: usize = 150;
 
-/// §3.10's two tools. One call per line rather than one answer to be parsed: a line the model cannot place is
-/// then a refused call naming its number, not a line silently lost in prose.
-pub const TOOLS: [&str; 2] = ["translate_line", "finish"];
-
 /// S3: the cues split into requests of [`BATCH`] lines, half-open `[first, last)` ranges numbered from 1 — so
 /// `(0, 150)` holds lines 1 to 150. Empty input costs no request.
 pub fn batches(count: usize) -> Vec<(usize, usize)> {

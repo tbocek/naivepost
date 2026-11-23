@@ -118,7 +118,10 @@ fn f0_5_s1_start_run_closes_the_model_log_page() {
     let mut queue = Queue::new();
     let mut log = exchanges::RunLog::new();
     log.record(&t, "0925-120000", "Describe", &call("Describe"));
-    assert!(log.page_rel().is_some(), "a call opened the run's exchange page");
+    assert!(
+        log.page_rel().is_some(),
+        "a call opened the run's exchange page"
+    );
 
     let started = runqueue::start_run(
         &mut bar,

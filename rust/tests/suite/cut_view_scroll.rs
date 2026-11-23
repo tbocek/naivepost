@@ -125,7 +125,7 @@ fn sec_05_cut_1_screen_s9_zooming_out_stops_where_the_session_fits_not_at_a_cons
     common::pin_private_cwd();
     // Badge 22's tooltip: "it stops where the whole session is on screen". That number depends on how
     // long THIS session is, which is why the page asks `timeline::floor_pps` over the filmed runs rather
-    // than handing the ladder `TRACK_STRIP_PPS` (4.0 whatever the session).
+    // than handing the ladder `cut_screen::ZOOM_AT_OPEN` (4.0 whatever the session).
     let view = 1200.0 - cut_view::gutter_px();
     let runs = timeline::filmed_runs(&tape(600.0));
     let floor = timeline::floor_pps(&runs, view);
@@ -373,7 +373,7 @@ fn wheel_over_tracks_and_transport(app: &adw::Application) {
     cut_view::set_origin(0.0, cut_view::total_px(600.0, 8.0), view);
 
     // A notch over the tracks zooms: the page's zoom moved and the answer names the new number.
-    let said = cut_view::apply_wheel(&window, WheelOver::Tracks, false, -1.0, 0.0, |_| {})
+    let said = cut_view::apply_wheel_at(&window, WheelOver::Tracks, false, -1.0, 0.0, 0.0, |_| {})
         .expect("a notch over the tracks is a zoom, and a zoom has something to say");
     assert!(said.contains("px a second"), "{said}");
     assert!(
@@ -384,7 +384,7 @@ fn wheel_over_tracks_and_transport(app: &adw::Application) {
 
     // Shift over the same spot pans an eighth instead, and moves the scroll.
     let before = cut_view::origin();
-    cut_view::apply_wheel(&window, WheelOver::Tracks, true, 1.0, 0.0, |_| {})
+    cut_view::apply_wheel_at(&window, WheelOver::Tracks, true, 1.0, 0.0, 0.0, |_| {})
         .expect("a pan has a sentence too");
     assert_ne!(cut_view::origin(), before, "Shift+wheel panned the view");
 
@@ -394,9 +394,17 @@ fn wheel_over_tracks_and_transport(app: &adw::Application) {
     let pps_now = cut_view::pps();
     let origin_now = cut_view::origin();
     assert_eq!(
-        cut_view::apply_wheel(&window, WheelOver::Transport, false, -1.0, 0.0, |frames| {
-            stepped.set(frames);
-        }),
+        cut_view::apply_wheel_at(
+            &window,
+            WheelOver::Transport,
+            false,
+            -1.0,
+            0.0,
+            0.0,
+            |frames| {
+                stepped.set(frames);
+            }
+        ),
         None,
         "a notch over the transport is nobody's zoom"
     );

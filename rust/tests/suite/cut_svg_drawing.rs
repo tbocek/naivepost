@@ -341,7 +341,11 @@ fn f3_5_s5b_one_raster_per_file_and_one_log_line_per_file() {
     assert_eq!(shared.request("logo.svg"), Slot::Busy);
     shared.done_with("logo.svg", std::path::Path::new("logo.png"));
     assert_eq!(shared.request("logo.svg"), Slot::Ready);
-    assert_eq!(shared.request("logo.svg"), Slot::Ready, "one raster per file");
+    assert_eq!(
+        shared.request("logo.svg"),
+        Slot::Ready,
+        "one raster per file"
+    );
 
     // A file that succeeded is not asked for again even after another file fails.
     shared.done_with("second.svg", std::path::Path::new("second.png"));

@@ -64,11 +64,10 @@ pub(crate) use crate::ui::window_session::{holder_children_named, session_reads,
 
 pub use crate::ui::window_selection::{
     apply_mix, clear_selection, clear_selection_button, drag_held_band, draw_selection,
-    live_form_answer_is_undo, nudge_held_effect, nudge_selection,
-    press_band_esc, press_edit_effect, press_effect_bar, press_fx_lane, pressed_surface,
-    preview_playhead, preview_volume, remove_effect_at, remove_held_effect, select_surface,
-    selection, selection_gesture, selection_readout, selection_surface, selection_verbs,
-    set_preview_volume,
+    live_form_answer_is_undo, nudge_held_effect, nudge_selection, press_band_esc,
+    press_edit_effect, press_effect_bar, press_fx_lane, pressed_surface, preview_playhead,
+    preview_volume, remove_effect_at, remove_held_effect, select_surface, selection,
+    selection_gesture, selection_readout, selection_surface, selection_verbs, set_preview_volume,
 };
 pub(crate) use crate::ui::window_selection::{
     held_narration, refresh_selection_readout, refresh_verb_buttons,
@@ -76,7 +75,7 @@ pub(crate) use crate::ui::window_selection::{
 
 pub use crate::ui::window_trim_strip::{
     copy_esc_controller, copy_hand, delete_key_controller, note_place, press_copy, press_paste,
-    press_row, press_trim_border, track_strip, trim_gesture, TRACK_REC_END, TRACK_STRIP_PPS,
+    press_row, press_trim_border, track_strip, trim_gesture, TRACK_REC_END,
 };
 pub(crate) use crate::ui::window_trim_strip::{
     refresh_copy_buttons, wire_copy_esc, wire_delete_keys, wire_track_strip,
@@ -957,14 +956,13 @@ pub(crate) use crate::ui::window_insert::{
 
 pub const STRIP_HEIGHT: i32 = crate::ui::cut_trim_press::STRIP_H as i32;
 
-/// F2.8 S1: placeholder strip width; at [`TRACK_STRIP_PPS`] 480 px covers two minutes, keeping the first ticks and the clips on screen.
+/// F2.8 S1: placeholder strip width; at [`crate::cut_screen::ZOOM_AT_OPEN`] 480 px covers two minutes, keeping the first ticks and the clips on screen.
 pub const STRIP_WIDTH: i32 = 480;
 
 pub(crate) use crate::ui::window_narrate::live_project;
 pub use crate::ui::window_narrate::{
-    narrate_session_tree, narrate_stage,
-    narrate_wrote, press_narrate_run, pull_half_typed, refuse_narrate_run, set_narrate_script,
-    set_narrate_script_slow, set_status_line,
+    narrate_session_tree, narrate_stage, narrate_wrote, press_narrate_run, pull_half_typed,
+    refuse_narrate_run, set_narrate_script, set_narrate_script_slow, set_status_line,
 };
 
 fn wire_review_cuts(button: &gtk::Button, window: &adw::ApplicationWindow) {
@@ -981,9 +979,9 @@ pub use crate::ui::window_logs::{
 };
 
 pub use crate::ui::window_history_zoom::{
-    close_zoom_form, history_key, history_key_controller, land_zoom_form,
-    press_clear_cut, press_revert, press_undo, press_wave, press_zoom, press_zoom_esc,
-    reopen_history_on, zoom_gesture,
+    close_zoom_form, history_key, history_key_controller, land_zoom_form, press_clear_cut,
+    press_revert, press_undo, press_wave, press_zoom, press_zoom_esc, reopen_history_on,
+    zoom_gesture,
 };
 pub(crate) use crate::ui::window_history_zoom::{
     cut_history, publish_cut, record_edit, refresh_history_buttons, wire_aspect_choice,
@@ -1071,8 +1069,7 @@ pub(crate) use crate::ui::window_doors::{find_switcher, find_widget_by_name};
 
 pub use crate::ui::window_project::{
     add_chooser_shown_count, add_files, last_ask, last_open_ask_for_test, name_chosen,
-    new_project_confirm, new_project_dialog, new_question, open_folder, open_from,
-    OPEN_STOP_FIRST,
+    new_project_confirm, new_project_dialog, new_question, open_folder, open_from, OPEN_STOP_FIRST,
 };
 pub(crate) use crate::ui::window_project::{
     remember_opened, wire_add, wire_new, wire_open, wire_rescan, NEW_TIP, OPEN_TIP, RESCAN_TIP,
@@ -1085,8 +1082,8 @@ pub use crate::ui::window_preview::newest_review_cut;
 pub use crate::ui::window_preview::{
     play_cut_button, play_recording_button, press_play_cut, press_play_recording,
     press_review_cuts, preview_player, preview_volume_scale, publish_preview_transport,
-    register_preview_player_slot, review_cut_segs, review_cut_segs_count, review_cut_shift,
-    review_cuts_button, seed_review_cut, set_playhead, set_preview_state,
+    register_preview_player_slot, review_cut_segs, review_cut_segs_count, review_cuts_button,
+    seed_review_cut, set_playhead, set_preview_state,
 };
 
 thread_local! {

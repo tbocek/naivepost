@@ -83,7 +83,7 @@ fn check_the_floor_is_the_fit(app: &adw::Application) {
     let want = timeline::floor_pps(&timeline::filmed_runs(&tape()), view);
     assert_ne!(
         want,
-        ui::window::TRACK_STRIP_PPS,
+        naivepost::cut_screen::ZOOM_AT_OPEN,
         "this tape's fit is not the open zoom: {want}"
     );
     // In first: this two-minute tape's fit is above the open zoom, and − never widens a band already showing

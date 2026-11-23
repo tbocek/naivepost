@@ -40,7 +40,10 @@ fn sec_01_project_and_files_1_layout_paths_match_the_spec_block() {
     let (root, t) = fixture("spec-block");
     let here = |rel: &str| root.join("demo.naivepost").join(rel);
 
-    assert_eq!(t.project_file(), here("naivepost.json"));
+    assert_eq!(
+        t.dir().join(naivepost::project::PROJECT_FILE),
+        here("naivepost.json")
+    );
     assert_eq!(t.sources_dir(), here("sources"));
     assert_eq!(t.copy_part("cam.mkv"), here("sources/cam.mkv.part"));
     assert_eq!(t.stems_dir(), here("stems"));
@@ -179,7 +182,7 @@ fn sec_01_project_and_files_1_layout_dirs_are_0755_files_are_0644() {
 
     let model = naivepost::project::Project::default();
     naivepost::project::save(&model, t.dir()).unwrap();
-    assert_eq!(mode(&t.project_file()), 0o644);
+    assert_eq!(mode(&t.dir().join(naivepost::project::PROJECT_FILE)), 0o644);
 }
 
 #[test]

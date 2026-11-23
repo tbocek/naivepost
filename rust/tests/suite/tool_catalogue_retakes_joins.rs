@@ -29,7 +29,7 @@ fn session() -> Marks {
 #[test]
 fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_a_mark_reports_what_it_removes() {
     let mut marks = session();
-    let body = marks.mark_abandoned(
+    let body = marks.mark_abandoned_at(
         1,
         3,
         Some(6),
@@ -37,6 +37,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_a_mark_reports_what_i
             lead: 0.5,
             tail: 1.0,
         },
+        0.0,
     );
     let parsed: serde_json::Value = serde_json::from_str(&body).expect("an ok is JSON");
 
@@ -56,7 +57,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_a_mark_reports_what_i
 
     // Lines run every 3 s with 2 s of speech, so line 8 starts at 21 and line 9 ends at 26. With no
     // trim the removal is exactly the lines named and `trimmed` says so.
-    let body = marks.mark_abandoned(8, 9, Some(10), Trim::none());
+    let body = marks.mark_abandoned_at(8, 9, Some(10), Trim::none(), 0.0);
     let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(parsed["removed"][0], serde_json::json!(21.0));
     assert_eq!(parsed["removed"][1], serde_json::json!(26.0));
@@ -64,13 +65,13 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_a_mark_reports_what_i
 
     // `again` 0 -- never picked up -- is always legal: no replacement to be near, so neither the
     // reach rule nor the inside rule has anything to check.
-    let body = marks.mark_abandoned(10, 10, None, Trim::none());
+    let body = marks.mark_abandoned_at(10, 10, None, Trim::none(), 0.0);
     let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert!(parsed.get("error").is_none(), "{body}");
     assert_eq!(parsed["again"], serde_json::Value::Null);
 
     // A mark whose trim leaves nothing is a refusal, not an empty ok.
-    let body = marks.mark_abandoned(
+    let body = marks.mark_abandoned_at(
         4,
         4,
         None,
@@ -78,6 +79,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_a_mark_reports_what_i
             lead: 5.0,
             tail: 5.0,
         },
+        0.0,
     );
     assert!(body.contains("breath"), "{body}");
 }
@@ -95,18 +97,18 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_every_refusal_names_i
 
     // 1. The replacement is inside the stretch being abandoned. §3.4 gives this wording outright, so
     // only a-b and c change.
-    let body = reason(marks.mark_abandoned(2, 6, Some(4), Trim::none()));
+    let body = reason(marks.mark_abandoned_at(2, 6, Some(4), Trim::none(), 0.0));
     assert_eq!(
         body,
         "lines 2-6 say they are said again at line 4, which is inside them -- not a mark"
     );
 
     // 2. Out of range: the session runs 1..=10 and says so.
-    let body = reason(marks.mark_abandoned(9, 12, None, Trim::none()));
+    let body = reason(marks.mark_abandoned_at(9, 12, None, Trim::none(), 0.0));
     assert!(body.contains("out of range"), "{body}");
     assert!(body.contains("1..=10"), "{body}");
     // A reversed range is out of range for the same reason.
-    let body = reason(marks.mark_abandoned(6, 2, None, Trim::none()));
+    let body = reason(marks.mark_abandoned_at(6, 2, None, Trim::none(), 0.0));
     assert!(body.contains("out of range"), "{body}");
 
     // 3. The replacement is farther than the reach. P.machine.retakeReachSeconds
@@ -136,7 +138,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_every_refusal_names_i
         6.0,
     );
     // ...is allowed: the gap is exactly 180 s, and a limit that refused itself would be one short.
-    let body = at_limit.mark_abandoned(1, 1, Some(2), Trim::none());
+    let body = at_limit.mark_abandoned_at(1, 1, Some(2), Trim::none(), 0.0);
     assert!(
         !body.contains("error"),
         "exactly the reach is the limit: {body}"
@@ -165,12 +167,12 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_every_refusal_names_i
         ],
         6.0,
     );
-    let body = reason(past.mark_abandoned(1, 1, Some(2), Trim::none()));
+    let body = reason(past.mark_abandoned_at(1, 1, Some(2), Trim::none(), 0.0));
     assert!(body.contains("not the same attempt"), "{body}");
     assert!(body.contains("180"), "{body}");
 
     // A replacement line that does not exist is refused with the `again` 0 hint.
-    let body = reason(marks.mark_abandoned(1, 2, Some(99), Trim::none()));
+    let body = reason(marks.mark_abandoned_at(1, 2, Some(99), Trim::none(), 0.0));
     assert!(body.contains("send 0"), "{body}");
 
     // 4. Shorter than a breath. P.machine.retakeMinSeconds
@@ -193,7 +195,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_every_refusal_names_i
         10.0,
     );
     // Exactly 0.3 s is allowed; the rule is "shorter than", not "at most".
-    let body = tight.mark_abandoned(1, 1, None, Trim::none());
+    let body = tight.mark_abandoned_at(1, 1, None, Trim::none(), 0.0);
     assert!(
         !body.contains("error"),
         "exactly the minimum is a mark: {body}"
@@ -215,7 +217,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_every_refusal_names_i
         ],
         10.0,
     );
-    let body = reason(short.mark_abandoned(1, 1, None, Trim::none()));
+    let body = reason(short.mark_abandoned_at(1, 1, None, Trim::none(), 0.0));
     assert!(body.contains("breath"), "{body}");
     assert!(body.contains("0.29"), "{body}");
 
@@ -229,9 +231,9 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_every_refusal_names_i
 #[test]
 fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_marks_merge_and_can_be_taken_back() {
     let mut marks = session();
-    marks.mark_abandoned(1, 3, None, Trim::none());
+    marks.mark_abandoned_at(1, 3, None, Trim::none(), 0.0);
     // Touching the first mark's end: one stretch, not two, and the ok says so.
-    let body = marks.mark_abandoned(3, 5, None, Trim::none());
+    let body = marks.mark_abandoned_at(3, 5, None, Trim::none(), 0.0);
     let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(parsed["merged"], serde_json::json!(true));
     assert_eq!(marks.marks().len(), 1);
@@ -347,14 +349,14 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s4_finish_reads_the_shar
     assert_eq!(total.marks, 0);
 
     // 5 s of 20 s spoken: under the ceiling.
-    marks.mark_abandoned(1, 2, None, Trim::none());
+    marks.mark_abandoned_at(1, 2, None, Trim::none(), 0.0);
     let total = marks.finish();
     assert!((total.share - 0.25).abs() < 1e-9, "{total:?}");
     assert!(!total.over);
 
     // Past it: the model is told while there is still something to take back. Lines 4-8 run 9..23 s,
     // which takes the marked total over half of what was spoken.
-    marks.mark_abandoned(4, 8, None, Trim::none());
+    marks.mark_abandoned_at(4, 8, None, Trim::none(), 0.0);
     let total = marks.finish();
     assert!((total.share - 0.95).abs() < 1e-9, "{total:?}");
     assert!(total.share > retakes::RETAKE_CEIL, "{total:?}");

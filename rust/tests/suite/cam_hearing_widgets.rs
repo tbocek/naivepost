@@ -339,7 +339,9 @@ fn window_round() {
 fn check_the_row_switch_speaks_for_the_whole_row(app: &adw::Application) {
     let window = cut_window(app);
     ui::reopen_history_on(&seeded_cut());
-    let switch = ui::toggle_button(&window, "row-switch-1").expect("`row-switch-1` exists");
+    let switch = crate::common::find_named(&window, "row-switch-1")
+        .and_then(|widget| widget.downcast::<gtk::ToggleButton>().ok())
+        .expect("`row-switch-1` exists");
     assert!(switch.is_active(), "row 1 is heard at first");
     switch.set_active(false);
     settle();

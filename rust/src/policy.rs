@@ -313,7 +313,6 @@ impl Tracker {
     pub fn mark_derived(&mut self, context: &str) {
         self.derived_from = Some(context.to_string());
     }
-
 }
 
 /// What one derivation did.

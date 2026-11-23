@@ -182,8 +182,7 @@ pub enum Outcome {
     Refused(String),
 }
 
-impl Outcome {
-}
+impl Outcome {}
 
 /// S4: check one proposed mark against the words.
 ///

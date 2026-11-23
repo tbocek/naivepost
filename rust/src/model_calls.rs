@@ -118,7 +118,6 @@ impl Summary {
             .retain(|call| !matches!(call.model, "describe" | "fix"));
         out
     }
-
 }
 
 /// A call whose flags come from §2's two tables rather than being typed here.

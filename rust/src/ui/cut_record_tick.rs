@@ -30,44 +30,6 @@ pub trait RecordingPreviewPage {
     }
 }
 
-/// A page of plain data for driving `step` in a test; `folds` is written back as folds open.
-#[derive(Debug, Default)]
-pub struct TablePage {
-    pub playing: bool,
-    pub head: RefCell<Option<f64>>,
-    pub cut: RefCell<Cut>,
-    pub said: RefCell<Vec<String>>,
-}
-
-impl RecordingPreviewPage for TablePage {
-    fn is_recording_playing(&self) -> bool {
-        self.playing
-    }
-    fn playhead(&self) -> Option<f64> {
-        *self.head.borrow()
-    }
-    fn set_playhead(&self, at: f64) {
-        *self.head.borrow_mut() = Some(at);
-    }
-    fn cut(&self) -> Cut {
-        self.cut.borrow().clone()
-    }
-    /// The table opens its own fold, as a window page's door does.
-    fn unfold_at(&self, at: f64) -> Option<String> {
-        let index = self
-            .cut
-            .borrow()
-            .folds
-            .iter()
-            .position(|[start, end]| at >= *start && at < *end)?;
-        self.cut.borrow_mut().folds.remove(index);
-        Some(preview::unfolded_status(at))
-    }
-    fn say(&self, line: &str) {
-        self.said.borrow_mut().push(line.to_string());
-    }
-}
-
 /// One tick's work in inventory §D's `followPlayback` order: walk-on, position, fold. Returns what to say, if anything. `runs` are [`crate::timeline::filmed_runs`].
 pub fn step(
     page: &dyn RecordingPreviewPage,

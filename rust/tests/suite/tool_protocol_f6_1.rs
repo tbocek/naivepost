@@ -272,7 +272,12 @@ fn f6_1_s3_a_quiet_round_is_asked_once_then_taken_as_finished() {
         .iter()
         .filter(|line| line.contains(tool_loop::FINISH_NUDGE))
         .count();
-    assert_eq!(nudges, 1, "the nudge is asked once: {}", run.logs.join("\n"));
+    assert_eq!(
+        nudges,
+        1,
+        "the nudge is asked once: {}",
+        run.logs.join("\n")
+    );
 
     // Three quiet rounds in a row still ask once — the second and third are taken as finished.
     let mut three = 0;
@@ -364,7 +369,12 @@ fn f6_1_s4_the_budget_is_spent_before_the_tools_run() {
         .iter()
         .filter(|line| line.contains("round "))
         .count();
-    assert_eq!(rounds, roles::TOOL_ROUNDS as usize, "{}", run.logs.join("\n"));
+    assert_eq!(
+        rounds,
+        roles::TOOL_ROUNDS as usize,
+        "{}",
+        run.logs.join("\n")
+    );
 
     // The last line is §2's, naming the number and the step so a stalled run reads as a budget, not a hang.
     assert_eq!(

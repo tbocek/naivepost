@@ -122,7 +122,13 @@ fn stated_seconds() -> String {
 /// will not → … The cut brief states the number, so the model can keep a beat by asking."
 #[test]
 fn sec_12_decisions_cut_and_effects_s13_the_cut_brief_states_the_dead_air_number() {
-    let msg = suggest::message(1200.0, 300.0, DEAD_AIR_MAX_SECONDS, "[0.0s-5.0s] A: hi");
+    let msg = suggest::message_over(
+        1200.0,
+        300.0,
+        DEAD_AIR_MAX_SECONDS,
+        "[0.0s-5.0s] A: hi",
+        &[],
+    );
 
     // The number is on the wire, not only in the code that applies it after the answer.
     assert!(
@@ -167,7 +173,7 @@ fn sec_12_decisions_cut_and_effects_s13_the_cut_brief_states_the_dead_air_number
     assert_eq!(msg.matches("SILENCES longer than").count(), 1, "{msg}");
 
     // No target changes nothing about this line: the ceiling holds whatever the length gate says.
-    let no_target = suggest::message(1200.0, 0.0, DEAD_AIR_MAX_SECONDS, "x");
+    let no_target = suggest::message_over(1200.0, 0.0, DEAD_AIR_MAX_SECONDS, "x", &[]);
     assert!(
         no_target.contains(&format!(
             "SILENCES longer than {} seconds",
@@ -219,11 +225,12 @@ fn sec_12_decisions_cut_and_effects_s13_the_cut_brief_states_the_dead_air_number
 /// `user_turn` is the door `run_model` assembles the request with.
 #[test]
 fn sec_12_decisions_cut_and_effects_s13_the_press_path_puts_the_number_on_the_wire() {
-    let turn = naivepost::ui::cut_suggest_model_run::user_turn(
+    let turn = naivepost::ui::cut_suggest_model_run::user_turn_named(
         "a lecture about routers",
         1200.0,
         300.0,
         "[0.0s-5.0s] A: hi",
+        &[],
     );
     assert!(
         turn.contains(&format!(

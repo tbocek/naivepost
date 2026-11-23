@@ -147,7 +147,7 @@ fn split(
     // Both halves already on disk is not a re-run, it is a second split: without this check ▶ would cut
     // a voice off a voice and write `<base>.split-voice.split-voice.wav`. Asked BEFORE any ffmpeg runs,
     // because the answer costs nothing and the decode does not.
-    if let Some(done) = separate::already_split(project, tree, tree.dir(), index) {
+    if let Some(done) = separate::already_split(project, tree, index) {
         return Ok(done);
     }
     media::clear_work(&work)?;

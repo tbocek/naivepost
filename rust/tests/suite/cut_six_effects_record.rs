@@ -119,16 +119,16 @@ fn sec_06_effects_1_record_s7_words_and_drawing() {
         text: "boss fight".into(),
         ..fx("label", 40.0)
     };
-    assert_eq!(rec::words(&caption), "the reveal");
-    assert_eq!(rec::words(&marked), "boss fight");
+    assert_eq!(caption.text.as_str(), "the reveal");
+    assert_eq!(marked.text.as_str(), "boss fight");
     // A path is a path only on a drawing, so a caption that looks like one stays words.
     let lookalike = Fx {
         text: "assets/tier.svg".into(),
         ..fx("text", 2.0)
     };
-    assert_eq!(rec::words(&lookalike), "assets/tier.svg");
+    assert_eq!(lookalike.text.as_str(), "assets/tier.svg");
     assert_eq!(
-        rec::drawing(&lookalike),
+        lookalike.src.as_str(),
         "",
         "and it is not the drawing's file"
     );
@@ -136,7 +136,7 @@ fn sec_06_effects_1_record_s7_words_and_drawing() {
         src: "assets/tier.svg".into(),
         ..fx("svg", 2.0)
     };
-    assert_eq!(rec::drawing(&drawn), "assets/tier.svg");
+    assert_eq!(drawn.src.as_str(), "assets/tier.svg");
 }
 
 /// §06-effects#1-record — a volume rides the whole bed; another kind rides nothing.

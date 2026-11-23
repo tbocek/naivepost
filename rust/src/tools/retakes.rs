@@ -69,11 +69,6 @@ impl Marks {
         &self.marks
     }
 
-    /// `mark_abandoned(from, to, again)`: ok with what will actually be removed and the running share, or a refusal. `again` `None` (model sends 0) is always legal.
-    pub fn mark_abandoned(&mut self, from: u32, to: u32, again: Option<u32>, trim: Trim) -> String {
-        self.mark_abandoned_at(from, to, again, trim, 0.0)
-    }
-
     /// `mark_abandoned` with the attempt's onset handed in (§12 §2): seconds up to the retake's first word go with the abandoned take. `0.0` leaves the trim's own end as the end of the cut.
     pub fn mark_abandoned_at(
         &mut self,

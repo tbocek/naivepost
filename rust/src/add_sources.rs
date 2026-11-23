@@ -96,25 +96,6 @@ pub fn is_video(path: &Path) -> bool {
     VIDEO_EXT.contains(&extension(path).as_str())
 }
 
-/// S2's progress in bytes, over all the files of one copy: `total` is the sum of their sizes taken
-/// up front, so the bar means "how much of this import is on disk", which is what a slow card is
-/// waiting on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Progress {
-    pub done: u64,
-    pub total: u64,
-}
-
-impl Progress {
-    /// The bar's fraction.
-    pub fn fraction(&self) -> f64 {
-        if self.total == 0 {
-            return 0.0;
-        }
-        self.done as f64 / self.total as f64
-    }
-}
-
 /// What one press added, in the form the window draws.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Added {
@@ -124,45 +105,7 @@ pub struct Added {
     pub asked: usize,
     /// The stored paths of the rows that went in, in the one path rule.
     pub paths: Vec<String>,
-    pub progress: Vec<Progress>,
     pub status: String,
-}
-
-/// S2 → S5.
-pub fn add(
-    project: &mut Project,
-    root: &Path,
-    dir: &Path,
-    files: &[PathBuf],
-    copy: bool,
-) -> Result<Added, String> {
-    // S0's second half, and only for a copy: referencing in place needs no folder, so it is never
-    // refused for the want of one.
-    let tree = Tree::new(dir).ok();
-    let sources = dir.join("sources");
-    if copy {
-        fs::create_dir_all(&sources).map_err(|_| NO_SOURCES_DIR.to_string())?;
-    }
-
-    if copy {
-        for file in files {
-            copy_in(file, &tree, dir, &sources, None)?;
-        }
-    }
-
-    Ok(add_rows(project, root, dir, files, copy))
-}
-
-/// S3 → S5 alone: the rows for files whose bytes are already where they belong. The window copies on
-/// a worker ([`copy_one`]) and calls this as each file lands, so a repaired copy is never written over.
-pub fn add_rows(
-    project: &mut Project,
-    root: &Path,
-    dir: &Path,
-    files: &[PathBuf],
-    copy: bool,
-) -> Added {
-    add_rows_grouped(project, root, dir, files, copy, "")
 }
 
 /// [`add_rows`], each new row tagged with the group the box beside the button held at the press (§4);
@@ -176,14 +119,6 @@ pub fn add_rows_grouped(
     group: &str,
 ) -> Added {
     let sources = dir.join("sources");
-    let sizes: Vec<u64> = files.iter().map(|file| size(file)).collect();
-    let total: u64 = sizes.iter().sum();
-    let mut progress = Vec::new();
-    let mut done = 0u64;
-    for size in sizes {
-        done += size;
-        progress.push(Progress { done, total });
-    }
 
     let mut paths = Vec::new();
     let mut already = 0usize;
@@ -233,7 +168,6 @@ pub fn add_rows_grouped(
         added,
         asked,
         paths,
-        progress,
         status,
     }
 }

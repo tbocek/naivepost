@@ -763,11 +763,6 @@ pub fn rejected_log(attempt: u32, problem: &str) -> String {
     format!(">>> narration attempt {attempt} rejected: {problem}")
 }
 
-/// The bar while the one long call runs: clips counted as they close, out of the clips asked about.
-pub fn progress(written: u32, total: u32) -> String {
-    format!("writing {written}/{total} clips")
-}
-
 /// Only ever forward.
 pub fn progress_forward(best: u32, seen: u32) -> u32 {
     best.max(seen)

@@ -16,7 +16,7 @@ pub struct Built {
     pub video: Vec<String>,
     pub audio: Vec<String>,
     pub overlays: Vec<render_fx::Overlay>,
-    /// Extra inputs the filters read, as `(kind, path)` in the order after `-i` #0 ([`crate::produce_render::encode_command`]).
+    /// Extra inputs the filters read, as `(kind, path)` in the order after `-i` #0 ([`crate::produce_render::encode_command_with`]).
     pub inputs: Vec<(String, Option<String>)>,
     pub logs: Vec<String>,
     /// Files the encode reads but the program must create first: `(path, contents)`; today only §4's generated title sheets.

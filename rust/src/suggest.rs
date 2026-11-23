@@ -349,11 +349,6 @@ pub fn dead_air_block(max: f64) -> String {
     )
 }
 
-/// The cut request's own MATERIAL: session length, finished length, surviving silence, then the timeline. §8's User Context block and speech rule come first via [`crate::prompt_assembly::user_message`], so this takes no context. §9: with one camera and one recording this is the whole message; richer cuts use `suggest::message_over`.
-pub fn message(session_len: f64, target: f64, dead_air_max: f64, session_txt: &str) -> String {
-    message_over(session_len, target, dead_air_max, session_txt, &[])
-}
-
 /// §9's last paragraph at the cut pass's door: the material with camera rows named above the length, target and dead-air lines ([`crate::effect_overlap::brief_lines`]). A single-camera session gets the byte-identical message. `rows` are the page's **1-based** camera numbers (`camera 1, camera 2`), counted by `crate::cut_cam::row_count`.
 pub fn message_over(
     session_len: f64,

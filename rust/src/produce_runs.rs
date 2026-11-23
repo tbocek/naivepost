@@ -307,7 +307,7 @@ pub fn transcode_plan(video: &str, args: &[String], running: bool) -> Result<(),
 }
 
 /// The command for a standalone file: [`crate::produce_render`]'s codec, frame-rate and container arguments with `-i <source>`, and **no subtitle track**:
-/// a file picked from disk has no transcript to mux. Shared with [`crate::produce_render::encode_command`] so codec-table changes land on both.
+/// a file picked from disk has no transcript to mux. Shared with [`crate::produce_render::encode_command_with`] so codec-table changes land on both.
 pub fn transcode_args(source: &str, out: &str, settings: &Produce) -> Vec<String> {
     // `-y`: the file it writes is the one an earlier transcode wrote, and ffmpeg asks before overwriting.
     let mut argv = vec![

@@ -18,7 +18,6 @@ use crate::common;
 use naivepost::cut::{Cut, Fx, Seg};
 use naivepost::layout::Tree;
 use naivepost::produce_exec as exec;
-use naivepost::produce_flow as flow;
 use naivepost::produce_render as render;
 use naivepost::produce_render::Clip;
 use naivepost::project::{Produce, Publish};
@@ -678,7 +677,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s8_the_filters_reach_t
 /// Plan a run whose clips carry `fx`. Everything else about the run is the boring default: no narration,
 /// one footage source that always resolves.
 fn planned_at(tree: &Tree, cut: Cut) -> exec::Plan {
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut.clone()),
         tree,
         Vec::new(),

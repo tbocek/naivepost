@@ -173,7 +173,6 @@ impl Batch {
     }
 
     pub const SAME_WITHOUT_HISTORY: &'static str = "Calm; same view.";
-
 }
 
 pub const SPEECH_HEADINGS: [&str; 3] = [

@@ -46,8 +46,7 @@ pub struct Cleared {
     pub failures: Vec<(String, String)>,
 }
 
-impl Cleared {
-}
+impl Cleared {}
 
 pub fn clear_stopped_describe(tree: &Tree, project: &Project) -> Cleared {
     let mut cleared = Cleared::default();

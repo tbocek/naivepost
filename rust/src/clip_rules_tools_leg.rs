@@ -129,10 +129,7 @@ pub fn run_over_batch_from(
             .any(|call| call.name == Tool::Finish.name())
             || (round.turn.calls.is_empty() && index + 1 == last);
     }
-    Run {
-        run,
-        rounds,
-    }
+    Run { run, rounds }
 }
 
 /// [`answer_calls`] for the log: every call answered against the batch, and a line only for the ones it refused, with
@@ -166,12 +163,7 @@ pub struct Run {
     pub rounds: Vec<Round>,
 }
 
-impl Run {
-    /// Whether the loop ended by running out of rounds (§2 S4) rather than by an answer.
-    pub fn exhausted(&self) -> bool {
-        self.run.outcome == tool_loop::Outcome::Exhausted
-    }
-}
+impl Run {}
 
 /// Answer one §3.7 call against the batch: the read first, then this job's three tools, then `finish`.
 pub fn answer(call: &ToolCall, batch: &mut Clips) -> String {

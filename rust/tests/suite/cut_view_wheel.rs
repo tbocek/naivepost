@@ -86,10 +86,17 @@ fn check_the_three_gestures_are_attached(app: &adw::Application) {
 fn check_a_notch_over_the_transport_steps_the_line(app: &adw::Application) {
     let window = cut_window(app);
     let before = ui::line_position().t;
-    let said =
-        ui::cut_view::apply_wheel(&window, WheelOver::Transport, false, 1.0, 0.0, |frames| {
+    let said = ui::cut_view::apply_wheel_at(
+        &window,
+        WheelOver::Transport,
+        false,
+        1.0,
+        0.0,
+        0.0,
+        |frames| {
             let _ = ui::step_frames_of(&window, frames);
-        });
+        },
+    );
     settle();
     assert!(
         said.is_none(),
@@ -101,10 +108,17 @@ fn check_a_notch_over_the_transport_steps_the_line(app: &adw::Application) {
         "a notch forward moved the red line: {before} -> {after}"
     );
     // Shift makes it five, exactly as the button's Shift does.
-    let shifted =
-        ui::cut_view::apply_wheel(&window, WheelOver::Transport, true, 1.0, 0.0, |frames| {
+    let shifted = ui::cut_view::apply_wheel_at(
+        &window,
+        WheelOver::Transport,
+        true,
+        1.0,
+        0.0,
+        0.0,
+        |frames| {
             let _ = ui::step_frames_of(&window, frames);
-        });
+        },
+    );
     settle();
     assert!(shifted.is_none());
     assert!(
@@ -130,7 +144,15 @@ fn check_a_notch_over_the_tracks_zooms_and_shift_pans(app: &adw::Application) {
     // `zoom_around` clamps, so a page already at its floor answers "stay put" rather than one step.
     if pps_before <= wheel_floor * cut_screen::ZOOM_STEP {
         for _ in 0..8 {
-            let _ = ui::cut_view::apply_wheel(&window, WheelOver::Tracks, false, -1.0, 0.0, |_| {});
+            let _ = ui::cut_view::apply_wheel_at(
+                &window,
+                WheelOver::Tracks,
+                false,
+                -1.0,
+                0.0,
+                0.0,
+                |_| {},
+            );
         }
         settle();
     }
@@ -146,8 +168,9 @@ fn check_a_notch_over_the_tracks_zooms_and_shift_pans(app: &adw::Application) {
         "20 min at the open zoom needs the bar"
     );
 
-    let said = ui::cut_view::apply_wheel(&window, WheelOver::Tracks, false, -1.0, 0.0, |_| {})
-        .expect("a zoom has a sentence");
+    let said =
+        ui::cut_view::apply_wheel_at(&window, WheelOver::Tracks, false, -1.0, 0.0, 0.0, |_| {})
+            .expect("a zoom has a sentence");
     settle();
     assert!(said.contains("px a second"), "{said}");
     // The wheel's controller hands its sentence to the caller and `wire_wheel_gestures` keeps it quiet —
@@ -162,8 +185,9 @@ fn check_a_notch_over_the_tracks_zooms_and_shift_pans(app: &adw::Application) {
     // Shift over the same spot pans instead: the zoom holds still and the scroll moves.
     let pps_now = ui::cut_view::pps();
     let origin_before = ui::cut_view::origin();
-    let panned = ui::cut_view::apply_wheel(&window, WheelOver::Tracks, true, 1.0, 0.0, |_| {})
-        .expect("a pan has a sentence too");
+    let panned =
+        ui::cut_view::apply_wheel_at(&window, WheelOver::Tracks, true, 1.0, 0.0, 0.0, |_| {})
+            .expect("a pan has a sentence too");
     settle();
     assert!(panned.contains("scrolled"), "{panned}");
     assert_eq!(ui::cut_view::pps(), pps_now, "a pan changed no zoom");
@@ -282,7 +306,15 @@ fn check_a_notch_emitted_on_the_band_zooms_and_pans(app: &adw::Application) {
     let pps_before = ui::cut_view::pps();
     if pps_before <= wheel_floor * cut_screen::ZOOM_STEP {
         for _ in 0..8 {
-            let _ = ui::cut_view::apply_wheel(&window, WheelOver::Tracks, false, -1.0, 0.0, |_| {});
+            let _ = ui::cut_view::apply_wheel_at(
+                &window,
+                WheelOver::Tracks,
+                false,
+                -1.0,
+                0.0,
+                0.0,
+                |_| {},
+            );
         }
         settle();
     }
@@ -315,8 +347,9 @@ fn check_a_notch_emitted_on_the_band_zooms_and_pans(app: &adw::Application) {
     // the band's width is only known once GTK has laid the page out, and the zoom notch plus its settle above is
     // what gets it laid out — an eighth taken before that is a different screenful than the one the page panned.
     let view = ui::cut_view::wheel_gestures_view(&window);
-    let said = ui::cut_view::apply_wheel(&window, WheelOver::Tracks, true, 1.0, 0.0, |_| {})
-        .expect("a pan has a sentence");
+    let said =
+        ui::cut_view::apply_wheel_at(&window, WheelOver::Tracks, true, 1.0, 0.0, 0.0, |_| {})
+            .expect("a pan has a sentence");
     settle();
     assert!(said.contains("scrolled"), "{said}");
     let moved = (ui::cut_view::origin() - origin_before).abs();
@@ -331,7 +364,7 @@ fn check_a_notch_emitted_on_the_band_zooms_and_pans(app: &adw::Application) {
     // placeholder strip's constant would stop far short of it on a twenty-minute tape.
     let floor = timeline::floor_pps(&tape_runs, view);
     for _ in 0..200 {
-        ui::cut_view::apply_wheel(&window, WheelOver::Tracks, false, 1.0, 0.0, |_| {});
+        ui::cut_view::apply_wheel_at(&window, WheelOver::Tracks, false, 1.0, 0.0, 0.0, |_| {});
     }
     settle();
     assert_eq!(

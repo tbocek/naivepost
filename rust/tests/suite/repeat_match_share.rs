@@ -12,8 +12,9 @@ use common::{all_rows, anywhere};
 /// Twenty words no two of which the matcher could take for each other (no shared 3-byte start, never one edit
 /// apart), so only what a fixture lines up can match.
 const TAKE: [&str; 20] = [
-    "apple", "bridge", "candle", "dolphin", "engine", "forest", "guitar", "harbor", "island", "jacket",
-    "kettle", "lantern", "mirror", "needle", "orange", "pencil", "quarry", "rocket", "saddle", "timber",
+    "apple", "bridge", "candle", "dolphin", "engine", "forest", "guitar", "harbor", "island",
+    "jacket", "kettle", "lantern", "mirror", "needle", "orange", "pencil", "quarry", "rocket",
+    "saddle", "timber",
 ];
 
 fn first(n: usize) -> Vec<String> {
