@@ -212,12 +212,6 @@ pub fn box_being_drawn_dashed(drawing: bool) -> bool {
 
 // --- the preview while playing ----------------------------------------------------------------------------------
 
-/// §06-effects#2-the-lane-and-the-preview (`only the black mask over what the finished frame hides`): a zoom is
-/// the only kind that contributes that mask while playing — its framing is why anything is hidden at all.
-pub fn mask_only_while_playing(kind: EffectKind) -> bool {
-    matches!(kind, EffectKind::Zoom)
-}
-
 /// §06-effects#2-the-lane-and-the-preview (`plus titles`): what survives of the paused overlay list while
 /// playing — a caption and a drawing, since they are in the finished frame; the rest is either the mask above or
 /// something with no visual at all.

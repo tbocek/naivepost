@@ -251,11 +251,11 @@ pub fn cameras(project: &Project) -> Vec<(String, String)> {
 /// S1: one row, as Prepare's last stage before smoothing, when the session has two cameras or more.
 pub fn stage(project: &Project) -> run_stages::Stage {
     let tasks = if cameras(project).len() >= 2 {
-        vec![run_stages::Task {
-            label: "working out who is who".to_string(),
-            program: WHO_TASK.to_string(),
-            args: Vec::new(),
-        }]
+        vec![run_stages::Task::run_it(
+            "working out who is who",
+            WHO_TASK,
+            Vec::new(),
+        )]
     } else {
         Vec::new()
     };

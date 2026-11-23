@@ -375,11 +375,11 @@ pub fn row(project: &crate::project::Project) -> Option<crate::run_stages::Task>
     if crate::policy::marking_pass_of(&project.policy) == crate::project::MarkingPass::None {
         return None;
     }
-    Some(crate::run_stages::Task {
-        label: "building the word list".to_string(),
-        program: WORDS_TASK.to_string(),
-        args: Vec::new(),
-    })
+    Some(crate::run_stages::Task::run_it(
+        "building the word list",
+        WORDS_TASK,
+        Vec::new(),
+    ))
 }
 
 /// The row [`crate::run_stages::drive_walk`] hands here: build the list from the session on disk.

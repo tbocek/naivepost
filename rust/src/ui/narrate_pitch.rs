@@ -39,7 +39,7 @@ pub fn build_row(value: f64) -> gtk::Box {
     row
 }
 
-/// Print `semitones` beside the slider. Tolerates no window and no row yet: [`crate::ui::narrate_page::press_pitch`]
+/// Print `semitones` beside the slider. Tolerates no window and no row yet: [`crate::ui::narrate_page::apply_pitch`]
 /// answers before a page exists in a headless run, and a status sentence must not depend on the readout landing.
 pub fn show_value(window: &adw::ApplicationWindow, semitones: f64) {
     let Some(found) = crate::ui::narrate_page::widget_in(window, "pitch-value") else {

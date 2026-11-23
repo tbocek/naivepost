@@ -360,14 +360,6 @@ pub fn stop_box(cut: &Cut, at: f64, fit: (f64, f64)) -> Option<(f64, f64, f64, f
     stop_px(&crate::effect_overlap::drawn_at(cut, at), at, fit)
 }
 
-/// The kinds contributing the playing mask: only a zoom's ([`fx_lane::mask_only_while_playing`]), in [`fx_lane::MENU_ORDER`]. Test-only; the painter uses [`playing_mask_px`].
-pub fn mask_kinds_for_test() -> Vec<cut::EffectKind> {
-    fx_lane::MENU_ORDER
-        .into_iter()
-        .filter(|kind| fx_lane::mask_only_while_playing(*kind))
-        .collect()
-}
-
 /// The black the playing frame lays over what the finished frame hides: outside the rect a gliding camera travels to.
 pub fn playing_mask_px(camera: &Camera, fit: (f64, f64)) -> Vec<(f64, f64, f64, f64)> {
     let (width, height) = fit;

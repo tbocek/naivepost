@@ -333,7 +333,7 @@ fn pin_session(tag: &str) -> (PathBuf, Tree) {
             text: "the speaker writes".to_string(),
         },
     ];
-    textfmt::write_events(&events, &tree.events_tsv(DECK)).expect("events.tsv");
+    crate::common::write_events(&events, &tree.events_tsv(DECK)).expect("events.tsv");
     (root, tree)
 }
 

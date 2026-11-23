@@ -56,7 +56,7 @@ fn p_policy_narrationrewrite_s2_off_writes_only_clips_without_a_line() {
     let clips = [A, B];
     // A already has a line and is left exactly as it is; B, which has none, is what gets written.
     assert_eq!(rw::clips_to_write(false, &clips, &n), vec![B]);
-    assert_eq!(rw::unwritten(&clips, &n), 1);
+    assert_eq!(rw::indexes_without_line(&clips, &n).len(), 1);
     // Nothing in the narration moved while deciding — this is a read, not a rewrite.
     assert_eq!(n.entries.len(), 1);
     assert!(n.has_line(A.0, A.1));
@@ -69,7 +69,7 @@ fn p_policy_narrationrewrite_s2_off_writes_only_clips_without_a_line() {
         rw::clips_to_write(false, &clips, &all_lined),
         Vec::<(f64, f64)>::new()
     );
-    assert_eq!(rw::unwritten(&clips, &all_lined), 0);
+    assert_eq!(rw::indexes_without_line(&clips, &all_lined).len(), 0);
 }
 
 // --- S3: on writes every clip ---------------------------------------------------------------

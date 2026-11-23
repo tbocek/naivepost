@@ -7,7 +7,6 @@ use crate::exchanges::{Message, Part, ToolCall};
 use crate::layout::Tree;
 use crate::llm_request;
 use crate::project::Project;
-use crate::roles::Job;
 use crate::services::{self, Server};
 use crate::settings::{self, Paths};
 use crate::suggest;
@@ -347,49 +346,6 @@ pub fn opening(
     messages
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn attempt_with<F>(
-    system: &str,
-    user: &str,
-    complaint: Option<&str>,
-    note: Option<&str>,
-    plan: &mut cutpass::Plan,
-    target: f64,
-    ask: &mut F,
-) -> (bool, bool, Vec<String>)
-where
-    F: FnMut(&[Message], &[Tool]) -> Result<tool_loop::Turn, String>,
-{
-    attempt_with_tools(
-        system,
-        user,
-        complaint,
-        note,
-        plan,
-        target,
-        &tools::offered(Job::ModelCut),
-        ask,
-    )
-}
-
-#[allow(clippy::too_many_arguments)] // one argument per thing an attempt is asked with; folding them hides it
-pub fn attempt_with_tools<F>(
-    system: &str,
-    user: &str,
-    complaint: Option<&str>,
-    note: Option<&str>,
-    plan: &mut cutpass::Plan,
-    target: f64,
-    offered: &[Tool],
-    ask: &mut F,
-) -> (bool, bool, Vec<String>)
-where
-    F: FnMut(&[Message], &[Tool]) -> Result<tool_loop::Turn, String>,
-{
-    let attempt = attempt_asking(system, user, complaint, note, plan, target, offered, ask);
-    (attempt.finished, attempt.ok, attempt.logs)
-}
-
 /// What one attempt came to: whether `finish_cut` closed it, whether the plan is a cut, the round lines, and — when an
 /// ask got no answer at all (§09 §2 S8) — the server's sentence, which ends the cut instead of correcting the model.
 pub struct Attempt {
@@ -478,20 +434,6 @@ pub fn answered_segments(content: &str) -> Option<Vec<(f64, f64)>> {
 
 /// The status line of a cut ⏹ ended: nothing landed, and nothing failed.
 pub const STOPPED: &str = "stopped \u{2014} the cut stands as it was";
-
-/// One attempt with nothing to correct — the first pass, and the shape a test drives.
-pub fn attempt<F>(
-    system: &str,
-    user: &str,
-    plan: &mut cutpass::Plan,
-    target: f64,
-    ask: &mut F,
-) -> (bool, bool, Vec<String>)
-where
-    F: FnMut(&[Message], &[Tool]) -> Result<tool_loop::Turn, String>,
-{
-    attempt_with(system, user, None, None, plan, target, ask)
-}
 
 pub fn run_model<F>(
     tree: &Tree,

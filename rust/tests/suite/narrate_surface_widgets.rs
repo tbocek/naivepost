@@ -629,7 +629,10 @@ fn narrate_round(app: &adw::Application) {
     let mut voiced = base_state();
     voiced.voice = "narrator1".into();
     let window = narrate_page(app, voiced);
-    let said = ui::press_pitch(&window, -20.0);
+    let said = ui::narrate_page::apply_pitch(
+        &window,
+        naivepost::ui::narrate_page::read_state().pitch - 20.0,
+    );
     assert!(
         (ui::read_state().pitch - narrate_screen::PITCH_MIN_SEMITONES).abs() < 1e-9,
         "the pitch clamps at -6.0 semitones, never below the speaker"
@@ -643,8 +646,14 @@ fn narrate_round(app: &adw::Application) {
     // A pitch step goes on as the hand moves: the status line says it, the log does not (first rewrite: one log
     // line per slider step).
     let logged_before = ui::window_logs().len();
-    ui::press_pitch(&window, 0.5);
-    ui::press_pitch(&window, 0.5);
+    ui::narrate_page::apply_pitch(
+        &window,
+        naivepost::ui::narrate_page::read_state().pitch + 0.5,
+    );
+    ui::narrate_page::apply_pitch(
+        &window,
+        naivepost::ui::narrate_page::read_state().pitch + 0.5,
+    );
     assert_eq!(
         ui::window_logs().len(),
         logged_before,

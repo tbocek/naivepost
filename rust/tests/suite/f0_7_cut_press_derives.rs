@@ -57,7 +57,7 @@ fn check_cut_press_derives(app: &adw::Application) {
         || asked.load(Ordering::SeqCst) >= 1,
     );
     assert!(
-        ui::policy_is_current(CONTEXT),
+        !ui::derive_owed(CONTEXT),
         "the suggestion reads a policy derived from the context it was pressed over"
     );
     assert_eq!(

@@ -1507,3 +1507,34 @@ pub fn speed_brief(clips: &naivepost::tools::clips::Clips) -> String {
     let total: f64 = lengths.iter().map(|(_, length)| length).sum();
     naivepost::speeds_ask::user_message_over(&lengths, &captioned, total, &[])
 }
+
+/// A caption's `(box_px, size, lines)` the way the preview draws it: its box (`cut_preview_caption::box_of`) and the
+/// shared fitter over that box's size (`fx_text::fit`), the call the thumbnail's words make too.
+pub fn caption_layout(
+    effect: &naivepost::cut::Fx,
+    fit: (f64, f64),
+) -> ((f64, f64, f64, f64), f64, Vec<String>) {
+    let box_px = naivepost::ui::cut_preview_caption::box_of(effect, fit);
+    let (size, lines) = naivepost::fx_text::fit(&effect.text, box_px.2, box_px.3);
+    (box_px, size, lines)
+}
+
+/// `events.tsv` staged as describe writes its rows (`textfmt::event_row`), for a test that needs one on disk.
+pub fn write_events(
+    events: &[naivepost::textfmt::FrameEvent],
+    path: &std::path::Path,
+) -> Result<(), String> {
+    let rows: String = events
+        .iter()
+        .map(|event| {
+            format!(
+                "{}\n",
+                naivepost::textfmt::event_row(event.start, event.end, &event.text)
+            )
+        })
+        .collect();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|why| why.to_string())?;
+    }
+    std::fs::write(path, rows).map_err(|why| why.to_string())
+}

@@ -1,5 +1,5 @@
 //! §07-narrate#1-screen, number **9**: "Add file…" — copy one recording into the voices folder and use it
-//! (§A.6). The chooser only picks a path and hands it to [`add_voice_file`], so the tested seam and the
+//! (§A.6). The chooser only picks a path and hands it to [`answer_chooser`], so the tested door and the
 //! clicked one are the same function.
 
 use crate::ui::narrate_page_state::{NarratePage, PAGE as NARRATE_PAGE};
@@ -80,19 +80,6 @@ pub(crate) fn set_status(window: &adw::ApplicationWindow, said: &str) {
 /// The refusal when no file was chosen; a cancelled dialog must not read as a copy that happened.
 pub fn refused_no_file() -> String {
     "no file chosen \u{2014} nothing was copied into the voices folder".to_string()
-}
-
-/// Copy one recording into the voices folder as mono PCM wav under a sanitised, never-overwriting name, then
-/// offer it as a voice. Returns the status sentence; `Err` names the file and why (§00).
-///
-/// The conversion is a real ffmpeg run (`-ac 1 -vn`) through [`crate::subprocess::run`], so a machine
-/// without ffmpeg gets ffmpeg's reason.
-pub fn add_voice_file(
-    window: &adw::ApplicationWindow,
-    source: &std::path::Path,
-) -> Result<String, String> {
-    let name = copy_voice_file(source)?;
-    Ok(offer_copied(window, &name))
 }
 
 /// What the status line says while a chosen recording is being converted.

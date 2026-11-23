@@ -36,10 +36,12 @@ pub fn stage(project: &crate::project::Project) -> Stage {
             .sources
             .iter()
             .filter(|source| source.footage && !source.clip)
-            .map(|source| Task {
-                label: format!("smoothing {}", crate::audio_task::source_lane(&source.path)),
-                program: SMOOTH_TASK.to_string(),
-                args: vec![source.path.clone()],
+            .map(|source| {
+                Task::run_it(
+                    &format!("smoothing {}", crate::audio_task::source_lane(&source.path)),
+                    SMOOTH_TASK,
+                    vec![source.path.clone()],
+                )
             })
             .collect()
     } else {

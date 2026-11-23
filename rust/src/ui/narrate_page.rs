@@ -867,9 +867,10 @@ pub fn press_line_reroll(window: &adw::ApplicationWindow, index: usize) -> Strin
     say(window, &refused)
 }
 
-pub fn press_pitch(window: &adw::ApplicationWindow, delta: f64) -> String {
+/// S4: the pitch the slider settled on, in semitones: clamped, kept for the session, shown and said.
+pub fn apply_pitch(window: &adw::ApplicationWindow, semitones: f64) -> String {
     let pitch = mutate(|s| {
-        s.pitch = narrate_screen::clamp_pitch(s.pitch + delta);
+        s.pitch = narrate_screen::clamp_pitch(semitones);
         s.pitch
     });
     // S4: a pitch change invalidates only the shifted copy. The value goes to `narrate/pitch.txt` (§07-narrate#3-data); a write failure goes to the log.
@@ -1023,19 +1024,7 @@ pub fn wire(window: &adw::ApplicationWindow) {
                     let w = w.clone();
                     move || {
                         PITCH_PENDING.with(|slot| slot.borrow_mut().take());
-                        let pitch = mutate(|s| {
-                            s.pitch = narrate_screen::clamp_pitch(value);
-                            s.pitch
-                        });
-                        if let Some(why) = crate::ui::narrate_seed::note_pitch_for_session(pitch) {
-                            crate::ui::window::log_line(&format!(
-                                "!!! could not save the pitch -- {why}"
-                            ));
-                        }
-                        let voice = read_state().voice;
-                        crate::ui::narrate_pitch::show_value(&w, value);
-                        // The status line, as a button step says it; the log keeps what changed the run.
-                        show(&w, &narrate_details::voice_line(&voice, value));
+                        apply_pitch(&w, value);
                         glib::ControlFlow::Break
                     }
                 },

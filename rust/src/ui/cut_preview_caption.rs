@@ -19,13 +19,6 @@ pub fn box_of(effect: &Fx, fit: (f64, f64)) -> (f64, f64, f64, f64) {
     box_.to_px(fit.0, fit.1)
 }
 
-/// `(box_px, size, lines)` for the draw, all from the shared doors: [`fx_text::fit`] over the box's own size, the same call the thumbnail makes ([`crate::produce_runs::reprint`]), so "preview = render" is one layout path.
-pub fn layout(effect: &Fx, fit: (f64, f64)) -> ((f64, f64, f64, f64), f64, Vec<String>) {
-    let box_px = box_of(effect, fit);
-    let (size, lines) = fx_text::fit(&effect.text, box_px.2, box_px.3);
-    (box_px, size, lines)
-}
-
 /// Draw one caption at `alpha`, through the ONE lettering the thumbnail's words use ([`crate::produce_upload_print::draw_text_box`]): bold sans fitted to the box, lines centred, the dark edge composited once and the white words over it.
 pub fn draw(cr: &cairo::Context, effect: &Fx, fit: (f64, f64), alpha: f64) {
     let (x, y, w, h) = box_of(effect, fit);

@@ -120,7 +120,7 @@ fn sec_08_produce_4_parameters_used_s1_the_shortest_clip_and_the_bed_under_the_n
         }],
         ..Default::default()
     };
-    let chain = render::audio_chain(&clip, &settings(), &[]).join(",");
+    let chain = render::audio_chain(&clip, &settings()).join(",");
     assert!(chain.contains("volume=0.22"), "{chain}");
 }
 
@@ -239,7 +239,7 @@ fn sec_08_produce_4_parameters_used_s4_the_loudness_target_and_the_ceiling() {
         }],
         ..Default::default()
     };
-    let chain = render::audio_chain(&clip, &settings(), &[]);
+    let chain = render::audio_chain(&clip, &settings());
     let bed = chain
         .iter()
         .position(|f| f == "volume=0.22")

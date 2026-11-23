@@ -355,7 +355,7 @@ pub use cut_svg::{
 // one function per press so a widget test can compare what the click printed with what the rule
 // answered.
 pub use narrate_page::{
-    press_line_speak, press_pitch, press_take_add, press_take_remove, press_voice, read_state,
+    apply_pitch, press_line_speak, press_take_add, press_take_remove, press_voice, read_state,
     refresh, set_state, NarrateState,
 };
 // F4.7 (**Text**): the box's parse-and-write seam, reached from the row's `changed` handler and
@@ -398,7 +398,6 @@ pub use window::open_from;
 pub use window::place_line_press;
 pub use window::play_button;
 pub use window::play_tooltip;
-pub use window::policy_is_current;
 pub use window::press_play_cut;
 pub use window::press_review_cuts;
 pub use window::progress_bar;
@@ -424,6 +423,7 @@ pub use window::{new_project_confirm, new_question};
 /// §1's tab row / page stack, and the §1 badges 6/15 doors that read the ⓘ's tooltip, the Outputs
 /// folder button's tooltip, and this window's shell.
 pub use window::{switch_latch, tab_info_parts, view_stack};
+pub use window_policy::derive_owed;
 pub use window_policy::live_session_policy;
 // F3.12: the clamp seam, so a test can run "effects held to the cut as applied" by name and read
 // the same cut state `tests/suite/cut_clamped_to_cut.rs` checks.
@@ -506,7 +506,6 @@ pub use window::press_zoom_item;
 pub use window_insert::{
     answer_logos, close_insert_form, insert_asks_for_test, insert_chosen_with_length, insert_open,
     land_insert_form, logo_asks_for_test, press_insert, press_insert_esc, refresh_insert_button,
-    visible_insert_form,
 };
 // F3.9 Captions proposed by the model: the pass's seams.
 pub use window::run_captions_pass;

@@ -81,7 +81,7 @@ pub fn bounds_in_window_for_test(
     window: &gtk::Widget,
     named: &str,
 ) -> Option<(f64, f64, f64, f64)> {
-    let widget = find_named(window, named)?;
+    let widget = crate::ui::window::find_widget_by_name(window, named)?;
     let rect = widget.compute_bounds(window)?;
     Some((
         rect.x() as f64,
@@ -100,25 +100,4 @@ pub fn is_on_screen_for_test(window: &gtk::Widget, named: &str) -> bool {
     };
     let (win_w, win_h) = (window.width() as f64, window.height() as f64);
     w > 0.0 && h > 0.0 && x >= -0.5 && y >= -0.5 && x < win_w && y < win_h
-}
-
-/// Walk the tree for a widget by the name its builder gave it — the same depth-first walk every door in
-/// `window_doors` uses, kept here because this module is what the bottom-band tests read through.
-fn find_named(window: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if window.widget_name() == name {
-        return Some(window.clone());
-    }
-    for child in window
-        .observe_children()
-        .iter::<glib::Object>()
-        .filter_map(Result::ok)
-    {
-        if let Some(found) = child
-            .downcast_ref::<gtk::Widget>()
-            .and_then(|w| find_named(w, name))
-        {
-            return Some(found);
-        }
-    }
-    None
 }

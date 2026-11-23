@@ -109,7 +109,7 @@ fn check_the_next_press_derives_once(app: &adw::Application) {
         || asked.load(Ordering::SeqCst) >= 1,
     );
     assert!(
-        ui::policy_is_current(CONTEXT),
+        !ui::derive_owed(CONTEXT),
         "after the press the policy answers the context the step is about to use"
     );
     assert_eq!(

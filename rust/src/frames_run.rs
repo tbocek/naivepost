@@ -23,10 +23,12 @@ pub fn stage(project: &Project) -> run_stages::Stage {
         .iter()
         .enumerate()
         .filter(|(_, source)| source.footage)
-        .map(|(index, source)| run_stages::Task {
-            label: format!("framing {}", crate::audio_task::source_lane(&source.path)),
-            program: FRAMES_TASK.to_string(),
-            args: vec![source.path.clone(), index.to_string()],
+        .map(|(index, source)| {
+            run_stages::Task::run_it(
+                &format!("framing {}", crate::audio_task::source_lane(&source.path)),
+                FRAMES_TASK,
+                vec![source.path.clone(), index.to_string()],
+            )
         })
         .collect();
     run_stages::Stage {

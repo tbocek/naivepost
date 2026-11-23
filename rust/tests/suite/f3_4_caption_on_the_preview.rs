@@ -58,7 +58,7 @@ fn f3_4_s4_the_preview_uses_the_shared_fitter() {
     common::pin_private_cwd();
     let words = "Ethereum in one lecture, covering gas, wallets and Layer 2 rollups";
     let effect = caption(words, None);
-    let (box_px, size, lines) = ui::cut_preview_caption::layout(&effect, FIT);
+    let (box_px, size, lines) = crate::common::caption_layout(&effect, FIT);
     let (want_size, want_lines) = fx_text::fit(words, box_px.2, box_px.3);
     assert_eq!(
         size, want_size,
@@ -78,7 +78,7 @@ fn f3_4_s4_the_preview_uses_the_shared_fitter() {
         &format!("{words}, and then a second clause that goes on for a good while"),
         None,
     );
-    let (_, long_size, _) = ui::cut_preview_caption::layout(&longer, FIT);
+    let (_, long_size, _) = crate::common::caption_layout(&longer, FIT);
     assert!(
         long_size < size,
         "a longer caption shrinks to fit: {long_size} vs {size}"
@@ -88,7 +88,7 @@ fn f3_4_s4_the_preview_uses_the_shared_fitter() {
     // rather than answering 0, so a hopeless box still gets a size and overflows visibly. The panel's own height is
     // generous, so this asks about a box measured in units where 7 pt simply cannot sit.
     let tiny = caption(words, Some((0.5, 0.5, 1.0, 1.0)));
-    let (_, tiny_size, _) = ui::cut_preview_caption::layout(&tiny, (6.0, 4.0));
+    let (_, tiny_size, _) = crate::common::caption_layout(&tiny, (6.0, 4.0));
     assert!(
         tiny_size > 0.0,
         "a hopeless box still answers a size, never 0"
@@ -99,7 +99,7 @@ fn f3_4_s4_the_preview_uses_the_shared_fitter() {
     );
 
     // No words, nowhere to draw: `fit` answers 0 and the painter draws nothing rather than a zero-sized glyph run.
-    let (_, empty_size, empty_lines) = ui::cut_preview_caption::layout(&caption("   ", None), FIT);
+    let (_, empty_size, empty_lines) = crate::common::caption_layout(&caption("   ", None), FIT);
     assert_eq!(empty_size, 0.0);
     assert!(empty_lines.is_empty());
 }

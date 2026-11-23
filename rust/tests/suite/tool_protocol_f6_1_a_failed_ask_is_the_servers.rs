@@ -562,22 +562,28 @@ fn f0_7_s3_a_server_that_dies_after_round_one_leaves_the_context_underived() {
 fn f2_14_s2b_a_segments_answer_in_the_reply_is_the_cut() {
     let mut plan = naivepost::tools::cutpass::Plan::new(60.0, 30.0);
     let mut asked = 0;
-    let (finished, ok, logs) = naivepost::ui::cut_suggest_model_run::attempt(
-        "system",
-        "user",
-        &mut plan,
-        30.0,
-        &mut |_: &[Message], _: &[Tool]| {
-            asked += 1;
-            Ok(Turn {
+    let (finished, ok, logs) = {
+        let attempt = naivepost::ui::cut_suggest_model_run::attempt_asking(
+            "system",
+            "user",
+            None,
+            None,
+            &mut plan,
+            30.0,
+            &naivepost::tools::offered(naivepost::roles::Job::ModelCut),
+            &mut |_: &[Message], _: &[Tool]| {
+                asked += 1;
+                Ok(Turn {
                 content:
                     "SEGMENTS {\"segments\":[{\"start\":2,\"end\":16},{\"start\":20,\"end\":36}]}"
                         .to_string(),
                 calls: Vec::new(),
                 finish: false,
             })
-        },
-    );
+            },
+        );
+        (attempt.finished, attempt.ok, attempt.logs)
+    };
     assert_eq!(
         asked, 1,
         "the answer ends the ask, with no nudge to call finish_cut: {logs:?}"
@@ -625,20 +631,27 @@ fn f2_14_s2b_the_segments_answer_is_read_past_its_label_and_fence() {
 fn f2_14_s2b_a_segment_over_a_join_keeps_its_filmed_pieces() {
     let mut plan =
         naivepost::tools::cutpass::Plan::new(140.0, 0.0).with_gaps(vec![(97.2, 99.0)], Vec::new());
-    let (finished, ok, logs) = naivepost::ui::cut_suggest_model_run::attempt(
-        "system",
-        "user",
-        &mut plan,
-        0.0,
-        &mut |_: &[Message], _: &[Tool]| {
-            Ok(Turn {
-                content: "{\"segments\":[{\"start\":61,\"end\":104},{\"start\":105,\"end\":135}]}"
-                    .to_string(),
-                calls: Vec::new(),
-                finish: false,
-            })
-        },
-    );
+    let (finished, ok, logs) = {
+        let attempt = naivepost::ui::cut_suggest_model_run::attempt_asking(
+            "system",
+            "user",
+            None,
+            None,
+            &mut plan,
+            0.0,
+            &naivepost::tools::offered(naivepost::roles::Job::ModelCut),
+            &mut |_: &[Message], _: &[Tool]| {
+                Ok(Turn {
+                    content:
+                        "{\"segments\":[{\"start\":61,\"end\":104},{\"start\":105,\"end\":135}]}"
+                            .to_string(),
+                    calls: Vec::new(),
+                    finish: false,
+                })
+            },
+        );
+        (attempt.finished, attempt.ok, attempt.logs)
+    };
     assert!(finished && ok, "{logs:?}");
     let placed: Vec<(f64, f64)> = plan
         .segments()

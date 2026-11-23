@@ -219,7 +219,7 @@ fn round(app: &adw::Application) {
             "the status line says so"
         );
         assert!(
-            ui::visible_insert_form(&window).is_some(),
+            ui::window_insert::form_drawn(&window),
             "and the form stands open on it"
         );
         assert_eq!(pinned_title(&window), "edit Insert");
@@ -374,7 +374,7 @@ fn round(app: &adw::Application) {
             "the right-click took the overlay out"
         );
         assert!(
-            ui::insert_open().is_none() && ui::visible_insert_form(&window).is_none(),
+            ui::insert_open().is_none() && !ui::window_insert::form_drawn(&window),
             "and closed the form standing on it"
         );
         click(&window, "undo-button");
@@ -447,7 +447,7 @@ fn round(app: &adw::Application) {
         widget(&window, "cut-form-close").emit_by_name::<()>("clicked", &[]);
         settle();
         assert!(ui::insert_open().is_none(), "✕ closed the form");
-        assert!(ui::visible_insert_form(&window).is_none());
+        assert!(!ui::window_insert::form_drawn(&window));
         assert_eq!(cut_now(), placed, "and kept the insert as it was");
         assert_eq!(
             status_text(&window),
@@ -463,7 +463,7 @@ fn round(app: &adw::Application) {
             2,
             "the overlay placed beside the full frame"
         );
-        assert!(ui::visible_insert_form(&window).is_some());
+        assert!(ui::window_insert::form_drawn(&window));
         real_key(&window, "Escape");
         settle();
         assert!(ui::insert_open().is_none(), "Esc closed the form");
@@ -478,14 +478,14 @@ fn round(app: &adw::Application) {
         ui::insert_chosen_with_length(&window, &opaque, 50.0, None);
         settle();
         let standing = cut_now();
-        assert!(ui::visible_insert_form(&window).is_some());
+        assert!(ui::window_insert::form_drawn(&window));
         click(&window, "effect-item-volume");
         assert!(
             widget(&window, "volume-form-Cut").is_visible(),
             "the volume form opened"
         );
         assert!(
-            ui::insert_open().is_none() && ui::visible_insert_form(&window).is_none(),
+            ui::insert_open().is_none() && !ui::window_insert::form_drawn(&window),
             "and the insert form went"
         );
         assert_eq!(cut_now(), standing, "the insert kept as it was");

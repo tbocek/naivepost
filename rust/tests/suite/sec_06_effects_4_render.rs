@@ -138,7 +138,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_a_re_timed_clip_car
         "1× needs no clock filter: {plain}"
     );
     // The sound follows the picture by tempo, reached by chaining what one instance refuses.
-    let sound = render::audio_chain(&clip(1, 4.0, 7.5), &Produce::default(), &[]).join(",");
+    let sound = render::audio_chain(&clip(1, 4.0, 7.5), &Produce::default()).join(",");
     assert_eq!(
         sound.match_indices("atempo=2").count(),
         2,
@@ -153,7 +153,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_the_sound_answer_fo
 ) {
     let mut pitched = clip(1, 2.0, 15.0);
     pitched.fx = vec![speed(0.0, 15.0, 2.0, "pitch")];
-    let sound = render::audio_chain(&pitched, &Produce::default(), &[]).join(",");
+    let sound = render::audio_chain(&pitched, &Produce::default()).join(",");
     assert!(
         sound.contains("asetrate=48000*2"),
         "pitched sound moves the sample rate: {sound}"
@@ -165,7 +165,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_the_sound_answer_fo
 
     let mut muted = clip(1, 2.0, 15.0);
     muted.fx = vec![speed(0.0, 15.0, 2.0, "mute")];
-    let sound = render::audio_chain(&muted, &Produce::default(), &[]).join(",");
+    let sound = render::audio_chain(&muted, &Produce::default()).join(",");
     assert!(
         sound.contains("volume=0"),
         "a muted stretch is silent, not merely quiet: {sound}"
@@ -178,7 +178,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_the_sound_answer_fo
     // `""` is nobody's answer but the default: tempo held, which is the atempo chain and nothing else.
     let mut plain = clip(1, 2.0, 15.0);
     plain.fx = vec![speed(0.0, 15.0, 2.0, "")];
-    let sound = render::audio_chain(&plain, &Produce::default(), &[]).join(",");
+    let sound = render::audio_chain(&plain, &Produce::default()).join(",");
     assert!(
         sound.contains("atempo=2") && !sound.contains("asetrate"),
         "{sound}"
@@ -196,7 +196,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_an_own_clock_run_ge
     let mut own = clip(1, 2.0, 10.0); // 20 s of footage read at 1× under a 10 s picture
     own.fx = vec![speed(0.0, 10.0, 2.0, "own")];
     own.read_head = Some((0.0, 20.0)); // §8: the plan decides the run, not the filter builder
-    let sound = render::audio_chain(&own, &Produce::default(), &[]).join(",");
+    let sound = render::audio_chain(&own, &Produce::default()).join(",");
     // §8 (`the dip half on each side of the join`): each fade is HALF the lane's dip,
     // one at each end of the run, so the join loses 0.15 s in all and not 0.3 s.
     assert!(
@@ -216,7 +216,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_an_own_clock_run_ge
     // A clip nobody re-timed has no seam where its sound rejoins the picture, so it has no dip (the prototype's
     // `audDipChain` answers nothing there). The first rewrite gave it `afade=t=out:st=0`, a fade OUT from its
     // first second, and the clip came out silent after 0.15 s.
-    let plain = render::audio_chain(&clip(1, 1.0, 30.0), &Produce::default(), &[]).join(",");
+    let plain = render::audio_chain(&clip(1, 1.0, 30.0), &Produce::default()).join(",");
     assert_eq!(plain.matches("afade=").count(), 0, "{plain}");
 }
 
@@ -480,7 +480,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s5_one_volume_filter_p
     let mut c = clip(1, 1.0, 30.0);
     c.fx = vec![volume(4.0, 6.0, 0.3), volume(7.0, 6.0, 2.0)];
     c.cues = 2;
-    let sound = render::audio_chain(&c, &Produce::default(), &[]).join(",");
+    let sound = render::audio_chain(&c, &Produce::default()).join(",");
     assert_eq!(
         sound.matches("eval=frame").count(),
         2,
@@ -508,7 +508,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s5_one_volume_filter_p
         text: "a line".into(),
         speech: 3.0,
     }];
-    let voiced = render::audio_chain(&spoken, &Produce::default(), &[]).join(",");
+    let voiced = render::audio_chain(&spoken, &Produce::default()).join(",");
     let cue = voiced.find("eval=frame").unwrap();
     let voice = voiced
         .find("volume=0.22")
@@ -548,8 +548,8 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s6_a_label_renders_not
         "a label changes nothing about the picture"
     );
     assert_eq!(
-        render::audio_chain(&bare, &Produce::default(), &[]),
-        render::audio_chain(&labelled, &Produce::default(), &[]),
+        render::audio_chain(&bare, &Produce::default()),
+        render::audio_chain(&labelled, &Produce::default()),
         "nor about the sound"
     );
 }

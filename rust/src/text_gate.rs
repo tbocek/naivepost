@@ -381,13 +381,15 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
         .enumerate()
         // A clip from elsewhere is not the session's picture: it is not read or described.
         .filter(|(_, source)| source.footage && !source.clip)
-        .map(|(index, source)| crate::run_stages::Task {
-            label: format!(
-                "reading the text of {}",
-                crate::audio_task::source_lane(&source.path)
-            ),
-            program: TEXT_GATE_TASK.to_string(),
-            args: vec![source.path.clone(), index.to_string()],
+        .map(|(index, source)| {
+            crate::run_stages::Task::run_it(
+                &format!(
+                    "reading the text of {}",
+                    crate::audio_task::source_lane(&source.path)
+                ),
+                TEXT_GATE_TASK,
+                vec![source.path.clone(), index.to_string()],
+            )
         })
         .collect();
     crate::run_stages::Stage {

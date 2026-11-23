@@ -31,20 +31,12 @@ pub fn merge_rows(project: &Project) -> Vec<run_stages::Task> {
 
 /// S1's row: place every source and write `offsets.tsv`.
 pub fn placement_row() -> run_stages::Task {
-    run_stages::Task {
-        label: "placing sources".to_string(),
-        program: PLACEMENT_TASK.to_string(),
-        args: Vec::new(),
-    }
+    run_stages::Task::run_it("placing sources", PLACEMENT_TASK, Vec::new())
 }
 
 /// S5-S7's row: merge the timeline, run the marking pass, write `session.txt`.
 pub fn merge_row() -> run_stages::Task {
-    run_stages::Task {
-        label: "merging the timeline".to_string(),
-        program: SESSION_TASK.to_string(),
-        args: Vec::new(),
-    }
+    run_stages::Task::run_it("merging the timeline", SESSION_TASK, Vec::new())
 }
 
 /// The walk's door for the placement row: S1 for the whole session.

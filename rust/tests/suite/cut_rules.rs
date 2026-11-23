@@ -6,7 +6,6 @@
 
 use naivepost::cut::{self, Cut, Fx, Seg};
 use naivepost::cut_copy::footage_stretches;
-use naivepost::cut_rules::{self, Floor};
 use naivepost::cut_screen;
 use naivepost::cut_select::Scope;
 use naivepost::cut_select::Selection;
@@ -173,9 +172,9 @@ fn sec_05_cut_7_rules_s5_a_clip_stays_in_its_recording_and_never_overlaps() {
     assert!(!timeline::spans_overlap((start, 60.0), (10.0, 30.0)));
 
     // Remove takes exactly the selection: its floor is the smallest remainder, not a scene's second.
-    assert_eq!(cut_rules::floor(Floor::Remove), 0.04); // P.eng.minPieceSeconds
-    assert_eq!(cut_rules::floor(Floor::Keep), 1.0); // P.policy.minSceneSeconds
-    assert!(cut_rules::floor(Floor::Remove) < cut_rules::floor(Floor::Keep));
+    assert_eq!(naivepost::cut_select::MIN_SECONDS, 0.04); // P.eng.minPieceSeconds
+    assert_eq!(naivepost::cut_select::MIN_SCENE_SECONDS, 1.0); // P.policy.minSceneSeconds
+    const { assert!(naivepost::cut_select::MIN_SECONDS < naivepost::cut_select::MIN_SCENE_SECONDS) };
 }
 
 // --- bullet 6: a suggestion's shape -----------------------------------------------------------------------------
@@ -320,7 +319,7 @@ fn sec_05_cut_7_rules_s2b_the_two_floors_refuse_different_things() {
         scope: Scope::Footage { row: 0 },
     };
 
-    // A 0.3 s band: too short to be a scene anyone chose to watch, so ＋ Add refuses it at Floor::Keep…
+    // A 0.3 s band: too short to be a scene anyone chose to watch, so ＋ Add refuses it at the scene floor…
     let short = band(10.0, 10.3);
     let added = naivepost::cut_verbs::add(Some(&short), &segs, &[]);
     assert!(
@@ -356,6 +355,6 @@ fn sec_05_cut_7_rules_s2b_the_two_floors_refuse_different_things() {
     );
 
     // And the floors themselves, read through the module that pairs them with their verbs.
-    assert_eq!(cut_rules::floor(Floor::Keep), 1.0); // P.policy.minSceneSeconds
-    assert_eq!(cut_rules::floor(Floor::Remove), 0.04); // P.eng.minPieceSeconds
+    assert_eq!(naivepost::cut_select::MIN_SCENE_SECONDS, 1.0); // P.policy.minSceneSeconds
+    assert_eq!(naivepost::cut_select::MIN_SECONDS, 0.04); // P.eng.minPieceSeconds
 }

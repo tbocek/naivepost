@@ -554,12 +554,7 @@ pub fn start_tick(page: Rc<dyn PreviewPage>) {
             }
             // A pause for a missing take is a dial to a server, so it is handled here and `step` stays testable without a socket.
             let stepped = {
-                let waiting = RUNNING.with(|slot| {
-                    slot.borrow()
-                        .as_ref()
-                        .and_then(|preview| preview.waiting_line())
-                });
-                match waiting {
+                match waiting_on() {
                     Some(line) => match entries.get(line) {
                         Some(entry) => {
                             ask_for_take(page.clone(), &tree, entry, line);

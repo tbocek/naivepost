@@ -654,11 +654,11 @@ fn frame_rate_filter(frame_rate: &str) -> Vec<String> {
     vec![format!("fps=fps={frame_rate}")]
 }
 
-/// S5's audio chain in §B/S5's order: speed → hush → gain cues → seam dips → narration at `P.policy.gameVolume` →
+/// S5's audio chain in §B/S5's order: speed → gain cues → seam dips → narration at `P.policy.gameVolume` →
 /// limiter → format. The `amix` is the narration's mix point and exists only when a line joins; [`audio_graph`] wires the
 /// same steps with labels, and [`voice_chain`] covers what happens before a line joins.
-pub fn audio_chain(clip: &Clip, settings: &Produce, hush: &[(f64, f64)]) -> Vec<String> {
-    let parts = audio_parts(clip, settings, spoken_lines(clip).len(), hush);
+pub fn audio_chain(clip: &Clip, settings: &Produce) -> Vec<String> {
+    let parts = audio_parts(clip, settings, spoken_lines(clip).len());
     let mut chain = parts.head;
     chain.extend(parts.middle);
     if let Some((volume, mix)) = parts.voice_mix {
@@ -680,7 +680,7 @@ struct AudioParts {
     tail: Vec<String>,
 }
 
-fn audio_parts(clip: &Clip, settings: &Produce, voices: usize, hush: &[(f64, f64)]) -> AudioParts {
+fn audio_parts(clip: &Clip, settings: &Produce, voices: usize) -> AudioParts {
     let mut head = Vec::new();
     // Frame-exact clips (§5): the sound starts on the picture's first frame, silence filling a later first sample.
     if clip.frames > 0 {
@@ -688,11 +688,6 @@ fn audio_parts(clip: &Clip, settings: &Produce, voices: usize, hush: &[(f64, f64
     }
     if (clip.rate - 1.0).abs() > f64::EPSILON && clip.read_head.is_none() {
         head.push(render_fx::atempo_chain(clip.rate));
-    }
-    for (from, to) in hush {
-        head.push(format!(
-            "volume=0:eval=frame:enable='between(t,{from:.3},{to:.3})'"
-        ));
     }
     // §4's volume cues: one `volume=<expr>:eval=frame` per cue, chained so overlapping ones multiply, before the narration.
     // A clip with no seam has no dip: `afade=t=out:st=0` on such clips silenced them after 0.15 s.
@@ -847,7 +842,7 @@ fn audio_graph(
         .into_iter()
         .take(clip.voice_files.len())
         .collect();
-    let parts = audio_parts(clip, settings, voices.len(), &[]);
+    let parts = audio_parts(clip, settings, voices.len());
     let mut graph = String::new();
     let mut current = format!("{}:a", clip.sound_input);
     if !pieces.is_empty() {

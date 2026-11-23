@@ -799,17 +799,6 @@ pub fn paint(cr: &cairo::Context, width: f64, height: f64) {
     }
 }
 
-pub fn envelope_attempt(
-    state: &crate::ui::narrate_page::NarrateState,
-) -> Result<(f64, Vec<u8>), String> {
-    let tree = crate::ui::window::narrate_session_tree().ok_or("no session folder open")?;
-    if state.voice == screen::CAPTIONS {
-        return Err("the voice is captions only".to_string());
-    }
-    let (tape, reference) = envelope_sources(&tree, &state.voice);
-    envelope_of(&tree, &tape, &reference)
-}
-
 fn envelope_sources(
     tree: &crate::layout::Tree,
     voice: &str,

@@ -171,7 +171,7 @@ impl Scene {
                 text: "the speaker writes".to_string(),
             },
         ];
-        textfmt::write_events(&events, &tree.events_tsv(DECK)).expect("events.tsv");
+        crate::common::write_events(&events, &tree.events_tsv(DECK)).expect("events.tsv");
         Scene { root, tree }
     }
 

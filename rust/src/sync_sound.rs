@@ -498,11 +498,11 @@ pub fn moved_line(name: &str, reference: &str, offset: f64, how: &Move) -> Strin
 /// nothing (S1).
 pub fn stage(project: &Project) -> run_stages::Stage {
     let tasks = if project.sources.len() >= 2 {
-        vec![run_stages::Task {
-            label: "lining up the recordings".to_string(),
-            program: SYNC_TASK.to_string(),
-            args: Vec::new(),
-        }]
+        vec![run_stages::Task::run_it(
+            "lining up the recordings",
+            SYNC_TASK,
+            Vec::new(),
+        )]
     } else {
         Vec::new()
     };

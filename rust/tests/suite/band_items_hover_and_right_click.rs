@@ -168,7 +168,7 @@ fn image_form_open(window: &adw::ApplicationWindow) -> bool {
 }
 
 fn insert_form_open(window: &adw::ApplicationWindow) -> bool {
-    ui::window_insert::visible_insert_form(window).is_some()
+    ui::window_insert::form_drawn(window)
 }
 
 fn radio(window: &adw::ApplicationWindow, name: &str) -> gtk::CheckButton {

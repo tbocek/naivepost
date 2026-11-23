@@ -900,8 +900,8 @@ fn save_held_narration(held: &narration::Narration, tree: &crate::layout::Tree) 
 }
 
 pub use crate::ui::window_policy::{
-    built_window, derive_policy, live_session_policy, main_window, policy_is_current,
-    set_policy_sender_for_tests, set_session_context,
+    built_window, derive_policy, live_session_policy, main_window, set_policy_sender_for_tests,
+    set_session_context,
 };
 pub(crate) use crate::ui::window_policy::{user_context, wire_settings};
 
@@ -948,7 +948,7 @@ pub use crate::ui::cut_view::{band_clip_boxes_for_test, strip_clip_boxes_for_tes
 
 pub use crate::ui::window_insert::{
     close_insert_form, insert_chosen_with_length, insert_open, land_insert_form, press_insert,
-    press_insert_esc, visible_insert_form,
+    press_insert_esc,
 };
 pub(crate) use crate::ui::window_insert::{
     press_insert_from_button, refresh_insert_button, save_insert_cut,

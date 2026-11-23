@@ -274,14 +274,8 @@ fn sec_06_effects_2_the_lane_and_the_preview_s5_paused_preview() {
 /// layer on the smoothed live clock, and a stop's still borrowed from the scene's own camera.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s6_playing_preview() {
-    // Only the mask over what the finished frame hides, plus titles.
-    assert!(lane::mask_only_while_playing(EffectKind::Zoom));
+    // Only the mask over what the finished frame hides (a zoom's, from its camera: `playing_mask_px`), plus titles.
     for kind in KINDS {
-        assert_eq!(
-            lane::mask_only_while_playing(kind),
-            matches!(kind, EffectKind::Zoom),
-            "{kind:?}"
-        );
         assert_eq!(
             lane::drawn_while_playing(kind),
             matches!(kind, EffectKind::Text | EffectKind::Svg),

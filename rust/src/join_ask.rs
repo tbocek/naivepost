@@ -628,7 +628,7 @@ fn seams_pass(
     pass.by_seams = kept.iter().filter(|keep| !**keep).count();
     // The seconds actually spoken, for F1.11's check that a retake's onset is clear of speech; read off the list the marks came from.
     let spoken: Vec<(f64, f64)> = words.iter().map(|word| (word.start, word.end)).collect();
-    let written: Vec<String> = words.iter().map(|word| word.written.clone()).collect();
+    let written = crate::word_list::written(words);
     let sources: Vec<String> = words.iter().map(|word| word.source.clone()).collect();
     for note in crate::tools::textedit::dedupe_joins(&written, times, &mut kept) {
         pass.logs

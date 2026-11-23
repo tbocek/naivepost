@@ -456,7 +456,10 @@ fn pitch_slider_round(window: &adw::ApplicationWindow, tree: &Tree) {
     // drops the shifted copy and keeps the base. `press_pitch` is what the page's debounced write routes
     // through, so this checks the rule where it lands rather than hoping a 400 ms timer fired inside the
     // test's wait (the drag above already proved the state half: the clamped semitones).
-    let said = naivepost::ui::press_pitch(window, 0.0);
+    let said = naivepost::ui::narrate_page::apply_pitch(
+        window,
+        naivepost::ui::narrate_page::read_state().pitch,
+    );
     assert!(
         said.contains("+6.0 semitones"),
         "the seam repeats the shift: {said}"

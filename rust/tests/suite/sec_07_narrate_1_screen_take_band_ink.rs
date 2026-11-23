@@ -265,17 +265,6 @@ fn round(app: &adw::Application) {
             .expect("the wave cache is folded from the staged decode");
         ui::refresh(&window);
         settle();
-        let peaks = match ui::narrate_band::envelope_attempt(&ui::read_state()) {
-            Ok((hz, peaks)) => {
-                assert!(
-                    hz > 0.0,
-                    "the peaks arrive with their rate: {hz} per second"
-                );
-                peaks
-            }
-            Err(why) => panic!("a staged envelope decodes instead of refusing: {why}"),
-        };
-        assert!(!peaks.is_empty(), "the cache holds peaks to draw");
         // A draw func never decodes (§03-shell §1): the first paint asks a worker for the envelope and says
         // the lane is still being read; the paint after the answer lands draws the wave.
         let (first, fw, fh, _, _) =
@@ -314,10 +303,6 @@ fn round(app: &adw::Application) {
     {
         scratch_root("ink-bare");
         let window = narrate_page(app, base_state());
-        assert!(
-            ui::narrate_band::envelope_attempt(&ui::read_state()).is_err(),
-            "nothing is staged, so the walk refuses rather than answering with an empty wave"
-        );
         // Painting is what turns that refusal into a log line: §1 gives the lane one public sentence, so the
         // specifics have to go to the log or they exist nowhere (§00 failure-is-specific). The paint asks a
         // worker (§03-shell §1), and the reason is logged once, when its answer lands.

@@ -980,7 +980,7 @@ pub fn press_joins(
     if seams.is_empty() {
         // S2: one recording. Still owe the files: the text is the whole session and there are no
         // marks, which is a real answer and not the same as having skipped.
-        let written: Vec<String> = words.iter().map(|word| word.written.clone()).collect();
+        let written = word_list::written(&words);
         let kept: Vec<bool> = vec![true; written.len()];
         if let Err(error) = write_pair(tree, &sources, &written, &kept, &[], &[]) {
             {

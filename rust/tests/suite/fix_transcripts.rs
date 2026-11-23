@@ -173,7 +173,7 @@ fn f1_8_s1_no_transcript_is_nothing_heard_not_a_crash() {
     textfmt::write_lines(&lines(2), &tree.transcript_tsv(BASE)).unwrap();
     assert_eq!(fix::load_transcript(&tree, BASE).unwrap(), lines(2));
 
-    textfmt::write_events(
+    crate::common::write_events(
         &[FrameEvent {
             start: 1.0,
             end: 2.0,

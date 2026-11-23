@@ -82,66 +82,24 @@ pub fn dropped_log(attempt: u32, dropped: usize) -> String {
 pub enum Fault {
     /// A number outside the session — the conversion of it goes in [`past_end_fault`].
     PastEnd(u32),
-    /// Fewer segments than the cut may be made of.
-    TooFew(usize),
-    /// More segments than the cut may be made of.
-    TooMany(usize),
-    /// A segment under the shortest stretch this cut keeps.
-    Short(f64),
+    /// One of `cutpass::cut_problems`' own sentences, which come worst first already.
     Quoted(String),
 }
 
 impl Fault {
-    /// Worse faults first: out of range, then counts, then lengths.
+    /// Worse faults first: out of range, then the check's own, which `cut_problems` returns worst first and the
+    /// stable sort keeps in that order.
     fn rank(&self) -> u8 {
         match self {
             Fault::PastEnd(_) => 0,
-            Fault::TooFew(_) | Fault::TooMany(_) => 1,
-            Fault::Short(_) => 2,
-            // A quoted fault carries its own precedence already: `cut_problems` returns worst-first, and the
-            // stable sort keeps that order among the equals it is joined with.
             Fault::Quoted(_) => 1,
         }
     }
 
     fn said(&self) -> String {
-        use crate::tools::cutpass::{self, Status};
-        let mut status = Status {
-            footage: 600.0,
-            window: (0.0, f64::INFINITY),
-            segments: 0,
-            min_segments: 0,
-            max_segments: usize::MAX,
-            marks_pending: 0.0,
-            dead_air_pending: 0.0,
-            short_scenes: Vec::new(),
-        };
         match self {
             Fault::Quoted(said) => said.clone(),
             Fault::PastEnd(claimed) => past_end_fault(*claimed),
-            Fault::TooFew(got) => {
-                // The low end is the only threshold this variant breaks: `max_segments` and every other window
-                // stay satisfied, so one complaint comes back — with real numbers rather than a sentinel.
-                status.window = cutpass::footage_window(600.0);
-                status.min_segments = got + 1;
-                status.max_segments = usize::MAX;
-                status.segments = *got;
-                cutpass::cut_problems(&status).join("; ")
-            }
-            Fault::TooMany(got) => {
-                // Both count thresholds are compared with `segments`, so the low end is satisfied by raising it
-                // with the high one — otherwise this variant would answer with two complaints about one fault.
-                status.window = cutpass::footage_window(600.0);
-                status.segments = *got;
-                status.min_segments = *got;
-                status.max_segments = got - 1;
-                cutpass::cut_problems(&status).join("; ")
-            }
-            Fault::Short(at) => {
-                // (start, seconds on screen): a stretch under the floor, which is what makes it a fault at all.
-                status.short_scenes = vec![(*at, 0.5)];
-                cutpass::cut_problems(&status).join("; ")
-            }
         }
     }
 }

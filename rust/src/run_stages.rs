@@ -145,13 +145,15 @@ fn speech_stage(project: &Project) -> Stage {
         .sources
         .iter()
         .filter(|source| !source.clip)
-        .map(|source| Task {
-            label: format!(
-                "transcribing {}",
-                crate::audio_task::source_lane(&source.path)
-            ),
-            program: AUDIO_TASK.to_string(),
-            args: vec![source.path.clone(), project.policy.language.value.clone()],
+        .map(|source| {
+            Task::run_it(
+                &format!(
+                    "transcribing {}",
+                    crate::audio_task::source_lane(&source.path)
+                ),
+                AUDIO_TASK,
+                vec![source.path.clone(), project.policy.language.value.clone()],
+            )
         })
         .collect();
     Stage {

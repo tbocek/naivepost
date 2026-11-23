@@ -29,31 +29,9 @@ pub(crate) fn insert_form_box(window: &adw::ApplicationWindow) -> Option<gtk::Bo
         .ok()
 }
 
-pub fn visible_insert_form(window: &adw::ApplicationWindow) -> Option<gtk::Widget> {
-    fn walk(root: &gtk::Widget) -> Option<gtk::Widget> {
-        if root.widget_name() == "insert-form"
-            && root.is_visible()
-            && root.observe_children().n_items() > 0
-        {
-            return Some(root.clone());
-        }
-        for child in root.observe_children().iter::<glib::Object>() {
-            let Ok(child) = child else { continue };
-            let Ok(widget) = child.downcast::<gtk::Widget>() else {
-                continue;
-            };
-            if let Some(found) = walk(&widget) {
-                return Some(found);
-            }
-        }
-        None
-    }
-    walk(window.upcast_ref())
-}
-
 /// Whether `window` drew the insert form now standing: its holder marked shown and filled. Not
-/// [`visible_insert_form`]'s question, which also asks every ancestor and so says no while the page is not on screen.
-fn form_drawn(window: &adw::ApplicationWindow) -> bool {
+/// Is an insert form drawn: its holder shown and filled.
+pub fn form_drawn(window: &adw::ApplicationWindow) -> bool {
     insert_form_box(window)
         .is_some_and(|holder| holder.get_visible() && holder.observe_children().n_items() > 0)
 }

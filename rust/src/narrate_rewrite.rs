@@ -16,16 +16,6 @@ pub fn clips_to_write(
         .collect()
 }
 
-/// How many clips have no line — the count the ⚠ readout ([`crate::narrate_details::stale_mark`])
-/// prints as "N unwritten clips", and what decides whether there is anything to write at all.
-pub fn unwritten(clips: &[(f64, f64)], narration: &Narration) -> usize {
-    clips
-        .iter()
-        .filter(|(start, end)| !narration.has_line(*start, *end))
-        .filter(|(start, end)| !narration.left_silent(*start, *end))
-        .count()
-}
-
 /// The `<why>` of F4.1 S3's log line, `>>> narrate: <why> — writing N clip(s), one LLM call, then
 /// speaking them`. The reader is told why this run is happening, because a rewrite that came from a
 /// toggle reads differently from one forced by a moved cut.

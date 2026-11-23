@@ -1,7 +1,6 @@
 //! F2.7 (Add, Split, Remove, ⌦) — `spec/05-cut.md` F2.7.
 
 use crate::cut::{Fx, Seg};
-use crate::cut_rules::{self, Floor};
 use crate::cut_select::{Scope, Selection, ANY_ROW, MIN_SECONDS};
 
 /// The three F2.7 verbs as (widget name, label, tooltip), in the spec's order. Held here rather than in
@@ -89,7 +88,7 @@ pub fn add(sel: Option<&Selection>, segs: &[Seg], snap_points: &[f64]) -> Outcom
             "\u{ff0b} Add keeps footage \u{2014} the selection is {recording}'s sound"
         ));
     }
-    if band.length() < cut_rules::floor(Floor::Keep) {
+    if band.length() < crate::cut_select::MIN_SCENE_SECONDS {
         // P.policy.minSceneSeconds, read as the KEEP verb's floor: a scene shorter than a second is not
         // something anyone chose to watch.
         return Outcome::Refused(format!(
@@ -105,7 +104,7 @@ pub fn add(sel: Option<&Selection>, segs: &[Seg], snap_points: &[f64]) -> Outcom
         snap_end(band.start, snap_points),
         snap_end(band.end, snap_points),
     );
-    let floor = cut_rules::floor(Floor::Keep);
+    let floor = crate::cut_select::MIN_SCENE_SECONDS;
     let Some((start, end)) = [
         snapped,
         (snapped.0, band.end),
