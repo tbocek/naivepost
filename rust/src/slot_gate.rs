@@ -77,7 +77,6 @@ pub fn hold(url: &str, holder: &str, cancelled: &dyn Fn() -> bool) -> Result<(He
                     crate::ui::window::log_line(&log);
                 }
             }
-            Acquisition::Cancelled => unreachable!("only Gate::cancel_waiting returns this"),
         }
         // The server is busy: a wait, not a failure (§4). ⏹ ends it, and the asker drops its own queue place so the next release does not hand the server to a step that quit.
         if cancelled() {
@@ -154,20 +153,4 @@ pub fn holders(url: &str) -> Vec<String> {
     found
         .map(|gate| gate.lock().expect("the gate").holders())
         .unwrap_or_default()
-}
-
-/// Every server the registry holds a gate for, with who is on it: tells "no such gate" from "gate with nothing held".
-pub fn gates() -> Vec<(String, Vec<String>)> {
-    let map: Vec<(String, Arc<Mutex<Gate>>)> = registry()
-        .lock()
-        .expect("the gate map")
-        .iter()
-        .map(|(url, gate)| (url.clone(), gate.clone()))
-        .collect();
-    map.into_iter()
-        .map(|(url, gate)| {
-            let held = gate.lock().expect("the gate").holders();
-            (url, held)
-        })
-        .collect()
 }

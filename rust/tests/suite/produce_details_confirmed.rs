@@ -327,7 +327,7 @@ fn bare_materials(
         source_file,
         on_recording: true,
         footage_left: &naivepost::produce_render::unknown_footage,
-        filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+        filmed_runs: &[],
         base_of,
         wav_seconds,
         cues,

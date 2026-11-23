@@ -200,10 +200,9 @@ fn widget_check(app: &adw::Application) {
         ui::band_selection_gesture_for_test().expect("the painted band carries a selection drag");
     let geo = Geometry::of();
     println!(
-        "GRIP pps={} origin={} gutter={} first_picture={} row_height={} wave={} rows={}",
+        "GRIP pps={} origin={} first_picture={} row_height={} wave={} rows={}",
         geo.pps,
         geo.origin,
-        geo.gutter,
         geo.bands.first_picture,
         geo.bands.row_height,
         geo.bands.wave_height,

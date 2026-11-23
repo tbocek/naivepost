@@ -839,7 +839,7 @@ fn mats<'a>(cues: exec::Cues) -> exec::Materials<'a> {
         source_file: &any_source,
         on_recording: true,
         footage_left: &render::unknown_footage,
-        filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+        filmed_runs: &[],
         base_of: &|_seg| String::new(),
         wav_seconds: &seconds_2_5,
         cues,

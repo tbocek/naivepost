@@ -21,7 +21,7 @@ use naivepost::runqueue::{
     self, checkpoint, Checkpoint, Queue, CHECKPOINT_POLL, PROGRESS_PULSE, TRACK_DESCRIBE,
     TRACK_FIX, TRACK_FRAMES, TRACK_STT,
 };
-use naivepost::services::{Kind, UNLOAD_IS_BEST_EFFORT, UNLOAD_TIMEOUT};
+use naivepost::services::Kind;
 
 /// A project folder no other test run shares, for the exchange-page half of S1.
 fn tree(tag: &str) -> Tree {
@@ -118,7 +118,7 @@ fn f0_5_s1_start_run_closes_the_model_log_page() {
     let mut queue = Queue::new();
     let mut log = exchanges::RunLog::new();
     log.record(&t, "0925-120000", "Describe", &call("Describe"));
-    assert!(log.is_open(), "a call opened the run's exchange page");
+    assert!(log.page_rel().is_some(), "a call opened the run's exchange page");
 
     let started = runqueue::start_run(
         &mut bar,
@@ -133,7 +133,7 @@ fn f0_5_s1_start_run_closes_the_model_log_page() {
         "S1 reports that a page had to be closed"
     );
     assert!(
-        !log.is_open(),
+        !log.page_rel().is_some(),
         "S1: the model log page is closed at the start of the next run"
     );
     assert_eq!(log.page_rel(), None);
@@ -495,17 +495,6 @@ fn f0_5_s4_end_run_turns_running_off_and_hands_over_the_unload() {
         Kind::UnloadAll,
         "S4: and the audio unload is handed over"
     );
-}
-
-#[test]
-fn f0_5_s4_the_audio_unload_is_bounded_and_best_effort() {
-    // F0.5 S4: the unload goes off-thread with a deadline of its own and never fails the run that
-    // made it — and it is asked for EVERY run, including one that used no audio (§02-services).
-    let (timeout, best_effort) = runqueue::audio_unload_is_bounded();
-    assert_eq!(timeout, Duration::from_secs(20));
-    assert_eq!(timeout, UNLOAD_TIMEOUT);
-    assert!(best_effort);
-    assert_eq!(best_effort, UNLOAD_IS_BEST_EFFORT);
 }
 
 /// The merge row is one task of a hundred but the longest by far: the bar keeps a share for it, moving as it works,

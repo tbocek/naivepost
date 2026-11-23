@@ -130,15 +130,6 @@ pub fn reword() -> Reword {
 
 // ---- S3: Set from image ----------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Chosen {
-    /// Where the copy lives — the app's own images folder ([`images_dir`]), named from the chosen file's stem.
-    pub stored: String,
-    /// The box it is drawn into: the picture's own aspect, scaled to fit [`WIDTH`] wide.
-    pub box_: (u32, u32),
-    pub log: String,
-}
-
 /// The width every thumbnail is drawn at (§08's thumbnail row; see [`crate::render_fx::TIER_SHORT_SIDE`]).
 pub const WIDTH: u32 = 1920;
 

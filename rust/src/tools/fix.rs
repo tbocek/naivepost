@@ -37,11 +37,6 @@ impl Block {
         }
     }
 
-    /// The block as it was handed over, ASR text and all.
-    pub fn lines(&self) -> &[Line] {
-        &self.lines
-    }
-
     /// `fix_line(n, text)` — ok, or an error when `n` is not in this block or the text has a tab.
     pub fn fix_line(&mut self, n: u32, text: &str) -> String {
         if !self.lines.iter().any(|line| line.n == n) {

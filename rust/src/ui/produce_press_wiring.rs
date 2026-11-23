@@ -157,17 +157,6 @@ pub fn export_path(asked: Option<&str>) -> String {
     }
 }
 
-/// **8** ↻ beside Title: the title and the description together; images, instruction and picture stay.
-pub fn reword(window: &adw::ApplicationWindow) -> String {
-    let run = produce_page::press_run();
-    let out = crate::produce_presses::press_reword(
-        &legs(),
-        || with_run(run.as_ref(), crate::ui::produce_languages::reword_half),
-        crate::ui::window::log_line,
-    );
-    land_written(window, out)
-}
-
 /// With no run the press has already refused on its missing cut.
 fn with_run(
     run: Option<&crate::produce_flow::Run>,
@@ -219,37 +208,6 @@ fn project_name() -> String {
         Ok(tree) => tree.name().unwrap_or("naivepost").to_string(),
         Err(_) => "naivepost".to_string(),
     }
-}
-
-/// This page's legs for one press.
-fn legs() -> crate::produce_presses::Legs {
-    let mut pressed = crate::ui::produce_languages::legs(
-        || {
-            produce_page::held_window()
-                .map(|_| {
-                    !crate::ui::window_preview::newest_review_cut()
-                        .segs
-                        .is_empty()
-                })
-                .unwrap_or(false)
-        },
-        // §08 "⤓ Save video and ↻ Transcode both refuse while a render runs": asked of the run bar itself; the
-        // page state's flag was set by nothing but tests.
-        || {
-            produce_page::held_window().is_some_and(|_| {
-                crate::ui::window_doors::running_step() == Some(crate::run::Step::Produce)
-            })
-        },
-        produce_page::container_word,
-    );
-    // This page reports its own reprint passes; the F5.6 words half counts its own elsewhere.
-    pressed.count_prints = true;
-    // §F5.7: ↻ over the thumbnail clears `own`, in the held state and in `publish.json`, so the picture is the app's again.
-    pressed.clear_own = Box::new(|| {
-        produce_page::clear_own_thumbnail();
-        Ok(())
-    });
-    pressed
 }
 
 /// What a press's legs read off the window, taken before the press walks on its worker (§03-shell §1).

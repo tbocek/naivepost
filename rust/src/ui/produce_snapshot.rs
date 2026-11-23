@@ -19,7 +19,6 @@ pub struct Snapshot {
     pub cut: Cut,
     /// S3's lines: `narrate/narration.json`, in playing order.
     pub lines: Vec<Entry>,
-    pub settings: crate::project::Produce,
     pub sources: Vec<crate::project::Source>,
     /// The session's aligned words (F1.13's list), which §F5.4 S1 reads for a clip's own speech.
     pub session_words: Vec<Word>,
@@ -34,19 +33,12 @@ pub struct Snapshot {
     pub recordings: Vec<crate::timeline::Recording>,
     /// S3's publish state, and S4's distinction: `None` = nothing was ever written.
     pub publish: Option<Publish>,
-    /// The page's own thumbnail rows, merged into the held publish state by [`publish_of`].
-    pub publish_written: bool,
     /// The session's language as the press found it (§1's "own language never translated"), read on the window
     /// thread because the render's worker holds no window session (§03-shell §1).
     pub session_language: String,
 }
 
 impl Snapshot {
-    /// The cut's aspect, the frame shape §S3's "aspect" means.
-    pub fn aspect(&self) -> String {
-        self.cut.aspect.clone()
-    }
-
     /// Seconds of footage still there past the end of `seg` (F4.3: "grow the clip, ≤ 4 s, NEVER PAST THE
     /// FOOTAGE"). A clip in no filmed run, or a session with no tape, answers through
     pub fn footage_left(&self, seg: &crate::cut::Seg) -> f64 {
@@ -69,14 +61,10 @@ impl Snapshot {
 pub fn gather(
     tree: &Tree,
     cut: &Cut,
-    settings: &crate::project::Produce,
     project: &Project,
     recordings: &[crate::timeline::Recording],
     page_publish: Publish,
 ) -> Snapshot {
-    let written = !page_publish.frames.is_empty()
-        || !page_publish.title.trim().is_empty()
-        || !page_publish.prompt.trim().is_empty();
     Snapshot {
         tree: tree.clone(),
         cut: cut.clone(),
@@ -84,7 +72,6 @@ pub fn gather(
         lines: crate::narration::load(tree)
             .map(|n| n.entries)
             .unwrap_or_default(),
-        settings: settings.clone(),
         sources: project.sources.clone(),
         // S3's publish state: the PAGE's rows, merged over what a previous step wrote ([`publish_of`]).
         session_words: crate::word_list::load(tree)
@@ -102,8 +89,6 @@ pub fn gather(
         filmed_runs: crate::timeline::filmed_runs(recordings),
         recordings: recordings.to_vec(),
         publish: Some(page_publish),
-        // S4's three shapes turn on whether anything was ever written; the page's rows answer that directly.
-        publish_written: written,
         session_language: project.policy.language.value.clone(),
     }
 }

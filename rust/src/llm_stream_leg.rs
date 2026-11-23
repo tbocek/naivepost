@@ -43,13 +43,6 @@ impl Delta {
         text
     }
 
-    /// The words carried by whatever sits in `pending` plus `tail`, if the stream ends there. §1's EOF rule: a
-    /// partial is the answer, so a connection dying mid-sentence still puts its last words on the page.
-    pub fn finish(&mut self, tail: &[u8]) -> String {
-        self.pending.push_str(&String::from_utf8_lossy(tail));
-        self.take_line()
-    }
-
     /// One line out of `pending` and into the decoder.
     fn take_line(&mut self) -> String {
         let line = std::mem::take(&mut self.pending);

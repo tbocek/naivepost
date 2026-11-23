@@ -298,19 +298,6 @@ pub fn running_step() -> Option<crate::run::Step> {
             .and_then(|bar| bar.borrow().running.as_ref().map(|run| run.step))
     })
 }
-/// The marking pass the LIVE session runs under — the same field `▶` reads when it decides whether
-/// F1.9's retake pass or F1.10's joins pass speaks.
-pub fn marking_pass(_window: &adw::ApplicationWindow) -> MarkingPass {
-    WINDOW_PAGE
-        .with(
-            |WindowPage {
-                 play_session: slots,
-                 ..
-             }| slots.borrow().last().cloned(),
-        )
-        .map(|session| session.borrow().policy.marking_pass.value)
-        .unwrap_or(MarkingPass::Retakes)
-}
 /// Move the live session's marking pass, as saving a project that names Joins would.
 pub fn set_marking_pass(pass: MarkingPass) {
     if let Some(session) = WINDOW_PAGE.with(

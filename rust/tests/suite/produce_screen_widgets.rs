@@ -133,7 +133,6 @@ fn published() -> ui::produce_page::ProduceState {
         frame_rate: of("Frame rate"),
         audio: of("Audio"),
         clips: 7,
-        seconds: 254.0,
         title: "a talk about pipes".to_string(),
         ..Default::default()
     }

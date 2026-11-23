@@ -1296,3 +1296,32 @@ pub fn effects_on_band(window: &adw::ApplicationWindow) -> Vec<usize> {
         })
         .collect()
 }
+
+/// A render stamp's input for one camera that never moved: no rows, no shifts, no placements.
+pub static NO_ROWS: std::collections::BTreeMap<String, i32> = std::collections::BTreeMap::new();
+pub static NO_SHIFT: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
+
+/// A step's call for one model, the way a test looks one up (the app only ever walks the whole list).
+pub trait CallOf {
+    fn of(&self, model: &str) -> Option<&naivepost::model_calls::Call>;
+}
+
+impl CallOf for naivepost::model_calls::Summary {
+    fn of(&self, model: &str) -> Option<&naivepost::model_calls::Call> {
+        self.calls.iter().find(|call| call.model == model)
+    }
+}
+
+/// A line's take as a test asks for it (the app matches `Outcome::Take` itself): its path, or none.
+pub trait TakeWav {
+    fn wav(&self) -> Option<&std::path::Path>;
+}
+
+impl TakeWav for naivepost::narrate_tts::Outcome {
+    fn wav(&self) -> Option<&std::path::Path> {
+        match self {
+            naivepost::narrate_tts::Outcome::Take(file) => Some(file),
+            naivepost::narrate_tts::Outcome::Refused(_) => None,
+        }
+    }
+}

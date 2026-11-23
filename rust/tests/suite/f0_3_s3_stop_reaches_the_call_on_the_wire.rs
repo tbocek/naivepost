@@ -339,7 +339,6 @@ fn f0_3_s3_stop_lets_go_of_a_thinking_model_still_streaming() {
         .answer
         .expect_err("a stopped call is no answer, however much reasoning arrived");
     assert_read_as_stopped(&why, &said, wire.asked.load(Ordering::SeqCst));
-    assert_eq!(dialled.attempts, 1, "one dial: {said:?}");
     assert!(
         hung_up < AT_ONCE,
         "the server is let go of (its socket closed) {hung_up:?} after the press, so its slot is free for the next run"

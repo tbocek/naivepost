@@ -502,8 +502,6 @@ pub fn stage(project: &Project) -> run_stages::Stage {
             label: "lining up the recordings".to_string(),
             program: SYNC_TASK.to_string(),
             args: Vec::new(),
-            already_done: false,
-            session: None,
         }]
     } else {
         Vec::new()

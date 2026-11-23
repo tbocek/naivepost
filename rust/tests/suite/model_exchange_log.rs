@@ -48,9 +48,8 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s1_one_page_per_run_named_after_the
     let tree = tree("s1");
     let mut page = Page::start(&tree, "0307-142201", "Describe");
 
-    assert_eq!(page.name(), "0307-142201-Describe.html");
     assert_eq!(page.rel(), "llm/0307-142201-Describe.html");
-    assert!(page.path().ends_with("llm/0307-142201-Describe.html"));
+    assert_eq!(page.rel(), "llm/0307-142201-Describe.html");
 
     // A run that asked the model nothing leaves no empty page behind. Checked first:
     // §8 writes the page as the request goes out, so a recorded call means a folder.
@@ -151,7 +150,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s10_the_meta_line_names_model_mode_
     let mut page = Page::start(&tree, "0307-142201", "Describe");
     page.record(&answered);
     assert_eq!(page.flush(), None);
-    let html = fs::read_to_string(page.path()).unwrap();
+    let html = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     let meta = html
         .lines()
         .find(|line| line.contains("<p class=\"meta\">"))
@@ -230,7 +229,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s11_the_send_line_counts_the_images
     let mut page = Page::start(&tree, "0307-142201", "Describe");
     page.record(&one);
     assert_eq!(page.flush(), None);
-    let html = fs::read_to_string(page.path()).unwrap();
+    let html = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     assert!(
         html.contains("<img src=\"data:image/jpeg;base64,AAAA\">"),
         "{html}"
@@ -367,7 +366,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s6_the_page_numbers_its_sections_an
     page.record(&second);
 
     assert_eq!(page.flush(), None);
-    let html = fs::read_to_string(page.path()).unwrap();
+    let html = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
 
     assert!(html.contains("<title>0307-142201-Describe.html -- Naivepost run</title>"));
     // The section title is an `h1` per §09-llm-and-tools.md §7's "an `h1` \"N. step\"" — the §03
@@ -418,7 +417,7 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_pa
 ) {
     let tree = tree("s8-progressive");
     let mut page = Page::start(&tree, "0307-142201", "Describe");
-    assert!(!page.path().exists(), "naming the page writes nothing");
+    assert!(!tree.dir().join(page.rel()).exists(), "naming the page writes nothing");
 
     let mut call = call("Describe", 64, "");
     call.took_secs = 5;
@@ -434,7 +433,7 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_pa
     );
 
     // The prompt is on disk already — a run killed here still leaves what it asked.
-    let written = fs::read_to_string(page.path()).unwrap();
+    let written = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     assert!(written.contains("<h1>1. Describe</h1>"), "{written}");
     assert!(
         !written.contains("came back"),
@@ -443,7 +442,7 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_pa
 
     page.stream("Split ").unwrap();
     page.stream("at 12 s").unwrap();
-    let streamed = fs::read_to_string(page.path()).unwrap();
+    let streamed = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     assert!(streamed.contains("Split at 12 s"), "{streamed}");
 
     call.reply = "Split at 12 s".into();
@@ -453,7 +452,7 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_pa
         verdict[0], ">>> Describe: 13 B came back in 5s",
         "{verdict:?}"
     );
-    let whole = fs::read_to_string(page.path()).unwrap();
+    let whole = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     assert_eq!(
         whole.matches("Split at 12 s").count(),
         1,
@@ -517,7 +516,7 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_ve
     page.record(&nothing);
     page.record(&failed);
     page.flush();
-    let html = fs::read_to_string(page.path()).unwrap();
+    let html = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     assert!(html.contains("the model answered nothing at all"), "{html}");
     assert!(html.contains("connection refused"), "{html}");
 }

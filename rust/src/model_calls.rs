@@ -134,10 +134,6 @@ impl Summary {
         out
     }
 
-    /// The call for one model, if this step makes any.
-    pub fn of(&self, model: &str) -> Option<&Call> {
-        self.calls.iter().find(|call| call.model == model)
-    }
 }
 
 /// A call whose flags come from §2's two tables rather than being typed here.

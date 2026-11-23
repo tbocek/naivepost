@@ -332,13 +332,6 @@ pub fn firefox_verdict(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
-    pub name: String,
-    pub ok: bool,
-    pub why: String,
-}
-
 /// No Save button (§5): the file is written 600 ms after the last keystroke and again on close if owed, so screen and disk never differ.
 pub const CONF_SAVE_WAIT: Duration = Duration::from_millis(600);
 

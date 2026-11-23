@@ -40,14 +40,6 @@ fn tier_other(short_side: i32, short_leg: i32, long_leg: i32) -> i32 {
     ((short_side as i64 * long_leg as i64) / short_leg.max(1) as i64) as i32
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Picture {
-    pub from: f64,
-    pub to: f64,
-    pub rate: f64,
-    pub setpts: Option<String>,
-}
-
 /// S1 (`the middle carries the rate (setpts=PTS/rate)`): a stretch at 1× needs no filter.
 pub fn setpts(rate: f64) -> Option<String> {
     if rate == 1.0 {

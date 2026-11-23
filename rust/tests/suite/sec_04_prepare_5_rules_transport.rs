@@ -423,7 +423,7 @@ fn sec_04_prepare_5_rules_b7_a_finished_event_log_survives_the_next_play() {
     let before = survivors(&tree);
     let unarmed = prepare_run::begin(&project, &tree);
     assert!(
-        matches!(&unarmed, prepare_run::Start::Started { cleared, .. } if cleared.quiet()),
+        matches!(&unarmed, prepare_run::Start::Started { cleared, .. } if prepare_run::clear_lines(cleared).is_empty()),
         "a press with no stop behind it clears nothing"
     );
     assert_eq!(
@@ -435,7 +435,7 @@ fn sec_04_prepare_5_rules_b7_a_finished_event_log_survives_the_next_play() {
     stop_legs::arm_describe_restart();
     let armed = prepare_run::begin(&project, &tree);
     assert!(
-        matches!(&armed, prepare_run::Start::Started { cleared, .. } if !cleared.quiet()),
+        matches!(&armed, prepare_run::Start::Started { cleared, .. } if !prepare_run::clear_lines(cleared).is_empty()),
         "after a stop inside Describe the press starts it over"
     );
     let left = survivors(&tree);

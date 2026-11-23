@@ -169,19 +169,21 @@ fn f1_4_s1_out_of_memory_halves_the_limit_and_never_goes_under_twenty_seconds() 
 fn f1_4_s2_a_file_that_fits_is_one_request() {
     let (_root, tree) = project("s2-one");
     let mut agent = Box_::new(0);
-    let outcome = asr::run(&tree, SOURCE, 40.0, "nemotron-asr", "en", &[], |file| {
+    asr::run(&tree, SOURCE, 40.0, "nemotron-asr", "en", &[], |file| {
         agent.ask(file)
     })
     .expect("one request");
 
     assert_eq!(agent.calls(), vec!["c00.wav".to_string()]);
-    assert_eq!(outcome.chunks.len(), 1);
-    assert_eq!((outcome.chunks[0].s, outcome.chunks[0].e), (0.0, 40.0));
+    // asrchunks.json says which seconds each request covered.
+    let chunks = requests::read_chunks(&tree, SOURCE).unwrap();
+    assert_eq!(chunks.len(), 1);
+    assert_eq!((chunks[0].s, chunks[0].e), (0.0, 40.0));
 
     // Just over the ceiling is two even pieces rather than a full one and a runt.
     let (_root, tree) = project("s2-two");
     let mut agent = Box_::new(0);
-    let outcome = asr::run(&tree, SOURCE, 360.0, "nemotron-asr", "en", &[], |file| {
+    asr::run(&tree, SOURCE, 360.0, "nemotron-asr", "en", &[], |file| {
         agent.ask(file)
     })
     .expect("two requests");
@@ -189,7 +191,11 @@ fn f1_4_s2_a_file_that_fits_is_one_request() {
         agent.calls(),
         vec!["c00.wav".to_string(), "c01.wav".to_string()]
     );
-    let edges: Vec<f64> = outcome.chunks.iter().flat_map(|c| [c.s, c.e]).collect();
+    let edges: Vec<f64> = requests::read_chunks(&tree, SOURCE)
+        .unwrap()
+        .iter()
+        .flat_map(|c| [c.s, c.e])
+        .collect();
     assert_eq!(edges.len(), 4);
     assert_eq!(edges[0], 0.0);
     assert_eq!(*edges.last().unwrap(), 360.0);

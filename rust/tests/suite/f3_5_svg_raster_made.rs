@@ -290,13 +290,6 @@ fn round(app: &adw::Application) {
             1,
             "one file, one raster — a second placement costs no ffmpeg"
         );
-        let mut cache = fx_svg::Rasters::default();
-        cache.done_with(&file, Path::new("x.png"));
-        assert_eq!(
-            cache.len(),
-            1,
-            "one entry per file, the invariant §A.5 states"
-        );
         RAN_ONCE.store(true, Ordering::SeqCst);
 
         // --- 5: the REAL widget shows the picture. A form opened BEFORE the raster arrived is pushed the picture

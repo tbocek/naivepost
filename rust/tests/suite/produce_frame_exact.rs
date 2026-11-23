@@ -277,7 +277,7 @@ fn f5_2_s5_the_video_is_as_long_as_the_cut_and_in_sync() {
             words: &|_c| Vec::new(),
             translate: refuse,
             probe: &|_f| None,
-            filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+            filmed_runs: &[],
             base_of: &|_s| "cam".to_string(),
         };
         let plan = exec::plan(&run, &tree, &mats);

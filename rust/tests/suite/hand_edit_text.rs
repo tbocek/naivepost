@@ -13,6 +13,22 @@ use naivepost::wave::Wave;
 
 const HZ: f64 = 200.0;
 
+
+/// How many words of the text were never said, as the app says it: in its log line, none when it says nothing.
+fn never_said(outcome: &edit::Outcome) -> usize {
+    outcome
+        .logs
+        .iter()
+        .find_map(|line| {
+            line.strip_prefix("!!! text edit: ")?
+                .split(' ')
+                .next()?
+                .parse()
+                .ok()
+        })
+        .unwrap_or(0)
+}
+
 fn temp(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "naivepost-handedit-{tag}-{}-{}.naivepost",
@@ -123,7 +139,7 @@ fn f1_12_s1_join_marks_left_in_the_text_are_not_read_as_words() {
     let marked = edit::remake(MARKED, &words(&WORDS), &times(10), |_| None);
     assert_eq!(marked.dropped, 3, "the three the |cut 3| marker stands for");
     assert_eq!(
-        marked.extra, 0,
+        never_said(&marked), 0,
         "a marker is a mark, never a never-said word"
     );
     assert!(!marked.refused, "3 of 10 is under the ceiling");
@@ -146,7 +162,7 @@ fn f1_12_s1_join_marks_removed_leaves_the_same_marks_as_keeping_them() {
         |_| None,
     );
     assert_eq!(marked.dropped, plain.dropped);
-    assert_eq!(marked.extra, plain.extra);
+    assert_eq!(never_said(&marked), never_said(&plain));
     assert_eq!(
         marked.marks.len(),
         plain.marks.len(),
@@ -256,7 +272,7 @@ fn f1_12_s2_two_words_deleted_become_one_stretch_with_no_model() {
 
     assert!(!outcome.refused);
     assert_eq!(outcome.dropped, 2);
-    assert_eq!(outcome.extra, 0);
+    assert_eq!(never_said(&outcome), 0);
     assert_eq!(outcome.marks.len(), 1);
     let mark = &outcome.marks[0];
     assert_eq!((mark.s, mark.e), (6.0, 7.9));
@@ -311,7 +327,7 @@ fn f1_12_s2_a_word_that_was_never_said_is_left_out_with_a_warning() {
         |_| None,
     );
 
-    assert_eq!(outcome.extra, 1);
+    assert_eq!(never_said(&outcome), 1);
     assert_eq!(outcome.dropped, 0, "nothing spoken was lost by the typing");
     assert!(outcome.marks.is_empty());
     assert!(outcome.logs.contains(&"!!! text edit: 1 word(s) in the text were never said -- left out, there is no sound for them".to_string()), "{:?}", outcome.logs);
@@ -669,7 +685,7 @@ fn f1_12_s2_a_never_said_word_survives_the_disk_path() {
     set_stamp(&tree.final_txt(), 0);
 
     let outcome = edit::before_cut(&tree, &[SRC.to_string()]).expect("the edited text is newer");
-    assert_eq!(outcome.extra, 1, "one word nobody spoke");
+    assert_eq!(never_said(&outcome), 1, "one word nobody spoke");
     // P.machine.retakeCeil = 0.4: with the typo left out, one of ten went, nowhere near the ceiling.
     assert!(
         !outcome.refused,

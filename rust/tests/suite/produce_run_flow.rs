@@ -227,7 +227,6 @@ fn f5_1_s3_the_snapshot_carries_the_page_s_effect_list_and_frame_shape() {
     let snap = naivepost::ui::produce_snapshot::gather(
         &tree,
         &cut,
-        &Default::default(),
         &project_with_footage(),
         &recordings,
         Default::default(),
@@ -243,7 +242,7 @@ fn f5_1_s3_the_snapshot_carries_the_page_s_effect_list_and_frame_shape() {
         asked[0].kind, "zoom",
         "and is the cut's own effect: {asked:?}"
     );
-    assert_eq!(snap.aspect(), "9:16", "and so is its aspect");
+    assert_eq!(snap.cut.aspect, "9:16", "and so is its aspect");
     assert_eq!(
         snap.src_shape,
         (1080, 1920),
@@ -270,7 +269,6 @@ fn f5_1_s3_the_snapshot_carries_the_page_s_effect_list_and_frame_shape() {
     let bare = naivepost::ui::produce_snapshot::gather(
         &tree,
         &cut,
-        &Default::default(),
         &project_with_footage(),
         &[],
         Default::default(),
@@ -298,7 +296,6 @@ fn f5_1_s3_the_run_carries_the_session_s_narration_lines() {
         naivepost::ui::produce_snapshot::gather(
             tree,
             &cut,
-            &Default::default(),
             &project_with_footage(),
             &[],
             Default::default(),
@@ -392,7 +389,6 @@ fn f5_1_s4_the_words_half_works_from_the_page_s_publish_state() {
     let snap = naivepost::ui::produce_snapshot::gather(
         &tree,
         &cut_two(),
-        &Default::default(),
         &project_with_footage(),
         &[],
         held.clone(),

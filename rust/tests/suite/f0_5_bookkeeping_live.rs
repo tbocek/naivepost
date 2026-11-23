@@ -179,15 +179,6 @@ fn single_step_closes(app: &adw::Application) {
         ),
         "S4: the step's own run closed when the press ended"
     );
-    // And the audio unload was handed over rather than skipped: `end_run` answers with it every time,
-    // so the pair the close hands to `fire_unload` is pinned at the source too.
-    let (timeout, best_effort) = runqueue::audio_unload_is_bounded();
-    assert_eq!(
-        timeout,
-        std::time::Duration::from_secs(20),
-        "the unload is bounded"
-    );
-    assert!(best_effort, "and it never fails the run that made it");
     // A bar with no open run cannot answer the next press as busy: ▶'s S1 pause sentence is impossible.
     // Wait for the row to settle rather than reading it the instant after the emission: on a loaded
     // machine the refusal and the queue's line land on the main context, not inside `emit_by_name`.

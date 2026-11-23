@@ -25,10 +25,6 @@ pub enum Field {
     /// The `src` key: an svg's file.
     Source,
     Cam,
-    /// F3.13 (new): an audio shift's seconds.
-    Delay,
-    /// F3.13 (new): an audio shift's reach — every scene of its camera, or one.
-    Global,
 }
 
 /// §06-effects#1-record — does this kind read this field? §1 is normative for the answer and this function is
@@ -48,7 +44,6 @@ pub fn uses(kind: EffectKind, field: Field) -> bool {
         F::Words => matches!(kind, K::Text | K::Label),
         F::Source => matches!(kind, K::Svg),
         F::Cam => matches!(kind, K::Zoom | K::AudioShift),
-        F::Delay | F::Global => matches!(kind, K::AudioShift),
     }
 }
 
@@ -62,17 +57,6 @@ pub const LINEAR_EASE: &str = "";
 /// number, which plays the picture at its own clock while the seconds run out.
 pub fn is_stop(fx: &Fx) -> bool {
     fx.effect_kind() == Some(EffectKind::Speed) && fx.rate == 0.0
-}
-
-/// §06-effects#1-record (`sound answer "" / pitch / own / scene / mute`): what a rate does with the clip's
-/// sound. `Default` is the empty string — say nothing and the clip keeps its own sound at the new rate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Snd {
-    Default,
-    Pitch,
-    Own,
-    Scene,
-    Mute,
 }
 
 /// §06-effects#1-record (`gain … linear`): the loudest a volume effect may ask for. `// P.eng.maxGain`, read

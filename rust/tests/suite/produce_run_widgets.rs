@@ -199,7 +199,6 @@ fn produce_window(app: &adw::Application, project: &Project, cut: &Cut) -> adw::
     // Publish the page's own state the way a flow does, so `clips` and the readouts match the cut.
     let mut state = ui::produce_page::read_state();
     state.clips = cut.segs.len();
-    state.seconds = 20.0;
     ui::produce_page::set_state(state);
     ui::produce_page::refresh(&window);
     settle();
@@ -261,9 +260,9 @@ fn stale_stamp(tree: &Tree) {
         voice: "",
         fx: &[],
         shape: (1920, 1080),
-        rows: &naivepost::produce_stamp::NO_ROWS,
-        shift: &naivepost::produce_stamp::NO_SHIFT,
-        placed: &naivepost::produce_stamp::NO_SHIFT,
+        rows: &crate::common::NO_ROWS,
+        shift: &crate::common::NO_SHIFT,
+        placed: &crate::common::NO_SHIFT,
     };
     produce_stamp::write_stamp(tree, &input.stamp_rolled(tree, None)).expect("stale stamp written");
 }
@@ -392,9 +391,9 @@ fn run_round(app: &adw::Application) {
             // never match and the press would ask to overwrite instead of skipping.
             fx: &cut.fx,
             shape: (1920, 1080),
-            rows: &naivepost::produce_stamp::NO_ROWS,
-            shift: &naivepost::produce_stamp::NO_SHIFT,
-            placed: &naivepost::produce_stamp::NO_SHIFT,
+            rows: &crate::common::NO_ROWS,
+            shift: &crate::common::NO_SHIFT,
+            placed: &crate::common::NO_SHIFT,
         };
         let hash = input.stamp_rolled(&tree, None);
         produce_stamp::write_stamp(&tree, &hash).expect("stamp written");

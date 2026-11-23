@@ -31,16 +31,6 @@ impl Page {
         }
     }
 
-    /// Its place in [`crate::PAGES`], which is the order the tabs are in.
-    pub fn index(self) -> usize {
-        match self {
-            Self::Prepare => 0,
-            Self::Cut => 1,
-            Self::Narrate => 2,
-            Self::Produce => 3,
-        }
-    }
-
     pub fn all() -> [Page; 4] {
         [Self::Prepare, Self::Cut, Self::Narrate, Self::Produce]
     }

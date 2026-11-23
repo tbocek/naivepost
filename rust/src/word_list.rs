@@ -379,8 +379,6 @@ pub fn row(project: &crate::project::Project) -> Option<crate::run_stages::Task>
         label: "building the word list".to_string(),
         program: WORDS_TASK.to_string(),
         args: Vec::new(),
-        already_done: false,
-        session: None,
     })
 }
 

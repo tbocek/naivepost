@@ -35,8 +35,6 @@ pub fn placement_row() -> run_stages::Task {
         label: "placing sources".to_string(),
         program: PLACEMENT_TASK.to_string(),
         args: Vec::new(),
-        already_done: false,
-        session: None,
     }
 }
 
@@ -46,8 +44,6 @@ pub fn merge_row() -> run_stages::Task {
         label: "merging the timeline".to_string(),
         program: SESSION_TASK.to_string(),
         args: Vec::new(),
-        already_done: false,
-        session: None,
     }
 }
 

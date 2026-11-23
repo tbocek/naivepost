@@ -158,16 +158,6 @@ impl Subprocesses {
         self.pids.push(pid);
     }
 
-    /// How many children are outstanding.
-    pub fn len(&self) -> usize {
-        self.pids.len()
-    }
-
-    /// Whether anything is registered. Required beside `len`.
-    pub fn is_empty(&self) -> bool {
-        self.pids.is_empty()
-    }
-
     pub fn kill_all(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.pids)
     }

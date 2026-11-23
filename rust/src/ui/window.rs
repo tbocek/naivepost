@@ -64,7 +64,7 @@ pub(crate) use crate::ui::window_session::{holder_children_named, session_reads,
 
 pub use crate::ui::window_selection::{
     apply_mix, clear_selection, clear_selection_button, drag_held_band, draw_selection,
-    live_form_answer_is_undo, live_form_refused, nudge_held_effect, nudge_selection,
+    live_form_answer_is_undo, nudge_held_effect, nudge_selection,
     press_band_esc, press_edit_effect, press_effect_bar, press_fx_lane, pressed_surface,
     preview_playhead, preview_volume, remove_effect_at, remove_held_effect, select_surface,
     selection, selection_gesture, selection_readout, selection_surface, selection_verbs,
@@ -962,7 +962,7 @@ pub const STRIP_WIDTH: i32 = 480;
 
 pub(crate) use crate::ui::window_narrate::live_project;
 pub use crate::ui::window_narrate::{
-    narrate_pulsed, narrate_script_loaded, narrate_session_tree, narrate_stage, narrate_stages,
+    narrate_session_tree, narrate_stage,
     narrate_wrote, press_narrate_run, pull_half_typed, refuse_narrate_run, set_narrate_script,
     set_narrate_script_slow, set_status_line,
 };
@@ -1072,7 +1072,7 @@ pub(crate) use crate::ui::window_doors::{find_switcher, find_widget_by_name};
 pub use crate::ui::window_project::{
     add_chooser_shown_count, add_files, last_ask, last_open_ask_for_test, name_chosen,
     new_project_confirm, new_project_dialog, new_question, open_folder, open_from,
-    reset_add_chooser_shown, OPEN_STOP_FIRST,
+    OPEN_STOP_FIRST,
 };
 pub(crate) use crate::ui::window_project::{
     remember_opened, wire_add, wire_new, wire_open, wire_rescan, NEW_TIP, OPEN_TIP, RESCAN_TIP,

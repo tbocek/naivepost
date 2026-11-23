@@ -846,7 +846,6 @@ pub fn legs(
                 .filter(|text| !text.trim().is_empty())
                 .collect(),
         }),
-        instruction: Box::new(move || crate::ui::produce_page::read_state().instruction),
         // §S3: a press with no run in front of it still reads the record on disk, which is what
         // "the page left it" means.
         print: print_leg(stored_title_band(), || {

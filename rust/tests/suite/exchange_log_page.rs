@@ -61,7 +61,7 @@ fn call(step: &str, text_bytes: usize, reply: &str) -> Call {
 fn sec_09_llm_and_tools_7_exchange_log_s1_one_page_per_run_and_one_page_outside_a_run() {
     let first_tree = tree("s1");
     let mut log = exchanges::RunLog::new();
-    assert!(!log.is_open());
+    assert!(!log.page_rel().is_some());
     assert_eq!(log.page_rel(), None);
     assert!(
         !first_tree.dir().join("llm").exists(),
@@ -75,7 +75,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s1_one_page_per_run_and_one_page_outside_
         "Describe",
         &call("Describe", 32, "described"),
     );
-    assert!(log.is_open());
+    assert!(log.page_rel().is_some());
     assert_eq!(
         log.page_rel().as_deref(),
         Some("llm/0307-142201-Describe.html")
@@ -121,7 +121,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s1_one_page_per_run_and_one_page_outside_
         log.reset().as_deref(),
         Some("llm/0307-142201-Describe.html")
     );
-    assert!(!log.is_open());
+    assert!(!log.page_rel().is_some());
 
     // The next call is a new run: its own page, named after ITS first step, with the link again.
     let tree2 = tree("s1b");
@@ -249,7 +249,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s3_meta_line_pending_then_outcome() {
     let t = tree("s3");
     let mut page = Page::start(&t, "0307-142201", "Cut");
     page.begin(&c);
-    let opened = fs::read_to_string(page.path()).unwrap();
+    let opened = fs::read_to_string(t.dir().join(page.rel())).unwrap();
     assert!(opened.contains(REPLY_PENDING), "{opened}");
     assert!(
         !opened.contains("the slide changed"),
@@ -259,7 +259,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s3_meta_line_pending_then_outcome() {
     page.stream("partial").unwrap();
     done.reply = "cut at 12 s".into();
     page.complete(&done);
-    let closed = fs::read_to_string(page.path()).unwrap();
+    let closed = fs::read_to_string(t.dir().join(page.rel())).unwrap();
     assert!(closed.contains("cut at 12 s"), "{closed}");
     assert!(!closed.contains(REPLY_PENDING), "{closed}");
 }
@@ -411,12 +411,12 @@ fn sec_09_llm_and_tools_7_exchange_log_s6_written_at_send_streamed_into_an_open_
 ) {
     let t = tree("s6");
     let mut page = Page::start(&t, "0307-142201", "Cut");
-    assert!(!page.path().exists(), "naming the page writes nothing");
+    assert!(!t.dir().join(page.rel()).exists(), "naming the page writes nothing");
 
     let mut c = call("Cut", 64, "");
     c.took_secs = 5;
     page.begin(&c);
-    let sent = fs::read_to_string(page.path()).unwrap();
+    let sent = fs::read_to_string(t.dir().join(page.rel())).unwrap();
     assert!(
         sent.contains(&"x".repeat(64)),
         "the prompt is on disk before any reply: {sent}"
@@ -426,7 +426,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s6_written_at_send_streamed_into_an_open_
     // The streamed reply grows inside a `<pre>`, not loose in the section.
     page.stream("Split ").unwrap();
     page.stream("at 12 s").unwrap();
-    let streaming = fs::read_to_string(page.path()).unwrap();
+    let streaming = fs::read_to_string(t.dir().join(page.rel())).unwrap();
     let open = streaming
         .rfind("<pre>")
         .expect("an open pre holds the stream");
@@ -442,7 +442,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s6_written_at_send_streamed_into_an_open_
 
     // Model text is escaped on the way in: a tag arrives as text, never as markup.
     page.stream("<b>bold</b>").unwrap();
-    let escaped = fs::read_to_string(page.path()).unwrap();
+    let escaped = fs::read_to_string(t.dir().join(page.rel())).unwrap();
     assert!(escaped.contains("&lt;b&gt;"), "{escaped}");
     assert!(
         !escaped.contains("<b>bold</b>"),
@@ -454,7 +454,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s6_written_at_send_streamed_into_an_open_
     let verdict = page.complete(&c);
     // The send line was said when the request opened; the answer starts with the verdict.
     assert_eq!(verdict[0], ">>> Cut: 13 B came back in 5s", "{verdict:?}");
-    let whole = fs::read_to_string(page.path()).unwrap();
+    let whole = fs::read_to_string(t.dir().join(page.rel())).unwrap();
     assert_eq!(
         whole.matches("Split at 12 s").count(),
         1,

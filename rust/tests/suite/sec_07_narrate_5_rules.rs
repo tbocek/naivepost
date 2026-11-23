@@ -190,7 +190,9 @@ fn sec_07_narrate_5_rules_a_blank_line_offers_no_take() {
     );
 
     // A real wav on disk for the written line.
-    let key = naivepost::narration::key_for(&spoken, Some(&leg::voice()));
+    // The voice the page published, which the take is keyed to.
+    leg::set_voice("narrator");
+    let key = naivepost::narration::key_for(&spoken, Some("narrator"));
     let wav = naivepost::narrate_tts::take_path(&tree, &key);
     std::fs::create_dir_all(wav.parent().expect("tts/ has a parent")).expect("tts/");
     std::fs::write(&wav, b"stub wav bytes").expect("a take on disk");

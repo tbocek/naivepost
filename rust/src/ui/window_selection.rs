@@ -665,15 +665,6 @@ pub fn live_form_answer_is_undo(_window: &adw::ApplicationWindow) -> bool {
     )
 }
 
-/// F3.8 S5: a refused answer wrote nothing, so it gives the Undo entry back.
-pub fn live_form_refused() {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             live_form: cell, ..
-         }| cell.borrow_mut().refusal_resets(),
-    );
-}
-
 /// F2.6 S1: a press on the effects lane, the only ground that refuses a selection. With an effect in hand it PUTS IT DOWN; otherwise nothing. No band is drawn, so the selection stays.
 pub fn press_fx_lane(window: &adw::ApplicationWindow) -> cut_select::FxLanePress {
     let answer = cut_select::fx_lane_press(crate::ui::cut_hand::held_effect().is_some());

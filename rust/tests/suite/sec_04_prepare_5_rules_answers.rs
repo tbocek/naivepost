@@ -235,7 +235,6 @@ fn sec_04_prepare_5_rules_b3_a_join_answer_can_only_delete() {
     // A kept join keeps every shown word: the pass's other answer is to change nothing.
     let mut kept = textedit::Join::new(&before, &after);
     kept.keep_join();
-    assert!(kept.kept(), "keep_join is the no-change answer");
     assert_eq!(
         kept.dropped_count(Side::Before),
         0,

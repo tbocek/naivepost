@@ -94,7 +94,6 @@ pub struct Outcome {
     pub marks: Vec<Retake>,
     pub logs: Vec<String>,
     pub dropped: usize,
-    pub extra: usize,
     pub refused: bool,
 }
 
@@ -107,10 +106,7 @@ pub fn remake<'a>(
     mut edge_of: impl FnMut(f64) -> Option<&'a Edges>,
 ) -> Outcome {
     let (kept, extra) = keep_mask(words, &text_words(text));
-    let mut out = Outcome {
-        extra,
-        ..Default::default()
-    };
+    let mut out = Outcome::default();
     out.logs.push(EDITED_NOTE.to_string());
     if extra > 0 {
         out.logs.push(format!(

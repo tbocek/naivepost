@@ -46,15 +46,6 @@ pub enum RunOutcome {
     },
 }
 
-impl RunOutcome {
-    pub fn answered(&self) -> bool {
-        !matches!(
-            self,
-            RunOutcome::Failed { .. } | RunOutcome::Unreached { .. }
-        )
-    }
-}
-
 /// The whole marking pass with the wire in it: §S2 brief, §S3 pooled calls, §S4 check against the words, §S5 edges and merge, §S6 ceiling, §S7 file and log line.
 /// Every line goes to `log`, oldest first. A wire failure is reported per run and the pass still owes `retakes.tsv`, which tells Cut the pass ran.
 pub fn run_pass(

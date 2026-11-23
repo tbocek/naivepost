@@ -141,7 +141,7 @@ fn f5_2_s5_burned_in_subtitles_are_on_the_picture() {
         words: &|_c| spoken.clone(),
         translate: refuse,
         probe: &|_f| None,
-        filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+        filmed_runs: &[],
         base_of: &|_s| "cam".to_string(),
     };
     let plan = exec::plan(&run, &tree, &mats);

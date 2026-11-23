@@ -109,7 +109,6 @@ fn f0_7_s2_the_produce_press_derives_on_a_worker_and_renders_after() {
         ui::seed_review_cut(&cut);
         let mut state = ui::produce_page::read_state();
         state.clips = 1;
-        state.seconds = 10.0;
         ui::produce_page::set_state(state);
         ui::produce_page::refresh(&window);
         common::settle();

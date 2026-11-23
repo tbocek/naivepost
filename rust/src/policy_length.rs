@@ -11,11 +11,6 @@ pub struct Reading {
 }
 
 impl Reading {
-    /// The 0 = none answer with nothing claimed: no length, nothing to say.
-    pub const NONE: Reading = Reading {
-        seconds: crate::tools::cutpass::NO_TARGET,
-        mentioned: false,
-    };
 }
 
 /// Spelled number words, lower case, as they appear inside a length phrase ("twenty minutes", "two hours").

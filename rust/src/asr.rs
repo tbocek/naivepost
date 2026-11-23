@@ -192,7 +192,6 @@ pub struct Piece {
 pub struct Outcome {
     pub logs: Vec<String>,
     pub steps: Vec<String>,
-    pub chunks: Vec<Chunk>,
     pub text: String,
     pub words: Vec<Word>,
 }
@@ -301,7 +300,6 @@ where
     Ok(Outcome {
         logs,
         steps,
-        chunks: rows,
         text,
         words,
     })

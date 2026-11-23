@@ -276,7 +276,6 @@ pub(crate) fn snapshot_run(
     let snap = crate::ui::produce_snapshot::gather(
         &session_tree(),
         cut,
-        settings,
         project,
         &crate::ui::cut_folds::page_recordings(),
         crate::ui::produce_snapshot::publish_of_state(s),

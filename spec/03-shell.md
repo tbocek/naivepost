@@ -116,7 +116,7 @@ flowchart LR
   classDef done fill:#e3f1e6,stroke:#2e7d32,color:#1a1a1a
 ```
 
-S1 `start_run`: running, flags cleared, fresh cancel context, queue reset (also closes the model log page), controls, log expanded. S2 Each stage, on the run queue: `job(track, name, phase, of)`, `push(track, n, kind)`, per task `take(track)` (also for tasks skipped as their output exists), `prog(track, fraction, text)`, `done(track, share)`. S3 Between subprocesses: `checkpoint()` (pause polls every 200 ms; stop returns the stop error). S4 `end_run`: running off, controls, audio models unloaded off-thread.
+S1 `start_run`: running, flags cleared, fresh cancel context, queue reset (also closes the model log page), controls, log expanded. S2 Each stage, on the run queue: `job(track, name, phase, of)`, `push(track, n, kind)`, per task `take(track)`, `prog(track, fraction, text)`, `done(track, share)`. S3 Between subprocesses: `checkpoint()` (pause polls every 200 ms; stop returns the stop error). S4 `end_run`: running off, controls, audio models unloaded off-thread.
 
 ## 3. Projects
 

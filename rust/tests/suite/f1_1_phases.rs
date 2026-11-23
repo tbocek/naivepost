@@ -39,8 +39,6 @@ fn noop_task(label: &str) -> Task {
         label: label.to_string(),
         program: "/bin/true".to_string(),
         args: vec![],
-        already_done: false,
-        session: None,
     }
 }
 
@@ -230,7 +228,7 @@ fn f1_1_s6_the_walk_puts_each_stage_in_its_slice() {
     );
     assert_eq!(
         drive,
-        naivepost::run_stages::Drive::Done { ran: 2, skipped: 0 }
+        naivepost::run_stages::Drive::Done { ran: 2 }
     );
     // The last stage walked was frames, whose slice re-seeded the queue at ingest's base; its own half
     // finished inside that slice, so the bar reads as ingest done — partway up the run, not a full bar.

@@ -39,11 +39,6 @@ pub fn stage(project: &Project) -> Stage {
                 source.path.clone(),
                 index.to_string(),
             ],
-            already_done: false,
-            // The window's own project folder, handed over by [`run_stages::plan`] through
-            // [`run_stages::Task::session`]; a split that wrote into the launcher's folder would split
-            // the wrong session.
-            session: None,
         })
         .collect();
     Stage {

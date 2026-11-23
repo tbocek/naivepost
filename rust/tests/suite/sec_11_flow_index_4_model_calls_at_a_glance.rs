@@ -9,6 +9,7 @@
 //! `tests/suite/sec_11_flow_index_2_tab_states_wire.rs` uses, because every window here shares process state
 //! (the settings file, the log, the LLM address).
 
+use crate::common::CallOf;
 use crate::suite::captions_wire_harness as harness;
 
 use crate::common;

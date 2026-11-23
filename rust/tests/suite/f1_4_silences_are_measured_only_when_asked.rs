@@ -32,10 +32,8 @@ fn f1_4_s2_the_quiet_stretches_are_measured_once_and_only_when_asked() {
     let ran = dir.join("ran.txt");
     let quiet = QuietStretches::new(counting_ffmpeg(&dir, &ran), dir.join("voice16k.wav"));
     assert_eq!(runs(&ran), 0, "made, not measured");
-    assert!(!quiet.measured());
     assert!(quiet.get().is_empty(), "the stand-in reports no silence");
     assert_eq!(runs(&ran), 1, "the first asker measures");
     let _ = quiet.get();
     assert_eq!(runs(&ran), 1, "the second asker reads the same measurement");
-    assert!(quiet.measured());
 }

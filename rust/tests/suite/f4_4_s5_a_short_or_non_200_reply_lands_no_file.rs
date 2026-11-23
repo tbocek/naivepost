@@ -2,6 +2,7 @@
 //! confident its status, files nothing; a non-200 files nothing; a real reply lands at
 //! `narrate/tts/‹hash›.wav` holding the bytes that crossed the wire. One scenario per binary.
 
+use crate::common::TakeWav;
 use crate::suite::speak_tts_wire_harness as harness;
 
 use harness::*;

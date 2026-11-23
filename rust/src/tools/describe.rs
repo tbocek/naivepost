@@ -49,11 +49,6 @@ impl Batch {
         self
     }
 
-    /// The frames of this batch, as the request stamped them.
-    pub fn frames(&self) -> &[f64] {
-        &self.frames
-    }
-
     pub fn record_event(&mut self, frame: usize, text: &str, calm: bool) -> String {
         // A frame named by its stamped second ("frame": 1680 for "[+1680.0s] FRAME 1 of 4") is that frame: the number is
         // out of the batch's 1..=n, so it cannot be mistaken for one (10-interview, the chunk at 1680 s).
@@ -179,9 +174,6 @@ impl Batch {
 
     pub const SAME_WITHOUT_HISTORY: &'static str = "Calm; same view.";
 
-    pub fn interval(&self) -> f64 {
-        self.interval
-    }
 }
 
 pub const SPEECH_HEADINGS: [&str; 3] = [
@@ -239,15 +231,6 @@ pub enum MissingReason {
     NoEvent,
     /// The batch's first frame, left "same" with no history to be the same as.
     FirstFrameWithNoHistory,
-}
-
-/// Where one prose line's offset landed on the batch.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Placement {
-    /// Some frame was within half an interval; `frame` is 1-based and `drift` how far off it was.
-    Frame { frame: usize, at: f64, drift: f64 },
-    /// No frame was close enough to be meant.
-    TooFar(f64),
 }
 
 pub fn is_same(text: &str) -> bool {

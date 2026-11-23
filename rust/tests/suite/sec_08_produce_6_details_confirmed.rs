@@ -16,7 +16,6 @@ use naivepost::narration::Entry;
 use naivepost::produce_details as details;
 use naivepost::produce_exec as exec;
 use naivepost::produce_flow as flow;
-use naivepost::produce_plan_logs as plan_logs;
 use naivepost::produce_render as render;
 use naivepost::project::{Produce, Publish};
 
@@ -293,7 +292,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_an_i
         Vec::new(),
         Vec::new(),
         // No tape at all under the card: what it keeps is silence.
-        plan_logs::NO_TAPE,
+        &[],
         false,
     );
     assert!(
@@ -487,7 +486,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_a_wa
         words: &|_c| Vec::new(),
         translate: static_refuse(),
         probe: &|_f| None,
-        filmed_runs: plan_logs::NO_TAPE,
+        filmed_runs: &[],
         base_of: &|_s| "cam0.mp4".to_string(),
     };
     let plan = exec::plan(&run, &tree, &mats);

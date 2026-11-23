@@ -28,10 +28,6 @@ pub struct Doors<'a> {
     pub exists: &'a dyn Fn(&str) -> bool,
 }
 
-/// A caller with no tape: no spans, so every clip sits on no recording and each missing-recording sentence is
-/// readable in the log.
-pub const NO_TAPE: &[(f64, f64)] = &[];
-
 /// The seconds the clip keeps when its tape gives out, or `None` when nothing is shortened: the filmed run the
 /// clip starts in ends before the clip does. A clip in no run is not "shortened" (the no-recording sentence
 /// refused it). Comparing with the tape left AFTER the clip's end (F4.3's grow bound) wrongly shortened clips.

@@ -43,7 +43,6 @@ pub struct ProduceState {
     pub mono: bool,
     pub blurred_edges: bool,
     pub clips: usize,
-    pub seconds: f64,
     pub to_speak: usize,
     pub publish_written: bool,
     pub session_language: String,
@@ -53,8 +52,6 @@ pub struct ProduceState {
     /// Separate recordings mixed into each clip's own sound, by base name (the Inputs tooltip).
     pub mixed_recordings: Vec<String>,
     pub voice: String,
-    pub out_files: usize,
-    pub out_bytes: u64,
     pub base_shape: Option<(u32, u32)>,
     /// The finished video's shape; `(0, 0)` means none known yet: no guessed shape, which would draw a needless crop box.
     pub video_shape: (u32, u32),
@@ -583,7 +580,6 @@ pub fn load_page(tree: &crate::layout::Tree) -> ProduceState {
         mono: p.mono,
         blurred_edges: p.blurred_edges,
         clips: clips.len(),
-        seconds: crate::cut_screen::cut_seconds(&cut),
         session_language: language_name(&project.policy.language.value),
         cut_line: match (clips.first(), clips.last()) {
             (Some(first), Some(last)) => format!(

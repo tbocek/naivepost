@@ -529,14 +529,14 @@ pub(crate) fn wire_play(
                             tail(false, None);
                             return;
                         }
-                        let drive = crate::run_stages::Drive::Done { ran: 0, skipped: 0 };
+                        let drive = crate::run_stages::Drive::Done { ran: 0 };
                         crate::run_stages::say_outcome(&drive, ui::log_line);
                         tail(true, refusal);
                     },
                 );
                 return;
             }
-            let drive = crate::run_stages::Drive::Done { ran: 0, skipped: 0 };
+            let drive = crate::run_stages::Drive::Done { ran: 0 };
             crate::run_stages::say_outcome(&drive, ui::log_line);
         }
         tail(matches!(pressed, run::Pressed::Started { .. }), refusal);

@@ -23,8 +23,6 @@ fn marker_task(dir: &std::path::Path, name: &str) -> Task {
         label: format!("task {name}"),
         program: "/bin/sh".to_string(),
         args: vec!["-c".to_string(), format!("touch {}", stamp.display())],
-        already_done: false,
-        session: None,
     }
 }
 
@@ -51,7 +49,7 @@ fn f0_5_s2_drive_runs_job_push_take_prog_done_in_that_order() {
     let mut queue = Queue::new();
     let mut procs = Subprocesses::default();
     let drive = run_stages::drive_walk(&stages, &mut queue, || false, || false, |_| {}, &mut procs);
-    assert_eq!(drive, run_stages::Drive::Done { ran: 2, skipped: 0 });
+    assert_eq!(drive, run_stages::Drive::Done { ran: 2 });
     // Both tasks really ran: their marker files exist.
     assert!(dir.join("one.ran").exists(), "the first task spawned");
     assert!(dir.join("two.ran").exists(), "the second task spawned");
@@ -65,34 +63,6 @@ fn f0_5_s2_drive_runs_job_push_take_prog_done_in_that_order() {
         1.0,
         "a finished stage fills its half of the bar"
     );
-}
-
-/// S2's parenthetical: a task skipped because its output exists is TAKEN anyway, or the bar stalls
-/// at the resume point forever.
-#[test]
-fn f0_5_s2_a_task_skipped_for_existing_output_is_taken_too() {
-    let dir = scratch("skipped");
-    let mut first = marker_task(&dir, "fresh");
-    let second = Task::already_there("already on disk");
-    let stages = vec![Stage {
-        track: TRACK_FRAMES,
-        name: "frames",
-        phase: 1,
-        of: 1,
-        kind: "frame",
-        tasks: vec![first.clone(), second],
-    }];
-    let mut queue = Queue::new();
-    let mut procs = Subprocesses::default();
-    let drive = run_stages::drive_walk(&stages, &mut queue, || false, || false, |_| {}, &mut procs);
-    assert_eq!(drive, run_stages::Drive::Done { ran: 1, skipped: 1 });
-    let track = queue.track(TRACK_FRAMES);
-    assert_eq!(track.queued, 2, "both were pushed");
-    assert_eq!(
-        track.taken, 2,
-        "the already-done task was taken as well — that is the stall fix"
-    );
-    let _ = &mut first;
 }
 
 /// S3: the checkpoint is asked before EVERY task, so a stop set after the first one leaves the rest
@@ -167,7 +137,7 @@ fn f0_5_s3_a_pause_polls_and_then_runs() {
     let started = Instant::now();
     let drive = run_stages::drive_walk(&stages, &mut queue, paused, || false, |_| {}, &mut procs);
     let waited = started.elapsed();
-    assert_eq!(drive, run_stages::Drive::Done { ran: 1, skipped: 0 });
+    assert_eq!(drive, run_stages::Drive::Done { ran: 1 });
     assert!(
         waited >= CHECKPOINT_POLL,
         "a parked run waited at least one 200 ms poll, it waited {waited:?}"
@@ -443,8 +413,6 @@ fn a_row_that_errors_under_stop_is_a_stop_not_a_failure() {
             label: "row".to_string(),
             program: program.to_string(),
             args: Vec::new(),
-            already_done: false,
-            session: None,
         }],
     };
     let asked = std::cell::Cell::new(0);

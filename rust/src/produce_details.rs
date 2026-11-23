@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use crate::produce_render as render;
 use crate::produce_screen as screen;
 use crate::project::{self, Produce, Subtitles};
 use crate::render_fx;
@@ -12,8 +11,6 @@ use crate::tools;
 pub const DRIFT_SECONDS: f64 = 0.05;
 
 pub const BOUNDS_TOLERANCE_SECONDS: f64 = 0.05;
-
-pub const DRAG_MIN_PX: f64 = 8.0;
 
 pub const DESCRIPTION_HEADING_CHARS: usize = 40;
 
@@ -87,8 +84,6 @@ pub fn bounds_match(line_s: f64, line_e: f64, clip_s: f64, clip_e: f64) -> bool 
 pub fn drifts(planned: f64, actual: f64) -> bool {
     (planned - actual).abs() >= DRIFT_SECONDS
 }
-
-pub const SCRATCH: &str = render::SCRATCH;
 
 pub fn card_copy(card_file: &str) -> String {
     let name = card_file.rsplit('/').next().unwrap_or(card_file);
@@ -320,10 +315,6 @@ pub const REQUEST_NO_IMAGES_LOG: &str = "    publish: drawn from the instruction
 
 pub fn already_drawn(both_files: bool, stamp_matches: bool) -> bool {
     both_files && stamp_matches
-}
-
-pub fn youtube_title_redraws_picture() -> bool {
-    false
 }
 
 pub const TEXT_CHIP_HINT: &str = "Printed to fill the box you marked \u{2014} a longer line comes out smaller, and Enter starts a new line.";

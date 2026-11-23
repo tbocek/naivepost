@@ -551,10 +551,6 @@ impl History {
         self.snapshots.len()
     }
 
-    pub fn current(&self) -> Snapshot {
-        self.snapshots[self.at].clone()
-    }
-
     /// The number of the step on screen. A drag's later moves ([`History::amend`]) stay that step; every new step
     /// gets a number no step had before, so the same cut reached again is not taken for an older step.
     pub fn mark(&self) -> u64 {

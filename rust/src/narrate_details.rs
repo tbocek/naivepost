@@ -10,9 +10,6 @@
 
 use crate::tools::mm_ss;
 
-/// P.eng.narrationMaxExtendSeconds: how long past its own end a line may still be speaking when the cut moves on; [`crate::narrate_preview::tick`] owns the value.
-pub const MAX_EXTEND_SECONDS: f64 = crate::narrate_preview::MAX_EXTEND_SECONDS;
-
 /// P.machine.refWantSeconds: the length the automatic reference pick aims for, and the mark a hand-picked band is judged against in [`commit_status`].
 /// Kept out of [`crate::params::narrate`] on purpose (§07-narrate#4 lists it among values a rule does not read yet).
 pub const REFERENCE_WANTED_SECONDS: f64 = 14.0;

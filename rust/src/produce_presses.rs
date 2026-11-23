@@ -23,8 +23,6 @@ pub struct Legs {
     /// Whether a render is running right now. A copy taken mid-render is a short video that looks done.
     pub rendering: Box<dyn Fn() -> bool>,
     pub words_of: WordsOf,
-    /// The edit instruction the picture is drawn from. Empty is refused rather than sent.
-    pub instruction: Box<dyn Fn() -> String>,
     /// Print one pass of words onto the picture. Costs a decode, never a GPU run.
     pub print: Box<upload::PrintWords>,
     /// ffmpeg for ↻ Transcode. argv-shaped, like [`crate::produce_tag_page::MakePoster`].

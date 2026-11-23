@@ -12,6 +12,7 @@
 //! One shared `ENV` guard: `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working folder belong to the
 //! process and cargo runs these as threads, so exactly one test may hold them at a time.
 
+use crate::common::CallOf;
 use std::collections::BTreeMap;
 use std::net::TcpListener;
 use std::path::PathBuf;

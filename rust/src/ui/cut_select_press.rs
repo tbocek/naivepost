@@ -17,8 +17,6 @@ pub struct Geometry {
     pub pps: f64,
     /// Scroll into the timeline, px (`cut_view::origin`).
     pub origin: f64,
-    /// The §B gutter: the left strip of name plates, which is not tape.
-    pub gutter: f64,
     /// The press bands the painter's own row arithmetic produces (`cut_tracks::bands_for`).
     pub bands: crate::cut_select::SurfaceBands,
     /// Rows the page draws, so `surface_at` knows where the last row ends.
@@ -37,7 +35,6 @@ impl Geometry {
         Geometry {
             pps: scene.pps,
             origin: scene.origin,
-            gutter: cut_view::gutter_px(),
             bands: cut_tracks::bands_for(crate::fx_lane::row_count(&cut_.fx)),
             row_count: timeline::row_count(&cut_folds::page_recordings(), &cut_),
             span: cut_tracks::band_span(&scene),

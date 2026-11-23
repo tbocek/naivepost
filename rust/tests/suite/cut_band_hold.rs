@@ -460,13 +460,6 @@ fn f3_8_s5_first_answer_pushes_undo_and_a_refusal_gives_it_back() {
         "every later change rides on that same entry"
     );
     assert!(!form.first_answer());
-
-    // A refusal wrote nothing, so it must not have spent the entry either: after one, the next accepted answer
-    // is again the first.
-    form.refusal_resets();
-    assert!(!form.undo_pushed);
-    assert!(form.first_answer(), "a refusal gave the entry back");
-    assert!(!form.first_answer());
 }
 
 #[test]

@@ -265,10 +265,6 @@ impl Watch {
     }
 }
 
-pub fn blame(ran_for: u64, quiet: u64, ever_arrived: bool) -> String {
-    blame_at(ran_for, quiet, ever_arrived, STALL_MINUTES * 60)
-}
-
 pub fn blame_at(ran_for: u64, quiet: u64, ever_arrived: bool, bound_seconds: u64) -> String {
     let stall = duration_spelling(bound_seconds);
     if !ever_arrived {
@@ -289,8 +285,6 @@ pub enum Acquisition {
     Waiting {
         log: String,
     },
-    /// ⏹ ended the wait before a slot came free.
-    Cancelled,
 }
 
 /// One model's slots and who holds them — first come first served.
@@ -404,11 +398,6 @@ impl Gate {
         self.queue.retain(|waiting| waiting != step);
         self.spoke.remove(step);
         self.queue.len() < before
-    }
-
-    /// Who is queued, front first — the order they will be admitted in.
-    pub fn waiting(&self) -> Vec<String> {
-        self.queue.clone()
     }
 
     fn waiting_log(&mut self, step: &str) -> String {

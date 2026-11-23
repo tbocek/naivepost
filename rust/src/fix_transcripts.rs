@@ -64,10 +64,6 @@ pub struct Source {
 }
 
 impl Source {
-    /// The last second of this recording on the session clock.
-    pub fn end(&self) -> f64 {
-        self.start + self.duration
-    }
 }
 
 /// S1: every source's first second on the session clock.

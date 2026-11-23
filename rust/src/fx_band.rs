@@ -145,10 +145,6 @@ impl LiveForm {
         true
     }
 
-    /// F3.8 S5 (§A.9 "refusals reset that"): a refused answer gives the Undo entry back, since it wrote nothing.
-    pub fn refusal_resets(&mut self) {
-        self.undo_pushed = false;
-    }
 }
 
 /// F3.8 S5 (`every keystroke lands after a debounce`): has `pending_ms` since the last keystroke reached [`DEBOUNCE_MS`]?

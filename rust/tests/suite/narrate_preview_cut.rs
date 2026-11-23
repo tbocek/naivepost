@@ -395,7 +395,6 @@ fn f4_5_s8_the_composed_press_answers_pause_refusal_or_a_start_second() {
         !paused.playing(),
         "a pause leaves the preview not running -- the state stored must go false"
     );
-    assert_eq!(paused.refused(), None, "pausing is not a refusal");
 
     // No clips at all: the whole answer is the sentence, verbatim.
     let empty = view::press_picture(false, &[], None, &covered());
@@ -404,8 +403,8 @@ fn f4_5_s8_the_composed_press_answers_pause_refusal_or_a_start_second() {
         view::Pressed::Refused(view::NOTHING_TO_PREVIEW.to_string())
     );
     assert_eq!(
-        empty.refused(),
-        Some("nothing to preview yet \u{2014} cut some clips first"),
+        view::NOTHING_TO_PREVIEW,
+        "nothing to preview yet \u{2014} cut some clips first",
         "S1's sentence is the string the status line gets"
     );
     assert!(!empty.playing());
@@ -414,7 +413,6 @@ fn f4_5_s8_the_composed_press_answers_pause_refusal_or_a_start_second() {
     let from_line = view::press_picture(false, &clips, Some(35.0), &covered());
     assert_eq!(from_line, view::Pressed::Playing { from: 35.0 });
     assert!(from_line.playing(), "this press leaves the preview running");
-    assert_eq!(from_line.refused(), None);
 
     // No line chosen: the cut's own start, which is the first kept clip's `s`.
     let from_top = view::press_picture(false, &clips, None, &covered());
@@ -428,8 +426,8 @@ fn f4_5_s8_the_composed_press_answers_pause_refusal_or_a_start_second() {
         view::Pressed::Refused(view::NO_RECORDING_AT_START.to_string())
     );
     assert_ne!(
-        off_recording.refused(),
-        Some(view::NOTHING_TO_PREVIEW),
+        view::NO_RECORDING_AT_START,
+        view::NOTHING_TO_PREVIEW,
         "an uncovered cue is not the same complaint as no clips"
     );
     assert!(

@@ -158,10 +158,6 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// The step names in command order; a test pins the walk's order with this.
-    pub fn steps(&self) -> Vec<&'static str> {
-        self.commands.iter().map(|c| c.step).collect()
-    }
 }
 
 /// The file the mux writes before it is moved over `video`: `final.muxing.<ext>`, the same ending so ffmpeg picks the

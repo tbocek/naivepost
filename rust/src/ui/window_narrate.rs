@@ -201,21 +201,6 @@ pub fn set_narrate_script(reply: &[(u32, f64, &str, &str)]) {
     );
 }
 
-/// Whether a scripted narration reply is loaded, so a test can assert ▶ reads the script.
-pub fn narrate_script_loaded() -> bool {
-    !WINDOW_PAGE.with(
-        |WindowPage {
-             narrate_script: cell,
-             ..
-         }| cell.borrow().is_empty(),
-    ) || WINDOW_PAGE.with(
-        |WindowPage {
-             slow_narrate_script: cell,
-             ..
-         }| cell.borrow().is_some(),
-    )
-}
-
 /// F4.1's body for THIS window and the live session's project; both doors come through here. The run's
 /// ending is applied when its worker answers ([`run_narrate_with`]); this returns a refusal's sentence, or empty.
 pub(crate) fn run_narrate_on(window: &adw::ApplicationWindow, reply: NarrateReply) -> String {
@@ -379,19 +364,6 @@ pub(crate) fn run_narrate_with(
         return said;
     }
     ui::log_line(&plan.log);
-    // The flag belongs to this run, not the last.
-    WINDOW_PAGE.with(
-        |WindowPage {
-             narrate_pulsed: cell,
-             ..
-         }| cell.set(false),
-    );
-    WINDOW_PAGE.with(
-        |WindowPage {
-             narrate_stages: stages,
-             ..
-         }| stages.borrow_mut().clear(),
-    );
     // A fresh run has written nothing yet, so a stop during thinking names `narration`.
     WINDOW_PAGE.with(|page| page.narrate_wrote.set(false));
     // The shell's ▶ stood a pulse for the run it opened; the thinking stage overwrites that face, so stop it.
@@ -692,46 +664,31 @@ pub(crate) fn set_narrate_stage(window: &adw::ApplicationWindow, stage: &str, pu
              ..
          }| cell.replace(stage.to_string()),
     );
-    WINDOW_PAGE.with(
-        |WindowPage {
-             narrate_stages: stages,
-             ..
-         }| stages.borrow_mut().push(stage.to_string()),
-    );
     let stage_queue = live_stage_queue(window);
     let fraction = stage_queue.borrow().fraction();
     let tip = stage_queue.borrow().text_and_tip().1;
     if let Some(bar) = ui::find_widget_by_name(window.upcast_ref(), "run-progress")
         .and_then(|w| w.downcast::<gtk::ProgressBar>().ok())
     {
-        let pulsed = match (pulse, live_run_handles()) {
+        match (pulse, live_run_handles()) {
             (true, Some((run_bar, _))) => {
                 // A run that painted a stage owns the needle: stop any pulse the ▶ handler left (one timer at a time, F0.1).
                 crate::ui::shell_beats::stop_pulse();
                 // `arm_pulse`'s beat must watch the SAME fraction, so hand it [`live_stage_queue`]'s (the window's).
                 let queue = live_stage_queue(window);
                 crate::ui::shell_beats::arm_pulse(&bar, &run_bar, &queue);
-                true
             }
             // No window handles or the run already closed: the fraction still goes on the bar.
             (true, None) => {
                 crate::ui::shell_beats::stop_pulse();
                 bar.set_fraction(fraction.clamp(0.0, 1.0));
-                false
             }
             (false, _) => {
                 // Take the beat down here so the bar cannot pulse once more after the count landed.
                 crate::ui::shell_beats::stop_pulse();
                 bar.set_fraction(fraction.clamp(0.0, 1.0));
-                false
             }
-        };
-        WINDOW_PAGE.with(
-            |WindowPage {
-                 narrate_pulsed: cell,
-                 ..
-             }| cell.set(pulsed || cell.get()),
-        );
+        }
         bar.set_text(Some(stage));
         bar.set_show_text(true);
         if !tip.is_empty() {
@@ -764,17 +721,6 @@ pub fn live_reading(reading: crate::llm_live::Reading) {
     {
         bar.set_text(Some(&crate::llm_live::line(STAGE_THINKING, &reading)));
     }
-}
-
-/// Whether the run's bar pulsed at any point, the fact §F4.1 S3 asks for and GTK cannot read back.
-/// Set by [`set_narrate_stage`] when it stands the pulse timer.
-pub fn narrate_pulsed() -> bool {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             narrate_pulsed: cell,
-             ..
-         }| cell.get(),
-    )
 }
 
 /// The queue this run drives the bar through: the window's own (`ui::run_queue`) when a shell is open,
@@ -811,17 +757,6 @@ pub fn narrate_stage() -> String {
              narrate_stage: cell,
              ..
          }| cell.borrow().clone(),
-    )
-}
-
-/// The stages this run put on the bar, in order, including ones a later stage painted over (so a check can
-/// see "thinking about it" came FIRST). Cleared when a run opens.
-pub fn narrate_stages() -> Vec<String> {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             narrate_stages: stages,
-             ..
-         }| stages.borrow().clone(),
     )
 }
 

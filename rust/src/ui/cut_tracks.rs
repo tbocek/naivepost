@@ -412,8 +412,6 @@ pub struct Band {
     pub surface: gtk::DrawingArea,
     pub playhead: gtk::DrawingArea,
     pub layers: gtk::Overlay,
-    pub gutter_badges: gtk::Box,
-    pub gutter_switches: gtk::Box,
 }
 
 pub fn build(height: i32, width: i32) -> Band {
@@ -485,8 +483,6 @@ pub fn build(height: i32, width: i32) -> Band {
         surface,
         playhead,
         layers,
-        gutter_badges,
-        gutter_switches,
     }
 }
 

@@ -704,10 +704,6 @@ impl QuietStretches {
         })
     }
 
-    /// Whether anything asked yet.
-    pub fn measured(&self) -> bool {
-        self.measured.get().is_some()
-    }
 }
 
 /// The `asr` [`crate::transcribe::run`] wants: this source's `words.json` document out.

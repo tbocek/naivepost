@@ -480,7 +480,10 @@ fn f1_9_s4_a_rephrase_is_trimmed_to_the_broken_off_tail() {
     ];
     let marks = Marks::new(lines, 20.0);
     let out = retakes::verify(&marks, 1, 3, Some(4), None, true, false);
-    let removed = out.removed().expect("a rephrase applies");
+    let removed = match &out {
+        retakes::Outcome::Applied { removed, .. } => *removed,
+        other => panic!("a rephrase applies: {other:?}"),
+    };
     assert_eq!(removed, (2.0, 8.0), "only the last 6 s go: {removed:?}");
     assert_eq!(
         naivepost::tools::retakes::RETAKE_FRAGMENT_SECONDS,
@@ -524,7 +527,10 @@ fn f1_9_s4_a_refused_mark_is_reheard_rather_than_discarded() {
         }
         other => panic!("expected Rehear, got {other:?}"),
     }
-    assert!(out.removed().is_none(), "a re-hearing removes nothing yet");
+    assert!(
+        !matches!(out, retakes::Outcome::Applied { .. }),
+        "a re-hearing removes nothing yet"
+    );
 }
 
 /// S4: a found repeat trims the mark to the repeated tail rather than leaving the whole stretch.
@@ -533,7 +539,10 @@ fn f1_9_s4_a_found_repeat_trims_the_mark_to_the_tail() {
     // Four lines spanning 0 .. 8; the repeat covers 2 of the 4 lines, so half the span stands.
     let marks = Marks::new(six_lines(), 40.0);
     let out = retakes::verify(&marks, 1, 4, Some(5), Some(2), false, false);
-    let removed = out.removed().expect("a trimmed mark applies");
+    let removed = match &out {
+        retakes::Outcome::Applied { removed, .. } => *removed,
+        other => panic!("a trimmed mark applies: {other:?}"),
+    };
     assert!(
         removed.0 > 0.0,
         "the front of the stretch is left standing: {removed:?}"

@@ -35,12 +35,9 @@ pub fn run_over_batch_from(
                 },
                 announced: Vec::new(),
             },
-            calls: Vec::new(),
             rounds: Vec::new(),
         };
     }
-    // Every call the model made, in the order it made them.
-    let mut asked: Vec<ToolCall> = Vec::new();
     // Every round as it ran: the conversation at that moment plus the answered calls.
     let mut rounds: Vec<Round> = Vec::new();
     // Whether the round now being asked is the one whose answer the caller already dialled.
@@ -52,7 +49,6 @@ pub fn run_over_batch_from(
         } else {
             ask(conversation, tools)?
         };
-        asked.extend(turn.calls.iter().cloned());
         // Remember what this round was SHOWN and what it ANSWERED.
         rounds.push(Round {
             messages: conversation.to_vec(),
@@ -135,7 +131,6 @@ pub fn run_over_batch_from(
     }
     Run {
         run,
-        calls: asked,
         rounds,
     }
 }
@@ -166,8 +161,6 @@ pub fn out_of_rounds_log(step: &str, placed: usize) -> String {
 /// A finished §3.7 conversation: the loop's own record, plus the calls it saw and the rounds it ran.
 pub struct Run {
     pub run: tool_loop::Run,
-    /// Every call the model made, reads included, in the order it made them.
-    pub calls: Vec<ToolCall>,
     /// One entry per request the loop made, each holding the conversation that round was shown and its ANSWERED
     /// calls.
     pub rounds: Vec<Round>,

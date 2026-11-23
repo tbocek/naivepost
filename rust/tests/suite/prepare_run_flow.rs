@@ -223,8 +223,10 @@ fn f1_1_s3_a_run_that_did_not_stop_in_describe_says_nothing() {
     let (_keep, tree) = scratch("quiet");
     let project = with_sources(&["project:sources/lecture.mkv"]);
     let cleared = prepare_run::clear_stopped_describe(&tree, &project);
-    assert!(cleared.quiet(), "no files, no story: {cleared:?}");
-    assert!(prepare_run::clear_lines(&cleared).is_empty());
+    assert!(
+        prepare_run::clear_lines(&cleared).is_empty(),
+        "no files, no story: {cleared:?}"
+    );
 }
 
 /// S3: only `state.txt` is enough to mean the same thing — the description was under way.
@@ -554,7 +556,7 @@ fn f0_3_s5_a_stop_inside_describe_arms_the_next_prepare_run() {
     match prepare_run::begin(&project, &tree) {
         Start::Started { cleared, .. } => {
             assert!(
-                cleared.quiet(),
+                prepare_run::clear_lines(&cleared).is_empty(),
                 "one stop arms one run, no further: {cleared:?}"
             );
         }

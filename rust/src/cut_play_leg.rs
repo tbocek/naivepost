@@ -229,13 +229,6 @@ pub fn other_way_in(cut: &Cut) -> Option<&'static str> {
     }
 }
 
-pub fn dimmed(cut: &Cut, filmed: &[(f64, f64)]) -> Vec<(f64, f64)> {
-    cut_play::dimmed_spans(filmed, cut)
-}
-
-/// The old alpha: 0.18 measured invisible against the ground (§F2.2 S6 redo).
-pub const DIM_ALPHA: f64 = 0.18;
-
 /// S5: run the cut preview's tick loop while ▶✂ is the preview. Started once per window from `build_window`; every [`crate::preview::TICK_MS`] it asks [`tick`] where the line goes, moves the playhead, arms the spare ([`arm_spare`]) and writes the CUT's time to the status line ([`cut_play::cut_clock_note`]; no clock widget exists yet). No-op unless the preview is the plain cut.
 pub fn start_cut_preview_tick(page: Rc<dyn CutPreviewPage>) {
     glib::timeout_add_local(

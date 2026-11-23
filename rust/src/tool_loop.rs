@@ -295,10 +295,6 @@ pub fn unannounced_calls_log(step: &str, unrun: usize) -> String {
 }
 
 impl Run {
-    /// The lines a caller appends to its own log.
-    pub fn joined(&self) -> String {
-        self.logs.join("\n")
-    }
 }
 
 /// F6.1's loop in one call: ask, run what was asked for, feed the results back, stop at [`roles::TOOL_ROUNDS`].

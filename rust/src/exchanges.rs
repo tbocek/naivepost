@@ -471,14 +471,6 @@ impl Page {
         }
     }
 
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    pub fn path(&self) -> PathBuf {
-        self.dir.join(&self.name)
-    }
-
     /// The page as the log names it.
     pub fn rel(&self) -> String {
         format!("{LLM_DIR}/{}", self.name)
@@ -584,11 +576,6 @@ impl RunLog {
     /// No run open yet: nothing recorded, nothing on disk.
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Whether a page is currently open for this run.
-    pub fn is_open(&self) -> bool {
-        self.page.is_some()
     }
 
     /// The open page's project-relative name — what the log line points at.

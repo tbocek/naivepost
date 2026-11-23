@@ -5,6 +5,7 @@
 // a plain function in naivepost::narrate_tts, so nothing here opens a socket or needs a display — the two
 // tests that touch a folder use a throwaway one.
 
+use crate::common::TakeWav;
 use std::path::{Path, PathBuf};
 
 use naivepost::bodies::ServerPath;

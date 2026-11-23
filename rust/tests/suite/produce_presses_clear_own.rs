@@ -17,7 +17,6 @@ fn legs(calls: &Calls) -> Legs {
         has_picture: Box::new(|| true),
         rendering: Box::new(|| false),
         words_of: Box::new(|_| Vec::new()),
-        instruction: Box::new(|| "a wide shot".to_string()),
         print: Box::new(|_, _| Ok(())),
         encode: Box::new(|_| Ok(())),
         copy: Box::new(|_| Ok(())),
@@ -50,17 +49,6 @@ fn a_refused_redraw_neither_draws_nor_clears() {
     no_cut.has_cut = Box::new(|| false);
     assert!(press(&no_cut, &calls, Ok(Redrawn::Drawn)).refused);
     assert!(calls.borrow().is_empty());
-}
-
-#[test]
-fn an_empty_instruction_still_asks_the_model() {
-    // The prompt may answer with a frame, so an empty box is no reason to refuse.
-    let calls = Calls::default();
-    let mut no_words = legs(&calls);
-    no_words.instruction = Box::new(|| "  ".to_string());
-    let out = press(&no_words, &calls, Ok(Redrawn::Taken));
-    assert!(!out.refused);
-    assert_eq!(*calls.borrow(), ["draw"]);
 }
 
 #[test]

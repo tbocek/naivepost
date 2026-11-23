@@ -237,7 +237,7 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
     assert!(
         run.stopped,
         "the caller must not report this as a server failure: {}",
-        run.joined()
+        run.logs.join("\n")
     );
     assert_eq!(run.answer, None);
     assert_eq!(
@@ -247,11 +247,11 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
     );
     // The wait was *asked for*, with the ladder's first value — the module never sleeps, so this is the proof.
     assert_eq!(*waits.borrow(), vec![retry::BACKOFF_SECONDS[0]]);
-    assert_eq!(run.logs.len(), 1, "{}", run.joined());
+    assert_eq!(run.logs.len(), 1, "{}", run.logs.join("\n"));
     assert!(
         run.logs[0].starts_with(">>> narrate: the server went away mid-call"),
         "{}",
-        run.joined()
+        run.logs.join("\n")
     );
 
     // Or the sleep itself reports the stop (the real one returns false when the context is done).
@@ -289,12 +289,12 @@ fn f6_2_s2_anything_else_is_asked_again_once_after_2_s() {
         &died_by_words(),
     );
     assert_eq!(run.answer, None, "the step fails");
-    assert!(!run.stopped, "a failure is not a stop: {}", run.joined());
+    assert!(!run.stopped, "a failure is not a stop: {}", run.logs.join("\n"));
     assert_eq!(calls.get(), 2, "one retry, first failure only");
     assert_eq!(run.failures, 2);
     // Only the short line — no death was claimed for a server that answered.
-    assert_eq!(run.logs.len(), 1, "{}", run.joined());
-    assert!(!run.joined().contains("went away"), "{}", run.joined());
+    assert_eq!(run.logs.len(), 1, "{}", run.logs.join("\n"));
+    assert!(!run.logs.join("\n").contains("went away"), "{}", run.logs.join("\n"));
 }
 
 #[test]
@@ -339,17 +339,17 @@ fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
         .iter()
         .filter(|line| line.contains("the server went away mid-call"))
         .collect();
-    assert_eq!(deaths.len(), 2, "{}", run.joined());
+    assert_eq!(deaths.len(), 2, "{}", run.logs.join("\n"));
     // A retry the app makes by itself is no error: plain, not red (§03 §1).
     assert!(
         deaths.iter().all(|line| line.starts_with(">>>")),
         "{}",
-        run.joined()
+        run.logs.join("\n")
     );
     assert!(
         deaths[0].contains("(1 of 5)") && deaths[1].contains("(2 of 5)"),
         "{}",
-        run.joined()
+        run.logs.join("\n")
     );
 
     // A call that answers first asks once and logs nothing: no waiting, no apology.
@@ -362,7 +362,7 @@ fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
     );
     assert_eq!(quiet.answer, Some(()));
     assert_eq!(quiet.failures, 0);
-    assert!(quiet.logs.is_empty(), "{}", quiet.joined());
+    assert!(quiet.logs.is_empty(), "{}", quiet.logs.join("\n"));
 }
 
 // ---- s3: the 5xx that names a device -------------------------------------------------

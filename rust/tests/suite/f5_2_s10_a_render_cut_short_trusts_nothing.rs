@@ -56,7 +56,7 @@ fn run_once(tree: &naivepost::layout::Tree, mux_fails: bool) -> (exec::Plan, exe
         words: &|_c| Vec::new(),
         translate: refuse,
         probe: &|_f| None,
-        filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+        filmed_runs: &[],
         base_of: &|_s| "cam".to_string(),
     };
     let plan = exec::plan(&run, tree, &mats);

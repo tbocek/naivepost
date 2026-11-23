@@ -314,19 +314,6 @@ pub fn anchor_too_long(anchor: f64, window: f64) -> String {
     )
 }
 
-/// One pass-2 request's span and where it sits on the recording's clock.
-pub struct Placement {
-    pub from: f64,
-    pub to: f64,
-}
-
-impl Placement {
-    /// Seconds into the window — hence into the audio after the anchor — a turn's start answers about.
-    pub fn within(&self, start_sample: u64) -> f64 {
-        start_sample as f64 / SAMPLE_RATE as f64 - self.from
-    }
-}
-
 pub fn match_slots(claims: &[(u32, f64, f64)], anchor: &Anchor) -> Vec<(u32, Option<usize>)> {
     // Strongest claim first, over all blocks: a tie keeps the order the answer came in, so the result
     // does not depend on how the sort broke it. The owner is recorded per slot, not per rank — see the

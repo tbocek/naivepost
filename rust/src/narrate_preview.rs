@@ -62,13 +62,6 @@ pub enum Pressed {
 }
 
 impl Pressed {
-    /// The refusal's sentence, `None` when the press started or paused playback.
-    pub fn refused(&self) -> Option<&str> {
-        match self {
-            Self::Refused(why) => Some(why),
-            _ => None,
-        }
-    }
 
     /// Whether this press leaves the preview running (the state the page stores).
     pub fn playing(&self) -> bool {

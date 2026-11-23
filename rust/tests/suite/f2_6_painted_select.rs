@@ -41,7 +41,6 @@ fn geometry(rows: usize) -> Geometry {
     Geometry {
         pps: 8.0,
         origin: 20.0,
-        gutter: 60.0,
         bands: SurfaceBands {
             ruler: (0.0, 18.0),
             selection: (18.0, 40.0),
@@ -252,10 +251,9 @@ fn s1_and_s2_the_real_band_drag_draws_from_where_it_landed() {
                 .expect("the painted band carries a selection drag");
             let geo = Geometry::of();
             println!(
-                "BAND pps={} origin={} gutter={} first_picture={} row_height={} rows={}",
+                "BAND pps={} origin={} first_picture={} row_height={} rows={}",
                 geo.pps,
                 geo.origin,
-                geo.gutter,
                 geo.bands.first_picture,
                 geo.bands.row_height,
                 geo.row_count

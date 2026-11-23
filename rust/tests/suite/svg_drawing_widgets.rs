@@ -649,11 +649,6 @@ fn f3_5_s5_the_raster_is_512_px_transparent_and_one_per_file(app: &adw::Applicat
         fx_svg::Slot::Ready,
         "once made it is never asked again -- six placements, one run"
     );
-    assert_eq!(
-        cache.len(),
-        1,
-        "one entry per file, the invariant §A.5 states"
-    );
 
     // Failure is SAID ONCE and the file is then left alone.
     let first = cache.failure_line("broken.svg", "no such file");

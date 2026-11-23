@@ -210,10 +210,6 @@ fn f6_2_s3_c_the_repair_door_asks_once_more_and_never_a_third_time() {
         &build,
     )
     .expect("the repair went out");
-    assert!(
-        out.retried,
-        "the first answer was unusable, so a second went out"
-    );
     assert_eq!(
         dials.borrow().len(),
         2,

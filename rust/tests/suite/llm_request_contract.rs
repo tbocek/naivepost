@@ -289,7 +289,6 @@ fn sec_09_llm_and_tools_1_request_contract_s3_streaming() {
     ]);
     assert_eq!(text.reply.answer(), "cut at 12");
     assert_eq!(text.reply.reasoning, "hmm long");
-    assert!(text.complete(), "[DONE] ended it");
 
     // A tool call is split across chunks: the index picks the entry, the name arrives once, arguments append.
     let calls = llm::from_events(&[
@@ -310,7 +309,6 @@ fn sec_09_llm_and_tools_1_request_contract_s3_streaming() {
     );
     assert_eq!(calls.reply.tool_calls[1].name, "finish");
     assert_eq!(calls.reply.tool_calls[1].args, "{}");
-    assert_eq!(calls.ended, llm::Ended::Done);
 
     // EOF without [DONE] keeps what arrived: the partial is the answer, not a failure.
     let cut = llm::from_events(&[
@@ -321,8 +319,6 @@ fn sec_09_llm_and_tools_1_request_contract_s3_streaming() {
         "the first half of an ",
         "EOF keeps what arrived"
     );
-    assert!(!cut.complete());
-    assert_eq!(cut.ended, llm::Ended::Eof);
 
     // A chunk carrying only a finish reason still says why the stream ended.
     let reason = llm::from_events(&[
@@ -336,7 +332,6 @@ fn sec_09_llm_and_tools_1_request_contract_s3_streaming() {
     // Nothing at all answers nothing, and does not fail.
     let none = llm::from_events(&[]);
     assert_eq!(none.reply.answer(), "");
-    assert_eq!(none.ended, llm::Ended::Eof);
 }
 
 // ---- S3 over a real socket: `tests/suite/wire.rs` (the same rules off a socket, run as its own file) ---

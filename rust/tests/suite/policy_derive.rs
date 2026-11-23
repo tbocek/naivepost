@@ -668,11 +668,6 @@ fn f0_7_tracker_a_never_derived_context_needs_a_derivation() {
         tracker.needs_derive("one take per slide "),
         "an edited context — even by a trailing space — is a change"
     );
-    tracker.forget();
-    assert!(
-        tracker.needs_derive("one take per slide"),
-        "forget resets it"
-    );
 }
 
 /// `P.policy.language`: the language the recordings are spoken in comes from the User Context through F0.7,

@@ -24,16 +24,6 @@ fn gap_seconds() -> f64 {
         .unwrap_or(GAP_SECONDS)
 }
 
-/// F3.10 S1: the user message — every clip with its own seconds, which of them already carry captions, the
-/// footage the cut comes to, and the rules a rate has to respect.
-pub fn user_message(
-    clips: &[(u32, f64)],
-    captioned: &[(u32, usize)],
-    total_seconds: f64,
-) -> String {
-    user_message_over(clips, captioned, total_seconds, &[])
-}
-
 /// §9 (`With more than one camera row the cut brief names the rows`): the
 /// speed ask with the session's camera rows named above the clip list.
 pub fn user_message_over(
@@ -131,20 +121,8 @@ pub fn ask_named(
     }
 }
 
-/// [`ask`] with the settings already read, for a caller that resolved them itself.
-pub fn ask_at(
-    tree: &Tree,
-    conf: &Conf,
-    context: &str,
-    clips: &[(u32, f64)],
-    captioned: &[(u32, usize)],
-    attempt: u32,
-    cancel: &dyn Fn() -> bool,
-) -> Asked {
-    ask_at_over(tree, conf, context, clips, captioned, &[], attempt, cancel)
-}
-
-/// [`ask_at`] with the session's camera rows named in the brief (§9).
+/// The ask with the settings already read, for a caller that resolved them itself; the session's camera rows
+/// named in the brief (§9).
 #[allow(clippy::too_many_arguments)] // as [`ask_named`]: the brief's rows ride along
 pub fn ask_at_over(
     tree: &Tree,
@@ -202,7 +180,7 @@ pub fn cache_file_for_test(
         tree,
         STEP,
         &speeds_system(context),
-        &clip_pass_ask::with_context(context, &user_message(clips, captioned, total)),
+        &clip_pass_ask::with_context(context, &user_message_over(clips, captioned, total, &[])),
         model,
         attempt,
     )

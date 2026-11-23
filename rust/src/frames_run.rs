@@ -27,8 +27,6 @@ pub fn stage(project: &Project) -> run_stages::Stage {
             label: format!("framing {}", crate::audio_task::source_lane(&source.path)),
             program: FRAMES_TASK.to_string(),
             args: vec![source.path.clone(), index.to_string()],
-            already_done: false,
-            session: None,
         })
         .collect();
     run_stages::Stage {

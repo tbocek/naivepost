@@ -259,8 +259,6 @@ fn record_dial(
 /// was touched, so "asked once and refused" differs from "waited through the ladder".
 pub struct Dialled {
     pub answer: Result<Sent, String>,
-    /// Requests that actually went out; §09 §10 counts one timed row per one.
-    pub attempts: u32,
 }
 
 /// [`chat_on`], the door itself.
@@ -387,7 +385,6 @@ pub fn dial(
     if let Err(Failure::Stopped(why)) = &first {
         return Dialled {
             answer: Err(why.clone()),
-            attempts,
         };
     }
     let refused_field = match &first {
@@ -402,7 +399,6 @@ pub fn dial(
         };
         return Dialled {
             answer: Err(why),
-            attempts,
         };
     }
     // Everything else rides §3's patience. `attempts` already counts the dial above, so the loop's first call
@@ -449,5 +445,5 @@ pub fn dial(
             ),
         }),
     };
-    Dialled { answer, attempts }
+    Dialled { answer }
 }

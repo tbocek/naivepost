@@ -58,10 +58,6 @@ pub struct Input<'a> {
     pub placed: &'a std::collections::BTreeMap<String, f64>,
 }
 
-/// No rows or shifts: one camera, never moved.
-pub static NO_ROWS: std::collections::BTreeMap<String, i32> = std::collections::BTreeMap::new();
-pub static NO_SHIFT: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
-
 impl<'a> Input<'a> {
     /// The stamp with every line's own take, the one the render speaks ([`wav_of`] at `line.roll`): what the plan
     /// writes and the gate reads alike. The plan stamped every line at roll 0 while the gate read each line's own,
@@ -91,7 +87,7 @@ impl<'a> Input<'a> {
             .collect()
     }
 
-    /// The same seven groups with their names kept — [`changed_parts`] needs the names.
+    /// The same seven groups with their names kept.
     pub fn parts_named(
         &self,
         wav: impl Fn(&Entry) -> Option<PathBuf>,
@@ -331,18 +327,6 @@ pub fn write_stamp(tree: &Tree, hash: &str) -> Result<(), String> {
 //  then write the new stamp. `None` on the left is a project that has never been produced.
 pub fn skip_encode(stored: Option<&str>, current: &str) -> bool {
     stored == Some(current)
-}
-
-pub fn changed_parts<'a>(
-    stored: &[(&'a str, String)],
-    current: &[(&'a str, String)],
-) -> Vec<&'a str> {
-    stored
-        .iter()
-        .zip(current.iter())
-        .filter(|(before, after)| before.1 != after.1)
-        .map(|(_, after)| after.0)
-        .collect()
 }
 
 // ---- what the log says -----------------------------------------------------------

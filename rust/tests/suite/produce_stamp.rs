@@ -134,7 +134,7 @@ impl Case {
             shape: self.shape,
             rows: &self.rows,
             shift: &self.shift,
-            placed: &naivepost::produce_stamp::NO_SHIFT,
+            placed: &crate::common::NO_SHIFT,
         }
     }
 
@@ -176,10 +176,16 @@ impl Case {
     }
 }
 
-/// `changed_parts` for two states, which is how a test says *which* group moved rather than only that
-/// something did.
+/// The groups whose part differs between two states, which is how a test says *which* group moved rather than
+/// only that something did.
 fn changed(before: &Case, after: &Case) -> Vec<&'static str> {
-    stamp::changed_parts(&before.parts(), &after.parts())
+    before
+        .parts()
+        .iter()
+        .zip(after.parts().iter())
+        .filter(|(stored, current)| stored.1 != current.1)
+        .map(|(_, current)| current.0)
+        .collect()
 }
 
 // ---- the hash's ingredients ------------------------------------------------------

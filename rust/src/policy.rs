@@ -28,15 +28,6 @@ pub enum Applied {
     Refused(String),
 }
 
-impl Applied {
-    pub fn status(&self) -> String {
-        match self {
-            Self::Set => "set".to_string(),
-            Self::Refused(say) => say.clone(),
-        }
-    }
-}
-
 /// The status line while Cut's ▶ derives the policy before its suggestion (F0.7's second door).
 pub const DERIVING_FIRST: &str =
     "reading the User Context for the editing policy first \u{2014} the suggestion follows";
@@ -323,10 +314,6 @@ impl Tracker {
         self.derived_from = Some(context.to_string());
     }
 
-    /// Forget what was derived; used when a project is opened or replaced.
-    pub fn forget(&mut self) {
-        self.derived_from = None;
-    }
 }
 
 /// What one derivation did.

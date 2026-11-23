@@ -23,9 +23,9 @@ fn stamp_of(tree: &naivepost::layout::Tree, settings: &Produce) -> String {
         voice: "",
         fx: &[],
         shape: (1920, 1080),
-        rows: &naivepost::produce_stamp::NO_ROWS,
-        shift: &naivepost::produce_stamp::NO_SHIFT,
-        placed: &naivepost::produce_stamp::NO_SHIFT,
+        rows: &crate::common::NO_ROWS,
+        shift: &crate::common::NO_SHIFT,
+        placed: &crate::common::NO_SHIFT,
     }
     .stamp_rolled(tree, None)
 }

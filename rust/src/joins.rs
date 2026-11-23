@@ -8,11 +8,8 @@ use crate::layout::Tree;
 use crate::project::{MarkingPass, Project};
 use crate::prompt_assembly;
 use crate::prompts;
-use crate::seam_retries;
 use crate::textfmt::{self, Retake};
-use crate::tools::textedit::{
-    Join, Side, JOIN_REACH_WORDS, SEAM_CEIL, SEAM_MAX_WORDS, SEAM_REACH_WORDS, SEAM_SNAP_WORDS,
-};
+use crate::tools::textedit::{Join, Side, SEAM_REACH_WORDS};
 use crate::word_list::{self, Word};
 
 /// The step name under `cache/llm/<step>/` and in the progress line. Same page F1.7's Describe writes
@@ -197,13 +194,6 @@ pub struct Choice {
 }
 
 impl Outcome {
-    /// How many words this outcome takes out. Zero for a kept join and for a refusal.
-    pub fn removed(&self) -> usize {
-        match self {
-            Outcome::Applied { before, after, .. } => before + after,
-            _ => 0,
-        }
-    }
 
     /// Whether the answer may be cached. Only a usable one may: caching a refusal turns a join that
     /// could be answered tomorrow into a permanent nothing, and the retry would be served straight
@@ -1105,18 +1095,4 @@ fn session_words(tree: &Tree, project: &Project) -> (Vec<Word>, Vec<(f64, f64)>)
         }
     }
     (words, times)
-}
-
-/// The numbers this module's rules count with, exposed so a test can assert the parameter ids rather
-/// than retyping them: `P.machine.seamReachWords`, `P.machine.seamSnapWords`, `P.machine.seamMaxWords`,
-/// `P.machine.seamCeil`, `P.machine.seamRetries`, and the dedupe reach `P.eng.joinReachWords`.
-pub fn bounds() -> (usize, usize, usize, f64, u32, usize) {
-    (
-        SEAM_REACH_WORDS,
-        SEAM_SNAP_WORDS,
-        SEAM_MAX_WORDS,
-        SEAM_CEIL,
-        seam_retries::SEAM_RETRIES,
-        JOIN_REACH_WORDS,
-    )
 }

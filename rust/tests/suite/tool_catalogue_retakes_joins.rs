@@ -513,7 +513,6 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s5_keeping_is_an_answer_
     let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(parsed["kept"], serde_json::json!(true));
     assert_eq!(parsed["removed"], serde_json::json!(0));
-    assert!(join.kept());
     assert_eq!(join.dropped_count(Side::After), 0);
     assert_eq!(join.sentence(), "one two three four");
 

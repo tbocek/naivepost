@@ -60,7 +60,7 @@ fn f0_3_s1_stops_the_page_transport_and_still_stops_the_run() {
         "and its context cancelled, so model/audio calls abort"
     );
     assert_eq!(stopped, run::Stopped::RunStopped { killed: vec![4101] });
-    assert!(procs.is_empty(), "the registry was drained");
+    assert_eq!(procs, Subprocesses::default(), "the registry was drained");
 }
 
 /// S1 also covers a preview that was started and parked rather than playing: `Transport::cued`.
@@ -167,7 +167,7 @@ fn f0_3_s2_no_run_is_nothing_more() {
     assert!(!bar.stop_flag, "no run, so no stop flag");
     assert!(!bar.cancelled, "nothing to cancel");
     assert_eq!(
-        procs.len(),
+        procs.clone().kill_all().len(),
         1,
         "the registry was not touched by an idle press"
     );
@@ -186,7 +186,6 @@ fn f0_3_s3_flag_cancel_and_kill_all() {
     let mut procs = Subprocesses::default();
     procs.register(9001);
     procs.register(9002);
-    assert_eq!(procs.len(), 2);
 
     let stopped = bar.press_stop(Page::Prepare, Transport::default(), &mut procs);
 
@@ -207,8 +206,9 @@ fn f0_3_s3_flag_cancel_and_kill_all() {
         },
         "both children are handed to the caller to signal"
     );
-    assert!(
-        procs.is_empty(),
+    assert_eq!(
+        procs,
+        Subprocesses::default(),
         "drained, so the next ⏹ cannot kill a recycled pid twice"
     );
     assert_eq!(
@@ -250,8 +250,9 @@ fn f0_3_s3_stop_terminates_a_registered_child_for_real() {
     };
     let signalled = naivepost::stop_legs::signal(&killed);
     assert_eq!(signalled, vec![pid], "the pid was actually signalled");
-    assert!(
-        procs.is_empty(),
+    assert_eq!(
+        procs,
+        Subprocesses::default(),
         "and the registry was drained by the press"
     );
 
@@ -309,8 +310,9 @@ fn f0_3_s3_the_button_leg_terminates_every_registered_child() {
 
     let killed = naivepost::stop_legs::stop_registered(&mut procs);
     assert_eq!(killed.len(), 2, "both were signalled: {killed:?}");
-    assert!(
-        procs.is_empty(),
+    assert_eq!(
+        procs,
+        Subprocesses::default(),
         "drained, so a second press cannot kill a recycled pid"
     );
 

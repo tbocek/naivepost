@@ -12,7 +12,6 @@ fn legs(encode: presses::RunArgv) -> Legs {
         has_picture: Box::new(|| true),
         rendering: Box::new(|| false),
         words_of: Box::new(|_| Vec::new()),
-        instruction: Box::new(String::new),
         print: Box::new(|_, _| Ok(())),
         encode,
         copy: Box::new(|_| Ok(())),

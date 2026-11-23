@@ -515,7 +515,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_a_duratio
 
     // Cached per path + size + mtime: the same file answers once, a changed one does not.
     let first = probes::key("lecture.mkv", 512, 100);
-    assert_eq!(probes::render(&first), "lecture.mkv\t512\t100");
 
     let mut cache = probes::Cache::new();
     assert_eq!(cache.lookup(&first), None);

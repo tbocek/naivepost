@@ -183,13 +183,6 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// The span this outcome removes, if any.
-    pub fn removed(&self) -> Option<(f64, f64)> {
-        match self {
-            Outcome::Applied { removed, .. } => Some(*removed),
-            _ => None,
-        }
-    }
 }
 
 /// S4: check one proposed mark against the words.

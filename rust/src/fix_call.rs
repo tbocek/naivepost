@@ -38,8 +38,6 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
                     "0".to_string()
                 },
             ],
-            already_done: false,
-            session: None,
         })
         .collect();
     crate::run_stages::Stage {

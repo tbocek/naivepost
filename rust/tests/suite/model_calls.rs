@@ -1,6 +1,7 @@
 //! §11-flow-index.md §4 Model calls at a glance — the five rows of the table, each checked
 //! against the module that actually owns the count it shows.
 
+use crate::common::CallOf;
 use naivepost::{
     cut_captions, llm_cache,
     model_calls::{self, Call, Stage},

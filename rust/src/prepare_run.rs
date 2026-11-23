@@ -47,9 +47,6 @@ pub struct Cleared {
 }
 
 impl Cleared {
-    pub fn quiet(&self) -> bool {
-        self.removed.is_empty() && self.failures.is_empty()
-    }
 }
 
 pub fn clear_stopped_describe(tree: &Tree, project: &Project) -> Cleared {

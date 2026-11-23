@@ -126,7 +126,7 @@ fn mats<'a>(
         source_file: &any_source,
         on_recording: true,
         footage_left: &naivepost::produce_render::unknown_footage,
-        filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+        filmed_runs: &[],
         base_of: &|_seg| String::new(),
         wav_seconds,
         cues,
@@ -894,7 +894,7 @@ fn mats_with_fx<'a>(cues: exec::Cues, fx: Vec<Fx>) -> exec::Materials<'a> {
         source_file: &any_source,
         on_recording: true,
         footage_left: &naivepost::produce_render::unknown_footage,
-        filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+        filmed_runs: &[],
         base_of: &|_seg| String::new(),
         wav_seconds,
         cues,
@@ -1708,7 +1708,6 @@ fn f5_2_s5_a_footage_clip_is_cut_from_its_own_recording() {
     let snap = naivepost::ui::produce_snapshot::gather(
         &tree,
         &cut,
-        &Default::default(),
         &project,
         &recordings,
         Default::default(),
@@ -1871,7 +1870,6 @@ fn f5_2_s5_each_scene_is_cut_from_its_own_camera() {
     let snap = naivepost::ui::produce_snapshot::gather(
         &tree,
         &cut,
-        &Default::default(),
         &project,
         &recordings,
         Default::default(),

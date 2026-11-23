@@ -48,8 +48,6 @@ pub struct Join {
     after: Vec<String>,
     /// Words dropped so far, by side — in order, because "which words" is answered from these.
     dropped: Vec<(Side, usize)>,
-    /// `keep_join`: a whole answer that removes nothing.
-    kept: bool,
 }
 
 impl Join {
@@ -58,7 +56,6 @@ impl Join {
             before: before.iter().map(|word| word.to_string()).collect(),
             after: after.iter().map(|word| word.to_string()).collect(),
             dropped: Vec::new(),
-            kept: false,
         }
     }
 
@@ -139,14 +136,8 @@ impl Join {
 
     /// `keep_join` — nothing removed here, and a whole answer: the pass is over.
     pub fn keep_join(&mut self) -> String {
-        self.kept = true;
         self.dropped.clear();
         crate::tools::ok(&json!({"kept": true, "removed": 0}))
-    }
-
-    /// Whether `keep_join` was the answer.
-    pub fn kept(&self) -> bool {
-        self.kept
     }
 
     /// `get_words(side, count)` — more words than the brief's [`SEAM_REACH_WORDS`] on either side.

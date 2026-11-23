@@ -540,7 +540,6 @@ pub fn to_ask(chosen: &Option<String>, all: &[String]) -> Vec<String> {
 #[derive(Debug, Clone, Default)]
 pub struct Placed {
     pub from: f64,
-    pub to: f64,
     pub words: Vec<Word>,
 }
 
@@ -713,7 +712,6 @@ where
                     }
                     done.push(Placed {
                         from: span.from,
-                        to: span.to,
                         words: within_clip(words, end),
                     })
                 }

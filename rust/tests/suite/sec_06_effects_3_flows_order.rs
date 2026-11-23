@@ -350,8 +350,9 @@ fn sec_06_effects_3_flows_s2_a_prose_answer_is_not_asked_again_as_a_tool_round()
     );
     assert_eq!(run.rounds.len(), 1, "one request, one §7 section");
     assert_eq!(
-        run.calls
+        run.rounds
             .iter()
+            .flat_map(|round| round.turn.calls.iter())
             .filter(|call| offered().iter().any(|tool| tool.name() == call.name))
             .map(|c| c.name.clone())
             .collect::<Vec<_>>(),

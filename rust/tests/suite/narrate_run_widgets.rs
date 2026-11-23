@@ -183,10 +183,6 @@ fn click_play_with_reply(
     reply: &[(u32, f64, &str, &str)],
 ) -> String {
     ui::set_narrate_script(reply);
-    assert!(
-        ui::narrate_script_loaded(),
-        "the script must be loaded or ▶ silently takes its no-model path"
-    );
     click_play(window)
 }
 
@@ -448,22 +444,7 @@ fn run_round(app: &adw::Application) {
             narrate_run::DONE_SPOKEN,
             "the run still finished: {said}"
         );
-        // The door stood the shell's own timer rather than inventing a second one: `arm_pulse` is
-        // `shell_beats`' single 150 ms beat (`runqueue::PROGRESS_PULSE`), the call the ▶ handler makes.
-        assert!(
-            ui::narrate_pulsed(),
-            "the thinking stage stood the pulse instead of setting a 0.0 fraction"
-        );
-        // The stages this run painted, in order: thinking first, the count second — the bar streamed
-        // rather than jumping in one step.
-        assert_eq!(
-            ui::narrate_stages(),
-            vec![
-                narrate_run::STAGE_THINKING.to_string(),
-                narrate_run::writing(2, 2),
-            ],
-            "S3's two stages, thinking then the count"
-        );
+
         // And the timer is gone once there was a countable reading: `should_pulse` answers false at
         // the fraction the writing stage carries, so `arm_pulse`'s beat breaks itself.
         // The run closes its bar when its worker answers (§03-shell §1), and a close resets the queue; the

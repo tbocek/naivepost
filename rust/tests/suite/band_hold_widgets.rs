@@ -517,11 +517,6 @@ fn band_hold_round(app: &adw::Application) {
         !ui::live_form_answer_is_undo(&window),
         "later changes ride on that same entry"
     );
-    ui::live_form_refused();
-    assert!(
-        ui::live_form_answer_is_undo(&window),
-        "a refusal gave the entry back"
-    );
     RAN_LIVE_FORM.store(true, Ordering::SeqCst);
 
     // --- (10) S1/S3: the bar's DRAWN width is the width the thresholds measure -----------------

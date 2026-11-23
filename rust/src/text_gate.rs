@@ -400,8 +400,6 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
             ),
             program: TEXT_GATE_TASK.to_string(),
             args: vec![source.path.clone(), index.to_string()],
-            already_done: false,
-            session: None,
         })
         .collect();
     crate::run_stages::Stage {

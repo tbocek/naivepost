@@ -96,8 +96,6 @@ pub enum Outcome {
     Finished { status: String },
     /// S5: somebody moved the line.
     LineMoved { status: &'static str },
-    /// No review is being owned: this tick owes nothing.
-    NotReviewing,
 }
 
 pub fn step(cut_: &cut::Cut, review: &mut cut_review::Review, from: f64) -> Outcome {
@@ -187,7 +185,6 @@ pub fn tick_once(window: &adw::ApplicationWindow) {
             say(window, status);
             crate::ui::cut_record_play::paint_transport(window);
         }
-        Outcome::NotReviewing => {}
     }
 }
 

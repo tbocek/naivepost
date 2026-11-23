@@ -5,6 +5,7 @@
 // were zeros, describe and fix were left out as if they asked nobody, and the table's "· cached" read as answers
 // already in hand.
 
+use crate::common::CallOf;
 use naivepost::layout::Tree;
 use naivepost::model_calls::{self, CACHE_NOTE, COUNTED_LATER};
 use naivepost::project::{MarkingPass, Project, Source};

@@ -78,8 +78,6 @@ fn f0_1_s1_a_click_moves_to_the_page() {
     // The four tabs are the pipeline's own order.
     let labels: Vec<&str> = Page::all().map(|page| page.label()).to_vec();
     assert_eq!(labels, ["Prepare", "Cut", "Narrate", "Produce"]);
-    let indexes: Vec<usize> = Page::all().map(|page| page.index()).to_vec();
-    assert_eq!(indexes, vec![0, 1, 2, 3]);
 }
 
 #[test]

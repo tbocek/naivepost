@@ -8,10 +8,6 @@ use crate::cut::Seg;
 use crate::narration::Entry;
 use crate::{cut_hear, preview, tools};
 
-/// The toolbar's groups in order (§1's 3–8): the order is a fact a test can hold. The shot lays them out as rows (3–6 under the
-/// picture, 7–8 in the voice column, sample row below), which reads transport → volume → voice → takes → sample → pitch.
-pub const TOOLBAR_GROUPS: [&str; 6] = ["transport", "volume", "voice", "takes", "sample", "pitch"];
-
 /// §1's Prototype note: the prototype's full-width ＋ (U+FF0B) is CJK-only and draws as a missing-glyph box, so use the named icon.
 pub const ADD_LINE_ICON: &str = "list-add";
 

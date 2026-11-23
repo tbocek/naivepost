@@ -196,10 +196,6 @@ pub struct Run<T, E> {
 }
 
 impl<T, E> Run<T, E> {
-    /// The lines joined for an assertion message.
-    pub fn joined(&self) -> String {
-        self.logs.join("\n")
-    }
 }
 
 /// Ask until the call answers, the patience runs out, or ⏹ says otherwise.

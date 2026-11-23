@@ -73,17 +73,6 @@ pub enum Verdict {
 
 // --- the measurement --------------------------------------------------------------------------------------
 
-/// Mean absolute change between successive frames of `raw` (FRAME_W × FRAME_H grey, one after another).
-pub fn motion(raw: &[u8]) -> Vec<f32> {
-    let size = FRAME_W * FRAME_H;
-    let frames: Vec<&[u8]> = raw.chunks_exact(size).collect();
-    let mut out = vec![0f32; frames.len()];
-    for k in 1..frames.len() {
-        out[k] = change(frames[k - 1], frames[k]);
-    }
-    out
-}
-
 fn change(before: &[u8], after: &[u8]) -> f32 {
     before
         .iter()

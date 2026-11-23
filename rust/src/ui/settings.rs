@@ -524,11 +524,6 @@ fn divider(grid: &gtk::Grid, row: i32, section: &str, cells: u32) {
     grid.attach(&line, 0, row, cells as i32, 1);
 }
 
-/// Build the dialog. `provider` answers each row; see [`no_probe`] for what a build without one says.
-pub fn build(parent: Option<&gtk::Window>, provider: Provider) -> adw::Window {
-    build_owned(parent, provider).window.clone()
-}
-
 pub fn build_from(parent: Option<&gtk::Window>, provider: Provider, conf: &Conf) -> adw::Window {
     let dialog = build_owned(parent, provider);
     dialog.paint_from(conf);

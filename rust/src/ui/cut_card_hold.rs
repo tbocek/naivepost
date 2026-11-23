@@ -28,13 +28,6 @@ pub fn holds_card(clicks: u32) -> bool {
     clicks >= 2
 }
 
-/// The band's second under `x_px`, through the span the bars were painted from. [`timeline::Span`] already
-/// carries `cut_view::gutter_px()`, so only the scroll comes off, here rather than at each caller.
-pub fn second_at(x_px: f64) -> f64 {
-    let scene = cut_view::band_scene_for();
-    cut_tracks::band_t_at(&scene, x_px)
-}
-
 /// The card drawn under band pixel `(x, y)`: its marker (a spliced card) or frame (one laid over) over the
 /// picture rows, or its name plate, exactly what [`crate::ui::cut_tracks_draw::draw_insert_bands`] paints. One laid
 /// over answers the piece under the pointer. First rewrite: a press anywhere in a spliced card's seconds, at any

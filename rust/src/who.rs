@@ -255,8 +255,6 @@ pub fn stage(project: &Project) -> run_stages::Stage {
             label: "working out who is who".to_string(),
             program: WHO_TASK.to_string(),
             args: Vec::new(),
-            already_done: false,
-            session: None,
         }]
     } else {
         Vec::new()

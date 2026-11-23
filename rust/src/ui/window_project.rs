@@ -403,16 +403,6 @@ pub fn add_chooser_shown_count() -> usize {
     )
 }
 
-/// Zero the count, so a test asserts a delta of one.
-pub fn reset_add_chooser_shown() {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             choosers_shown: shown,
-             ..
-         }| shown.set(0),
-    );
-}
-
 pub(crate) const SAVE_TIP: &str = "Save this project to a file";
 
 /// The seam a widget test drives: the body the chooser's callback calls, reached through the window. It

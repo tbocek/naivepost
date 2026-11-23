@@ -289,14 +289,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s4_ever
         (place.last().unwrap().1 - 600.0).abs() < 1e-9,
         "the tail of the recording must be placed too: {place:?}"
     );
-
-    // Where an answer's sample lands inside its own window — the number the caller subtracts before
-    // asking which anchor block that is.
-    let first = diarize::Placement {
-        from: place[0].0,
-        to: place[0].1,
-    };
-    assert!((first.within(3 * SAMPLE_RATE) - 3.0).abs() < 1e-9);
 }
 
 // --- S5: slots are claimed one-to-one by anchor overlap ------------------------------------------

@@ -197,10 +197,6 @@ impl Preview {
         self.speaking
     }
 
-    pub fn paused(&self) -> bool {
-        self.paused
-    }
-
     pub fn waiting_line(&self) -> Option<usize> {
         self.waiting
     }
@@ -707,10 +703,6 @@ thread_local! {
 
 pub fn set_voice(voice: &str) {
     VOICE_CHOICE.with(|slot| *slot.borrow_mut() = voice.to_string());
-}
-
-pub fn voice() -> String {
-    VOICE_CHOICE.with(|slot| slot.borrow().clone())
 }
 
 /// S3: how loud the voice plays while it speaks: in full, as the render mixes every take over the bed turned down to

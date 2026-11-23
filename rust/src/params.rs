@@ -19,7 +19,6 @@ use crate::cut_speed;
 pub(crate) use crate::cut_speed::short_number as num;
 use crate::cut_speed_pass;
 use crate::cut_trim;
-use crate::degraded;
 use crate::diarize;
 use crate::edges;
 use crate::frames;
@@ -1217,12 +1216,4 @@ pub fn family(id: &str) -> Family {
     } else {
         Family::Other
     }
-}
-
-/// The silence pair as §10 spells it, from the module that measures an envelope.
-pub fn silence() -> (f64, f64) {
-    (
-        degraded::SILENCE_THRESHOLD_DB,
-        degraded::SILENCE_MIN_SECONDS,
-    )
 }

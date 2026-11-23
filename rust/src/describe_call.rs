@@ -40,8 +40,6 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
             ),
             program: crate::run_stages::VISION_TASK.to_string(),
             args: vec![source.path.clone(), index.to_string()],
-            already_done: false,
-            session: None,
         })
         .collect();
     crate::run_stages::Stage {
@@ -260,10 +258,7 @@ fn replayed_chunk(
     let cached = describe::cached_reply(tree, stored.key)?;
     crate::request_timing::record_cached(tree, cache_row(stored.model));
     Some(
-        apply_and_write(tree, lane, batch, interval, history, &cached).map(|missing| ChunkAnswer {
-            cached: true,
-            missing,
-        }),
+        apply_and_write(tree, lane, batch, interval, history, &cached).map(|_| ChunkAnswer { cached: true }),
     )
 }
 
@@ -288,10 +283,7 @@ fn resume_answer(
         match replayed_chunk(tree, stored, lane, batch, interval, history) {
             Some(answered) => answered,
             // Nothing is re-asked: the work is on disk.
-            None => Ok(ChunkAnswer {
-                cached: true,
-                missing: 0,
-            }),
+            None => Ok(ChunkAnswer { cached: true }),
         },
     )
 }
@@ -300,8 +292,6 @@ fn resume_answer(
 pub struct ChunkAnswer {
     /// The reply came from `cache/llm/describe/` and cost no wire.
     pub cached: bool,
-    /// Frames still without an EVENT after every attempt: empty is the normal answer.
-    pub missing: usize,
 }
 
 /// One chunk of frames through the vision job: message, cache, dial, tool answers, and the two files written.
@@ -377,11 +367,8 @@ fn run_chunk(
     while attempt < crate::fix_transcripts::attempts() {
         if let Some(cached) = describe::cached_reply(tree, &key) {
             crate::request_timing::record_cached(tree, cache_row(&conf.model));
-            let answered = apply_and_write(tree, lane, batch, interval, &history, &cached)?;
-            return Ok(ChunkAnswer {
-                cached: true,
-                missing: answered,
-            });
+            apply_and_write(tree, lane, batch, interval, &history, &cached)?;
+            return Ok(ChunkAnswer { cached: true });
         }
         let text = match ask(
             tree,
@@ -413,12 +400,9 @@ fn run_chunk(
             .iter()
             .any(|(name, _)| name == "record_event" || name == "set_state");
         if reply.tool_calls.is_empty() || (!records && !reply.content.trim().is_empty()) {
-            let answered = apply_and_write(tree, lane, batch, interval, &history, &reply.content)?;
+            apply_and_write(tree, lane, batch, interval, &history, &reply.content)?;
             describe::store_reply(tree, &key, &reply.content)?;
-            return Ok(ChunkAnswer {
-                cached: false,
-                missing: answered,
-            });
+            return Ok(ChunkAnswer { cached: false });
         }
         let calls: Vec<(String, serde_json::Value)> = describe::prose_calls(&reply.content, batch)
             .into_iter()
@@ -487,12 +471,9 @@ fn run_chunk(
         let (calls, answered) = (&kept, &kept_answers);
         let text = serde_json::to_string(&with_results(calls, answered))
             .map_err(|why| format!("tool answer: {why}"))?;
-        let answered = write_batch(tree, lane, batch, interval, &history, &held)?;
+        write_batch(tree, lane, batch, interval, &history, &held)?;
         describe::store_reply(tree, &key, &text)?;
-        return Ok(ChunkAnswer {
-            cached: false,
-            missing: answered,
-        });
+        return Ok(ChunkAnswer { cached: false });
     }
     // Out of attempts: the chunk is written with what was recorded and the rest stands in ("same", the cold first frame's
     // own line), said once, and Prepare goes on. One chunk of three frames failed a two-hour Prepare (11-scaling,
@@ -508,10 +489,7 @@ fn run_chunk(
         .count();
     write_batch(tree, lane, batch, interval, &history, &held)?;
     log(&stood_in_log(lane, missing, batch.len(), start));
-    Ok(ChunkAnswer {
-        cached: false,
-        missing,
-    })
+    Ok(ChunkAnswer { cached: false })
 }
 
 /// What a chunk the model never answered whole says: how many of its frames stand in, and where.

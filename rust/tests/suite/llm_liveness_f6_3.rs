@@ -337,13 +337,11 @@ fn f6_3_s2_a_busy_model_queues_the_next_step_and_says_so_once() {
         gate.acquire("narrate"),
         live::Acquisition::Waiting { log: String::new() }
     );
-    assert_eq!(gate.waiting(), vec!["narrate".to_string()]);
 
     // Release hands the slot to whoever waited longest — first come first served, without the waiter having to
     // ask again to be noticed.
     gate.release("publish");
     assert_eq!(gate.holders(), vec!["narrate".to_string()]);
-    assert!(gate.waiting().is_empty());
 
     // Three arrive while it is busy and leave in the order they arrived.
     let mut queue = live::Gate::new("llm", 1);
@@ -354,7 +352,6 @@ fn f6_3_s2_a_busy_model_queues_the_next_step_and_says_so_once() {
             "{step}"
         );
     }
-    assert_eq!(queue.waiting(), ["narrate", "suggest", "transcript"]);
     let mut left = Vec::new();
     for _ in 0..4 {
         let holder = queue
@@ -433,7 +430,6 @@ fn f6_3_s2_the_wait_is_cancellable_and_is_not_the_watch_s_business() {
     gate.acquire("narrate");
     assert!(gate.cancel_waiting("narrate"), "there was a wait to cancel");
     assert!(!gate.cancel_waiting("narrate"), "and there is not one now");
-    assert!(gate.waiting().is_empty());
     // With nobody left waiting the gate is simply busy: a new asker joins the queue rather than being turned away,
     // and gets the slot when the holder gives it up.
     assert!(matches!(
@@ -628,8 +624,7 @@ fn f6_3_s5_the_three_numbers_are_catalogued_and_have_one_home() {
             "{literal} in poll is a second copy of a bound: {poll}"
         );
     }
-    let blame = body("blame");
-    assert!(source.contains("STALL_MINUTES * 60"), "{blame}");
+    assert!(source.contains("STALL_MINUTES * 60"));
     // The tail bound too: `tail_of` reads TAIL_BYTES, never 90.
     let tail = body("tail_of");
     assert!(tail.contains("TAIL_BYTES"), "{tail}");

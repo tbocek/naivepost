@@ -476,7 +476,7 @@ pub fn run(
                 );
                 crate::ui::run_close::note_started_run(&bar);
                 ui::prepare_guard::say_ending(
-                    &crate::run_stages::Drive::Done { ran: 4, skipped: 0 },
+                    &crate::run_stages::Drive::Done { ran: 4 },
                     &window,
                     &model,
                     &bar,

@@ -362,9 +362,9 @@ fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
         voice: &voice,
         fx: &[],
         shape: (1920, 1080),
-        rows: &naivepost::produce_stamp::NO_ROWS,
-        shift: &naivepost::produce_stamp::NO_SHIFT,
-        placed: &naivepost::produce_stamp::NO_SHIFT,
+        rows: &crate::common::NO_ROWS,
+        shift: &crate::common::NO_SHIFT,
+        placed: &crate::common::NO_SHIFT,
     };
     let mut slower = settings.clone();
     slower.crf = 23;
@@ -377,9 +377,9 @@ fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
         voice: &voice,
         fx: &[],
         shape: (1920, 1080),
-        rows: &naivepost::produce_stamp::NO_ROWS,
-        shift: &naivepost::produce_stamp::NO_SHIFT,
-        placed: &naivepost::produce_stamp::NO_SHIFT,
+        rows: &crate::common::NO_ROWS,
+        shift: &crate::common::NO_SHIFT,
+        placed: &crate::common::NO_SHIFT,
     };
     fn facts(_: &std::path::Path) -> (u64, u64) {
         (10, 20)
@@ -678,9 +678,9 @@ fn stamp_input<'a>(
         voice: "",
         fx: &[],
         shape: (1920, 1080),
-        rows: &naivepost::produce_stamp::NO_ROWS,
-        shift: &naivepost::produce_stamp::NO_SHIFT,
-        placed: &naivepost::produce_stamp::NO_SHIFT,
+        rows: &crate::common::NO_ROWS,
+        shift: &crate::common::NO_SHIFT,
+        placed: &crate::common::NO_SHIFT,
     }
 }
 

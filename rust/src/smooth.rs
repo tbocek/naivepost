@@ -40,8 +40,6 @@ pub fn stage(project: &crate::project::Project) -> Stage {
                 label: format!("smoothing {}", crate::audio_task::source_lane(&source.path)),
                 program: SMOOTH_TASK.to_string(),
                 args: vec![source.path.clone()],
-                already_done: false,
-                session: None,
             })
             .collect()
     } else {

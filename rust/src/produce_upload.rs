@@ -725,12 +725,6 @@ fn title_box(publish: &Publish) -> TitleBox {
     publish.title_box.unwrap_or_default()
 }
 
-pub fn base_of(publish: &Publish) -> String {
-    crate::publish::base(publish)
-        .unwrap_or_default()
-        .to_string()
-}
-
 fn body_refs(body: &serde_json::Value) -> usize {
     body.get("ref_images")
         .and_then(|v| v.as_array())
