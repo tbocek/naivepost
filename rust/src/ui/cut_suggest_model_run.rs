@@ -599,6 +599,8 @@ where
         // §12: and the model is TOLD which of the two changed, beside the complaint about its last answer.
         // Read AFTER `offer`, which owns the withdrawal and marks the sentence as owed.
         let note = call.note_to_model();
+        // §8's thinking for this attempt goes to the dial that builds the request (off after an all-reasoning reply).
+        THINKING.with(|thinking| thinking.set(call.thinking()));
         let attempt = attempt_asking(
             &system,
             &user,
@@ -748,6 +750,18 @@ pub fn dial(
     Ok((sent.content_type, sent.body))
 }
 
+thread_local! {
+    /// Whether the attempt being asked thinks: set by [`run_model`]'s loop, read by [`live_ask`]'s dial, both on the
+    /// worker the cut runs on. (First rewrite: the dial always asked with thinking on, while the log and the model
+    /// were told it was off.)
+    static THINKING: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Whether the attempt being asked thinks (§8).
+pub fn thinking_now() -> bool {
+    THINKING.with(std::cell::Cell::get)
+}
+
 pub fn live_ask<'a>(
     tree: &'a Tree,
     conf: &'a settings::Conf,
@@ -762,12 +776,17 @@ pub fn live_ask<'a>(
             &endpoint.url,
             Some(offered),
             &|offer| {
-                // §4 gives the cut thinking ON; read from the prompt table (§10 §4) rather than named here.
+                // §4 gives the cut thinking ON, read from the prompt table (§10 §4); §8 turns it off for an attempt
+                // after an all-reasoning reply.
                 Ok(llm_request::body(
                     STEP,
                     &model,
                     conversation,
-                    crate::prompts::mode_of(STEP),
+                    if thinking_now() {
+                        crate::prompts::mode_of(STEP)
+                    } else {
+                        crate::exchanges::Mode::Execute
+                    },
                     offer,
                     true,
                 )?

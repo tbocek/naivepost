@@ -298,13 +298,23 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_an_all_r
         all_reasoning_turn(),
         good_turn(""),
     ]);
+    // What each ask is told to do about thinking: the dial builds its request from it.
+    let mut thinking = Vec::new();
     let made = model::run_model(
         &s.tree,
         &s.project,
         &two_cam_cut(),
         30.0,
         Some(&s.paths),
-        |c, t| scripted.ask(c, t),
+        |c, t| {
+            thinking.push(model::thinking_now());
+            scripted.ask(c, t)
+        },
+    );
+    assert_eq!(
+        thinking,
+        [true, true, false],
+        "attempt 1 thinks, the attempt after its all-reasoning replies does not"
     );
     assert!(
         made.log
