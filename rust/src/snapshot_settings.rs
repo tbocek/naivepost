@@ -3,22 +3,7 @@
 use adw::prelude::*;
 use gtk4 as gtk;
 
-use crate::checks;
 use crate::ui;
-
-thread_local! {
-    /// The settings dialog the snapshot drew, kept so the paint cycle can reach its badges.
-    static SETTINGS: std::cell::RefCell<Option<adw::Window>> = const { std::cell::RefCell::new(None) };
-
-    /// The verdict [`stage_ffmpeg_row`] worked out, applied by [`apply_staged_badge`] once the window is
-    /// mapped: at stage time the label has no allocation yet and a write to it would be lost.
-    static PHASE: std::cell::RefCell<Option<checks::Phase>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Keep the dialog reachable for [`apply_staged_badge`], which runs after the map.
-pub fn remember(dialog: &adw::Window) {
-    SETTINGS.with(|held| *held.borrow_mut() = Some(dialog.clone()));
-}
 
 /// The settings the `03-settings` picture shows, in the boxes.
 pub fn pictured_conf() -> crate::settings::Conf {
@@ -39,12 +24,20 @@ pub fn pictured_conf() -> crate::settings::Conf {
 
 /// Ask the ffmpeg row what it makes of this machine's binary and stage the answer. The box is empty, as
 /// §5's picture shows it, so this is the same test a person's press makes: `ffmpeg` on PATH.
-pub fn stage_ffmpeg_row() {
+/// Painted as the dialog is staged, as the model list's mark is: painted at the shot itself (the first rewrite), the
+/// new text left the badge and every box around it waiting for a layout, and the picture came out empty ("window
+/// produced no render node").
+pub fn stage_ffmpeg_row(dialog: &adw::Window) {
     let verdict = crate::settings_probe_rows::ffmpeg_row("");
     if verdict.is_err() {
         return;
     }
-    PHASE.with(|held| *held.borrow_mut() = Some(ui::settings::press_test("ffmpeg", "", verdict)));
+    let phase = ui::settings::press_test("ffmpeg", "", verdict);
+    let badge = crate::ui::window::find_widget_by_name(dialog.upcast_ref(), "badge-ffmpeg")
+        .and_then(|widget| widget.downcast::<gtk::Label>().ok());
+    if let Some(badge) = badge {
+        ui::settings::paint_badge(&badge, &phase);
+    }
 }
 
 /// Stage what "Fetch models" would have produced, from the ids §2 names for this machine.
@@ -83,18 +76,5 @@ pub fn stage_model_list(dialog: &adw::Window) {
     .and_then(|widget| widget.downcast::<gtk::Label>().ok());
     if let Some(mark) = mark {
         ui::settings::paint_badge(&mark, &phase);
-    }
-}
-
-/// Paint the staged verdict onto the dialog's `badge-ffmpeg`. Silent when nothing was staged.
-pub fn apply_staged_badge() {
-    let staged = PHASE.with(|held| held.borrow_mut().take());
-    let (Some(phase), Some(dialog)) = (staged, SETTINGS.with(|held| held.borrow().clone())) else {
-        return;
-    };
-    let badge = crate::ui::window::find_widget_by_name(dialog.upcast_ref(), "badge-ffmpeg")
-        .and_then(|widget| widget.downcast::<gtk::Label>().ok());
-    if let Some(badge) = badge {
-        ui::settings::paint_badge(&badge, &phase);
     }
 }

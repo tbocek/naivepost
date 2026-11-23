@@ -134,6 +134,8 @@ snapshot screen *args:
     cp -r fixtures/demo.naivepost "$work/"
     cargo build --quiet
     cd "$work"
-    xvfb-run -a env GSK_RENDERER=cairo GDK_BACKEND=x11 GTK_A11Y=none GSETTINGS_BACKEND=memory \
+    # A screen bigger than any dialog: at xvfb-run's own 640x480 a dialog was cut to the screen (Profiles came
+    # out 640x480 instead of 900x1100).
+    xvfb-run -a -s "-screen 0 2560x1600x24" env GSK_RENDERER=cairo GDK_BACKEND=x11 GTK_A11Y=none GSETTINGS_BACKEND=memory \
         cargo run --quiet --manifest-path "$here/Cargo.toml" -- --snapshot {{screen}} \
         --project "$work/demo.naivepost" --out "$here/shots/{{screen}}.png" {{args}}

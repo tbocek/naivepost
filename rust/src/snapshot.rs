@@ -415,8 +415,7 @@ pub fn run(
                     &crate::snapshot_settings::pictured_conf(),
                 );
                 shown.present();
-                crate::snapshot_settings::remember(&shown);
-                crate::snapshot_settings::stage_ffmpeg_row();
+                crate::snapshot_settings::stage_ffmpeg_row(&shown);
                 crate::snapshot_settings::stage_model_list(&shown);
                 Some(shown.upcast())
             }
@@ -743,7 +742,6 @@ const FORM_UNDER_PX: i32 = 380;
             _ => on.clone(),
         };
         crate::snapshot_ready::shoot_when_ready(&shot, also, on, move || {
-            crate::snapshot_settings::apply_staged_badge();
             if face_only {
                 if let Err(err) = write_png(&painted, &out) {
                     eprintln!("snapshot: {err}");
