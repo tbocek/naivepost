@@ -246,9 +246,9 @@ pub fn part_at_reach(px: f64, from_px: f64, to_px: f64, grip_px: f64) -> Part {
 /// same distance for the hand at every zoom — [`snap`] turns it into seconds with the current `pps`.
 pub const SNAP_PX: f64 = 8.0;
 
-/// F2.6 S2: the landmarks a dragged end lands on — every border of the cut (what an end is nearly always
-/// aimed at), the ends of every effect's band, and the red line last. S2's recording ends are not among them:
-/// only a cut lane's ends ever were, and the lanes went 2026-11-22.
+/// F2.6 S2 / 06 F3.8 S2: the landmarks a dragged end lands on — every border of the cut (what an end is nearly
+/// always aimed at), the ends of every effect's band, and the red line last. A selection's end also lands on where
+/// each recording starts and ends ([`selection_snap_marks`]).
 pub fn snap_marks(cut: &Cut, playhead: f64) -> Vec<f64> {
     let mut marks: Vec<f64> = Vec::new();
     for seg in &cut.segs {
@@ -263,6 +263,24 @@ pub fn snap_marks(cut: &Cut, playhead: f64) -> Vec<f64> {
     marks.push(playhead);
     marks.sort_by(f64::total_cmp);
     // `dedup_by` hands its closure a mutable pair, so the distance is taken between copies.
+    marks.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    marks
+}
+
+/// F2.6 S2 (2026-11-23): the marks a selection's end lands on — [`snap_marks`] and where every recording starts and
+/// ends on the session clock, shifts and clip placement included. Until then only a cut lane's ends were among them,
+/// so with the lanes gone no recording's were. An effect's or an insert's end keeps [`snap_marks`] (06 F3.8 S2).
+pub fn selection_snap_marks(
+    cut: &Cut,
+    recordings: &[crate::timeline::Recording],
+    playhead: f64,
+) -> Vec<f64> {
+    let mut marks = snap_marks(cut, playhead);
+    for recording in recordings {
+        marks.push(recording.start);
+        marks.push(recording.end);
+    }
+    marks.sort_by(f64::total_cmp);
     marks.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
     marks
 }

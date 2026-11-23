@@ -109,13 +109,15 @@ pub fn clear_selection(window: &adw::ApplicationWindow) -> bool {
     had
 }
 
-/// F2.6 S2: drag one part of the band to `to` (session seconds) at `pps`. Snap marks are rebuilt each call from the cut and playhead. `Part::Outside` moves nothing (a new selection is S1's job).
+/// F2.6 S2: drag one part of the band to `to` (session seconds) at `pps`. Snap marks are rebuilt each call from the cut, the
+/// recordings as the band lays them out, and the playhead. `Part::Outside` moves nothing (a new selection is S1's job).
 pub fn nudge_selection(window: &adw::ApplicationWindow, part: cut_select::Part, to: f64, pps: f64) {
     let Some(band) = selection() else {
         return;
     };
     let cut_ = selection_snap_inputs(window);
-    let marks = cut_select::snap_marks(&cut_, preview_playhead());
+    let recordings = crate::ui::cut_cameras::session_recordings(&cut_);
+    let marks = cut_select::selection_snap_marks(&cut_, &recordings, preview_playhead());
     let moved = match part {
         cut_select::Part::Start => cut_select::resize(&band, false, to, &marks, pps),
         cut_select::Part::End => cut_select::resize(&band, true, to, &marks, pps),

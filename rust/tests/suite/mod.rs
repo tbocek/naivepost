@@ -231,6 +231,7 @@ mod f2_2_built_in_spare;
 mod f2_2_spare_pipeline;
 mod f2_6_painted_select;
 mod f2_6_s1_a_wave_strip_names_its_own_row;
+mod f2_6_s2_a_selection_end_snaps_to_a_recording_end;
 mod f2_7_shot_states;
 mod f2_7_verb_badges;
 mod f2_7_verbs_live;
