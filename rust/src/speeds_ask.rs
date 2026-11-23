@@ -64,17 +64,6 @@ pub fn user_message_over(
     lines.join("\n")
 }
 
-/// The chat body: thinking OFF (§4 does not list `speed` among the four prompts that think), and this job's
-/// tools offered — `set_clip_speed` for the work and `finish` to close the reply.
-pub fn chat_body(model: &str, system: &str, user: &str) -> Result<String, String> {
-    clip_pass_ask::conversation_body(
-        STEP,
-        model,
-        &clip_pass_ask::two_messages(system, user),
-        Some(&clip_pass_ask::offered_with(Tool::SetClipSpeed)),
-    )
-}
-
 pub fn parse_speeds(reply: &str) -> Vec<Call> {
     clip_pass_ask::parse(reply, Tool::SetClipSpeed, "speeds", &call_of_args)
 }

@@ -473,39 +473,8 @@ fn sec_06_effects_7_rules_s14_framing_is_done_paused_and_hit_order() {
         None,
         "playing"
     );
-
-    use effect_rules::{Hit, Press};
-    let armed = [(3usize, 0.4f64)];
-    assert_eq!(
-        effect_rules::grab(Press::Armed, Some(1), Some(2), &armed, Some(9)),
-        None
-    );
-    assert_eq!(
-        effect_rules::grab(Press::Playing, Some(1), Some(2), &armed, Some(9)),
-        None
-    );
-
-    // The order itself: box over camera over text over the framing rect.
-    assert_eq!(
-        effect_rules::grab(Press::Idle, Some(1), Some(2), &armed, Some(9)),
-        Some(Hit::HeldBox(1))
-    );
-    assert_eq!(
-        effect_rules::grab(Press::Idle, None, Some(2), &armed, Some(9)),
-        Some(Hit::HeldCamera(2))
-    );
-
-    // Texts top-down — given out of order so the answer proves it is by y and not by arrival.
-    let two = [(7usize, 0.7f64), (4, 0.2)];
-    assert_eq!(
-        effect_rules::grab(Press::Idle, None, None, &two, Some(9)),
-        Some(Hit::Text(4))
-    );
-    // The framing rect only when the pointer holds nothing and no effect is in hand.
-    assert_eq!(
-        effect_rules::grab(Press::Idle, None, None, &[], Some(9)),
-        Some(Hit::FramingZoom(9))
-    );
+    // Which box a picture drag takes is the page's (`cut_preview_press::box_edit_on_release`), proved through
+    // real presses in `f3_4_text_box_preview_widgets.rs`.
 }
 
 // --- clause 15: snapping is pixel-constant and nudging unsnapped ---------------------------------------------------------

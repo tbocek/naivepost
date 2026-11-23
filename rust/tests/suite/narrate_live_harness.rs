@@ -232,17 +232,22 @@ pub fn rows(fixture: &Fixture) -> Vec<String> {
         .collect()
 }
 
-/// Build the request pair the leg would send, the same way the program's seam does.
-pub fn build_request(fixture: &Fixture) -> naivepost::narrate_call::Request {
+/// Build the request pair the leg would send for `segs`, the clips the round writes, the way the program's seam
+/// (`narrate_ask`) does: the shipped prompts under this machine's edits, the brief numbering exactly those clips.
+pub fn build_request(fixture: &Fixture, segs: &[Seg]) -> naivepost::narrate_call::Request {
     let voice = naivepost::narrate_data::read_voice(&fixture.tree);
     let paths = settings_folder();
-    let read_prompt = |key: &str| settings::prompt_text(&paths, key, "").unwrap_or_default();
-    naivepost::narrate_call::request_from_tree(
+    let read_prompt = |key: &str| {
+        let shipped = naivepost::prompts::shipped_text(key).unwrap_or_default();
+        settings::prompt_text(&paths, key, &shipped).unwrap_or(shipped)
+    };
+    naivepost::narrate_call::request_for_clips(
         &fixture.tree,
         &fixture.project,
         &voice,
         &read_prompt("narrate"),
         &read_prompt("system"),
+        segs,
     )
 }
 
@@ -257,7 +262,7 @@ pub fn ask_one(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<naivepost::narrate_live::Round, String> {
     let (segs, transcript, narrator) = material(fixture);
-    let request = build_request(fixture);
+    let request = build_request(fixture, &segs);
     naivepost::narrate_live::ask_round(
         &fixture.tree,
         &request,

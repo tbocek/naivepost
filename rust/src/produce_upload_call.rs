@@ -138,25 +138,6 @@ pub fn messages(system: &str, brief: &str) -> Vec<Message> {
     ]
 }
 
-/// The body of one round: thinking ON (§F5.6 S2, and `prompts::THINKING_ON` lists `youtube`) and
-/// the job's tools offered.
-pub fn body(model: &str, system: &str, brief: &str) -> Result<String, String> {
-    let tools = crate::tools::offered(Job::UploadText);
-    let body = llm_request::body(
-        STEP,
-        model,
-        &messages(system, brief),
-        // §4 gives the upload text thinking ON; read from the prompt table so this and the retry
-        // path below cannot drift apart (§10 §4).
-        crate::prompts::mode_of(STEP),
-        Some(&tools),
-        // §4: every chat call is streamed; the reply is read by response content type
-        // (`llm_request::reply_from`), so a plain-JSON fake still answers correctly.
-        true,
-    )?;
-    Ok(body.to_string())
-}
-
 /// The frames this call may choose from, as produced-clock moments, plus where each clip begins.
 pub struct Frames<'a> {
     /// Every extracted frame on the produced clock, sorted.

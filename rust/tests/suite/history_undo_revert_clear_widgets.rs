@@ -240,8 +240,7 @@ fn f2_13_s3_clear_takes_scenes_and_effects_and_keeps_the_recordings(app: &adw::A
     with_fx.nrows = 2;
     // Hand-laid, not handed in from outside: seed the state, then say it is an edit, the way a door that
     // changed one of the seven things does through `record_edit`.
-    ui::seed_review_cut(&with_fx);
-    ui::note_edit(&window);
+    ui::record_edit(&window, &with_fx);
     settle();
 
     assert!(ui::review_cut_segs_count() >= 3, "three scenes to lose");

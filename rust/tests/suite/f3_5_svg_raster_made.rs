@@ -293,11 +293,11 @@ fn round(app: &adw::Application) {
         RAN_ONCE.store(true, Ordering::SeqCst);
 
         // --- 5: the REAL widget shows the picture. A form opened BEFORE the raster arrived is pushed the picture
-        // through the same door a re-Choose uses (`swap_svg_file` -> `paint_svg_raster`), which is what "the row
-        // updates when the raster arrives" means for a widget already on screen.
+        // through the door a re-Choose uses (`svg_chosen` -> `paint_svg_raster`), which is what "the row updates
+        // when the raster arrives" means for a widget already on screen.
         ui::svg_drag_ended(&window, (24.0, 24.0), (150.0, 96.0));
         settle();
-        ui::swap_svg_file(&window, &file);
+        ui::svg_chosen(&window, Some(&file));
         settle();
         assert_eq!(
             ui::svg_form_open().map(|form| form.file),

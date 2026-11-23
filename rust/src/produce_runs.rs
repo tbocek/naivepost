@@ -173,14 +173,6 @@ pub fn reprint(words: &str, box_: TitleBox) -> Reprint {
     }
 }
 
-/// The grid a dragged box stops on, in pixels of the drawn picture: [`crate::fx_text::SNAP_PX`] scaled up (10 px on a 1920-wide picture would not be felt).
-pub fn words_snap_px() -> u32 {
-    (crate::fx_text::SNAP_PX * SNAP_SCALE) as u32
-}
-
-/// How much larger the drawn thumbnail is than the preview [`crate::fx_text::SNAP_PX`] was measured on: 1920 over 640.
-pub const SNAP_SCALE: f64 = 3.0;
-
 pub const HEIGHT: u32 = 1080;
 
 // ---- S6: export a JPEG ------------------------------------------------------------

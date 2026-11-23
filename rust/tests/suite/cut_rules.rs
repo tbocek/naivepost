@@ -108,17 +108,21 @@ fn sec_05_cut_7_rules_s4_inserts_are_files_not_footage() {
     // Never merged: a card sitting flush against a clip stays a card.
     let with_card = vec![clip(0.0, 30.0), card(30.0, 30.0, 4.0)];
     assert_eq!(
-        cut_trim::merge_pair(&with_card, 1),
+        cut_trim::merge_at_border(&mut with_card.clone(), 1, cut_trim::Border::Start),
         None,
         "the card finds no partner"
     );
     assert_eq!(
-        cut_trim::merge_pair(&with_card, 0),
+        cut_trim::merge_at_border(&mut with_card.clone(), 0, cut_trim::Border::End),
         None,
         "and is not one either"
     );
     let two_clips = vec![clip(0.0, 30.0), clip(30.0, 60.0)];
-    assert_eq!(cut_trim::merge_pair(&two_clips, 0), Some(1), "footage does");
+    assert_eq!(
+        cut_trim::merge_at_border(&mut two_clips.clone(), 0, cut_trim::Border::End),
+        Some(0),
+        "footage does"
+    );
 
     // Costs no session time: a spliced card is not footage, so the stretches of picture under the cut are the
     // same with it as without, while the finished video grows by exactly its `dur`.

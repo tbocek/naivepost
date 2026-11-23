@@ -135,11 +135,22 @@ pub fn strip_clip_boxes_for_test() -> Vec<crate::cut_trim::Box_> {
     crate::cut_trim::clip_boxes(&crate::ui::window::newest_review_cut().segs, strip_pps())
 }
 
-/// The kept scenes as the REAL band draws them, hand corrections applied (§B's `shift`) — what `cut_tracks`
-/// paints its green bars from, so a check reads exactly that geometry. Test-only reader, hence the name.
+/// The kept scenes as the REAL band draws them ([`crate::ui::cut_tracks::band_boxes`] over the page's own scene:
+/// gutter, filmed cells and hand corrections counted, unscrolled), so a check reads exactly that geometry.
+/// Test-only reader, hence the name.
 pub fn band_clip_boxes_for_test() -> Vec<crate::cut_trim::Box_> {
-    let cut_ = crate::ui::window::newest_review_cut();
-    crate::ui::cut_tracks::clip_boxes_shifted(&cut_.segs, &cut_.shift, pps())
+    let scene = band_scene_for();
+    crate::ui::cut_tracks::band_boxes(&scene)
+        .into_iter()
+        .zip(&scene.segs)
+        .enumerate()
+        .map(|(index, ((x, w), seg))| crate::cut_trim::Box_ {
+            x,
+            w,
+            index,
+            insert: !seg.ins.is_empty(),
+        })
+        .collect()
 }
 
 /// How far the timeline reaches: the gutter plus every filmed second at the current zoom. Dropped

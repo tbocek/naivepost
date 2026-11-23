@@ -1,6 +1,5 @@
 //! §08-produce#6-details-confirmed-against-the-code-verification-pass — 08 §6, the verification pass.
 
-use std::collections::BTreeMap;
 
 use crate::produce_screen as screen;
 use crate::project::{self, Produce, Subtitles};
@@ -134,39 +133,6 @@ pub fn stored_resolution(known: bool) -> project::Resolution {
     } else {
         Produce::default().resolution
     }
-}
-
-pub fn answer_number(line: &str) -> Option<(usize, &str)> {
-    let digits = line
-        .trim_start()
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect::<String>();
-    if digits.is_empty() {
-        return None;
-    }
-    let rest = line.trim_start()[digits.len()..].trim_start();
-    // The separator is a tab, space, dot or colon — and optional: `1 eins` and `1eins` differ only in whether a
-    // digit follows, and a model that forgets the separator still means line 1.
-    let value = match rest.strip_prefix(['.', ':']) {
-        Some(value) => value.trim(),
-        None if rest.starts_with(char::is_whitespace) => rest.trim(),
-        None => rest,
-    };
-    if value.is_empty() {
-        return None;
-    }
-    Some((digits.parse().ok()?, value))
-}
-
-pub fn read_answers(reply: &str) -> BTreeMap<usize, String> {
-    let mut got = BTreeMap::new();
-    for line in reply.lines() {
-        if let Some((number, value)) = answer_number(line) {
-            got.entry(number).or_insert_with(|| value.to_string());
-        }
-    }
-    got
 }
 
 pub fn thumbnail_box_without_aspect() -> (u32, u32) {

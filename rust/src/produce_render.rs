@@ -1170,25 +1170,6 @@ pub fn join_command(list: &std::path::Path, out: &std::path::Path) -> Vec<String
 
 pub const JOINING: &str = "joining";
 
-/// The run's ten steps in order, so a test can pin that translation comes after the encodes and before the mux.
-pub fn stages() -> Vec<(&'static str, &'static str)> {
-    vec![
-        ("scratch", "clear produce/clips/"),
-        ("speaking", "speak every line with no wav"),
-        ("planning", "plan one clip per segment and fit its lines"),
-        ("subtitles", "build the cues on the produced clock"),
-        ("clip", "encode each clip"),
-        ("joining", "join the clips by stream copy"),
-        (
-            "translating",
-            "translate the cues into the ticked languages",
-        ),
-        ("muxing", "loudness, subtitle tracks and the container"),
-        ("sidecars", "write the .srt and .vtt beside the video"),
-        ("stamp", "record what this file is up to date with"),
-    ]
-}
-
 /// S7 (`translate the cues after the encodes`): late so the encoder never idles behind the LLM gate. Languages are the page's ticks minus the session's own (§1, [`crate::produce_screen`]).
 pub fn translate_log(lines: usize, language: &str) -> String {
     format!(">>> subtitles: translating {lines} lines into {language}")

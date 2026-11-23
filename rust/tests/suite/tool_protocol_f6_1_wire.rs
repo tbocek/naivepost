@@ -315,6 +315,14 @@ fn f6_1_s5_a_server_that_refuses_tools_is_asked_again_without_them() {
         offers_tools(&asked[0]),
         "the first request offered the job's tools"
     );
+    // §09 §4: every chat call is streamed, the upload text's included (its body is only built inside the dial).
+    for body in &asked {
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(body).expect("a JSON body")["stream"],
+            serde_json::json!(true),
+            "the upload text asks streamed: {body}"
+        );
+    }
     assert!(
         !offers_tools(&asked[1]),
         "the resent request carries no `tools` field"

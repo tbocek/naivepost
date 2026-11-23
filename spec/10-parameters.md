@@ -104,7 +104,7 @@ What the finished video is like: lengths, silences, budgets, what runs. One row 
 | P.policy.subtitleHoldSeconds | 1.2 | cue building: hold | subHold |
 | P.policy.subtitleMinSeconds | 0.8 | cue building: shortest cue | subMin |
 | P.policy.publishFrames | 3 | first-run frames | defPubFrames |
-| P.policy.publishWordsSnapPx | 30 | the grid a dragged box on the thumbnail stops on, pixels of the drawn picture | |
+| P.policy.publishWordsSnapPx | 10 | how near a dragged box on the thumbnail comes to the picture's or another box's edge or middle before it snaps there, pixels of the drawn picture (first rewrite: a 30 px grid was listed here that no drag used) | |
 | P.policy.keepSwearing | true | caption cleaning rule; the rule itself is in the prompt, and nothing in code reads this field | captionSystem |
 | P.policy.decorationDensity | "three or four across five minutes of finished video" | from the effects prompt | fxRules |
 | P.policy.markingPass | retakes | which Prepare marking pass runs: joins ([F1.10](04-prepare.md#f110-repair-the-joins)), retakes ([F1.9](04-prepare.md#f19-mark-retakes)) or none — from the User Context | styleRead/styleMoments |

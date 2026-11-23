@@ -549,8 +549,15 @@ fn sec_05_cut_1_screen_s8_ctrl_z_ctrl_shift_z_and_ctrl_y_all_reach_one_history()
             // "nothing to redo" and prove nothing about which chord was read. Two edits give the
             // history [open, e1, e2] -- undo lands on e1 with e2 still ahead, and each of the two
             // redo chords then has that one step to take.
-            ui::note_edit(&window);
-            ui::note_edit(&window);
+            for second in [500.0, 520.0] {
+                let mut edited = ui::window_preview::newest_review_cut();
+                edited.segs.push(naivepost::cut::Seg {
+                    s: second,
+                    e: second + 10.0,
+                    ..Default::default()
+                });
+                ui::record_edit(&window, &edited);
+            }
             settle();
 
             // Ctrl+Z undoes. The handler answers with `glib::Propagation`, which has no FromValue, so

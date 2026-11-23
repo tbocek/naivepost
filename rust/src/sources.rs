@@ -80,18 +80,6 @@ pub fn row_name(path: &str) -> String {
     base_name(path).to_owned()
 }
 
-/// The row's controls as §4 lists them, with the two probe-dependent ones resolved: `stream_count` is
-/// how many audio streams the file turned out to have and `any_track_out` whether any ticked one is
-/// still being read (F1.x owns probing). A track button on a row whose tracks are all out would open a
-/// menu over audio that is not there yet, so it is dropped rather than dimmed to a dead click.
-pub fn controls(source: &Source, stream_count: usize, any_track_out: bool) -> Vec<Control> {
-    let mut controls = row_controls(source, stream_count);
-    if controls.contains(&Control::Tracks) && tracks_dimmed(any_track_out) {
-        controls.retain(|control| *control != Control::Tracks);
-    }
-    controls
-}
-
 /// The controls this row shows, in order.
 pub fn row_controls(source: &Source, stream_count: usize) -> Vec<Control> {
     let mut controls = vec![];

@@ -16,35 +16,6 @@ pub const REFERENCE_WANTED_SECONDS: f64 = 14.0;
 
 // ---- the Inputs row (F4.2) -------------------------------------------------------
 
-/// The row's first half: `N clip(s) · mm:ss` of video, or the one sentence that says why there is none.
-/// One clip reads "1 clip", not "1 clip(s)" (§6 confirms against the prototype's `plural`).
-pub fn clips_line(clips: usize, seconds: f64) -> String {
-    format!("{} \u{b7} {}", plural(clips, "clip"), mm_ss(seconds))
-}
-
-/// The whole Inputs row: the counts ▶ would fix go after a ⚠, and a missing timeline is named on the line itself; [`crate::narrate_screen::inputs_readout`] must match.
-pub fn inputs_line(
-    clips: usize,
-    seconds: f64,
-    unwritten_clips: usize,
-    lines_off_cut: usize,
-    has_timeline: bool,
-    has_cut: bool,
-) -> String {
-    if !has_cut {
-        return NO_CUT_LINE.to_string();
-    }
-    let mut line = clips_line(clips, seconds);
-    let mark = stale_mark(unwritten_clips, lines_off_cut);
-    if !mark.is_empty() {
-        line.push_str(&format!(" \u{b7} \u{26a0} {mark}"));
-    }
-    if !has_timeline {
-        line.push_str(" \u{b7} no timeline");
-    }
-    line
-}
-
 pub const NO_CUT_LINE: &str = "no cut yet \u{2014} build one on the Cut step";
 
 /// The ⚠ half: what ▶ would fix, in the two counts it fixes them in.

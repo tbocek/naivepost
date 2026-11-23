@@ -541,28 +541,6 @@ impl TestRow {
         self.phase = Phase::Finished(verdict);
     }
 
-    pub fn mark(&self) -> Option<char> {
-        match &self.phase {
-            Phase::Finished(Ok(_)) => Some('✓'),
-            Phase::Finished(Err(_)) => Some('✗'),
-            _ => None,
-        }
-    }
-
-    /// The tooltip: the verdict (§5), as ✗ says a row failed and only the sentence says why.
-    pub fn tooltip(&self) -> Option<String> {
-        match &self.phase {
-            Phase::Finished(Ok(detail)) | Phase::Finished(Err(detail)) => Some(detail.clone()),
-            _ => None,
-        }
-    }
-
-    pub fn log(&self) -> Option<String> {
-        match &self.phase {
-            Phase::Finished(verdict) => Some(log_line(self.name, verdict)),
-            Phase::Running | Phase::Idle => None,
-        }
-    }
 }
 
 /// The Settings dialog's own log of test verdicts; the first failure opens it ([`TestLog::open`], [`TestLog::push`]; spec/03-shell.md §8).

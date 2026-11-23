@@ -523,7 +523,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_every_fa
     );
     assert!(said.ends_with("Add, drop or move segments and call finish_cut again."));
     // With no model-authored number the wording is the check's own, unchanged for every earlier case.
-    let plain = model::correction(&["one fault".to_string()]);
+    let plain = model::correction_from(&["one fault".to_string()], None);
     assert_eq!(
         plain,
         "That is not a valid cut: one fault. Add, drop or move segments and call finish_cut again."

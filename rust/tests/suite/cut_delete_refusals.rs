@@ -196,33 +196,31 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_a_copy_b
 /// selection drawn on a lane's sound, and a red line standing where the cut keeps nothing.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_delete_refusals() {
+    // Asked of ⌦ itself (`cut_verbs::delete_verb`), the door the key and the button press.
+    use naivepost::cut_verbs::{delete_verb, Outcome};
+    let segs = [clip(0.0, 30.0)];
     // A lane's seconds are not the pictures' seconds.
-    let audio = Scope::Sound {
-        recording: REC.into(),
-    };
     assert_eq!(
-        del::refuses(Some(&audio), Some(&clip(0.0, 30.0))),
-        Some(format!(
+        delete_verb(None, None, Some(&sound(5.0, 9.0)), Some(&segs[0]), &segs),
+        Outcome::Refused(format!(
             "\u{2326} drops footage \u{2014} the selection is {REC}'s sound"
         ))
     );
     // Nothing under the line — a removed stretch answers None through scene_at, so nothing is re-derived here.
-    let segs = [clip(0.0, 30.0)];
     assert!(del::scene_under(&segs, 45.0).is_none());
     assert_eq!(
-        del::refuses(None, del::scene_under(&segs, 45.0)),
-        Some(
-            "the playhead is not on a kept scene \u{2014} click a green one, or drag a region"
-                .to_string()
+        delete_verb(None, None, None, del::scene_under(&segs, 45.0), &segs),
+        Outcome::Refused(
+            "nothing selected \u{2014} click a kept scene, or drag a region on a track".to_string()
         )
     );
-    // A sound selection outranks a scene under the line: it was touched last and cannot be honoured.
-    assert!(del::refuses(Some(&audio), del::scene_under(&segs, 10.0)).is_some());
-
-    // Footage held, or a scene under the line: ⌦ may go ahead and says nothing.
-    let pictures = Scope::Footage { row: 0 };
-    assert_eq!(
-        del::refuses(Some(&pictures), del::scene_under(&segs, 10.0)),
-        None
-    );
+    // Footage selected, or a scene under the line: ⌦ goes ahead.
+    assert!(matches!(
+        delete_verb(None, None, Some(&footage(5.0, 9.0)), None, &segs),
+        Outcome::Applied { .. }
+    ));
+    assert!(matches!(
+        delete_verb(None, None, None, del::scene_under(&segs, 10.0), &segs),
+        Outcome::Applied { .. }
+    ));
 }

@@ -34,7 +34,6 @@ static RAN_FIELDS: AtomicBool = AtomicBool::new(false);
 static RAN_NO_WORDS: AtomicBool = AtomicBool::new(false);
 static RAN_FLOOR: AtomicBool = AtomicBool::new(false);
 static RAN_APPLY_UNDO: AtomicBool = AtomicBool::new(false);
-static RAN_BOX: AtomicBool = AtomicBool::new(false);
 static RAN_BUTTONS_ONCE: AtomicBool = AtomicBool::new(false);
 
 /// The caption's TextView, found by name and downcast — the type itself is the Enter-is-a-newline rule.
@@ -143,7 +142,6 @@ fn round(app: &adw::Application) {
     // S4's fitting (<= 12 lines at CHAR_ADVANCE_EM 0.58 em/char, floor 7 pt, bold sans, white with a dark
     // dilated edge, preview = render) is RENDER arithmetic with nothing on screen to click, and is already
     // proven in tests/suite/cut_text_caption.rs `f3_4_s4_*`. Not re-proved here.
-    f3_4_s5_a_moved_box_snaps_and_a_resized_edge_moves_one_axis_only(app);
     f3_4_s3_the_form_buttons_answer_once_through_the_widgets(app);
 }
 
@@ -507,83 +505,6 @@ fn f3_4_s3_typing_words_places_the_caption_and_one_undo_takes_it_back(app: &adw:
     settle();
 }
 
-/// §F3.4 S5: a nudged box snaps EXACTLY onto a frame line; a dragged edge moves one axis only, floored.
-fn f3_4_s5_a_moved_box_snaps_and_a_resized_edge_moves_one_axis_only(app: &adw::Application) {
-    let window = land_click_form(app, 30.0);
-    // The picture as this window's preview shows it: the frame the seams measure a hand's px on (§F3.8 S3).
-    let (frame_w, frame_h) = ui::cut_preview_frame::picture_on_panel(&window).1;
-    let (x, y, _w, _h) = fx_text::LOWER_THIRD.to_px(frame_w, frame_h);
-
-    // THE SNAP: move the box UP so its TOP line comes within `SNAP_PX` of the frame's CENTRE line, and the
-    // seam must close the last few px exactly. Computed from the box/frame constants only: on a 135 px panel
-    // the lower third's top is at 94.5 px and the centre line is at 67.5 px, so nudging up by that gap minus
-    // 3 puts the top 3 px below the centre -- inside the 10 px reach.
-    let top = y;
-    let mid = frame_h / 2.0;
-    let dy = mid - top + 3.0;
-    assert!(
-        (mid - (top + dy)).abs() <= fx_text::SNAP_PX,
-        "the setup needs the top within {} px of the centre line, got {:.3}",
-        fx_text::SNAP_PX,
-        (mid - (top + dy)).abs()
-    );
-    let _ = ui::nudge_text_box(&window, None, (0.0, dy));
-    let moved = ui::text_form_open()
-        .expect("the form is still open after a nudge")
-        .on;
-    let moved_top = (moved.cy - moved.hf / 2.0) * frame_h;
-    assert!(
-        (moved_top - mid).abs() < 1e-9,
-        "the top snapped EXACTLY onto the frame's centre line, got {:.6} want {:.1}",
-        moved_top,
-        mid
-    );
-    assert_eq!(
-        moved.hf,
-        fx_text::LOWER_THIRD.hf,
-        "a move never resizes the box"
-    );
-    assert_eq!(moved.wf, fx_text::LOWER_THIRD.wf, "nor on the other axis");
-
-    // Right edge pulled to 200 px: 200 is not within SNAP_PX of any frame line (120 / 240), so the hand's
-    // position stands and the width is exactly what was drawn.
-    let _ = ui::drag_text_edge(&window, None, fx_text::Edge::Right, 200.0);
-    let widened = ui::text_form_open().expect("still open").on;
-    let want_wf = (200.0 - x) / frame_w;
-    assert!(
-        (widened.wf - want_wf).abs() < 1e-9,
-        "the right edge moved to where the hand left it: wf {:.6}, want {:.6}",
-        widened.wf,
-        want_wf
-    );
-    assert_eq!(
-        widened.hf,
-        fx_text::LOWER_THIRD.hf,
-        "the vertical axis is untouched -- independent axes (§S5)"
-    );
-
-    // Pulled past the left edge of the box: the floor holds it at MIN_BOX_PX wide, still one axis only.
-    let _ = ui::drag_text_edge(&window, None, fx_text::Edge::Right, 10.0);
-    let floored = ui::text_form_open().expect("still open").on;
-    // The px floor, or the box's own smallest share of the picture where that is wider (a big preview).
-    let floor_wf = (fx_text::MIN_BOX_PX / frame_w).max(fx_text::MIN_WIDTH_FRACTION);
-    assert!(
-        (floored.wf - floor_wf).abs() < 1e-9,
-        "the pull stops at the {} px floor, got {:.6}",
-        fx_text::MIN_BOX_PX,
-        floored.wf
-    );
-    assert_eq!(
-        floored.hf,
-        fx_text::LOWER_THIRD.hf,
-        "and the floor costs the other axis nothing"
-    );
-    disarm_text(&window);
-    RAN_BOX.store(true, Ordering::SeqCst);
-    window.close();
-    settle();
-}
-
 /// §F3.4 S1 with a marked stretch: only the tail changes -- the band is named instead of the red line.
 fn f3_4_s1_a_marked_band_changes_only_the_tail(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
@@ -655,10 +576,6 @@ fn f3_4_the_caption_form_is_wired_through_the_real_widgets() {
     assert!(
         RAN_APPLY_UNDO.load(Ordering::SeqCst),
         "the S3 apply-and-undo check never ran"
-    );
-    assert!(
-        RAN_BOX.load(Ordering::SeqCst),
-        "the S5 snap-and-resize check never ran"
     );
     assert!(
         RAN_BUTTONS_ONCE.load(Ordering::SeqCst),

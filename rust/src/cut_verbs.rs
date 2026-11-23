@@ -528,8 +528,6 @@ pub enum Badge {
     Selection,
     /// On an empty row: drop the row.
     EmptyRow,
-    /// On an effect: put the effect down.
-    Effect,
 }
 
 /// What pressing the ✕ at `badge` means, in the words the tooltip uses.
@@ -538,7 +536,6 @@ pub fn badge_action(badge: Badge) -> &'static str {
         Badge::GreenBar => "drop that scene",
         Badge::Selection => "clear the selection \u{2014} nothing is removed",
         Badge::EmptyRow => "drop this row",
-        Badge::Effect => "put this effect down",
     }
 }
 

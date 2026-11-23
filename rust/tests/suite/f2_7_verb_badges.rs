@@ -181,10 +181,9 @@ fn f2_7_badges_each_other_cross_still_does_its_own_thing(app: &adw::Application)
         0,
         "the effect went"
     );
-    // And the door says so when the slot it was aimed at has already been spent — which is what a stale ✕
-    // would otherwise hide.
-    let said =
-        cut_verb_press::press_badge(&window, naivepost::cut_verbs::Badge::Effect, usize::MAX);
+    // And the ✕'s door (`remove_effect_at`) says so when the slot it was aimed at has already been spent —
+    // which is what a stale ✕ would otherwise hide.
+    let said = ui::remove_effect_at(&window, usize::MAX);
     println!("EFFECT CROSS (spent slot): {said}");
     assert!(
         said.contains("no longer in the cut"),

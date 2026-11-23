@@ -1,8 +1,7 @@
 //! §12-decisions#cut-and-effects — where each of the eleven behind-the-model behaviours of the Cut
 //! and effects section lives now, checked against the live code path that makes it.
 //!
-//! The three pieces this round added (`cut_effect_decisions::choose_edge`, `dead_air_is_cut`,
-//! `withdrawal_notice`) are asserted directly; every other row takes its evidence from an existing
+//! `dead_air_is_cut` is asserted directly; every other row takes its evidence from an existing
 //! function — a real `add_segment` reply, a real `set_clip_speed` refusal, a real `clamp_to_cut`
 //! count — so a row cannot claim a behaviour this build does not have.
 //!
@@ -13,7 +12,6 @@
 use naivepost::cut::Cut;
 use naivepost::cut_clamp;
 use naivepost::cut_effect_decisions as ced;
-use naivepost::cut_trim;
 use naivepost::roles;
 use naivepost::tools::clips::Clips;
 use naivepost::tools::cutpass::{self, Plan};
@@ -108,26 +106,23 @@ fn sec_12_decisions_cut_and_effects_s11_distance_penalises_and_outward_bonus_bre
 }
 
 #[test]
-fn sec_12_decisions_cut_and_effects_s11_choose_edge_picks_the_winner_and_reports_how_far_it_moved()
-{
-    let tol = ced::SNAP_TOLERANCE_SECONDS;
+fn sec_12_decisions_cut_and_effects_s11_the_edge_goes_to_the_winning_candidate() {
+    // Asked of the walk-back's own snap (`suggest::snap_edge_among`), an end edge at 10 s.
+    use naivepost::suggest::snap_edge_among;
     let candidates = [
         (10.4, ced::Candidate::WordEdge),
         (10.9, ced::Candidate::VisualCut),
         (7.0, ced::Candidate::LineEdge),
     ];
-    let (point, score, moved) = ced::choose_edge(&candidates, 10.0, tol, false).unwrap();
     // The visual cut at 10.9 outweighs the nearer word edge: 1.0 − 0.9·penalty vs 0.9 − 0.4·penalty.
-    assert_eq!(point, 10.9);
-    assert!(
-        (moved - 0.9).abs() < 1e-9,
-        "seconds moved is the travel, signed"
-    );
-    assert!(score > 0.0 && score <= 1.0 + ced::OUTWARD_BONUS);
+    assert_eq!(snap_edge_among(&candidates, 10.0, false, &[]), 10.9);
 
-    // Nothing inside the tolerance: no move at all.
-    assert!(ced::choose_edge(&[(20.0, ced::Candidate::WordEdge)], 10.0, tol, false).is_none());
-    assert!(ced::choose_edge(&[], 10.0, tol, false).is_none());
+    // Nothing inside the tolerance: the edge stays where it was stamped.
+    assert_eq!(
+        snap_edge_among(&[(20.0, ced::Candidate::WordEdge)], 10.0, false, &[]),
+        10.0
+    );
+    assert_eq!(snap_edge_among(&[], 10.0, false, &[]), 10.0);
 }
 
 #[test]
@@ -425,13 +420,6 @@ fn sec_12_decisions_cut_and_effects_s17_a_clamped_rate_says_why_it_is_not_the_on
 #[test]
 fn sec_12_decisions_cut_and_effects_s18_replacing_the_list_is_the_pages_contract_not_a_model_call()
 {
-    // One Undo per gesture: the first move pushes, a second in the same gesture does not.
-    assert!(cut_trim::pushes_undo(true, false));
-    assert!(
-        !cut_trim::pushes_undo(true, true),
-        "one Undo only, as F2.14 S3 promises"
-    );
-    assert!(!cut_trim::pushes_undo(false, false));
     // The replacement itself is a whole-list write: replacing N effects with M leaves M and nothing else.
     let mut cut = Cut {
         segs: vec![seg(0.0, 100.0)],
@@ -491,22 +479,26 @@ fn sec_12_decisions_cut_and_effects_s20_thinking_off_after_an_all_reasoning_repl
 
 #[test]
 fn sec_12_decisions_cut_and_effects_s20_the_withdrawal_is_told_rather_than_left_unannounced() {
+    // Asked of the cut's own attempt state (`cut_suggest_watch::Call`), which writes the note the model gets.
+    use naivepost::ui::cut_suggest_watch::Call;
     // Nothing taken away: no notice.
-    assert_eq!(ced::withdrawal_notice(false, false), None);
-    let web = ced::withdrawal_notice(true, false).unwrap();
-    assert!(
-        web.contains("web_search") && web.contains("web_read"),
-        "{web}"
-    );
+    let mut call = Call::new();
+    let _ = call.offer();
+    assert_eq!(call.note_to_model(), None);
+    // A rejection takes the web tools away, and the next attempt is told so, once.
+    call.note_rejected();
+    let _ = call.offer();
+    let web = call.note_to_model().expect("the withdrawal is told");
+    assert!(web.contains("web browsing tools"), "{web}");
     assert!(!web.contains("thinking"), "{web}");
-    let think = ced::withdrawal_notice(false, true).unwrap();
-    assert!(think.contains("thinking"), "{think}");
-    assert!(!think.contains("web_search"), "{think}");
-    let both = ced::withdrawal_notice(true, true).unwrap();
-    assert!(
-        both.contains("web_search") && both.contains("thinking"),
-        "{both}"
-    );
+    assert_eq!(call.note_to_model(), None, "and told once");
+    // A reply that was all reasoning turns thinking off for the next attempt, and that is told too.
+    let mut thought = Call::new();
+    let _ = thought.offer();
+    thought.note_reply_text("");
+    let think = thought.note_to_model().expect("the switch is told");
+    assert!(think.contains("no thinking"), "{think}");
+    assert!(!think.contains("web browsing"), "{think}");
 }
 
 // --- row 21: the target is a policy number ------------------------------------------------------------------------------

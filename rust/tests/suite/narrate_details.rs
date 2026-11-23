@@ -157,24 +157,9 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s3_inpu
         ITEM,
         "sec_07_narrate_6_details_confirmed_against_the_code_verification_pass"
     );
-    // The row: N clip(s) · mm:ss, and the two counts ▶ would fix after a ⚠.
-    assert_eq!(det::clips_line(2, 120.0), "2 clips \u{b7} 02:00");
-    assert_eq!(det::clips_line(1, 5.0), "1 clip \u{b7} 00:05");
+    // The two counts ▶ would fix, as the ⚠ readout's tooltip says them.
     assert_eq!(det::stale_mark(1, 0), "1 clip unwritten");
     assert_eq!(det::stale_mark(0, 1), "1 line off the cut");
-    assert_eq!(
-        det::inputs_line(4, 95.0, 3, 2, true, true),
-        "4 clips \u{b7} 01:35 \u{b7} \u{26a0} 3 clips unwritten, 2 lines off the cut"
-    );
-    // A missing timeline is a missing input, so it goes on the line rather than into the tooltip.
-    assert_eq!(
-        det::inputs_line(4, 95.0, 0, 0, false, true),
-        "4 clips \u{b7} 01:35 \u{b7} no timeline"
-    );
-    assert_eq!(
-        det::inputs_line(0, 0.0, 0, 0, true, false),
-        det::NO_CUT_LINE
-    );
 
     assert_eq!(pass::CONTEXT_SECONDS, 4.0);
     assert_eq!(
@@ -213,10 +198,8 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s3_inpu
         "Session context (Describe), sent with the narration:\na demo of the app"
     );
 
-    // The page's own readout is the same row (§1). It writes the counts parenthetically — "4 clip(s)",
-    // "2 line(s)" — where det::inputs_line writes them as the prototype's plural helper does ("4 clips",
-    // "2 lines"). Same shape, same ⚠, same "no timeline"; only that spelling differs, so the two are
-    // pinned side by side instead of asserted equal.
+    // The page's own row (§1): N clip(s) · mm:ss, the counts ▶ would fix after a ⚠, and a missing timeline named on
+    // the line rather than in the tooltip.
     assert_eq!(
         screen::inputs_readout(4, 95.0, 3, 2, true, true),
         "4 clip(s) \u{b7} 01:35 \u{b7} \u{26a0} 3 clip(s) unwritten, 2 line(s) off the cut"

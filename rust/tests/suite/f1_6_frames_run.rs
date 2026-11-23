@@ -402,7 +402,7 @@ fn f1_6_s2_the_scene_pass_runs_over_the_whole_video_and_scenes_tsv_holds_each_ch
 
     // `scenes.tsv`: the two changes the log holds, merged across the gap, and NOT the 2.0 s score that
     // sits exactly on `P.machine.sceneThreshold` (over it is the bound).
-    let scenes = requests::read_scenes(&scene.tree, LANE).expect("readable");
+    let scenes = crate::common::read_scenes(&scene.tree, LANE);
     let times: Vec<f64> = scenes.iter().map(|change| change.time).collect();
     assert_eq!(
         times,
@@ -443,8 +443,7 @@ fn f1_6_s3_frames_land_on_the_grid_restarted_at_every_change_and_the_pass_report
         "{drive:?} / {log:?}"
     );
 
-    let changes: Vec<f64> = requests::read_scenes(&scene.tree, LANE)
-        .expect("scenes.tsv")
+    let changes: Vec<f64> = crate::common::read_scenes(&scene.tree, LANE)
         .into_iter()
         .map(|change| change.time)
         .collect();
@@ -523,8 +522,7 @@ fn f1_6_s4_every_frame_is_named_by_its_second_on_the_files_clock() {
         "the date half first, §8's rule"
     );
 
-    let changes: Vec<f64> = requests::read_scenes(&scene.tree, LANE)
-        .expect("scenes.tsv")
+    let changes: Vec<f64> = crate::common::read_scenes(&scene.tree, LANE)
         .into_iter()
         .map(|change| change.time)
         .collect();
@@ -575,8 +573,7 @@ fn f1_6_s5_the_marker_is_written_last_and_a_second_walk_skips_the_pass() {
         "{drive:?} / {log:?}"
     );
     let on_disk = scene.frames_on_disk();
-    let changes = requests::read_scenes(&scene.tree, LANE)
-        .expect("scenes.tsv")
+    let changes = crate::common::read_scenes(&scene.tree, LANE)
         .len();
     assert_eq!(
         said(&log).last().copied().unwrap_or_default(),
@@ -644,8 +641,7 @@ fn f1_6_s2_a_short_take_gets_its_first_frame_alone() {
         "one worker for one frame: {:?}",
         said(&log)
     );
-    let changes = requests::read_scenes(&scene.tree, LANE)
-        .expect("scenes.tsv")
+    let changes = crate::common::read_scenes(&scene.tree, LANE)
         .len();
     assert_eq!(
         said(&log).last().copied().unwrap_or_default(),

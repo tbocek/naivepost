@@ -339,11 +339,11 @@ fn f3_5_s5b_one_raster_per_file_and_one_log_line_per_file() {
     let mut shared = fx_svg::Rasters::default();
     assert_eq!(shared.request("logo.svg"), Slot::NeedsRaster);
     assert_eq!(shared.request("logo.svg"), Slot::Busy);
-    shared.done("logo.svg");
+    shared.done_with("logo.svg", std::path::Path::new("logo.png"));
     assert_eq!(shared.request("logo.svg"), Slot::Ready);
     assert_eq!(shared.request("logo.svg"), Slot::Ready, "one raster per file");
 
     // A file that succeeded is not asked for again even after another file fails.
-    shared.done("second.svg");
+    shared.done_with("second.svg", std::path::Path::new("second.png"));
     assert_eq!(shared.request("second.svg"), Slot::Ready);
 }

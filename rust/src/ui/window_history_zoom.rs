@@ -23,12 +23,6 @@ use crate::ui::window as ui;
 use crate::ui::window_bench::refresh_cut_readouts;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
-pub fn note_edit(window: &adw::ApplicationWindow) {
-    let history = cut_history(window);
-    history.borrow_mut().push(&ui::newest_review_cut());
-    refresh_history_buttons(window);
-}
-
 /// This window's history, opened on the cut it currently shows if none was opened yet.
 pub(crate) fn cut_history(
     _window: &adw::ApplicationWindow,
@@ -203,7 +197,7 @@ pub(crate) fn folds_synced(cut_: &cut::Cut) -> cut::Cut {
     synced
 }
 
-pub(crate) fn record_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
+pub fn record_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
     let cut_ = &folds_synced(cut_);
     let before = ui::newest_review_cut();
     publish_cut(cut_);

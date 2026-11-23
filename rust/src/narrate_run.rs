@@ -60,8 +60,6 @@ pub fn spoken_log(spoken: usize, cached: usize) -> String {
 /// S7: narrated, spoken, ready to hear.
 pub const DONE_SPOKEN: &str =
     "narration ready and spoken \u{2014} \u{25b6} the preview hears it in place";
-/// S7: captions-only voice, so there was never anything to speak.
-pub const DONE_CAPTIONS: &str = "narration ready \u{2014} captions only, nothing spoken";
 
 /// S7: ⏹ ended the run inside `stage`.
 pub fn stopped_status(stage: &str) -> String {
@@ -144,18 +142,6 @@ pub fn speak_line(text: &str, cached_wav_exists: bool) -> Speak {
     Speak::Synthesize
 }
 
-/// Count a speaking pass's outcome for [`spoken_log`]: how many were synthesized, how many were already
-/// there.
-pub fn tally(outcomes: &[Speak]) -> (usize, usize) {
-    outcomes
-        .iter()
-        .fold((0, 0), |(spoken, cached), outcome| match outcome {
-            Speak::Synthesize => (spoken + 1, cached),
-            Speak::SkippedCached => (spoken, cached + 1),
-            Speak::SkippedBlank => (spoken, cached),
-        })
-}
-
 // --- S4: folding what the call answered into the record ---------------------------------------
 
 /// One line the F4.2 call answered with.
@@ -204,38 +190,10 @@ pub fn speak_pass(record: &[Entry], cached: impl Fn(&Entry) -> bool) -> Vec<Spea
         .collect()
 }
 
-/// Run the whole F4.1 flow over a prepared plan, with the model and the synth supplied by the caller.
-pub fn run_with<FWrite, FSpeak>(
-    plan: &Plan,
-    mut write: FWrite,
-    mut synthesize: FSpeak,
-) -> Result<Outcome, String>
-where
-    FWrite: FnMut(&[(f64, f64)]) -> Result<usize, String>,
-    FSpeak: FnMut(f64, f64, &str) -> Result<bool, String>,
-{
-    let written = write(&plan.clips)?;
-    if written == 0 {
-        return Ok(Outcome::NothingWritten);
-    }
-    if plan.captions_only {
-        return Ok(Outcome::CaptionsOnly { written });
-    }
-    let mut spoken = 0usize;
-    for (start, end) in &plan.clips {
-        let ok = synthesize(*start, *end, "")?;
-        if ok {
-            spoken += 1;
-        }
-    }
-    Ok(Outcome::Spoken { written, spoken })
-}
-
 /// How the run ended, mapped onto the S7 statuses by the caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     NothingWritten,
-    CaptionsOnly { written: usize },
     Spoken { written: usize, spoken: usize },
 }
 
@@ -246,7 +204,6 @@ impl Outcome {
             Outcome::NothingWritten => {
                 "!!! narrate: no usable answer \u{2014} nothing was written".to_string()
             }
-            Outcome::CaptionsOnly { .. } => DONE_CAPTIONS.to_string(),
             Outcome::Spoken { .. } => DONE_SPOKEN.to_string(),
         }
     }
@@ -299,12 +256,12 @@ mod smoke {
         let folded = super::fold_written(&Narration::default(), &[w]);
         assert_eq!(folded.entries.len(), 1);
         assert_eq!(
-            super::tally(&super::speak_pass(&folded.entries, |_| false)),
-            (1, 0)
+            super::speak_pass(&folded.entries, |_| false),
+            [super::Speak::Synthesize]
         );
         assert_eq!(
-            super::tally(&super::speak_pass(&folded.entries, |_| true)),
-            (0, 1)
+            super::speak_pass(&folded.entries, |_| true),
+            [super::Speak::SkippedCached]
         );
     }
 }

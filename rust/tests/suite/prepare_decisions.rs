@@ -44,44 +44,6 @@ fn no_envelope(_: f64) -> Option<&'static Edges> {
 
 #[test]
 fn sec_12_decisions_prepare_s1_the_mark_is_trimmed_to_a_fuzzy_matched_word_suffix() {
-    assert_eq!(ITEM, "§12-decisions#prepare");
-    // tool:mark_abandoned -- the model marks whole lines; the app cuts inside a line at its own
-    // boundary, so what comes back is the stretch that will really go rather than the range sent.
-    let tail = ["so", "the", "tower", "fires", "again"];
-
-    // Four of five turning up again clears the 70% bar; the anchor is the earliest hit, not the best.
-    let later = ["and", "then", "so", "the", "tower", "fires", "again"];
-    let found = pd::suffix_match(&tail, &later).expect("a repeat starting two words in is found");
-    assert_eq!(found.starts_at, 2, "earliest anchor");
-    assert!(found.share >= pd::TAIL_MATCH_MIN, "{}", found.share);
-
-    // Stepping over three words is allowed...
-    let skip3 = ["so", "x", "y", "z", "the", "tower", "fires", "again"];
-    let m = pd::suffix_match(&tail, &skip3).expect("three skipped words still match");
-    assert_eq!(m.skipped, 3, "{m:?}");
-    // ...four is not.
-    let skip4 = ["so", "x", "y", "z", "w", "the", "tower", "fires", "again"];
-    assert!(
-        pd::suffix_match(&tail, &skip4).is_none(),
-        "TAIL_SKIP_MAX = 3"
-    );
-
-    // One imperfectly-heard word is forgiven; two are not.
-    let edit1 = ["so", "the", "towr", "fires", "again"];
-    let m = pd::suffix_match(&tail, &edit1).expect("one edit allowed");
-    assert_eq!(m.edits, 1, "{m:?}");
-    let edit2 = ["so", "the", "towrr", "fyres", "again"];
-    assert!(
-        pd::suffix_match(&tail, &edit2).is_none(),
-        "TAIL_EDIT_MAX = 1"
-    );
-
-    // Two of five is 40%, under the bar.
-    assert!(pd::suffix_match(&["a", "b", "c", "d", "e"], &["a", "b", "zz", "yy", "xx"]).is_none());
-    // Nothing to match.
-    assert!(pd::suffix_match(&[], &["x"]).is_none());
-    assert!(pd::suffix_match(&["a"], &[]).is_none());
-
     // Wired through the tool: marking lines whose words differ from the take still answers with
     // `removed` seconds -- the trimmed stretch -- not the line bounds that were sent.
     let mut marks = Marks::new(
@@ -172,81 +134,6 @@ fn sec_12_decisions_prepare_s2_both_edges_move_onto_the_envelope_and_are_seen_in
     assert_eq!(row.lives_in, "edges::place_edges");
     // Both edges are in what came back -- the pair (s, to) is the placed cut.
     assert!(placed[0].to >= placed[0].s);
-}
-
-#[test]
-fn sec_12_decisions_prepare_s3_each_case_comes_back_with_one_sentence_of_reason() {
-    // The one-sentence reason is not only in the audit prose: the tool's own answer carries it, because a
-    // model that cannot tell WHICH of the three happened cannot decide whether to take a mark back.
-    let mut marked = Marks::new(
-        (1..=10)
-            .map(|i| Line {
-                n: i,
-                start: f64::from(i - 1) * 2.0,
-                end: f64::from(i) * 2.0,
-                ..Default::default()
-            })
-            .collect(),
-        40.0,
-    );
-    let whole = json(&marked.mark_abandoned(1, 3, None, Trim::none()));
-    let never = whole["why"].as_str().expect("a whole take says why");
-    assert!(never.contains("never picked up"), "{whole}");
-    assert!(!never.contains('\n'), "one sentence: {never}");
-
-    // A mark that names its replacement is told the cut reaches to the retake's onset, and the same answer
-    // gives the second it will really cut to (§12 §2) rather than leaving it in the marks file.
-    let picked = json(&marked.mark_abandoned_at(5, 6, Some(9), Trim::none(), 18.0));
-    let reached = picked["why"].as_str().expect("a picked-up take says why");
-    assert!(reached.contains("onset"), "{picked}");
-    assert_eq!(
-        picked["cut_to_seconds"].as_f64(),
-        Some(18.0),
-        "the cut goes to the retake's first word: {picked}"
-    );
-
-    // Merging says so, in the same place.
-    let again_mark = json(&marked.mark_abandoned(1, 3, None, Trim::none()));
-    assert!(again_mark["merged"].as_bool().unwrap(), "{again_mark}");
-    assert!(
-        again_mark["why"]
-            .as_str()
-            .expect("a merge says why")
-            .contains("became one"),
-        "{again_mark}"
-    );
-
-    assert_eq!(pd::classify(true, false), pd::MarkCase::WholeTake);
-    let whole = pd::MarkCase::WholeTake.reason();
-    assert!(whole.contains("again") && whole.contains('0'), "{whole}");
-
-    assert_eq!(pd::classify(false, false), pd::MarkCase::RephraseFragment);
-    let fragment = pd::MarkCase::RephraseFragment.reason();
-    assert!(fragment.contains("fragment"), "{fragment}");
-
-    // A second ASR pass overrides either reading of the first.
-    assert_eq!(pd::classify(true, true), pd::MarkCase::Resurrected);
-    assert_eq!(pd::classify(false, true), pd::MarkCase::Resurrected);
-    let lifted = pd::MarkCase::Resurrected.reason();
-    assert!(
-        lifted.contains("second") && lifted.contains("lifted"),
-        "{lifted}"
-    );
-
-    // One sentence each: non-empty, single-line, all three different.
-    let reasons = [whole, fragment, lifted];
-    for reason in &reasons {
-        assert!(!reason.trim().is_empty(), "an empty reason is no reason");
-        assert!(!reason.contains('\n'), "one sentence: {reason}");
-    }
-    assert_ne!(whole, fragment);
-    assert_ne!(fragment, lifted);
-    assert_ne!(whole, lifted);
-
-    // The audit row names the classifier as the owner of this home.
-    let row = &pd::audit()[2];
-    assert!(row.home.contains("result"), "{}", row.home);
-    assert!(row.lives_in.contains("classify"), "{}", row.lives_in);
 }
 
 #[test]
@@ -601,7 +488,7 @@ fn sec_12_decisions_prepare_s11_the_audit_table_covers_all_ten_rows_in_order() {
     }
 
     // Each row points at code that exists in this build.
-    assert!(table[0].lives_in.contains("suffix_match"));
+    assert!(table[0].lives_in.contains("repeated_tail_match"));
     assert!(table[3].lives_in.contains("Marks::finish"));
     assert!(table[3].lives_in.contains("P.machine.retakeCeil"));
     assert!(table[4].lives_in.contains("drop_words"));

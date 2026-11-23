@@ -23,7 +23,7 @@ use naivepost::narrate_pass as pass;
 use naivepost::narrate_reply as reply;
 use naivepost::narrate_rules as rules;
 use naivepost::narrate_run::{
-    captions_only_done, fold_written, plan_run, run_with, Outcome, JOBS, JOB_NARRATION,
+    captions_only_done, fold_written, plan_run, JOBS, JOB_NARRATION,
     JOB_SPEAKING,
 };
 use naivepost::narrate_screen::{self as screen, CAPTIONS};
@@ -160,25 +160,13 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s1_prev
     assert!(rules::voice_is_captions(CAPTIONS));
     assert_eq!(pass::progress(2, 2), "writing 2/2 clips");
 
-    // The run itself stops at the write, so the speaking half never synthesizes — but the outcome it
-    // reports is the captions one, which is what lets the bar close rather than hang.
+    // The plan stops at the write, so the speaking half never runs, and the run ends on the captions line.
     let narration = Narration {
         entries: vec![entry(0.0, 10.0, 0.0, "already written")],
         silent: vec![],
     };
     let plan = plan_run(true, &CLIPS, &narration, CAPTIONS);
     assert!(plan.captions_only);
-    let mut spoken = 0usize;
-    let outcome = run_with(
-        &plan,
-        |_| Ok(2),
-        |_, _, _| {
-            spoken += 1;
-            Ok(true)
-        },
-    );
-    assert_eq!(outcome, Ok(Outcome::CaptionsOnly { written: 2 }));
-    assert_eq!(spoken, 0, "captions only means NOTHING is spoken");
     assert_eq!(
         captions_only_done(3),
         "narrate: captions only \u{2014} 3 line(s) written, none spoken"

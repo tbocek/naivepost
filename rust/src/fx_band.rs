@@ -3,7 +3,6 @@
 
 use crate::cut::Fx;
 use crate::cut_select;
-use crate::cut_trim;
 use crate::effect_rules;
 use crate::fx_lane;
 
@@ -14,9 +13,6 @@ pub const GRIP_MIN_PX: f64 = 30.0;
 
 /// F3.8 S3 (`The ✕ in the band's middle (≥ 32 px)`): two px wider than the grip threshold so a ✕ never sits where the hand reaches for an edge. Unowned by §10: `effects.killMinPx`.
 pub const KILL_MIN_PX: f64 = 32.0;
-
-/// F3.8 S3 (`undo pushed on the first 2 px of travel`): where a drag becomes an edit; the gesture takes one Undo at the crossing. `effects.undoPushPx`.
-pub const UNDO_PUSH_PX: f64 = 2.0;
 
 /// F3.8 S2 (`Hold drops when the line walks > 1/24 s off the band`): one frame at 24 fps of slack, since the clock keeps running while something is in hand. Unowned by §10: `machine.holdReleaseSeconds`.
 pub const HOLD_RELEASE_SECONDS: f64 = 1.0 / 24.0;
@@ -112,11 +108,6 @@ pub fn hold_survives(line_t: f64, band_t: f64, band_dur: f64) -> bool {
 /// F3.8 S2: is the hand still holding? False inside the band and within [`HOLD_RELEASE_SECONDS`] of an edge; true only beyond.
 pub fn hold_drops(t: f64, dur: f64, line: f64) -> bool {
     line < t - HOLD_RELEASE_SECONDS || line > t + dur + HOLD_RELEASE_SECONDS
-}
-
-/// F3.8 S3 (`undo pushed on the first 2 px of travel`): does this update take the gesture's one Undo? Once-only via [`cut_trim::pushes_undo`]; the 2 px is the "did it move" argument.
-pub fn undo_pushed(travel_px: f64, already_pushed: bool) -> bool {
-    cut_trim::pushes_undo(travel_px >= UNDO_PUSH_PX, already_pushed)
 }
 
 /// F3.8 S4 (`box always from the live effect, never the form's snapshot`): the four fractions a form shows. `form_snapshot` exists only to make the rule visible; the answer comes off `live`.

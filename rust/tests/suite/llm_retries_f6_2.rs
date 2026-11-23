@@ -86,7 +86,7 @@ fn f6_2_s1_transport_death_words_are_matched_whole() {
         "the server answered 500: internal server error"
     ));
     assert!(
-        !retry::went_away("", Some(500), "internal server error"),
+        !retry::device_failure(Some(500), "internal server error"),
         "a status alone is not a death"
     );
     // And a port in an address is not a status — otherwise every connection failure would read as one the
@@ -95,10 +95,8 @@ fn f6_2_s1_transport_death_words_are_matched_whole() {
         retry::status_of("dial tcp 127.0.0.1:8731: connect: connection refused"),
         None
     );
-    assert!(retry::went_away(
-        "dial tcp 127.0.0.1:8731: connect: connection refused",
-        None,
-        ""
+    assert!(retry::transport_death(
+        "dial tcp 127.0.0.1:8731: connect: connection refused"
     ));
 }
 
@@ -135,10 +133,6 @@ fn f6_2_s1_a_urls_own_message_is_not_read_as_a_status() {
     assert!(
         retry::transport_death(DEATH),
         "§3 lists this wording as a death: {DEATH}"
-    );
-    assert!(
-        retry::went_away(DEATH, None, ""),
-        "and the door asks it the same question"
     );
 }
 
@@ -376,11 +370,7 @@ fn f6_2_s3_a_5xx_naming_a_device_backs_off() {
         Some(500),
         "CUDA error: out of memory"
     ));
-    let died = retry::went_away(
-        "the server answered 500",
-        Some(500),
-        "CUDA error: out of memory",
-    );
+    let died = retry::device_failure(Some(500), "CUDA error: out of memory");
     assert!(died, "a device failure backs off like a transport death");
     assert_eq!(
         retry::wait_seconds(died, 0),
@@ -390,18 +380,9 @@ fn f6_2_s3_a_5xx_naming_a_device_backs_off() {
 
     // A 4xx never qualifies: that is the request's fault and no wait changes what the server objects to.
     assert!(!retry::device_failure(Some(400), "out of memory"));
-    assert!(!retry::went_away(
-        "the server answered 400",
-        Some(400),
-        "out of memory"
-    ));
     // A 5xx that says nothing of the kind is still just an answer — one short retry, first failure only.
     assert!(!retry::device_failure(Some(500), "internal server error"));
-    let plain = retry::went_away(
-        "the server answered 500",
-        Some(500),
-        "internal server error",
-    );
+    let plain = retry::device_failure(Some(500), "internal server error");
     assert!(!plain);
     assert_eq!(retry::wait_seconds(plain, 0), Some(retry::RETRY_SECONDS));
     // A 2xx cannot be a device failure either: nothing failed.

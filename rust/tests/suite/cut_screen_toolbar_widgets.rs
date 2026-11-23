@@ -203,8 +203,7 @@ fn check_undo_redo_reach_the_history(app: &adw::Application) {
         matches!(outcome, cut_verbs::Outcome::Applied { .. }),
         "Split applied: {outcome:?}"
     );
-    // Record it in the page's history the way the app's own edit path does, then click Undo.
-    ui::note_edit(&window);
+    // Split recorded itself in the page's history (`record_edit`, every verb's door); now click Undo.
     settle();
     assert!(
         button(&window, "undo-button").is_sensitive(),

@@ -1325,3 +1325,41 @@ impl TakeWav for naivepost::narrate_tts::Outcome {
         }
     }
 }
+
+/// `scenes.tsv` read the way describe reads it (`describe::read_pixel_changes_scored`): each change's second and
+/// score, nothing for no file.
+pub fn read_scenes(tree: &naivepost::layout::Tree, source: &str) -> Vec<naivepost::requests::SceneChange> {
+    naivepost::describe::read_pixel_changes_scored(tree, source)
+        .into_iter()
+        .map(|(time, score)| naivepost::requests::SceneChange { time, score })
+        .collect()
+}
+
+/// The band's scene for `segs` over one camera's tape filmed from 0 to 1000 s, nothing folded, unscrolled: what
+/// a pure test hands `cut_tracks::band_boxes` / `band_x`.
+pub fn band_scene(
+    segs: Vec<naivepost::cut::Seg>,
+    shift: std::collections::BTreeMap<String, f64>,
+    pps: f64,
+) -> naivepost::ui::cut_tracks::Scene {
+    naivepost::ui::cut_tracks::Scene {
+        pps,
+        origin: 0.0,
+        segs,
+        fx: Vec::new(),
+        recordings: vec![naivepost::timeline::Recording {
+            base: "cam0".into(),
+            start: 0.0,
+            end: 1000.0,
+        }],
+        recording_rows: Vec::new(),
+        marks: Default::default(),
+        folds: Vec::new(),
+        selection: None,
+        watched_row: None,
+        row_count: 1,
+        shift,
+        thumbs: Vec::new(),
+        line: 0.0,
+    }
+}

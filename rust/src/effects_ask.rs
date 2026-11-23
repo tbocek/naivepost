@@ -62,17 +62,6 @@ pub fn user_message_with(
     lines.join("\n")
 }
 
-pub fn chat_body(model: &str, system: &str, user: &str) -> Result<String, String> {
-    // No `prompt_cache_key`: §1's request contract names model, the two messages, `tools` when the job has
-    // them, and the sampling five — and `llm_request::body` is the one place a chat request is built (§09 §5).
-    clip_pass_ask::conversation_body(
-        STEP,
-        model,
-        &clip_pass_ask::two_messages(system, user),
-        Some(&clip_pass_ask::offered_with(Tool::AddEffect)),
-    )
-}
-
 pub fn parse_effects(reply: &str) -> Vec<Call> {
     clip_pass_ask::parse(reply, Tool::AddEffect, "fx", &call_of_args)
 }

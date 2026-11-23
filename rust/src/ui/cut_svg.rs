@@ -512,20 +512,6 @@ fn set_svg_armed(armed: bool) {
     );
 }
 
-/// Replace the carried drawing without touching the arm or the open form -- what Choose… ends up doing once the
-/// chooser answers and the box has already been drawn.
-pub fn swap_svg_file(window: &adw::ApplicationWindow, file: &str) {
-    set_svg_file(Some(file.to_string()));
-    // A form already open must show the drawing its file row now names, so the raster is asked for here too and the
-    // picture pushed in if it arrived (S5's `cached per file` means a re-chosen logo is instant).
-    request_svg_raster(file);
-    paint_svg_raster(window, file);
-    if svg_form_open().is_some() && svg_form_owner(window) {
-        show_svg_file(window, file);
-        let _ = land_svg_form(window);
-    }
-}
-
 /// The form's file row names the drawing its answers now write.
 fn show_svg_file(window: &adw::ApplicationWindow, file: &str) {
     if let Some(label) = find_widget_by_name(window.upcast_ref(), "svg-field-file")

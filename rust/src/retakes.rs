@@ -254,6 +254,13 @@ pub fn verify(
     Outcome::Applied { removed, trimmed }
 }
 
+/// `P.eng.repeatShare`: at least this share of the attempt's words has to turn up again for it to be a repeat,
+/// applied as `ceil(share × words)` so no word counts in halves (a 3-word attempt must be found whole).
+pub const REPEAT_SHARE: f64 = 0.7;
+
+/// `P.eng.repeatSkip`: how many words may be stepped over inside one repeat.
+pub const REPEAT_SKIP: usize = 3;
+
 /// S4: where the later take (`b`) starts repeating the attempt (`a`).
 ///
 /// Loose in three ways, tight elsewhere, because ASR of the same sentence twice rarely agrees letter-for-letter:
@@ -261,8 +268,8 @@ pub fn verify(
 /// * a word counts as matched if it is **equal**, shares a **prefix of at least 3 bytes** (so
 ///   "lecture"/"lecturer" match — the same stem heard differently), or is **one edit** away
 ///   ([`one_edit_apart`]);
-/// * at most **3 skips** are allowed inside the run;
-/// * at least **70 %** of the attempt's words must match for the run to count at all.
+/// * at most [`REPEAT_SKIP`] skips are allowed inside the run;
+/// * at least [`REPEAT_SHARE`] of the attempt's words must match for the run to count at all.
 ///
 /// Returns the index in `b` where the repeat begins; below 70 % it returns `None`, since a partial echo of a common phrase is not a retake.
 ///
@@ -271,8 +278,8 @@ pub fn repeated_tail_match(a: &[String], b: &[String]) -> Option<usize> {
     if a.is_empty() || b.is_empty() {
         return None;
     }
-    let need = (a.len() as f64 * 0.7).ceil() as usize;
-    let max_skips = 3usize;
+    let need = (a.len() as f64 * REPEAT_SHARE).ceil() as usize;
+    let max_skips = REPEAT_SKIP;
 
     // Earliest start wins, so a mark is trimmed as little as possible.
     for start in 0..b.len() {

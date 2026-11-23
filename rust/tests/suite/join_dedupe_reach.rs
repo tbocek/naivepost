@@ -243,6 +243,6 @@ fn p_eng_joinreachwords_s5_scan_edges_inherited_word_equality_and_neighbours() {
     // pass, so there is nothing to assert between it and this reach beyond noting the coincidence.
     assert_eq!(
         params::find("P.eng.repeatSkip").map(|r| r.from),
-        Some("prepare_decisions::TAIL_SKIP_MAX"),
+        Some("retakes::REPEAT_SKIP"),
     );
 }

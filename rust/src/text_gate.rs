@@ -106,20 +106,6 @@ fn snap_up(at: f64, grid: f64) -> f64 {
     (at / grid - 1e-9).ceil() * grid
 }
 
-/// The gate over one recording: `rough` the pixel pass's changes, `duration` the file's length as F1.7 reads it
-/// (last frame plus one grid step), `grid` the extraction grid; `judge(a, b)` answers whether the text changed
-/// between the frames at `a` and `b`.
-pub fn run(
-    rough: &[f64],
-    duration: f64,
-    grid: f64,
-    judge: &mut dyn FnMut(f64, f64) -> Result<bool, String>,
-    reached: &mut dyn FnMut(Reached),
-) -> Result<Gate, String> {
-    let scored: Vec<(f64, f64)> = rough.iter().map(|at| (*at, 0.0)).collect();
-    run_backed(&scored, duration, grid, PROBE_GAP_S, judge, reached)
-}
-
 /// The wait after one more SAME: nothing while the run is short, then [`PROBE_GAP_S`], then double, up to `longest`.
 fn longer(wait: f64, longest: f64) -> f64 {
     if wait <= 0.0 {
@@ -129,8 +115,10 @@ fn longer(wait: f64, longest: f64) -> f64 {
     }
 }
 
-/// [`run`] with the back-off: `rough` carries each pixel-pass change with its score, `longest` is the longest a
-/// change may go unseen ([`UNSEEN_S`]; [`PROBE_GAP_S`] or less means every change is judged and every 20 s probed).
+/// The gate over one recording, with the back-off: `rough` carries each pixel-pass change with its score, `duration`
+/// is the file's length as F1.7 reads it (last frame plus one grid step), `grid` the extraction grid, `longest` the
+/// longest a change may go unseen ([`UNSEEN_S`]; [`PROBE_GAP_S`] or less means every change is judged and every 20 s
+/// probed); `judge(a, b)` answers whether the text changed between the frames at `a` and `b`.
 pub fn run_backed(
     rough: &[(f64, f64)],
     duration: f64,

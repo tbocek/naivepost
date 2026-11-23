@@ -409,14 +409,8 @@ fn f5_2_s4_subtitles_on_the_produced_clock() {
 #[test]
 fn f5_2_s7_translation_comes_after_the_encodes() {
     assert_eq!(ITEM, "f5_2");
-    // The order is written down rather than implied by a callback's position: translate sits between the
-    // join and the mux, so an encoder never idles behind the LLM gate.
-    let stages = r::stages();
-    let at = |name: &str| stages.iter().position(|(stage, _)| *stage == name).unwrap();
-    assert_eq!(at("translating"), at("joining") + 1);
-    assert_eq!(at("muxing"), at("translating") + 1);
-    assert_eq!(stages.len(), 10);
-
+    // The walk's order (the translation asked after every encode, so an encoder never idles behind the LLM
+    // gate) is read off the run's own steps and log in `produce_render_exec.rs`.
     // The log names the language and how many cues went into the request.
     assert_eq!(
         r::translate_log(7, "de"),
@@ -548,13 +542,6 @@ fn f5_2_s10_checkpoints_and_the_stamp() {
     );
     assert_eq!(r::failure_log(), "production failed \u{2014} see log");
     assert_eq!(r::stopped_log(), "production stopped");
-
-    // The ten steps and the five checkpoints are two different lists: the run walks one, the stop asks at
-    // the other, and a test that pinned only their lengths could not tell them apart.
-    let stages = r::stages();
-    assert_eq!(stages.len(), 10);
-    assert_eq!(stages[0].0, "scratch");
-    assert_eq!(stages[9].0, "stamp");
 }
 
 #[test]

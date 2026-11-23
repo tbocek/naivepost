@@ -36,7 +36,6 @@ use crate::llm_budget;
 use crate::llm_liveness;
 use crate::llm_retry;
 use crate::prepare;
-use crate::prepare_decisions;
 use crate::preview;
 use crate::produce_render;
 use crate::produce_runs;
@@ -437,16 +436,16 @@ fn engineering() -> Vec<Param> {
             textedit::RESTART_MIN_WORDS.to_string(),
             "tools::textedit::RESTART_MIN_WORDS",
         ),
-        // How many words of the later take may be skipped while looking for the next tail word.
+        // How many words may be stepped over inside one repeat.
         param(
             "P.eng.repeatSkip",
-            prepare_decisions::TAIL_SKIP_MAX.to_string(),
-            "prepare_decisions::TAIL_SKIP_MAX",
+            crate::retakes::REPEAT_SKIP.to_string(),
+            "retakes::REPEAT_SKIP",
         ),
         param(
             "P.eng.repeatShare",
-            num(prepare_decisions::TAIL_MATCH_MIN),
-            "prepare_decisions::TAIL_MATCH_MIN",
+            num(crate::retakes::REPEAT_SHARE),
+            "retakes::REPEAT_SHARE",
         ),
         param(
             "P.eng.wordPadSeconds",
@@ -981,11 +980,6 @@ pub fn effects() -> Vec<Param> {
             "fx_band::KILL_MIN_PX",
         ),
         param(
-            "effects.undoPushPx",
-            num(fx_band::UNDO_PUSH_PX),
-            "fx_band::UNDO_PUSH_PX",
-        ),
-        param(
             "effects.formDebounceMs",
             num(fx_band::DEBOUNCE_MS),
             "fx_band::DEBOUNCE_MS",
@@ -1073,8 +1067,8 @@ pub fn produce() -> Vec<Param> {
         ),
         param(
             "P.policy.publishWordsSnapPx",
-            produce_runs::words_snap_px().to_string(),
-            "produce_runs::words_snap_px",
+            num(produce_screen::OVERLAY_SNAP_PX),
+            "produce_screen::OVERLAY_SNAP_PX",
         ),
         // --- §08 §4's mix: the bed under the narration, and the two targets the final audio is set to ------
         param(

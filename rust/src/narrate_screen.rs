@@ -16,9 +16,6 @@ pub const TAKE_REMOVE_ICON: &str = "list-remove-symbolic";
 
 pub const BACK_SECONDS: f64 = 3.0;
 
-/// Where a line added below another starts: half a second after the one above ends (inventory C.5).
-pub const ADD_BELOW_SECONDS: f64 = 0.5;
-
 /// §1 (`audition from 3 s ahead where those seconds are its own`): the row's ▶ reach, the same as ‹‹.
 pub const AUDITION_LEAD_SECONDS: f64 = 3.0;
 
@@ -679,16 +676,6 @@ pub fn near_line_start(at: f64, entries: &[Entry]) -> Option<f64> {
         })
         .find(|(_, entry)| (entry.s + entry.at - at).abs() < ADD_NEAR_SECONDS)
         .map(|(_, entry)| entry.s + entry.at)
-}
-
-/// §1's row ＋ (`starting where its audio ends`): [`ADD_BELOW_SECONDS`] after the line above, refused when the clip ends first;
-/// same last-second rule as [`tag_moves_line`], so `audio_end + 0.5` must land at least a second short of the clip's end.
-pub fn add_below(audio_end: f64, clip_end: f64) -> Result<f64, String> {
-    let at = audio_end + ADD_BELOW_SECONDS;
-    if at > clip_end - 1.0 {
-        return Err("no room after this line \u{2014} the clip ends first".to_string());
-    }
-    Ok(at)
 }
 
 /// §1's 🗑 (`remove this line — the video plays its own audio here instead`): the longer sentence is owed only when this was the clip's last line.

@@ -373,7 +373,7 @@ fn sec_01_project_and_files_7_machine_files_s4_prompt_saved_only_when_it_differs
 
     // Nothing on disk: the shipped text runs.
     assert_eq!(
-        settings::read_prompt(&d.paths, "narrate.rephrase").unwrap(),
+        settings::stored_prompt(&d.paths, "narrate.rephrase").unwrap(),
         None
     );
     assert_eq!(
@@ -407,7 +407,7 @@ fn sec_01_project_and_files_7_machine_files_s4_prompt_saved_only_when_it_differs
     // behind that would shadow a future change to the shipped text.
     assert!(settings::clear_prompt(&d.paths, "narrate.rephrase").unwrap());
     assert_eq!(
-        settings::read_prompt(&d.paths, "narrate.rephrase").unwrap(),
+        settings::stored_prompt(&d.paths, "narrate.rephrase").unwrap(),
         None
     );
     assert!(!settings::clear_prompt(&d.paths, "narrate.rephrase").unwrap());

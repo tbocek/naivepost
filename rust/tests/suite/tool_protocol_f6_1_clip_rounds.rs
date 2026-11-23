@@ -4,12 +4,19 @@
 /// loop's body builder cannot quietly flip it.
 #[test]
 fn f6_1_s2_the_modes_the_clip_passes_ask_in_are_the_ones_their_prompts_were_written_for() {
-    let effects = naivepost::effects_ask::chat_body("m", "s", "u").expect("an effects body");
+    // Built the way the two passes build theirs: `clip_pass_ask::conversation_body` over the step's own tool.
+    use naivepost::clip_pass_ask::{conversation_body, offered_with, two_messages};
+    use naivepost::tools::Tool;
+    let body = |step: &str, tool: Tool| {
+        conversation_body(step, "m", &two_messages("s", "u"), Some(&offered_with(tool)))
+            .expect("a body")
+    };
+    let effects = body(naivepost::effects_ask::STEP, Tool::AddEffect);
     assert!(
         effects.contains("\"enable_thinking\":false"),
         "decorations ask without thinking"
     );
-    let speeds = naivepost::speeds_ask::chat_body("m", "s", "u").expect("a speeds body");
+    let speeds = body(naivepost::speeds_ask::STEP, Tool::SetClipSpeed);
     assert!(
         speeds.contains("\"enable_thinking\":false"),
         "speeds ask without thinking"

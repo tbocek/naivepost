@@ -55,21 +55,6 @@ impl Call {
         }
         out
     }
-
-    /// The table's own notation: `describe ×10 (+web) · cached`.
-    pub fn line(&self) -> String {
-        if self.calls == 0 {
-            return String::new();
-        }
-        let mut out = format!("{} \u{d7}{}", self.model, self.calls);
-        if self.web {
-            out.push_str(" (+web)");
-        }
-        if self.cached {
-            out.push_str(" \u{b7} cached");
-        }
-        out
-    }
 }
 
 /// One step's whole bill.

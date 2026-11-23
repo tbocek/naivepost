@@ -61,20 +61,9 @@ pub fn request(
     }
 }
 
-/// The same pair filled from a live session folder, the only part that reads anything. A missing `cut.json`
-/// or `session.tsv` yields an empty brief, not a failed run (F4.1 S1's refusals are asked before this).
-pub fn request_from_tree(
-    tree: &Tree,
-    project: &Project,
-    voice: &str,
-    job_rules: &str,
-    system_rules: &str,
-) -> Request {
-    let cut_ = crate::cut::load(tree).unwrap_or_default();
-    request_for_clips(tree, project, voice, job_rules, system_rules, &cut_.segs)
-}
-
-/// [`request_from_tree`] for the clips a run writes: the brief numbers exactly `segs`, the list its tools number
+/// The pair filled from a live session folder for the clips a run writes, the only part that reads anything. A
+/// missing `cut.json` or `session.tsv` yields an empty brief, not a failed run (F4.1 S1's refusals are asked before
+/// this). The brief numbers exactly `segs`, the list its tools number
 /// (`write_line`, `leave_silent`, `get_lines`, `describe_insert`, `finish`), so clip N means one clip on both sides.
 /// First rewrite: the brief numbered the whole cut and the tools only the run's clips, so after one clip was added to a
 /// narrated cut the model's `write_line(1, …)`, written about the cut's first clip, landed on the new one, and a

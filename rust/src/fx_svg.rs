@@ -330,13 +330,7 @@ impl Rasters {
         }
     }
 
-    pub fn done(&mut self, path: &str) {
-        let entry = self.entries.entry(path.to_string()).or_default();
-        entry.busy = false;
-        entry.ready = true;
-    }
-
-    /// F3.5 S5: the raster arrived AND where; `done` alone would mark a file ready with nothing to paint.
+    /// F3.5 S5: the raster arrived, and where it is.
     pub fn done_with(&mut self, path: &str, file: &std::path::Path) {
         let key = path.to_string();
         let entry = self.entries.entry(key).or_default();

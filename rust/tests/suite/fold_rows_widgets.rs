@@ -305,8 +305,11 @@ fn f2_11_s1_a_fold_is_saved_and_never_undone(app: &adw::Application) {
         "the fold survived the round trip"
     );
 
-    // An edit that DOES belong to the undo stack, then Undo: the segments go back, the fold stays.
-    ui::note_edit(&window);
+    // An edit that DOES belong to the undo stack (a trim of the second scene), then Undo: the segments go back,
+    // the fold stays.
+    let mut trimmed = ui::window::newest_review_cut();
+    trimmed.segs[1].e -= 1.0;
+    ui::record_edit(&window, &trimmed);
     let before_segs = ui::window::newest_review_cut().segs.clone();
     assert_eq!(before_segs.len(), 2);
     button(&window, "undo-button").emit_by_name::<()>("clicked", &[]);

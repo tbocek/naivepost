@@ -60,27 +60,6 @@ pub fn edge_score(
     Some(kind.weight() - distance * DISTANCE_PENALTY_PER_SECOND + bonus)
 }
 
-pub fn choose_edge(
-    candidates: &[(f64, Candidate)],
-    stamp: f64,
-    tolerance: f64,
-    moves_outward: bool,
-) -> Option<(f64, f64, f64)> {
-    let mut best: Option<(f64, f64, f64)> = None;
-    for &(point, kind) in candidates {
-        let Some(score) = edge_score(kind, point, stamp, tolerance, moves_outward) else {
-            continue;
-        };
-        match best {
-            Some((best_point, best_score, _))
-                if best_score > score
-                    || (best_score == score && best_point.abs() <= point.abs()) => {}
-            _ => best = Some((point, score, point - stamp)),
-        }
-    }
-    best
-}
-
 // --- row 13: dead air ----------------------------------------------------------------------------------------------------
 
 /// Whether a silence inside a kept clip is long enough to be cut out.
@@ -99,21 +78,6 @@ pub fn dead_air_kept(silence_seconds: f64, max: f64, keep: f64) -> f64 {
 }
 
 // --- row 20: telling the model what was taken away ------------------------------------------------------------------------
-
-/// The sentence a retry should carry when the app has taken tools or thinking away from the model.
-pub fn withdrawal_notice(web_withdrawn: bool, thinking_off: bool) -> Option<String> {
-    match (web_withdrawn, thinking_off) {
-        (false, false) => None,
-        (true, true) => Some(
-            "note: web_search and web_read are no longer offered to you, and thinking is switched off \
-             for this attempt -- answer with content, not reasoning".to_string(),
-        ),
-        (true, false) => {
-            Some("note: web_search and web_read are no longer offered to you.".to_string())
-        }
-        (false, true) => Some("note: thinking is switched off for this attempt.".to_string()),
-    }
-}
 
 // --- the audit table -----------------------------------------------------------------------------------------------------
 
@@ -135,7 +99,7 @@ pub fn audit() -> [Ruled; 11] {
             // sees. P.policy.snapToleranceSeconds
             what: "every segment edge is moved up to five seconds by a weighted contest",
             home: "add_segment's result: the snapped edges and how far each moved",
-            lives_in: "cut_effect_decisions::choose_edge scores the contest; tools::cutpass::Plan::add_segment \
+            lives_in: "cut_effect_decisions::edge_score scores the contest, suggest::snap_edge_among picks the winner; tools::cutpass::Plan::add_segment \
                       reports `span` + `moved`",
         },
         Ruled {
@@ -195,7 +159,7 @@ pub fn audit() -> [Ruled; 11] {
                   all-reasoning reply — and the model is told both",
             home: "the app's, logged, and now announced in the next request",
             lives_in: "roles::CutAttempt.web_tools, roles::cut_retry_thinking; \
-                      cut_effect_decisions::withdrawal_notice for what the model is told",
+                      ui::cut_suggest_watch::Call::note_to_model for what the model is told",
         },
         Ruled {
             what: "the target length is a derived policy number said in the log, not a regex \

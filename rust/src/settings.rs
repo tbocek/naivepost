@@ -565,16 +565,6 @@ pub fn write_prompt(paths: &Paths, key: &str, text: &str, shipped: &str) -> Resu
     Ok(true)
 }
 
-/// The edited text, or `None` meaning "use the shipped text".
-pub fn read_prompt(paths: &Paths, key: &str) -> Result<Option<String>, String> {
-    let path = paths.prompt_file(key);
-    match fs::read_to_string(&path) {
-        Ok(text) => Ok(Some(text)),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(format!("{}: {err}", path.display())),
-    }
-}
-
 /// A prompt key is a file name under `prompts/`, so it may not climb out of that folder.
 pub fn prompt_file_ok(key: &str) -> Result<(), String> {
     if key.is_empty()

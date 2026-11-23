@@ -485,31 +485,6 @@ pub fn write_scenes(
     write_raw(&tree.scenes_tsv(source), out.as_bytes())
 }
 
-/// Read `scenes.tsv`.
-pub fn read_scenes(tree: &layout::Tree, source: &str) -> Result<Vec<SceneChange>, String> {
-    let path = tree.scenes_tsv(source);
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(format!("{}: {err}", path.display())),
-    };
-    let mut out = Vec::new();
-    for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let (time, score) = line
-            .split_once('\t')
-            .ok_or_else(|| format!("{}: {line:?} is not time\\tscore", path.display()))?;
-        let parse = |v: &str| {
-            v.parse::<f64>()
-                .map_err(|_| format!("{}: {v:?} is not a number", path.display()))
-        };
-        out.push(SceneChange {
-            time: parse(time)?,
-            score: parse(score)?,
-        });
-    }
-    Ok(out)
-}
-
 /// Write a file WHOLE at §1's 0644, making its directory.
 fn write_raw(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {

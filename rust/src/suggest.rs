@@ -400,13 +400,6 @@ pub fn whole_cut_problems(segs: &[(f64, f64)], target: f64) -> Vec<String> {
     cutpass::cut_problems(&status)
 }
 
-pub fn answer(problems: &[String]) -> String {
-    if problems.is_empty() {
-        return "ok".to_string();
-    }
-    problems.join("; ")
-}
-
 /// A hole the model left closes when no wider than this AND somebody talked in it. `P.eng.seamMaxSeconds`
 pub const SEAM_MAX_SECONDS: f64 = 1.5;
 
@@ -474,8 +467,7 @@ fn coalesced_sorted(segs: &[(f64, f64)]) -> Vec<(f64, f64)> {
     sorted
 }
 
-/// S3: move one stamped edge onto the best candidate near it. The loop is here because [`decisions::choose_edge`] takes
-/// ONE `moves_outward` flag for all candidates. Outward (earlier for a start, later for an end) is preferred (§05) as
+/// S3: move one stamped edge onto the best candidate near it, outward judged per candidate. Outward (earlier for a start, later for an end) is preferred (§05) as
 /// it keeps more footage. No candidate inside the tolerance leaves the stamp. Never across a spoken word: a candidate
 /// with a word between it and the stamp (the word's middle strictly between the two) is no candidate. An edge is moved inside the pause it stands in; carried
 /// over a word it changes what is said. 10-htlc, 2026-11-13: a cut placed after "…ihrer Bitcoins zurück." (891.66)

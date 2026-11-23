@@ -7,7 +7,6 @@ use gtk4 as gtk;
 use crate::cut;
 use crate::cut_screen;
 use crate::fx_aspect;
-use crate::fx_band;
 use crate::fx_record;
 use crate::fx_text;
 use crate::fx_zoom;
@@ -382,61 +381,6 @@ pub fn text_drag_ended(
     text_drag_ended_with_source(window, from, to, picture)
 }
 
-pub fn nudge_text_box(
-    window: &adw::ApplicationWindow,
-    target: Option<usize>,
-    delta: (f64, f64),
-) -> String {
-    // The picture as the preview shows it, the frame a pointer's px are measured on (§F3.8 S3).
-    let frame = crate::ui::cut_preview_frame::picture_on_panel(window).1;
-    if let Some(index) = target {
-        return match placed_text_box(index) {
-            Some(mut record) => {
-                let moved = fx_text::move_box(record_box(&record), delta, frame);
-                record.cx = Some(moved.cx);
-                record.cy = Some(moved.cy);
-                write_text_record(window, index, &record);
-                let said = fx_band::moved(fx_record::label_of(cut::EffectKind::Text));
-                log_line(&said);
-                said
-            }
-            None => no_box_to_move(),
-        };
-    }
-    let Some(mut form) = text_form_open() else {
-        return no_box_to_move();
-    };
-    let moved = fx_text::move_box(form.on, delta, frame);
-    form.on = moved;
-    set_text_form(Some(form));
-    let _ = land_text_form(window);
-    let said =
-        format!(
-        "caption box at {:.3}, {:.3} \u{2014} snapped to the finished frame's lines within {} px",
-        moved.cx, moved.cy, fx_text::SNAP_PX
-    );
-    log_line(&said);
-    said
-}
-
-/// §S5's refusal when there is nothing in hand and nothing placed to grab.
-fn no_box_to_move() -> String {
-    "no caption box to move \u{2014} press \u{275d} Text and land one first".to_string()
-}
-
-fn no_box_to_resize() -> String {
-    "no caption box to resize \u{2014} press \u{275d} Text and land one first".to_string()
-}
-
-/// The record at `index`, if it is a text one — the only kind §F3.4 gives a preview box to.
-fn placed_text_box(index: usize) -> Option<cut::Fx> {
-    let record = crate::ui::window_preview::newest_review_cut()
-        .fx
-        .into_iter()
-        .nth(index)?;
-    (record.kind == "text").then_some(record)
-}
-
 fn record_box(record: &cut::Fx) -> fx_text::Box_ {
     let (cx, cy) = record.centre();
     fx_text::Box_ {
@@ -471,46 +415,6 @@ pub(crate) fn write_text_record(window: &adw::ApplicationWindow, index: usize, r
     edited.fx[index] = record.clone();
     record_edit(window, &edited);
     refresh_effects_lane(window);
-}
-
-pub fn drag_text_edge(
-    window: &adw::ApplicationWindow,
-    target: Option<usize>,
-    edge: fx_text::Edge,
-    to_px: f64,
-) -> String {
-    let frame = crate::ui::cut_preview_frame::picture_on_panel(window).1;
-    if let Some(index) = target {
-        return match placed_text_box(index) {
-            Some(mut record) => {
-                let resized = fx_text::resize_box(record_box(&record), edge, to_px, frame);
-                record.cx = Some(resized.cx);
-                record.cy = Some(resized.cy);
-                record.wf = Some(resized.wf);
-                record.hf = Some(resized.hf);
-                write_text_record(window, index, &record);
-                let said = fx_band::resized(fx_record::label_of(cut::EffectKind::Text));
-                log_line(&said);
-                said
-            }
-            None => no_box_to_resize(),
-        };
-    }
-    let Some(mut form) = text_form_open() else {
-        return no_box_to_resize();
-    };
-    let resized = fx_text::resize_box(form.on, edge, to_px, frame);
-    form.on = resized;
-    set_text_form(Some(form));
-    let _ = land_text_form(window);
-    let said = format!(
-        "caption box {:.3} wide by {:.3} tall \u{2014} the other axis untouched, floor {} px",
-        resized.wf,
-        resized.hf,
-        fx_text::MIN_BOX_PX
-    );
-    log_line(&said);
-    said
 }
 
 pub fn press_aspect(window: &adw::ApplicationWindow, choice: &str) -> String {

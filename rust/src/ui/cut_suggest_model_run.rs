@@ -47,12 +47,6 @@ pub fn filmed_spans(inputs: &cut_suggest_words_run::Inputs) -> Vec<(f64, f64)> {
 pub const NOT_FINISHED: &str =
     "finish_cut was never called -- place the segments with add_segment, then call \
      finish_cut, or answer with SEGMENTS";
-pub fn correction(problems: &[String]) -> String {
-    format!(
-        "That is not a valid cut: {}. Add, drop or move segments and call finish_cut again.",
-        suggest::answer(problems)
-    )
-}
 fn read_answer(plan: &cutpass::Plan, call: &ToolCall) -> Option<String> {
     match call.name.as_str() {
         // The transcript this cut was proposed from is already in the brief the plan was asked with; a

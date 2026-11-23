@@ -206,21 +206,17 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s6_tran
         "only the line that was asked for and not answered"
     );
 
-    // Answers are read back by number — tab, space, dot or colon after it — an unreadable line is skipped
-    // rather than shifted up, and the first answer per number wins.
-    assert_eq!(details::answer_number("1\teins"), Some((1, "eins")));
-    assert_eq!(details::answer_number("2 zwei"), Some((2, "zwei")));
-    assert_eq!(details::answer_number("3. drei"), Some((3, "drei")));
-    assert_eq!(details::answer_number("4: vier"), Some((4, "vier")));
-    assert_eq!(
-        details::answer_number("this line has no number"),
-        None,
-        "skipped, never shifted"
+    // Answers are read back by number (`produce_translate_ask::parse_numbered`, the render's reader): the number,
+    // an optional dot, then a tab or a space; an unreadable or unasked line is skipped rather than shifted up, and
+    // the last answer per number wins.
+    let answers = naivepost::produce_translate_ask::parse_numbered(
+        "1\teins\n2 zwei\n3. drei\nthis line has no number\n9 not asked\n2 zwei later",
+        &[1, 2, 3],
     );
-    let answers =
-        details::read_answers("1 eins\nzwei without a number\n2 zwei later\n1 first wins");
     assert_eq!(answers.get(&1).map(String::as_str), Some("eins"));
     assert_eq!(answers.get(&2).map(String::as_str), Some("zwei later"));
+    assert_eq!(answers.get(&3).map(String::as_str), Some("drei"));
+    assert_eq!(answers.len(), 3, "skipped, never shifted, and nothing unasked: {answers:?}");
 
     // Missing lines are named by number, and a track is never dropped for one bad line.
     let mut got = BTreeMap::new();

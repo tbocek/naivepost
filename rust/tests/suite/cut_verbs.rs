@@ -491,7 +491,6 @@ fn f2_7_s5_the_four_badge_places() {
         "clear the selection \u{2014} nothing is removed"
     );
     assert_eq!(badge_action(Badge::EmptyRow), "drop this row");
-    assert_eq!(badge_action(Badge::Effect), "put this effect down");
 }
 
 /// Review Cut logic #10: two ends within reach of one snap point both walk onto it. The band keeps one end snapped, or

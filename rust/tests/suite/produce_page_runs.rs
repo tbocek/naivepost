@@ -345,12 +345,12 @@ fn f5_7_s5_printing_the_words_costs_no_model_at_all() {
         (band.cy * f64::from(runs::HEIGHT) - f64::from(high) / 2.0) as u32
     );
 
-    // P.policy.publishWordsSnapPx is the grid the drag stops on — §10's row and this rule read one number.
+    // P.policy.publishWordsSnapPx is how near a dragged box comes to an edge or a middle before it snaps there —
+    // §10's row and the drag read one number.
     assert_eq!(
         row("P.policy.publishWordsSnapPx"),
-        runs::words_snap_px().to_string()
+        naivepost::produce_screen::OVERLAY_SNAP_PX.to_string()
     );
-    assert_eq!(runs::words_snap_px(), 30);
 }
 
 #[test]
@@ -672,7 +672,7 @@ fn f5_7_s8_both_pages_numbers_are_catalogued_where_they_are_used() {
         "find answers Prepare's rows"
     );
     assert_eq!(row("P.eng.thumbnailJPEGMax"), "2097152");
-    assert_eq!(row("P.policy.publishWordsSnapPx"), "30");
+    assert_eq!(row("P.policy.publishWordsSnapPx"), "10");
     // Every row's value is read from the module that uses it, never retyped here.
     assert_eq!(runs::JPEG_MAX_BYTES, 2 * 1024 * 1024);
 }
@@ -681,7 +681,7 @@ fn f5_7_s8_both_pages_numbers_are_catalogued_where_they_are_used() {
 fn f5_7_s8_the_produce_rows_stay_few_and_all_named() {
     assert_eq!(ITEM, "F5.7");
     let rows = params::produce();
-    // Five cue numbers and one batch size are §F5.4's; the JPEG cap and the words box's snap grid are this
+    // Five cue numbers and one batch size are §F5.4's; the JPEG cap and the words box's snap reach are this
     // item's (§F5.7); the eight after them are §08 §4's — the mix's two targets, the bed under the narration,
     // the fitting ceiling, and the thumbnail's size, band and frame counts. A row past these would mean a
     // number was added somewhere in §08 without being written into §10 first.

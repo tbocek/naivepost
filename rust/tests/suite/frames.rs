@@ -184,7 +184,7 @@ fn f1_6_s1_a_skip_rewrites_nothing() {
         before
     );
     // scenes.tsv still holds the one row it held, not the ones this pass would have found.
-    let scenes = requests::read_scenes(&tree, SOURCE).unwrap();
+    let scenes = crate::common::read_scenes(&tree, SOURCE);
     assert_eq!(scenes.len(), 1);
     assert_eq!(scenes[0].time, 9.0);
 }
@@ -276,7 +276,7 @@ fn f1_6_s2_a_change_is_a_score_over_the_threshold_and_near_ones_merge_into_the_f
         |at| extract.run(at),
     )
     .expect("a pass");
-    let saved = requests::read_scenes(&tree, SOURCE).unwrap();
+    let saved = crate::common::read_scenes(&tree, SOURCE);
     let saved_times: Vec<f64> = saved.iter().map(|change| change.time).collect();
     assert_eq!(saved_times, times);
 }
@@ -462,7 +462,7 @@ fn f1_6_s5_the_marker_is_written_last_and_the_pass_says_what_it_made() {
 
     // One log line, naming the frames it wrote and the merged changes it found.
     let written: usize = extract.calls().iter().map(|chunk| chunk.len()).sum();
-    let changes = requests::read_scenes(&tree, SOURCE).unwrap().len();
+    let changes = crate::common::read_scenes(&tree, SOURCE).len();
     assert_eq!(outcome.logs, vec![frames::done_log(BASE, written, changes)]);
     let last = outcome.logs.last().unwrap();
     assert!(last.starts_with(">>> [mic] "), "{last}");

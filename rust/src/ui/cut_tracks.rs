@@ -714,30 +714,6 @@ fn rows_of(fx_rows: usize, thumb_px: u32) -> Rows {
     }
 }
 
-/// The kept scenes' boxes AT THE HAND CORRECTIONS: each scene moves by its camera's shift through [`timeline::session_at`]
-/// (file offset 0, as these are session seconds), then the press geometry's box arithmetic, so paint and grab agree.
-pub fn clip_boxes_shifted(
-    segs: &[cut::Seg],
-    shift: &std::collections::BTreeMap<String, f64>,
-    pps: f64,
-) -> Vec<cut_trim::Box_> {
-    segs.iter()
-        .enumerate()
-        .map(|(index, seg)| {
-            let moved = timeline::session_at(seg.s, 0.0, 0.0, shift_of_camera(shift, seg.cam))
-                .max(0.0)
-                * pps;
-            cut_trim::Box_ {
-                x: moved,
-                w: ((seg.e - seg.s).max(0.0)) * pps,
-                index,
-                // Any insert, spliced or laid over: its edges are no clip's to trim (2026-11-19).
-                insert: !seg.ins.is_empty(),
-            }
-        })
-        .collect()
-}
-
 fn shift_of_camera(shift: &std::collections::BTreeMap<String, f64>, cam: i32) -> f64 {
     shift.get(&format!("cam{cam}")).copied().unwrap_or(0.0)
 }

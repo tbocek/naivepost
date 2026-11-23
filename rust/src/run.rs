@@ -196,16 +196,6 @@ pub struct Run {
     pub sources: Snapshot,
 }
 
-/// How a step ended, which decides what the bar and the log say afterwards.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Finish {
-    Done,
-    /// The step's own refusal (F1.1/F2.14/F4.1/F5.1 refuse at their own start) — not the bar's.
-    Refused {
-        reason: String,
-    },
-}
-
 /// What one press of ▶ did. The UI draws from this and forwards it; it decides nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pressed {
@@ -294,21 +284,6 @@ impl RunBar {
         Pressed::Started { step, sources }
     }
 
-    /// The run is over. `Done` logs the step's own line and nothing else. A refusal
-    /// reaches the status line too — it is why ▶ did not do what it was pressed for.
-    pub fn finish(&mut self, reason: Finish) -> Vec<String> {
-        let step = self.running.take().map(|run| run.step);
-        match reason {
-            Finish::Done => {
-                let name = step.map_or_else(String::new, |step| step.label().to_string());
-                vec![format!("{name} done")]
-            }
-            Finish::Refused { reason } => {
-                self.status = reason.clone();
-                vec![reason]
-            }
-        }
-    }
 }
 
 /// The run bar's two buttons as they should be drawn right now.

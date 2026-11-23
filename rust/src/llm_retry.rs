@@ -72,12 +72,6 @@ pub fn transport_death(error: &str) -> bool {
         })
 }
 
-/// Whether the failure should back off like a dead connection: the transport died, or the body says the box ran
-/// out of device memory. Everything else takes the one short retry.
-pub fn went_away(error: &str, status: Option<u16>, body: &str) -> bool {
-    transport_death(error) || device_failure(status, body)
-}
-
 /// A 5xx naming a device or memory failure. A 4xx never qualifies: that is the request's fault, and no wait
 /// changes what the server objects to.
 pub fn device_failure(status: Option<u16>, body: &str) -> bool {

@@ -349,7 +349,7 @@ pub use settings::badge;
 pub use cut_svg::{
     land_svg_form, press_svg_esc, raster_of, release_svg_arm_only, svg_armed,
     svg_chooser_asks_for_test, svg_chosen, svg_chosen_file, svg_drag_ended,
-    svg_drag_ended_with_source, svg_form_open, svg_raster_state, swap_svg_file,
+    svg_drag_ended_with_source, svg_form_open, svg_raster_state,
 };
 // §07-narrate#1-screen — the page's seams: the state it renders, the refresh that paints it, and
 // one function per press so a widget test can compare what the click printed with what the rule
@@ -523,7 +523,7 @@ pub use cut_effects_pass::run_effects_pass_with_reply;
 /// F3.4 Text (caption) by hand, and F3.2's aspect door — the same seams, so a test presses them by
 /// name.
 pub use cut_text_hand::{
-    drag_text_edge, land_text_form, nudge_text_box, press_aspect, press_text_esc, press_text_item,
+    land_text_form, press_aspect, press_text_esc, press_text_item,
     text_armed, text_drag_ended, text_drag_ended_with_source, text_form_open, text_type_words,
 };
 pub use window::close_zoom_form;
@@ -548,7 +548,7 @@ pub use window::PREVIEW_PANEL_W;
 // F3.1's module-level seams: the press on the paused preview, and the plate beside the rect.
 pub use cut_verb_press::{press_add, press_delete_key, press_remove, press_split};
 pub use window::history_key_controller;
-pub use window::note_edit;
+pub use window_history_zoom::record_edit;
 pub use window::press_clear_cut;
 pub use window::press_revert;
 pub use window::press_undo;

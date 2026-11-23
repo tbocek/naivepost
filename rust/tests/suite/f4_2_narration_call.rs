@@ -296,12 +296,13 @@ fn f4_2_the_writer_really_dials_the_configured_address() {
         ..Default::default()
     };
 
-    let request = naivepost::narrate_call::request_from_tree(
+    let request = naivepost::narrate_call::request_for_clips(
         &tree,
         &project,
         &naivepost::narrate_data::read_voice(&tree),
         "",
         "",
+        &two_clips(),
     );
     let round = naivepost::narrate_live::ask_round(
         &tree,

@@ -80,19 +80,18 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
     );
 }
 
-/// §4 dims the track button "while any track is out"; a dimmed menu over audio that is not there yet is
-/// no menu, so `controls` drops it rather than offering a dead click.
+/// §4 dims the track button "while any track is out": the row keeps it in its place and the menu goes
+/// insensitive (`tracks_dimmed`, which the row's menu is built with).
 #[test]
 fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell_snapshots_it_a_track_button_is_off_while_audio_is_out(
 ) {
     common::pin_private_cwd();
     let cam = &session().sources[0];
-    assert!(sources::controls(cam, 3, false).contains(&Control::Tracks));
+    assert!(sources::row_controls(cam, 3).contains(&Control::Tracks));
     assert!(
-        !sources::controls(cam, 3, true).contains(&Control::Tracks),
-        "{ITEM}: dimmed means not offered"
+        sources::tracks_dimmed(true) && !sources::tracks_dimmed(false),
+        "{ITEM}: dimmed while a track is out, live otherwise"
     );
-    assert!(sources::tracks_dimmed(true) && !sources::tracks_dimmed(false));
 }
 
 /// §4's badge **5** is the file name: what the row is called, without turning into a path.

@@ -196,7 +196,6 @@ pub fn press_badge(window: &adw::ApplicationWindow, badge: Badge, target: usize)
         Badge::EmptyRow => cut_folds::press_row_cross(window, target).unwrap_or_else(|| {
             "this row still has footage \u{2014} nothing to remove here".to_string()
         }),
-        Badge::Effect => ui::remove_effect_at(window, target),
         Badge::GreenBar => remove_scene_at(window, target),
     }
 }

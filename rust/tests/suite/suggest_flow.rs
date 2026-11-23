@@ -338,8 +338,9 @@ fn f2_14_s2b_the_whole_cut_answer_lists_every_fault_worst_first() {
         problems.len() >= 2,
         "footage under the low bound AND segments under the floor: {problems:?}"
     );
+    // Said to the model the way the loop says it (`cut_suggest_watch::faults`): every fault at once.
     assert!(
-        suggest::answer(&problems).contains("; "),
+        naivepost::ui::cut_suggest_watch::faults(&problems, None).contains("; "),
         "every fault at once: {:?}",
         problems
     );
@@ -352,7 +353,6 @@ fn f2_14_s2b_the_whole_cut_answer_lists_every_fault_worst_first() {
         300.0,
     );
     assert_eq!(fine, Vec::<String>::new(), "{fine:?}");
-    assert_eq!(suggest::answer(&fine), "ok");
 }
 
 // --- S3: apply, the walk-back ------------------------------------------------------------------------------

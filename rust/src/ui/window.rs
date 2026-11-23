@@ -981,7 +981,7 @@ pub use crate::ui::window_logs::{
 };
 
 pub use crate::ui::window_history_zoom::{
-    close_zoom_form, history_key, history_key_controller, land_zoom_form, note_edit,
+    close_zoom_form, history_key, history_key_controller, land_zoom_form,
     press_clear_cut, press_revert, press_undo, press_wave, press_zoom, press_zoom_esc,
     reopen_history_on, zoom_gesture,
 };
