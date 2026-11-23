@@ -137,8 +137,10 @@ fn sec_01_project_and_files_1_layout_paths_match_the_spec_block() {
     assert_eq!(t.final_jpg(), here("produce/final.jpg"));
     assert_eq!(t.final_html(), here("produce/final.html"));
 
-    // Nothing written yet: the new place is the answer, created by create_dirs.
-    t.create_dirs().unwrap();
+    // Nothing in the app makes produce/publish/, so a fresh project answers the legacy place, and a folder made
+    // by hand moves the answer there (§1's produce/publish row).
+    assert_eq!(t.publish_json(), here("publish/publish.json"));
+    std::fs::create_dir_all(here("produce/publish")).unwrap();
     assert_eq!(t.publish_json(), here("produce/publish/publish.json"));
     assert_eq!(t.thumbnail_png(), here("produce/publish/thumbnail.png"));
     assert_eq!(
@@ -158,24 +160,9 @@ fn sec_01_project_and_files_1_layout_paths_match_the_spec_block() {
 }
 
 #[test]
-fn sec_01_project_and_files_1_layout_dirs_are_0755_files_are_0644() {
+fn sec_01_project_and_files_1_layout_files_are_0644() {
     let (_root, t) = fixture("modes");
-    t.create_dirs().unwrap();
-
-    // A nested entry is where a recursive create would leave the parents at the
-    // umask default instead of 0755.
-    for rel in [
-        "sources",
-        "prepare",
-        "prepare/inputs",
-        "prepare/transcript",
-        "cache/llm",
-        "produce/publish",
-        "llm",
-    ] {
-        assert_eq!(mode(&t.dir().join(rel)), 0o755, "{rel}");
-    }
-
+    // Folders are made as the system's umask makes them; the files are 0644 whatever it is.
     t.write_file(Path::new("cut/line.json"), br#"{"t": 12.5}"#)
         .unwrap();
     assert_eq!(mode(&naivepost::cut_line::line_file(t.dir())), 0o644);

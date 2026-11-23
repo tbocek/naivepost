@@ -234,14 +234,12 @@ fn sec_05_cut_6_parameters_used_s4_the_engineering_group_is_the_constants_the_pa
 
 // --- S5: what is deferred ------------------------------------------------------------------------------------
 
-/// §05-cut#6-parameters-used — what is still deferred, and the three that are NOT any more. A number nothing
-/// reads has no module to live in, which is the rule this catalogue exists to keep; each of the three below
-/// gained a reader this round, so each now has a row built from the constant its rule reads — asserting that
-/// (with the value §6 states) is what keeps a row from being a decoration:
-/// `P.eng.talkPadSeconds` (0.2) by [`naivepost::suggest::hole_has_speech`], which decides whether a hole the
-/// model dropped had speech in it; `preview.rateSeekGapMs` (250 ms) by [`naivepost::cut_play_back::rate_seek_action`],
-/// which refuses a second re-cue inside the gap; and `preview.thumbBatch` (6) by the band's own frame
-/// window. (`deadAirMaxSeconds`, `deadAirKeepSeconds` and `seamMaxSeconds` left the deferred list when F2.14
+/// §05-cut#6-parameters-used — what is still deferred, and the two that are NOT any more. A number nothing
+/// reads has no module to live in, which is the rule this catalogue exists to keep; each of the two below
+/// has a row built from the constant its rule reads — asserting that (with the value §6 states) is what keeps
+/// a row from being a decoration: `P.eng.talkPadSeconds` (0.2) by [`naivepost::suggest::hole_has_speech`],
+/// which decides whether a hole the model dropped had speech in it; and `preview.thumbBatch` (6) by the band's
+/// own frame window. (`preview.rateSeekGapMs` is gone: the built-in player takes each speed change at once.) (`deadAirMaxSeconds`, `deadAirKeepSeconds` and `seamMaxSeconds` left the deferred list when F2.14
 /// wrote the walk-back that reads them; §10's colour list left it when `ui::cut_colours` gave every tint a
 /// constant the painter reads, so they are catalogued under `cut.colour.*`.)
 #[test]
@@ -252,15 +250,10 @@ fn sec_05_cut_6_parameters_used_s5_what_is_deferred_is_absent_and_said_so() {
         "talkPad lost its rule again"
     );
     assert!(
-        listed.iter().any(|id| id.contains("rateSeekGap")),
-        "rateSeekGap lost its rule again"
-    );
-    assert!(
         listed.iter().any(|id| id.contains("thumbBatch")),
         "thumbBatch lost its rule again"
     );
     assert_eq!(number("P.eng.talkPadSeconds"), 0.2);
-    assert_eq!(row("preview.rateSeekGapMs").spelled, "250 ms");
     assert_eq!(number("preview.thumbBatch"), 6.0);
 
     // §6's `10 px` hit reach: §I gives it as a radius on two widgets, no constant owns it.

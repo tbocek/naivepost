@@ -324,44 +324,6 @@ pub fn written(words: &[Word]) -> Vec<String> {
     words.iter().map(|word| word.written.clone()).collect()
 }
 
-/// Whether the join pass's answer names this word.
-pub fn joins_token(word: &str, printed: &str) -> bool {
-    let (word, printed) = (named_forms(word), named_forms(printed));
-    if word[0].is_empty() || printed[0].is_empty() {
-        return false;
-    }
-    // forms[0] is the whole token and the rest are its pieces at a seam: a whole matching a piece of the
-    // other side is the seam rule, and two wholes equal is what lets a plain heard word match a plain
-    // printed one. Two pieces never match each other — that would let any folded word name any other.
-    word.iter().any(|one| printed[1..].contains(one))
-        || printed.iter().any(|one| word[1..].contains(one))
-        || word[0] == printed[0]
-}
-
-/// Every form a token can be named by: its whole shape first, then the shape of each piece at a hyphen or
-/// space seam — "RSA-260" is named both by "rsa260" and by "rsa". [`bare`] alone would weld the pieces into
-/// one string and lose the seam, so this splits first and only then strips punctuation.
-fn named_forms(token: &str) -> Vec<String> {
-    let whole = bare(token);
-    let mut forms: Vec<String> = token
-        .split(['-', ' '])
-        .map(bare)
-        .filter(|form| !form.is_empty() && *form != whole)
-        .collect();
-    // The whole shape leads, but only when it carries sound: a bare "" must never match a piece.
-    forms.insert(0, whole);
-    forms
-}
-
-/// Which word of the list a printed piece belongs to: matched against the bare form every pass uses and,
-/// since a fold empties the words behind it, against what is written as well.
-pub fn owns(words: &[Word], printed: &str) -> Option<usize> {
-    words.iter().position(|word| {
-        !word.written.is_empty()
-            && (joins_token(&word.written, printed) || joins_token(&word.match_word, printed))
-    })
-}
-
 /// The whole of F1.13 for one session: tokens in, the list and its log out.
 pub const WORDS_TASK: &str = "naivepost:words";
 

@@ -286,6 +286,7 @@ pub fn new_plan(
 ) -> cutpass::Plan {
     cutpass::Plan::new(end, target)
         .with_gaps(gaps_of(inputs, end), inputs.marks.clone())
+        .with_silences(walk.silences.clone())
         .with_snap_points(walk.snap_points.iter().map(|(point, _)| *point).collect())
 }
 

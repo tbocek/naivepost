@@ -318,12 +318,6 @@ pub fn save(cut: &Cut, tree: &layout::Tree) -> Result<(), String> {
     Ok(())
 }
 
-/// §7 (`its existence unlocks Narrate and Produce`): the gate is the file being there, not its
-/// contents being good.
-pub fn exists(tree: &layout::Tree) -> bool {
-    tree.cut_json().is_file()
-}
-
 /// §7 (`Suggest replaces the footage half and the effects, keeps inserts`, and an insert is never
 /// `dropped by a re-suggest`): the model's answer for the footage, plus every card of the cut it
 /// replaces, in time order.

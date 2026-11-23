@@ -13,8 +13,8 @@ use crate::produce_subtitles::{self as subs, Source};
 /// What one clip is, for the cue question. Each case reads one field of [`Clip`]:
 /// - `source` non-empty → an inserted sound or picture, or a pasted `copy:<s>` stretch ([`Source::Insert`]);
 ///   neither says what the session's words said.
-/// - `on_screen <= 0.0` → nothing on screen to caption ([`Source::NoVideo`]). The render hands no such clip
-///   today (a freeze holds a frame over running footage, §4); the arm stays because S1 names a freeze.
+/// - `on_screen <= 0.0` → nothing on screen to caption ([`Source::NoVideo`]). (A stop holds a frame over footage
+///   running on at 1×, §4, so its words are heard and captioned like any footage.)
 /// - otherwise → footage, whose own speech is worth reading.
 pub fn source_of(clip: &Clip) -> Source {
     if !clip.source.is_empty() {

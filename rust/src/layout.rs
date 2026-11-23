@@ -1,12 +1,11 @@
 //! The project's folder layout: spec/01-project-and-files.md §1.
 
 use std::fs;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 pub const PROJECT_SUFFIX: &str = ".naivepost";
 
-const DIR_MODE: u32 = 0o755;
 const FILE_MODE: u32 = 0o644;
 
 /// A handle on one project folder.
@@ -427,66 +426,6 @@ impl Tree {
     }
 
     // --- creating and writing ----------------------------------------------
-
-    /// The project's directory spine, every directory at 0755.
-    pub fn create_dirs(&self) -> Result<(), String> {
-        for dir in self.dir_spine() {
-            let mut built = self.dir.join(dir);
-            let mut parents = vec![built.clone()];
-            while let Some(parent) = built.parent() {
-                if parent == self.dir || parent.as_os_str().is_empty() {
-                    break;
-                }
-                built = parent.to_path_buf();
-                parents.push(built.clone());
-            }
-            for path in parents.iter().rev() {
-                if path.is_dir() {
-                    continue;
-                }
-                fs::DirBuilder::new()
-                    .mode(DIR_MODE)
-                    .create(path)
-                    .or_else(|err| {
-                        if err.kind() == std::io::ErrorKind::AlreadyExists {
-                            Ok(())
-                        } else {
-                            Err(err)
-                        }
-                    })
-                    .map_err(|err| format!("{}: {err}", path.display()))?;
-                fs::set_permissions(path, fs::Permissions::from_mode(DIR_MODE))
-                    .map_err(|err| format!("{}: {err}", path.display()))?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Every directory §1 lists inside the project, as paths relative to it.
-    fn dir_spine(&self) -> Vec<PathBuf> {
-        [
-            "sources",
-            "stems",
-            "prepare/inputs",
-            "prepare/inputs/frames",
-            "prepare/describe",
-            "prepare/transcript",
-            "prepare",
-            "cache/llm",
-            "cache/waves",
-            "cache/edges",
-            "cache/svg",
-            "cut",
-            "narrate/tts",
-            "narrate/samples",
-            "produce/clips",
-            "produce/publish",
-            "llm",
-        ]
-        .into_iter()
-        .map(PathBuf::from)
-        .collect()
-    }
 
     /// Write a project file at 0644.
     pub fn write_file(&self, rel: &Path, bytes: &[u8]) -> Result<(), String> {

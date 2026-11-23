@@ -1540,3 +1540,26 @@ pub fn write_events(
     }
     std::fs::write(path, rows).map_err(|why| why.to_string())
 }
+
+/// The folders a session grows as its steps run, made up front for a test that writes into them.
+pub fn project_dirs(tree: &naivepost::layout::Tree) {
+    for rel in [
+        "sources",
+        "stems",
+        "prepare/inputs/frames",
+        "prepare/describe",
+        "prepare/transcript",
+        "cache/llm",
+        "cache/waves",
+        "cache/edges",
+        "cache/svg",
+        "cut",
+        "narrate/tts",
+        "narrate/samples",
+        "produce/clips",
+        "produce/publish",
+        "llm",
+    ] {
+        std::fs::create_dir_all(tree.dir().join(rel)).expect("a project folder");
+    }
+}

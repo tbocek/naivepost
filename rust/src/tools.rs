@@ -22,7 +22,6 @@ pub enum Tool {
     // 3.2 Describe
     RecordEvent,
     SetState,
-    SpeechAround,
     // 3.3 Fix
     FixLine,
     // 3.4 Retake marking
@@ -73,7 +72,6 @@ impl Tool {
             Self::Finish,
             Self::RecordEvent,
             Self::SetState,
-            Self::SpeechAround,
             Self::FixLine,
             Self::MarkAbandoned,
             Self::Unmark,
@@ -114,7 +112,6 @@ impl Tool {
             Self::Finish => "finish",
             Self::RecordEvent => "record_event",
             Self::SetState => "set_state",
-            Self::SpeechAround => "speech_around",
             Self::FixLine => "fix_line",
             Self::MarkAbandoned => "mark_abandoned",
             Self::Unmark => "unmark",
@@ -260,7 +257,7 @@ impl Tool {
             | Self::CutStatus
             | Self::FinishCut
             | Self::ListEmotions => schema(json!({}), &[]),
-            Self::GetLines | Self::GetEvents | Self::SpeechAround => {
+            Self::GetLines | Self::GetEvents => {
                 schema(json!({"from": number(), "to": number()}), &["from", "to"])
             }
             // prompts/tools.md's argument lines ride on the arguments: what each rung is copied off.

@@ -269,19 +269,19 @@ fn sec_05_cut_7_rules_s6_a_suggestion_keeps_the_cards_and_becomes_the_base() {
 /// is the file being there, not its contents being good, and it is never a lock on those tabs — their ▶ says why
 /// in the step's own words.
 #[test]
-fn sec_05_cut_7_rules_s7_cut_json_exists_once_and_unlocks_the_steps_after_it() {
+fn sec_05_cut_7_rules_s7_cut_json_is_written_by_the_one_writer() {
     let root = std::env::temp_dir().join(format!("naivepost-rules-gate-{}", std::process::id()));
     let dir = root.join("demo.naivepost");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let tree = Tree::new(&dir).unwrap();
 
-    // No file yet: the project has no cut, and that is what the steps after it ask about.
-    assert!(!cut::exists(&tree));
+    // No file yet: nothing has been written.
+    assert!(!tree.cut_json().is_file());
     let mut model = Cut::default();
     model.segs.push(clip(0.0, 12.0));
     cut::save(&model, &tree).expect("the one writer");
-    assert!(cut::exists(&tree));
+    assert!(tree.cut_json().is_file());
     // Reading never writes: a load of the file it just wrote leaves the same bytes behind.
     let bytes = std::fs::read_to_string(tree.cut_json()).unwrap();
     let _again = cut::load(&tree).unwrap();

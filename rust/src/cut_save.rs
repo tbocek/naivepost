@@ -23,14 +23,6 @@ pub fn write_cut_at(cut_: &Cut, tree: &layout::Tree) -> Result<(), String> {
     cut::save(cut_, tree)
 }
 
-pub fn exists() -> bool {
-    let dir = crate::startup::open_dir();
-    match layout::Tree::new(&dir) {
-        Ok(tree) => cut::exists(&tree),
-        Err(_) => false,
-    }
-}
-
 pub fn begin_gesture() {
     GESTURE.with(|cell| cell.set(true));
 }

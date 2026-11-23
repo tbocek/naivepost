@@ -156,8 +156,6 @@ fn p_machine_seamretries_s6_family_is_machine_and_the_row_is_deliberately_unrowe
         "P.machine.seamReachWords",
         "P.machine.seamMaxWords",
         "P.machine.seamCeil",
-        "P.machine.seamSnapWords",
-        "P.machine.seamNoiseWords",
     ] {
         assert!(
             params::find(sibling).is_some(),

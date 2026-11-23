@@ -11,7 +11,6 @@ use naivepost::cut_copy;
 use naivepost::cut_effects_pass;
 use naivepost::cut_insert;
 use naivepost::cut_line;
-use naivepost::cut_play_back;
 use naivepost::cut_review;
 use naivepost::cut_screen;
 use naivepost::cut_select;
@@ -159,16 +158,6 @@ pub fn prepare() -> Vec<Param> {
             "P.machine.seamSaidAgain",
             num(textedit::SEAM_SAID_AGAIN),
             "tools::textedit::SEAM_SAID_AGAIN",
-        ),
-        param(
-            "P.machine.seamSnapWords",
-            textedit::SEAM_SNAP_WORDS.to_string(),
-            "tools::textedit::SEAM_SNAP_WORDS",
-        ),
-        param(
-            "P.machine.seamNoiseWords",
-            textedit::SEAM_NOISE_WORDS.to_string(),
-            "tools::textedit::SEAM_NOISE_WORDS",
         ),
         param(
             "P.machine.describeFramesPerReq",
@@ -375,11 +364,6 @@ fn engineering() -> Vec<Param> {
             "P.eng.frameGridSeconds",
             num(prepare::EXTRACTION_GRID),
             "prepare::EXTRACTION_GRID",
-        ),
-        param(
-            "P.eng.frameWorkersMinFrames",
-            frames::WORKER_MIN_FRAMES.to_string(),
-            "frames::WORKER_MIN_FRAMES",
         ),
         param(
             "P.eng.frameWorkersMin",
@@ -776,16 +760,11 @@ pub fn cut() -> Vec<Param> {
             "preview::PRELOAD_LEAD_SECONDS",
         ),
         param("preview.cardFps", num(cut_insert::PREVIEW_FPS), "cut_insert::PREVIEW_FPS"),
-        // §6's preview group: the rate-seek floor (the rule `cut_play_back::rate_seek_action`) and the thumbnail batch.
+        // §6's preview group: the thumbnail batch.
         param(
             "P.eng.talkPadSeconds",
             num(suggest::TALK_PAD_SECONDS),
             "suggest::TALK_PAD_SECONDS",
-        ),
-        param(
-            "preview.rateSeekGapMs",
-            format!("{} ms", cut_play_back::RATE_SEEK_GAP_MS),
-            "cut_play_back::RATE_SEEK_GAP_MS",
         ),
         param("preview.thumbBatch", ui::cut_tracks::THUMB_BATCH.to_string(), "ui::cut_tracks::THUMB_BATCH"),
         // §1's two Cut-page dividers: where the page opens; no `P.` id, bare prefix.

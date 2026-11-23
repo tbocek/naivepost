@@ -941,9 +941,8 @@ pub fn audio_codec(container: project::Container) -> &'static str {
     }
 }
 
-/// §5 (`-t` on the output for inserts, sounds, freezes, rated clips): how long this clip's file runs when its input's own clock
-/// does not answer that. A **freeze** arrives as `rate == 0.0` with [`Clip::on_screen`] holding the still's length
-/// ([`crate::narrate_pass::on_screen`]), so the rate arm trims it. Plain footage at 1× is `None`: a `-t` from session seconds would trim a frame.
+/// §5 (`-t` on the output for inserts, sounds and rated clips): how long this clip's file runs when its input's own clock
+/// does not answer that. Plain footage at 1× is `None`: a `-t` from session seconds would trim a frame.
 pub fn output_limit(clip: &Clip) -> Option<String> {
     let rated = (clip.rate - 1.0).abs() > f64::EPSILON;
     (!clip.source.is_empty() || rated).then(|| format!("{:.3}", clip.on_screen))

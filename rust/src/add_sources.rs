@@ -145,17 +145,6 @@ pub fn add_rows_grouped(
             ..Default::default()
         });
         paths.push(written);
-
-        let parent = layout::write_path(
-            root,
-            dir,
-            &file.parent().map(Path::to_path_buf).unwrap_or_default(),
-        );
-        if is_video(file) {
-            project.vid_dir = Some(parent);
-        } else {
-            project.aud_dir = Some(parent);
-        }
     }
 
     hear_the_separate_recording(project, &paths);

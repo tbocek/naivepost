@@ -1123,7 +1123,7 @@ fn check_press_writes_the_upload_text(root: &Path) {
     std::fs::write(&file, serde_json::to_string_pretty(&cut).unwrap()).expect("the cut is written");
     // One event and one transcript line inside the first segment, so the brief has something to say. The
     // per-source folder is named for the recording in `session.tsv`, which is what `source_stem` reads.
-    tree.create_dirs().expect("the project's own folders exist");
+    crate::common::project_dirs(&tree);
     std::fs::create_dir_all(tree.describe_dir("room")).expect("the describe folder exists");
     std::fs::write(
         tree.events_tsv("room"),

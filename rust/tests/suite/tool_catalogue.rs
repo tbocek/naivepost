@@ -282,12 +282,10 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s7_cut_status_and_finish
     // An empty plan reports honestly instead of claiming a cut is ready.
     let problem = error(&a_plan().finish_cut());
     assert!(problem.contains("0 segments is under the"), "{problem}");
-    // And `cut_status` on the same plan still answers, with the pending work it was told about.
-    let mut told = a_plan();
-    told.set_pending(12.0, 4.0);
-    let status = ok(&told.status_json());
-    assert_eq!(num(&status, "marks_pending"), 12.0);
-    assert_eq!(num(&status, "dead_air_pending"), 4.0);
+    // And `cut_status` on the same plan still answers: with nothing kept there is nothing still to come out.
+    let status = ok(&a_plan().status_json());
+    assert_eq!(num(&status, "marks_pending"), 0.0);
+    assert_eq!(num(&status, "dead_air_pending"), 0.0);
 }
 
 #[test]

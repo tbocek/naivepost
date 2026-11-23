@@ -439,9 +439,10 @@ fn f1_13_s4_the_fix_pass_spelling_is_printed_on_the_first_word_of_a_run() {
 // --- S5: the join pass reads this spelling -----------------------------------------------------------
 
 #[test]
-fn f1_13_s5_the_join_pass_matches_its_answer_against_these_tokens() {
-    // tools::textedit::Join is shown word_list::written() and matches what the model sends back with
-    // joins_token/owns: "a word printed as two owns both; survives if either does" (F1.13).
+fn f1_13_s5_the_join_pass_reads_this_spelling() {
+    // The join pass is shown `word_list::written()`: the list in order, empties and all, so a fold's text sits on
+    // its first word and a reader that wants text filters the emptied ones out. How a quoted answer is matched
+    // back (an entry a quote starts or ends inside goes whole) is the join pass's, in `sec_04_prepare_5_rules_match.rs`.
     let mut list = vec![
         word(SRC, "rsa", 0.0, 0.2),
         word(SRC, "two", 0.3, 0.4),
@@ -449,41 +450,7 @@ fn f1_13_s5_the_join_pass_matches_its_answer_against_these_tokens() {
         word(SRC, "sixty", 0.8, 1.0),
     ];
     assert!(words::respelled(&mut list, &["rsa", "260"]));
-
-    // written() is the list in order, empties and all — a reader that wants text filters them out.
     assert_eq!(words::written(&list), vec!["rsa", "260", "", ""]);
-
-    // A word printed as two owns both pieces: the printed spelling is split at its own seam — a hyphen or
-    // a space — and either half matches.
-    assert!(words::joins_token("RSA-260", "rsa"));
-    assert!(
-        words::joins_token("RSA-260", "260"),
-        "the tail piece of a folded word still owns it"
-    );
-    assert!(words::joins_token("rsa", "RSA-260"));
-    assert!(words::joins_token("RSA 260", "260"));
-    // An unrelated word, a fragment from the middle of one, and either side empty, are no match.
-    assert!(!words::joins_token("rsa", "sixty"));
-    assert!(!words::joins_token("walle", "all"));
-    assert!(!words::joins_token("", "rsa"));
-    assert!(!words::joins_token("rsa", ""));
-
-    // Which word of the list a piece belongs to: the fold's first word, never one of the emptied ones.
-    assert_eq!(words::owns(&list, "rsa"), Some(0));
-    assert_eq!(
-        words::owns(&list, "two"),
-        Some(1),
-        "the fold left its text on that word"
-    );
-    assert_eq!(
-        words::owns(&list, "sixty"),
-        None,
-        "its seconds are still there; its text is not"
-    );
-
-    // Punctuation the model did not repeat is no obstacle.
-    let punct = vec![word(SRC, "hello", 0.0, 0.2)];
-    assert_eq!(words::owns(&punct, "hello,"), Some(0));
 }
 
 // --- S6: one list for the whole session --------------------------------------------------------------

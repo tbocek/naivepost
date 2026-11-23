@@ -26,8 +26,6 @@ pub const WORKERS_MAX: usize = 8;
 /// A job this small is one worker's: each worker is a fresh ffmpeg process (and its own seek into the
 /// file), so splitting twenty frames across four of them spends more on start-up than it saves.
 pub const TINY_JOB_FRAMES: usize = 20;
-/// Frames per worker below which extraction is one ffmpeg however many cores there are.
-pub const WORKER_MIN_FRAMES: usize = 4;
 /// The width the frames actually sent to the describe model are scaled to for `.llmframes/`: measured
 /// on the models Prepare uses, 896 px sits inside what they take.
 pub const LLM_FRAME_WIDTH: u32 = 896;

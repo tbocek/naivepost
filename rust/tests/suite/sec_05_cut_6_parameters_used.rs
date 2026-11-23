@@ -7,7 +7,7 @@
 //! test waits on anything.
 
 use crate::common::params;
-use naivepost::{cut, cut_play, cut_play_back, suggest, ui::cut_tracks};
+use naivepost::{cut, cut_play, suggest, ui::cut_tracks};
 
 fn row(id: &str) -> String {
     params::cut()
@@ -30,42 +30,6 @@ fn seg(s: f64, e: f64) -> cut::Seg {
         e,
         ..Default::default()
     }
-}
-
-/// `preview.rateSeekGapMs` — one flushing re-cue per gap, and none before it. The prototype holds its rate
-/// seeks to `rateSeekGap` (`go/player.go`'s `SetRateNow`); this is that rule as a function of the elapsed
-/// time, so both sides of the boundary and the "unchanged rate asks nothing" case are checkable at once.
-#[test]
-fn sec_05_cut_6_parameters_used_s1_the_rate_door_holds_one_recue_per_gap() {
-    let gap = naivepost::cut_play_back::RATE_SEEK_GAP_MS;
-    assert_eq!(row("preview.rateSeekGapMs"), format!("{gap} ms"));
-    assert_eq!(gap, 250);
-    // First change ever: nothing was re-cued, so nothing is too soon.
-    assert_eq!(
-        cut_play_back::rate_seek_action(true, None),
-        cut_play_back::RateSeek::Seek,
-        "the first rate change is never too soon"
-    );
-    assert_eq!(
-        cut_play_back::rate_seek_action(true, Some(gap - 1)),
-        cut_play_back::RateSeek::Hold,
-        "one millisecond inside the gap the rate goes back"
-    );
-    assert_eq!(
-        cut_play_back::rate_seek_action(true, Some(gap)),
-        cut_play_back::RateSeek::Seek,
-        "at the gap the re-cue may happen — the bound is inclusive"
-    );
-    assert_eq!(
-        cut_play_back::rate_seek_action(true, Some(gap * 4)),
-        cut_play_back::RateSeek::Seek
-    );
-    // A rate the cut did not change asks the player for nothing at all, however long it has been.
-    assert_eq!(
-        cut_play_back::rate_seek_action(false, Some(gap * 10)),
-        cut_play_back::RateSeek::Hold,
-        "nothing changed, so nothing stumbles"
-    );
 }
 
 /// `P.eng.talkPadSeconds` — "how close to a word still counts as inside it". The walk-back asks this of every
@@ -214,7 +178,6 @@ fn sec_05_cut_6_parameters_used_s7_every_id_6_names_has_a_row_with_6s_number() {
     }
     // The rows §6 names without a number of their own.
     assert_eq!(row("P.policy.targetLengthSeconds"), "0 (none)");
-    assert_eq!(row("preview.rateSeekGapMs"), "250 ms");
     assert_eq!(row("preview.thumbBatch"), "6");
     assert_eq!(row("layout.undoDepth"), "50");
     assert_eq!(row("layout.waveCacheMagic"), "AWV4");

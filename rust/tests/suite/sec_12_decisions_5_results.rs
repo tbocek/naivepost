@@ -359,8 +359,12 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s2_a_read_call_is_answered_from_the
 /// against its floor and ceiling, and the marks and dead air still to come out.
 #[test]
 fn sec_12_decisions_5_gaps_this_audit_closed_s2_a_read_call_is_answered_from_the_app_cut_status() {
-    let mut plan = Plan::new(120.0, 60.0);
-    plan.set_pending(5.0, 3.0);
+    // A kept stretch holding a 5 s retake mark and an 11 s silence: the walk-back will take the mark out and the
+    // silence down to its 0.5 s beat, and the model is told so while it builds the cut.
+    let mut plan = Plan::new(120.0, 60.0)
+        .with_gaps(Vec::new(), vec![(12.0, 17.0)])
+        .with_silences(vec![(20.0, 31.0)]);
+    plan.add_segment(10.0, 40.0, "the demo");
     let status: Value = serde_json::from_str(&cut_suggest_model_run::answer_call(
         &mut plan,
         &call("cut_status", serde_json::json!({})),
@@ -381,15 +385,14 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s2_a_read_call_is_answered_from_the
             "cut_status names {key}: {status}"
         );
     }
-    assert_eq!(
-        status["marks_pending"],
-        serde_json::json!(5.0),
-        "the marks still to come out"
+    let seconds = |key: &str| status[key].as_f64().unwrap_or(f64::NAN);
+    assert!(
+        (seconds("marks_pending") - 5.0).abs() < 1e-9,
+        "the marks still to come out: {status}"
     );
-    assert_eq!(
-        status["dead_air_pending"],
-        serde_json::json!(3.0),
-        "the dead air still owed"
+    assert!(
+        (seconds("dead_air_pending") - 10.5).abs() < 1e-9,
+        "the dead air still owed: {status}"
     );
 }
 

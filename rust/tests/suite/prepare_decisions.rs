@@ -7,8 +7,7 @@
 //! machinery, which is asserted to still do what its row claims.
 //!
 //! Cited ids and tools: `tool:mark_abandoned`, `tool:drop_words`, `tool:fix_line`,
-//! `tool:record_event`, `tool:speech_around`; `P.machine.retakeCeil`, `P.machine.seamSnapWords`,
-//! `P.machine.seamNoiseWords`; rule 2.2 (models propose, the machine places); `09 F6.1` (the tool
+//! `tool:record_event`, `tool:speech_around`; `P.machine.retakeCeil`; rule 2.2 (models propose, the machine places); `09 F6.1` (the tool
 //! protocol).
 
 use naivepost::edges::{self as edge, Edges};
@@ -77,7 +76,7 @@ fn audit() -> [Ruled; 10] {
         Ruled {
             what: "the join pass's counts are snapped to the join and small stretches read as respellings",
             home: "drop_words takes the counts as arguments and answers with the words that go",
-            lives_in: "tools::textedit::Join::drop_words (P.machine.seamSnapWords, P.machine.seamNoiseWords)",
+            lives_in: "tools::textedit::Join::drop_words",
         },
         Ruled {
             what: "dedupeJoins deletes words the model deliberately kept",
@@ -558,8 +557,6 @@ fn sec_12_decisions_prepare_s11_the_audit_table_covers_all_ten_rows_in_order() {
     assert!(table[3].lives_in.contains("Marks::finish"));
     assert!(table[3].lives_in.contains("P.machine.retakeCeil"));
     assert!(table[4].lives_in.contains("drop_words"));
-    assert!(table[4].lives_in.contains("P.machine.seamSnapWords"));
-    assert!(table[4].lives_in.contains("P.machine.seamNoiseWords"));
     assert!(table[6].lives_in.contains("fix_block"));
     assert!(table[9].lives_in.contains("tool_loop"));
 }

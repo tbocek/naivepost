@@ -26,7 +26,7 @@ fn fixture(tag: &str) -> (PathBuf, Tree) {
     let dir = root.join("demo.naivepost");
     std::fs::create_dir_all(&dir).unwrap();
     let tree = Tree::new(&dir).unwrap();
-    tree.create_dirs().unwrap();
+    crate::common::project_dirs(&tree);
     (root, tree)
 }
 

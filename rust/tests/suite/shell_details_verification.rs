@@ -563,11 +563,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s1_the_la
     let (loaded, lines) = naivepost::ui::launch::load_for_launch(&dir);
     // The project still loads through the seam: the same bytes `project::load` would have read.
     assert_eq!(loaded.context, "the weekly lecture");
-    assert_eq!(
-        loaded.aud_dir.as_deref(),
-        Some("/old/out"),
-        "the legacy field still migrates"
-    );
     // And what it had to say came along: the exact §8 sentence, named for both folders.
     assert!(
         lines

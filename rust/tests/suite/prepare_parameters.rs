@@ -53,8 +53,6 @@ fn sec_04_prepare_4_parameters_used_s1_every_parameter_the_section_names_is_cata
         "P.machine.seamMaxWords",
         "P.machine.seamCeil",
         "P.machine.seamSaidAgain",
-        "P.machine.seamSnapWords",
-        "P.machine.seamNoiseWords",
         "P.machine.describeFramesPerReq",
         "P.machine.describeRecentEvents",
         "P.machine.describeCtxSegs",
@@ -86,8 +84,6 @@ fn sec_04_prepare_4_parameters_used_s1_every_parameter_the_section_names_is_cata
         ("P.machine.seamReachWords", "140"),
         ("P.machine.seamMaxWords", "40"),
         ("P.machine.seamCeil", "0.6"),
-        ("P.machine.seamSnapWords", "3"),
-        ("P.machine.seamNoiseWords", "2"),
         ("P.machine.describeFramesPerReq", "4"),
         ("P.machine.describeRecentEvents", "3"),
         ("P.machine.describeCtxSegs", "2"),
@@ -181,19 +177,8 @@ fn sec_04_prepare_4_parameters_used_s3_the_seam_numbers_are_the_join_pass_owns()
         textedit::SEAM_MAX_WORDS.to_string()
     );
     assert_eq!(number("P.machine.seamCeil"), textedit::SEAM_CEIL);
-    assert_eq!(
-        spelled("P.machine.seamSnapWords"),
-        textedit::SEAM_SNAP_WORDS.to_string()
-    );
-    assert_eq!(
-        spelled("P.machine.seamNoiseWords"),
-        textedit::SEAM_NOISE_WORDS.to_string()
-    );
 
-    // One rule read three ways: what a stretch may be off by is smaller than the most a join may remove,
-    // and that in turn sits inside what is shown on either side of it.
-    const { assert!(textedit::SEAM_SNAP_WORDS < textedit::SEAM_MAX_WORDS) };
-    const { assert!(textedit::SEAM_NOISE_WORDS < textedit::SEAM_MAX_WORDS) };
+    // The most a join may remove sits inside what is shown on either side of it.
     const { assert!(textedit::SEAM_MAX_WORDS < textedit::SEAM_REACH_WORDS) };
 
     // P.eng.keepReachWords — the hand edit's backward match, the same family of look-back.
@@ -270,12 +255,6 @@ fn sec_04_prepare_4_parameters_used_s6_frames_workers_quality_and_scratch() {
         frames::workers(8, frames::TINY_JOB_FRAMES + 1),
         frames::WORKERS_MIN
     );
-    assert_eq!(
-        spelled("P.eng.frameWorkersMinFrames"),
-        frames::WORKER_MIN_FRAMES.to_string()
-    );
-    // Four frames a worker at the ceiling is what "a tiny job is one process" means in practice.
-    const { assert!(frames::TINY_JOB_FRAMES <= frames::WORKER_MIN_FRAMES * frames::WORKERS_MAX) };
 
     // The scene pair that restarts the grid.
     assert_eq!(number("P.machine.sceneThreshold"), frames::SCENE_THRESHOLD);

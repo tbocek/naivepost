@@ -343,48 +343,6 @@ fn f0_12_s3_every_added_recording_starts_as_voice_1() {
 }
 
 #[test]
-fn f0_12_s4_the_folder_is_remembered_per_kind() {
-    // S4: the chooser opens where this kind came from last time, so a card of recordings and a folder
-    // of screen captures do not fight over one remembered folder.
-    let (root, dir, card) = workspace("s4-dirs");
-    let videos = root.join("captures");
-    fs::create_dir_all(&videos).unwrap();
-    let video = file(&videos, "cam.mkv", 5);
-    let audio = file(&card, "mic.wav", 5);
-
-    // A recording sets the audio folder and says nothing about the video one.
-    let mut project = session(vec![]);
-    crate::common::add_sources(&mut project, &root, &dir, &[audio], false).unwrap();
-    assert_eq!(project.aud_dir.as_deref(), Some("card"));
-    assert_eq!(project.vid_dir, None);
-
-    // A video then sets its own, leaving the audio one alone.
-    crate::common::add_sources(&mut project, &root, &dir, &[video], false).unwrap();
-    assert_eq!(project.vid_dir.as_deref(), Some("captures"));
-    assert_eq!(project.aud_dir.as_deref(), Some("card"));
-
-    // What is remembered is where to look next: a copy does not move the folder that was picked from.
-    let (root2, dir2, card2) = workspace("s4-copied");
-    let mut copied = Project::default();
-    crate::common::add_sources(
-        &mut copied,
-        &root2,
-        &dir2,
-        &[file(&card2, "cam.mkv", 5)],
-        true,
-    )
-    .unwrap();
-    assert_eq!(
-        copied.vid_dir.as_deref(),
-        Some("card"),
-        "not project:sources"
-    );
-
-    fs::remove_dir_all(&root).ok();
-    fs::remove_dir_all(&root2).ok();
-}
-
-#[test]
 fn f0_12_s5_the_status_counts_what_was_added() {
     // S5's three sentences, and the counts behind them.
     let (root, dir, card) = workspace("s5-status");

@@ -51,7 +51,7 @@ A project is a folder ending in `.naivepost`. The folder **is** the output folde
   requests.tsv                       every request sent outside, timed (new; [09 §10](09-llm-and-tools.md#10-every-request-timed-new))
 ```
 
-Directories 0755, files 0644, except prompts, the settings file and the machine's watchdog dumps (0700 / 0600). The settings folder's files are written whole: to a sibling made at the file's own mode, which then takes the name in one step (first rewrite: written in place and chmod-ed after, so a crash mid-write left half a file).
+Folders are made as the system's umask makes them (0755 with the usual 022, 0775 for a group that works at 002; the first rewrite's spec forced 0755, which no code did), files 0644, except prompts, the settings file and the machine's watchdog dumps (0700 / 0600). The settings folder's files are written whole: to a sibling made at the file's own mode, which then takes the name in one step (first rewrite: written in place and chmod-ed after, so a crash mid-write left half a file).
 
 Paths written into any project file follow one rule: inside the project → `project:<slash-relative>`; under the application root → root-relative; else absolute. One reader resolves them.
 
@@ -61,7 +61,6 @@ Paths written into any project file follow one rule: inside the project → `pro
 {
   "sources": [{"path": "project:sources/a.mkv", "footage": true, "narrator": 1, "sepvoice": false, "tracks": [0, 1]}],
   "reference_sources": false,
-  "vid_dir": "…", "aud_dir": "…",
   "context": "The weekly blockchain lecture …",
   "policy": { … },
   "produce": { … },
@@ -79,14 +78,13 @@ Paths written into any project file follow one rule: inside the project → `pro
 | language | prototype and first rewrite only: the Language box's code; read once into P.policy.language (unless the file's policy holds a language of its own, said in the log), never written at the top level | — |
 | no_narration | gone: there is no narration switch ([07 §1](07-narrate.md#1-screen)); ignored on load, never written (first rewrite: the Narration tick, narration off) | |
 | reference_sources | kept as stored, read by nothing: every added file is copied into `sources/` ([03 F0.12](03-shell.md#f012-add-sources-from-prepare) S2). A project made while files could be referenced keeps its rows where they point. First rewrite: the "copy into project" tick's state, inverted on purpose (absent = copy sources in) | false |
-| vid_dir / aud_dir | last chooser folders | root/input_video, root/input_audio |
 | context | the User Context, verbatim; with a profile, the template filled in (rebuilt on every field change) | "" |
 | profile | new: the profile this project's context is made from and its own values, `{"name": "News show", "values": {"title": "…", "episode": "6"}, "produce_rows": "Preset: veryslow\n…"}` (`produce_rows`: the profile's produce rows as this project last took them, so only rows changed in Profiles since are taken again); new: `template`, the profile's whole text as this project last used it, so the project folder copied to another machine brings its profile with it (written only when there is one; [03 §5b](03-shell.md#5b-profiles-new) "Carried in the project") ([03 F0.14](03-shell.md#f014-profiles)); absent = free-text context | absent |
 | policy | new, not in the prototype: the editing policy ([`10-parameters.md` §2](10-parameters.md#2-editing-policy-project-derived-from-the-user-context-by-f07-else-defaults)) with a `source` per field (user / model / default) | defaults |
 | produce | encoder settings ([`08-produce.md` §2](08-produce.md#2-flows)), each option spelled as §A lists it (`"resolution": "original"`; the first rewrite wrote `Original`, which its own reader did not know, so the choice was lost on the next open; that spelling is still read); `out_file` is never stored; `vfr` is gone with the peak-rate tick ([08 §1](08-produce.md#1-screen)): ignored on load, never written (first rewrite: the Frame timing tick, `true` = the frame rate as a ceiling) | defaults |
 | publish | upload text and thumbnail state ([§5](#5-producepublishpublishjson)) | absent |
 
-Legacy keys read and migrated once, never written: `videos`, `audios` (first recording → narrator 1), `in_dir`, `out_dir`, `*_hints` and `prompts` (the load logs them as folded or adopted, and their text goes nowhere: prompts come only from a profile or the shipped wording); `style` ("read" → P.policy.markingPass joins and cutMode words, "" → retakes and model, as a `source: default` the context can still override); `language` (→ P.policy.language, as a `source: user` the context can still override); inside `publish`: `base` (an index, turned into the frames list) and `title_off` (the old spelling of "not printed"). An old `pitch` key is ignored (the field is gone).
+Legacy keys read and migrated once, never written: `videos`, `audios` (first recording → narrator 1), `in_dir`, `out_dir`, `vid_dir`, `aud_dir` (the chooser folders: read past, since the one Add chooser starts where New project last chose, [03 F0.12](03-shell.md#f012-add-sources-from-prepare) S1; an `out_dir` that wrote outside the project is said once), `*_hints` and `prompts` (the load logs them as folded or adopted, and their text goes nowhere: prompts come only from a profile or the shipped wording); `style` ("read" → P.policy.markingPass joins and cutMode words, "" → retakes and model, as a `source: default` the context can still override); `language` (→ P.policy.language, as a `source: user` the context can still override); inside `publish`: `base` (an index, turned into the frames list) and `title_off` (the old spelling of "not printed"). An old `pitch` key is ignored (the field is gone).
 
 Autosave: the project is marshalled every 2 s, written only when the bytes differ from the last write, and flushed on window close. A project just opened has had no write yet, so the first tick writes it, and an older file is on disk in today's format from then on (the user, 2026-11-23: "always autosave"). A write that worked says nothing; only a failure is logged ("autosave failed: …"; first rewrite: "saved — autosave" in the log at every write, two dozen lines while a project was set up). No "unsaved changes" prompt.
 

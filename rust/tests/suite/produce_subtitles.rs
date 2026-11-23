@@ -84,14 +84,10 @@ fn f5_4_s1_narration_lines_beat_their_own_speech() {
 }
 
 #[test]
-fn f5_4_s1_inserts_freezes_and_silent_video_give_no_cues() {
+fn f5_4_s1_inserts_and_silent_video_give_no_cues() {
     assert_eq!(ITEM, "F5.4");
     let words = steady(6);
-    for source in [
-        sub::Source::Insert,
-        sub::Source::Freeze,
-        sub::Source::NoVideo,
-    ] {
+    for source in [sub::Source::Insert, sub::Source::NoVideo] {
         assert!(
             sub::cues(source, &[], &words, 1.0).is_empty(),
             "{source:?} contributes no cues however many words it carries"

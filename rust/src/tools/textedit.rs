@@ -19,10 +19,6 @@ pub const SEAM_SAID_AGAIN: f64 = 0.55;
 /// Most of the words shown that one join may remove. P.machine.seamCeil
 pub const SEAM_CEIL: f64 = 0.6;
 
-pub const SEAM_SNAP_WORDS: usize = 3;
-
-pub const SEAM_NOISE_WORDS: usize = 2;
-
 pub const JOIN_REACH_WORDS: usize = 3;
 
 /// How far back before a cut a restart is looked for, in kept words. P.eng.restartReachWords

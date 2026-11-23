@@ -427,7 +427,7 @@ Built 2026-11-20 (`sync_check`). It runs after every suggestion lands, the words
 
 ## 6. Parameters used
 
-Parameters ([10](10-parameters.md)): minSceneSeconds (1.0), minPieceSeconds (0.04), snapToleranceSeconds (5.0), talkPadSeconds (0.2), deadAirMaxSeconds (8), deadAirKeepSeconds (0.5), seamMaxSeconds (1.5), reviewPadSeconds (10), targetLengthSeconds (0 = none), suggestMinSegments/maxSegments formulas, footageWindow factors, maxSpeedRate (4), insertDefaultSeconds (4), captionBatch (5). P.preview: playTick 100 ms, preloadLead 3 s, rateSeekGap 250 ms, thumb batch 6, card fps 8. Engineering: pixel reaches (6, 8, 10, 12 px), band heights, colours, zoom limits, undo depth, waveform cache format.
+Parameters ([10](10-parameters.md)): minSceneSeconds (1.0), minPieceSeconds (0.04), snapToleranceSeconds (5.0), talkPadSeconds (0.2), deadAirMaxSeconds (8), deadAirKeepSeconds (0.5), seamMaxSeconds (1.5), reviewPadSeconds (10), targetLengthSeconds (0 = none), suggestMinSegments/maxSegments formulas, footageWindow factors, maxSpeedRate (4), insertDefaultSeconds (4), captionBatch (5). P.preview: playTick 100 ms, preloadLead 3 s, thumb batch 6, card fps 8 (a speed change is handed to the player at once, at every change: the first rewrite listed a 250 ms rateSeekGap the removed player program needed, which held back-to-back speed effects at the wrong speed for up to a quarter second). Engineering: pixel reaches (6, 8, 10, 12 px), band heights, colours, zoom limits, undo depth, waveform cache format.
 
 ## 7. Rules
 
@@ -438,7 +438,7 @@ Parameters ([10](10-parameters.md)): minSceneSeconds (1.0), minPieceSeconds (0.0
 - A still is placed by its pixels (see-through: an ▨ Image overlay in its corner box; opaque: the same ▨ Image filling the frame, black around it, no scene cut, the camera's sound playing on — second rewrite, it was OVER); BETWEEN is always a choice, never the still's default (2026-11-19).
 - A clip may not leave its recording; clips never overlap; Remove takes exactly the selection.
 - Suggest replaces the footage half and the effects, keeps inserts, and sets the base; every model reply is walked back onto the timeline.
-- `cut.json` is written by one function; its existence unlocks Narrate and Produce.
+- `cut.json` is written by one function. Narrate and Produce unlock when the cut on screen has a clip, so a cut emptied by hand locks them again though its file stays (first rewrite's spec: the file's existence, which left both open over an empty cut).
 - Nothing decodes inside a draw; the tracks are a window drawn under a translate (by the same scroll a press and the playhead subtract; the gutter and the row plates stay pinned); the page is rebuilt only when Prepare's output changed.
 
 ## 8. Details confirmed against the code (verification pass)

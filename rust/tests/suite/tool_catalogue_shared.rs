@@ -22,7 +22,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_names_are_the_spe
         // 3.2 describe
         "record_event",
         "set_state",
-        "speech_around",
+        // (`speech_around` is answered by name when called anyway, §3.2; it is offered to no job, so it has no `Tool`.)
         // 3.3 fix
         "fix_line",
         // 3.4 retake marking
@@ -59,7 +59,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_names_are_the_spe
         // 3.12 text gate
         "judge_text",
     ];
-    assert_eq!(names.len(), 35);
+    assert_eq!(names.len(), 34);
 
     // The array above and the enum describe the same set: no name twice, none missing.
     let all = names
@@ -114,8 +114,6 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per
     let exclusive = [
         (Tool::RecordEvent, &[Job::Describe][..]),
         (Tool::SetState, &[Job::Describe]),
-        // §3.2: describe is offered no read at all (one request per chunk, everything in its message); speech_around has no job left.
-        (Tool::SpeechAround, &[]),
         // The fix's own name, kept for the `Block` that applies a respelling, offered to no job (§3.3).
         (Tool::FixLine, &[]),
         (Tool::MarkAbandoned, &[Job::Retakes]),

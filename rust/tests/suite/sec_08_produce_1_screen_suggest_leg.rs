@@ -152,7 +152,7 @@ fn scenario(tag: &str, server: &str) -> Tree {
     settings::save(&paths, &conf).expect("settings written");
     let tree =
         Tree::new(naivepost::startup::session_dir(&root).as_path()).expect("a session folder");
-    tree.create_dirs().ok();
+    crate::common::project_dirs(&tree);
     tree
 }
 

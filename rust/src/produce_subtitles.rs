@@ -53,11 +53,8 @@ pub enum Source {
     /// Footage: its own speech is worth reading.
     Footage,
     Insert,
-    Freeze,
     NoVideo,
 }
-
-impl Source {}
 
 /// S1: the cues a clip contributes — its narration lines if it has any, else (footage only) its own speech.
 pub fn cues(source: Source, lines: &[Entry], words: &[Word], rate: f64) -> Vec<Cue> {

@@ -2,11 +2,9 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-
-use crate::layout;
 
 pub const PROJECT_FILE: &str = "naivepost.json";
 
@@ -17,8 +15,6 @@ pub struct Project {
     pub sources: Vec<Source>,
     /// Inverted on purpose: absent = copy sources into the project.
     pub reference_sources: bool,
-    pub vid_dir: Option<String>,
-    pub aud_dir: Option<String>,
     pub context: String,
     pub policy: Policy,
     pub produce: Produce,
@@ -121,22 +117,7 @@ impl Default for Source {
     }
 }
 
-impl Project {
-    /// The last video chooser folder.
-    pub fn vid_dir(&self, root: &Path) -> PathBuf {
-        match &self.vid_dir {
-            Some(written) => layout::resolve(root, Path::new(""), written),
-            None => root.join("input_video"),
-        }
-    }
-
-    pub fn aud_dir(&self, root: &Path) -> PathBuf {
-        match &self.aud_dir {
-            Some(written) => layout::resolve(root, Path::new(""), written),
-            None => root.join("input_audio"),
-        }
-    }
-}
+impl Project {}
 
 /// Which Prepare marking pass runs (P.policy.markingPass).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -558,8 +539,6 @@ struct Raw {
     /// written ([`migrate_language`]).
     language: Option<String>,
     reference_sources: bool,
-    vid_dir: Option<String>,
-    aud_dir: Option<String>,
     context: String,
     policy: Option<Policy>,
     produce: Produce,
@@ -578,7 +557,6 @@ struct Raw {
     // Legacy, read and migrated once, never written again.
     videos: Option<Vec<String>>,
     audios: Option<Vec<String>>,
-    in_dir: Option<String>,
     out_dir: Option<String>,
     describe_hints: Option<String>,
     transcript_hints: Option<String>,
@@ -596,8 +574,6 @@ impl Default for Raw {
             sources: empty.sources,
             language: None,
             reference_sources: empty.reference_sources,
-            vid_dir: empty.vid_dir,
-            aud_dir: empty.aud_dir,
             context: empty.context,
             policy: None,
             produce: empty.produce,
@@ -607,7 +583,6 @@ impl Default for Raw {
             folded_groups: Vec::new(),
             videos: None,
             audios: None,
-            in_dir: None,
             out_dir: None,
             describe_hints: None,
             transcript_hints: None,
@@ -695,8 +670,6 @@ fn migrate(
     let mut project = Project {
         sources: std::mem::take(&mut raw.sources),
         reference_sources: raw.reference_sources,
-        vid_dir: raw.vid_dir.take(),
-        aud_dir: raw.aud_dir.take(),
         context: std::mem::take(&mut raw.context),
         policy: raw.policy.take().unwrap_or_default(),
         produce: std::mem::take(&mut stored.settings),
@@ -706,7 +679,7 @@ fn migrate(
     };
     migrate_language(&mut project, &raw, &mut report);
     migrate_sources(&mut project, &raw, &mut report);
-    migrate_dirs(&mut project, &raw, dir, &mut report);
+    migrate_dirs(&raw, dir, &mut report);
     migrate_style(&mut project, has_policy, &raw, &mut report);
     migrate_hints(&raw, &mut report);
     // §08 §6's legacy `produce` keys, folded into the settings the current model holds and reported there.
@@ -776,20 +749,12 @@ fn writes_elsewhere(stored: &str, dir: &Path) -> bool {
     !stored.is_empty() && stored != name && Path::new(stored) != dir
 }
 
-fn migrate_dirs(project: &mut Project, raw: &Raw, dir: &Path, report: &mut Vec<String>) {
-    if project.vid_dir.is_none() {
-        if let Some(dir) = &raw.in_dir {
-            project.vid_dir = Some(dir.clone());
-            report.push(format!("in_dir: now vid_dir ({dir})"));
-        }
-    }
-    if project.aud_dir.is_none() {
-        if let Some(stored) = &raw.out_dir {
-            project.aud_dir = Some(stored.clone());
-            report.push(format!("out_dir: now aud_dir ({stored})"));
-            if writes_elsewhere(stored, dir) {
-                report.push(out_dir_note(stored, &dir.display().to_string()));
-            }
+/// The old chooser folders are read past (the one Add chooser starts where New project last chose, F0.12 S1); an
+/// `out_dir` that wrote outside the project is said once, because the renders now land inside it.
+fn migrate_dirs(raw: &Raw, dir: &Path, report: &mut Vec<String>) {
+    if let Some(stored) = &raw.out_dir {
+        if writes_elsewhere(stored, dir) {
+            report.push(out_dir_note(stored, &dir.display().to_string()));
         }
     }
 }
