@@ -88,7 +88,7 @@ Paths written into any project file follow one rule: inside the project → `pro
 
 Legacy keys read and migrated once, never written: `videos`, `audios` (first recording → narrator 1), `in_dir`, `out_dir`, `*_hints` and `prompts` (the load logs them as folded or adopted, and their text goes nowhere: prompts come only from a profile or the shipped wording); `style` ("read" → P.policy.markingPass joins and cutMode words, "" → retakes and model, as a `source: default` the context can still override); `language` (→ P.policy.language, as a `source: user` the context can still override); inside `publish`: `base` (an index, turned into the frames list) and `title_off` (the old spelling of "not printed"). An old `pitch` key is ignored (the field is gone).
 
-Autosave: the project is marshalled every 2 s, written only when the bytes differ from the last write, and flushed on window close. A write that worked says nothing; only a failure is logged ("autosave failed: …"; first rewrite: "saved — autosave" in the log at every write, two dozen lines while a project was set up). No "unsaved changes" prompt.
+Autosave: the project is marshalled every 2 s, written only when the bytes differ from the last write, and flushed on window close. A project just opened has had no write yet, so the first tick writes it, and an older file is on disk in today's format from then on (the user, 2026-11-23: "always autosave"). A write that worked says nothing; only a failure is logged ("autosave failed: …"; first rewrite: "saved — autosave" in the log at every write, two dozen lines while a project was set up). No "unsaved changes" prompt.
 
 ## 3. cut/cut.json
 

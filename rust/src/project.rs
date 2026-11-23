@@ -946,13 +946,6 @@ impl Autosave {
         Self::default()
     }
 
-    /// Seed with what is on disk, so the first tick after a load writes nothing.
-    pub fn from_project(project: &Project) -> Result<Self, String> {
-        Ok(Self {
-            last_written: Some(marshal(project)?),
-        })
-    }
-
     pub fn save_if_changed(&mut self, project: &Project, dir: &Path) -> Result<bool, String> {
         let bytes = marshal(project)?;
         if self.last_written.as_deref() == Some(bytes.as_slice()) {

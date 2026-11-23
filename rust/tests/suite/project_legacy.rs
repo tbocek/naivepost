@@ -311,11 +311,10 @@ fn sec_01_project_and_files_2_naivepostjson_autosave_writes_only_when_the_bytes_
     assert!(read_in(&file).contains("written on close"));
     assert!(!autosave.save_if_changed(&model, &dir).unwrap());
 
-    // Seeded from what a load just read, so the first tick after opening a project
-    // writes nothing even though this Autosave never saw a write of its own.
+    // A project just opened has had no write yet, so its first tick writes it: an older file is on disk in
+    // today's format from then on.
     let loaded = project::load(&dir).unwrap();
-    let mut seeded = Autosave::from_project(&loaded).unwrap();
-    assert!(!seeded.save_if_changed(&loaded, &dir).unwrap());
+    assert!(Autosave::new().save_if_changed(&loaded, &dir).unwrap());
 }
 
 fn read_in(file: &Path) -> String {
