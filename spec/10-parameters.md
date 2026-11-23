@@ -78,7 +78,7 @@ What the finished video is like: lengths, silences, budgets, what runs. One row 
 | P.policy.shortTargetSeconds | 60 | a target up to this is a format (footage window narrows to ×[0.6, 1.2]); above it a wish | shortTarget |
 | P.policy.minTakeSeconds | 2.0 | a shorter recording is a start/stop: written up as silence, no server asked | shortTake |
 | P.policy.minSceneSeconds | 1.0 | shortest stretch worth suggesting, keeping or copying | minSegLn |
-| P.policy.snapToleranceSeconds | 5.0 | how far a suggested edge may move to a word edge / silence / visual cut | snapTol |
+| P.policy.snapToleranceSeconds | 5.0 | how far a suggested edge may move to a word edge / silence / picture change inside a silence | snapTol |
 | P.policy.deadAirMaxSeconds | 8.0 | a longer silence inside a clip is cut out | deadAirMax |
 | P.policy.deadAirKeepSeconds | 0.5 | the beat left where dead air was cut, and the most the cut waits after a full stop ([05 F2.14](05-cut.md) S2b) | deadAirKeep |
 | P.policy.maxSpeedRate | 4.0 | fastest dull footage may play to meet a target | maxSpeedRate |

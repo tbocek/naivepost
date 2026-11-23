@@ -160,10 +160,9 @@ const CITED_TOOLS: [&str; 7] = [
 
 #[test]
 fn sec_12_decisions_cut_and_effects_s11_weights_are_the_ones_the_contest_is_scored_with() {
-    // Silence midpoint 0.8, word edge 0.9, line edge 0.95, visual cut up to 1.0 (§05 F2.14 S3).
+    // Silence midpoint 0.8, word edge 0.9, a picture change inside a silence 1.0 (§05 F2.14 S3a).
     assert_eq!(ced::Candidate::SilenceMidpoint.weight(), 0.8);
     assert_eq!(ced::Candidate::WordEdge.weight(), 0.9);
-    assert_eq!(ced::Candidate::LineEdge.weight(), 0.95);
     assert_eq!(ced::Candidate::VisualCut.weight(), 1.0);
     // Every weight step is finer than the distance penalty over one frame's worth of travel, so a
     // nearer point of a weaker kind can beat a farther point of a stronger one.
@@ -209,12 +208,12 @@ fn sec_12_decisions_cut_and_effects_s11_distance_penalises_and_outward_bonus_bre
     let outward = ced::edge_score(ced::Candidate::WordEdge, 10.5, 10.0, tol, true).unwrap();
     assert!((outward - inward - ced::OUTWARD_BONUS).abs() < 1e-9);
 
-    // But the bonus never lifts a silence midpoint over a line edge at the same distance.
+    // But the bonus never lifts a silence midpoint over a word edge at the same distance.
     let quiet = ced::edge_score(ced::Candidate::SilenceMidpoint, 10.5, 10.0, tol, true).unwrap();
-    let line = ced::edge_score(ced::Candidate::LineEdge, 10.5, 10.0, tol, false).unwrap();
+    let word = ced::edge_score(ced::Candidate::WordEdge, 10.5, 10.0, tol, false).unwrap();
     assert!(
-        line > quiet,
-        "kind still beats direction: {line} vs {quiet}"
+        word > quiet,
+        "kind still beats direction: {word} vs {quiet}"
     );
 }
 
@@ -225,7 +224,7 @@ fn sec_12_decisions_cut_and_effects_s11_the_edge_goes_to_the_winning_candidate()
     let candidates = [
         (10.4, ced::Candidate::WordEdge),
         (10.9, ced::Candidate::VisualCut),
-        (7.0, ced::Candidate::LineEdge),
+        (7.0, ced::Candidate::SilenceMidpoint),
     ];
     // The visual cut at 10.9 outweighs the nearer word edge: 1.0 − 0.9·penalty vs 0.9 − 0.4·penalty.
     assert_eq!(snap_edge_among(&candidates, 10.0, false, &[]), 10.9);

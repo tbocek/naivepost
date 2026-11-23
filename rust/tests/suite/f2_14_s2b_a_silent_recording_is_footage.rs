@@ -22,6 +22,7 @@ fn f2_14_s2b_a_recording_nobody_spoke_in_is_footage_for_the_model_cut() {
         silences: Vec::new(),
         // A talk from 0 s to 60 s and a silent demo from 100 s to 160 s.
         filmed: vec![(0.0, 60.0), (100.0, 160.0)],
+        pictures: Vec::new(),
     };
     assert_eq!(
         model::footage_end(&inputs),

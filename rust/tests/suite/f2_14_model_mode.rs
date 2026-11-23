@@ -508,6 +508,43 @@ fn f2_14_s2b_the_answer_is_walked_back_before_it_is_a_suggestion() {
     RAN_WALK_BACK.store(true, Ordering::SeqCst);
 }
 
+/// §S3a: Prepare's picture changes are snap points where nobody speaks. A game that cuts from its menu to the level
+/// in a pause starts the clip on the level, not on the middle of the pause; a picture change over talk is no place
+/// to cut (the user, 2026-11-23: "yes, if there is silence").
+#[test]
+fn f2_14_s3a_a_picture_change_in_a_silence_is_where_an_edge_lands() {
+    let s = Scenario::fresh("pictures")
+        .with_timeline()
+        .with_words("cam0", &[("hi", 2.0), ("yo", 30.0)]);
+    // cam0 runs from 5 s of the session: its own 10 s and 25 s are the session's 15 s and 30 s.
+    let scenes = s.tree.scenes_tsv("cam0");
+    std::fs::create_dir_all(scenes.parent().unwrap()).expect("the frames folder");
+    std::fs::write(&scenes, "10.00\t0.6\n25.00\t0.4\n").expect("write scenes.tsv");
+    let read = naivepost::cut_suggest_words_run::inputs(&s.tree, &s.project, &cam_cut(5.0, 65.0));
+    assert_eq!(read.pictures, vec![15.0, 30.0], "on the session clock");
+    // Nobody speaks from 13 s to 16 s; at 30 s somebody does.
+    let walk = model::walk_of(&naivepost::cut_suggest_words_run::Inputs {
+        silences: vec![(13.0, 16.0)],
+        ..read
+    });
+    let visual = naivepost::cut_effect_decisions::Candidate::VisualCut;
+    assert!(
+        walk.snap_points.contains(&(15.0, visual)),
+        "{:?}",
+        walk.snap_points
+    );
+    assert!(
+        !walk.snap_points.contains(&(30.0, visual)),
+        "{:?}",
+        walk.snap_points
+    );
+    // An end stamped at 14 s goes to the picture change, not to the silence's middle at 14.5 s.
+    assert_eq!(
+        suggest::snap_edge_among(&walk.snap_points, 14.0, false, &walk.words),
+        15.0
+    );
+}
+
 /// `get_context` on the cut answers the project's User Context, not an empty one (09-admin: a model that asked was told
 /// there was none).
 #[test]

@@ -16,7 +16,6 @@ pub use crate::tools::cutpass::NO_TARGET;
 pub enum Candidate {
     SilenceMidpoint,
     WordEdge,
-    LineEdge,
     VisualCut,
 }
 
@@ -26,7 +25,6 @@ impl Candidate {
         match self {
             Self::SilenceMidpoint => WEIGHT_SILENCE,
             Self::WordEdge => WEIGHT_WORD_EDGE,
-            Self::LineEdge => WEIGHT_LINE_EDGE,
             Self::VisualCut => WEIGHT_VISUAL_CUT,
         }
     }
@@ -34,11 +32,10 @@ impl Candidate {
 
 /// Silence midpoints score lowest: quiet is everywhere, so it is the weakest reason to cut there.
 pub const WEIGHT_SILENCE: f64 = 0.8;
-/// A word edge is nearly as good as a line edge — the splice lands where a syllable ends either way.
+/// A word edge: the splice lands where a syllable ends.
 pub const WEIGHT_WORD_EDGE: f64 = 0.9;
-/// A line edge keeps the sentence whole, which is why it beats a bare word edge.
-pub const WEIGHT_LINE_EDGE: f64 = 0.95;
-/// A visual cut with nobody talking is the best of the four: picture and sound both agree.
+/// A picture change inside a silence is the best of the three: picture and sound both agree. (The first rewrite's
+/// line edge, 0.95, is gone: a snap never crosses a word, so it could only move an edge inside the pause it stood in.)
 pub const WEIGHT_VISUAL_CUT: f64 = 1.0;
 
 pub const OUTWARD_BONUS: f64 = 0.05;

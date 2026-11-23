@@ -142,6 +142,16 @@ pub fn walk_of(inputs: &cut_suggest_words_run::Inputs) -> suggest::Walk {
     for (from, to) in &inputs.silences {
         snap_points.push(((from + to) / 2.0, Candidate::SilenceMidpoint));
     }
+    // A picture change is a place to cut only where nobody speaks: inside a silence, never over talk.
+    for at in &inputs.pictures {
+        if inputs
+            .silences
+            .iter()
+            .any(|(from, to)| from < at && at < to)
+        {
+            snap_points.push((*at, Candidate::VisualCut));
+        }
+    }
     suggest::Walk {
         talked,
         silences: inputs.silences.clone(),

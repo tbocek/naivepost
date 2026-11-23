@@ -59,7 +59,7 @@ Each entry: what the prototype does behind the model's back → where it belongs
 
 ### Cut and effects
 
-11. **Every segment edge is moved up to five seconds** by a weighted contest the model never sees (silence midpoint 0.8, word edge 0.9, line edge 0.95, visual cut up to 1.0, distance penalty, outward bonus) → `add_segment`'s **result**: the snapped edges and how far each moved.
+11. **Every segment edge is moved up to five seconds** by a weighted contest the model never sees (silence midpoint 0.8, word edge 0.9, a picture change inside a silence 1.0, distance penalty, outward bonus; the line edge at 0.95 is gone, [05 F2.14](05-cut.md#f214-suggest-a-cut) S3a) → `add_segment`'s **result**: the snapped edges and how far each moved.
 12. **Segments with no footage under an edge are dropped, and the model is then rejected for the resulting length** — corrected for arithmetic it got right → `add_segment` refuses the segment *when added*; `cut_status` keeps the running total honest.
 13. **Silences over eight seconds are cut out of kept clips**, on the stated assumption the model will not → stays after `finish`; a deliberate long beat is a policy number (`P.policy.deadAirMaxSeconds`), not a silent rule. The cut brief states the number, so the model can keep a beat by asking.
 14. **Every zoom the model proposes is a centred punch-in at 60 % height**: the reply shape has no box and the pass sees no pictures — yet the prompt asks to zoom "onto the score, the face, the mistake" → `get_frames(clip)` lets the pass look, but `add_effect` takes no `box`: every proposed zoom stays a centred punch-in at 60 % height, the tool result naming the box used. The single widest gap between what the prompt asks and what the app accepts.
