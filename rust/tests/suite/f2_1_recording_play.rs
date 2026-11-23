@@ -39,9 +39,6 @@ fn f2_1_s3_the_line_walks_straight_through_a_stretch_the_cut_removed() {
             ..Default::default()
         }),
         said: RefCell::new(Vec::new()),
-        // No mix asked for: these tables move the line, they do not drive a pipeline.
-        mix: RefCell::new(None),
-        root: None,
     };
     cut_record_tick::step(&page, &tape(), TICK);
     assert_eq!(
@@ -72,8 +69,6 @@ fn f2_1_s3_at_a_recordings_end_the_line_walks_on_to_the_next_one() {
         head: RefCell::new(Some(9.95)),
         cut: RefCell::new(Cut::default()),
         said: RefCell::new(Vec::new()),
-        mix: RefCell::new(None),
-        root: None,
     };
     cut_record_tick::step(&page, &runs, TICK);
     assert_eq!(
@@ -89,8 +84,6 @@ fn f2_1_s3_at_a_recordings_end_the_line_walks_on_to_the_next_one() {
         head: RefCell::new(Some(9.95)),
         cut: RefCell::new(Cut::default()),
         said: RefCell::new(Vec::new()),
-        mix: RefCell::new(None),
-        root: None,
     };
     cut_record_tick::step(&rolling, &overlapping, TICK);
     assert!(
@@ -116,8 +109,6 @@ fn f2_1_s3_a_fold_the_line_reaches_opens_and_says_unfolded() {
             ..Default::default()
         }),
         said: RefCell::new(Vec::new()),
-        mix: RefCell::new(None),
-        root: None,
     };
     let said =
         cut_record_tick::step(&page, &tape(), TICK).expect("the fold the line ran into answers");

@@ -142,6 +142,14 @@ pub fn hand_rate(rate: f64) -> bool {
 }
 
 pub fn hand_gain(gain: f64, at_secs: f64) {
+    // F2.5: the scene under the line is heard as the render hears it, so one its badge silences plays at 0, asked of
+    // the rule ▶'s tick asks (`apply_mix`, which says each change of the mute once). First rewrite: ▶✂ played it.
+    let cut = crate::ui::window::newest_review_cut();
+    let gain = if crate::ui::apply_mix(&cut.segs, &cut.fx, at_secs).footage_muted {
+        0.0
+    } else {
+        gain
+    };
     // F2.5 S6a: the recording's own level, here as in the recording preview's mix: every gain the cut preview
     // hands its player comes through this door (the tick's route, a paused second, the slider), so the level
     // holds from the first second on. (First version: only the mix carried it, so ▶✂ started raised and the
