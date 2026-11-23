@@ -164,11 +164,13 @@ fn check_play_and_pause_faces_are_one_size(window: &adw::ApplicationWindow) {
             .unwrap_or_default()
             .to_string()
     };
+    // No turn of the loop between the paint and the reading: "playing" is set by hand with nothing to play, and
+    // ▶✂'s 100 ms tick, given a turn, pauses a cut that has nothing to play and puts ▶ back, as it should (a
+    // settle here failed half the runs on a busy machine). A measure needs no turn: it asks the label as it is.
     let paint = || {
         ui::cut_record_play::paint_button(window);
         ui::cut_cut_play::paint(window);
         ui::cut_review_play::paint(window);
-        settle();
     };
     for (cut_only, reviewing, name) in [
         (false, false, "play-recording-button"),

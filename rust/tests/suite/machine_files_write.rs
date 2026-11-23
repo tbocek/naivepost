@@ -352,8 +352,28 @@ fn sec_01_project_and_files_7_machine_files_s4_a_give_up_writes_a_watchdog_dump_
         std::env::set_var("XDG_CONFIG_HOME", d.root.join("cfg"));
         std::env::set_var("XDG_DATA_HOME", d.root.join("data"));
     }
-    let path = machine_store::note_hang("cutting", std::time::Duration::from_secs(19))
-        .expect("the dump landed beside the conf");
+    // The rule is per clock second, so the dump and the repeat are asked inside one second: a pair the clock
+    // ticked through is asked again from nothing (reading the stamp apart from the call failed when it did).
+    let hang_dumps = || -> Vec<String> {
+        fs::read_dir(&d.paths.config_dir)
+            .unwrap()
+            .flatten()
+            .filter_map(|e| e.file_name().to_str().map(str::to_string))
+            .filter(|name| name.starts_with("hang-"))
+            .collect()
+    };
+    let (stamp, path, again) = loop {
+        let stamp = machine_store::local_stamp();
+        let path = machine_store::note_hang("cutting", std::time::Duration::from_secs(19))
+            .expect("the dump landed beside the conf");
+        let again = machine_store::note_hang("cutting", std::time::Duration::from_secs(19));
+        if machine_store::local_stamp() == stamp {
+            break (stamp, path, again);
+        }
+        for name in hang_dumps() {
+            fs::remove_file(d.paths.config_dir.join(name)).unwrap();
+        }
+    };
     assert_eq!(path.parent().unwrap(), d.paths.config_dir);
     let name = path.file_name().unwrap().to_string_lossy().into_owned();
     assert!(
@@ -362,7 +382,7 @@ fn sec_01_project_and_files_7_machine_files_s4_a_give_up_writes_a_watchdog_dump_
     );
     assert_eq!(
         name,
-        format!("hang-{}.txt", machine_store::local_stamp()),
+        format!("hang-{stamp}.txt"),
         "one stamp per stall second"
     );
     assert_eq!(mode(&path), 0o600);
@@ -375,13 +395,8 @@ fn sec_01_project_and_files_7_machine_files_s4_a_give_up_writes_a_watchdog_dump_
     assert!(body.contains("19s"), "how long it was silent:\n{body}");
 
     // The same second again writes nothing: two dumps would bury the first.
-    assert!(machine_store::note_hang("cutting", std::time::Duration::from_secs(19)).is_none());
-    let dumps: Vec<String> = fs::read_dir(&d.paths.config_dir)
-        .unwrap()
-        .flatten()
-        .filter_map(|e| e.file_name().to_str().map(str::to_string))
-        .filter(|name| name.starts_with("hang-"))
-        .collect();
+    assert!(again.is_none());
+    let dumps = hang_dumps();
     assert_eq!(dumps.len(), 1, "{dumps:?}");
 
     // And with no config folder anywhere, the give-up still succeeds: recording is observability. Unsetting is
