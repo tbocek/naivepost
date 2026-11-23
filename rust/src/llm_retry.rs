@@ -2,7 +2,6 @@
 
 use std::fmt::Display;
 
-use crate::degraded;
 use crate::exchanges::{Message, Part};
 
 pub const BACKOFF_SECONDS: [u64; 5] = [5, 20, 60, 120, 240];
@@ -247,34 +246,10 @@ pub fn run_saying<T, E: Display>(
     }
 }
 
-/// Why an answer could not be used, and what the retry does about it. §3 names four repairs — `noAnswer`,
-/// `cutOff`, `thinkAgain` (see [`think_again`]), `retryTurn` (see [`retry_turn`]) — and with tools they become
-/// tool results rather than user turns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Repair {
-    /// The whole reply was reasoning: nothing to parse.
-    NoAnswer,
-    /// The answer stopped at the token ceiling — "unexpected end of JSON", which wants a *shorter* answer.
-    CutOff,
-    /// Anything else the parser objected to, which wants care rather than brevity.
-    Other,
-}
-
 /// The correction for a reply with no answer in it at all: the thinking budget spent and not a word written.
 pub const NO_ANSWER: &str = "you returned no answer at all -- the whole reply was reasoning. \
                              Think briefly, then write the complete JSON: every segment and every effect, \
                              not a sample";
-
-/// The correction for an answer that stopped in the middle — [`degraded::CUTOFF_RETRY`], reused rather than
-/// retyped so one sentence has one home: "Answer again with far fewer items".
-pub fn cut_off_problem(reply: &str, parse_error: &str) -> Option<&'static str> {
-    // An empty reply is no answer, not a truncated one; and an error that is not about a missing tail is a
-    // different complaint.
-    if reply.trim().is_empty() || !parse_error.contains("unexpected end of JSON") {
-        return None;
-    }
-    Some(degraded::CUTOFF_RETRY)
-}
 
 /// The whole reply was reasoning: everything up to `</think>` and nothing after it, or simply no text.
 fn answer_of(reply: &str) -> &str {
@@ -319,20 +294,4 @@ pub fn retry_turn(
         parts: vec![Part::Text(correction)],
     });
     messages
-}
-
-/// The prototype's `jsonReply` order as a decision: is there an answer at all, did it stop in the middle, or is
-/// it simply wrong? `parse_error` is what the JSON parser said (`""` when it parsed), and `None` means the reply
-/// is usable.
-pub fn repair(reply: &str, parse_error: &str) -> Option<(Repair, String)> {
-    if let Some(problem) = no_answer(reply) {
-        return Some((Repair::NoAnswer, problem.to_string()));
-    }
-    if parse_error.is_empty() {
-        return None;
-    }
-    if let Some(problem) = cut_off_problem(reply, parse_error) {
-        return Some((Repair::CutOff, problem.to_string()));
-    }
-    Some((Repair::Other, format!("not valid JSON: {parse_error}")))
 }

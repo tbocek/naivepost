@@ -602,6 +602,62 @@ fn f2_14_s2b_a_segments_answer_in_the_reply_is_the_cut() {
     );
 }
 
+/// A SEGMENTS list too long for one reply comes in chunks (the user, 2026-11-23: "if its too large, chunk it"): the
+/// segments written out in full are kept, and the model is asked for the ones after them in the same conversation.
+/// First rewrite: the broken list was read as no answer, the model was told to call finish_cut, and the next whole
+/// list was the cut, so everything before it was lost (the prototype asked again "with far fewer items").
+#[test]
+fn f2_14_s2b_a_segments_list_that_ran_out_of_room_is_asked_for_in_chunks() {
+    use naivepost::ui::cut_suggest_model_run::{chunk_log, rest_of_the_list};
+    let mut plan = naivepost::tools::cutpass::Plan::new(60.0, 30.0);
+    let mut seen: Vec<Vec<Message>> = Vec::new();
+    let mut replies = vec![
+        "SEGMENTS {\"segments\":[{\"start\":2,\"end\":16},{\"start\":20,\"end\":30},{\"start\":3",
+        "{\"segments\":[{\"start\":32,\"end\":40}]}",
+    ]
+    .into_iter();
+    let (finished, logs) = {
+        let attempt = naivepost::ui::cut_suggest_model_run::attempt_asking(
+            "system",
+            "user",
+            None,
+            None,
+            &mut plan,
+            30.0,
+            &naivepost::tools::offered(naivepost::roles::Job::ModelCut),
+            &mut |conversation: &[Message], _: &[Tool]| {
+                seen.push(conversation.to_vec());
+                Ok(Turn {
+                    content: replies.next().unwrap_or_default().to_string(),
+                    calls: Vec::new(),
+                    finish: false,
+                })
+            },
+        );
+        (attempt.finished, attempt.logs)
+    };
+    assert_eq!(seen.len(), 2, "one ask for the rest: {logs:?}");
+    let last = seen[1].last().expect("the second ask has messages");
+    assert!(
+        matches!(last.parts.as_slice(), [naivepost::exchanges::Part::Text(text)] if *text == rest_of_the_list(2, 30.0)),
+        "asked for what comes after the last whole segment: {:?}",
+        last.parts
+    );
+    assert_eq!(
+        seen[1][seen[1].len() - 2].role,
+        "assistant",
+        "after its own broken reply"
+    );
+    assert!(finished, "{logs:?}");
+    assert!(logs.contains(&chunk_log(2, 30.0)), "{logs:?}");
+    let placed: Vec<(f64, f64)> = plan
+        .segments()
+        .iter()
+        .map(|seg| (seg.start, seg.end))
+        .collect();
+    assert_eq!(placed, vec![(2.0, 16.0), (20.0, 30.0), (32.0, 40.0)]);
+}
+
 #[test]
 fn f2_14_s2b_the_segments_answer_is_read_past_its_label_and_fence() {
     use naivepost::ui::cut_suggest_model_run::answered_segments;
@@ -621,6 +677,13 @@ fn f2_14_s2b_the_segments_answer_is_read_past_its_label_and_fence() {
         answered_segments("{\"segments\":[]}"),
         None,
         "an empty list is no cut"
+    );
+    // A list that ran out of room is no whole answer; its whole items are read, and it says it never closed.
+    let broken = "{\"segments\":[{\"start\":1,\"end\":2},{\"start\":5,\"en";
+    assert_eq!(answered_segments(broken), None);
+    assert_eq!(
+        naivepost::ui::cut_suggest_model_run::segments_list(broken),
+        Some((vec![(1.0, 2.0)], false))
     );
 }
 

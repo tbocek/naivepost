@@ -15,7 +15,6 @@ use std::cell::Cell;
 use std::collections::VecDeque;
 
 use crate::common::params;
-use naivepost::degraded;
 use naivepost::exchanges::Part;
 use naivepost::llm_retry as retry;
 use naivepost::roles;
@@ -424,49 +423,11 @@ fn f6_2_s3_a_5xx_naming_a_device_backs_off() {
 #[test]
 fn f6_2_s4_content_repair_in_json_mode() {
     assert_eq!(ITEM, "F6.2");
-    // The whole reply was reasoning: a parser would call this "unexpected end of JSON input", the same words it
-    // uses for an answer truncated at the ceiling — and those two want opposite fixes.
+    // The whole reply was reasoning, or no text at all: there is no answer to parse, and the model is told so.
     let reasoning = "Let me think about the cut... I will list every segment</think>";
-    let (kind, problem) = retry::repair(reasoning, "").expect("a repair");
-    assert_eq!(kind, retry::Repair::NoAnswer);
-    assert!(problem.contains("whole reply was reasoning"), "{problem}");
-
-    // No text at all is the same failure. Telling it apart from a truncated answer matters more than the model
-    // can see: one wants a shorter answer, the other wants an answer.
-    let (kind, _) = retry::repair("   \n ", "unexpected end of JSON input").expect("a repair");
-    assert_eq!(
-        kind,
-        retry::Repair::NoAnswer,
-        "empty is no answer, not a truncated one"
-    );
-
-    // A non-empty reply whose parse stopped for want of a tail: the ceiling was hit.
-    let (kind, problem) = retry::repair(
-        "{\"segments\": [{\"start\": 1",
-        "unexpected end of JSON input",
-    )
-    .expect("a repair");
-    assert_eq!(kind, retry::Repair::CutOff);
-    assert_eq!(problem, degraded::CUTOFF_RETRY, "one sentence, one home");
-    assert!(problem.contains("far fewer items"), "{problem}");
-
-    // A real syntax problem wants care, not brevity — telling it to shorten would be the wrong advice.
-    let (kind, problem) =
-        retry::repair("{\"a\":}", "expected value at line 1 column 5").expect("a repair");
-    assert_eq!(kind, retry::Repair::Other);
-    assert!(problem.starts_with("not valid JSON:"), "{problem}");
-
-    // And a reply that parsed is not a problem.
-    assert_eq!(retry::repair("{\"segments\": []}", ""), None);
-    // `cut_off_problem` alone: an empty reply is no_answer's case, and another error is not a cutoff.
-    assert_eq!(
-        retry::cut_off_problem("", "unexpected end of JSON input"),
-        None
-    );
-    assert_eq!(
-        retry::cut_off_problem("{\"a\":1", "trailing characters"),
-        None
-    );
+    assert_eq!(retry::no_answer(reasoning), Some(retry::NO_ANSWER));
+    assert_eq!(retry::no_answer("   \n "), Some(retry::NO_ANSWER));
+    assert_eq!(retry::no_answer("{\"segments\": []}"), None);
 
     // thinkAgain: an empty answer means the thinking budget was spent with no words, so the retry turns it off.
     assert!(!retry::think_again(true, ""), "thinking off for the retry");

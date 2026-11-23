@@ -11,10 +11,6 @@ pub const SILENCE_MIN_SECONDS: f64 = 0.4;
 /// `finish_reason` for a reply that ran into the token ceiling and was cut off mid-answer.
 pub const FINISH_LENGTH: &str = "length";
 
-/// says what to do about it.
-pub const CUTOFF_RETRY: &str = "your answer stopped in the middle -- it was too long to finish. \
-                                Answer again with far fewer items";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CutSource {
     /// Word timings: an edge can land between two words of one breath.

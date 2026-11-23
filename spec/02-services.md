@@ -173,7 +173,7 @@ Asked of the decision model (Settings → Decision; empty, the main model) with 
 - sd.cpp down: the render completes; the thumbnail half fails and is logged. A job the server forgot is an ordinary failed poll, "the drawing server at <url> answered <status>" (prototype: "sd.cpp forgot job <id> (<status>) -- it was probably restarted mid-draw" on 404/410); a server reporting no `supported_modes` is assumed able to draw; the Settings test falls back to `/v1/models` to name an OpenAI-shaped tenant of the port.
 - An LLM server refusing `tools` (an error on the first round that is not a stop; a `tools` error on a later round fails the call): the job runs as one JSON answer with the prototype's parsers and retry turns.
 - Flatpak: no web tools; no desktop entry, icon or MIME package written (the manifest exports them); voices folder in the sandbox's data dir.
-- A reply cut off at the token limit: with tools, everything already called stands; without, the prototype's "answer again with far fewer items" retry.
+- A reply cut off at the token limit: with tools, everything already called stands; a SEGMENTS list (the model cut's answer, [05 F2.14](05-cut.md#f214-suggest-a-cut) S2b) keeps the segments written out in full and is asked for the rest, in chunks (new 2026-11-23, the user: "if its too large, chunk it"; the prototype asked again "with far fewer items", which made a different, shorter cut).
 
 ## 5. Details confirmed against the code (verification pass)
 

@@ -387,15 +387,41 @@ where
     // 11-news, 2026-11-21, three good answers were set aside, each after a nudge that cost another two minutes of
     // thinking, and the cut ended "no valid cut after 3 attempts").
     let mut answered: Option<Vec<(f64, f64)>> = None;
+    let mut chunks: Vec<String> = Vec::new();
     let run = tool_loop::run(
         STEP,
         messages,
         offered,
         |conversation, offered| {
             let mut turn = ask(conversation, offered)?;
-            if let Some(segments) = answered_segments(&turn.content) {
+            // A list too long for one reply comes in chunks (the user, 2026-11-23: "if its too large, chunk it"): what
+            // was written out in full is kept and the model is asked for the segments after it, in the same
+            // conversation, until a list closes. Asked again "with far fewer items", as the prototype did, it would
+            // answer with a different, shorter cut.
+            let mut asked: Vec<Message> = conversation.to_vec();
+            let mut kept: Vec<(f64, f64)> = Vec::new();
+            for chunk in 1..=crate::roles::TOOL_ROUNDS {
+                let Some((segments, closed)) = segments_list(&turn.content) else {
+                    break;
+                };
+                let after = kept.last().map_or(f64::NEG_INFINITY, |seg| seg.1);
+                let before = kept.len();
+                kept.extend(segments.into_iter().filter(|seg| seg.0 >= after));
+                if closed || kept.len() == before || chunk == crate::roles::TOOL_ROUNDS {
+                    break;
+                }
+                let end = kept.last().map_or(0.0, |seg| seg.1);
+                chunks.push(chunk_log(kept.len(), end));
+                asked.push(tool_loop::assistant_turn(&turn));
+                asked.push(Message {
+                    role: "user".to_string(),
+                    parts: vec![Part::Text(rest_of_the_list(kept.len(), end))],
+                });
+                turn = ask(&asked, offered)?;
+            }
+            if !kept.is_empty() {
                 turn.finish = true;
-                answered = Some(segments);
+                answered = Some(kept);
             }
             Ok(turn)
         },
@@ -411,6 +437,8 @@ where
             }
         }
     }
+    let mut logs = run.logs;
+    logs.extend(chunks);
     Attempt {
         finished: matches!(run.outcome, tool_loop::Outcome::Finished { .. }),
         ok: acceptable(plan, target),
@@ -418,29 +446,78 @@ where
             tool_loop::Outcome::Failed(why) => Some(why),
             _ => None,
         },
-        logs: run.logs,
+        logs,
     }
 }
 
+/// The log line for a SEGMENTS list that ran out of room and is asked for in chunks.
+pub fn chunk_log(kept: usize, end: f64) -> String {
+    format!(
+        ">>> {STEP}: the answer ran out of room after {kept} segments (to {}) -- asked for the rest",
+        tools::mm_ss(end)
+    )
+}
+
+/// What the model is asked when its SEGMENTS list ran out of room: the rest, after the last segment it wrote in full.
+pub fn rest_of_the_list(kept: usize, end: f64) -> String {
+    format!(
+        "Your SEGMENTS answer stopped at the output limit. The first {kept} segments, up to {end} s, are kept. \
+         Answer with SEGMENTS holding only the segments after {end} s, the rest of the cut."
+    )
+}
+
 /// The SEGMENTS answer in a reply's text, `{"segments":[{"start":…,"end":…}]}`, with or without its label, a fence
-/// or words around it; `None` when the text holds no such list or it is empty.
+/// or words around it; `None` when the text holds no such list, it is empty, or it never closed.
 pub fn answered_segments(content: &str) -> Option<Vec<(f64, f64)>> {
-    let open = content.find('{')?;
-    let close = content.rfind('}')?;
-    let value: serde_json::Value = serde_json::from_str(content.get(open..=close)?).ok()?;
-    let number = |item: &serde_json::Value, key: &str| {
+    segments_list(content)
+        .filter(|(segments, closed)| *closed && !segments.is_empty())
+        .map(|(segments, _)| segments)
+}
+
+/// A reply's SEGMENTS list read item by item: the segments written out in full, and whether the list closed. A reply
+/// that ran out of room stops inside an item, and every item before it is whole. `None` when the text holds no list.
+pub fn segments_list(content: &str) -> Option<(Vec<(f64, f64)>, bool)> {
+    let key = "\"segments\"";
+    content
+        .match_indices(key)
+        .find_map(|(at, _)| list_after(&content[at + key.len()..]))
+}
+
+fn list_after(text: &str) -> Option<(Vec<(f64, f64)>, bool)> {
+    let mut rest = text
+        .trim_start()
+        .strip_prefix(':')?
+        .trim_start()
+        .strip_prefix('[')?;
+    let mut segments = Vec::new();
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+        if rest.starts_with(']') {
+            return Some((segments, true));
+        }
+        let mut items = serde_json::Deserializer::from_str(rest).into_iter::<serde_json::Value>();
+        match items.next() {
+            Some(Ok(item)) => {
+                segments.extend(segment_of(&item));
+                rest = &rest[items.byte_offset()..];
+            }
+            // The text ends inside an item or before the list closed: the reply ran out of room there.
+            None => return Some((segments, false)),
+            Some(Err(why)) if why.is_eof() => return Some((segments, false)),
+            Some(Err(_)) => return None,
+        }
+    }
+}
+
+/// One `{"start":…,"end":…}` item, either number also read when written as text.
+fn segment_of(item: &serde_json::Value) -> Option<(f64, f64)> {
+    let number = |key: &str| {
         item.get(key).and_then(|v| {
             v.as_f64()
                 .or_else(|| v.as_str().and_then(|text| text.trim().parse().ok()))
         })
     };
-    let segments: Vec<(f64, f64)> = value
-        .get("segments")?
-        .as_array()?
-        .iter()
-        .filter_map(|item| Some((number(item, "start")?, number(item, "end")?)))
-        .collect();
-    (!segments.is_empty()).then_some(segments)
+    Some((number("start")?, number("end")?))
 }
 
 /// The status line of a cut ⏹ ended: nothing landed, and nothing failed.
