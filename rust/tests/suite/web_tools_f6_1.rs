@@ -154,6 +154,15 @@ fn f6_1_web_s1_the_offer_carries_them_and_nothing_else_gains_one() {
             .expect("these two have one"))
         );
     }
+    // prompts/tools.md's argument lines reach the model too, each on its argument: what the rung is copied off.
+    let search = named("web_search").expect("offered");
+    for (name, said) in web_tools::WEB_SEARCH_ARGUMENTS {
+        assert_eq!(
+            search["function"]["parameters"]["properties"][name]["description"],
+            serde_json::json!(said),
+            "{name}'s line from prompts/tools.md is in the offer"
+        );
+    }
     for name in ["get_lines", "get_events", "finish_cut"] {
         let schema = named(name).unwrap_or_else(|| panic!("{name} offered to the cut job"));
         assert!(

@@ -263,8 +263,13 @@ impl Tool {
             Self::GetLines | Self::GetEvents | Self::SpeechAround => {
                 schema(json!({"from": number(), "to": number()}), &["from", "to"])
             }
+            // prompts/tools.md's argument lines ride on the arguments: what each rung is copied off.
             Self::WebSearch => schema(
-                json!({"broad": text(), "medium": text(), "narrow": text()}),
+                crate::web_tools::WEB_SEARCH_ARGUMENTS
+                    .iter()
+                    .map(|(name, said)| (name.to_string(), json!({"type": "string", "description": said})))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into(),
                 &["broad", "medium", "narrow"],
             ),
             Self::WebRead => schema(json!({"url": text()}), &["url"]),
