@@ -146,6 +146,22 @@ fn sec_03_shell_1_the_window_s10_a_dump_lists_every_thread() {
         })
         .expect("a thread to park");
     let tid = is_ready.recv().expect("the parked thread's tid");
+    // It sends its tid a moment before it blocks: wait until the kernel has it asleep, or a busy machine takes the
+    // dump in between and reads it running (`R`).
+    let asleep = || {
+        std::fs::read_to_string(format!("/proc/self/task/{tid}/stat"))
+            .ok()
+            .and_then(|stat| {
+                stat.rsplit(')')
+                    .next()
+                    .map(|rest| rest.trim_start().starts_with('S'))
+            })
+            .unwrap_or(false)
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !asleep() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
 
     let dump = watchdog::stacks();
 
