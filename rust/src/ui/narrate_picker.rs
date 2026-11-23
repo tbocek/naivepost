@@ -243,8 +243,14 @@ pub(crate) fn wire(window: &adw::ApplicationWindow) {
         if crate::narrate_rules::picker_row(&offered, &s.voice) == Some(row) {
             return;
         }
+        // After the dropdown's own signal, as the profile pickers do: the press repaints the page, and a repaint
+        // that swaps this picker's rows (a missing voice's row going away) frees the selection GTK is still
+        // notifying -- a GLib critical every time, and now and then a crash (2026-11-23).
         if let Some(option) = offered.get(row) {
-            crate::ui::narrate_page::press_voice(&win, &option.id.clone());
+            let (win, id) = (win.clone(), option.id.clone());
+            gtk::glib::idle_add_local_once(move || {
+                crate::ui::narrate_page::press_voice(&win, &id);
+            });
         }
     });
 }
