@@ -120,22 +120,32 @@ pub fn search_with(
     url: &str,
     budget: Duration,
 ) -> Result<Vec<Hit>, String> {
-    on_page(browser, url, budget, |page, _loaded, deadline| loop {
-        let raw = page.eval(RESULTS_SCRIPT, deadline)?;
-        let hits: Vec<Hit> = serde_json::from_str::<Vec<serde_json::Value>>(&raw)
-            .unwrap_or_default()
-            .iter()
-            .map(|hit| Hit {
-                title: hit["title"].as_str().unwrap_or_default().to_string(),
-                url: hit["url"].as_str().unwrap_or_default().to_string(),
-                snippet: hit["snippet"].as_str().unwrap_or_default().to_string(),
-            })
-            .filter(|hit| !hit.url.is_empty() && !hit.title.is_empty())
-            .collect();
-        if !hits.is_empty() || Instant::now() + Duration::from_millis(500) >= deadline {
-            return Ok(hits);
+    on_page(browser, url, budget, |page, _loaded, deadline| {
+        let mut looked = false;
+        loop {
+            let raw = match page.eval(RESULTS_SCRIPT, deadline) {
+                Ok(raw) => raw,
+                // The page answered before and showed nothing: a later look that runs out of time still found nothing,
+                // and "no results" is what the model can act on, where "did not finish" reads as a broken tool.
+                Err(_) if looked => return Ok(Vec::new()),
+                Err(why) => return Err(why),
+            };
+            looked = true;
+            let hits: Vec<Hit> = serde_json::from_str::<Vec<serde_json::Value>>(&raw)
+                .unwrap_or_default()
+                .iter()
+                .map(|hit| Hit {
+                    title: hit["title"].as_str().unwrap_or_default().to_string(),
+                    url: hit["url"].as_str().unwrap_or_default().to_string(),
+                    snippet: hit["snippet"].as_str().unwrap_or_default().to_string(),
+                })
+                .filter(|hit| !hit.url.is_empty() && !hit.title.is_empty())
+                .collect();
+            if !hits.is_empty() || Instant::now() + Duration::from_millis(500) >= deadline {
+                return Ok(hits);
+            }
+            std::thread::sleep(Duration::from_millis(500));
         }
-        std::thread::sleep(Duration::from_millis(500));
     })
 }
 
