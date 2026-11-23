@@ -286,7 +286,10 @@ fn round(app: &adw::Application) {
             "\u{ff0d} took the span back out"
         );
         // Under P.eng.takeMinSeconds the seam refuses and the lane keeps what it had.
-        let too_short = (10.0, 10.0 + naivepost::narrate_screen::take_min() - 0.1);
+        let too_short = (
+            10.0,
+            10.0 + naivepost::narrate_screen::TAKE_MIN_SECONDS - 0.1,
+        );
         let said = ui::press_take_add(&window, too_short);
         assert_eq!(
             said,

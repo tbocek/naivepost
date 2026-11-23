@@ -2,11 +2,7 @@
 //! server is down, the lines after it are not dialled, and one line says how many wait for the next ▶. First
 //! rewrite: every line dialled the same dead address and logged its own "not answering". One scenario per binary.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use harness::*;
 use naivepost::narration::Entry;

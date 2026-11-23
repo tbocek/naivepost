@@ -396,14 +396,6 @@ pub fn seconds_accepts(seconds: f64) -> bool {
     seconds >= MIN_SCENE_SECONDS
 }
 
-/// What was typed, or the length already settled on. Unparsable or under-floor text keeps the fallback rather than refusing the press.
-pub fn seconds_or_default(text: &str, fallback: f64) -> f64 {
-    match text.trim().parse::<f64>() {
-        Ok(seconds) if seconds_accepts(seconds) => seconds,
-        _ => fallback,
-    }
-}
-
 /// F2.12 S4 (2026-11-19, the form is live): the Seconds entry as one answer. Text that is not a number (an emptied
 /// field on its way to a new one) keeps `last`, the length the form last landed; a number under the floor is refused,
 /// naming it, as every effect form refuses a length under its own (F3.8 S5).
@@ -1134,27 +1126,8 @@ pub struct FormPlan {
     pub values: Vec<(String, String)>,
 }
 
-/// F2.12 S3 + S4: the plan the form is built from. `file_seconds` is `None` for a still or a probe-less run
-/// (falls back to [`DEFAULT_SECONDS`]); `silent` is the tick's state.
-pub fn form_plan(
-    path: &str,
-    selection: Option<&Selection>,
-    file_seconds: Option<f64>,
-    _silent: bool,
-    file_has_sound: bool,
-    footage_under_has_sound: bool,
-) -> FormPlan {
-    form_plan_with(
-        path,
-        selection,
-        file_seconds,
-        file_has_sound,
-        footage_under_has_sound,
-        None,
-    )
-}
-
-/// [`form_plan`] with what a still's pixels said: `transparent` is `None` for anything that is not a still, or a
+/// F2.12 S3 + S4: the plan the form is built from. `file_seconds` is `None` for a still or a probe-less run (falls back
+/// to [`DEFAULT_SECONDS`]); `transparent` is what a still's pixels said, `None` for anything that is not a still, or a
 /// still that would not decode (read as opaque).
 pub fn form_plan_with(
     path: &str,
@@ -1186,28 +1159,6 @@ pub fn form_plan_with(
         sound_label: tick_label(mode == Mode::Between),
         fields: Vec::new(),
         values: crate::cut_cards::split_path(path).args,
-    }
-}
-
-// --- the answer the form gives back ------------------------------------------------------------------------
-
-/// What was typed into the open form, ready for [`place`]; an unparsable or too-short entry keeps the plan's length.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FormAnswer {
-    pub mode: Mode,
-    pub seconds: f64,
-    pub silent: bool,
-}
-
-impl FormAnswer {
-    /// Read the answer against the plan the form was built from: `text` is what the `Seconds` entry holds now,
-    /// `fallback` the length it opened with ([`FormPlan::seconds`]).
-    pub fn from_form(mode: Mode, text: &str, fallback: f64, silent: bool) -> Self {
-        FormAnswer {
-            mode,
-            seconds: seconds_or_default(text, fallback),
-            silent,
-        }
     }
 }
 

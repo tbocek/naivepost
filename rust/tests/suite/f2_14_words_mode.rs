@@ -28,7 +28,7 @@ use naivepost::textfmt::{self, Retake};
 use naivepost::ui;
 
 use crate::common;
-use common::{fixture_dir, settle, status_text, temp_dir};
+use common::{fixture_dir, settle, temp_dir};
 
 static RAN_TRIM: AtomicBool = AtomicBool::new(false);
 static RAN_MARKS: AtomicBool = AtomicBool::new(false);
@@ -388,10 +388,6 @@ fn window_round() {
 }
 
 // `status_text` is used by the guard-order binary's shape of this file; keep the import honest here too.
-#[allow(dead_code)]
-fn printed(window: &adw::ApplicationWindow) -> String {
-    status_text(window)
-}
 
 /// §S2a on a fresh project, the user's case on 07-news (2026-10-26): stamped footage recordings, each one's words
 /// filed under its own name the way Prepare files them, the page's tape published, and NO cut yet. "Every filmed

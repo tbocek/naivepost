@@ -12,11 +12,7 @@
 // built: the pass resolves "this project" through `startup::session_dir(current_dir())`, and leaving cwd at
 // `rust/` writes a stray `rust/session.naivepost/`.
 
-#![allow(dead_code)] // every test binary compiles this whole module; a helper it does not call is not a warning
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod wire;
+use crate::suite::captions_wire_harness as wire;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -88,19 +84,6 @@ fn placed_of_kind(kind: &str) -> Vec<Fx> {
         .fx
         .iter()
         .filter(|fx| fx.kind == kind)
-        .cloned()
-        .collect()
-}
-
-/// Everything on the lane that this pass could have written: none of the six §06 kinds the seeded cut lacks.
-/// Unused here (each stage counts by kind, because `cut_page` replays the previous window's undo history and a
-/// earlier stage's decoration can still be on the lane); kept as the whole-lane view of the same state.
-fn placed() -> Vec<Fx> {
-    const KINDS: [&str; 5] = ["zoom", "speed", "volume", "svg", "label"];
-    ui::window_preview::newest_review_cut()
-        .fx
-        .iter()
-        .filter(|fx| KINDS.contains(&fx.kind.as_str()))
         .cloned()
         .collect()
 }

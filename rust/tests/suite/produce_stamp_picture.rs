@@ -102,9 +102,6 @@ impl Script {
 struct FakeSd {
     port: u16,
     received: Receiver<Seen>,
-    /// Kept so the server's serving thread is not orphaned if a scenario's fake is dropped.
-    #[allow(dead_code)]
-    script: Arc<Mutex<Script>>,
 }
 
 impl FakeSd {
@@ -124,11 +121,7 @@ impl FakeSd {
                 std::thread::spawn(move || serve(stream, &serving, &sender));
             }
         });
-        FakeSd {
-            port,
-            received,
-            script,
-        }
+        FakeSd { port, received }
     }
 
     fn url(&self) -> String {

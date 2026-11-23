@@ -14,8 +14,6 @@
 //! One scenario per binary (cwd and XDG are process-wide), one application, one `connect_activate`, every
 //! fact staged inside `run_round` and asserted by a `#[test]` — the shape `tests/suite/speak_tts_wire_widgets.rs`.
 
-#![allow(dead_code)]
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
@@ -32,9 +30,7 @@ use naivepost::ui;
 use crate::common;
 use common::{hold_last_window, narrate_button, release_last_window, settle, status_text};
 
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 use harness::{FakeAudio, Script};
 
 /// The session's one footage row, and the stub file written at it: `footage_path` matches a one-camera

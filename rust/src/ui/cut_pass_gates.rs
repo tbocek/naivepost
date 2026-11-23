@@ -21,10 +21,6 @@ pub struct CaptionBatch {
     pub calls: Vec<crate::cut_captions::Call>,
 }
 
-/// F3.10's wording — the name the job is called by in the log.
-#[allow(dead_code)]
-pub const SPEEDS_PASS_LABEL: &str = "\u{23e9} Speeds";
-
 /// What the three passes read off the window before they run, so their walks need nothing else from it and can
 /// run on a worker (§03-shell §1, "The window thread never waits"): the policy whose switches gate them, the User
 /// Context their briefs carry, the project folder they ask from, and the sources the captions' words come from.

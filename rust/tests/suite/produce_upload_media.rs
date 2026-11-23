@@ -876,7 +876,7 @@ fn f5_6_s7_the_page_s_band_and_marked_texts_are_what_get_printed() {
     // picture by hand" from the legs it builds, and this scenario wants the reprint to be the page's business,
     // so the walk is driven with the same materials over a record whose printed line differs from its title.
     assert!(
-        naivepost::audit_gaps::reprint_title_on_change(
+        naivepost::produce_upload::reprint_title_on_change(
             &publish.thumb_title,
             "a title from the page",
             false

@@ -5,7 +5,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 use crate::common;
 use common::temp_dir_tagged as temp_dir;
@@ -309,15 +308,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_settings_
     log.push("ffmpeg is fine after all".into(), true);
     assert!(log.open, "it never closes itself");
     assert_eq!(log.lines.len(), 4);
-}
-
-/// The dialog forwards each row's verdict here; the widget only renders `open`, so
-/// this is where the rule lives. Kept as a compile-time shape check for the UI.
-#[allow(dead_code)]
-fn forward(rows: &[(String, bool)], log: &Arc<Mutex<TestLog>>) {
-    for (verdict, passed) in rows {
-        log.lock().unwrap().push(verdict.clone(), *passed);
-    }
 }
 
 #[test]

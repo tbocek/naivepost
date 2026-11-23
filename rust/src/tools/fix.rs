@@ -13,17 +13,12 @@ pub struct Line {
     pub start: f64,
     /// Nor this.
     pub end: f64,
-    /// Nor this. A wrong speaker is flagged, not fixed — see [`Block::flag_line`].
+    /// Nor this: a fix cannot change who spoke.
     pub speaker: String,
     pub text: String,
 }
 
-impl Line {
-    /// The ASR text, which is what a line keeps unless `fix_line` names it.
-    pub fn asr_text(&self) -> &str {
-        &self.text
-    }
-}
+impl Line {}
 
 /// A block of lines offered to one fix pass, and the fixes named so far.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -31,7 +26,6 @@ pub struct Block {
     lines: Vec<Line>,
     /// The fixes that landed, keyed by line number. A line absent from here keeps its ASR text.
     fixed: Vec<(u32, String)>,
-    flags: Vec<(u32, String)>,
 }
 
 impl Block {
@@ -40,7 +34,6 @@ impl Block {
         Block {
             lines,
             fixed: Vec::new(),
-            flags: Vec::new(),
         }
     }
 
@@ -74,19 +67,6 @@ impl Block {
         crate::tools::ok(&json!({"line": n, "text": text}))
     }
 
-    /// `flag_line(n, why)` — ok: the line stands and the note is logged.
-    pub fn flag_line(&mut self, n: u32, why: &str) -> String {
-        if !self.lines.iter().any(|line| line.n == n) {
-            return crate::tools::error(&format!("line {n} is not in this block"));
-        }
-        self.flags.push((n, why.to_string()));
-        crate::tools::ok(&json!({"line": n, "flagged": true, "why": why}))
-    }
-
-    pub fn flags(&self) -> &[(u32, String)] {
-        &self.flags
-    }
-
     /// The fixes named so far.
     pub fn fixes(&self) -> &[(u32, String)] {
         &self.fixed
@@ -102,22 +82,6 @@ impl Block {
                 }
                 fixed
             })
-            .collect()
-    }
-
-    /// `get_lines(from, to)` — the lines around the block from this and every other source.
-    pub fn context_lines<'a>(
-        &self,
-        from: f64,
-        to: f64,
-        every_source: impl IntoIterator<Item = &'a Line>,
-    ) -> Vec<&'a Line> {
-        let (from, to) = if from <= to { (from, to) } else { (to, from) };
-        let open = from - FIX_CONTEXT_SECONDS;
-        let close = to + FIX_CONTEXT_SECONDS;
-        every_source
-            .into_iter()
-            .filter(|line| line.start < close && line.end > open)
             .collect()
     }
 }

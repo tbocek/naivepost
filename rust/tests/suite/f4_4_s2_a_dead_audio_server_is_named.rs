@@ -2,11 +2,7 @@
 //! no line is asked of it. One scenario per binary (`XDG_CONFIG_HOME` and cwd are process-wide) —
 //! see the harness.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use harness::*;
 

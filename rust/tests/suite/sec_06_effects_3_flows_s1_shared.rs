@@ -12,11 +12,7 @@
 //! cwd, which are process-wide. The three cases live in `sec_06_effects_3_flows_s1_offer.rs`, `…_calls.rs` and
 //! `…_plain.rs`, each including this file by `#[path]` -- the shape `captions_wire_harness.rs` is shared by.
 
-#![allow(dead_code)] // every scenario binary compiles this whole module; a helper it does not call is not a warning
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 pub use harness::*;
 

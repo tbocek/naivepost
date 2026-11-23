@@ -10,13 +10,8 @@
 //! One scenario per binary again (`XDG_CONFIG_HOME` and cwd are process-wide), hence the harness include and
 //! the single live check; the pure decisions need no fixture.
 
-#![allow(dead_code)]
-
 // §3's short retry is a real 2 s wait and this file's live checks sit through it. The scale seam
 // (`llm_retry_leg::nap_duration`) divides every wait; the log still names the seconds §3 spells.
-fn init() {
-    unsafe { std::env::set_var("NAIVEPOST_RETRY_SCALE", "1000") };
-}
 
 // The harness is NOT included here: this target pins §3's decisions and the repair door against closures, never a
 // socket, so it sets no process-wide environment (unlike the live scenarios, which are one fixture per binary).

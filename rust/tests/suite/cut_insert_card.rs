@@ -368,32 +368,32 @@ fn f2_12_s4_the_tick_says_whichever_sentence_the_mode_means() {
     assert_eq!(ins::tick_label(false), ins::KEEP_LABEL);
 }
 
-/// F2.12 S4 — the Seconds entry: what was typed, or the length already settled on. `//
-/// P.policy.minSceneSeconds` = 1.0 is the floor, read from cut_select where §10's row is catalogued.
+/// F2.12 S4 — the Seconds entry as one answer: what was typed, the length the form last landed for text that is no
+/// number, and a refusal under `P.policy.minSceneSeconds` = 1.0, read from cut_select where §10's row is catalogued.
 #[test]
-fn f2_12_s4_seconds_keeps_the_default_for_junk_and_for_a_flash() {
+fn f2_12_s4_seconds_keeps_the_last_length_for_junk_and_refuses_a_flash() {
     assert!(ins::seconds_accepts(1.0), "P.policy.minSceneSeconds");
     assert!(!ins::seconds_accepts(0.5));
-    assert_eq!(ins::seconds_or_default("3", 4.0), 3.0);
+    assert_eq!(ins::seconds_answer("3", 4.0), Ok(3.0));
     assert_eq!(
-        ins::seconds_or_default(" 2.5 ", 4.0),
-        2.5,
-        "spaces from an entry"
+        ins::seconds_answer(" 2,5 ", 4.0),
+        Ok(2.5),
+        "spaces from an entry, and a decimal comma"
     );
     assert_eq!(
-        ins::seconds_or_default("", 4.0),
-        4.0,
+        ins::seconds_answer("", 4.0),
+        Ok(4.0),
         "an emptied entry is not a length"
     );
     assert_eq!(
-        ins::seconds_or_default("four", 4.0),
-        4.0,
-        "unparsable keeps the default"
+        ins::seconds_answer("four", 4.0),
+        Ok(4.0),
+        "unparsable keeps the last length"
     );
     assert_eq!(
-        ins::seconds_or_default("0.5", 4.0),
-        4.0,
-        "under a second there is nothing to grab"
+        ins::seconds_answer("0.5", 4.0),
+        Err(ins::too_short(0.5)),
+        "under a second there is nothing to grab, and the form says so"
     );
 }
 

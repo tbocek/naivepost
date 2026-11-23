@@ -25,7 +25,6 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_names_are_the_spe
         "speech_around",
         // 3.3 fix
         "fix_line",
-        "flag_line",
         // 3.4 retake marking
         "mark_abandoned",
         "unmark",
@@ -60,7 +59,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_names_are_the_spe
         // 3.12 text gate
         "judge_text",
     ];
-    assert_eq!(names.len(), 36);
+    assert_eq!(names.len(), 35);
 
     // The array above and the enum describe the same set: no name twice, none missing.
     let all = names
@@ -117,9 +116,8 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per
         (Tool::SetState, &[Job::Describe]),
         // §3.2: describe is offered no read at all (one request per chunk, everything in its message); speech_around has no job left.
         (Tool::SpeechAround, &[]),
-        // The fix's own names, kept for the `Block` that applies a respelling, offered to no job (§3.3).
+        // The fix's own name, kept for the `Block` that applies a respelling, offered to no job (§3.3).
         (Tool::FixLine, &[]),
-        (Tool::FlagLine, &[]),
         (Tool::MarkAbandoned, &[Job::Retakes]),
         (Tool::Unmark, &[Job::Retakes]),
         // The join rules' own names, kept for the `Join` that checks a quoted removal, offered to no job.

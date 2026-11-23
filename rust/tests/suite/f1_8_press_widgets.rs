@@ -93,12 +93,6 @@ fn chat_answer(calls: &[serde_json::Value]) -> String {
 const FIX_MARK: &str = "fix_line";
 struct FakeLlm {
     url: String,
-    /// Held so both replies outlive the connection threads that read them; no test changes one here.
-    #[allow(dead_code)]
-    fix: String,
-    #[allow(dead_code)]
-    describe: String,
-    asks: std::sync::Arc<std::sync::Mutex<usize>>,
 }
 
 impl FakeLlm {
@@ -132,25 +126,6 @@ impl FakeLlm {
         });
         FakeLlm {
             url: format!("http://127.0.0.1:{port}"),
-            fix,
-            describe,
-            asks,
-        }
-    }
-
-    /// The asks this server took. The vision reply that writes `events.tsv` lands on the connection's own
-    /// thread, so a caller reading that file can wait for a count rather than race it.
-    #[allow(dead_code)]
-    fn waited(&self, count: usize) -> bool {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        loop {
-            if *self.asks.lock().expect("the count lock") >= count {
-                return true;
-            }
-            if std::time::Instant::now() > deadline {
-                return false;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
 }

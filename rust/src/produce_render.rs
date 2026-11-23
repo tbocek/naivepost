@@ -64,8 +64,6 @@ pub fn speaking_job_line(done: usize, total: usize) -> String {
     format!("speaking {done}/{total}")
 }
 
-pub const SPEAKING_FRACTION: f64 = 0.5;
-
 /// S2 (`"synthesis for Ns: …" on failure`): the seconds already spent tell a stalled server from a refusal.
 pub fn synthesis_failure_log(seconds: f64, reason: &str) -> String {
     format!("synthesis for {seconds:.1}s: {reason}")
@@ -836,18 +834,14 @@ pub fn voice_chain(line: &Placed, settings: &Produce) -> Vec<String> {
 }
 
 /// The clip's sound as `-filter_complex` wires it, ending in `[a]`: spoken lines join the narration mix at inputs
-/// `voice_base + k`.
-pub fn audio_graph(clip: &Clip, settings: &Produce, voice_base: usize) -> String {
-    audio_graph_from(clip, settings, voice_base, None)
-}
-
-/// [`audio_graph`], the clip's camera sound taken from the moved pieces (F3.13, [`shift_graph`]) at inputs from
-/// `shifted.0` on instead of the clip's own input, when there are any.
-fn audio_graph_from(
+/// `voice_base + k`, and the clip's camera sound is taken from the moved pieces (F3.13, [`shift_graph`]) at inputs from
+/// `shift_base` on instead of the clip's own input, when there are any.
+fn audio_graph(
     clip: &Clip,
     settings: &Produce,
     voice_base: usize,
-    shifted: Option<(usize, &[ShiftPiece])>,
+    shift_base: usize,
+    pieces: &[ShiftPiece],
 ) -> String {
     let voices: Vec<&Placed> = spoken_lines(clip)
         .into_iter()
@@ -856,8 +850,8 @@ fn audio_graph_from(
     let parts = audio_parts(clip, settings, voices.len(), &[]);
     let mut graph = String::new();
     let mut current = format!("{}:a", clip.sound_input);
-    if let Some((base, pieces)) = shifted.filter(|(_, pieces)| !pieces.is_empty()) {
-        graph.push_str(&shift_graph(pieces, base));
+    if !pieces.is_empty() {
+        graph.push_str(&shift_graph(pieces, shift_base));
         current = "cam".to_string();
     }
     let step = |graph: &mut String, current: &mut String, filters: &[String], to: &str| {
@@ -1068,7 +1062,7 @@ pub fn encode_command_with(
     };
     argv.extend(shift_inputs(&pieces, own_file));
     let video = video_graph(clip, settings, burned, voice_base);
-    let audio = audio_graph_from(clip, settings, voice_base, Some((shift_base, &pieces)));
+    let audio = audio_graph(clip, settings, voice_base, shift_base, &pieces);
     argv.extend([
         "-filter_complex".into(),
         format!("{video};{audio}"),
@@ -1175,7 +1169,6 @@ pub fn join_command(list: &std::path::Path, out: &std::path::Path) -> Vec<String
 }
 
 pub const JOINING: &str = "joining";
-pub const JOIN_FRACTION: f64 = 0.92;
 
 /// The run's ten steps in order, so a test can pin that translation comes after the encodes and before the mux.
 pub fn stages() -> Vec<(&'static str, &'static str)> {
@@ -1195,8 +1188,6 @@ pub fn stages() -> Vec<(&'static str, &'static str)> {
         ("stamp", "record what this file is up to date with"),
     ]
 }
-
-pub const TRANSLATE_FRACTION: f64 = 0.94;
 
 /// S7 (`translate the cues after the encodes`): late so the encoder never idles behind the LLM gate. Languages are the page's ticks minus the session's own (§1, [`crate::produce_screen`]).
 pub fn translate_log(lines: usize, language: &str) -> String {
@@ -1369,18 +1360,6 @@ pub fn sidecar_names(stem: &str, language: Option<&str>) -> [String; 2] {
 pub fn sidecar_log(stem: &str, language: Option<&str>) -> String {
     let [srt, _] = sidecar_names(stem, language);
     format!(">>> subtitles: {srt} and .vtt")
-}
-
-/// S10 (`checkpoints between every subprocess`) / inventory §B: the five points a run asks whether to go on, each *between*
-/// subprocesses; the fifth is before the model call, the one step with a cost that cannot be got back.
-pub fn checkpoints() -> Vec<&'static str> {
-    vec![
-        "after each line spoken",
-        "after each clip encoded",
-        "before the join",
-        "before translate and mux",
-        "before the publish model call",
-    ]
 }
 
 /// S10: the stamp may only be written by the run that made the file; a ▶ that encoded nothing would hide a stale render.

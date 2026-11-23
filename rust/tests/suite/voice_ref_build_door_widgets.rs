@@ -14,16 +14,12 @@
 //!
 //! One scenario per binary (cwd and XDG are process-wide), the shape `speak_tts_wire_widgets` uses.
 
-#![allow(dead_code)]
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use naivepost::settings;
 
 use crate::common;
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use harness::{FakeAudio, Script};
 

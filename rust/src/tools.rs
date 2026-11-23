@@ -25,7 +25,6 @@ pub enum Tool {
     SpeechAround,
     // 3.3 Fix
     FixLine,
-    FlagLine,
     // 3.4 Retake marking
     MarkAbandoned,
     Unmark,
@@ -76,7 +75,6 @@ impl Tool {
             Self::SetState,
             Self::SpeechAround,
             Self::FixLine,
-            Self::FlagLine,
             Self::MarkAbandoned,
             Self::Unmark,
             Self::DropWords,
@@ -118,7 +116,6 @@ impl Tool {
             Self::SetState => "set_state",
             Self::SpeechAround => "speech_around",
             Self::FixLine => "fix_line",
-            Self::FlagLine => "flag_line",
             Self::MarkAbandoned => "mark_abandoned",
             Self::Unmark => "unmark",
             Self::DropWords => "drop_words",
@@ -285,7 +282,6 @@ impl Tool {
             Self::FixLine | Self::TranslateLine => {
                 schema(json!({"n": integer(), "text": text()}), &["n", "text"])
             }
-            Self::FlagLine => schema(json!({"n": integer(), "why": text()}), &["n", "why"]),
             Self::MarkAbandoned => schema(
                 json!({"from": integer(), "to": integer(), "again": integer()}),
                 &["from", "to", "again"],

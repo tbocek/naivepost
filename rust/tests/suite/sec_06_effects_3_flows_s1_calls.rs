@@ -2,8 +2,6 @@
 //! calls closed by `finish`, and that IS the answer -- one request, no repair, and `cut_captions::place` judges
 //! the caption it asked for. Helpers and the other two scenarios: `sec_06_effects_3_flows_s1_shared.rs`.
 
-#![allow(dead_code)]
-
 use crate::suite::sec_06_effects_3_flows_s1_shared as shared;
 
 use naivepost::captions_ask;

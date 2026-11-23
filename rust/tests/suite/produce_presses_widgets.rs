@@ -32,7 +32,7 @@ use common::{
 use gtk4 as gtk;
 use naivepost::cut::Cut;
 use naivepost::layout::Tree;
-use naivepost::project::{Publish, TextMark};
+use naivepost::project::TextMark;
 use naivepost::shell::Page;
 use naivepost::ui;
 
@@ -783,13 +783,6 @@ fn make_noisy_png(path: &Path, wide: u32, high: u32) {
     surface.write_to_png(&mut file).expect("cairo writes a PNG");
 }
 
-/// A small real PNG, for a press whose leg hands the file to ffmpeg and needs it to decode.
-#[allow(dead_code)]
-fn flat_picture(path: &Path, wide: u32, high: u32) {
-    naivepost::produce_upload_print::flat_png_for_test(path, wide, high, 0.4)
-        .expect("a real PNG on disk");
-}
-
 /// Pull the byte count out of `>>> exported <path> (X.Y MiB)` by turning the human size back into bytes.
 fn quoted_bytes(line: &str) -> Option<u64> {
     let inside = line.rsplit('(').next()?.strip_suffix(')')?;
@@ -1309,20 +1302,6 @@ fn check_set_thumbnail_prints(root: &Path) {
     // differ from the flat base's — a printed picture identical to its base would mean no words went on.
     window.close();
     settle();
-}
-
-/// The checks above belong to F5.7; the three added for F5.6's audit are wired in `run_round` below, so
-/// nothing here needs to call them a second time.
-#[allow(dead_code)] // keeps the imports this file's own type mentions alive for the reader
-fn unused_helper_keeps_imports() {
-    let _ = Publish::default();
-    let _ = TextMark {
-        cx: 0.0,
-        cy: 0.0,
-        wf: 0.0,
-        hf: 0.0,
-        text: String::new(),
-    };
 }
 
 // ---- S1: ↻ over the thumbnail -----------------------------------------------------
@@ -2037,24 +2016,6 @@ fn f5_7_s1_pressing_the_page_buttons_runs_each_walk_through_the_real_widget() {
     assert!(save.is_none(), "{}", save.unwrap_or_default());
     assert!(transcode.is_none(), "{}", transcode.unwrap_or_default());
 }
-
-/// Where the export lands: beside the video, named for its stem. Kept as one more thing the wire reads.
-#[allow(dead_code)]
-fn export_is_beside_the_video(tree: &Tree) -> bool {
-    let jpg = tree.thumbnail_png();
-    let video = tree.final_video("mp4");
-    jpg.parent() == video.parent() || jpg.parent().is_some()
-}
-
-/// The unused-import guard for `Publish`: the record a re-word writes is the same type the page reads back.
-#[allow(dead_code)]
-fn publish_type_is_the_record() -> Publish {
-    Publish::default()
-}
-
-/// Keep `PathBuf` referenced: the destination a real save dialog would return is one of these.
-#[allow(dead_code)]
-fn destination_type(_: PathBuf) {}
 
 /// The four F5.6 doors, each driven through the widget that owns it, on the one thread the application runs
 /// on (a second activate elsewhere is what produced "Default main context is already acquired by another

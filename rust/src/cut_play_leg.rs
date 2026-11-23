@@ -99,24 +99,12 @@ pub struct SpareArm {
 /// Ask for the next jump's spare AND record it, as the tick loop does. See [`arm_spare`] and [`spare_arms_for_test`].
 pub fn arm_spare_page(cut: &Cut, t: f64, page: &dyn CutPreviewPage) -> Option<f64> {
     let opened = arm_spare(cut, t);
-    // Re-arming the held second would only rebuild a pipeline, so the page is asked only when the armed second CHANGED ([`cut_play::worth_arming`]); the time since the last arm is handed in for the record.
-    let now = std::time::UNIX_EPOCH
-        .elapsed()
-        .map(|since| since.as_millis() as u64)
-        .unwrap_or_default();
-    let since_last = LAST_ARM_AT_MS.with(|slot| *slot.borrow());
-    let worth = cut_play::worth_arming(
-        since_last.map(|last| now.saturating_sub(last)),
-        previous_spare(),
-        opened,
-    );
+    // Re-arming the held second would only rebuild a pipeline, so the page is asked only when the armed second CHANGED ([`cut_play::worth_arming`]).
+    let worth = cut_play::worth_arming(previous_spare(), opened);
     let prerolled = match (worth, opened) {
         (true, Some(at)) => page.arm_spare_at(at),
         _ => false,
     };
-    if prerolled {
-        LAST_ARM_AT_MS.with(|slot| *slot.borrow_mut() = Some(now));
-    }
     // Only a second the page really prerolled is "held": an arm refused for coming too soon after the last one
     // is asked again on the next tick. First rewrite wrote the wanted second down either way, so the next tick
     // read it as already armed and the join after a short clip was never prerolled.
@@ -199,7 +187,6 @@ pub fn route(cut: &Cut, t: f64, volume: f64) -> Routings {
 thread_local! {
     static SPARE: std::cell::RefCell<Option<f64>> = const { std::cell::RefCell::new(None) };
     static LAST_ARMED: std::cell::RefCell<Option<f64>> = const { std::cell::RefCell::new(None) };
-    static LAST_ARM_AT_MS: std::cell::RefCell<Option<u64>> = const { std::cell::RefCell::new(None) };
     static SPARE_ARMS: std::cell::RefCell<Vec<SpareArm>> = const { std::cell::RefCell::new(Vec::new()) };
     static SWAPPED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }

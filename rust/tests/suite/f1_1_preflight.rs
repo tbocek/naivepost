@@ -11,7 +11,6 @@
 
 use std::io::{BufRead, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
 
 use naivepost::layout::Tree;
 use naivepost::prepare_run;
@@ -34,9 +33,7 @@ const ASR_ONLY_DUAL: &str = r#"{"data":[
   {"id":"sortformer-diar","family":"qwen3","task":"diar"}]}"#;
 
 struct Dirs {
-    #[allow(dead_code)]
     // the folder is what keeps each scenario's settings apart; nothing reads the path back
-    root: PathBuf,
     paths: Paths,
 }
 
@@ -49,7 +46,7 @@ impl Dirs {
             config_dir: root.join("cfg/naivepost"),
             data_dir: root.join("data/naivepost"),
         };
-        Dirs { root, paths }
+        Dirs { paths }
     }
 
     /// Point the conf's audio address at `url`. This is the seam §1 names ("the settings file is

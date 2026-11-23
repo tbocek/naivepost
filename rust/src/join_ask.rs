@@ -399,22 +399,7 @@ pub struct Pass {
     pub whole: Vec<String>,
 }
 
-/// The whole join pass with the wire in it: every seam asked in order, each answer matched back,
-/// then S4's dedupe, S5's marks and S6's two files written together.
-///
-/// The BEFORE and AFTER windows are taken off the words still standing, so a later seam sees a clean join: showing what an earlier seam removed made
-/// the one-stretch check count that stretch and refuse a right answer.
-pub fn run_seams(
-    tree: &Tree,
-    project: &Project,
-    words: &[Word],
-    times: &[(f64, f64)],
-    reached: &mut dyn FnMut(f64, &str),
-) -> Pass {
-    run_seams_saying(tree, project, words, times, reached, &mut |_| {})
-}
-
-/// [`run_seams`], each line also said to `say` as the pass goes: a join's lines before the next join is asked, so they
+/// The whole join pass with the wire in it, each line also said to `say` as the pass goes: a join's lines before the next join is asked, so they
 /// stand after that join's own exchange lines rather than all at the end (first rewrite: the pass's brief and every
 /// join's verdict came out after the last ask).
 pub fn run_seams_saying(
@@ -774,19 +759,8 @@ pub fn window_after(words: &[Word], kept: &[bool], seam: usize, until: usize) ->
     out
 }
 
-/// Take `count` surviving words off the end of the run before `seam`; only survivors count, so a second join on the seam cannot charge a word twice.
-pub fn take_off_end(kept: &mut [bool], seam: usize, count: usize) {
-    let edge = seam.min(kept.len());
-    for _ in 0..count {
-        match kept[..edge].iter().rposition(|keep| *keep) {
-            Some(index) => kept[index] = false,
-            None => break,
-        }
-    }
-}
-
 /// Take `count` surviving words off the run before `seam`, past the last `leave` survivors, which stand: a stretch
-/// taken from inside BEFORE ([`Outcome::Applied`]'s `leave`). `leave` 0 is [`take_off_end`].
+/// taken from inside BEFORE ([`Outcome::Applied`]'s `leave`).
 pub fn take_off_end_leaving(kept: &mut [bool], seam: usize, count: usize, leave: usize) {
     let edge = seam.min(kept.len());
     let mut skipped = 0usize;

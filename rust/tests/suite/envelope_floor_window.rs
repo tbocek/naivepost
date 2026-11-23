@@ -18,7 +18,6 @@
 
 use naivepost::edges::{self as edge, Edges};
 use naivepost::params;
-use naivepost::textfmt::Retake;
 
 use crate::common;
 use common::{all_rows, anywhere};
@@ -33,31 +32,9 @@ fn edges(total: f64, spans: &[(f64, f64, u8)]) -> Edges {
     Edges::new(common::wave(total, spans, HZ, ROOM), 0.0)
 }
 
-/// One aligned word. This round asks the envelope alone (no word times), so the helper is kept for
-/// shape-parity with the sibling fixture files rather than used here.
-#[allow(dead_code)]
-fn mark(s: f64, e: f64, again: f64, to: f64) -> Retake {
-    Retake {
-        s,
-        e,
-        again,
-        to,
-        text: String::new(),
-        whole: String::new(),
-    }
-}
-
-/// No envelope anywhere. Kept for shape-parity; every case here supplies one, since the room only
-/// exists in an envelope.
-#[allow(dead_code)]
-fn none(_: f64) -> Option<&'static Edges> {
-    None
-}
-
 /// A row found anywhere in the catalogue, asserted NON-EMPTY: some ids are deliberately catalogued twice
 /// in this tree, so a strict helper would trip on sibling ids named below. This round's own single-row
 /// check is done explicitly in s1.
-#[allow(dead_code)]
 /// S1: `P.eng.envelopeWindowSeconds` = 4, held by `edges::ENVELOPE_WINDOW`, catalogued once under the
 /// family §10 files it in.
 #[test]

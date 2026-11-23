@@ -6,11 +6,7 @@
 //! while `{}`-with-no-clips is the model saying this cut has nothing dull in it — which §F3.10's prompt calls a
 //! complete reply and therefore must not be reported as a failure.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use crate::common;
 use common::three_clips;

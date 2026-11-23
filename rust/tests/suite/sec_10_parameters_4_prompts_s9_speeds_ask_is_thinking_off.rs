@@ -6,11 +6,7 @@
 //! wire: the clip brief reaches the address the settings hold, the SPEEDS reply comes back through a chat
 //! envelope, and the rates it named are the calls that arrive — in the order the model asked for them.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 
@@ -19,7 +15,6 @@ use common::three_clips;
 use naivepost::cut_speed_pass::Call;
 use naivepost::params;
 use naivepost::speeds_ask;
-use serde_json::json;
 
 /// The answering shape for this job is a `set_clip_speed` CALL, not a `{"speeds": …}` document (§3's answer on
 /// this item: a call is the answer), so the fake answers in the tool shape the pass now insists on.
@@ -42,20 +37,6 @@ fn wire_rows(rows: &str) -> usize {
 
 fn captioned() -> Vec<(u32, usize)> {
     vec![(3, 1)]
-}
-
-/// A `set_clip_speed` tool call, in the shape a real server answers a tool conversation with. S2's reply uses
-/// one: a model offered a tool answers with it, and `set_clip_speed` refuses a rate it will not apply rather
-/// than staying silent about it.
-fn tool_call(clip: u32, rate: f64) -> String {
-    json!({
-        "choices": [{"message": {"content": null, "tool_calls": [{
-            "id": "call_1",
-            "type": "function",
-            "function": {"name": "set_clip_speed", "arguments": json!({"clip": clip, "rate": rate}).to_string()}
-        }]}}]
-    })
-    .to_string()
 }
 
 #[test]

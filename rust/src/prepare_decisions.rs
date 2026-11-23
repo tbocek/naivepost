@@ -214,8 +214,8 @@ pub fn audit() -> [Ruled; 10] {
         },
         Ruled {
             what: "one bad row threw away a block of 25 lines, re-asked twice with no word why",
-            home: "fix_line validates per line; flag_line lets the model report a wrong speaker",
-            lives_in: "tools::fix::fix_line + tools::fix::flag_line",
+            home: "each answered row is held against its block; a refusal says why and the retry hears it",
+            lives_in: "fix_transcripts::fix_block",
         },
         Ruled {
             what: "describe discarded drifted stamps, dropped unparseable offsets, flattened multi-line answers, force-wrote the first frame",

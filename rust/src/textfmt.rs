@@ -242,8 +242,6 @@ pub fn read_events(path: &Path) -> Result<Vec<FrameEvent>, String> {
     Ok(out)
 }
 
-pub const NO_MARKS: &str = "";
-
 pub fn write_retakes(marks: &[Retake], path: &Path) -> Result<(), String> {
     let mut out = String::new();
     for m in marks {

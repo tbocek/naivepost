@@ -31,10 +31,6 @@ pub const TAKE_LABEL_MIN_PX: f64 = 34.0;
 /// P.eng.takeMinSeconds: the shortest hand-picked take; shorter is a breath, not a voice to clone.
 pub const TAKE_MIN_SECONDS: f64 = 0.4;
 
-pub fn take_min() -> f64 {
-    TAKE_MIN_SECONDS
-}
-
 /// §1 (`pitch −6..+6 semitones`): the slider's ends.
 pub const PITCH_MIN_SEMITONES: f64 = -6.0;
 

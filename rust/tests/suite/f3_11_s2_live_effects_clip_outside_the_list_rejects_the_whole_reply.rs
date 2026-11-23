@@ -5,11 +5,7 @@
 //! The page's own door drives it (`ui::run_effects_pass`), so the rejection travels the route a ✨ Decorations
 //! press takes: telephone → [`naivepost::cut_effects_pass::place`] → the status row and the log.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 use naivepost::effects_ask;

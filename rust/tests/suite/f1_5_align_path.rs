@@ -50,17 +50,12 @@ static COUNTER: AtomicUsize = AtomicUsize::new(0);
 /// and the answers this scene's fake gives. Every switch lives on the scene and is read off the port the
 /// request arrived on — a process-wide switch would let another test's walk be answered with this
 /// scene's refusal and send the suite flaky under `just test`'s thread count.
-#[allow(dead_code)] // `paths` is the scene's own settings folder, read by the program's own legs rather
-                    // than by a test, so nothing here calls it; `port` is used to key the fake.
+// than by a test, so nothing here calls it; `port` is used to key the fake.
 struct Scene {
     root: PathBuf,
     /// This scene's fake address, as the conf holds it: §F1.5 S1's line names the server that refused,
     /// so a test has to know which one that is.
     url: String,
-    /// This scene's loopback port, which is how its fake finds the scene a request came from.
-    port: u16,
-    /// The settings folder this scene's conf lives in, kept so a test can re-read what it armed.
-    paths: Paths,
     seen: Arc<Mutex<Vec<Seen>>>,
     fakes: SceneFakes,
 }
@@ -134,8 +129,6 @@ impl Scene {
         Scene {
             root,
             url,
-            port,
-            paths,
             seen,
             fakes,
         }

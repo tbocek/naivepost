@@ -82,7 +82,6 @@ fn p_machine_fixtries_s3_the_second_try_can_repair_what_the_first_lost() {
                 n: 2,
                 text: "cleaned second line".into(),
             },
-            fix::Reply::Done,
         ])
     })
     .unwrap();

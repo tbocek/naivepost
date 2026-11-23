@@ -1,10 +1,6 @@
 //! Shared helpers for the integration tests. Each helper here had one byte-identical copy in every
 //! test file that used it; they live once now, so a change to how a test reads the shell's status line
 //! or walks the parameter catalogue is one edit rather than two dozen.
-//!
-//! A test binary that declares `mod common;` compiles this whole module, so a helper another file
-//! does not call would trip `dead_code`. The `#![allow(dead_code)]` below is what keeps that from
-//! becoming a warning attributed to whoever added the last `mod common;`.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -817,14 +813,9 @@ pub fn serve(mut stream: std::net::TcpStream, body: &str) -> Option<Seen> {
     Some(seen)
 }
 
-/// One chat ask read off the wire: the endpoint it arrived at and the body it carried.
-///
-/// `path` is recorded because the endpoint matters to a wire test, and is kept in the struct so one
-/// ask is one value; a file that never reads it takes the `#[allow(dead_code)]` with it.
+/// One chat ask read off the wire: the body it carried.
 #[derive(Debug, Clone)]
 pub struct ChatAsk {
-    #[allow(dead_code)]
-    pub path: String,
     pub body: String,
 }
 
@@ -842,7 +833,6 @@ pub fn serve_chat_with(
     let mut reader = BufReader::new(stream.try_clone().ok()?);
     let mut line = String::new();
     let _ = reader.read_line(&mut line);
-    let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
     let mut length = 0usize;
     loop {
         let mut header = String::new();
@@ -872,7 +862,7 @@ pub fn serve_chat_with(
     let _ = stream.write_all(framed.as_bytes());
     let _ = stream.flush();
     let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(ChatAsk { path, body })
+    Some(ChatAsk { body })
 }
 
 /// Read one HTTP request off `stream`, answer it with `answer`, and return the body it carried.

@@ -568,11 +568,8 @@ pub fn walk(
     let current = thumbnail_stamp(&next.frames, &next.prompt, &next.negative, aspect, next.own);
     let printed_title = next.thumb_title.clone();
     // S5: one answer for both doors (`set_title` and this walk), so they cannot disagree on what got printed.
-    let mut reprint = crate::audit_gaps::reprint_title_on_change(
-        &publish.thumb_title,
-        &printed_title,
-        mats.edited_by_hand,
-    );
+    let mut reprint =
+        reprint_title_on_change(&publish.thumb_title, &printed_title, mats.edited_by_hand);
     if next.own {
         // S3: the picked frame must land on disk; later steps read a file, not the row.
         match (mats.own_picture)(&next) {
@@ -772,7 +769,7 @@ pub fn set_title(
     let full_height =
         band_px > 0.0 && printed.size >= band_px / crate::fx_text::LINE_HEIGHT_EM - f64::EPSILON;
     let shrunk = printed.size > 0.0 && !full_height;
-    let changed = crate::audit_gaps::reprint_title_on_change(&publish.title, text, edited_by_hand);
+    let changed = reprint_title_on_change(&publish.title, text, edited_by_hand);
     let answer = match (overflows, shrunk) {
         (true, _) => format!(
             "{words} words at {:.0}px \u{2014} that overflows the band (over {OVERFLOW_WORDS})",
@@ -946,4 +943,10 @@ pub fn peel(reply: &str) -> (Option<String>, Option<String>, Option<String>) {
         thumbnail,
         (!description.trim().is_empty()).then_some(description),
     )
+}
+
+/// F5.6: the picture's title is printed again whenever its text changes, unless the picture was edited by hand (12 §5:
+/// the prototype printed it once, ever).
+pub fn reprint_title_on_change(previous: &str, now: &str, picture_edited_by_hand: bool) -> bool {
+    !picture_edited_by_hand && previous != now
 }

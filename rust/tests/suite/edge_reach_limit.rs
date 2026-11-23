@@ -32,7 +32,6 @@ fn edges(total: f64, spans: &[(f64, f64, u8)]) -> Edges {
 
 /// One aligned word. This round asks the envelope alone (no word times), so the helper is kept for
 /// shape-parity with `tests/suite/word_pad_room.rs` rather than used here.
-#[allow(dead_code)]
 fn mark(s: f64, e: f64, again: f64, to: f64) -> Retake {
     Retake {
         s,
@@ -44,17 +43,9 @@ fn mark(s: f64, e: f64, again: f64, to: f64) -> Retake {
     }
 }
 
-/// No envelope anywhere. This round's rule is the envelope-only walk, so every case supplies one; kept for
-/// shape-parity with `tests/suite/word_pad_room.rs`, where the pad DOES have a no-envelope branch.
-#[allow(dead_code)]
-fn none(_: f64) -> Option<&'static Edges> {
-    None
-}
-
 /// A row found anywhere in the catalogue, asserted NON-EMPTY: some ids are deliberately catalogued twice
 /// in this tree, so a strict helper would trip on sibling ids named below. This round's own single-row
 /// check is done explicitly in s1.
-#[allow(dead_code)]
 /// S1: `P.eng.edgeReachSeconds` = 0.8, held by `edges::EDGE_REACH`, catalogued once under the family
 /// §10 files it in.
 #[test]

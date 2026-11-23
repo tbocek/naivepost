@@ -99,7 +99,7 @@ fn timed_card(name: &str) -> String {
 }
 
 /// A card that declares one hole, so the form draws a field for it. Its path carries `?title=…`, which is where the
-/// value comes from: `form_plan` reads the query off the path (§G: `what you type is kept on the end of the path`).
+/// value comes from: `form_plan_with` reads the query off the path (§G: `what you type is kept on the end of the path`).
 fn declared_card(name: &str) -> String {
     let file = write_card_file(
         name,

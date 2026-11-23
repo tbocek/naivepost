@@ -1,11 +1,7 @@
 //! §04 F1.10 / §09 §2 S8: the first join no answer reached ends the asking: the joins after it stay as recorded, are
 //! not dialled, and are asked on the next run. First rewrite: every later join dialled the same dead server again.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "join_live_harness.rs"]
-mod harness;
+use crate::suite::join_live_harness as harness;
 
 use harness::*;
 

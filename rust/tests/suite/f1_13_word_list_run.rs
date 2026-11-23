@@ -32,18 +32,17 @@ static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 /// One scene: `<root>/session.naivepost` plus the settings-free environment the door needs. `run_task`
 /// resolves the session off `startup::session_dir(cwd)`, so the check that drives the walk pins cwd and
-/// holds the guard until after the drive.
+/// holds the _guard until after the drive.
 struct Scene {
     /// Held so no other thread moves the process's working folder mid-drive; read only by `leave`'s caller
     /// dropping it, which is why the field is never otherwise named.
-    #[allow(dead_code)]
-    guard: MutexGuard<'static, ()>,
+    _guard: MutexGuard<'static, ()>,
     tree: Tree,
 }
 
 impl Scene {
     fn enter(tag: &str) -> Self {
-        let guard = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let root = std::env::temp_dir().join(format!(
             "f113-run-{tag}-{}-{}",
             std::process::id(),
@@ -54,7 +53,7 @@ impl Scene {
         std::fs::create_dir_all(&session).expect("the session folder");
         std::env::set_current_dir(&root).expect("cwd is the scene root");
         Scene {
-            guard,
+            _guard,
             tree: Tree::new(&session).expect("a .naivepost folder is a project"),
         }
     }

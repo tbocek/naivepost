@@ -389,8 +389,7 @@ fn f3_5_s3_the_camera_layer_stays_up_while_a_drawing_is_placed(app: &adw::Applic
     let panel_armed = widget(&window, "preview-panel");
     assert!(
         !panel_armed.has_css_class("zoom-camera-down"),
-        "arming a drawing puts no camera layer down (camera_layer_stays_up = {})",
-        fx_text::camera_layer_stays_up()
+        "arming a drawing puts no camera layer down"
     );
 
     ui::svg_drag_ended(&window, (40.0, 40.0), (40.0, 40.0));

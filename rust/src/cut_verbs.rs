@@ -532,14 +532,6 @@ pub enum Badge {
     Effect,
 }
 
-/// The four places, in the order the spec lists them.
-pub const BADGE_TARGETS: [Badge; 4] = [
-    Badge::GreenBar,
-    Badge::Selection,
-    Badge::EmptyRow,
-    Badge::Effect,
-];
-
 /// What pressing the ✕ at `badge` means, in the words the tooltip uses.
 pub fn badge_action(badge: Badge) -> &'static str {
     match badge {

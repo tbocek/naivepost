@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! F1.10 S3's live half over a socket: the harness the one-scenario-per-binary tests share.
 //!
 //! `tests/suite/joins_flow.rs` proves the rules with answers handed in as text. This proves the wire: the
@@ -14,8 +12,8 @@
 //! and the project it writes is this test's own folder. One scenario per test binary (see the
 //! sibling files), because those variables are process-wide.
 //!
-//! Included by `#[path]` into each test file that uses it (hence `#[allow(clippy::duplicate_mod)]` there): every
-//! copy keeps its own statics, so the one-fixture-per-scenario guard counts per file, also under one `cargo test`.
+//! Declared once in `suite/mod.rs` and `use`d by each test file; `just test` runs every file in a process of its own,
+//! so the one-fixture guard holds one scenario per process.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -31,7 +29,6 @@ use naivepost::project::{MarkingPass, Project};
 use naivepost::requests::{self, Word, WordsDoc};
 use naivepost::settings::{self, Conf};
 use naivepost::transcribe::SAMPLE_RATE;
-use serde_json::json;
 
 /// What one request looked like from the server's side.
 pub struct Seen {
@@ -91,20 +88,6 @@ impl FakeLlm {
     /// asks once per seam instead of once in all. Holding it is the only way a port stays dead.
     pub fn dead_listener() -> TcpListener {
         TcpListener::bind("127.0.0.1:0").expect("bind to hand out a port")
-    }
-
-    /// [`dead_listener`]'s port. The listener is HELD, not dropped and not leaked: a released ephemeral port
-    /// goes back to the OS pool, where another test process can take it and answer a wire a scenario meant to
-    /// keep dead (which shows up as the pass reaching a second seam and asking twice more). Pinning it for the
-    /// process is worse still: this fixture is also used to point a seam at a port whose behaviour must change
-    /// *mid-scenario*, and a forgotten listener keeps the first address unreachable no matter what the scenario
-    /// then dials -- the call blocks to its 10-minute ceiling. So callers get the port only, and a scenario
-    /// that needs the address dead across a whole scenario holds a [`dead_listener`] itself.
-    pub fn dead_port() -> u16 {
-        Self::dead_listener()
-            .local_addr()
-            .expect("a local address")
-            .port()
     }
 
     pub fn url(&self) -> String {
@@ -167,22 +150,6 @@ fn serve(mut stream: TcpStream, body: &str) -> Option<Seen> {
     let _ = stream.write_all(framed.as_bytes());
     let _ = stream.flush();
     Some(seen)
-}
-
-/// A chat envelope carrying `content` as the answer. Superseded by
-/// `joined_answer::chat`, which builds the reply with serde_json; each test file imports that
-/// one explicitly so it shadows this glob-imported version. Kept only so the harness still
-/// compiles for anything that reaches for a plain content-only envelope.
-pub fn chat_plain(content: &str) -> String {
-    json!({ "choices": [ { "message": { "content": content } } ] }).to_string()
-}
-
-/// Superseded by `joined_answer::chat`, which builds the same reply with serde_json. Kept as a
-/// marker of where the hand-escaped version was, so the replacement is traceable; nothing calls it.
-#[deprecated = "use joined_answer::chat, which builds this with serde_json"]
-pub fn chat_escaped_unused(content: &str) -> String {
-    let _ = content;
-    String::new()
 }
 
 /// Two takes meeting at a seam, five words each, one second per word. `take-a` ends

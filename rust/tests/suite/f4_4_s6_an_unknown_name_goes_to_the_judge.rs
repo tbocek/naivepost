@@ -2,11 +2,7 @@
 //! server's judge as words, at alpha 0.85, and the line is still spoken. One scenario per binary;
 //! see the harness.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use crate::common;
 

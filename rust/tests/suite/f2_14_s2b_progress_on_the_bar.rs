@@ -20,9 +20,7 @@ use press_fixture::{one_scene_cut, point_llm_at, retake, tool_turn, Fixture};
 use crate::common;
 use common::settle;
 
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 static RAN_PROGRESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_THINKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

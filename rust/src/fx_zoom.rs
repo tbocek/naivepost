@@ -59,11 +59,6 @@ pub fn arm_tail(marked: Option<(f64, f64)>) -> String {
     }
 }
 
-/// F3.1 S1 (`same entry again disarms`; Esc too — spec/inventory/cut.md §E): whether the arm was there to lose.
-pub fn disarm(armed: bool) -> bool {
-    armed
-}
-
 // --- S2: the drag ---------------------------------------------------------------------------------------------
 
 /// F3.1 S2 (`Drag a box on the preview (< 12 px ignored)`; `// effects.dragMinPx`, spec/inventory/effects.md §F "tiny drag 12"): below this a press is a click.

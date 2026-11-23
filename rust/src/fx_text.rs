@@ -75,10 +75,7 @@ pub fn arm_words(marked: Option<(f64, f64)>) -> String {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Press {
     Armed,
-    // Consumed by the wire: `press_text_item`'s Disarmed branch clears `TEXT_ARMED` and hides the form when the
-    // same entry is pressed a second time. The allowance stays only because this variant carries no data for the
-    // module's own tests to assert on beyond equality -- the behaviour it drives is proven widget-side.
-    #[allow(dead_code)]
+    /// The same entry pressed a second time: `press_text_item` clears `TEXT_ARMED` and hides the form.
     Disarmed,
 }
 
@@ -87,10 +84,6 @@ pub fn arm(already_armed: bool) -> Press {
         return Press::Disarmed;
     }
     Press::Armed
-}
-
-pub fn camera_layer_stays_up() -> bool {
-    true
 }
 
 pub const FADE_SECONDS: f64 = 0.3;

@@ -337,7 +337,6 @@ fn sec_01_project_and_files_3_cutcutjson_an_effect_record_carries_its_kinds_fiel
         hf: Some(0.16),
         ..fx("text", 4.0)
     };
-    assert!(text.has_box());
     let svg = Fx {
         src: "assets/mark.svg".to_string(),
         ..fx("svg", 6.0)
@@ -413,7 +412,6 @@ fn sec_01_project_and_files_3_cutcutjson_a_missing_box_falls_back_to_its_kinds_d
     // A caption with no box of its own — written by an older build, or proposed by the
     // model — goes in the lower third (06 §1 and §F3.7).
     let caption = fx("text", 1.0);
-    assert!(!caption.has_box());
     assert_eq!(caption.centre(), (0.5, 0.78));
 
     // A stored box wins, and only the parts stored are overridden.
@@ -421,7 +419,6 @@ fn sec_01_project_and_files_3_cutcutjson_a_missing_box_falls_back_to_its_kinds_d
         cx: Some(0.2),
         ..caption.clone()
     };
-    assert!(placed.has_box());
     assert_eq!(placed.centre(), (0.2, 0.78));
 
     // A drawing is put mid-frame (§1: "svg: middle"). Its band's SIZE is not this file's
@@ -429,10 +426,8 @@ fn sec_01_project_and_files_3_cutcutjson_a_missing_box_falls_back_to_its_kinds_d
     assert_eq!(fx("svg", 1.0).centre(), (0.5, 0.5));
 
     // A zoom has no output-frame default: its cx/cy are fractions of the SOURCE frame,
-    // a different frame entirely. It reports mid-frame and says it stored nothing.
-    let zoom = fx("zoom", 1.0);
-    assert_eq!(zoom.centre(), (0.5, 0.5));
-    assert!(!zoom.has_box());
+    // a different frame entirely. It reports mid-frame.
+    assert_eq!(fx("zoom", 1.0).centre(), (0.5, 0.5));
 }
 
 #[test]

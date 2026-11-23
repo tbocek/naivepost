@@ -79,17 +79,7 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s2_only_two_homes_let_the_mod
         .collect();
     assert_eq!(acting, vec![Home::ToolResult, Home::FinishAnswer]);
 
-    // Three of the five are seen. The walk-back is unseen by design; policy/prompt is unseen because it
-    // is fixed before the conversation starts, not withheld from it.
-    let unseen: Vec<Home> = Home::all()
-        .into_iter()
-        .filter(|h| !h.model_sees_it())
-        .collect();
-    assert_eq!(unseen, vec![Home::WalkBack, Home::PolicyOrPrompt]);
-
-    // Seen and actionable are different questions: a tool argument is seen but is the model's own
-    // statement, so there is nothing in it for the model to react to.
-    assert!(Home::ToolArgument.model_sees_it());
+    // A tool argument is the model's own statement, so there is nothing in it for the model to react to.
     assert!(!Home::ToolArgument.may_act_in_same_conversation());
 }
 

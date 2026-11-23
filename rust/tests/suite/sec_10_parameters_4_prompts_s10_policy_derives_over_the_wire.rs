@@ -7,11 +7,7 @@
 //! wording, thinking off as §4 says, and `set_policy` offered. The session policy changing is the
 //! proof the answer was applied rather than only sent.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use crate::common;
 use adw::prelude::*;

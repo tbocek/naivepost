@@ -19,42 +19,6 @@ pub fn order(policy_: &Policy) -> Vec<Pass> {
         .collect()
 }
 
-/// Ask each switched-on pass, in order, over the cut that just landed, and answer §S3's effect line.
-///
-/// Every door returns the sentence it said (and prints it on the status line), so sentences go to the log unchanged. The count is what the cut holds afterwards minus what it held before: the passes place through `record_edit`.
-pub fn run_after_cut(
-    window: &adw::ApplicationWindow,
-    policy_: &Policy,
-    mut log: impl FnMut(&str),
-) -> Vec<String> {
-    let passes = order(policy_);
-    if passes.is_empty() {
-        // Nothing to ask: not a refusal and not a zero-count line; "…and 0 effect(s)" would claim a pass ran.
-        return Vec::new();
-    }
-    let before = crate::ui::window_preview::newest_review_cut().fx.len();
-    let mut lines: Vec<String> = Vec::new();
-    for pass in passes {
-        let said = match pass {
-            Pass::Captions => crate::ui::run_captions_pass(window),
-            Pass::Speeds => crate::ui::run_speeds_pass(window),
-            Pass::Decorations => crate::ui::run_effects_pass(window),
-        };
-        // The speeds and decorations passes log their own line; said again here it stood twice in the log.
-        if !said.is_empty() && pass == Pass::Captions {
-            log(&said);
-        }
-    }
-    let after = crate::ui::window_preview::newest_review_cut().fx.len();
-    // Only ever a gain: a negative count would mean the cut changed for another reason.
-    let landed = after.saturating_sub(before);
-    // The §S3 line is printed only when it counts something this call placed; `press_model` already logged the walk-back's effect line for the clamped list.
-    if landed > 0 {
-        lines.push(suggest::effects_line(landed));
-    }
-    lines
-}
-
 /// [`run_after_cut`]'s asks, walked off the window (§03-shell §1: Suggest's run asks on a worker): each pass over the cut the one before it left. Nothing is written: [`land_after_cut`] lands the answers on the window thread, one undo step per pass.
 pub fn walk_after_cut(
     inputs: &crate::ui::window::PassInputs,

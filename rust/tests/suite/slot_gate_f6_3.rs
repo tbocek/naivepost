@@ -55,7 +55,9 @@ static SCENARIO: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
 /// The process-wide scenario pin, held by name so its owner is visible at the `let` rather than as a guard
 /// whose only job is to exist until dropped (a pinned scenario's dials finish on their own threads, after the
 /// pin was taken, which is why the pin cannot simply be released at the end of `pin`).
-struct Pin(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+struct Pin {
+    _held: std::sync::MutexGuard<'static, ()>,
+}
 
 impl Scene {
     fn new(label: &str, url: &str) -> Scene {
@@ -107,7 +109,7 @@ impl Scene {
         }
         SceneGuard {
             scene: self,
-            _pin: Pin(guard),
+            _pin: Pin { _held: guard },
         }
     }
 

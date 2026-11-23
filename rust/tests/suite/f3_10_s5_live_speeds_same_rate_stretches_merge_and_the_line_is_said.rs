@@ -6,11 +6,7 @@
 //! hair apart (which is what once came back as two ×4 runs a second apart — a stutter on screen, two badges on
 //! the lane).
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use crate::common;
 use common::three_clips;

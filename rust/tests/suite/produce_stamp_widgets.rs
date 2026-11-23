@@ -27,7 +27,7 @@
 //! (`f5_3_s1`…`f5_3_s11`). The `S8` at `spec/08-produce.md:74` belongs to F5.2's loudnorm+mux and is
 //! a different flow; these names are not aligned to it.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 
 use crate::common;
@@ -602,14 +602,4 @@ fn f5_3_s12_a_press_still_skips_when_nothing_moved() {
         "the unchanged-state press skipped as it must (checked in-round): {}",
         already.unwrap_or_default()
     );
-}
-
-/// Where the stamp file goes: beside the video, named for its stem. Kept here as one more thing the wire
-/// reads, so a change of location shows up in a press rather than only in a unit test.
-#[allow(dead_code)]
-fn stamp_is_beside_the_video(tree: &Tree) -> bool {
-    let stamp_file: PathBuf = tree.final_stamp();
-    let video = tree.final_video("mp4");
-    stamp_file.parent() == video.parent()
-        && stamp_file.file_name().map(|n| n == "final.stamp") == Some(true)
 }

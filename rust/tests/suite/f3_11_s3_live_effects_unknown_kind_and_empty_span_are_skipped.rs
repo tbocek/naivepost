@@ -2,11 +2,7 @@
 //! decoration lands, each skip is SAID, and neither costs the round. One scenario per binary
 //! (`XDG_CONFIG_HOME`/cwd are process-wide) — see `captions_wire_harness.rs`.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 use naivepost::cut_effects_pass;

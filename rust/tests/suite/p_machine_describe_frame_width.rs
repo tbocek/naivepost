@@ -64,14 +64,10 @@ const BY_SIZE: &str = "@by-size";
 struct Fake {
     url: String,
     asks: std::sync::Arc<Mutex<Vec<ChatAsk>>>,
-    #[allow(dead_code)] // held so the reply outlives the connection threads reading it
-    answer: std::sync::Arc<Mutex<String>>,
 }
 
 #[derive(Debug, Clone)]
 struct ChatAsk {
-    #[allow(dead_code)] // the path matters to a wire test; kept so the struct is complete
-    path: String,
     body: String,
 }
 
@@ -101,7 +97,6 @@ impl Fake {
         Fake {
             url: format!("http://127.0.0.1:{port}"),
             asks,
-            answer: held,
         }
     }
 
@@ -123,7 +118,6 @@ fn serve(mut stream: TcpStream, answer: &str) -> Option<ChatAsk> {
     let mut reader = std::io::BufReader::new(stream.try_clone().ok()?);
     let mut line = String::new();
     let _ = reader.read_line(&mut line);
-    let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
     let mut length = 0usize;
     loop {
         let mut header = String::new();
@@ -160,7 +154,6 @@ fn serve(mut stream: TcpStream, answer: &str) -> Option<ChatAsk> {
     let _ = stream.flush();
     let _ = stream.shutdown(std::net::Shutdown::Both);
     Some(ChatAsk {
-        path,
         body: String::from_utf8_lossy(&body).into_owned(),
     })
 }

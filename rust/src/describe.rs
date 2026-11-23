@@ -25,12 +25,7 @@ const fn describe_frame_width() -> u32 {
 
 // ---- S0: which frames go ------------------------------------------------------
 
-/// S0: the frames that go to the model, out of the 250 ms grid F1.6 extracted.
-pub fn pick_frames(changes: &[f64], duration: f64, grid: f64, freq: f64) -> Vec<f64> {
-    pick_frames_backed(changes, duration, grid, freq, freq)
-}
-
-/// [`pick_frames`] with the heartbeat stretching inside a scene: the wait to the next frame doubles from `freq`
+/// S0: the frames that go to the model, out of the 250 ms grid F1.6 extracted, with the heartbeat stretching inside a scene: the wait to the next frame doubles from `freq`
 /// up to `longest` (F1.6 S6's back-off: the gate found no change in the scene, so it is looked at less and less
 /// often); a new scene starts at `freq` again. `longest` = `freq` is the even heartbeat.
 pub fn pick_frames_backed(

@@ -421,12 +421,6 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s10_edges_snap_and_repor
     let placed = ok(&tight.add_segment(98.0, 102.0, "both ends on one word"));
     assert_eq!(pair(&placed["span"]), (98.0, 102.0));
 
-    // A tighter tolerance leaves the same edge alone: the caller's number decides, not a private one.
-    let mut strict = a_plan().with_snap_points(vec![100.0, 200.0]);
-    strict.set_snap_tolerance(1.0);
-    let placed = ok(&strict.add_segment(98.0, 204.0, "outside the tighter tolerance"));
-    assert_eq!(pair(&placed["span"]), (98.0, 204.0));
-
     // A mark over a segment is reported as the seconds the cut will take out of it.
     let mut marked = a_plan().with_gaps(vec![], vec![(120.0, 135.0)]);
     let placed = ok(&marked.add_segment(100.0, 200.0, "over a mark"));

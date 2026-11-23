@@ -1,7 +1,7 @@
 //! F5.4 §S4/S5 — what the render WRITES for the subtitles, kept out of `produce_exec` so that
 //! module stays about the order of subprocesses. Three decisions live here and nowhere else:
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::produce_subtitles as subs;
 use crate::project::{Produce, Subtitles};
@@ -42,43 +42,8 @@ pub fn burns(settings: &Produce) -> bool {
     settings.subtitles == Subtitles::BurnedIn
 }
 
-pub fn burn_file_name(index: usize, _stamp: &str, settings: &Produce) -> Option<String> {
+pub fn burn_file_name(index: usize, settings: &Produce) -> Option<String> {
     burns(settings).then(|| format!("c{index:03}.srt"))
-}
-
-/// Write one clip's burned sheet from its OWN cues, on its OWN seconds: the encode cuts that span
-/// out of the recording and never sees the video's clock, so a cue list already lifted onto it
-/// would letter every caption at the wrong moment.
-pub fn write_burn_file(name: &str, cues: &[subs::Cue], scratch: &Path) -> Option<PathBuf> {
-    if cues.is_empty() {
-        return None;
-    }
-    let path = scratch.join(name);
-    if let Err(why) = std::fs::write(&path, subs::srt_text(cues)) {
-        eprintln!("produce: {}: {why}", path.display());
-        return None;
-    }
-    Some(path)
-}
-
-/// §S5: the burned sheets, one entry per clip in plan order, written beside the plan from the
-/// render's per-clip cue lists.
-pub fn write_burn_files(
-    per_clip: &[Vec<subs::Cue>],
-    stamp: &str,
-    settings: &Produce,
-    scratch: &Path,
-) -> Vec<Option<PathBuf>> {
-    per_clip
-        .iter()
-        .enumerate()
-        .map(
-            |(index, cues)| match burn_file_name(index, stamp, settings) {
-                Some(name) => write_burn_file(&name, cues, scratch),
-                None => None,
-            },
-        )
-        .collect()
 }
 
 /// The burned sheets a run writes, one entry per clip in plan order: the path and the text of a clip with cues, `None`
@@ -92,7 +57,7 @@ pub fn planned_burns(
         .iter()
         .enumerate()
         .map(|(index, cues)| {
-            let name = burn_file_name(index, "", settings)?;
+            let name = burn_file_name(index, settings)?;
             (!cues.is_empty()).then(|| (scratch.join(name), subs::srt_text(cues)))
         })
         .collect()

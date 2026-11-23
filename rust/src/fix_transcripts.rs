@@ -287,8 +287,6 @@ pub struct BlockOutcome {
     /// The block with the fixes applied: every time and speaker is the one that was there.
     pub lines: Vec<Line>,
     pub fixed: usize,
-    /// What `flag_line` recorded — a wrong speaker, or a row nobody can make out.
-    pub flags: Vec<(u32, String)>,
     /// False only when the tries ran out, in which case the caller keeps the ASR original.
     pub valid: bool,
     /// Which try answered — 1 for the first ask, 2 once a refusal has been shown back to the model.
@@ -297,9 +295,6 @@ pub struct BlockOutcome {
     /// heard text would replay as the fix), and the recording's later blocks are not asked of the same server.
     pub unreached: Option<String>,
 }
-
-/// A row the fixer could not read.
-pub const GARBAGE: &str = "cannot be made out";
 
 /// What a model is told when its answer held no rows.
 pub const NO_LINES: &str =
@@ -455,7 +450,6 @@ pub fn heard_block(lines: &[Line]) -> BlockOutcome {
     BlockOutcome {
         lines: lines.to_vec(),
         fixed: 0,
-        flags: Vec::new(),
         valid: false,
         attempt: 0,
         unreached: Some(String::new()),
@@ -510,7 +504,6 @@ where
             return Ok(BlockOutcome {
                 lines: lines.to_vec(),
                 fixed: 0,
-                flags: block.flags().to_vec(),
                 valid: false,
                 attempt: try_number,
                 unreached: Some(why.clone()),
@@ -560,7 +553,6 @@ where
                 return Ok(BlockOutcome {
                     lines: apply(&block, lines),
                     fixed: block.fixes().len(),
-                    flags: block.flags().to_vec(),
                     valid: true,
                     attempt: try_number,
                     unreached: None,
@@ -573,7 +565,6 @@ where
     Ok(BlockOutcome {
         lines: lines.to_vec(),
         fixed: 0,
-        flags: block.flags().to_vec(),
         valid: false,
         attempt: BLOCK_TRIES,
         unreached: None,
@@ -693,8 +684,6 @@ pub fn apply_reply(block: &mut Block, reply: &[Reply]) -> Vec<String> {
         .iter()
         .map(|call| match call {
             Reply::Fix { n, text } => block.fix_line(*n, text),
-            Reply::Flag { n, why } => block.flag_line(*n, why),
-            Reply::Done => crate::tools::ok(&serde_json::json!({ "finished": true })),
             // Rows are turned into fixes by `fix_block` before a reply is applied; one reaching here says so.
             Reply::Row(_) => {
                 crate::tools::error("an answered row was not checked against its block")
@@ -713,11 +702,6 @@ pub enum Reply {
         n: u32,
         text: String,
     },
-    Flag {
-        n: u32,
-        why: String,
-    },
-    Done,
     /// One row of a wire answer, held against the block by [`fix_block`] before it becomes a fix.
     Row(AnsweredRow),
     Unreadable(String),
@@ -952,13 +936,6 @@ pub fn session_line(start: f64, end: f64, label: &str, text: &str) -> String {
     )
 }
 
-/// One line of the grounding text: `mm:ss-mm:ss label: text`, with the text on one line because the
-/// block underneath it is already a wall of lines and a wrapped row reads as two.
-#[allow(dead_code)]
-fn one_line(base: &str, speaker: &str, narrator: &str, text: &str) -> String {
-    format!("{}: {}", label(base, speaker, narrator), flatten(text))
-}
-
 fn covers(mark: &Mark, row: &SessionLine) -> bool {
     row.start >= mark.start && row.start < mark.end
 }
@@ -1089,10 +1066,6 @@ where
             unreached = unreached || outcome.unreached.is_some();
             out.blocks += 1;
             out.fixed_lines += outcome.fixed;
-            for (n, why) in outcome.flags {
-                out.logs
-                    .push(format!(">>> {} line {n}: {why}", source.base));
-            }
             if !outcome.valid && outcome.unreached.is_none() {
                 out.logs.push(give_up_log(&source.base, index, total));
             }

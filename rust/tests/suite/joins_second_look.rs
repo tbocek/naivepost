@@ -243,6 +243,6 @@ fn f1_10_a_stretch_from_inside_before_leaves_the_words_after_it_standing() {
     let mut plain = vec![true; 6];
     naivepost::join_ask::take_off_end_leaving(&mut plain, 6, 2, 0);
     let mut same = vec![true; 6];
-    naivepost::join_ask::take_off_end(&mut same, 6, 2);
+    naivepost::join_ask::take_off_end_leaving(&mut same, 6, 2, 0);
     assert_eq!(plain, same, "leave 0 is take_off_end");
 }

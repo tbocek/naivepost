@@ -181,22 +181,22 @@ fn s1_the_band_geometry_reads_the_zoom_it_is_painted_at() {
     };
     let (left_px, right_px) = (geo.px_of(10.0), geo.px_of(30.0));
     assert_eq!(
-        geo.part_of(left_px + 3.0, &band),
+        geo.part_of_on(left_px + 3.0, &band, Surface::SelectionBand),
         Part::Start,
         "3 px inside the left end grabs it"
     );
     assert_eq!(
-        geo.part_of(right_px - 2.0, &band),
+        geo.part_of_on(right_px - 2.0, &band, Surface::SelectionBand),
         Part::End,
         "2 px inside the right end grabs it"
     );
     assert_eq!(
-        geo.part_of(geo.px_of(20.0), &band),
+        geo.part_of_on(geo.px_of(20.0), &band, Surface::SelectionBand),
         Part::Middle,
         "the middle moves the whole band"
     );
     assert_eq!(
-        geo.part_of(60.0, &band),
+        geo.part_of_on(60.0, &band, Surface::SelectionBand),
         Part::Outside,
         "clear of the band is a new selection"
     );

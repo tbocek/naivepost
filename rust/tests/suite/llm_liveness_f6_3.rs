@@ -64,7 +64,8 @@ fn f6_3_s1_a_streamed_call_is_given_up_for_silence_not_for_length() {
     // A call that answered and then went quiet is reported differently: how long it had been going comes first,
     // because that is what tells a reader to blame the prompt's size rather than the connection. ASCII `--`.
     let mut spoke = live::Watch::streamed("publish", 0);
-    spoke.answered_at(120, "{\"title\": \"x\"}", false);
+    spoke.byte_arrived(120);
+    spoke.wrote("{\"title\": \"x\"}", false);
     let later = spoke.poll(420); // 7 minutes in, 5 of them silent
     let live::Poll::GaveUp { log, blame } = later else {
         panic!("expected a give-up: {later:?}")
@@ -75,12 +76,13 @@ fn f6_3_s1_a_streamed_call_is_given_up_for_silence_not_for_length() {
         "stopped answering after 7m0s -- nothing more for 5m0s"
     );
 
-    // Length alone never ends a streamed call: twenty minutes of steady tokens is healthy. `answered_at` is what a
+    // Length alone never ends a streamed call: twenty minutes of steady tokens is healthy. `byte_arrived` then `wrote` is what a
     // reader loop does — a byte arrived *and* it meant something; the two facts stay separate because a keep-alive
     // proves life and writes nothing.
     let mut busy = live::Watch::streamed("suggest", 0);
     for minute in 1..=20 {
-        busy.answered_at(minute * 60, "{\"segments\": []}", false);
+        busy.byte_arrived(minute * 60);
+        busy.wrote("{\"segments\": []}", false);
         assert!(
             !matches!(busy.poll(minute * 60), live::Poll::GaveUp { .. }),
             "minute {minute}"
@@ -146,7 +148,8 @@ fn f6_3_s1_the_heartbeat_is_once_a_minute_in_three_shapes() {
     // so it only reaches the line when there is no answer at all (see the tail test). Sizes are spelled as the
     // prototype spells them.
     let mut sizes = live::Watch::streamed("suggest", 0);
-    sizes.answered_at(60, "ok", true);
+    sizes.byte_arrived(60);
+    sizes.wrote("ok", true);
     // Reasoning alone is still counted; it is only quoted when there is no answer (see the tail test).
     assert_eq!(
         sizes.poll(120),
@@ -156,7 +159,8 @@ fn f6_3_s1_the_heartbeat_is_once_a_minute_in_three_shapes() {
     );
     // A long answer carries its tail too, on the same line as the sizes.
     let mut big = live::Watch::streamed("suggest", 0);
-    big.answered_at(60, &"t".repeat(1536), true);
+    big.byte_arrived(60);
+    big.wrote(&"t".repeat(1536), true);
     let line = big.poll(120);
     assert!(
         matches!(&line, live::Poll::Heartbeat(t) if t.starts_with(">>> suggest: 1.5 kB thinking, 0 B reply, 2m0s in")),
@@ -185,7 +189,8 @@ fn f6_3_s1_the_heartbeat_is_once_a_minute_in_three_shapes() {
 
     // Shape three: the same plus the tail, em dash before the Go-quoted text.
     let mut tail = live::Watch::streamed("cut", 0);
-    tail.answered_at(30, "{\"segments\": [{\"start\": 12.5,", false);
+    tail.byte_arrived(30);
+    tail.wrote("{\"segments\": [{\"start\": 12.5,", false);
     // The first line comes a minute after the guard was armed, and says how long the call has been running.
     let line = tail.poll(90);
     let live::Poll::Heartbeat(line) = line else {
@@ -252,13 +257,15 @@ fn f6_3_s1_the_tail_collapses_then_cuts_and_never_splits_a_letter() {
 
     // The answer is what gets quoted; the reasoning only when there is no answer yet.
     let mut watch = live::Watch::streamed("suggest", 0);
-    watch.answered_at(30, "thinking about the cut", true);
+    watch.byte_arrived(30);
+    watch.wrote("thinking about the cut", true);
     let reasoning_only = watch.poll(60); // the guard's first minute
     assert!(
         format!("{reasoning_only:?}").contains("thinking about the cut"),
         "{reasoning_only:?}"
     );
-    watch.answered_at(120, "the answer is here", false);
+    watch.byte_arrived(120);
+    watch.wrote("the answer is here", false);
     let with_answer = watch.poll(120); // the next line is due a minute after that one, whatever bytes arrived
     let text = format!("{with_answer:?}");
     assert!(text.contains("the answer is here"), "{text}");
@@ -559,15 +566,6 @@ fn f6_3_s4_one_slot_reproduces_the_prototype_and_a_step_behind_itself_is_silent(
         ">>> narrate: waiting for llm -- busy with describe, fix"
     );
 
-    // Produce runs its translation after the encodes so the encoder never idles behind the gate — that ordering
-    // is produce_render's own (§S7), reused rather than restated here. The gate has no opinion about it, which is
-    // why nothing in this module mentions encode order.
-    const {
-        assert!(
-            render::TRANSLATE_FRACTION > render::JOIN_FRACTION,
-            "translation sits after the encodes"
-        )
-    };
     assert_eq!(
         render::translate_log(42, "de"),
         ">>> subtitles: translating 42 lines into de"

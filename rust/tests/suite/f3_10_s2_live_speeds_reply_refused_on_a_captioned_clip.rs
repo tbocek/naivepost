@@ -1,11 +1,7 @@
 //! F3.10 S2 over a socket: a fast rate the model asked for over a captioned clip is REFUSED, per call,
 //! and the refusal is said. One scenario per binary -- see `captions_wire_harness.rs`.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use crate::common;
 use common::three_clips;
@@ -18,17 +14,6 @@ use serde_json::json;
 /// §F3.10 spells it.
 fn captioned() -> Vec<(u32, usize)> {
     vec![(3, 1)]
-}
-
-/// The fake answers every ask with an OpenAI envelope, so that is the shape this helper builds — not the bare
-/// document (§1: `choices[0].message.content` is the answer, and the ask reads it that way off the wire).
-fn speeds_json(speeds: &[(u32, f64)]) -> String {
-    envelope_of(
-        &json!({
-            "speeds": speeds.iter().map(|(clip, rate)| json!({ "clip": clip, "rate": rate })).collect::<Vec<_>>()
-        })
-        .to_string(),
-    )
 }
 
 /// The batch the Cut page hands the pass: three 20 s clips at their session seconds, one caption on clip 3.

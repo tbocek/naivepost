@@ -314,30 +314,15 @@ fn f5_7_s3_the_copy_is_recorded_and_reopening_finds_it() {
 #[test]
 fn f5_7_s5_the_dialog_says_what_it_prints_and_where() {
     assert_eq!(ITEM, "F5.7");
-    assert_eq!(runs::WORDS_DIALOG, "Words on the thumbnail");
+    assert_eq!(
+        naivepost::ui::produce_words::DIALOG_TITLE,
+        "Words on the thumbnail"
+    );
     // One line resized to fill the box: a longer line comes out smaller, and that is the only lever there is.
     assert!(
-        runs::WORDS_DIALOG_TIP.contains("longer line comes out smaller"),
+        naivepost::produce_details::TEXT_CHIP_HINT.contains("longer line comes out smaller"),
         "{}",
-        runs::WORDS_DIALOG_TIP
-    );
-    // The snap keeps the box on a grid and inside the picture.
-    assert!(
-        runs::WORDS_SNAP_TIP.contains("snaps"),
-        "{}",
-        runs::WORDS_SNAP_TIP
-    );
-    // The preview is the export, not the sd.cpp picture — the model writes no letters, so there is nothing for
-    // the two to disagree about.
-    let preview = runs::WORDS_PREVIEW_TIP;
-    assert!(
-        preview.contains("same text, width and position"),
-        "{preview}"
-    );
-    // And where they land relative to the drawn picture.
-    assert_eq!(
-        runs::WORDS_PLACEMENT,
-        "Printed over the drawn one — the machine never re-asks the model to write them"
+        naivepost::produce_details::TEXT_CHIP_HINT
     );
 }
 

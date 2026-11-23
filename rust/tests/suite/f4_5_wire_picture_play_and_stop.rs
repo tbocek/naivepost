@@ -14,51 +14,19 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
-use gtk4 as gtk;
 use naivepost::cut::Seg;
 use naivepost::narration::Entry;
 use naivepost::shell::Page;
 use naivepost::ui;
 
 use crate::common;
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use common::{hold_last_window, release_last_window, settle};
 
 static RAN_PLAY: AtomicBool = AtomicBool::new(false);
 static RAN_STOP: AtomicBool = AtomicBool::new(false);
 static RAN_SAW_REQUESTS: AtomicBool = AtomicBool::new(false);
-
-/// Widget lookup by name (kept for a later round that puts a Button on the picture; today
-/// `narrate-picture` is a bare DrawingArea, so the seam functions drive the test).
-#[allow(dead_code)]
-fn widget_in(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Widget> {
-    fn walk(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-        if node.widget_name() == name {
-            return Some(node.clone());
-        }
-        if let Some(child) = node.first_child() {
-            let mut cursor = Some(child);
-            while let Some(current) = cursor {
-                if let Some(found) = walk(&current, name) {
-                    return Some(found);
-                }
-                cursor = current.next_sibling();
-            }
-        }
-        None
-    }
-    walk(window.clone().upcast::<gtk::Widget>().as_ref(), name)
-}
-
-#[allow(dead_code)]
-fn button(window: &adw::ApplicationWindow, name: &str) -> gtk::Button {
-    widget_in(window, name)
-        .and_downcast::<gtk::Button>()
-        .unwrap_or_else(|| panic!("the Narrate page has no button named {name}"))
-}
 
 fn run_round(app: &adw::Application) {
     let script = harness::Script::healthy();

@@ -17,8 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use naivepost::cut::{Cut, Seg};
 use naivepost::layout::Tree;
 use naivepost::project::Project;
-use naivepost::roles::Job;
-use naivepost::settings::{self, Paths};
+use naivepost::settings::Paths;
 use naivepost::suggest;
 use naivepost::suggest as sug;
 use naivepost::textfmt::{self, Retake};
@@ -27,10 +26,8 @@ use naivepost::tools::{cutpass, Tool};
 use naivepost::ui::cut_suggest_model_run as model;
 
 use crate::common;
-#[allow(dead_code)]
-#[allow(unused_imports)]
 // the widget-case helpers stay imported so this file matches `f2_14_words_mode.rs`'s shape
-use common::{fixture_dir, settle, status_text, temp_dir};
+use common::{fixture_dir, temp_dir};
 
 static RAN_SNAP: AtomicBool = AtomicBool::new(false);
 static RAN_REFUSE_ARGS: AtomicBool = AtomicBool::new(false);
@@ -509,22 +506,6 @@ fn f2_14_s2b_the_answer_is_walked_back_before_it_is_a_suggestion() {
     );
     assert_eq!(direct.len(), 1, "and the pure rule agrees: {direct:?}");
     RAN_WALK_BACK.store(true, Ordering::SeqCst);
-}
-
-/// The job's own tools, so a case can name what the model was offered without a hard-coded list.
-#[allow(dead_code)]
-fn offered_names() -> Vec<&'static str> {
-    naivepost::tools::offered(Job::ModelCut)
-        .iter()
-        .map(|tool| tool.name())
-        .collect()
-}
-
-/// `settings::from_environment()` reads the process environment, which a test must not move; every
-/// case here passes its own `Paths`, so this only pins that the module reads them per call.
-#[allow(dead_code)]
-fn env_paths() -> Option<Paths> {
-    settings::from_environment()
 }
 
 /// `get_context` on the cut answers the project's User Context, not an empty one (09-admin: a model that asked was told

@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! F0.7 S2's live half over a socket: the harness the one-scenario-per-binary tests share.
 //!
 //! `tests/suite/policy_derive.rs` proves the rules with proposals handed in as text, and
@@ -14,8 +12,8 @@
 //! The shape is `tests/suite/join_live_harness.rs`'s; the socket fixture is copied rather than imported
 //! because that harness seeds join words and runs the joins pass, neither of which belongs here.
 //!
-//! Included by `#[path]` into each test file that uses it (hence `#[allow(clippy::duplicate_mod)]` there): every
-//! copy keeps its own statics, so the one-fixture-per-scenario guard counts per file, also under one `cargo test`.
+//! Declared once in `suite/mod.rs` and `use`d by each test file; `just test` runs every file in a process of its own,
+//! so the one-fixture guard holds one scenario per process.
 
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -26,8 +24,8 @@ use std::time::Duration;
 use crate::common;
 pub use common::{serve, Seen};
 use naivepost::layout::Tree;
-use naivepost::policy::{self, DerivationRequest, Proposal};
-use naivepost::project::{Policy, Project};
+use naivepost::policy::{self};
+use naivepost::project::Policy;
 use naivepost::settings::{self, Conf};
 use serde_json::json;
 
@@ -82,22 +80,6 @@ impl FakeLlm {
             script,
             received,
         }
-    }
-
-    /// A port nothing listens on. UNUSED HERE on purpose: `connect` SUCCEEDS against a bound listener's
-    /// backlog (measured: refused=false in ~85µs) and `server_leg` has no read timeout, so a chat call to
-    /// one sends its request and then waits minutes for a reply nobody will write. A down-server scenario
-    /// points at `http://127.0.0.1:1` instead — privileged, so nothing can bind it and the dial is refused
-    /// the instant it is attempted. Kept because `tests/suite/join_live_harness.rs` holds the same shape for a
-    /// leg that DOES time its reads.
-    pub fn dead_listener() -> TcpListener {
-        TcpListener::bind("127.0.0.1:0").expect("bind to hand out a port")
-    }
-
-    /// [`FakeLlm::dead_listener`]'s port. The caller holds the listener for as long as the address must
-    /// stay refused.
-    pub fn dead_port(listener: &TcpListener) -> u16 {
-        listener.local_addr().expect("a local address").port()
     }
 
     pub fn url(&self) -> String {
@@ -241,7 +223,6 @@ pub fn chat(content: &str) -> String {
 
 /// The session folder one scenario runs in: settings, data, working copy, cwd all pointed at it.
 pub struct Fixture {
-    pub root: PathBuf,
     pub tree: Tree,
     pub context: String,
     /// Where the working copy lives -- the folder `policy_call` files its cache and its `requests.tsv`
@@ -278,7 +259,6 @@ pub fn fixture(tag: &str) -> Fixture {
     settings::save(&paths, &conf).expect("settings written");
     let tree = Tree::new(&session).expect("a .naivepost folder is a project");
     Fixture {
-        root,
         tree,
         session,
         context: "A lecture read from a script; the speaker restarts after a stumble.".to_string(),
@@ -332,21 +312,6 @@ pub fn stored(policy: &Policy, field: &str) -> serde_json::Value {
         .unwrap_or(serde_json::Value::Null)
 }
 
-/// A proposal as a test hands one to a canned sender (only the widget-side checks need this).
-pub fn proposal(field: &str, value: &str, because: &str) -> Proposal {
-    Proposal {
-        field: field.to_string(),
-        value: value.to_string(),
-        because: because.to_string(),
-    }
-}
-
-/// The request the leg sends, built the way the leg builds it — so a test can name the prompt key and
-/// the two tools without reaching past the leg for them.
-pub fn request_for(context: &str) -> DerivationRequest {
-    policy::request(context)
-}
-
 /// A body clipped so a failure message stays readable.
 pub fn clip(body: &str) -> String {
     let keep: String = body.chars().take(900).collect();
@@ -359,14 +324,6 @@ pub fn clip(body: &str) -> String {
 
 pub fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
-}
-
-/// A project carrying one footage source, for anything that wants a session rather than a policy.
-pub fn project_with_source() -> Project {
-    Project {
-        context: "a session".to_string(),
-        ..Project::default()
-    }
 }
 
 /// Pin the derivation's patience so a down-server scenario sits through §3's short retry in

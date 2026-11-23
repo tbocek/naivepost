@@ -16,9 +16,7 @@ use gtk4 as gtk;
 use naivepost::shell::Page;
 use naivepost::ui;
 
-#[allow(clippy::duplicate_mod)]
-#[path = "narrate_live_harness.rs"]
-mod harness;
+use crate::suite::narrate_live_harness as harness;
 
 /// A one-second mono wav written with ffmpeg, to add as a voice.
 fn wav(at: &std::path::Path) {

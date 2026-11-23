@@ -3,11 +3,7 @@
 //! second timed row, and the next ROUND keys elsewhere so a retry never reads back what it is retrying. One
 //! scenario per binary (`XDG_CONFIG_HOME`/cwd are process-wide) — see `captions_wire_harness.rs`.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 use naivepost::cut_effects_pass::{self, Call};

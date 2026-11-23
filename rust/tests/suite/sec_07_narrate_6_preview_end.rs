@@ -16,9 +16,7 @@ use naivepost::narrate_preview_leg::{self as leg, Spawn};
 use naivepost::narrate_preview_media::{self as media, Cue};
 
 use crate::common;
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 
 /// The spec item these tests belong to; asserted in each so a renamed item fails.
 const ITEM: &str = "sec_07_narrate_6_details_confirmed_against_the_code_verification_pass";

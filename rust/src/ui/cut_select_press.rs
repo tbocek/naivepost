@@ -73,12 +73,7 @@ impl Geometry {
             + self.row_count as f64 * (self.bands.row_height + self.bands.wave_height)
     }
 
-    /// S2: which part of the band already drawn this press lands on.
-    pub fn part_of(&self, x_px: f64, band: &cut_select::Selection) -> Part {
-        self.part_of_on(x_px, band, Surface::SelectionBand)
-    }
-
-    /// [`Self::part_of`] with the press's surface named, so the reach is the one that surface earns.
+    /// S2: which part of the band already drawn this press lands on, with the reach the press's surface earns.
     pub fn part_of_on(&self, x_px: f64, band: &cut_select::Selection, surface: Surface) -> Part {
         cut_select::part_at_reach(
             x_px,

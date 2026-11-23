@@ -3,11 +3,7 @@
 //! the second batch dials the address that is in the file when it starts, not the one the first used.
 //! One scenario per binary (`XDG_CONFIG_HOME`/cwd are process-wide).
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 use naivepost::captions_ask;

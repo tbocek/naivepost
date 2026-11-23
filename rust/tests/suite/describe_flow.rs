@@ -30,7 +30,7 @@ fn scratch(tag: &str) -> (PathBuf, Tree) {
 /// including the change's own first frame. P.project.frameInterval
 #[test]
 fn f1_7_s0_one_frame_every_freq_per_scene() {
-    let picked = describe::pick_frames(&[4.0], 12.0, 0.25, 1.0);
+    let picked = describe::pick_frames_backed(&[4.0], 12.0, 0.25, 1.0, 1.0);
     assert_eq!(
         picked.len(),
         12,
@@ -49,7 +49,7 @@ fn f1_7_s0_one_frame_every_freq_per_scene() {
 #[test]
 fn f1_7_s0_a_scene_shorter_than_freq_sends_only_its_first_frame() {
     // 5 s take, changes at 0.7 (scene of 0.3 s) and 1.0 (scene of 4 s).
-    let picked = describe::pick_frames(&[0.7, 1.0], 5.0, 0.25, 1.0);
+    let picked = describe::pick_frames_backed(&[0.7, 1.0], 5.0, 0.25, 1.0, 1.0);
     let in_short_scene = picked.iter().filter(|at| **at >= 0.7 && **at < 1.0).count();
     assert_eq!(
         in_short_scene, 1,
@@ -70,7 +70,7 @@ fn f1_7_s0_a_scene_shorter_than_freq_sends_only_its_first_frame() {
 #[test]
 fn f1_7_s0_every_scene_change_has_its_first_picture() {
     let changes = [1.1, 2.35, 3.9, 7.05];
-    let picked = describe::pick_frames(&changes, 10.0, 0.25, 1.0);
+    let picked = describe::pick_frames_backed(&changes, 10.0, 0.25, 1.0, 1.0);
     for change in changes {
         let has_own = picked
             .iter()
@@ -113,7 +113,7 @@ fn f1_7_s0_an_every_frame_folder_is_refused() {
         "lecture was extracted as every-frame; describe needs the 250 ms grid -- rerun Prepare"
     );
     // What F1.6 writes for any Freq coarser than the grid has wider gaps, so it is NOT refused.
-    let picked = describe::pick_frames(&[4.0], 12.0, 0.25, 1.0);
+    let picked = describe::pick_frames_backed(&[4.0], 12.0, 0.25, 1.0, 1.0);
     assert!(
         !describe::is_every_frame(&picked, 0.25),
         "the Freq-thinned set of {} frames is not every-frame: {:?}",
@@ -506,7 +506,7 @@ fn f1_7_s3_no_history_drops_the_before_block_but_keeps_all_three_sections() {
 #[test]
 fn f1_7_s3_stamps_follow_the_real_uneven_spacing() {
     // Frames that went: 0.0, 1.0, then the change at 1.35, then 2.35.
-    let picked = describe::pick_frames(&[1.35], 4.0, 0.25, 1.0);
+    let picked = describe::pick_frames_backed(&[1.35], 4.0, 0.25, 1.0, 1.0);
     let stamps: Vec<describe::Stamp> = picked
         .iter()
         .enumerate()
@@ -949,7 +949,7 @@ fn f1_7_s0_the_heartbeat_stretches_inside_a_scene_and_starts_again_at_a_change()
     );
     assert_eq!(
         describe::pick_frames_backed(&[4.0], 60.0, 0.25, 20.0, 20.0),
-        describe::pick_frames(&[4.0], 60.0, 0.25, 20.0),
+        describe::pick_frames_backed(&[4.0], 60.0, 0.25, 20.0, 20.0),
         "with the longest wait at the heartbeat it is the even heartbeat"
     );
 }

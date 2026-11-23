@@ -95,17 +95,6 @@ impl FakeLlm {
         }
         seen
     }
-
-    #[allow(dead_code)]
-    fn expect_silent(&self) {
-        match self
-            .received
-            .recv_timeout(std::time::Duration::from_millis(400))
-        {
-            Err(mpsc::RecvTimeoutError::Timeout) => (),
-            other => panic!("the server was dialled when nothing should have been: {other:?}"),
-        }
-    }
 }
 
 /// One scripted answer: `(status line, content type, body)`.

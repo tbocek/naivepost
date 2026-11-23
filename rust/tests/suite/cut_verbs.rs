@@ -484,17 +484,7 @@ fn f2_7_s4_delete_refuses_with_nothing_in_hand() {
 
 #[test]
 fn f2_7_s5_the_four_badge_places() {
-    use cut_verbs::{badge_action, Badge, BADGE_TARGETS};
-    assert_eq!(BADGE_TARGETS.len(), 4);
-    assert_eq!(
-        BADGE_TARGETS,
-        [
-            Badge::GreenBar,
-            Badge::Selection,
-            Badge::EmptyRow,
-            Badge::Effect
-        ]
-    );
+    use cut_verbs::{badge_action, Badge};
     assert_eq!(badge_action(Badge::GreenBar), "drop that scene");
     assert_eq!(
         badge_action(Badge::Selection),

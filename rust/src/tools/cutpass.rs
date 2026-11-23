@@ -335,10 +335,6 @@ impl Plan {
         self.dead_air_pending = dead_air;
     }
 
-    pub fn set_snap_tolerance(&mut self, seconds: f64) {
-        self.snap_tolerance = seconds;
-    }
-
     /// Where an edge is allowed to land: word edges, silences, visual cuts. Given by the caller (audio and ffprobe work).
     pub fn with_context(mut self, context: &str) -> Self {
         self.context = context.to_string();

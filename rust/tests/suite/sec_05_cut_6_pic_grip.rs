@@ -178,7 +178,7 @@ fn check_a_picture_grab_reaches_10_px_where_the_band_reaches_6() {
     );
     // And `part_at` (no reach given) is still the narrow rule, which is what every older caller relies on.
     assert_eq!(
-        cut_select::part_at(108.0, from_px, to_px),
+        cut_select::part_at_reach(108.0, from_px, to_px, cut_select::GRIP_PX),
         Part::Middle,
         "part_at kept its 6 px meaning"
     );

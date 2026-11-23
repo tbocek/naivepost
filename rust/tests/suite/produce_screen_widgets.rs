@@ -846,29 +846,6 @@ fn text_of(view: &gtk::TextView) -> String {
     buffer.text(&start, &end, true).to_string()
 }
 
-/// The setting rows the page actually drew, by their widget names.
-#[allow(dead_code)]
-fn screen_rows(window: &adw::ApplicationWindow) -> Vec<String> {
-    let mut found = Vec::new();
-    fn walk(node: &gtk::Widget, out: &mut Vec<String>) {
-        let name = node.widget_name();
-        if name.starts_with("setting-") {
-            out.push(name.to_string());
-        }
-        if let Some(child) = node.first_child() {
-            let mut cursor = Some(child);
-            while let Some(current) = cursor {
-                walk(&current, out);
-                cursor = current.next_sibling();
-            }
-        }
-    }
-    if let Some(content) = window.content() {
-        walk(&content, &mut found);
-    }
-    found
-}
-
 /// Start the shared GTK application if it has not been started yet. `Once` makes the second call free,
 /// which is what lets two `#[test]`s in this binary share one app run and one ordered round.
 fn run_app_round() {

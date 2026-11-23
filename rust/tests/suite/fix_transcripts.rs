@@ -342,33 +342,6 @@ fn f1_8_s3_a_moved_time_or_a_missing_row_is_refused() {
 }
 
 #[test]
-fn f1_8_s3_flag_line_and_get_lines_are_answers_not_refusals() {
-    let outcome = fix::fix_block(&lines(2), "", |_| {
-        Ok(vec![
-            fix::Reply::Fix {
-                n: 1,
-                text: "number 0 about the widget".into(),
-            },
-            fix::Reply::Flag {
-                n: 2,
-                why: fix::GARBAGE.into(),
-            },
-            fix::Reply::Done,
-        ])
-    })
-    .unwrap();
-
-    assert!(
-        outcome.valid,
-        "only finish ends the flow, and it refuses nothing"
-    );
-    assert_eq!(outcome.fixed, 1);
-    assert_eq!(outcome.flags, vec![(2, fix::GARBAGE.to_string())]);
-    // A flagged row keeps the ASR's text: a flag is a note for a person, not an edit.
-    assert_eq!(outcome.lines[1], lines(2)[1]);
-}
-
-#[test]
 fn f1_8_s3_two_asks_per_block_then_the_originals_stand() {
     assert_eq!(fix::BLOCK_TRIES, 2);
 
@@ -440,14 +413,9 @@ fn f1_8_s3_apply_reply_goes_through_the_tool_surface() {
                 n: 9,
                 text: "nope".into(),
             },
-            fix::Reply::Flag {
-                n: 2,
-                why: "wrong speaker".into(),
-            },
-            fix::Reply::Done,
         ],
     );
-    assert_eq!(answers.len(), 4);
+    assert_eq!(answers.len(), 2);
     assert!(
         answers[0].contains("\"text\""),
         "a fix answers with what it did"
@@ -457,12 +425,6 @@ fn f1_8_s3_apply_reply_goes_through_the_tool_surface() {
         answers[1].contains("is not in this block"),
         "a refusal is an answer the model can use"
     );
-    assert!(
-        !answers[2].contains("error"),
-        "a flag is a note, not a failure"
-    );
-    assert!(answers[3].contains("finished"));
-    assert_eq!(block.flags(), [(2, "wrong speaker".to_string())]);
 }
 
 #[test]
@@ -545,13 +507,10 @@ fn sec_09_llm_and_tools_6_cache_s6_the_fixer_caches_an_answer_by_its_input_which
                 text: "not a row of this block".into(),
             }]);
         }
-        Ok(vec![
-            fix::Reply::Fix {
-                n: 1,
-                text: "number 0 about the widget".into(),
-            },
-            fix::Reply::Done,
-        ])
+        Ok(vec![fix::Reply::Fix {
+            n: 1,
+            text: "number 0 about the widget".into(),
+        }])
     };
     run_with(
         &tree,
@@ -596,7 +555,7 @@ fn sec_09_llm_and_tools_6_cache_s6_the_fixer_caches_an_answer_by_its_input_which
         "the fix wording",
         |_: &str| {
             again.set(again.get() + 1);
-            Ok(vec![fix::Reply::Done])
+            Ok(Vec::new())
         },
         || Ok(Vec::new()),
     );
@@ -613,7 +572,7 @@ fn sec_09_llm_and_tools_6_cache_s6_the_fixer_caches_an_answer_by_its_input_which
         "the fix wording, with a rule added",
         |_: &str| {
             reworded.set(reworded.get() + 1);
-            Ok(vec![fix::Reply::Done])
+            Ok(Vec::new())
         },
         || Ok(Vec::new()),
     );
@@ -962,26 +921,6 @@ fn f1_8_s7_a_refused_block_keeps_its_asr_text_and_the_run_goes_on() {
         textfmt::read_lines(&refused.transcript_fixed_tsv(BASE)).unwrap(),
         lines(2)
     );
-
-    // A flag reaches a person through the log.
-    let flagged = tree("flagged");
-    textfmt::write_lines(&lines(2), &flagged.transcript_tsv(BASE)).unwrap();
-    let outcome = run_with(
-        &flagged,
-        &placed,
-        MarkingPass::None,
-        "",
-        |_| {
-            Ok(vec![fix::Reply::Flag {
-                n: 2,
-                why: "wrong speaker".into(),
-            }])
-        },
-        no_marks,
-    );
-    assert!(outcome
-        .logs
-        .contains(&">>> lecture line 2: wrong speaker".to_string()));
 }
 
 #[test]

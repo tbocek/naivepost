@@ -258,10 +258,6 @@ impl Fx {
         (self.t, self.t + self.dur)
     }
 
-    pub fn has_box(&self) -> bool {
-        self.cx.is_some() || self.cy.is_some() || self.wf.is_some() || self.hf.is_some()
-    }
-
     pub fn centre(&self) -> (f64, f64) {
         let default = match self.effect_kind() {
             Some(EffectKind::Text) => LOWER_THIRD,

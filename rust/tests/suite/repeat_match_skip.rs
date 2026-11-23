@@ -17,7 +17,6 @@ use common::all_rows;
 /// catalogued twice in this tree (`P.eng.minPieceSeconds` has a Prepare row and a Cut-page row), so a strict
 /// helper would trip on sibling ids named below. The single-row check for THIS round's own id is done explicitly
 /// in s1 against `params::prepare()`.
-#[allow(dead_code)]
 /// S1: `P.eng.repeatSkip` = 3, held by `prepare_decisions::TAIL_SKIP_MAX`, catalogued once under the family
 /// §10 files it in.
 #[test]

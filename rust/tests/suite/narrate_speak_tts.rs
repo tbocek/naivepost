@@ -12,7 +12,7 @@ use naivepost::checks;
 use naivepost::layout::Tree;
 use naivepost::narrate_screen::EMOTIONS;
 use naivepost::narrate_tts as tts;
-use naivepost::narration::{self, Entry};
+use naivepost::narration::{self};
 use naivepost::services::AudioModel;
 
 fn model(id: &str, family: &str, task: &str) -> AudioModel {
@@ -27,17 +27,6 @@ fn model(id: &str, family: &str, task: &str) -> AudioModel {
 fn uploaded() -> ServerPath {
     ServerPath::from_upload("/srv/uploads/voice_ref.wav\n")
         .expect("a server path starts at the root")
-}
-
-#[allow(dead_code)]
-fn entry(text: &str, emotion: &str) -> Entry {
-    Entry {
-        s: 0.0,
-        e: 10.0,
-        text: text.into(),
-        emotion: emotion.into(),
-        ..Default::default()
-    }
 }
 
 /// A project folder inside a throwaway root, with `narrate/` present or absent as the test needs.

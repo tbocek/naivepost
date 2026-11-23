@@ -1,11 +1,7 @@
 //! F3.9 S2/S3 over a socket: the ask that goes out is the spec's own message, and it carries the
 //! tools §3.7 names for this job. One scenario per binary (`XDG_CONFIG_HOME`/cwd are process-wide).
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 

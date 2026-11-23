@@ -140,12 +140,6 @@ pub fn run_over_batch_from(
     }
 }
 
-/// Answer a whole round's calls against the batch and return the §7 notes for them, in order — the lines a step
-/// logs so a refusal (a rate over a captioned clip, §F3.10 S2) is SAID rather than quietly dropped.
-pub fn answer_calls(calls: &[ToolCall], batch: &mut Clips) -> Vec<String> {
-    calls.iter().map(|call| call_note_of(call, batch)).collect()
-}
-
 /// [`answer_calls`] for the log: every call answered against the batch, and a line only for the ones it refused, with
 /// the tool's reason. First rewrite: every call was logged as its `[tool call …]` note, the exchange page's, which the
 /// log only repeated.
@@ -169,13 +163,6 @@ pub fn out_of_rounds_log(step: &str, placed: usize) -> String {
     format!(">>> {step}: ran out of rounds after {placed} placed -- they stand")
 }
 
-/// One answered call as §7 shows it.
-fn call_note_of(call: &ToolCall, batch: &mut Clips) -> String {
-    let mut done = call.clone();
-    done.result = answer(call, batch);
-    tool_loop::call_note(&done)
-}
-
 /// A finished §3.7 conversation: the loop's own record, plus the calls it saw and the rounds it ran.
 pub struct Run {
     pub run: tool_loop::Run,
@@ -187,34 +174,6 @@ pub struct Run {
 }
 
 impl Run {
-    /// The model's last spoken text — the prose answer of a round that made no calls, the shape F3.9, F3.10 and
-    /// F3.11 were written against.
-    pub fn prose(&self) -> Option<String> {
-        self.run
-            .messages
-            .iter()
-            .filter(|message| message.role == "assistant")
-            .filter_map(|message| {
-                message.parts.iter().find_map(|part| match part {
-                    crate::exchanges::Part::Text(text) if !text.trim().is_empty() => {
-                        Some(text.clone())
-                    }
-                    _ => None,
-                })
-            })
-            .next_back()
-    }
-
-    /// This job's own calls only, in the order asked: a `get_frames` read is not an answer, and the passes count
-    /// what was asked for, not what was looked at.
-    pub fn job_calls(&self, job: &[Tool]) -> Vec<ToolCall> {
-        self.calls
-            .iter()
-            .filter(|call| job.iter().any(|tool| tool.name() == call.name))
-            .cloned()
-            .collect()
-    }
-
     /// Whether the loop ended by running out of rounds (§2 S4) rather than by an answer.
     pub fn exhausted(&self) -> bool {
         self.run.outcome == tool_loop::Outcome::Exhausted

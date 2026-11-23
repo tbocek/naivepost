@@ -241,7 +241,7 @@ fn f5_4_s1_a_clips_own_words_are_timed_from_the_clip_on_the_videos_clock() {
 fn f5_4_s1_an_insert_contributes_no_cues() {
     assert_eq!(ITEM, "f5_4");
     // An inserted sound or picture says nothing the words of the session said: even with words offered,
-    // the clip contributes nothing, and the reason is the module's own sentence.
+    // the clip contributes nothing.
     let (_, plan) = planned(
         "s1-insert",
         vec![insert_seg(0.0, 10.0, "assets/thing.wav")],
@@ -253,9 +253,6 @@ fn f5_4_s1_an_insert_contributes_no_cues() {
         "an insert gives no cues: {:?}",
         sheet(&plan)
     );
-    let reason = subs::Source::Insert
-        .no_cues_reason()
-        .expect("an insert names why it says nothing");
     // The clip never reaches the sheet, and the plan carries no cue for it either way: what is asserted is
     // that the classification came from the clip's own `source` field.
     let clip = plan
@@ -271,7 +268,6 @@ fn f5_4_s1_an_insert_contributes_no_cues() {
         subs::Source::Insert,
         "and that is what makes it contribute nothing"
     );
-    assert!(reason.contains("inserted"), "{reason}");
 }
 
 #[test]

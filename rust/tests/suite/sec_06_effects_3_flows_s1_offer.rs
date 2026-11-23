@@ -2,8 +2,6 @@
 //! lists (`add_caption`, `finish`) -- the offer is what makes the answer shape a fair demand. Helpers and the
 //! other two scenarios: `sec_06_effects_3_flows_s1_shared.rs`.
 
-#![allow(dead_code)]
-
 use crate::suite::sec_06_effects_3_flows_s1_shared as shared;
 
 use naivepost::captions_ask;

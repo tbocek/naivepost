@@ -113,25 +113,11 @@ fn sec_05_cut_6_parameters_used_s4_the_band_decodes_six_frames_a_batch() {
 #[test]
 fn sec_05_cut_6_parameters_used_s5_the_spare_arms_at_the_leads_cadence() {
     assert_eq!(row("P.eng.preloadLeadSeconds"), "3");
-    assert_eq!(
-        cut_play::PRELOAD_ARM_GAP_MS,
-        (naivepost::preview::PRELOAD_LEAD_SECONDS * 1000.0) as u64
-    );
-    let lead = cut_play::PRELOAD_ARM_GAP_MS;
-    // Never armed: the first arm is free. After the lead, and inside it: a new second is always worth it.
-    assert!(cut_play::worth_arming(None, None, Some(12.0)));
-    assert!(cut_play::worth_arming(Some(lead), None, Some(12.0)));
-    assert!(cut_play::worth_arming(Some(lead - 1), None, Some(12.0)));
-    assert!(cut_play::worth_arming(Some(1), Some(14.0), Some(22.0)));
-    // The second already held is never worth a process, however long it has been.
-    assert!(!cut_play::worth_arming(
-        Some(lead * 10),
-        Some(12.0),
-        Some(12.0)
-    ));
-    // A new jump is, and no jump asked means nothing to arm.
-    assert!(cut_play::worth_arming(Some(lead), Some(12.0), Some(30.0)));
-    assert!(!cut_play::worth_arming(None, None, None));
+    // A new second is always worth an arm; the second already held never is, and no jump asked means nothing.
+    assert!(cut_play::worth_arming(None, Some(12.0)));
+    assert!(cut_play::worth_arming(Some(14.0), Some(22.0)));
+    assert!(!cut_play::worth_arming(Some(12.0), Some(12.0)));
+    assert!(!cut_play::worth_arming(None, None));
     // The door that reads it is the one the running tick calls every 100 ms: with no cut and no jump it asks
     // for nothing, which is what keeps a plain preview from spawning processes.
     let quiet = cut_with(vec![seg(0.0, 60.0)]);

@@ -96,9 +96,8 @@ fn f5_2_s2_captions_speak_nothing_otherwise_every_missing_line() {
         r::Speak::Missing(Vec::new())
     );
 
-    // The job line and its fraction: speaking is 1/2 of the run.
+    // The job line.
     assert_eq!(r::speaking_job_line(1, 2), "speaking 1/2");
-    assert_eq!(r::SPEAKING_FRACTION, 0.5);
     assert_eq!(
         r::synthesis_failure_log(3.4, "server down"),
         "synthesis for 3.4s: server down"
@@ -418,9 +417,6 @@ fn f5_2_s7_translation_comes_after_the_encodes() {
     assert_eq!(at("muxing"), at("translating") + 1);
     assert_eq!(stages.len(), 10);
 
-    // The bar holds its fraction while the model works: after every encode, before the mux that needs it.
-    assert!((r::TRANSLATE_FRACTION - 0.94).abs() < 1e-9);
-
     // The log names the language and how many cues went into the request.
     assert_eq!(
         r::translate_log(7, "de"),
@@ -543,14 +539,6 @@ fn f5_2_s10_checkpoints_and_the_stamp() {
         !r::stamp_written(true, true),
         "a failed run writes no promise"
     );
-
-    // Five checkpoints, each between subprocesses so a stop never leaves half an ffmpeg command running;
-    // the last sits before the model call because that is the one step that costs something unrecoverable.
-    let points = r::checkpoints();
-    assert_eq!(points.len(), 5);
-    assert_eq!(points[0], "after each line spoken");
-    assert_eq!(points[1], "after each clip encoded");
-    assert_eq!(*points.last().unwrap(), "before the publish model call");
 
     // How a run ends: the file with its length and weight, or one of the two lines that are not "done".
     assert_eq!(r::STAGE_DONE, "done");

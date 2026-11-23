@@ -422,7 +422,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s12_one
     );
 
     textfmt::write_retakes(&[], &tree.retakes_tsv()).unwrap();
-    assert_eq!(textfmt::NO_MARKS, "");
     assert_eq!(std::fs::read_to_string(tree.retakes_tsv()).unwrap(), "");
     std::fs::remove_dir_all(&root).ok();
 }

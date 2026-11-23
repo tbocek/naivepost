@@ -9,11 +9,8 @@
 //! log line's shape is `tests/f0_7_s4_each_value_is_logged.rs`, the wire value arriving as `model` beside its
 //! `because` is `tests/f0_7_s2_a_live_set_policy_answer_lands_as_model_with_its_because.rs`, and the verdict
 //! shapes the tool returns are `tests/suite/tool_set_policy.rs`.
-#![allow(dead_code)]
 
-#[allow(clippy::duplicate_mod)]
-#[path = "policy_live_harness.rs"]
-mod harness;
+use crate::suite::policy_live_harness as harness;
 
 use harness::*;
 use naivepost::project::{self, Field, MarkingPass, Origin, Project};

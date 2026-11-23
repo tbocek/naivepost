@@ -2,11 +2,7 @@
 //! clone a voice — refused in the verdict's own words, with no upload and no speech call. One
 //! scenario per binary; see the harness.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use harness::*;
 

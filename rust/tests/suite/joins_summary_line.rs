@@ -261,12 +261,13 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_s
     // Each join says itself before it is asked: a pass of thinking asks takes minutes, and the status line
     // and bar follow these reports (§04-prepare F1.10) instead of standing still.
     let mut reports: Vec<(f64, String)> = Vec::new();
-    let pass = naivepost::join_ask::run_seams(
+    let pass = naivepost::join_ask::run_seams_saying(
         &scene.tree,
         &scene.project,
         &words,
         &scene.times,
         &mut |within, words| reports.push((within, words.to_string())),
+        &mut |_| {},
     );
     let n = scene.seams.len();
     assert_eq!(
@@ -350,12 +351,13 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_s
     );
     // The pass over a word list whose only seam has its BEFORE side empty: neither line is spoken.
     let empty_times: Vec<(f64, f64)> = vec![];
-    let pass = naivepost::join_ask::run_seams(
+    let pass = naivepost::join_ask::run_seams_saying(
         &scene.tree,
         &scene.project,
         &words,
         &empty_times,
         &mut |_, _| {},
+        &mut |_| {},
     );
     assert_eq!(pass.removed, 0, "nothing was removed");
     assert!(
@@ -373,12 +375,13 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_s
     let kept2: Vec<bool> = vec![true; words2.len()];
     scene2.plant(1, &kept2, REPAIRED);
     let times2 = scene2.times.clone();
-    let repaired = naivepost::join_ask::run_seams(
+    let repaired = naivepost::join_ask::run_seams_saying(
         &scene2.tree,
         &scene2.project,
         &words2,
         &times2,
         &mut |_, _| {},
+        &mut |_| {},
     );
     let summary_at = repaired
         .logs
@@ -456,8 +459,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_p
 /// A session whose `final.txt` has been edited (two words deleted) and whose `retakes.tsv` predates it.
 struct Marked {
     tree: Tree,
-    #[allow(dead_code)]
-    root: PathBuf,
 }
 
 impl Marked {
@@ -491,7 +492,7 @@ impl Marked {
         std::fs::write(tree.final_txt(), "one two five six").expect("final.txt");
         std::fs::write(tree.retakes_tsv(), "0\t0\t0\t0\tthe old mark\t\n").expect("retakes.tsv");
         stamp(&tree.retakes_tsv(), Duration::from_secs(60));
-        Marked { tree, root }
+        Marked { tree }
     }
 }
 

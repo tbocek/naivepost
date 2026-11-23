@@ -829,18 +829,6 @@ fn recut_session(
     (tree, source)
 }
 
-/// The source the session's project tagged as narrator 1, read back the way the leg reads it.
-#[allow(dead_code)] // compiled by every test in this binary; the untagged scenario asserts through the call site instead
-fn take_of(tree: &naivepost::layout::Tree) -> String {
-    naivepost::project::load(tree.dir())
-        .expect("project")
-        .sources
-        .iter()
-        .find(|s| s.narrator == 1)
-        .map(|s| s.path.clone())
-        .unwrap_or_default()
-}
-
 /// What a word source answers about one window: how many words fall inside it, and what span those words
 /// actually occupy (`None` = the diarizer guessed over silence).
 #[derive(Clone, Copy)]

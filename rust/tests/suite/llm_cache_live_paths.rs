@@ -35,7 +35,6 @@ static ENV: Mutex<()> = Mutex::new(());
 struct Fake {
     url: String,
     asks: Arc<Mutex<Vec<String>>>,
-    #[allow(dead_code)] // held so the reply outlives the connection threads that read it
     answer: Arc<Mutex<String>>,
 }
 

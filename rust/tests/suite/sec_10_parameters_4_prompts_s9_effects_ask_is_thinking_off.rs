@@ -6,11 +6,7 @@
 //! the EFFECTS request reaches the address the settings hold carrying the caption and rate notes, and the
 //! decoration it named comes back as an `add_effect` call.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 

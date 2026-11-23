@@ -9,8 +9,6 @@
 //! imagined. One scenario per binary (cwd and XDG are process-wide), one application, exactly one
 //! `#[test]`, in the shape `tests/suite/sample_play_wire_widgets.rs` uses.
 
-#![allow(dead_code)]
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
@@ -28,9 +26,7 @@ use common::{
     hold_last_window, narrate_button as button, release_last_window, settle, status_text, widget_in,
 };
 
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 use harness::{FakeAudio, Script};
 
 static RAN_EDIT_WIRE: AtomicBool = AtomicBool::new(false);

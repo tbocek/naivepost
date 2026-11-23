@@ -797,5 +797,4 @@ fn ffmpeg_stub(root: &Path) -> (PathBuf, PathBuf) {
     (stub, log)
 }
 
-#[allow(dead_code)]
 const _: &str = ITEM;

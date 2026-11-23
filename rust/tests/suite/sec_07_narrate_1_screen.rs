@@ -94,18 +94,12 @@ fn sec_07_narrate_1_screen_s2_one_notch_is_one_ratio_and_the_view_cannot_leave_t
     );
     // A shift-notch pans an eighth of the view.
     assert_eq!(band::pan_by(300.0), 37.5);
-    // Clamping keeps the left edge inside: never negative, never past the last screenful of file.
-    assert_eq!(band::clamp_view(-40.0, 2.0, 60.0, 300.0), 0.0);
-    let span = band::content_px(2.0, 60.0, 300.0);
-    assert_eq!(span, 600.0, "2× of 5 px/s over 60 s");
-    assert_eq!(band::clamp_view(9999.0, 2.0, 60.0, 300.0), span - 300.0);
+    // The band's width at a zoom: the scroller that holds it keeps the view inside the file.
     assert_eq!(
-        band::clamp_view(120.0, 2.0, 60.0, 300.0),
-        120.0,
-        "an honest offset stands"
+        band::content_px(2.0, 60.0, 300.0),
+        600.0,
+        "2× of 5 px/s over 60 s"
     );
-    // At fit the whole recording IS the view, so there is nothing to pan to.
-    assert_eq!(band::clamp_view(50.0, 1.0, 60.0, 300.0), 0.0);
     // The scrollbar question follows the same arithmetic: absent at fit, present past it (§1's "own
     // scrollbar once the wheel zooms past fit").
     assert!(!band::needs_scrollbar(1.0, 60.0, 300.0));

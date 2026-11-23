@@ -13,11 +13,7 @@
 //! `XDG_DATA_HOME` and the working directory are process-wide, so two fixtures in one binary would
 //! each read whichever env the other set last.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 use naivepost::speeds_ask;

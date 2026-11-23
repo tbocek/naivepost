@@ -4,11 +4,8 @@
 //! fixture that re-points them cannot share a test binary with another: the shared env would
 //! make the second pass read the first one's settings and project folder. One binary each,
 //! sharing the harness in `tests/suite/join_live_harness.rs`.
-#![allow(dead_code)]
 
-#[allow(clippy::duplicate_mod)]
-#[path = "join_live_harness.rs"]
-mod harness;
+use crate::suite::join_live_harness as harness;
 
 use crate::suite::joined_answer;
 use harness::*;

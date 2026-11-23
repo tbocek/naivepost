@@ -28,12 +28,6 @@ pub fn clear() {
     *held().lock().expect("the review slot") = None;
 }
 
-/// Whether a review is being owned. A TEST's look at the slot — the program reads it only inside
-/// [`tick_once`], which consumes the state itself.
-pub fn armed_for_test() -> bool {
-    held().lock().expect("the review slot").is_some()
-}
-
 pub fn answer_press(
     window: &adw::ApplicationWindow,
     status_line: &gtk4::Label,

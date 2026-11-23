@@ -166,11 +166,6 @@ impl Watch {
         self.last_byte = Some(now);
     }
 
-    pub fn answered_at(&mut self, now: u64, text: &str, is_reasoning: bool) {
-        self.byte_arrived(now);
-        self.wrote(text, is_reasoning);
-    }
-
     /// What those bytes turned out to be — the answer, or the reasoning sent alongside it.
     pub fn wrote(&mut self, text: &str, is_reasoning: bool) {
         let (counted, kept) = if is_reasoning {

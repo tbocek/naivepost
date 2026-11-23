@@ -2,11 +2,7 @@
 //! a content answer comes back matched to the clip it echoed. One scenario per binary (`XDG_CONFIG_HOME`
 //! and cwd are process-wide) -- see the harness.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "narrate_live_harness.rs"]
-mod harness;
+use crate::suite::narrate_live_harness as harness;
 
 use harness::*;
 

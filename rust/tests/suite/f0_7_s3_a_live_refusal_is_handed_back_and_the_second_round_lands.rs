@@ -3,11 +3,8 @@
 //! The refusal is not scripted into anything: `policy::apply` refuses the unknown field, and the second
 //! request carries that sentence because the leg appends it (S3's "error back to the model"). Two
 //! requests reaching the fake is therefore the proof that the loop closed over the socket.
-#![allow(dead_code)]
 
-#[allow(clippy::duplicate_mod)]
-#[path = "policy_live_harness.rs"]
-mod harness;
+use crate::suite::policy_live_harness as harness;
 
 use harness::*;
 use naivepost::project::{CutMode, MarkingPass};

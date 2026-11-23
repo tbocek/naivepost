@@ -12,7 +12,6 @@
 //! is built once, in `main`, and the checks run in order against one fake whose script is chosen before
 //! each check.
 
-use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -664,8 +663,3 @@ fn answer_for(numbers: &[usize]) -> String {
         .collect::<Vec<String>>()
         .join("\n")
 }
-
-/// Silence the unused warning for the map import when a check is edited out; the map is what `Ask` hands
-/// back and several checks destructure it.
-#[allow(dead_code)]
-fn keep(_: &BTreeMap<usize, String>) {}

@@ -212,20 +212,6 @@ pub fn real_drag(widget: &impl IsA<gtk::Widget>, from: (f64, f64), to: (f64, f64
     settle_input();
 }
 
-/// A press held for `hold` without moving, then released: a long press.
-pub fn real_hold(widget: &impl IsA<gtk::Widget>, x: f64, y: f64, button: u32, hold: Duration) {
-    let (_, sx, sy) = screen_point(widget, x, y);
-    pointer_to(sx, sy);
-    settle_input();
-    xdotool(&["mousedown", &button.to_string()]);
-    let until = Instant::now() + hold;
-    while Instant::now() < until {
-        drain(Duration::from_millis(10), Duration::from_millis(50));
-    }
-    xdotool(&["mouseup", &button.to_string()]);
-    settle_input();
-}
-
 /// Real wheel notches over `(x, y)`: `notches` > 0 scrolls down (away), < 0 up; `mods` held meanwhile
 /// (xdotool names: "ctrl", "shift", "alt").
 pub fn real_scroll(widget: &impl IsA<gtk::Widget>, x: f64, y: f64, notches: i32, mods: &[&str]) {

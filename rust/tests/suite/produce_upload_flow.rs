@@ -572,17 +572,17 @@ fn f5_6_s5_publish_lands_before_any_draw_and_a_failed_draw_keeps_the_thinking() 
 fn f5_6_s5_a_changed_title_reprints_and_a_hand_edited_picture_does_not() {
     // Untouched picture, new title → reprint.
     assert!(
-        naivepost::audit_gaps::reprint_title_on_change("old title", "a new title", false),
+        naivepost::produce_upload::reprint_title_on_change("old title", "a new title", false),
         "a changed title over an untouched picture prints"
     );
     // Same title → nothing to print.
     assert!(
-        !naivepost::audit_gaps::reprint_title_on_change("same", "same", false),
+        !naivepost::produce_upload::reprint_title_on_change("same", "same", false),
         "equal text changes nothing"
     );
     // Hand-edited picture: even a changed title leaves it alone (decision 34).
     assert!(
-        !naivepost::audit_gaps::reprint_title_on_change("old", "brand new", true),
+        !naivepost::produce_upload::reprint_title_on_change("old", "brand new", true),
         "once the picture is the user's own, the title is not reprinted"
     );
     // The walk reports the same answer it hands the model, so the two cannot disagree.

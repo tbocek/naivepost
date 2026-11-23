@@ -1,6 +1,6 @@
 //! §08-produce#3-data — the files `produce/` holds.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::layout::Tree;
 use crate::produce_embed;
@@ -169,12 +169,6 @@ pub fn poster_quality() -> (u8, &'static str) {
 /// The scratch folder as [`render::clear_scratch`] empties it: every file inside, never the folder.
 pub fn clear_scratch(tree: &Tree) -> Result<usize, String> {
     render::clear_scratch(&tree.clips_dir())
-}
-
-/// Whether a path is under one of §3's three groups.
-pub fn in_produce(tree: &Tree, path: &Path) -> bool {
-    let under = |folder: &Path| path.starts_with(folder);
-    under(&tree.dir().join("produce")) || under(&tree.publish_dir())
 }
 
 // --- §08 §5's fourth bullet: the two halves of ▶ --------------------------------------

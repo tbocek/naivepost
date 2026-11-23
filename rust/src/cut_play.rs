@@ -197,21 +197,13 @@ pub fn preload_ahead(segs: &[Seg], t: f64) -> Option<f64> {
     preview::preload_target(&kept_runs(segs), t)
 }
 
-pub const PRELOAD_ARM_GAP_MS: u64 = (preview::PRELOAD_LEAD_SECONDS * 1000.0) as u64;
-
 /// Whether an arm is worth a process at all: there is a jump to arm for, and its second is not the one the
 /// slot already holds. A plain function so the rule is testable without a player.
 ///
-/// `since_last_arm_ms` is accepted for the record and not consulted. First rewrite refused a NEW second for
-/// `PRELOAD_ARM_GAP_MS` after the last arm — meant to stop one jump being rebuilt every tick, which the held-second
-/// test already stops — and with clips shorter than the lead the next jump was armed milliseconds before it came, or
-/// never: the join reloaded, which is the stall the spare exists to remove.
-pub fn worth_arming(
-    since_last_arm_ms: Option<u64>,
-    armed_held: Option<f64>,
-    wants: Option<f64>,
-) -> bool {
-    let _ = since_last_arm_ms;
+/// First rewrite also refused a NEW second for a gap after the last arm — meant to stop one jump being rebuilt every
+/// tick, which the held-second test already stops — and with clips shorter than the lead the next jump was armed
+/// milliseconds before it came, or never: the join reloaded, which is the stall the spare exists to remove.
+pub fn worth_arming(armed_held: Option<f64>, wants: Option<f64>) -> bool {
     let Some(at) = wants else { return false };
     armed_held != Some(at)
 }

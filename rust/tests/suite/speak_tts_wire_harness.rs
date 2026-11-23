@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! F4.4's live half over a socket: the harness the one-scenario-per-binary tests share.
 //!
 //! `tests/suite/narrate_speak_tts.rs` proves S1–S6 with both network steps handed in as closures. This
@@ -11,12 +9,12 @@
 //! `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working directory are process-wide, so each scenario
 //! gets its own test BINARY (the sibling files), sharing this harness by `#[path]` include.
 //!
-//! Included by `#[path]` into each test file that uses it (hence `#[allow(clippy::duplicate_mod)]` there): every
-//! copy keeps its own statics, so the one-fixture-per-scenario guard counts per file, also under one `cargo test`.
+//! Declared once in `suite/mod.rs` and `use`d by each test file; `just test` runs every file in a process of its own,
+//! so the one-fixture guard holds one scenario per process.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -96,18 +94,8 @@ impl Script {
         }
     }
 
-    pub fn health_with(mut self, replies: Vec<Reply>) -> Script {
-        self.health = replies;
-        self
-    }
-
     pub fn models_with(mut self, replies: Vec<Reply>) -> Script {
         self.models = replies;
-        self
-    }
-
-    pub fn upload_with(mut self, replies: Vec<Reply>) -> Script {
-        self.upload = replies;
         self
     }
 
@@ -149,12 +137,6 @@ impl FakeAudio {
 
     pub fn url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
-    }
-
-    pub fn next_seen(&self) -> Seen {
-        self.received
-            .recv_timeout(Duration::from_secs(25))
-            .expect("the speak call reached the fake audio server")
     }
 
     /// Take every request that has arrived by now, waiting briefly for stragglers.
@@ -423,11 +405,6 @@ pub const ITEM: &str = "f4_4";
 pub const STEPS: [&str; 7] = [
     "f4_4_s1", "f4_4_s2", "f4_4_s3", "f4_4_s4", "f4_4_s5", "f4_4_s6", "f4_4_s7",
 ];
-
-/// Read a file the scenario wrote.
-pub fn read(path: &Path) -> String {
-    std::fs::read_to_string(path).unwrap_or_else(|_| panic!("expected a file at {path:?}"))
-}
 
 /// The step set, asserted by the widget binary so a reader of `speak_tts_wire_widgets.rs` sees the
 /// whole item covered rather than one click. (Each step also has its own scenario binary.)

@@ -122,8 +122,7 @@ struct StalledLlm {
     arrived: mpsc::Receiver<()>,
     /// The fake keeps its socket while ANY copy of this survives. Never sent on: holding the value is the whole of
     /// its job, and dropping it is what ends the call.
-    #[allow(dead_code)]
-    keep_open: mpsc::Sender<()>,
+    _keep_open: mpsc::Sender<()>,
 }
 
 /// A fake LLM that takes the request and then says NOTHING at all, holding the socket open until told otherwise.
@@ -132,12 +131,12 @@ struct StalledLlm {
 ///
 /// The page's pending state only exists while the call is running, so a server that refuses immediately puts the
 /// verdict on the page before a test could look. Holding the connection is what makes "the first write is the
-/// request half" observable. `keep_open` is the release: the acceptor keeps one receiver and the test keeps another,
+/// request half" observable. `_keep_open` is the release: the acceptor keeps one receiver and the test keeps another,
 /// so the socket dies only when the test decides the answer is never coming.
 struct SilentLlm {
     url: String,
     arrived: mpsc::Receiver<()>,
-    keep_open: mpsc::Sender<()>,
+    _keep_open: mpsc::Sender<()>,
 }
 
 impl SilentLlm {
@@ -146,7 +145,7 @@ impl SilentLlm {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
         let url = format!("http://{}/v1", listener.local_addr().unwrap());
         let (arrived_tx, arrived_rx) = mpsc::channel::<()>();
-        let (keep_open, held) = mpsc::channel::<()>();
+        let (_keep_open, held) = mpsc::channel::<()>();
         std::thread::spawn(move || {
             let mut stream = listener
                 .incoming()
@@ -182,7 +181,7 @@ impl SilentLlm {
         SilentLlm {
             url,
             arrived: arrived_rx,
-            keep_open,
+            _keep_open,
         }
     }
 
@@ -199,7 +198,7 @@ impl StalledLlm {
         // One page per check: the run page is per-thread and cargo runs these two cases as threads of one process,
         // so a check says plainly that its call starts a run of its own.
         exchange_leg::reset_run_for_test();
-        let (keep_open, held) = mpsc::channel::<()>();
+        let (_keep_open, held) = mpsc::channel::<()>();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
         let url = format!("http://{}/v1", listener.local_addr().unwrap());
         let (go_tx, go_rx) = mpsc::channel::<()>();
@@ -262,7 +261,7 @@ impl StalledLlm {
             continue_on: go_tx,
             first_landed: land_rx,
             arrived: arrived_rx,
-            keep_open,
+            _keep_open,
         }
     }
 
@@ -458,7 +457,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s8_a_pending_section_is_on_disk_before_an
     );
 
     // Release the server: the read dies, so the call ends and the same page must report why it did.
-    drop(fake.keep_open);
+    drop(fake._keep_open);
     let outcome = thread
         .join()
         .expect("the call came back with an answer or a reason");

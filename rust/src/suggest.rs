@@ -474,13 +474,10 @@ fn coalesced_sorted(segs: &[(f64, f64)]) -> Vec<(f64, f64)> {
     sorted
 }
 
-/// S3: move one stamped edge onto the best candidate near it. The loop is here because [`decisions::choose_edge`] takes ONE `moves_outward` flag for all candidates. Outward (earlier for a start, later for an end) is preferred (§05) as it keeps more footage. No candidate inside the tolerance leaves the stamp.
-pub fn snap_edge(candidates: &[(f64, Candidate)], stamp: f64, outward_is_earlier: bool) -> f64 {
-    snap_edge_among(candidates, stamp, outward_is_earlier, &[])
-}
-
-/// [`snap_edge`], never across a spoken word: a candidate with a word between it and the stamp (the word's
-/// middle strictly between the two) is no candidate. An edge is moved inside the pause it stands in; carried
+/// S3: move one stamped edge onto the best candidate near it. The loop is here because [`decisions::choose_edge`] takes
+/// ONE `moves_outward` flag for all candidates. Outward (earlier for a start, later for an end) is preferred (§05) as
+/// it keeps more footage. No candidate inside the tolerance leaves the stamp. Never across a spoken word: a candidate
+/// with a word between it and the stamp (the word's middle strictly between the two) is no candidate. An edge is moved inside the pause it stands in; carried
 /// over a word it changes what is said. 10-htlc, 2026-11-13: a cut placed after "…ihrer Bitcoins zurück." (891.66)
 /// was snapped onto the middle of the pause before "ihrer" (889.73), and the three words were gone.
 pub fn snap_edge_among(
@@ -552,7 +549,7 @@ fn walk_account(segs: usize, inserts: usize, total: f64) -> String {
     )
 }
 
-/// Whether this [`Walk`] may happen unseen (§1 fourth row). **Mechanical**: edge moves are bounded by [`decisions::SNAP_TOLERANCE_SECONDS`] (`P.policy.snapToleranceSeconds`) via [`snap_edge`]. **Explainable in one sentence**: [`walk_account`]. **Visible afterwards**: the materialisation (word edges, silence midpoints or marks) must be present. Not fed back to the model ([`decision_audit::Home::WalkBack`]).
+/// Whether this [`Walk`] may happen unseen (§1 fourth row). **Mechanical**: edge moves are bounded by [`decisions::SNAP_TOLERANCE_SECONDS`] (`P.policy.snapToleranceSeconds`) via [`snap_edge_among`]. **Explainable in one sentence**: [`walk_account`]. **Visible afterwards**: the materialisation (word edges, silence midpoints or marks) must be present. Not fed back to the model ([`decision_audit::Home::WalkBack`]).
 pub fn walk_back_audit(walk: &Walk) -> Result<&'static str, String> {
     // An edge travels no further than the tolerance to reach a word edge.
     let mechanical = decisions::SNAP_TOLERANCE_SECONDS > 0.0;

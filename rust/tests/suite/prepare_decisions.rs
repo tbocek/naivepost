@@ -6,14 +6,10 @@
 //! `prepare_decisions::classify`) are checked directly; the other eight rows point at existing
 //! machinery, which is asserted to still do what its row claims.
 //!
-//! Cited ids and tools: `tool:mark_abandoned`, `tool:drop_words`, `tool:fix_line`, `tool:flag_line`,
+//! Cited ids and tools: `tool:mark_abandoned`, `tool:drop_words`, `tool:fix_line`,
 //! `tool:record_event`, `tool:speech_around`; `P.machine.retakeCeil`, `P.machine.seamSnapWords`,
 //! `P.machine.seamNoiseWords`; rule 2.2 (models propose, the machine places); `09 F6.1` (the tool
 //! protocol).
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
 
 use naivepost::edges::{self as edge, Edges};
 use naivepost::exchanges::ToolCall;
@@ -371,7 +367,7 @@ fn sec_12_decisions_prepare_s6_dedupejoins_is_named_in_the_log_not_asked_of_the_
 
 #[test]
 fn sec_12_decisions_prepare_s7_one_bad_row_is_one_refusal_and_a_wrong_speaker_can_be_reported() {
-    // tool:fix_line / tool:flag_line. The prototype threw away a block of 25 lines when one row's
+    // tool:fix_line. The prototype threw away a block of 25 lines when one row's
     // time, speaker or tab did not match, and re-asked twice without saying why. Here a bad row is a
     // single refusal, and a speaker the model must not touch can still be flagged.
     let mut block = Block::new(vec![
@@ -402,30 +398,19 @@ fn sec_12_decisions_prepare_s7_one_bad_row_is_one_refusal_and_a_wrong_speaker_ca
     assert!(ok["error"].is_null(), "{ok}");
     assert_eq!(ok["text"], "second line, respelled");
 
-    // The flag reports without rewriting: the line stands exactly as it was.
-    let flagged = json(&block.flag_line(1, "this speaker is wrong"));
-    assert_eq!(flagged["flagged"], serde_json::json!(true));
-    assert_eq!(flagged["why"], "this speaker is wrong");
+    // A row no fix named stands exactly as it was.
     let applied = block.apply();
-    assert_eq!(
-        applied[0].text, "first line",
-        "a flag changes nothing on the row"
-    );
+    assert_eq!(applied[0].text, "first line");
     assert_eq!(applied[0].speaker, "SPEAKER_01", "nor the speaker");
     assert_eq!(
         applied[1].text, "second line, respelled",
         "but the fix did land"
     );
-    assert_eq!(block.flags().len(), 1);
     assert_eq!(block.fixes().len(), 1);
-    // An out-of-block flag is refused too -- there is nowhere to attach the note.
-    assert!(block
-        .flag_line(9, "nowhere to put this")
-        .contains("\"error\""));
 
     let row = &pd::audit()[6];
-    assert!(row.home.contains("per line"), "{}", row.home);
-    assert!(row.home.contains("flag_line"), "{}", row.home);
+    assert!(row.home.contains("held against its block"), "{}", row.home);
+    assert!(row.home.contains("retry hears it"), "{}", row.home);
 }
 
 #[test]
@@ -608,8 +593,8 @@ fn sec_12_decisions_prepare_s11_the_audit_table_covers_all_ten_rows_in_order() {
         let home = table[index].home;
         assert!(
             home.contains("result")
-                || home.contains("answers")
-                || home.contains("fix_line")
+                || home.contains("answer")
+                || home.contains("refusal says why")
                 || home.contains("drop_words"),
             "row {index} should name a told home: {home}"
         );
@@ -622,7 +607,6 @@ fn sec_12_decisions_prepare_s11_the_audit_table_covers_all_ten_rows_in_order() {
     assert!(table[4].lives_in.contains("drop_words"));
     assert!(table[4].lives_in.contains("P.machine.seamSnapWords"));
     assert!(table[4].lives_in.contains("P.machine.seamNoiseWords"));
-    assert!(table[6].lives_in.contains("fix_line"));
-    assert!(table[6].lives_in.contains("flag_line"));
+    assert!(table[6].lives_in.contains("fix_block"));
     assert!(table[9].lives_in.contains("tool_loop"));
 }

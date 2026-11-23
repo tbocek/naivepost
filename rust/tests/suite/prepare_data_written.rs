@@ -182,8 +182,6 @@ fn answer_skipping_first(frames: usize) -> String {
 struct Fake {
     url: String,
     asks: std::sync::Arc<Mutex<usize>>,
-    #[allow(dead_code)] // held so the reply outlives the connection threads reading it
-    answer: std::sync::Arc<Mutex<String>>,
 }
 
 impl Fake {
@@ -212,7 +210,6 @@ impl Fake {
         Fake {
             url: format!("http://127.0.0.1:{port}"),
             asks,
-            answer: held,
         }
     }
 

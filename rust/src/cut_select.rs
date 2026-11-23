@@ -223,10 +223,6 @@ pub enum Part {
     Outside,
 }
 
-pub fn part_at(px: f64, from_px: f64, to_px: f64) -> Part {
-    part_at_reach(px, from_px, to_px, GRIP_PX)
-}
-
 pub fn part_at_reach(px: f64, from_px: f64, to_px: f64, grip_px: f64) -> Part {
     if (px - from_px).abs() <= grip_px && px <= to_px {
         return Part::Start;

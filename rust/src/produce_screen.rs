@@ -250,12 +250,8 @@ pub const EXPORT_TIP: &str =
 
 pub const REDRAW_TIP: &str = "Make the thumbnail again — the model takes a frame of the video or writes an instruction to draw; the title and description stay";
 
-/// §A ("Text overlays"): the picture column's width, the smallest box that holds words, the snap distance
-/// to edges, middles and other boxes, and the ✎ chip's size.
-pub const OVERLAY_EDGE_PX: f64 = 200.0;
 pub const OVERLAY_MIN_PX: f64 = 28.0;
 pub const OVERLAY_SNAP_PX: f64 = 10.0;
-pub const OVERLAY_CHIP_PX: f64 = 22.0;
 
 /// A drag that ends smaller than [`OVERLAY_MIN_PX`] in either direction is not a box. Pixels, the hand's unit.
 pub fn box_is_too_small(w_px: f64, h_px: f64) -> bool {
@@ -428,9 +424,6 @@ pub fn remove_words(marks: &mut Vec<TextMark>, index: usize) -> bool {
     marks.remove(index);
     true
 }
-
-/// §A: the title band's default box, in fractions of the picture: across the top, on its own.
-pub const TITLE_BOX_DEFAULT: (f64, f64, f64, f64) = (0.5, 0.25, 1.0, 0.4);
 
 /// §A's ↻ suggest rewrites all three written things at once so they cannot disagree about the video.
 pub const SUGGEST_TIP: &str =

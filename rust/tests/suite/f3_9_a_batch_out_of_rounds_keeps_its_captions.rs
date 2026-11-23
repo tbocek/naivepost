@@ -2,11 +2,7 @@
 //! model wrote one caption a round, never called `finish`, and the whole second batch was thrown away as "still
 //! calling tools after 8 rounds -- no answer from it", logged twice, once as "captions: !!! captions: …".
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 use naivepost::captions_ask;

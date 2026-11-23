@@ -151,9 +151,6 @@ pub fn stage_chunk(
                 log(&format!("!!! could not keep the fix: {err}"));
             }
         }
-        for (n, why) in &outcome.flags {
-            log(&format!(">>> {lane} line {n}: {why}"));
-        }
         fixed.extend(outcome.lines);
     }
     fix_transcripts::write_fixed(tree, lane, is_video, is_commentary, &fixed)?;

@@ -18,11 +18,6 @@ use naivepost::suggest::{self, Walk};
 use naivepost::ui;
 use naivepost::ui::cut_suggest_land;
 
-use crate::suite::_f2_14_press_fixture as press_fixture;
-#[allow(unused_imports)]
-// the wire scenario's helpers live in the shared walk-back fixture now
-use press_fixture::retake;
-
 use crate::common;
 use common::settle;
 

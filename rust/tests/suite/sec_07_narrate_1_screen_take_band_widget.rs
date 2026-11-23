@@ -195,7 +195,7 @@ fn round(app: &adw::Application) {
         );
         let dragged = drag_on_band(from_px, to_px).expect("the drag left a live selection");
         assert!(
-            dragged.1 - dragged.0 >= narrate_screen::take_min(),
+            dragged.1 - dragged.0 >= narrate_screen::TAKE_MIN_SECONDS,
             "the dragged span reaches the floor: {:.2} s",
             dragged.1 - dragged.0
         );
@@ -219,7 +219,7 @@ fn round(app: &adw::Application) {
             takes[0]
         );
         assert!(
-            takes[0].1 - takes[0].0 >= narrate_screen::take_min(),
+            takes[0].1 - takes[0].0 >= narrate_screen::TAKE_MIN_SECONDS,
             "and cleaned: {:?}",
             takes[0]
         );
@@ -349,19 +349,19 @@ fn round(app: &adw::Application) {
             "the fit px/s must be high enough that a sub-floor span still travels past the 3 px click slop \
              — got {pps:.2} px/s"
         );
-        let short_seconds = narrate_screen::take_min() * 0.9;
+        let short_seconds = narrate_screen::TAKE_MIN_SECONDS * 0.9;
         let short = short_seconds * pps;
         assert!(
             short > narrate_screen::CLICK_SLOP_PX + 0.5,
             "the short drag must clear the click slop: {short} px at {pps:.2} px/s"
         );
         assert!(
-            short_seconds < narrate_screen::take_min(),
+            short_seconds < narrate_screen::TAKE_MIN_SECONDS,
             "and still be under the floor: {short_seconds:.3} s at {pps:.2} px/s"
         );
         let dragged_short = drag_on_band(60.0, 60.0 + short).expect("even a short drag selects");
         assert!(
-            dragged_short.1 - dragged_short.0 < narrate_screen::take_min(),
+            dragged_short.1 - dragged_short.0 < narrate_screen::TAKE_MIN_SECONDS,
             "the drag is under the floor: {:.3} s at {pps:.2} px/s",
             dragged_short.1 - dragged_short.0
         );

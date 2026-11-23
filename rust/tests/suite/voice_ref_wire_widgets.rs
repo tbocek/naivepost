@@ -7,8 +7,6 @@
 //! One scenario per binary (cwd and XDG are process-wide), one application, one `connect_activate`,
 //! exactly one `#[test]`, in the shape `tests/suite/speak_tts_wire_widgets.rs` uses.
 
-#![allow(dead_code)]
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;

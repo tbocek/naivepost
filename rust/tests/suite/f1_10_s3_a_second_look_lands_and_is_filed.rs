@@ -3,11 +3,8 @@
 //! The first answer takes the later saying out of AFTER ("the network goes", said already as "the network is" inside
 //! BEFORE); the join is asked once more with the reason, the second answer lands, and it is filed marked as a second
 //! look, so the next run applies it without asking anything.
-#![allow(dead_code)]
 
-#[allow(clippy::duplicate_mod)]
-#[path = "join_live_harness.rs"]
-mod harness;
+use crate::suite::join_live_harness as harness;
 
 use crate::suite::joined_answer;
 use harness::*;

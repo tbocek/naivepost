@@ -8,8 +8,6 @@
 //! one binary's tests as parallel threads — two scenarios in one process would overwrite each other's settings
 //! and neither would dial the fake it was handed.
 
-#![allow(dead_code)] // every binary compiles this whole module; a helper it does not call is not a warning here
-
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;

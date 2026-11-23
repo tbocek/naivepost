@@ -58,9 +58,6 @@ fn events_answer(frames: usize) -> String {
 struct Fake {
     url: String,
     asks: std::sync::Arc<Mutex<Vec<ChatAsk>>>,
-    /// Held so the reply outlives the connection threads that read it; no test here changes it.
-    #[allow(dead_code)]
-    answer: std::sync::Arc<Mutex<String>>,
 }
 
 use common::{serve_chat as serve, ChatAsk};
@@ -91,7 +88,6 @@ impl Fake {
         Fake {
             url: format!("http://127.0.0.1:{port}"),
             asks,
-            answer: held,
         }
     }
 
@@ -122,9 +118,6 @@ const HEARTBEAT: f64 = naivepost::text_gate::HEARTBEAT_S;
 
 struct Scene {
     root: PathBuf,
-    /// The scene's own settings folder, kept so a test could re-point the conf if it needed to.
-    #[allow(dead_code)]
-    paths: Paths,
     tools: PathBuf,
     tree: Tree,
 }
@@ -184,12 +177,7 @@ impl Scene {
         // F1.6's marker, so a walk that reaches the frames stage skips them rather than
         // failing over placeholder bytes: describe's own work is what these tests watch.
         std::fs::write(tree.frames_marker(LANE), "0.25|1.0\n").expect("the marker");
-        Scene {
-            root,
-            paths,
-            tools,
-            tree,
-        }
+        Scene { root, tools, tree }
     }
 
     /// Add a second, non-footage source: the microphone heard alongside the video (S1's log line).

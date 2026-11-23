@@ -4,7 +4,6 @@
 
 use std::path::PathBuf;
 
-use naivepost::audit_gaps::silent_survives_entry_rewrite;
 use naivepost::cut::NO_CUT_YET;
 use naivepost::layout::Tree;
 use naivepost::narrate_data::keep_previous;
@@ -242,19 +241,6 @@ fn f4_1_s4_silent_list_survives() {
     // plan_run takes the record by reference and writes nothing: silence survives by construction.
     assert_eq!(narration, before, "plan_run must not mutate the record");
     assert!(narration.is_silent(24.0, 31.0));
-
-    // And the rewrite path itself keeps the markers: entries change, the silent list does not.
-    let new_entries = vec![Entry {
-        s: 0.0,
-        e: 10.0,
-        text: "a freshly written line".to_string(),
-        ..Default::default()
-    }];
-    let kept = silent_survives_entry_rewrite(&narration.silent, &narration.entries, &new_entries);
-    assert_eq!(
-        kept, narration.silent,
-        "the user's own silence decisions are not the model's to drop"
-    );
 }
 
 #[test]
@@ -520,9 +506,6 @@ fn f4_1_s4_fold_keeps_silent() {
         "the user's own silence marker survives a rewrite of every other clip"
     );
     assert_eq!(folded.silent, record.silent);
-    // And the rule the fold leans on says the same thing about the same swap.
-    let kept = silent_survives_entry_rewrite(&record.silent, &record.entries, &folded.entries);
-    assert_eq!(kept, record.silent);
 }
 
 #[test]

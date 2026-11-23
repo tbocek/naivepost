@@ -157,8 +157,7 @@ fn p_policy_narrationrewrite_s5_the_silent_list_is_untouched_either_way() {
     assert_eq!(n, before, "an off pass left everything alone");
     // ... and on alike. The silent marker is the user's decision and outlives a full rewrite of the
     // entries; the prototype rebuilt the list from what the model wrote, which is how a hand-made
-    // "this clip plays its own audio" disappeared (audit_gaps' Defect::SilentListWipe, decided in
-    // F4.1). Here it cannot happen: nothing in this module writes to a Narration.
+    // "this clip plays its own audio" disappeared (decided in F4.1). Here it cannot happen: nothing in this module writes to a Narration.
     let on = rw::clips_to_write(true, &[A, B], &n);
     assert_eq!(
         n, before,
@@ -170,10 +169,6 @@ fn p_policy_narrationrewrite_s5_the_silent_list_is_untouched_either_way() {
     // the clip the person had left to its own audio.
     assert!(!off.contains(&B));
     assert!(!on.contains(&B));
-    assert_eq!(
-        naivepost::audit_gaps::silent_survives_entry_rewrite(&n.silent, &[], &[]),
-        n.silent
-    );
 }
 
 // --- S6: catalogue row and the project file ---------------------------------------------------

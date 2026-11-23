@@ -87,25 +87,17 @@ fn f5_4_s1_narration_lines_beat_their_own_speech() {
 fn f5_4_s1_inserts_freezes_and_silent_video_give_no_cues() {
     assert_eq!(ITEM, "F5.4");
     let words = steady(6);
-    for (source, expected) in [
-        (sub::Source::Insert, "inserted"),
-        (sub::Source::Freeze, "freeze"),
-        (sub::Source::NoVideo, "no video"),
+    for source in [
+        sub::Source::Insert,
+        sub::Source::Freeze,
+        sub::Source::NoVideo,
     ] {
         assert!(
             sub::cues(source, &[], &words, 1.0).is_empty(),
             "{source:?} contributes no cues however many words it carries"
         );
-        let reason = source
-            .no_cues_reason()
-            .unwrap_or_else(|| panic!("{source:?} says why"));
-        assert!(
-            reason.contains(expected),
-            "{reason} should name the {expected}"
-        );
     }
-    // Footage has nothing to explain: its speech is worth reading.
-    assert_eq!(sub::Source::Footage.no_cues_reason(), None);
+    // Footage's speech is worth reading.
     assert!(!sub::cues(sub::Source::Footage, &[], &words, 1.0).is_empty());
 }
 

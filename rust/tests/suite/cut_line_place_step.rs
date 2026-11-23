@@ -9,7 +9,7 @@ use naivepost::preview::{self, Player, Press};
 /// second and clears the selection — the click's outcome, not the clip's.
 #[test]
 fn f2_4_s1_a_press_on_a_track_places_the_line_and_clears_the_selection() {
-    let out = line::click_outcome(12.5, true, false, false, false, false);
+    let out = line::click_outcome_in_row(12.5, true, false, false, false, false, line::PICTURE_ROW);
     assert_eq!(
         out,
         ClickOutcome {
@@ -22,7 +22,7 @@ fn f2_4_s1_a_press_on_a_track_places_the_line_and_clears_the_selection() {
         "a press on the effects row moves the line and clears the selection, and watches nothing"
     );
 
-    let out = line::click_outcome(48.0, true, false, true, false, false);
+    let out = line::click_outcome_in_row(48.0, true, false, true, false, false, line::PICTURE_ROW);
     assert_eq!(out.line_at, 48.0, "the line goes where it was clicked");
     assert!(out.line_moved, "a track press moves the line");
     assert!(out.clears_selection, "and clears the selection");
@@ -51,12 +51,14 @@ fn f2_4_s1_the_scene_in_hand_only_when_the_click_lands_on_its_picture() {
 
     // on_picture, on_scene_picture, playing, sources, gutter: the scene is taken only when
     // both position answers say its picture.
-    let on_scene = line::click_outcome(30.0, true, true, false, true, false);
+    let on_scene =
+        line::click_outcome_in_row(30.0, true, true, false, true, false, line::PICTURE_ROW);
     assert!(
         on_scene.takes_scene,
         "a click on a scene's picture takes that scene"
     );
-    let beside = line::click_outcome(30.0, true, false, false, true, false);
+    let beside =
+        line::click_outcome_in_row(30.0, true, false, false, true, false, line::PICTURE_ROW);
     assert!(
         !beside.takes_scene,
         "a click beside it clears the selection and takes nothing"
@@ -88,7 +90,7 @@ fn f2_4_s1_the_row_is_watched_only_on_the_picture_band_while_nothing_plays_with_
         "a gutter click does nothing"
     );
 
-    let out = line::click_outcome(20.0, true, false, false, true, false);
+    let out = line::click_outcome_in_row(20.0, true, false, false, true, false, line::PICTURE_ROW);
     assert_eq!(
         out.watches,
         Some(line::PICTURE_ROW),
@@ -105,13 +107,22 @@ fn f2_4_s1_the_row_is_watched_only_on_the_picture_band_while_nothing_plays_with_
     assert!(player.transport.playing, "▶ has the recording running");
     // A click between two scenes takes nothing into the hand, so this asserts the watch
     // alone: running (from ▶) it watches no row, paused it watches the picture band.
-    let playing = line::click_outcome(20.0, true, false, player.transport.playing, true, false);
+    let playing = line::click_outcome_in_row(
+        20.0,
+        true,
+        false,
+        player.transport.playing,
+        true,
+        false,
+        line::PICTURE_ROW,
+    );
     assert_eq!(
         playing.watches, None,
         "a press while it plays watches no row"
     );
     assert_eq!(playing.line_at, 20.0, "and still moves the line");
-    let stopped = line::click_outcome(20.0, true, false, false, true, false);
+    let stopped =
+        line::click_outcome_in_row(20.0, true, false, false, true, false, line::PICTURE_ROW);
     assert_eq!(
         stopped.watches,
         Some(line::PICTURE_ROW),
@@ -123,7 +134,7 @@ fn f2_4_s1_the_row_is_watched_only_on_the_picture_band_while_nothing_plays_with_
 /// selection, no watch; its whole job is the row's height.
 #[test]
 fn f2_4_s1_a_gutter_click_moves_no_line_and_touches_no_selection() {
-    let out = line::click_outcome(37.0, true, false, true, true, true);
+    let out = line::click_outcome_in_row(37.0, true, false, true, true, true, line::PICTURE_ROW);
     assert_eq!(
         out,
         ClickOutcome {

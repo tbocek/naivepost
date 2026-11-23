@@ -1,11 +1,7 @@
 //! F4.4 S1 over a socket: with no reference on disk the line is refused BEFORE any request goes out.
 //! One scenario per binary (`XDG_CONFIG_HOME` and cwd are process-wide) — see the harness.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use harness::*;
 

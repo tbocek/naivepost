@@ -57,20 +57,7 @@ pub enum Source {
     NoVideo,
 }
 
-impl Source {
-    /// Why this clip contributes nothing, in the words a log would use. `None` for footage, which always has
-    /// its speech to offer.
-    pub fn no_cues_reason(self) -> Option<&'static str> {
-        match self {
-            Source::Footage => None,
-            Source::Insert => {
-                Some("an inserted sound or picture says nothing the words of the session said")
-            }
-            Source::Freeze => Some("a freeze holds one frame and no speech"),
-            Source::NoVideo => Some("a clip with no video has no picture to caption"),
-        }
-    }
-}
+impl Source {}
 
 /// S1: the cues a clip contributes — its narration lines if it has any, else (footage only) its own speech.
 pub fn cues(source: Source, lines: &[Entry], words: &[Word], rate: f64) -> Vec<Cue> {

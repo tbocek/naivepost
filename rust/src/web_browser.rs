@@ -109,12 +109,6 @@ pub fn dump_with(browser: &std::path::Path, url: &str, budget: Duration) -> Resu
     })
 }
 
-/// [`dump_with`] with the browser resolved from the settings box — the door the tool closures use.
-pub fn dump(setting: &str, url: &str, budget: Duration) -> Result<String, String> {
-    let browser = firefox_path(setting)?;
-    dump_with(&browser, url, budget)
-}
-
 pub const RESULTS_SCRIPT: &str = r#"JSON.stringify(Array.from(document.querySelectorAll('a[data-testid="result-title-a"], a.result__a')).map(a => {
   const root = a.closest('article') || a.closest('[data-testid="result"]') || a.closest('.result') || a.closest('.result__body') || a.parentElement;
   const snip = root && (root.querySelector('[data-result="snippet"]') || root.querySelector('span[data-testid="result-snippet"]') || root.querySelector('.result__snippet'));

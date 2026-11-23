@@ -45,7 +45,6 @@ fn none(_: f64) -> Option<&'static Edges> {
 /// deliberately catalogued twice in this tree (`P.eng.minPieceSeconds` has a Prepare row and a Cut-page
 /// row), so a strict helper would trip on sibling ids named below. This round's own single-row check is
 /// done explicitly in s1.
-#[allow(dead_code)]
 /// S1: `P.eng.wordPadSeconds` = 0.08, held by `edges::WORD_PAD`, catalogued once under the family §10
 /// files it in.
 #[test]

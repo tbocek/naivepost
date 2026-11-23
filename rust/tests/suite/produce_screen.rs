@@ -286,21 +286,15 @@ fn sec_08_produce_1_screen_s11b_the_four_fields_are_stored_verbatim() {
 #[test]
 fn sec_08_produce_1_screen_s7_thumbnail_text_overlay_editor() {
     assert_eq!(ITEM, "sec_08_produce_1_screen");
-    // §A: the title band defaults across the top of the picture, on its own.
-    assert_eq!(ps::TITLE_BOX_DEFAULT, (0.5, 0.25, 1.0, 0.4));
-    let mut publish = Publish::default();
+    // §A: the title band defaults across the top of the picture, on its own: a project with none stored reads the
+    // default box.
+    let publish = Publish::default();
     assert_eq!(publish.title_box, None);
-    let (cx, cy, wf, hf) = ps::TITLE_BOX_DEFAULT;
-    publish.title_box = Some(project::TitleBox { cx, cy, wf, hf });
-    let box_ = publish.title_box.unwrap();
+    let box_ = publish.title_box.unwrap_or_default();
     assert_eq!((box_.cx, box_.cy, box_.wf, box_.hf), (0.5, 0.25, 1.0, 0.4));
 
-    // §A's overlay geometry: 200 px picture, min box 28, snap 10, ✎ chip 22.
-    assert_eq!(ps::OVERLAY_EDGE_PX, 200.0);
-    assert_eq!(
-        (ps::OVERLAY_MIN_PX, ps::OVERLAY_SNAP_PX, ps::OVERLAY_CHIP_PX),
-        (28.0, 10.0, 22.0)
-    );
+    // §A's overlay geometry: min box 28, snap 10.
+    assert_eq!((ps::OVERLAY_MIN_PX, ps::OVERLAY_SNAP_PX), (28.0, 10.0));
     assert!(ps::box_is_too_small(27.0, 100.0));
     assert!(ps::box_is_too_small(100.0, 27.0));
     assert!(!ps::box_is_too_small(28.0, 28.0));

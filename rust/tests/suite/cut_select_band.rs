@@ -180,44 +180,44 @@ fn f2_6_s2_a_press_on_the_band_knows_which_part_it_lands_on() {
     );
     // A band from 100 px to 200 px at the zoom in hand.
     assert_eq!(
-        sel::part_at(94.0, 100.0, 200.0),
+        sel::part_at_reach(94.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::Start,
         "the grip's outer edge"
     );
     assert_eq!(
-        sel::part_at(106.0, 100.0, 200.0),
+        sel::part_at_reach(106.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::Start,
         "its inner edge"
     );
     assert_eq!(
-        sel::part_at(194.0, 100.0, 200.0),
+        sel::part_at_reach(194.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::End,
         "the far grip's inner edge"
     );
     assert_eq!(
-        sel::part_at(206.0, 100.0, 200.0),
+        sel::part_at_reach(206.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::End,
         "and its outer"
     );
     assert_eq!(
-        sel::part_at(150.0, 100.0, 200.0),
+        sel::part_at_reach(150.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::Middle,
         "the middle moves the band"
     );
     assert_eq!(
-        sel::part_at(93.0, 100.0, 200.0),
+        sel::part_at_reach(93.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::Outside,
         "clear left starts a new selection"
     );
     assert_eq!(
-        sel::part_at(207.0, 100.0, 200.0),
+        sel::part_at_reach(207.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::Outside,
         "and clear right does too"
     );
 
     // A band narrower than two grips: the press can only mean one thing, and it is not "move".
     assert_eq!(
-        sel::part_at(103.0, 100.0, 104.0),
+        sel::part_at_reach(103.0, 100.0, 104.0, sel::GRIP_PX),
         sel::Part::Start,
         "an end wins over the middle"
     );

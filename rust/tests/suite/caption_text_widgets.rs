@@ -239,8 +239,7 @@ fn f3_4_s1_pressing_text_arms_and_the_camera_stays_up(app: &adw::Application) {
     );
     assert!(
         !panel_after.has_css_class("zoom-camera-down"),
-        "and specifically is NOT set: fx_text::camera_layer_stays_up() == {}",
-        fx_text::camera_layer_stays_up()
+        "and specifically is NOT set"
     );
     assert_eq!(
         rect_after.opacity(),

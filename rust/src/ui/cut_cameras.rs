@@ -12,8 +12,7 @@ use crate::cut_cam;
 use crate::cut_fold;
 use crate::cut_hear;
 use crate::cut_verbs::{self, Badge};
-#[allow(unused_imports)]
-use crate::ui::cut_folds::{press_row_cross, CROSS_GLYPH};
+use crate::ui::cut_folds::CROSS_GLYPH;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::cut_verb_press::press_badge;
 use crate::ui::window::{

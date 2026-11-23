@@ -80,12 +80,6 @@ impl Fake {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
-
-    /// How many asks arrived, without waiting.
-    #[allow(dead_code)]
-    fn count(&self) -> usize {
-        self.asks.lock().expect("the record lock").len()
-    }
 }
 
 /// The §3 patience ladder divided by 1000 (5 s → 5 ms). A walk that dials a server which never answers
@@ -101,9 +95,6 @@ fn scale_the_waits() {
 /// events for the deck, and a settings folder naming its own fake LLM.
 struct Scene {
     root: PathBuf,
-    /// The scene's own settings folder, kept so a test could re-point the conf if it needed to.
-    #[allow(dead_code)]
-    paths: Paths,
     tree: Tree,
 }
 
@@ -181,7 +172,7 @@ impl Scene {
             },
         ];
         textfmt::write_events(&events, &tree.events_tsv(DECK)).expect("events.tsv");
-        Scene { root, paths, tree }
+        Scene { root, tree }
     }
 
     /// Name the microphone the narrator's row: its words go to `commentary.fixed.tsv` (S4) and its lane

@@ -151,24 +151,6 @@ pub(crate) fn even(side: u32) -> u32 {
 
 // ---- S5: Words on the thumbnail ---------------------------------------------------
 
-pub const WORDS_DIALOG: &str = "Words on the thumbnail";
-
-/// Its hint: one line, resized to fill the box, so a longer line comes out smaller.
-pub const WORDS_DIALOG_TIP: &str =
-    "Printed to fill the box you marked — a longer line comes out smaller.";
-
-/// Why the box stops on a line: words that run off the picture are words a player crops or its controls cover.
-pub const WORDS_SNAP_TIP: &str =
-    "The box snaps to a grid, and back inside the picture when it would leave it.";
-
-/// The preview is drawn with the export's text, width and position, not sd.cpp's; the model writes no letters.
-pub const WORDS_PREVIEW_TIP: &str =
-    "The same text, width and position as the exported picture — this is what \
-will be printed, over the drawn image.";
-
-pub const WORDS_PLACEMENT: &str =
-    "Printed over the drawn one — the machine never re-asks the model to write them";
-
 /// The box a press starts with when the project has none: the lower third ([`crate::fx_text::LOWER_THIRD`]).
 pub const fn words_box() -> TitleBox {
     let lower = crate::fx_text::LOWER_THIRD;

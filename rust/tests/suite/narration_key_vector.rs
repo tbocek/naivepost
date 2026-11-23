@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! §4's key tail: `<emotion or 8-float vector>`. A weighted tag is worth its eight floats — the same
 //! mapping that decides what the engine is sent (`narrate_tts::options`) — so a moved named-tag→vector
 //! recipe moves a take's identity instead of serving an old performance under a new intent. A bare tag
@@ -24,9 +22,7 @@ use common::{
     hold_last_window, narrate_button as button, release_last_window, settle, status_text,
 };
 
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 use harness::{wav_bytes, FakeAudio, Script};
 
 fn entry(emotion: &str) -> Entry {

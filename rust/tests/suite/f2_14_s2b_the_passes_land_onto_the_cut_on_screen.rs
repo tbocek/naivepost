@@ -29,9 +29,7 @@ use press_fixture::{point_llm_at, retake, tool_turn, words_cut, Fixture};
 use crate::common;
 use common::{cut_button, settle, status_text, wait_until};
 
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 static RAN: AtomicBool = AtomicBool::new(false);
 
