@@ -265,21 +265,30 @@ fn f5_4_s1_an_empty_cue_extends_the_previous() {
 #[test]
 fn f5_4_s2_the_produced_clock_moves_every_cue() {
     assert_eq!(ITEM, "F5.4");
-    let cues = vec![cue(0.0, 1.0, "first"), cue(2.0, 3.0, "second")];
+    let cues = [cue(0.0, 1.0, "first"), cue(2.0, 3.0, "second")];
 
     // The second clip's cues start where the first's produced length ended — `produced_clocks` gives that
     // offset, and this is the same arithmetic for one clip.
-    let on_clock = sub::on_clock(&cues, 20.0, 1.0);
+    let on_clock = cues
+        .iter()
+        .map(|cue| sub::cue_on_clock(cue, 20.0, 1.0))
+        .collect::<Vec<_>>();
     assert_eq!((on_clock[0].s, on_clock[1].s), (20.0, 22.0));
 
     // At 2× the clip is half as long, so its cues are half as far apart and half as long: what was said at
     // recording second 2 is on screen a second after the clip starts.
-    let sped = sub::on_clock(&cues, 10.0, 2.0);
+    let sped = cues
+        .iter()
+        .map(|cue| sub::cue_on_clock(cue, 10.0, 2.0))
+        .collect::<Vec<_>>();
     assert_eq!((sped[0].s, sped[0].e), (10.0, 10.5));
     assert_eq!((sped[1].s, sped[1].e), (11.0, 11.5));
 
     // A clip later in the video keeps its cues behind the clips before it, and text/placement survive.
-    let last = sub::on_clock(&cues, 61.5, 1.0);
+    let last = cues
+        .iter()
+        .map(|cue| sub::cue_on_clock(cue, 61.5, 1.0))
+        .collect::<Vec<_>>();
     assert_eq!(last[1].s, 63.5);
     assert_eq!(last[1].text, "second");
     let placed = sub::Cue {
@@ -288,7 +297,7 @@ fn f5_4_s2_the_produced_clock_moves_every_cue() {
         text: "top line".into(),
         pos: "top".into(),
     };
-    assert_eq!(sub::on_clock(&[placed], 5.0, 1.0)[0].pos, "top");
+    assert_eq!(sub::cue_on_clock(&placed, 5.0, 1.0).pos, "top");
 }
 
 #[test]
@@ -523,8 +532,7 @@ fn f5_4_s3_the_message_and_its_tools() {
     assert_eq!(wrapped.lines().count(), 1, "{wrapped}");
     assert!(wrapped.contains("the first row / the second"), "{wrapped}");
 
-    // §3.10: thinking off, and the two tools — one call per line rather than an answer to be parsed.
-    const { assert!(sub::THINKING_OFF) };
+    // §3.10: the two tools — one call per line rather than an answer to be parsed.
     assert_eq!(sub::TOOLS, ["translate_line", "finish"]);
 }
 

@@ -190,13 +190,8 @@ fn f3_6_s3_the_form() {
         fx_volume::max_percent(),
         fx_record::gain_ceiling() * 100.0,
     );
-    assert_eq!(
-        fx_volume::VOLUME_HELP,
-        "up to 1000 for a passage recorded too quietly to hear \u{2014} though a passage lifted that far brings its \
-         hiss up with it"
-    );
     assert!(
-        fx_volume::VOLUME_HELP.contains("1000"),
+        fx_volume::VOLUME_HELP_FULL.contains("up to 1000"),
         "the ceiling is stated where the field is filled in"
     );
 
@@ -206,10 +201,6 @@ fn f3_6_s3_the_form() {
         "how loud these seconds are played, against how they were recorded. 100 is untouched, 50 half as loud, 0 \
          silent, and up to 1000 for a passage recorded too quietly to hear \u{2014} though a passage lifted that far \
          brings its hiss up with it"
-    );
-    assert!(
-        fx_volume::VOLUME_HELP_FULL.ends_with(fx_volume::VOLUME_HELP),
-        "one tooltip, the longer one"
     );
 
     // Fade in: nought is explained rather than forbidden, because the ramp exists precisely because a step is a click.

@@ -62,9 +62,6 @@ pub fn stale_mark(unwritten_clips: usize, lines_off_cut: usize) -> String {
     parts.join(", ")
 }
 
-/// The transcript row of the tooltip: the ±4 s rule quoted with its number (§10). No lines at all moves the row to the main line (a missing input).
-pub const CONTEXT_WINDOW_ID: &str = "P.machine.narrationContextSeconds";
-
 pub fn timeline_line(lines: usize) -> Option<String> {
     if lines == 0 {
         return None;

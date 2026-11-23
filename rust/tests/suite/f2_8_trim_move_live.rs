@@ -20,7 +20,6 @@ use naivepost::cut_trim::{self, Border};
 use naivepost::shell::Page;
 use naivepost::timeline::Recording;
 use naivepost::ui;
-use naivepost::ui::cut_trim_press;
 
 use crate::common;
 use common::{fixture_dir, hold_last_window, release_last_window, settle};
@@ -139,7 +138,7 @@ fn f2_8_s1_a_trim_survives_reopen(app: &adw::Application) {
     let landed = ui::press_trim_border(&window, 0, Border::Start, 1.25);
     // S1's other half, measured where it is decided: the second the picture must show is the second the CUT
     // holds after the write, not the pixel the pointer happened to reach.
-    let edge = cut_trim_press::edge_second(0, Border::Start);
+    let edge = ui::window_preview::newest_review_cut().segs[0].s;
     assert!(
         (edge - landed).abs() < 1e-9,
         "the edge the picture must show is the edge the cut holds, not the pixel the pointer reached: {edge} vs {landed}"
@@ -163,8 +162,8 @@ fn f2_8_s1_a_trim_survives_reopen(app: &adw::Application) {
 /// S1 ("picture scrubs live (throttled)"): the running picture is re-seeked at most once per
 /// `cut_trim::SCRUB_MS`, so a drag that fires an update per mouse-move event does not spend one accurate seek
 /// — and one pipeline flush — per pixel. The throttle is the whole of S1's "live" rule that lives in `src` as
-/// a pure decision, so it is checked here as one; what the seek is pointed AT is `edge_second`, asserted in
-/// [`f2_8_s1_a_trim_survives_reopen`] against the seconds the cut actually holds.
+/// a pure decision, so it is checked here as one; what the seek is pointed AT is the edge the cut holds, asserted in
+/// [`f2_8_s1_a_trim_survives_reopen`].
 #[test]
 fn f2_8_s1_a_live_scrub_is_offered_at_most_one_seek_per_scrub_window() {
     let first = cut_trim::scrubs(None, 50);

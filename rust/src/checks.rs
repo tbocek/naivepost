@@ -548,10 +548,6 @@ impl TestRow {
         self.phase = Phase::Finished(verdict);
     }
 
-    pub fn spinning(&self) -> bool {
-        matches!(self.phase, Phase::Running)
-    }
-
     pub fn mark(&self) -> Option<char> {
         match &self.phase {
             Phase::Finished(Ok(_)) => Some('✓'),

@@ -1,7 +1,7 @@
 //! §07-narrate#5-rules, the four clauses this round closed, each pinned through the module that owns it.
 //!
-//! * the run bar is the preview's transport only once the preview **started** — the rule is
-//!   [`naivepost::narrate_rules::bar_serves_the_preview`], but what a person sees is the icon
+//! * the run bar is the preview's transport only once the preview **started** — the transport's `started`, but
+//!   what a person sees is the icon
 //!   [`naivepost::run::controls`] paints from what the page published, so both halves are checked and the
 //!   page's own publication is driven through the ⏹ door;
 //! * a voice not on offer leaves the picker **empty** rather than pointing at the wrong speaker —
@@ -41,7 +41,7 @@ static RAN_BAR: AtomicBool = AtomicBool::new(false);
 fn sec_07_narrate_5_rules_the_bar_follows_the_page_only_once_the_preview_started() {
     // Never cued: ▶ stays the step's button and ⏹ has nothing to end.
     let idle = Transport::default();
-    assert!(!rules::bar_serves_the_preview(idle));
+    assert!(!(idle).started);
     assert_eq!(
         run::controls(&None, run::transport_for(Page::Narrate, idle)).icon,
         run::PLAY_ICON,
@@ -54,7 +54,7 @@ fn sec_07_narrate_5_rules_the_bar_follows_the_page_only_once_the_preview_started
         playing: true,
         started: true,
     };
-    assert!(rules::bar_serves_the_preview(playing));
+    assert!((playing).started);
     assert_eq!(
         run::controls(&None, run::transport_for(Page::Narrate, playing)).icon,
         run::PAUSE_ICON,
@@ -66,7 +66,7 @@ fn sec_07_narrate_5_rules_the_bar_follows_the_page_only_once_the_preview_started
         playing: false,
         started: true,
     };
-    assert!(rules::bar_serves_the_preview(cued));
+    assert!((cued).started);
     assert!(run::controls(&None, run::transport_for(Page::Narrate, cued)).stop_sensitive);
 }
 
@@ -428,7 +428,7 @@ fn run_bar_follows_the_page(app: &adw::Application) {
     let window = narrate_window(app, &footage_project());
     // Fresh window: the slot exists (the page registered it) but says the preview never started.
     assert!(
-        !rules::bar_serves_the_preview(ui::preview_player().transport),
+        !(ui::preview_player().transport).started,
         "a Narrate window nobody has played leaves ▶ as the step's button"
     );
     assert!(
@@ -481,7 +481,7 @@ fn run_bar_follows_the_page(app: &adw::Application) {
         "▶ played the cut (or this check proves nothing)"
     );
     assert!(
-        rules::bar_serves_the_preview(ui::preview_player().transport),
+        (ui::preview_player().transport).started,
         "once the preview started the bar answers for it"
     );
     // §1's transport "▶/⏸": the page's own button says the same as the bar.
@@ -503,7 +503,7 @@ fn run_bar_follows_the_page(app: &adw::Application) {
     let after = ui::preview_player().transport;
     assert!(!after.playing, "⏹ stopped both players");
     assert!(
-        !rules::bar_serves_the_preview(after),
+        !(after).started,
         "and ⏹ ENDS the preview: the bar goes back to the step rather than serving a dead preview"
     );
     assert!(

@@ -634,14 +634,9 @@ fn sec_06_effects_7_rules_s19_a_path_with_a_question_mark_is_not_a_file() {
         "{asset:?}: the query is not part of the file"
     );
 
-    let pairs = seg
-        .insert_query()
-        .expect("the query survives as parameters");
-    assert_eq!(
-        pairs,
-        vec![("title".to_string(), "Hi%3F".to_string())],
-        "values verbatim"
-    );
+    // The query survives as parameters, each value read back as it was typed.
+    let pairs = cut_cards::split_path(&seg.ins).args;
+    assert_eq!(pairs, vec![("title".to_string(), "Hi?".to_string())]);
 
     // And a value cannot become a second parameter, or a second file.
     let escaped = cut_cards::esc("A?B&C=D");

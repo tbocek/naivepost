@@ -312,9 +312,6 @@ pub const FADE_OUT_HELP: &str =
 pub const CURVE_HELP: &str =
     "the shape both fades travel in. Ease in-out starts gently, is quickest in the middle and settles; Linear goes at one speed";
 
-/// F3.1 S4: the form's footer, read off `spec/img/06-zoom.png` (§A.1 does not spell it).
-pub const FORM_FOOTER: &str = "Kept as you type \u{2014} \u{21b6} Undo takes the whole edit back.";
-
 /// F3.1 S2 → S3: the form a finished drag opens, carrying every default §S3 gives rather than a blank sheet.
 ///
 /// The box arrives in picture pixels and leaves as source fractions ([`to_fractions`], kept inside by [`keep_inside`]). `at` is the arm's line, the length

@@ -229,67 +229,6 @@ pub fn clock_line(session: f64, cut_at: f64, length: f64) -> String {
     )
 }
 
-/// What a leading tag means. A placement is a caption (the viewer reads it) and not an emotion; an enum because both cannot be true.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BoxRole {
-    None,
-    Caption,
-    Emotion,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct BoxText {
-    pub body: String,
-    pub tag: String,
-    pub at: Option<f64>,
-    pub role: BoxRole,
-}
-
-/// §1 (`[emotion] words`, `[top|center|bottom] words`; the tag may carry `@N`). The five placement spellings are inventory §B.4's, `centre` and `middle` included.
-pub fn parse_box(text: &str) -> BoxText {
-    let trimmed = text.trim_start();
-    let mut parsed = BoxText {
-        body: text.to_string(),
-        tag: String::new(),
-        at: None,
-        role: BoxRole::None,
-    };
-    if !trimmed.starts_with('[') {
-        return parsed;
-    }
-    let Some(end) = trimmed.find(']') else {
-        return parsed;
-    };
-    let raw = &trimmed[1..end];
-    parsed.body = trimmed[end + 1..].trim_start().to_string();
-
-    let (tag, at) = match raw.rfind('@') {
-        Some(at_sign) => {
-            let seconds = raw[at_sign + 1..].trim().parse::<f64>().ok();
-            match seconds {
-                Some(seconds) => (raw[..at_sign].trim(), Some(seconds)),
-                None => (raw, None),
-            }
-        }
-        None => (raw, None),
-    };
-    parsed.tag = tag.to_string();
-    parsed.at = at;
-
-    let first = tag.split('=').next().unwrap_or("").trim().to_lowercase();
-    let placement = matches!(
-        first.as_str(),
-        "top" | "center" | "centre" | "middle" | "bottom"
-    );
-    if placement {
-        parsed.role = BoxRole::Caption;
-        parsed.tag = String::new();
-    } else if !tag.is_empty() {
-        parsed.role = BoxRole::Emotion;
-    }
-    parsed
-}
-
 /// The box as the page writes it back (§1: `write-only: the time field owns the number`); `@N` is dropped though [`parse_box`] reads it.
 pub fn write_box(entry: &Entry) -> String {
     let tag = if !entry.pos.is_empty() {

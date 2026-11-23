@@ -142,16 +142,11 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s2_vali
     assert_eq!(at, vec![1.0, 4.0, 1.0]);
 
     // §6's "with tools, these are finish's answers": a reply is refused before anything is written, so the
-    // faults above are all a caller can get. entry_at keeps a placement the model gave and defaults to the
-    // clip's head when it gave none.
-    assert_eq!(
-        reply::entry_at(&entry(0.0, 10.0, 2.5, "placed"), &seg(0.0, 10.0)),
-        2.5
-    );
-    assert_eq!(
-        reply::entry_at(&entry(0.0, 10.0, 0.0, ""), &seg(0.0, 10.0)),
-        0.0
-    );
+    // faults above are all a caller can get. A placement the model gave is kept inside the clip, never on its last
+    // second, and none is the clip's head.
+    assert_eq!(pass::at_offset(2.5, 10.0), 2.5);
+    assert_eq!(pass::at_offset(0.0, 10.0), 0.0);
+    assert_eq!(pass::at_offset(12.0, 10.0), 9.0);
 }
 
 // ---- s3: the Inputs tooltip names its inputs -------------------------------------

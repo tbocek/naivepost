@@ -32,7 +32,10 @@ fn f0_13_s1_a_test_reads_what_is_typed_and_spins_before_it_answers() {
         row.typed, "http://box:8080/v1",
         "S1: the value in the box at the press is the value tested"
     );
-    assert!(row.spinning(), "S1: the spinner shows while it waits");
+    assert!(
+        matches!(row.phase, checks::Phase::Running),
+        "S1: the spinner shows while it waits"
+    );
     assert_eq!(
         row.mark(),
         None,
@@ -46,7 +49,7 @@ fn f0_13_s1_a_test_reads_what_is_typed_and_spins_before_it_answers() {
     );
 
     row.finish(Ok("qwen answered in 1.5 s: \"ok\"".to_string()));
-    assert!(!row.spinning());
+    assert!(!matches!(row.phase, checks::Phase::Running));
     assert_eq!(row.mark(), Some('✓'));
     assert_eq!(
         row.tooltip().as_deref(),

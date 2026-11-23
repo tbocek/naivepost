@@ -94,14 +94,6 @@ pub fn cut_points(wanted: &[f64], silences: &[(f64, f64)], tolerance: f64) -> Ve
         .collect()
 }
 
-pub fn web_available(firefox: &str, flatpak: bool) -> bool {
-    if flatpak {
-        return false;
-    }
-    let firefox = firefox.trim();
-    !firefox.is_empty() && !firefox.eq_ignore_ascii_case("off")
-}
-
 pub fn tools_refused(error: &str) -> bool {
     let lower = error.to_ascii_lowercase();
     if lower.contains("stop") || lower.contains("end of turn") {

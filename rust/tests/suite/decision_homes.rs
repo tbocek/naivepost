@@ -208,11 +208,7 @@ fn sec_11_flow_index_5_where_each_kind_of_decision_lives_directive_a_s2_policy_i
         "P.policy.markingPass",         // what runs at all
         "P.policy.reviewPadSeconds",    // P.policy.reviewPadSeconds
     ] {
-        assert_eq!(
-            homes::home_of(id),
-            Some(Home::Policy),
-            "{id} is policy"
-        );
+        assert_eq!(homes::home_of(id), Some(Home::Policy), "{id} is policy");
         // …and `params` agrees with the router, so the two prefix tables cannot drift apart.
         assert_eq!(params::family(id), Family::Policy, "{id}'s family");
     }
@@ -228,11 +224,7 @@ fn sec_11_flow_index_5_where_each_kind_of_decision_lives_directive_a_s3_wording_
         "§11-flow-index#5-where-each-kind-of-decision-lives-directive-a"
     );
     for key in prompts::KEYS {
-        assert_eq!(
-            homes::home_of(key),
-            Some(Home::Prompt),
-            "{key} is wording"
-        );
+        assert_eq!(homes::home_of(key), Some(Home::Prompt), "{key} is wording");
     }
     // tools.md sits in prompts/ but is tool descriptions, not a prompt — and being a bare word with
     // no prefix rule to catch it, it names no home at all rather than borrowing one.
@@ -392,10 +384,7 @@ fn sec_11_flow_index_5_where_each_kind_of_decision_lives_directive_a_s6_every_kn
     // A `P.unknown.*` id inherits Engineering: §10 has no section for that prefix, so there is no
     // home that could claim it. That is why a new home means spelling a new prefix in §10 first —
     // until then every unsectioned value falls to the one kind that needs no section.
-    assert_eq!(
-        homes::home_of("P.unknown.thing"),
-        Some(Home::Engineering)
-    );
+    assert_eq!(homes::home_of("P.unknown.thing"), Some(Home::Engineering));
     assert_eq!(
         params::family("P.unknown.thing"),
         Family::Other,

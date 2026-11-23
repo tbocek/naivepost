@@ -324,9 +324,8 @@ fn sec_06_effects_2_the_lane_and_the_preview_s6_playing_preview() {
 /// §06-effects#2-the-lane-and-the-preview — `the two 1× sound answers cannot be previewed`, and `mute` can.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s8_two_one_x_answers_cannot_be_previewed() {
-    // fx_record's own list of answers, so this cannot drift from §06#1.
-    assert_eq!(fx_record::SND_ANSWERS, ["pitch", "own", "scene", "mute"]);
-    for answer in fx_record::SND_ANSWERS {
+    // §06#1's answers.
+    for answer in ["pitch", "own", "scene", "mute"] {
         let can = lane::previewable_sound(answer);
         assert_eq!(can, !matches!(answer, "own" | "scene"), "{answer}");
     }

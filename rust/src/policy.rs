@@ -6,7 +6,6 @@
 
 use crate::project::{CutMode, Field, MarkingPass, Origin, Policy};
 use crate::prompts;
-use crate::tool_loop;
 use crate::tools::Tool;
 
 /// The prompt the derivation asks with; its thinking flag is read from [`prompts`] (`prompts::thinking("policy") == false`).
@@ -250,12 +249,6 @@ pub fn request(context: &str) -> DerivationRequest {
         thinking: prompts::thinking(PROMPT),
         tools: crate::tools::policy_tools(),
         context: context.to_string(),
-    }
-}
-
-impl DerivationRequest {
-    pub fn tool_schemas(&self) -> Vec<serde_json::Value> {
-        tool_loop::schemas(&self.tools, &|_| None)
     }
 }
 

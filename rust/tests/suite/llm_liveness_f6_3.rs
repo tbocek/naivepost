@@ -49,9 +49,8 @@ fn f6_3_s1_a_streamed_call_is_given_up_for_silence_not_for_length() {
         !matches!(before, live::Poll::GaveUp { .. }),
         "{before:?} at 4m45s"
     );
-    // The next poll is 15 s later and it is the one that ends the call: POLL_SECONDS is what catches a stall on
-    // the bound rather than up to a minute after it.
-    assert_eq!(live::POLL_SECONDS, 15);
+    // The next poll is 15 s later and it is the one that ends the call: a poll every quarter of the heartbeat is
+    // what catches a stall on the bound rather than up to a minute after it.
     let given_up = watch.poll(300);
     let live::Poll::GaveUp { log, blame } = given_up else {
         panic!("5m0s of silence must end it: {given_up:?}")

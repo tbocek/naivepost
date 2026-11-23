@@ -19,11 +19,6 @@ pub fn batches(count: usize) -> Vec<(u32, u32)> {
     ranges
 }
 
-pub const KEEP_SWEARING_DEFAULT: bool = true;
-
-pub const CLEANING_RULE: &str = "Clean the words as a subtitler would: no ehm, no ehh, no stutters \
-                                (\"I I\" is \"I\"), no repeated words, sentence case, the swearing kept.";
-
 pub fn clip_line(n: u32, length: f64) -> String {
     format!("CLIP {n}: {length:.1} s long")
 }

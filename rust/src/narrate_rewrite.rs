@@ -2,11 +2,6 @@
 
 use crate::narration::Narration;
 
-/// `P.policy.narrationRewrite`, off: ▶ writes only the clips that have no line. Kept as a named
-/// constant so the default is stated where the rule reads it; the project's own default
-/// ([`crate::project::Policy::default`]) must agree with it, which `p_policy_narrationrewrite_s1` pins.
-pub const REWRITE_DEFAULT: bool = false;
-
 /// The clips this ▶ writes a line for.
 pub fn clips_to_write(
     rewrite: bool,

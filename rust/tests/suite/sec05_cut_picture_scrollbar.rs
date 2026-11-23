@@ -8,7 +8,6 @@
 use adw::prelude::*;
 use gtk4 as gtk;
 use naivepost::cut;
-use naivepost::cut_screen;
 use naivepost::shell::Page;
 use naivepost::ui;
 
@@ -111,7 +110,7 @@ fn check_the_bar_is_hidden_while_everything_fits(app: &adw::Application) {
         "a {total} px tape in a {view} px view fits: the bar stays hidden"
     );
     assert!(
-        !cut_screen::scrollbar_shown(total, view),
+        naivepost::ui::cut_view::fits(total, view),
         "the driver agrees: no bar needed"
     );
     let bar = bar(&window);
@@ -132,7 +131,7 @@ fn check_the_bar_appears_when_the_session_stops_fitting(app: &adw::Application) 
         "{total} px of tape will not fit a {view} px view at any zoom"
     );
     assert!(
-        cut_screen::scrollbar_shown(total, view),
+        !naivepost::ui::cut_view::fits(total, view),
         "{total} px of tape in a {view} px view needs a bar"
     );
     // And deepening the zoom with the toolbar's + keeps it shown: the tape only gets longer.
@@ -143,7 +142,7 @@ fn check_the_bar_appears_when_the_session_stops_fitting(app: &adw::Application) 
         settle();
         let (total, view) = extents(&window);
         assert!(
-            cut_screen::scrollbar_shown(total, view),
+            !naivepost::ui::cut_view::fits(total, view),
             "a deeper zoom never hides the bar"
         );
     }
@@ -190,10 +189,10 @@ fn check_the_bar_appears_when_the_session_stops_fitting(app: &adw::Application) 
     let bar_px = ui::cut_view::gear_px_for_test();
     if let Some(per_px) = ui::cut_view::drag_gear(total, view, bar_px) {
         assert!(
-            (view / per_px - cut_screen::SCROLLBAR_DRAG_PX).abs() <= 1.0,
+            (view / per_px - naivepost::ui::cut_view::DRAG_PER_SCREENFUL_PX).abs() <= 1.0,
             "a geared drag crosses one screenful in {} px, not {}",
             view / per_px,
-            cut_screen::SCROLLBAR_DRAG_PX
+            naivepost::ui::cut_view::DRAG_PER_SCREENFUL_PX
         );
     }
     RAN_SHOWN.store(true, std::sync::atomic::Ordering::SeqCst);

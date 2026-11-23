@@ -4,7 +4,7 @@
 //! (§02-services#1), it dials through [`crate::server_leg`] so each trip leaves its timed `requests.tsv` row (§09 §10), and hands answers to `narrate_tts::speak_line`.
 //!
 //! - [`health`] — S2: `GET /health`, then `GET /v1/models` (health alone green-lights a server with only step-1 models); verdict in `checks::tts_endpoint_verdict`.
-//! - [`upload_reference`] — S3: `POST /v1/ui/upload` of `narrate/voice_ref.wav`, for EVERY line (`bodies::VOICE_REF_REUPLOADED_EVERY_LINE`): a server path dies with a restart.
+//! - [`upload_reference`] — S3: `POST /v1/ui/upload` of `narrate/voice_ref.wav`, for EVERY line: a server path dies with a restart.
 //! - [`post_speech`] — S4/S5: `POST /v1/audio/speech`, answering `(status, bytes)`.
 //!
 //! A down server answers `Err` naming that server and the address tried, never `Ok` with nothing.

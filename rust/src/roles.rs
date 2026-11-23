@@ -3,7 +3,6 @@
 //! The table of fourteen jobs: who answers each, whether the model thinks first, whether it gets the web, and what its answer may change. Lookups and small rules;
 //! no socket or file is read here (calls belong to §6's client, prompts to §3).
 
-use crate::project::{CutMode, MarkingPass};
 use crate::services::{AudioTask, Server};
 
 /// The diarization window ladder, biggest first (measured: 90 passes, 150 fails).
@@ -129,19 +128,6 @@ pub fn audio_task(job: Job) -> Option<AudioTask> {
 pub fn vision_batches(frames: usize) -> usize {
     let per_call = VISION_FRAMES_PER_CALL as usize;
     frames / per_call + usize::from(!frames.is_multiple_of(per_call))
-}
-
-/// Whether this job runs under this project's policy (§5, `P.policy.markingPass` and
-/// `P.policy.cutMode`).
-///
-/// joins only runs under the joins marking pass, retakes under retakes, the model cut under the model mode; `MarkingPass::None` asks for neither marking job.
-pub fn job_applies(job: Job, marking_pass: MarkingPass, cut_mode: CutMode) -> bool {
-    match job {
-        Job::Joins => marking_pass == MarkingPass::Joins,
-        Job::Retakes => marking_pass == MarkingPass::Retakes,
-        Job::ModelCut => cut_mode == CutMode::Model,
-        _ => true,
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -329,22 +329,16 @@ fn f5_7_s5_the_dialog_says_what_it_prints_and_where() {
 #[test]
 fn f5_7_s5_printing_the_words_costs_no_model_at_all() {
     assert_eq!(ITEM, "F5.7");
-    let printed = runs::reprint("Nine Quick Years", runs::words_box());
+    let printed = runs::reprint("Nine Quick Years", TitleBox::default());
     // Zero sd.cpp calls: the letters are drawn over the picture that already exists, so moving the box never
     // redraws it and a dialog full of edits costs nothing.
     assert_eq!(printed.sd_calls, 0);
 
-    // The default box is the lower third, read from the module that owns captions rather than copied here.
-    let lower = naivepost::fx_text::LOWER_THIRD;
-    let band = runs::words_box();
-    assert_eq!(
-        (band.cx, band.cy, band.wf, band.hf),
-        (lower.cx, lower.cy, lower.wf, lower.hf)
-    );
-
-    // And its size in pixels of the drawn picture: 80% of 1920 by 16% of 1080, centred.
+    // The default box (the title band across the top) in pixels of the drawn picture: the full width by 40% of
+    // 1080, centred.
+    let band = TitleBox::default();
     let (x, y, wide, high) = printed.box_px;
-    assert_eq!((wide, high), (1536, 172));
+    assert_eq!((wide, high), (1920, 432));
     assert_eq!(x, (runs::WIDTH - wide) / 2);
     assert_eq!(
         y,
@@ -364,10 +358,10 @@ fn f5_7_s6_a_longer_line_comes_out_smaller() {
     assert_eq!(ITEM, "F5.7");
     // The tooltip's promise, measured: the size is what `fx_text::fit` answers for the box, so a line that needs
     // more room gets smaller letters rather than running off the picture.
-    let short = runs::reprint("Nine", runs::words_box());
+    let short = runs::reprint("Nine", TitleBox::default());
     let long = runs::reprint(
         "Nine Quick Years Of Recording The Same Terminal Wrong",
-        runs::words_box(),
+        TitleBox::default(),
     );
     assert!(
         long.size < short.size,
@@ -376,14 +370,14 @@ fn f5_7_s6_a_longer_line_comes_out_smaller() {
         short.size
     );
     assert!(!short.lines.is_empty());
-    // A wider box lets the same words come out bigger — the box is what sets the size, not the text alone.
-    let wide = TitleBox {
+    // A smaller box makes the same words come out smaller — the box is what sets the size, not the text alone.
+    let small = TitleBox {
         cx: 0.5,
         cy: 0.78,
-        wf: 1.0,
-        hf: 0.4,
+        wf: 0.5,
+        hf: 0.16,
     };
-    assert!(runs::reprint("Nine", wide).size > short.size);
+    assert!(runs::reprint("Nine", small).size < short.size);
 }
 
 // ---- S6: export a JPEG ------------------------------------------------------------
@@ -454,9 +448,7 @@ fn f5_7_s6_the_default_name_is_the_projects_and_the_extension_is_forced() {
         "a save dialog that typed .png still gets a JPEG"
     );
 
-    // Beside the video it is `<stem>.jpg`, so the exported file is a sibling of the `.html` and `.vtt` files.
-    let stem = render::final_srt_name().replace(".srt", "");
-    assert_eq!(runs::export_name(&stem), "final.jpg");
+    // Beside the video it is `final.jpg`, a sibling of the `.html` and `.vtt` files.
     assert_eq!(tree.final_jpg().file_name().unwrap(), "final.jpg");
 }
 
@@ -629,10 +621,6 @@ fn f5_7_s8_a_transcode_is_refused_while_the_render_runs() {
     assert_eq!(runs::transcode_plan("file.mov", &argv, false), Ok(()));
     // And a run with nothing in it is refused rather than started: an empty argv means there was no file.
     assert!(runs::transcode_plan("file.mov", &[], false).is_err());
-
-    // The bar is honest about what it cannot know: ffmpeg's percentage is against a duration this app has never
-    // read for an arbitrary file, so the run sits between 5% and 95%.
-    assert_eq!((runs::TRANSCODE_START, runs::TRANSCODE_END), (0.05, 0.95));
 }
 
 #[test]

@@ -7,7 +7,8 @@
 
 use crate::common;
 use common::seg as clip;
-use naivepost::narrate_screen::{self as page, BoxRole, Fit, RowStatus};
+use naivepost::narrate_edit;
+use naivepost::narrate_screen::{self as page, Fit, RowStatus};
 use naivepost::narration::{self, Entry};
 use naivepost::tools;
 
@@ -60,36 +61,41 @@ fn sec_07_narrate_1_screen_s2_the_clock_reads_two_places_and_the_outputs_name_th
 /// number, the box never prints it back`. P.policy.narrationEmotionTag.
 #[test]
 fn sec_07_narrate_1_screen_s4_the_box_reads_a_tag_and_never_writes_the_second_back() {
-    let parsed = page::parse_box("[excited @65] Weee");
-    assert_eq!(parsed.tag, "excited");
-    assert_eq!(parsed.at, Some(65.0));
-    assert_eq!(parsed.body, "Weee");
-    assert_eq!(parsed.role, BoxRole::Emotion);
+    let parsed = narrate_edit::parsed_text("[happy @65] Weee", "");
+    assert_eq!(parsed.emotion, "happy");
+    assert_eq!(parsed.moves_to, Some(65.0));
+    assert_eq!(parsed.words, "Weee");
 
-    // Every placement spelling §B.4 lists makes a caption, and a caption carries no emotion.
-    for spelling in ["top", "center", "centre", "middle", "bottom"] {
-        let caption = page::parse_box(&format!("[{spelling}] words"));
-        assert_eq!(caption.role, BoxRole::Caption, "{spelling}");
+    // Every placement §1 lists makes a caption, and a caption carries no emotion.
+    for spelling in ["top", "center", "bottom"] {
+        let caption = narrate_edit::parsed_text(&format!("[{spelling}] words"), "");
+        assert_eq!(caption.pos, spelling);
         assert_eq!(
-            caption.tag, "",
+            caption.emotion, "",
             "{spelling}: the placement is not an emotion"
         );
-        assert_eq!(caption.body, "words");
+        assert_eq!(caption.words, "words");
     }
 
     // A weighted mix stays one tag: the weights belong to the names, not to a second.
-    let weighted = page::parse_box("[happy=0.8, surprised=0.4] words");
-    assert_eq!((weighted.role, weighted.at), (BoxRole::Emotion, None));
-    assert_eq!(weighted.tag, "happy=0.8, surprised=0.4");
-
-    // No tag at all: the whole box is words, and nothing moves.
-    let bare = page::parse_box("just words");
+    let weighted = narrate_edit::parsed_text("[happy=0.8, surprised=0.4] words", "");
     assert_eq!(
-        (bare.role, bare.at, bare.body.as_str()),
-        (BoxRole::None, None, "just words")
+        (weighted.emotion.as_str(), weighted.moves_to),
+        ("happy=0.8, surprised=0.4", None)
     );
 
-    // Write-only: the second is dropped on the way out even though it was read on the way in.
+    // No tag at all: the whole box is words, and nothing moves.
+    let bare = narrate_edit::parsed_text("just words", "");
+    assert_eq!(
+        (
+            bare.emotion.as_str(),
+            bare.pos.as_str(),
+            bare.moves_to,
+            bare.words.as_str()
+        ),
+        ("", "", None, "just words")
+    );
+
     let moved = Entry {
         s: 0.0,
         e: 90.0,

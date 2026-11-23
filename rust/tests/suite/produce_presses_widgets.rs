@@ -698,7 +698,7 @@ fn check_export_measured(root: &Path) {
         chosen.join("picked.jpg").is_file(),
         "the JPEG is where the dialog said, extension forced: {said:?}"
     );
-    // The file the ladder wrote is the one the sentence NAMES — `export_name` gives a bare name and the leg
+    // The file the ladder wrote is the one the sentence NAMES — the default is a bare name and the leg
     // writes it where the process was standing, so the path to measure is the one in the line itself.
     let out = PathBuf::from(
         said.trim_start_matches(">>> exported ")

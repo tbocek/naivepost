@@ -193,8 +193,6 @@ fn sec_02_services_4_degraded_modes_s12_flatpak_keeps_everything_in_the_sandbox(
     let outside = settings::voices_folder("", "", false, data);
     assert!(!outside.starts_with(data), "{outside:?}");
 
-    // And the web tools route through one predicate, so there is no second Flatpak rule to drift from it.
-    assert!(!degraded::web_available("/usr/bin/firefox", true));
     let desktop = include_str!("../../src/degraded.rs");
     let prose: String = desktop
         .lines()

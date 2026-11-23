@@ -348,7 +348,6 @@ fn sec_04_prepare_5_rules_b6_a_stop_outside_describe_restarts_nothing() {
     let stopped = bar.press_stop(
         Page::Prepare,
         Transport::default(),
-        false,
         &mut Subprocesses::default(),
     );
     assert!(
@@ -356,12 +355,8 @@ fn sec_04_prepare_5_rules_b6_a_stop_outside_describe_restarts_nothing() {
         "the run came down: {stopped:?}"
     );
     assert!(
-        !bar.describe_restarts(),
-        "and it did NOT arm a restart, because the stage was not Describe"
-    );
-    assert!(
         !stop_legs::take_describe_restart(),
-        "nor did the legs' own flag get armed"
+        "and it did NOT arm a restart, because the stage was not Describe"
     );
 
     // The next ▶, un-armed. A clean tree means `describes_from_the_start(false, false)`, so the run

@@ -313,7 +313,6 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s3_inpu
     assert_eq!(det::stale_mark(0, 0), "");
 
     // The transcript row: the file, its line count, and the ± rule quoted with its §10 id.
-    assert_eq!(det::CONTEXT_WINDOW_ID, "P.machine.narrationContextSeconds");
     assert_eq!(pass::CONTEXT_SECONDS, 4.0);
     assert!(
         rows[2].contains("prepare/transcript/session.tsv"),

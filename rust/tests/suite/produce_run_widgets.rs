@@ -265,8 +265,7 @@ fn stale_stamp(tree: &Tree) {
         shift: &naivepost::produce_stamp::NO_SHIFT,
         placed: &naivepost::produce_stamp::NO_SHIFT,
     };
-    produce_stamp::write_stamp(tree, &input.stamp_with(tree, None, 0))
-        .expect("stale stamp written");
+    produce_stamp::write_stamp(tree, &input.stamp_rolled(tree, None)).expect("stale stamp written");
 }
 
 /// The video the overwrite question is about, on disk with known bytes so a later check can see whether it
@@ -397,7 +396,7 @@ fn run_round(app: &adw::Application) {
             shift: &naivepost::produce_stamp::NO_SHIFT,
             placed: &naivepost::produce_stamp::NO_SHIFT,
         };
-        let hash = input.stamp_with(&tree, None, 0);
+        let hash = input.stamp_rolled(&tree, None);
         produce_stamp::write_stamp(&tree, &hash).expect("stamp written");
         // The page must hold the same settings the stamp was computed from, or the gate sees a change.
         let window = produce_window(app, &project, &cut);

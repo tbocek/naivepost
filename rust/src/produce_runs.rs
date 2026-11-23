@@ -1,7 +1,7 @@
 //! F5.7 Page runs — `spec/08-produce.md` §F5.7, wording in `spec/inventory/produce.md`. Eight buttons, one rule each: what a press asks the models for and leaves alone.
 //!
 //! A picture is the only expensive thing (one sd.cpp call; the other runs are at most an LLM call), so a redraw keeps the words and a re-word keeps the picture.
-//! [`transcode_args`] needs no model and reuses [`crate::produce_render`]'s argv builders. No GTK here and nothing is spawned; the dialog's drag geometry lives in [`crate::fx_text`].
+//! [`transcode_args`] needs no model: it is `tool:ffmpeg.encode`, built from [`crate::produce_render`]'s argv builders. No GTK here and nothing is spawned; the dialog's drag geometry lives in [`crate::fx_text`].
 
 use crate::project::{Container, Produce, TitleBox};
 
@@ -151,17 +151,6 @@ pub(crate) fn even(side: u32) -> u32 {
 
 // ---- S5: Words on the thumbnail ---------------------------------------------------
 
-/// The box a press starts with when the project has none: the lower third ([`crate::fx_text::LOWER_THIRD`]).
-pub const fn words_box() -> TitleBox {
-    let lower = crate::fx_text::LOWER_THIRD;
-    TitleBox {
-        cx: lower.cx,
-        cy: lower.cy,
-        wf: lower.wf,
-        hf: lower.hf,
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reprint {
     /// The box in pixels of the drawn picture: x, y, width, height.
@@ -174,7 +163,7 @@ pub struct Reprint {
 }
 
 /// S5: change the words or move their box. No model call: the text is printed over the existing picture. The box is stored as a fraction of
-/// the picture ([`words_box`]) and comes out in pixels here, since preview and export are the same draw at different scales.
+/// the picture ([`crate::project::TitleBox`]) and comes out in pixels here, since preview and export are the same draw at different scales.
 pub fn reprint(words: &str, box_: TitleBox) -> Reprint {
     let band = crate::fx_text::Box_ {
         cx: box_.cx,
@@ -229,11 +218,6 @@ pub fn jpeg_target(bytes: u64) -> Result<(), String> {
     Err(format!(
         "JPEG exceeds {mib} MiB after {tried} — check the sd.cpp encoder"
     ))
-}
-
-/// S6's default name: `<stem>.jpg` beside the video, a sibling of the `.html` and `.vtt` files.
-pub fn export_name(video_stem: &str) -> String {
-    format!("{video_stem}.jpg")
 }
 
 /// What ⤓ says when there is no picture to export; names both ways out.
@@ -321,11 +305,6 @@ pub fn transcode_scratch(video: &str) -> String {
 pub fn transcode_finished(file: &str) -> String {
     format!("transcode finished — {file}")
 }
-
-/// `tool:ffmpeg.encode` at its two ends: starts at 5%, reports nothing until 95%, since ffmpeg's percentage is against a duration unknown for an arbitrary file.
-pub const TRANSCODE_START: f64 = 0.05;
-
-pub const TRANSCODE_END: f64 = 0.95;
 
 /// S8: ↻ Transcode is refused while a render runs (two encodes at once halve both and progress lines would mix). `args` is what [`transcode_args`] built;
 /// an empty list means there was no file to read settings from, also refused.

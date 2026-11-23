@@ -16,16 +16,6 @@ use crate::sources;
 /// so the file says `native` rather than dropping the key, which would break the scripts §1 writes it for.
 pub const SCALES: &str = "native";
 
-/// The keys `meta.env` carries, in §1's order.
-pub const META_KEYS: [&str; 6] = [
-    "INTERVAL",
-    "SCALE",
-    "VIDEO_FILE",
-    "VIDEO_BASE",
-    "AUDIO_FILE",
-    "AUDIO_BASE",
-];
-
 /// A number the way §1's file wants it: `1`, not `1.0` (readers of a `.env` would otherwise trim the tail).
 fn number(value: f64) -> String {
     let text = value.to_string();

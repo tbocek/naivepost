@@ -588,12 +588,9 @@ pub(crate) fn wire_stop(
         let window = crate::ui::window::main_window();
         let transport = ui::preview_player().transport;
         let in_describe = crate::stop_legs::describe_stage();
-        let stopped = bar.borrow_mut().press_stop(
-            shell.borrow().page,
-            transport,
-            in_describe,
-            &mut procs.borrow_mut(),
-        );
+        let stopped =
+            bar.borrow_mut()
+                .press_stop(shell.borrow().page, transport, &mut procs.borrow_mut());
         // The walk on Prepare's worker reads the stop between two tasks (§03-shell §1).
         crate::run_stages::mirror_switches(&bar.borrow());
         // S1: stop the player itself, not only the sentence (the leg decides if this page owns one).

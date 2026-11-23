@@ -59,16 +59,3 @@ pub fn preview_lits(preview: &Preview) -> [bool; 3] {
     );
     lits
 }
-
-pub fn exactly_one_preview_lit(preview: &Preview) -> bool {
-    let recording = !preview.cut_only && !preview.reviewing;
-    [
-        recording,
-        cut_screen::play_cut_lit(preview),
-        cut_screen::review_lit(preview),
-    ]
-    .iter()
-    .filter(|lit| **lit)
-    .count()
-        >= 1
-}

@@ -452,10 +452,6 @@ fn only_the_scene_end_sound_gets_a_tail(app: &adw::Application) {
         cut_preview_frame_tail(&cut, 0, 12.0, &tape()),
         "a scene-end sound with real debt earns the tail"
     );
-    assert!(
-        lane::debt_tail_for(&cut.fx, 0, 2.0, true),
-        "and the arithmetic agrees with the page's door"
-    );
     let mut other = Cut {
         segs: vec![Seg {
             s: 0.0,

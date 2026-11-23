@@ -88,7 +88,10 @@ fn sec_01_project_and_files_1_layout_paths_match_the_spec_block() {
         t.llm_frames_dir("cam"),
         here("prepare/describe/cam/.llmframes")
     );
-    assert_eq!(t.transcript_src_dir("mic"), here("prepare/transcript/mic"));
+    assert_eq!(
+        t.transcript_source_dir("mic"),
+        here("prepare/transcript/mic")
+    );
     assert_eq!(t.session_tsv(), here("prepare/transcript/session.tsv"));
     assert_eq!(t.session_txt(), here("prepare/transcript/session.txt"));
     assert_eq!(t.offsets_tsv(), here("prepare/transcript/offsets.tsv"));
@@ -100,7 +103,10 @@ fn sec_01_project_and_files_1_layout_paths_match_the_spec_block() {
     assert_eq!(t.edges_dir(), here("cache/edges"));
 
     assert_eq!(t.cut_json(), here("cut/cut.json"));
-    assert_eq!(t.cut_line_json(), here("cut/line.json"));
+    assert_eq!(
+        naivepost::cut_line::line_file(t.dir()),
+        here("cut/line.json")
+    );
 
     assert_eq!(t.narration_json(), here("narrate/narration.json"));
     assert_eq!(t.narration_prev_json(), here("narrate/narration.prev.json"));
@@ -139,10 +145,6 @@ fn sec_01_project_and_files_1_layout_paths_match_the_spec_block() {
     assert_eq!(t.thumbnail_stamp(), here("produce/publish/thumbnail.stamp"));
     assert_eq!(t.description_txt(), here("produce/publish/description.txt"));
 
-    assert_eq!(
-        t.llm_page("0519-142530", "describe"),
-        here("llm/0519-142530-describe.html")
-    );
     assert_eq!(t.requests_tsv(), here("requests.tsv"));
 
     // The cards belong to the root, shared by every project under it.
@@ -173,7 +175,7 @@ fn sec_01_project_and_files_1_layout_dirs_are_0755_files_are_0644() {
 
     t.write_file(Path::new("cut/line.json"), br#"{"t": 12.5}"#)
         .unwrap();
-    assert_eq!(mode(&t.cut_line_json()), 0o644);
+    assert_eq!(mode(&naivepost::cut_line::line_file(t.dir())), 0o644);
 
     let model = naivepost::project::Project::default();
     naivepost::project::save(&model, t.dir()).unwrap();

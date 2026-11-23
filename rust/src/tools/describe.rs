@@ -215,8 +215,6 @@ pub fn speech_block(before: &[String], during: &[String], after: &[String]) -> S
     out
 }
 
-pub const OLD_SHAPE_FRAME: usize = 1;
-
 /// One line of transcript from any recording, as `speech_around` sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spoken {

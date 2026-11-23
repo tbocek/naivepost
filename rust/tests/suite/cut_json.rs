@@ -176,8 +176,8 @@ fn sec_01_project_and_files_3_cutcutjson_ins_follows_the_one_path_rule() {
         Some(root.join("assets/tier.svg"))
     );
     assert_eq!(
-        card.insert_query(),
-        Some(vec![("S".to_string(), "Dust II".to_string())])
+        naivepost::cut_cards::split_path(&card.ins).args,
+        vec![("S".to_string(), "Dust II".to_string())]
     );
 
     let absolute = Seg {
@@ -201,7 +201,9 @@ fn sec_01_project_and_files_3_cutcutjson_ins_follows_the_one_path_rule() {
     let footage = seg(0.0, 1.0);
     assert_eq!(footage.insert_asset(root, project), None);
     assert_eq!(footage.copy_seconds(), None);
-    assert_eq!(footage.insert_query(), None);
+    assert!(naivepost::cut_cards::split_path(&footage.ins)
+        .args
+        .is_empty());
 }
 
 #[test]

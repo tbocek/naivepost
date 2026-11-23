@@ -70,11 +70,6 @@ impl Store {
         })
     }
 
-    /// The conf the boxes were seeded from.
-    pub fn value_for(&self, key: &str) -> Option<&str> {
-        field_of(key).map(|get| get(&self.base))
-    }
-
     /// The conf behind the boxes.
     pub fn base_conf(&self) -> Conf {
         self.base.clone()

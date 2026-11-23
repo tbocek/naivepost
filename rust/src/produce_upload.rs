@@ -414,7 +414,7 @@ pub type PrintWords = dyn Fn(&str, &[String]) -> Result<(), String>;
 
 /// The legs the walk drives; mirrors `produce_exec::Materials`.
 pub struct Materials<'a> {
-    pub save_publish: &'a dyn Fn(&Publish) -> Result<(), String>,
+    pub save_publish: &'a SavePublish,
     pub ask_model: &'a AskModel,
     /// False when the CALLER already dialled this brief and hands the answers in (one LLM call per press).
     pub model_asked: bool,

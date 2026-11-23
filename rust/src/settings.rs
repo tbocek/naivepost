@@ -676,28 +676,6 @@ pub(crate) fn seconds_for(wait: std::time::Duration) -> String {
     }
 }
 
-pub fn resolve<'a>(
-    dialog: Option<&'a str>,
-    conf: Option<&'a str>,
-    legacy: Option<&'a str>,
-    default: &'a str,
-) -> &'a str {
-    [dialog, conf, legacy]
-        .into_iter()
-        .flatten()
-        .find(|v| !v.is_empty())
-        .unwrap_or(default)
-}
-
-pub fn audio_url(
-    dialog: Option<&str>,
-    tts_url_env: Option<&str>,
-    conf: Option<&str>,
-    default: &str,
-) -> String {
-    resolve(dialog, tts_url_env, conf, default).to_string()
-}
-
 pub fn wants_desktop_file(exe: &Path, flatpak: bool, build_cache: bool) -> bool {
     if flatpak || build_cache {
         return false;

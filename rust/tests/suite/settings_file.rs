@@ -219,55 +219,9 @@ fn sec_03_shell_6_the_settings_file_s2_a_legacy_file_beside_the_videos_is_taken_
     );
 }
 
-/// §6's precedence: dialog box → this file → legacy (migrated once) → built-in default, and an empty
-/// answer is not an answer at any level. Plus the path §6 names is the one `paths_from` builds.
+/// §6: the settings file is where §6 names it, the one `paths_from` builds.
 #[test]
-fn sec_03_shell_6_the_settings_file_s3_precedence_is_dialog_then_file_then_legacy_then_default() {
-    let (dialog, file, legacy, default) = (
-        Some("http://dialog:1"),
-        Some("http://file:2"),
-        Some("http://legacy:3"),
-        "http://default:4",
-    );
-
-    assert_eq!(
-        settings::resolve(dialog, file, legacy, default),
-        "http://dialog:1",
-        "{ITEM}: the box wins"
-    );
-    assert_eq!(
-        settings::resolve(None, file, legacy, default),
-        "http://file:2",
-        "{ITEM}: then this file"
-    );
-    assert_eq!(
-        settings::resolve(None, None, legacy, default),
-        "http://legacy:3",
-        "{ITEM}: then the legacy"
-    );
-    assert_eq!(
-        settings::resolve(None, None, None, default),
-        "http://default:4",
-        "{ITEM}: then the default"
-    );
-
-    // An empty string is not an answer at any level.
-    assert_eq!(
-        settings::resolve(Some(""), file, legacy, default),
-        "http://file:2",
-        "{ITEM}: an empty box falls through"
-    );
-    assert_eq!(
-        settings::resolve(None, Some(""), legacy, default),
-        "http://legacy:3",
-        "{ITEM}: an empty file value falls through"
-    );
-    assert_eq!(
-        settings::resolve(None, None, Some(""), default),
-        "http://default:4",
-        "{ITEM}: an empty legacy value falls through"
-    );
-
+fn sec_03_shell_6_the_settings_file_s3_the_file_is_where_section_6_names_it() {
     // The path §6 names — `~/.config/naivepost/llm.conf` — is the one a bare `$HOME` builds.
     let paths =
         settings::paths_from(None, Some("/home/bocek"), None, None).expect("$HOME gives paths");

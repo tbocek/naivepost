@@ -93,10 +93,6 @@ pub const FORM_FIELDS: [&str; 5] = [
     "Curve",
 ];
 
-pub const VOLUME_HELP: &str =
-    "up to 1000 for a passage recorded too quietly to hear \u{2014} though a passage lifted \
-                               that far brings its hiss up with it";
-
 pub const VOLUME_HELP_FULL: &str = "how loud these seconds are played, against how they were recorded. 100 is \
                                     untouched, 50 half as loud, 0 silent, and up to 1000 for a passage recorded too \
                                     quietly to hear \u{2014} though a passage lifted that far brings its hiss up with it";

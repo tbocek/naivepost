@@ -27,7 +27,7 @@ fn stamp_of(tree: &naivepost::layout::Tree, settings: &Produce) -> String {
         shift: &naivepost::produce_stamp::NO_SHIFT,
         placed: &naivepost::produce_stamp::NO_SHIFT,
     }
-    .stamp_with(tree, None, 0)
+    .stamp_rolled(tree, None)
 }
 
 /// The produce settings as the project file holds them right now.
@@ -51,6 +51,15 @@ fn sec_08_produce_1_screen_every_setting_reaches_the_project_and_the_render() {
         let window = ui::window::build_window_at(app, &project, "Produce", &session);
         window.present();
         common::settle_workers();
+
+        // §A: the Quality slider marks its default (GTK puts a mark below the trough as `marks-after`).
+        let quality = common::widget_in(&window, &ui::produce_page::row_widget("Quality (CRF)"))
+            .expect("the page drew the Quality slider");
+        assert!(
+            quality.has_css_class("marks-after"),
+            "the Quality slider carries its mark at {}",
+            naivepost::produce_screen::CRF_MARK
+        );
 
         for row in [
             "Codec",

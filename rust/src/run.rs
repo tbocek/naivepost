@@ -236,8 +236,6 @@ pub struct RunBar {
     /// that was stopped clears it when it has finished unwinding, so a later run cannot inherit it.
     pub stop_flag: bool,
     pub cancelled: bool,
-    /// F0.3 S5: a stop landed inside Describe, so the next Prepare run describes from the start.
-    pub describe_from_start: bool,
     pub run_epoch: u64,
 }
 
@@ -247,7 +245,6 @@ impl RunBar {
         &mut self,
         page: Page,
         transport: Transport,
-        in_describe: bool,
         procs: &mut Subprocesses,
     ) -> Stopped {
         let stopped_playback =
@@ -274,14 +271,7 @@ impl RunBar {
         let killed = procs.kill_all();
         self.status = STOPPING.to_string();
 
-        if in_describe {
-            self.describe_from_start = true;
-        }
         Stopped::RunStopped { killed }
-    }
-
-    pub fn describe_restarts(&mut self) -> bool {
-        std::mem::replace(&mut self.describe_from_start, false)
     }
 
     /// S1 → S2 → S3+S4, in that precedence and no other.

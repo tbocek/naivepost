@@ -103,7 +103,7 @@ fn f0_7_s2_the_request_offers_only_get_context_and_set_policy_with_thinking_off(
 #[test]
 fn f0_7_s2_the_tool_schemas_come_from_the_loops_own_builder() {
     let request = policy::request("anything");
-    let schemas = request.tool_schemas();
+    let schemas = naivepost::tool_loop::schemas(&request.tools, &|_| None);
     assert_eq!(schemas.len(), 2, "one schema per offered tool");
     for schema in &schemas {
         assert_eq!(schema["type"], "function", "{schema}");

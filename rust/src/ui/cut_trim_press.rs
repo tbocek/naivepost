@@ -76,21 +76,6 @@ pub fn land_trim(window: &adw::ApplicationWindow) {
     window::clamp_effects_to_cut(window);
 }
 
-/// F2.8 S1: where the border the hand just landed on actually is in the cut, so the page asks the PLAYER for
-/// the second the picture must show rather than trusting the pointer's pixel. Reading the segment back after
-/// the write keeps a scrub past the recording's end or a neighbour from showing a picture the cut lacks.
-pub fn edge_second(index: usize, border: cut_trim::Border) -> f64 {
-    let cut_ = crate::ui::window::newest_review_cut();
-    match cut_.segs.get(index) {
-        Some(seg) => match border {
-            cut_trim::Border::Start => seg.s,
-            cut_trim::Border::End => seg.e,
-        },
-        // The segment went away (a release that joined two scenes) or the index is stale; 0.0 is never asked for.
-        None => 0.0,
-    }
-}
-
 /// How far before an end edge a paused picture is shown: inside the last frame the scene keeps, not on the first one
 /// cut away (and the red line inside the scene, so the preview shows the scene's own camera).
 pub const END_PICTURE_LEAD_S: f64 = 0.01;

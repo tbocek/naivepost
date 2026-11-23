@@ -163,12 +163,6 @@ pub fn add_image(frames: &mut Vec<String>, path: &str) -> bool {
 /// start, not a cap ([`MAX_IMAGES`]); the first is the base ([`crate::publish::base`]).
 pub const FIRST_IMAGES: usize = 3;
 
-/// The first run's frames: up to [`FIRST_IMAGES`] of what the session offers, in order, so the earliest is
-/// the base. None means an empty row ([`EMPTY_IMAGES`]).
-pub fn seed_frames(available: &[String]) -> Vec<String> {
-    available.iter().take(FIRST_IMAGES).cloned().collect()
-}
-
 /// §10's `P.machine.thumbnailLongSide`: 1280, the size every uploader displays. The *long* side: a 9:16
 /// thumbnail is 720×1280.
 pub const THUMB_LONG_SIDE: u32 = 1280;

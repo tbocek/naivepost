@@ -54,7 +54,9 @@ fn sec_01_project_and_files_6_text_formats_times_are_written_with_two_decimals_a
 {
     let (_root, t) = project("decimals");
     // The fixed transcript is the same shape in another folder (§6's `*.fixed.tsv`).
-    let path = t.transcript_src_dir("lecture").join("transcript.fixed.tsv");
+    let path = t
+        .transcript_source_dir("lecture")
+        .join("transcript.fixed.tsv");
     textfmt::write_lines(
         &[
             Line {

@@ -273,6 +273,3 @@ pub mod web_request_log;
 pub mod web_tools;
 pub mod who;
 pub mod word_list;
-
-/// The four pages, in the order the user works through them (spec/00-principles.md §1).
-pub const PAGES: [&str; 4] = ["Prepare", "Cut", "Narrate", "Produce"];

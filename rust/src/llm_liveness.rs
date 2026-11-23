@@ -8,8 +8,6 @@ pub const WHOLE_MINUTES: u64 = 10;
 
 pub const HEARTBEAT_SECONDS: u64 = 60;
 
-pub const POLL_SECONDS: u64 = HEARTBEAT_SECONDS / 4;
-
 pub const TAIL_BYTES: usize = 90;
 
 pub const TAIL_KEPT_BYTES: usize = 360;

@@ -473,66 +473,28 @@ fn sec_01_project_and_files_7_machine_files_s5_hang_dump_names_the_stalled_compo
 }
 
 #[test]
-fn sec_01_project_and_files_7_machine_files_s6_precedence_dialog_then_file_then_default() {
-    // 03-shell.md §6: "Precedence: dialog box → this file → (legacy `<root>/llm.conf`,
-    // migrated once) → built-in default." An empty answer is not an answer.
-    let dialog = Some("http://dialog:1");
-    let file = Some("http://file:2");
-    let legacy = Some("http://legacy:3");
-
-    assert_eq!(
-        settings::resolve(dialog, file, legacy, "default"),
-        "http://dialog:1"
-    );
-    assert_eq!(
-        settings::resolve(None, file, legacy, "default"),
-        "http://file:2"
-    );
-    assert_eq!(
-        settings::resolve(None, None, legacy, "default"),
-        "http://legacy:3"
-    );
-    assert_eq!(settings::resolve(None, None, None, "default"), "default");
-    // A cleared box means "back to the default", so it must not shadow anything below it.
-    assert_eq!(
-        settings::resolve(Some(""), file, legacy, "default"),
-        "http://file:2"
-    );
-    assert_eq!(
-        settings::resolve(Some(""), Some(""), Some(""), "default"),
-        "default"
-    );
-}
-
-#[test]
 fn sec_01_project_and_files_7_machine_files_s6_audio_url_honours_the_environment() {
-    // "The audio URL also honours `NAIVEPOST_TTS_URL` and `AUDIOCPP_SERVER` below the dialog;
-    // sd `SD_SERVER`." So: dialog, then the variable, then the file's key, then the default.
+    // "The audio URL also honours `NAIVEPOST_TTS_URL` and `AUDIOCPP_SERVER` below the dialog": the box, then
+    // `NAIVEPOST_TTS_URL`, then `AUDIOCPP_SERVER`, then the loopback.
+    let env = |tts: Option<&'static str>, server: Option<&'static str>| {
+        move |name: &str| match name {
+            "NAIVEPOST_TTS_URL" => tts.map(str::to_string),
+            "AUDIOCPP_SERVER" => server.map(str::to_string),
+            _ => None,
+        }
+    };
+    let url =
+        |conf: &Conf, tts, server| naivepost::services::audio_endpoint(conf, env(tts, server)).url;
+    let mut boxed = Conf::default();
+    boxed.audio_server = "http://box:1".into();
+    let empty = Conf::default();
+    let (tts, server) = (Some("http://tts:2"), Some("http://server:3"));
+    assert_eq!(url(&boxed, tts, server), "http://box:1");
+    assert_eq!(url(&empty, tts, server), "http://tts:2");
+    assert_eq!(url(&empty, None, server), "http://server:3");
     assert_eq!(
-        settings::audio_url(
-            Some("http://dialog:1"),
-            Some("http://env:2"),
-            Some("http://conf:3"),
-            "http://default:4",
-        ),
-        "http://dialog:1"
-    );
-    assert_eq!(
-        settings::audio_url(
-            None,
-            Some("http://env:2"),
-            Some("http://conf:3"),
-            "http://default:4"
-        ),
-        "http://env:2"
-    );
-    assert_eq!(
-        settings::audio_url(None, None, Some("http://conf:3"), "http://default:4"),
-        "http://conf:3"
-    );
-    assert_eq!(
-        settings::audio_url(None, None, None, "http://default:4"),
-        "http://default:4"
+        url(&empty, None, None),
+        naivepost::services::audio_default()
     );
 }
 

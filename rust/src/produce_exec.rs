@@ -227,17 +227,6 @@ pub fn clear_scratch(scratch: &Path) -> Result<usize, String> {
     render::clear_scratch(scratch)
 }
 
-/// Move one sheet cue onto the video's timeline like [`subs::on_clock`]: the clip's start plus each second shrunk by the
-/// clip's rate. The sheet's cues arrive relative to the clip and this walk already holds the offset `produced_clocks` answered.
-fn cue_on_clock(cue: &subs::Cue, produced_start: f64, rate: f64) -> subs::Cue {
-    subs::Cue {
-        s: crate::narration::output_seconds(cue.s, rate) + produced_start,
-        e: crate::narration::output_seconds(cue.e, rate) + produced_start,
-        text: cue.text.clone(),
-        pos: cue.pos.clone(),
-    }
-}
-
 /// S2: what still has to be spoken. Which lines a run may speak comes through `crate::narrate_off::lines_to_speak`
 /// (F4.8's one seam); [`render::speak_job`] then decides which still need a take, and each is turned into its file.
 pub fn speech_plan(run: &Run, tree: &Tree, mats: &Materials, speaking: bool) -> Vec<ToSpeak> {
@@ -468,8 +457,10 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         let mut mine = mine;
         subs::extend_previous(&mut mine);
         crate::produce_subtitles_run::count_cue_source(&mut cues.counts, &mine, clip.lines.len());
-        cues.all
-            .extend(mine.iter().map(|c| cue_on_clock(c, *start, clip.rate)));
+        cues.all.extend(
+            mine.iter()
+                .map(|c| subs::cue_on_clock(c, *start, clip.rate)),
+        );
         cues.per_clip.push(mine);
     }
     cues.all = subs::tidy(&cues.all);

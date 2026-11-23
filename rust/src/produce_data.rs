@@ -172,12 +172,3 @@ pub fn clear_scratch(tree: &Tree) -> Result<usize, String> {
 }
 
 // --- §08 §5's fourth bullet: the two halves of ▶ --------------------------------------
-
-/// §5 fixes this order, and each step's reason is in it: the record goes down **before** the
-/// picture is drawn (a draw that dies leaves the record, so the next ▶ finishes the job instead of
-/// starting it over), then the picture, then the `<video>` tag.
-pub const WRITE_ORDER: [&str; 3] = [
-    "publish/publish.json",
-    "publish/thumbnail.png",
-    "final.html",
-];

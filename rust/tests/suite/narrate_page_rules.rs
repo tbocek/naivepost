@@ -344,7 +344,7 @@ fn sec_07_narrate_5_rules_s9_a_captions_only_voice_speaks_nothing() {
 fn sec_07_narrate_5_rules_s10_the_run_bar_belongs_to_the_preview_once_it_started() {
     // Nothing started: ▶ is the step, and ⏹ has nothing to end.
     let idle = Transport::default();
-    assert!(!rules::bar_serves_the_preview(idle));
+    assert!(!(idle).started);
     assert!(!run::controls(&None, Some(idle)).stop_sensitive);
 
     // Playing: the transport's, and paused mid-preview it still is — ⏸ has to be able to resume what is parked.
@@ -356,8 +356,8 @@ fn sec_07_narrate_5_rules_s10_the_run_bar_belongs_to_the_preview_once_it_started
         playing: false,
         started: true,
     };
-    assert!(rules::bar_serves_the_preview(playing));
-    assert!(rules::bar_serves_the_preview(cued));
+    assert!((playing).started);
+    assert!((cued).started);
     assert!(cued.cued(), "started and paused is what ⏹ still has to end");
     assert!(run::controls(&None, Some(cued)).stop_sensitive);
 

@@ -302,15 +302,8 @@ fn sec_08_produce_4_parameters_used_s5_three_frames_to_start_and_eight_at_most()
     // P.policy.publishFrames — the first run hands the model three frames, the earliest being the base.
     assert_eq!(row("P.policy.publishFrames").spelled, "3");
     assert_eq!(screen::FIRST_IMAGES, 3);
-    let available: Vec<String> = (0..6).map(|n| format!("project:frame{n}.jpg")).collect();
-    let seeded = screen::seed_frames(&available);
-    assert_eq!(seeded.len(), 3);
-    assert_eq!(seeded, available[..3], "in the order offered");
-    assert!(screen::seed_frames(&[]).is_empty());
-    // Fewer frames available than three is not a shortage: all of them are taken.
-    let two = vec![available[0].clone(), available[1].clone()];
-    assert_eq!(screen::seed_frames(&two), two);
-    // The first of them is the base the image model edits.
+    let seeded: Vec<String> = (0..3).map(|n| format!("project:frame{n}.jpg")).collect();
+    // The first of the frames is the base the image model edits.
     let record = project::Publish {
         frames: seeded,
         ..Default::default()

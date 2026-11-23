@@ -75,10 +75,6 @@ pub enum Snd {
     Mute,
 }
 
-/// §1's four answers, in the order the table lists them. `""` is deliberately absent: it is the absence of an
-/// answer rather than one of them, which is why [`Snd::Default`] exists.
-pub const SND_ANSWERS: [&str; 4] = ["pitch", "own", "scene", "mute"];
-
 /// §06-effects#1-record (`gain … linear`): the loudest a volume effect may ask for. `// P.eng.maxGain`, read
 /// from [`crate::cut_hear`] where that row lives — it is playbin's own ceiling, so this cannot raise it.
 pub fn gain_ceiling() -> f64 {

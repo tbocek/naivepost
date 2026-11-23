@@ -75,9 +75,9 @@ fn f0_1_s1_a_click_moves_to_the_page() {
         );
         assert_eq!(shell.page, page);
     }
-    // The four tabs are the pipeline's own order and the same words as crate::PAGES.
+    // The four tabs are the pipeline's own order.
     let labels: Vec<&str> = Page::all().map(|page| page.label()).to_vec();
-    assert_eq!(labels, naivepost::PAGES.to_vec());
+    assert_eq!(labels, ["Prepare", "Cut", "Narrate", "Produce"]);
     let indexes: Vec<usize> = Page::all().map(|page| page.index()).to_vec();
     assert_eq!(indexes, vec![0, 1, 2, 3]);
 }

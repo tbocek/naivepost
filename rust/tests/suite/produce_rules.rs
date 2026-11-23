@@ -15,7 +15,6 @@ use std::collections::BTreeMap;
 use naivepost::cut::{Fx, Seg};
 use naivepost::layout::Tree;
 use naivepost::narration::Entry;
-use naivepost::produce_data as data;
 use naivepost::produce_render as render;
 use naivepost::produce_screen as screen;
 
@@ -512,27 +511,8 @@ fn sec_08_produce_5_rules_s3_a_run_leaves_an_up_to_date_video_alone() {
 }
 
 #[test]
-fn sec_08_produce_5_rules_s3_publish_json_goes_down_before_the_picture() {
+fn sec_08_produce_5_rules_s3_the_thumbnail_keeps_its_own_stamp() {
     assert_eq!(ITEM, "§08-produce#5-rules");
-    // The order is fixed by §5 and each step's reason is in it: a draw that dies leaves the record, so the next
-    // ▶ finishes the job instead of rewriting text nobody asked for.
-    assert_eq!(
-        data::WRITE_ORDER,
-        [
-            "publish/publish.json",
-            "publish/thumbnail.png",
-            "final.html"
-        ]
-    );
-    let json = std::path::Path::new(data::WRITE_ORDER[0]);
-    let picture = std::path::Path::new(data::WRITE_ORDER[1]);
-    assert_eq!(json.file_name().unwrap(), "publish.json");
-    assert_eq!(
-        picture.parent().unwrap(),
-        json.parent().unwrap(),
-        "both under publish/"
-    );
-
     // The thumbnail keeps its own stamp, which is why redrawing a picture never invalidates the encode: it is
     // `publish/thumbnail.stamp`, not `final.stamp` beside the video.
     let dir = std::env::temp_dir().join(format!("np-rules-order-{}", std::process::id()));

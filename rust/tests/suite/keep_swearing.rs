@@ -17,7 +17,6 @@ use naivepost::project;
 #[test]
 fn p_policy_keepswearing_s1_kept_by_default() {
     // P.policy.keepSwearing = true: the speaker's words stay as spoken.
-    const { assert!(cut_captions::KEEP_SWEARING_DEFAULT) };
     let policy = project::Policy::default();
     assert!(policy.keep_swearing.value);
     assert_eq!(policy.keep_swearing.origin, project::Origin::Default);
@@ -41,13 +40,9 @@ fn p_policy_keepswearing_s4_the_rule_is_the_shipped_captions_prompt() {
         // `shipped_file` answers relative to the spec tree root, hence the `spec/` above.
         .join(naivepost::prompts::shipped_file(key).expect("captions has a shipped file"));
     let shipped = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{file:?}: {e}"));
-    // Both halves of the sentence appear in the shipped prompt and in the constant the code holds.
+    // Both halves of the sentence appear in the shipped prompt the model reads.
     for clause in ["the swearing kept", "no repeated words, sentence case"] {
         assert!(shipped.contains(clause), "shipped prompt lacks {clause:?}");
-        assert!(
-            cut_captions::CLEANING_RULE.contains(clause),
-            "CLEANING_RULE lacks {clause:?}"
-        );
     }
 }
 

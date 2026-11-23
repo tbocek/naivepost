@@ -611,17 +611,6 @@ pub const WAVE_LANE_PX: f64 = 30.0;
 
 pub const ROW_GAP_PX: f64 = 3.0;
 
-/// The red playhead: "2 px line on its own layer across both bands" (§1).
-pub const RED_LINE_PX: f64 = 2.0;
-
-/// One screenful of drag, geared so the thumb stays 40 px at any zoom (§A).
-pub const SCROLLBAR_DRAG_PX: f64 = 40.0;
-
-/// Whether there is a scrollbar at all (§1: "hidden when everything fits").
-pub fn scrollbar_shown(total_px: f64, view_px: f64) -> bool {
-    total_px > view_px
-}
-
 /// ✚ Effect ▾ — §1 item 17's dropdown; the tooltip says what the six entries are for.
 pub const EFFECT_MENU_TIP: &str =
     "add an effect over the seconds under the red line \u{2014} zoom, text, \

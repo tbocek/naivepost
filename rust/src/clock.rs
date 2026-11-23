@@ -89,12 +89,6 @@ impl Clock {
     pub fn offset(&self, i: usize) -> f64 {
         self.sources[i].at - self.zero
     }
-
-    /// Does this source's Inputs row show the warning — its name names no moment, so it was
-    /// placed at the session start and lined up by ear rather than by a stamp?
-    pub fn needs_warning(&self, i: usize) -> bool {
-        !self.sources[i].stamped
-    }
 }
 
 /// Put a session's sources on one clock.

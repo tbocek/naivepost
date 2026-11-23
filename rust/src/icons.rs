@@ -11,9 +11,6 @@ pub const ICONS_DIR: &str = "icons";
 pub const RUN_ICON: &str = "naivepost-run-symbolic";
 pub const RUN_ICON_SVG: &str = include_str!("../data/icons/naivepost-run-symbolic.svg");
 
-/// The symbolic icons the app ships itself ([`own_icons_dir`]), not looked up in the theme.
-pub const OWN_SYMBOLIC_ICONS: [&str; 1] = [RUN_ICON];
-
 /// The app's own button icons, written once into the user's cache (`$XDG_CACHE_HOME/naivepost/icons`, else
 /// `~/.cache/naivepost/icons`, else the temp folder) so GTK can find them by name; the folder, or `None` when it could
 /// not be written. Written through a `.part` and only when the content differs, so two windows starting at once

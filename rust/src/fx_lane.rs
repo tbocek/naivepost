@@ -375,14 +375,6 @@ pub fn playing_scene(fx: &[Fx], t: f64) -> Vec<(usize, EffectKind, f64)> {
         .collect()
 }
 
-/// Does this bar earn the dashed debt tail?
-pub fn debt_tail_for(fx: &[Fx], index: usize, on_screen: f64, scene_runs_on: bool) -> bool {
-    let Some(effect) = fx.get(index) else {
-        return false;
-    };
-    draws_debt_tail(&effect.snd, debt(effect.dur, on_screen), scene_runs_on)
-}
-
 /// The plate's words, if there is room for the plate.
 pub fn plate_for(debt: f64, width_px: f64) -> Option<String> {
     if !plate_shown(width_px) {

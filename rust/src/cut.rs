@@ -231,20 +231,6 @@ impl Seg {
         let path = self.ins.split('?').next().unwrap_or_default();
         Some(layout::resolve(root, project, path))
     }
-
-    pub fn insert_query(&self) -> Option<Vec<(String, String)>> {
-        let (_, query) = self.ins.split_once('?')?;
-        Some(
-            query
-                .split('&')
-                .filter(|pair| !pair.is_empty())
-                .map(|pair| {
-                    let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-                    (key.to_string(), value.to_string())
-                })
-                .collect(),
-        )
-    }
 }
 
 impl Fx {

@@ -71,6 +71,10 @@ fn control(s: &ProduceState, name: &str) -> gtk::Widget {
             scale.set_value_pos(gtk::PositionType::Right);
             scale.set_size_request(140, -1);
             scale.set_value(value);
+            if name == "Quality (CRF)" {
+                // §A: the default is marked on the slider (2026-11-23: first rewrite drew no mark).
+                scale.add_mark(f64::from(screen::CRF_MARK), gtk::PositionType::Bottom, None);
+            }
             scale.set_tooltip_text(Some(screen::tooltip(name)));
             scale.upcast()
         }

@@ -63,10 +63,6 @@ pub static NO_ROWS: std::collections::BTreeMap<String, i32> = std::collections::
 pub static NO_SHIFT: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
 
 impl<'a> Input<'a> {
-    pub fn stamp_with(&self, tree: &Tree, voice: Option<&str>, roll: i32) -> String {
-        self.stamp_of(|line| wav_of(tree, line, voice, roll), disk_facts)
-    }
-
     /// The stamp with every line's own take, the one the render speaks ([`wav_of`] at `line.roll`): what the plan
     /// writes and the gate reads alike. The plan stamped every line at roll 0 while the gate read each line's own,
     /// so a project with one re-rolled line was never up to date.

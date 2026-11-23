@@ -334,7 +334,7 @@ fn f2_10_s1_the_scene_lens_cycles_over_the_rows_that_filmed_it() {
 fn f2_10_s3_a_click_watches_the_row_and_the_preview_follows() {
     let mut watch = cam::Watch::default();
     assert_eq!(
-        watch.preview_shows(0),
+        naivepost::effect_overlap::preview_camera(false, watch.row, 0),
         0,
         "with nothing watched the preview shows the cut"
     );
@@ -346,7 +346,7 @@ fn f2_10_s3_a_click_watches_the_row_and_the_preview_follows() {
         "a click always watches, whatever else it says"
     );
     assert_eq!(
-        watch.preview_shows(0),
+        naivepost::effect_overlap::preview_camera(false, watch.row, 0),
         1,
         "**5** the preview shows the watched row, not the cut"
     );
@@ -357,7 +357,7 @@ fn f2_10_s3_a_click_watches_the_row_and_the_preview_follows() {
     );
     assert_eq!(watch.row, None);
     assert_eq!(
-        watch.preview_shows(0),
+        naivepost::effect_overlap::preview_camera(false, watch.row, 0),
         0,
         "and the cut is what the preview shows again"
     );
@@ -368,7 +368,10 @@ fn f2_10_s3_a_click_watches_the_row_and_the_preview_follows() {
 
     // Watching the row the cut already shows is still a watch — it just has nothing to explain.
     cam::click_row(&mut watch, 0, &[film(6.0, 12.0, 0)], Some(8.0));
-    assert_eq!(watch.preview_shows(2), 0);
+    assert_eq!(
+        naivepost::effect_overlap::preview_camera(false, watch.row, 2),
+        0
+    );
 }
 
 /// F2.10 (Cameras and hearing) S3 — **7** `watching camera 2 — the cut shows camera 1 here; ▶ plays the cut`:

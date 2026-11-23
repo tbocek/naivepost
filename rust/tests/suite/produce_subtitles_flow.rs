@@ -168,16 +168,17 @@ fn f5_4_s1_a_footage_clip_with_no_narration_is_captioned_from_its_words() {
 
     // And it is EXACTLY what `subs::cues` answers for a footage clip with these words — the plan does
     // not re-decide the grouping, it calls the rule.
-    let expected = subs::tidy(&subs::on_clock(
+    let expected = subs::tidy(
         &subs::cues(
             subs::Source::Footage,
             &[],
             &words(&["the", "lecture", "begins"], 0.0),
             1.0,
-        ),
-        0.0,
-        1.0,
-    ));
+        )
+        .iter()
+        .map(|cue| subs::cue_on_clock(cue, 0.0, 1.0))
+        .collect::<Vec<_>>(),
+    );
     assert_eq!(
         cues, expected,
         "the sheet is the rule's answer, not a second opinion"

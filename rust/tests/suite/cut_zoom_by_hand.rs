@@ -228,7 +228,7 @@ fn f3_1_s4_the_form() {
     );
     // The footer is read off spec/img/06-zoom.png; §A.1 does not spell it.
     assert_eq!(
-        zoom::FORM_FOOTER,
+        naivepost::fx_band::KEPT_AS_YOU_TYPE,
         "Kept as you type \u{2014} \u{21b6} Undo takes the whole edit back."
     );
 

@@ -205,14 +205,6 @@ fn f4_1_s4_rewrite_toggle_off_writes_only_missing() {
     );
     assert!(plan.log.contains("writing 2 clip(s)"));
     assert!(!plan.captions_only);
-    // The default the project ships agrees with the rule's default.
-    assert_eq!(
-        naivepost::narrate_rewrite::REWRITE_DEFAULT,
-        naivepost::project::Policy::default()
-            .narration_rewrite
-            .value,
-        "the toggle's default must be one number in two places at most"
-    );
 }
 
 #[test]

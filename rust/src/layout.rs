@@ -185,10 +185,6 @@ impl Tree {
         self.dir().join(crate::exchanges::LLM_DIR)
     }
 
-    pub fn transcript_src_dir(&self, source: &str) -> PathBuf {
-        self.prepare_dir().join("transcript").join(source)
-    }
-
     fn transcript_dir(&self) -> PathBuf {
         self.prepare_dir().join("transcript")
     }
@@ -279,11 +275,6 @@ impl Tree {
 
     pub fn cut_json(&self) -> PathBuf {
         self.dir.join("cut/cut.json")
-    }
-
-    /// `{"t": <session second>}` — the red line.
-    pub fn cut_line_json(&self) -> PathBuf {
-        self.dir.join("cut/line.json")
     }
 
     pub fn narration_json(&self) -> PathBuf {
@@ -433,11 +424,6 @@ impl Tree {
     }
 
     // --- the record of runs -------------------------------------------------
-
-    /// One readable page per run, named for the run's `<MMDD-HHMMSS>` stamp.
-    pub fn llm_page(&self, run: &str, step: &str) -> PathBuf {
-        self.dir.join("llm").join(format!("{run}-{step}.html"))
-    }
 
     /// Every request sent outside, timed; appended to, never rewritten.
     pub fn requests_tsv(&self) -> PathBuf {

@@ -189,7 +189,10 @@ fn sec_01_project_and_files_7_machine_files_s3_the_beat_lands_only_once_it_has_e
     settings::save(&d.paths, &settings::Conf::default()).unwrap();
     let mut store = machine_store::Store::open(&d.paths).expect("the dialog opens over the conf");
     // The boxes are seeded from what is on disk, which is why a save that changes nothing says nothing.
-    assert_eq!(store.value_for("llm"), Some(""));
+    assert_eq!(
+        machine_store::text_for(&store.base_conf(), "llm").as_deref(),
+        Some("")
+    );
 
     let typed = |value: &str| vec![("llm".to_string(), value.to_string())];
     let t0 = std::time::Duration::from_secs(1000);
