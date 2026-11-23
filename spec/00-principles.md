@@ -95,7 +95,7 @@ Prototype: the Cut page is one editor (`cutEditor`, `cut.go`, 6 874 lines) that 
 ## 6. Generalisations
 
 - **No styles.** The prototype's Style dropdown (Lecture / Gaming) is gone: the User Context says what kind of video this is, and the policy derived from it ([F0.7](03-shell.md#f07-derive-the-editing-policy-new)) picks the flows — P.policy.markingPass (joins / retakes / none), P.policy.cutMode (words / model) and which cut-stage passes run (captionsPass, speedPass, decorationsPass). The rewrite asks no job the context rules out.
-- **Languages** for subtitles become a settings list (code, ISO-639-2 tag, name), not three constants.
+- **Languages** for subtitles become a settings list (code, ISO-639-2 tag, name), not three constants. A translation is asked for, and said, by the list's name ("Polish" for `pl:pol:Polish`); a code nobody names is said as it stands (first rewrite: only the built-in three had names, so a listed language was asked for by its bare code).
 - **Cards** (SVG inserts) stay a folder of files with a declared-inputs convention; the built-ins (the tier board and its badges) are shipped text, written into `assets/` on first use.
 - **Narrator slots** stay four; the number is a constant in code (`NARRATOR_SLOTS`).
 - **Encoder option lists** stay shipped lists in code. The frame-interval stops are gone with the Freq row: frames sit on a fixed 250 ms grid.

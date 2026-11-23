@@ -261,10 +261,20 @@ pub fn known_languages() -> Vec<Language> {
     )
 }
 
-/// The name a language is asked for and said by (`de` answers `German`); an unknown one keeps its code.
+/// The name a language is asked for and said by: Settings' list's name for the code, else the built-in three's (`de`
+/// answers `German`); a code nobody names keeps its code.
 pub fn language_name(code: &str) -> String {
-    BUILT_IN_LANGUAGES
-        .iter()
-        .find(|(known, _, _)| known.eq_ignore_ascii_case(code.trim()))
-        .map_or_else(|| code.trim().to_string(), |(_, _, name)| name.to_string())
+    let code = code.trim();
+    // Settings' list first (its name is what a prompt reads, [`Language::ask_for`]), then the built-in three.
+    known_languages()
+        .into_iter()
+        .find(|language| language.code.eq_ignore_ascii_case(code))
+        .map(|language| language.ask_for().to_string())
+        .or_else(|| {
+            BUILT_IN_LANGUAGES
+                .iter()
+                .find(|(known, _, _)| known.eq_ignore_ascii_case(code))
+                .map(|(_, _, name)| name.to_string())
+        })
+        .unwrap_or_else(|| code.to_string())
 }

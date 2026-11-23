@@ -748,6 +748,7 @@ mod f5_1_a_captions_voice_owes_no_lines;
 mod f5_2_s10_a_render_cut_short_trusts_nothing;
 mod f5_2_s5_burned_subtitles_are_lettered_on_the_picture;
 mod f5_2_the_render_speaks_the_voice_picked_on_narrate;
+mod f5_4_s3_a_listed_language_is_asked_by_its_name;
 mod f5_4_a_dead_translation_server_is_asked_once;
 mod f5_6_a_run_keeps_upload_text_edited_while_it_ran;
 mod f6_1_s3_a_refused_finish_is_heard;
