@@ -48,14 +48,12 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s1_one_page_per_run_named_after_the
     let tree = tree("s1");
     let mut page = Page::start(&tree, "0307-142201", "Describe");
 
-    assert_eq!(page.name(), "0307-142201-Describe.html");
     assert_eq!(page.rel(), "llm/0307-142201-Describe.html");
-    assert!(page.path().ends_with("llm/0307-142201-Describe.html"));
+    assert_eq!(page.rel(), "llm/0307-142201-Describe.html");
 
     // A run that asked the model nothing leaves no empty page behind. Checked first:
     // §8 writes the page as the request goes out, so a recorded call means a folder.
-    let mut quiet = Page::start(&tree, "0307-142201", "Describe");
-    assert_eq!(quiet.flush(), None);
+    let _quiet = Page::start(&tree, "0307-142201", "Describe");
     assert!(!tree.dir().join("llm").exists());
 
     // A later step adds a section, it never renames the page.
@@ -63,6 +61,26 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s1_one_page_per_run_named_after_the
     second.took_secs = 7;
     page.record(&second);
     assert_eq!(page.rel(), "llm/0307-142201-Describe.html");
+}
+
+/// §09 §2: the log and the page name a call by its step, never its prompt key (review LLM #13, 2026-11-24). The text
+/// edit's calls say "text edit" as the pass's own lines do, the model's cut "suggest" as §8's lines do, the upload
+/// text "upload text" as Produce does; a space in a page's name is written `-`, so the link the log opens has none.
+#[test]
+fn sec_09_llm_2_the_log_and_the_page_carry_the_step_name_not_the_prompt_key() {
+    assert_eq!(naivepost::joins::STEP, "text edit");
+    assert_eq!(naivepost::ui::cut_suggest_model_run::STEP, "suggest");
+    assert_eq!(naivepost::produce_upload_call::STEP, "upload text");
+    let tree = tree("s1-step-names");
+    let mut page = Page::start(&tree, "1124-101500", naivepost::joins::STEP);
+    let lines = page.record(&call(naivepost::joins::STEP, 3000, "{}"));
+    assert_eq!(page.rel(), "llm/1124-101500-text-edit.html");
+    assert!(
+        lines[0].starts_with(">>> text edit: 2.9 kB of text"),
+        "{lines:?}"
+    );
+    // The pane still leaves the text edit's routine call lines out, as it does every batch step's.
+    assert!(exchanges::is_batch_call_line(&lines[0]), "{lines:?}");
 }
 
 #[test]
@@ -150,8 +168,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s10_the_meta_line_names_model_mode_
     let tree = tree("s10-meta");
     let mut page = Page::start(&tree, "0307-142201", "Describe");
     page.record(&answered);
-    assert_eq!(page.flush(), None);
-    let html = fs::read_to_string(page.path()).unwrap();
+    let html = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     let meta = html
         .lines()
         .find(|line| line.contains("<p class=\"meta\">"))
@@ -229,8 +246,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s11_the_send_line_counts_the_images
     let tree = tree("s11-images");
     let mut page = Page::start(&tree, "0307-142201", "Describe");
     page.record(&one);
-    assert_eq!(page.flush(), None);
-    let html = fs::read_to_string(page.path()).unwrap();
+    let html = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     assert!(
         html.contains("<img src=\"data:image/jpeg;base64,AAAA\">"),
         "{html}"
@@ -312,14 +328,19 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s5_the_page_link_appears_once_per_r
     let mut page = Page::start(&tree, "0307-142201", "Describe");
 
     let first = page.record(&call("Describe", 32, "described"));
-    assert_eq!(first.len(), 5, "{first:?}");
+    // The send line once (said when the request opened), the link, the verdict and the reply's start.
+    assert_eq!(first.len(), 4, "{first:?}");
     assert_eq!(
         first[1],
         ">>>   this run's exchanges, images included: llm/0307-142201-Describe.html"
     );
 
     let second = page.record(&call("Narrate", 32, "voiced"));
-    assert_eq!(second.len(), 4, "{second:?}");
+    assert_eq!(
+        second.len(),
+        3,
+        "the send line once, the verdict, the reply: {second:?}"
+    );
     assert!(
         !second
             .iter()
@@ -360,9 +381,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s6_the_page_numbers_its_sections_an
     second.took_secs = 120;
     second.cut_off = true;
     page.record(&second);
-
-    assert_eq!(page.flush(), None);
-    let html = fs::read_to_string(page.path()).unwrap();
+    let html = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
 
     assert!(html.contains("<title>0307-142201-Describe.html -- Naivepost run</title>"));
     // The section title is an `h1` per §09-llm-and-tools.md §7's "an `h1` \"N. step\"" — the §03
@@ -393,15 +412,9 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s7_recording_never_fails_the_call()
 
     let mut page = Page::start(&tree, "0307-142201", "Describe");
     let lines = page.record(&call("Describe", 32, "described"));
-    assert_eq!(lines.len(), 5, "{lines:?}");
+    assert_eq!(lines.len(), 4, "{lines:?}");
 
-    let failure = page
-        .flush()
-        .expect("a page that cannot be written must say so");
-    assert!(
-        failure.starts_with("could not keep the exchange: "),
-        "{failure}"
-    );
+    // The call still answered (the lines above); the page is simply not there.
     assert!(!project.join("llm/0307-142201-Describe.html").exists());
 }
 
@@ -413,7 +426,10 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_pa
 ) {
     let tree = tree("s8-progressive");
     let mut page = Page::start(&tree, "0307-142201", "Describe");
-    assert!(!page.path().exists(), "naming the page writes nothing");
+    assert!(
+        !tree.dir().join(page.rel()).exists(),
+        "naming the page writes nothing"
+    );
 
     let mut call = call("Describe", 64, "");
     call.took_secs = 5;
@@ -429,7 +445,7 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_pa
     );
 
     // The prompt is on disk already — a run killed here still leaves what it asked.
-    let written = fs::read_to_string(page.path()).unwrap();
+    let written = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     assert!(written.contains("<h1>1. Describe</h1>"), "{written}");
     assert!(
         !written.contains("came back"),
@@ -438,16 +454,17 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_pa
 
     page.stream("Split ").unwrap();
     page.stream("at 12 s").unwrap();
-    let streamed = fs::read_to_string(page.path()).unwrap();
+    let streamed = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     assert!(streamed.contains("Split at 12 s"), "{streamed}");
 
     call.reply = "Split at 12 s".into();
     let verdict = page.complete(&call);
+    // The send line was said when the request opened; the answer starts with the verdict.
     assert_eq!(
-        verdict[1], ">>> Describe: 13 B came back in 5s",
+        verdict[0], ">>> Describe: 13 B came back in 5s",
         "{verdict:?}"
     );
-    let whole = fs::read_to_string(page.path()).unwrap();
+    let whole = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     assert_eq!(
         whole.matches("Split at 12 s").count(),
         1,
@@ -457,7 +474,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_pa
 
     // Nothing is open any more, so a late chunk goes nowhere.
     assert_eq!(page.stream("late"), None);
-    assert_eq!(page.flush(), None);
 }
 
 #[test]
@@ -510,8 +526,7 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_ve
     let mut page = Page::start(&tree, "0307-142201", "Narrate");
     page.record(&nothing);
     page.record(&failed);
-    page.flush();
-    let html = fs::read_to_string(page.path()).unwrap();
+    let html = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
     assert!(html.contains("the model answered nothing at all"), "{html}");
     assert!(html.contains("connection refused"), "{html}");
 }

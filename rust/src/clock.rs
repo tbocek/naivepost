@@ -89,12 +89,6 @@ impl Clock {
     pub fn offset(&self, i: usize) -> f64 {
         self.sources[i].at - self.zero
     }
-
-    /// Does this source's Inputs row show the warning — its name names no moment, so it was
-    /// placed at the session start and lined up by ear rather than by a stamp?
-    pub fn needs_warning(&self, i: usize) -> bool {
-        !self.sources[i].stamped
-    }
 }
 
 /// Put a session's sources on one clock.
@@ -230,8 +224,9 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146097 + doe - 719468
 }
 
-/// The civil date for days since 1970-01-01 — [`days_from_civil`] backwards.
-fn civil_from_days(z: i64) -> (i64, i64, i64) {
+/// The civil date for days since 1970-01-01 — [`days_from_civil`] backwards. The one copy every stamp reads
+/// (the exchange pages' names and `requests.tsv`'s `started`), so no two stamps can disagree about the day.
+pub fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let z = z + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
     let doe = z - era * 146097;

@@ -114,7 +114,7 @@ fn sec_05_cut_1_screen_a_listed_frame_marks_its_own_cell() {
     pin_channel_order(&dir);
     let cut = snapshot_lane::staged_cut();
     let out = dir.join("row.png");
-    snapshot_lane::write_png(&cut, &dir, &out).expect("the lane paints");
+    crate::common::lane_png(&cut, &dir, &out).expect("the lane paints");
     let shot = decode(&out);
     let bars = fx_lane::lane_layout(&cut.fx);
     let geo = lane_geo(bars.iter().map(|b| b.row).max().unwrap_or(0) + 1);
@@ -126,7 +126,7 @@ fn sec_05_cut_1_screen_a_listed_frame_marks_its_own_cell() {
         ..cut.clone()
     };
     let bare_out = dir.join("bare-row.png");
-    snapshot_lane::write_png(&bare, &dir, &bare_out).expect("the bare lane paints");
+    crate::common::lane_png(&bare, &dir, &bare_out).expect("the bare lane paints");
     let bare_shot = decode(&bare_out);
     // The row's FILM part only: the wave strip owns the bottom of every row (`Rows::wave_top`), so a sample down
     // there differs between the two surfaces for reasons that have nothing to do with thumbnails. Both surfaces are

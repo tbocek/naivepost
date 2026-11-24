@@ -28,12 +28,6 @@ pub fn clear() {
     *held().lock().expect("the review slot") = None;
 }
 
-/// Whether a review is being owned. A TEST's look at the slot — the program reads it only inside
-/// [`tick_once`], which consumes the state itself.
-pub fn armed_for_test() -> bool {
-    held().lock().expect("the review slot").is_some()
-}
-
 pub fn answer_press(
     window: &adw::ApplicationWindow,
     status_line: &gtk4::Label,
@@ -102,8 +96,6 @@ pub enum Outcome {
     Finished { status: String },
     /// S5: somebody moved the line.
     LineMoved { status: &'static str },
-    /// No review is being owned: this tick owes nothing.
-    NotReviewing,
 }
 
 pub fn step(cut_: &cut::Cut, review: &mut cut_review::Review, from: f64) -> Outcome {
@@ -193,13 +185,16 @@ pub fn tick_once(window: &adw::ApplicationWindow) {
             say(window, status);
             crate::ui::cut_record_play::paint_transport(window);
         }
-        Outcome::NotReviewing => {}
     }
 }
 
 /// Own the review loop for this window, on the preview's one cadence.
 pub fn start(window: Rc<adw::ApplicationWindow>) {
     glib::timeout_add_local(Duration::from_millis(preview::TICK_MS), move || {
+        // A closed window's tick ends: Open and New build a new window with a tick of its own.
+        if !crate::ui::window::window_alive(&window) {
+            return glib::ControlFlow::Break;
+        }
         tick_once(&window);
         glib::ControlFlow::Continue
     });

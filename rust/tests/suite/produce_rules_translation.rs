@@ -14,7 +14,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use naivepost::produce_exec as exec;
-use naivepost::produce_flow as flow;
 use naivepost::produce_render as render;
 use naivepost::produce_subtitles as subs;
 use naivepost::project::{Container, Produce, Publish};
@@ -89,13 +88,12 @@ impl<'a> Mats<'a> {
         exec::Materials {
             exists: &exists_everything,
             fx_for: &no_fx,
-            lanes: &[] as &[naivepost::cut::Lane],
             src_shape: (1920, 1080),
             wav_of: &no_wav,
             source_file: &any_source,
             on_recording: true,
             footage_left: &render::unknown_footage,
-            filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+            filmed_runs: &[],
             base_of: &|_seg| String::new(),
             wav_seconds: &|_entry| None,
             cues: exec::Cues {
@@ -131,7 +129,7 @@ fn drive(
     session_language: &str,
 ) -> Driven {
     let (root, tree) = common::tree_in(tag);
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut_of(segs)),
         &tree,
         Vec::new(),

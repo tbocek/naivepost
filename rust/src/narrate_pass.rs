@@ -162,7 +162,8 @@ pub fn brief(segs: &[Seg], rows: &[SessionLine], fx: &[Fx], narrator: &str) -> S
     out
 }
 
-/// F4.2's premise: does the finished video play anything anybody said?
+/// F4.2's premise: does the finished video play anything anybody said? A muted scene plays none of its
+/// camera's sound (F2.5), so what was said under it is not heard.
 pub fn speech_heard(segs: &[Seg], rows: &[SessionLine], narrator: &str) -> bool {
     for row in rows {
         let source = asset_name(&row.source);
@@ -170,7 +171,10 @@ pub fn speech_heard(segs: &[Seg], rows: &[SessionLine], narrator: &str) -> bool 
             continue;
         }
         if segs.iter().any(|seg| {
-            !seg.is_insert() && row.end > seg.s && row.start < seg.e && seg.hears(source)
+            !seg.is_insert()
+                && crate::cut_hear::footage_sound_heard(seg)
+                && row.end > seg.s
+                && row.start < seg.e
         }) {
             return true;
         }
@@ -180,7 +184,7 @@ pub fn speech_heard(segs: &[Seg], rows: &[SessionLine], narrator: &str) -> bool 
 
 /// F4.2 S1 (`SYSTEM house rules + the "narrate" prompt + …`): the two addenda ride on the end, each on its
 /// own, so a project that both plays speech and has no voice-over (a captions-only voice over clips that
-/// keep their lanes) says both.
+/// keep their own sound) says both.
 pub fn system(prompt: &str, speech: bool, captions_only: bool) -> String {
     let mut out = prompt.to_string();
     if speech {
@@ -757,11 +761,6 @@ pub fn thinking_off_log() -> String {
 /// for once more.
 pub fn rejected_log(attempt: u32, problem: &str) -> String {
     format!(">>> narration attempt {attempt} rejected: {problem}")
-}
-
-/// The bar while the one long call runs: clips counted as they close, out of the clips asked about.
-pub fn progress(written: u32, total: u32) -> String {
-    format!("writing {written}/{total} clips")
 }
 
 /// Only ever forward.

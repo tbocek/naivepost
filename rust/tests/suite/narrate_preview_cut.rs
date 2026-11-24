@@ -4,7 +4,7 @@
 // until its own ▶ retries it, sound as the cut says, and ⏹ stopping both players. Every rule is a plain
 // function in naivepost::narrate_preview, so nothing here needs a display or a player.
 
-use naivepost::cut::{Cut, Fx, Seg};
+use naivepost::cut::Fx;
 use naivepost::cut_hear;
 use naivepost::narrate_preview as view;
 use naivepost::narrate_preview::Take;
@@ -219,28 +219,6 @@ fn f4_5_s3_sound_equals_the_render_and_speed_applies_at_seeks() {
         "nothing spoken, nothing ducked"
     );
 
-    // Lanes and hushes follow the cut: same scene, same answer as the owner gives it, so the preview cannot
-    // disagree with the video it is supposed to be showing.
-    let quiet = Seg {
-        s: 10.0,
-        e: 20.0,
-        quiet: vec!["mic.mkv".into()],
-        ..Default::default()
-    };
-    let cut = Cut {
-        segs: vec![quiet.clone()],
-        ..Default::default()
-    };
-    assert_eq!(
-        view::lanes_heard(&cut, 15.0),
-        cut_hear::hush(&quiet).to_vec()
-    );
-    assert_eq!(
-        view::lanes_heard(&cut, 25.0),
-        Vec::<String>::new(),
-        "a removed second hushes nothing"
-    );
-
     // Speed effects apply at seeks: the rate under the target, and the footage's own speed outside it.
     let fast = Fx {
         kind: "speed".into(),
@@ -417,7 +395,6 @@ fn f4_5_s8_the_composed_press_answers_pause_refusal_or_a_start_second() {
         !paused.playing(),
         "a pause leaves the preview not running -- the state stored must go false"
     );
-    assert_eq!(paused.refused(), None, "pausing is not a refusal");
 
     // No clips at all: the whole answer is the sentence, verbatim.
     let empty = view::press_picture(false, &[], None, &covered());
@@ -426,8 +403,8 @@ fn f4_5_s8_the_composed_press_answers_pause_refusal_or_a_start_second() {
         view::Pressed::Refused(view::NOTHING_TO_PREVIEW.to_string())
     );
     assert_eq!(
-        empty.refused(),
-        Some("nothing to preview yet \u{2014} cut some clips first"),
+        view::NOTHING_TO_PREVIEW,
+        "nothing to preview yet \u{2014} cut some clips first",
         "S1's sentence is the string the status line gets"
     );
     assert!(!empty.playing());
@@ -436,7 +413,6 @@ fn f4_5_s8_the_composed_press_answers_pause_refusal_or_a_start_second() {
     let from_line = view::press_picture(false, &clips, Some(35.0), &covered());
     assert_eq!(from_line, view::Pressed::Playing { from: 35.0 });
     assert!(from_line.playing(), "this press leaves the preview running");
-    assert_eq!(from_line.refused(), None);
 
     // No line chosen: the cut's own start, which is the first kept clip's `s`.
     let from_top = view::press_picture(false, &clips, None, &covered());
@@ -450,8 +426,8 @@ fn f4_5_s8_the_composed_press_answers_pause_refusal_or_a_start_second() {
         view::Pressed::Refused(view::NO_RECORDING_AT_START.to_string())
     );
     assert_ne!(
-        off_recording.refused(),
-        Some(view::NOTHING_TO_PREVIEW),
+        view::NO_RECORDING_AT_START,
+        view::NOTHING_TO_PREVIEW,
         "an uncovered cue is not the same complaint as no clips"
     );
     assert!(
@@ -604,5 +580,60 @@ fn f4_5_s11_stop_reports_both_players_stopped_and_play_returned() {
         view::hand_play_back(still_cued),
         None,
         "a preview parked part-way is not 'stopped', so ▶ stays the preview's"
+    );
+}
+
+/// S1 (2026-11-22, the person chose it): where ▶ starts. Inside a line, at the line's start so it is heard whole; in a
+/// clip with no line under the red line, at the red line; in a removed stretch, at the next clip; past the last clip,
+/// nowhere of its own (the cut's start). First rewrite: anything outside a line started at the first clip.
+#[test]
+fn f4_5_s1_play_starts_at_the_line_else_the_red_line_else_the_next_clip() {
+    let clips = [seg(10.0, 20.0), seg(30.0, 40.0)];
+    let entries = [line(1.5, "a line two seconds into the first clip")];
+    assert_eq!(
+        view::cue_from(12.5, &clips, &entries),
+        Some(11.5),
+        "the line's own start"
+    );
+    assert_eq!(
+        view::cue_from(35.0, &clips, &entries),
+        Some(35.0),
+        "the red line"
+    );
+    assert_eq!(
+        view::cue_from(25.0, &clips, &entries),
+        Some(30.0),
+        "the next clip"
+    );
+    assert_eq!(
+        view::cue_from(0.0, &clips, &entries),
+        Some(10.0),
+        "before the cut: its first clip"
+    );
+    assert_eq!(view::cue_from(45.0, &clips, &entries), None, "past the cut");
+    assert_eq!(
+        view::press_picture(
+            false,
+            &clips,
+            view::cue_from(35.0, &clips, &entries),
+            &covered()
+        ),
+        view::Pressed::Playing { from: 35.0 }
+    );
+}
+
+/// The slider's clock: a cut second back to the recordings' second, the inverse of `cut_play::cut_time`.
+#[test]
+fn f4_5_the_cut_clock_converts_both_ways() {
+    let clips = [seg(10.0, 20.0), seg(30.0, 40.0)];
+    for session in [10.0, 15.0, 30.0, 39.5] {
+        let cut = naivepost::cut_play::cut_time(&clips, session).expect("inside a clip");
+        assert_eq!(naivepost::cut_play::session_time(&clips, cut), session);
+    }
+    assert_eq!(naivepost::cut_play::session_time(&clips, 12.0), 32.0);
+    assert_eq!(
+        naivepost::cut_play::session_time(&clips, 25.0),
+        40.0,
+        "past the cut: its last second"
     );
 }

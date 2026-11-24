@@ -47,6 +47,7 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
         vec![
             Control::Footage,
             Control::Sound,
+            Control::Clip,
             Control::Narrator,
             Control::Name,
             Control::Tracks,
@@ -79,19 +80,18 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
     );
 }
 
-/// §4 dims the track button "while any track is out"; a dimmed menu over audio that is not there yet is
-/// no menu, so `controls` drops it rather than offering a dead click.
+/// §4 dims the track button "while any track is out": the row keeps it in its place and the menu goes
+/// insensitive (`tracks_dimmed`, which the row's menu is built with).
 #[test]
 fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell_snapshots_it_a_track_button_is_off_while_audio_is_out(
 ) {
     common::pin_private_cwd();
     let cam = &session().sources[0];
-    assert!(sources::controls(cam, 3, false).contains(&Control::Tracks));
+    assert!(sources::row_controls(cam, 3).contains(&Control::Tracks));
     assert!(
-        !sources::controls(cam, 3, true).contains(&Control::Tracks),
-        "{ITEM}: dimmed means not offered"
+        sources::tracks_dimmed(true) && !sources::tracks_dimmed(false),
+        "{ITEM}: dimmed while a track is out, live otherwise"
     );
-    assert!(sources::tracks_dimmed(true) && !sources::tracks_dimmed(false));
 }
 
 /// §4's badge **5** is the file name: what the row is called, without turning into a path.
@@ -393,6 +393,11 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
     assert!(!sources::WARN_TIP.contains("The symbols on every row"));
 
     let slot = |n| sources::slot_tip(n);
+    assert!(
+        slot(0).starts_with("no voice yet"),
+        "nought is nobody, not voice 1: {}",
+        slot(0)
+    );
     assert!(slot(1).starts_with("voice 1: the narration is spoken in this voice"));
     assert_eq!(slot(3), "voice 3 \u{2014} click for voice 4");
     assert_eq!(slot(4), "voice 4 \u{2014} click for voice 1");
@@ -416,7 +421,76 @@ fn window_round() {
         RAN_SHOT.store(true, Ordering::SeqCst);
         check_the_sound_chooser(app);
         RAN_CHOOSER.store(true, Ordering::SeqCst);
+        check_the_clip_switch(app);
+        RAN_CLIP.store(true, Ordering::SeqCst);
     });
+}
+
+static RAN_CLIP: AtomicBool = AtomicBool::new(false);
+
+/// §4 (new, 2026-11-22) 🎞: a video row marked a clip from elsewhere, in the session and on the status line.
+fn check_the_clip_switch(app: &adw::Application) {
+    let window = ui::build_window(app, &fixture(), "Prepare");
+    window.present();
+    naivepost::snapshot_sources::stage(&window);
+    let drawn = naivepost::ui::source_rows_refresh::drawn_rows(&window);
+    let video = (0..drawn)
+        .find(|i| widget::<gtk::ToggleButton>(&window, &format!("clip-{i}")).is_some())
+        .expect("a video row with a clip switch");
+    let clip: gtk::ToggleButton = widget(&window, &format!("clip-{video}")).unwrap();
+    assert!(
+        !clip.is_active(),
+        "{ITEM}: a recording of the session to begin with"
+    );
+    clip.emit_clicked();
+    let session = naivepost::ui::window::session_handle();
+    assert!(
+        session.borrow().sources[video].clip,
+        "{ITEM}: the row is a clip from elsewhere now"
+    );
+    assert!(
+        session.borrow().sources[video].footage,
+        "{ITEM}: and footage, its frames are taken"
+    );
+    let status = naivepost::ui::window::find_status(window.upcast_ref())
+        .map(|label| label.text().to_string())
+        .unwrap_or_default();
+    assert!(status.contains("a clip from elsewhere"), "{ITEM}: {status}");
+    window.close();
+}
+
+/// §4 (new) 🎞 by the rules: only a video can be a clip, marking one marks it footage, a header sets the group, and a
+/// clip's name owes no time stamp.
+#[test]
+fn sec_03_shell_4_a_video_can_be_marked_a_clip_from_elsewhere() {
+    common::pin_private_cwd();
+    let mut project = Project {
+        sources: vec![row("demo.mp4", false, 1), row("card/mic.wav", false, 0)],
+        ..Default::default()
+    };
+    project.sources[0].group = "extras".into();
+    project.sources[1].group = "extras".into();
+    assert!(
+        sources::row_controls(&project.sources[0], 1).contains(&Control::Warning),
+        "no stamp in the name"
+    );
+    assert!(sources::set_clip(&mut project, 0, true));
+    assert!(project.sources[0].clip && project.sources[0].footage);
+    assert!(
+        !sources::row_controls(&project.sources[0], 1).contains(&Control::Warning),
+        "a clip owes no time"
+    );
+    assert!(
+        !sources::set_clip(&mut project, 1, true),
+        "a sound recording is no clip"
+    );
+    assert!(!sources::row_controls(&project.sources[1], 1).contains(&Control::Clip));
+    assert_eq!(
+        sources::group_set_clip(&mut project, "extras", false),
+        1,
+        "the header sets the group's one video"
+    );
+    assert!(!project.sources[0].clip);
 }
 
 static RAN_ROW: AtomicBool = AtomicBool::new(false);
@@ -531,6 +605,14 @@ fn staged_shot_draws_every_row(app: &adw::Application) {
         Some("1"),
         "{ITEM}: slot 1 is on the first staged row"
     );
+    // Its tip is its own slot's from the first paint, not the generic one (2026-11-21: generic until a press).
+    assert!(
+        narrator
+            .tooltip_text()
+            .is_some_and(|tip| tip.starts_with(&naivepost::sources::slot_tip(1))),
+        "{ITEM}: the tip says this row's voice: {:?}",
+        narrator.tooltip_text()
+    );
     // …and §4's face is BOTH parts: a microphone so the button says what it is for (a bare digit read as a
     // row index), and the emphasis class that marks slot 1 as the voice the narration is spoken in.
     let mic = narrator
@@ -618,6 +700,10 @@ fn sec_03_shell_4_the_sound_chooser_is_on_the_row() {
     assert!(
         RAN_CHOOSER.load(Ordering::SeqCst),
         "{ITEM}: the sound chooser check never ran"
+    );
+    assert!(
+        RAN_CLIP.load(Ordering::SeqCst),
+        "{ITEM}: the clip switch check never ran"
     );
 }
 
@@ -835,13 +921,14 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
         vec![
             Control::Footage,
             Control::Sound,
+            Control::Clip,
             Control::Narrator,
             Control::Name,
             Control::Tracks,
             Control::Separate,
             Control::Remove
         ],
-        "{ITEM}: 🎥 🎤 name tracks 🗣 🗑"
+        "{ITEM}: 🎥 🔈 🎞 🎤 name tracks 🗣 🗑"
     );
     // An unstamped single-stream audio file: no frames, nothing to choose, so no 🎥 and no menu.
     let mic = row("mic.wav", false, 1);

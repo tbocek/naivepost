@@ -188,7 +188,7 @@ fn sec_06_effects_3_flows_s2_a_tool_call_round_and_one_json_reply_place_the_same
         &mut via_tools,
     );
     assert!(
-        !run.exhausted(),
+        run.run.outcome != naivepost::tool_loop::Outcome::Exhausted,
         "an answer that called finish is a finished run"
     );
     let placed = via_tools.captions_of(1).to_vec();
@@ -350,8 +350,10 @@ fn sec_06_effects_3_flows_s2_a_prose_answer_is_not_asked_again_as_a_tool_round()
     );
     assert_eq!(run.rounds.len(), 1, "one request, one §7 section");
     assert_eq!(
-        run.job_calls(&offered())
+        run.rounds
             .iter()
+            .flat_map(|round| round.turn.calls.iter())
+            .filter(|call| offered().iter().any(|tool| tool.name() == call.name))
             .map(|c| c.name.clone())
             .collect::<Vec<_>>(),
         vec!["finish".to_string()],
@@ -434,20 +436,9 @@ fn sec_06_effects_3_flows_s2_a_prose_answer_is_not_asked_again_as_a_tool_round()
     );
 }
 
-/// The three passes share ONE answering door, which is the reason a call and a prose answer cannot drift:
-/// `answer_calls` routes through the same `Clips` methods the loop does.
+/// The three passes share ONE answering door, which is the reason a call and a prose answer cannot drift.
 #[test]
 fn sec_06_effects_3_flows_s2_one_door_answers_both_shapes() {
-    let calls = vec![common::call(
-        "add_caption",
-        r#"{"clip":1,"start":0.4,"end":2.2,"text":"same door"}"#,
-    )];
-    let notes = clip_rules_tools_leg::answer_calls(&calls, &mut batch());
-    assert_eq!(notes.len(), 1, "one note per call, in order");
-    assert!(
-        notes[0].contains("add_caption"),
-        "the note names the call: {notes:?}"
-    );
     // A call for a clip outside the batch is the §3.1 error naming the batch size — the sentence §F3.9's
     // retry path feeds back to the model.
     let outside = clip_rules_tools_leg::answer(

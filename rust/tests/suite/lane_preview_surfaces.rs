@@ -310,13 +310,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s14_playing_scene_is_titles_only() 
         "alpha straight from visibility_at"
     );
 
-    for kind in KINDS {
-        assert_eq!(
-            lane::mask_only_while_playing(kind),
-            matches!(kind, EffectKind::Zoom),
-            "{kind:?}"
-        );
-    }
     assert!(
         lane::playing_scene(&[], 1.0).is_empty(),
         "no effects, no titles"

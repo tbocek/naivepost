@@ -165,14 +165,14 @@ fn sec_05_cut_1_screen_s10_the_bands_and_the_red_line_are_the_heights_the_page_d
     );
     assert_eq!(cut_screen::WAVE_LANE_PX, 30.0);
     assert_eq!(cut_screen::ROW_GAP_PX, 3.0);
-    assert_eq!(cut_screen::RED_LINE_PX, 2.0);
-    assert_eq!(cut_screen::SCROLLBAR_DRAG_PX, 40.0);
+    assert_eq!(naivepost::ui::cut_tracks::PLAYHEAD_PX, 2.0);
+    assert_eq!(naivepost::ui::cut_view::DRAG_PER_SCREENFUL_PX, 40.0);
 
     // What you grab is taller than what you read.
     const { assert!(cut_screen::SELECTION_BAND_PX > cut_screen::RULER_PX) };
 
     // "scrollbar (hidden when everything fits…)" — and exactly at the fit it is hidden.
-    assert!(cut_screen::scrollbar_shown(5000.0, 1200.0));
-    assert!(!cut_screen::scrollbar_shown(1000.0, 1200.0));
-    assert!(!cut_screen::scrollbar_shown(1200.0, 1200.0));
+    assert!(!naivepost::ui::cut_view::fits(5000.0, 1200.0));
+    assert!(naivepost::ui::cut_view::fits(1000.0, 1200.0));
+    assert!(naivepost::ui::cut_view::fits(1200.0, 1200.0));
 }

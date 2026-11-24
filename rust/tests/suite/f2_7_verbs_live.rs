@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
 use gtk4 as gtk;
-use naivepost::cut::{self, Cut, Fx, Lane, Seg};
+use naivepost::cut::{self, Cut, Fx, Seg};
 use naivepost::cut_select::{Scope, Surface, ANY_ROW};
 use naivepost::shell::Page;
 use naivepost::ui;
@@ -28,6 +28,7 @@ static RAN_SNAP_LIST: AtomicBool = AtomicBool::new(false);
 static RAN_MULTI_ROW: AtomicBool = AtomicBool::new(false);
 static RAN_SPLIT_HAND: AtomicBool = AtomicBool::new(false);
 static RAN_DELETE_ORDER: AtomicBool = AtomicBool::new(false);
+static RAN_DELETE_OVER: AtomicBool = AtomicBool::new(false);
 
 /// A project folder of our own, with the `session.naivepost` layout the doors write into. The verb doors
 /// save through `std::env::current_dir()`, so the check pins the cwd here and reads the same file back.
@@ -382,6 +383,42 @@ fn f2_7_s4_the_delete_order_runs_from_the_page(_app: &adw::Application) {
     window.close();
 }
 
+/// F2.8 S3 through ⌦: a piece of an insert laid OVER the footage, under the line with nothing in hand, takes the whole
+/// insert out and gives the footage under it back, as right-click does. First rewrite: ⌦ removed the one piece, the
+/// footage under it did not come back and the other piece stayed.
+fn f2_8_s3_delete_on_a_laid_over_insert_gives_the_footage_back(_app: &adw::Application) {
+    let piece = |s: f64, e: f64| Seg {
+        s,
+        e,
+        ins: "assets/sting.mp4".into(),
+        ..Default::default()
+    };
+    let seeded = Cut {
+        segs: vec![
+            footage(0.0, 10.0, 0),
+            piece(10.0, 12.0),
+            piece(12.0, 15.0),
+            footage(15.0, 30.0, 0),
+        ],
+        ..Default::default()
+    };
+    let window = cut_window(_app, "delete-over", &seeded);
+    put_line(&window, 11.0);
+    let outcome = cut_verb_press::press_delete_key(&window);
+    let segs = ui::window_preview::newest_review_cut().segs;
+    assert!(
+        segs.iter().all(|seg| seg.ins.is_empty()),
+        "the whole insert went, both pieces: {segs:?} ({})",
+        outcome.status()
+    );
+    let kept: f64 = segs.iter().map(|seg| seg.e - seg.s).sum();
+    assert!(
+        (kept - 30.0).abs() < 1e-6,
+        "and the footage under it came back, no hole: {segs:?}"
+    );
+    window.close();
+}
+
 fn round() {
     common::one_app_round(|app| {
         f2_7_s1_a_verb_press_writes_cut_json(app);
@@ -394,6 +431,8 @@ fn round() {
         RAN_SPLIT_HAND.store(true, Ordering::SeqCst);
         f2_7_s4_the_delete_order_runs_from_the_page(app);
         RAN_DELETE_ORDER.store(true, Ordering::SeqCst);
+        f2_8_s3_delete_on_a_laid_over_insert_gives_the_footage_back(app);
+        RAN_DELETE_OVER.store(true, Ordering::SeqCst);
     });
 }
 
@@ -420,8 +459,11 @@ fn f2_7_s1_s2_and_s4_the_verb_doors_write_the_file_the_snap_list_and_the_hand() 
         RAN_DELETE_ORDER.load(Ordering::SeqCst),
         "the delete-order check never ran"
     );
+    assert!(
+        RAN_DELETE_OVER.load(Ordering::SeqCst),
+        "the laid-over delete check never ran"
+    );
 }
 
-// Keep the imports honest: `Lane`/`ANY_ROW` document the shapes the checks avoid inventing.
-const _: Option<Lane> = None;
+// Keep the imports honest: `ANY_ROW` documents the shape the checks avoid inventing.
 const _: usize = ANY_ROW;

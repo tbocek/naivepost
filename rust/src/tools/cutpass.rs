@@ -69,11 +69,11 @@ pub struct Plan {
     target: f64,
     snap_tolerance: f64,
     segments: Vec<Segment>,
-    marks_pending: f64,
-    dead_air_pending: f64,
     gaps: Vec<(f64, f64)>,
     snap_points: Vec<f64>,
     marks: Vec<(f64, f64)>,
+    /// The session's silences, from which the walk-back takes the dead air out of the kept footage.
+    silences: Vec<(f64, f64)>,
     /// The User Context, which `get_context` hands back: it was answered empty, so a model that asked for it was
     /// told there was none (09-admin, 2026-11-07).
     context: String,
@@ -86,11 +86,10 @@ impl Plan {
             target,
             snap_tolerance: SNAP_TOLERANCE_SECONDS,
             segments: Vec::new(),
-            marks_pending: 0.0,
-            dead_air_pending: 0.0,
             gaps: Vec::new(),
             snap_points: Vec::new(),
             marks: Vec::new(),
+            silences: Vec::new(),
             context: String::new(),
         }
     }
@@ -225,16 +224,27 @@ impl Plan {
         &self.segments
     }
 
-    /// `cut_status`: the reading [`Plan::finish_cut`] would give, at any time.
+    /// `cut_status`: the reading [`Plan::finish_cut`] would give, at any time. What is still to come out is the
+    /// walk-back's own arithmetic over the segments as they stand: the marks first, then the dead air in what is
+    /// left ([`crate::suggest::remove_marks`], [`crate::suggest::remove_dead_air`]).
     pub fn status(&self) -> Status {
+        let spans: Vec<(f64, f64)> = self.segments.iter().map(|s| (s.start, s.end)).collect();
+        let length = |spans: &[(f64, f64)]| spans.iter().map(|(from, to)| to - from).sum::<f64>();
+        let (unmarked, _) = crate::suggest::remove_marks(&spans, &self.marks);
+        let (_, dead_air_pending) = crate::suggest::remove_dead_air(
+            &unmarked,
+            &self.silences,
+            crate::suggest::DEAD_AIR_MAX_SECONDS,
+            crate::suggest::DEAD_AIR_KEEP_SECONDS,
+        );
         Status {
             footage: self.footage(),
             window: footage_window(self.target),
             segments: self.segments.len(),
             min_segments: min_segments(self.target),
             max_segments: max_segments(self.target),
-            marks_pending: self.marks_pending,
-            dead_air_pending: self.dead_air_pending,
+            marks_pending: length(&spans) - length(&unmarked),
+            dead_air_pending,
             short_scenes: self
                 .segments
                 .iter()
@@ -330,15 +340,6 @@ impl Plan {
         self.target
     }
 
-    pub fn set_pending(&mut self, marks: f64, dead_air: f64) {
-        self.marks_pending = marks;
-        self.dead_air_pending = dead_air;
-    }
-
-    pub fn set_snap_tolerance(&mut self, seconds: f64) {
-        self.snap_tolerance = seconds;
-    }
-
     /// Where an edge is allowed to land: word edges, silences, visual cuts. Given by the caller (audio and ffprobe work).
     pub fn with_context(mut self, context: &str) -> Self {
         self.context = context.to_string();
@@ -355,9 +356,35 @@ impl Plan {
     }
 
     /// Spans with no footage under them, and the retake marks over the session. A plan without gaps has footage everywhere.
+    /// `start..end` less the holes with no footage under them: the filmed pieces a stretch is made of.
+    pub fn filmed_pieces(&self, start: f64, end: f64) -> Vec<(f64, f64)> {
+        let mut pieces = vec![(start, end)];
+        for &(gap_start, gap_end) in &self.gaps {
+            pieces = pieces
+                .into_iter()
+                .flat_map(|(s, e)| {
+                    if gap_end <= s || gap_start >= e {
+                        return vec![(s, e)];
+                    }
+                    [(s, gap_start.min(e)), (gap_end.max(s), e)]
+                        .into_iter()
+                        .filter(|(a, b)| b > a)
+                        .collect()
+                })
+                .collect();
+        }
+        pieces
+    }
+
     pub fn with_gaps(mut self, gaps: Vec<(f64, f64)>, marks: Vec<(f64, f64)>) -> Self {
         self.gaps = gaps;
         self.marks = marks;
+        self
+    }
+
+    /// The silences the walk-back takes dead air from, so `cut_status` can say how much of the cut it will.
+    pub fn with_silences(mut self, silences: Vec<(f64, f64)>) -> Self {
+        self.silences = silences;
         self
     }
 }

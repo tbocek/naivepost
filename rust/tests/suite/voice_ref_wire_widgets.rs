@@ -7,8 +7,6 @@
 //! One scenario per binary (cwd and XDG are process-wide), one application, one `connect_activate`,
 //! exactly one `#[test]`, in the shape `tests/suite/speak_tts_wire_widgets.rs` uses.
 
-#![allow(dead_code)]
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
@@ -109,6 +107,7 @@ fn run_round(app: &adw::Application) {
         playing: false,
         started: false,
         busy: false,
+        sample_busy: false,
         covered_spans: vec![],
         language: "pl".to_string(),
     });
@@ -385,10 +384,13 @@ fn take_controls_round(window: &adw::ApplicationWindow, tree: &Tree) {
     // than against a number this test hopes for.
     ui::narrate_band::set_red_bar(0.0);
     let held = ui::read_state().takes;
+    // The walk starts at the first take at or after the red bar, which after the − above is where the cut-out stretch
+    // ended, not 0:00 (the check passed only while the band's scale was still settling and the − took half a second).
+    let (queued, _) = naivepost::narrate_screen::take_queue(&held, 0.0, f64::MAX);
     let want = naivepost::narrate_details::playing_takes(
         held.len(),
         held.iter().map(|(from, to)| to - from).sum(),
-        0.0,
+        queued.first().map_or(0.0, |span| span.0),
     );
     play.emit_by_name::<()>("clicked", &[]);
     settle();
@@ -454,7 +456,10 @@ fn pitch_slider_round(window: &adw::ApplicationWindow, tree: &Tree) {
     // drops the shifted copy and keeps the base. `press_pitch` is what the page's debounced write routes
     // through, so this checks the rule where it lands rather than hoping a 400 ms timer fired inside the
     // test's wait (the drag above already proved the state half: the clamped semitones).
-    let said = naivepost::ui::press_pitch(window, 0.0);
+    let said = naivepost::ui::narrate_page::apply_pitch(
+        window,
+        naivepost::ui::narrate_page::read_state().pitch,
+    );
     assert!(
         said.contains("+6.0 semitones"),
         "the seam repeats the shift: {said}"
@@ -467,6 +472,29 @@ fn pitch_slider_round(window: &adw::ApplicationWindow, tree: &Tree) {
     assert!(
         base.exists(),
         "S4: the base stays, because a pitch change re-shifts it rather than re-cutting it"
+    );
+    // A drag is many steps: the apply waits for the LAST, once, and the log takes none of them (2026-11-21: every
+    // step applied, saved and logged its own sentence).
+    let logged = ui::window_logs().len();
+    for step in [1.0, 2.0, 3.0, 2.5] {
+        scale.set_value(step);
+    }
+    let rest = std::time::Instant::now()
+        + std::time::Duration::from_millis(naivepost::narrate_screen::PITCH_APPLY_MS + 600);
+    while std::time::Instant::now() < rest {
+        context.iteration(false);
+    }
+    assert!(
+        (ui::read_state().pitch - 2.5).abs() < 1e-9,
+        "the drag landed where the hand stopped: {}",
+        ui::read_state().pitch
+    );
+    assert!(
+        !ui::window_logs()[logged..]
+            .iter()
+            .any(|line| line.contains("semitones")),
+        "no line per step: {:?}",
+        &ui::window_logs()[logged..]
     );
     assert!(
         status_text(window).contains(&format!("+{:.1} semitones", ui::read_state().pitch)),

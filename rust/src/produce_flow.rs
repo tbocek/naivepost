@@ -158,33 +158,6 @@ pub fn what_is_the_cut(page_cut: Option<Cut>, tree: &Tree) -> Cut {
     }
 }
 
-/// S3: gather the run from what the caller hands over (the GUI thread); nothing is read from a widget.
-#[allow(clippy::too_many_arguments)]
-pub fn snapshot(
-    page_cut: Option<Cut>,
-    tree: &Tree,
-    lines: Vec<Entry>,
-    settings: Produce,
-    project: &crate::project::Project,
-    publish: Option<Publish>,
-    voice: String,
-) -> Run {
-    let cut = what_is_the_cut(page_cut, tree);
-    // The aspect travels with the cut (§A).
-    let aspect = cut.aspect.clone();
-    Run {
-        clips: cut.segs.len(),
-        publish_written: publish.is_some(),
-        sources: run::snapshot_sources(project),
-        cut,
-        lines,
-        settings,
-        publish,
-        aspect,
-        voice,
-    }
-}
-
 /// S4: the line the run opens with. Three shapes, differing only in their tail:
 /// - no `publish.json`: nothing has been written yet, so the thumbnail and the upload text are left alone.
 /// - `publish.json` and the picture is being redrawn: "… and the thumbnail redrawn beside them".
@@ -224,11 +197,6 @@ pub const WORDS_FAILED_TAIL: &str = "-- the render carries on";
 /// S4: the failure line with the reason named, so nobody hunts the log for what sd.cpp said.
 pub fn words_failed(reason: &str) -> String {
     format!("!!! the upload text and thumbnail failed: {reason} {WORDS_FAILED_TAIL}")
-}
-
-/// §B's render-failure line, `produce FAILED: …`: capitals kept because this is the one line that says there is no video.
-pub fn failed_log(reason: &str) -> String {
-    format!("produce FAILED: {reason}")
 }
 
 /// S5/S6: what the render half reports back; the ending is read from this one struct.

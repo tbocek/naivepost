@@ -182,6 +182,31 @@ fn f6_1_web_s5_a_real_search_answers_with_numbered_hits_and_logs_its_ladder() {
     );
 }
 
+/// A results page that showed nothing on its first look and is too busy to answer a later one found nothing: the
+/// model is told "no results", not that the page "did not finish" (on a loaded machine the last look of a
+/// no-results ladder ran past its 15 s and the whole search came back as a broken tool).
+#[test]
+fn f6_1_web_s5_a_page_that_showed_nothing_then_stops_answering_found_nothing() {
+    let _root = fixture("busy");
+    // The first look answers at once and finds no result; every later look holds the page past the deadline.
+    let base = serve(vec![(
+        "/search",
+        "<html><body><p>Nothing here.</p><script>\
+         const look = document.querySelectorAll.bind(document); let looks = 0;\
+         document.querySelectorAll = (q) => { looks += 1; \
+           if (looks > 1) { const t = Date.now(); while (Date.now() - t < 20000) {} } return look(q); };\
+         </script></body></html>"
+            .to_string(),
+    )]);
+    let hits = web_browser::search_with(
+        &firefox(),
+        &format!("{base}/search?q=x"),
+        std::time::Duration::from_secs(10),
+    )
+    .expect("the page answered once, with nothing on it");
+    assert!(hits.is_empty(), "{hits:?}");
+}
+
 /// Eight is the cap (`P.eng.searchHits`): a page with more results still answers eight.
 #[test]
 fn f6_1_web_s5_hits_are_capped_at_eight() {

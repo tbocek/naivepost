@@ -16,16 +16,6 @@ use crate::sources;
 /// so the file says `native` rather than dropping the key, which would break the scripts §1 writes it for.
 pub const SCALES: &str = "native";
 
-/// The keys `meta.env` carries, in §1's order.
-pub const META_KEYS: [&str; 6] = [
-    "INTERVAL",
-    "SCALE",
-    "VIDEO_FILE",
-    "VIDEO_BASE",
-    "AUDIO_FILE",
-    "AUDIO_BASE",
-];
-
 /// A number the way §1's file wants it: `1`, not `1.0` (readers of a `.env` would otherwise trim the tail).
 fn number(value: f64) -> String {
     let text = value.to_string();
@@ -61,7 +51,7 @@ pub fn meta(project: &Project, root: &Path, tree_dir: &Path) -> Vec<(String, Str
     if let Some(video) = project
         .sources
         .iter()
-        .filter(|source| source.footage)
+        .filter(|source| source.footage && !source.clip)
         .find(|source| is_video(Path::new(source.path.rsplit('/').next().unwrap_or(""))))
     {
         stored("VIDEO_FILE", "VIDEO_BASE", &video.path);
@@ -85,60 +75,4 @@ pub fn stamp_meta(tree: &Tree, project: &Project) -> Option<String> {
     write_meta(tree, project, &crate::startup::open_dir())
         .err()
         .map(|error| format!(">>> could not write meta.env -- {error}"))
-}
-
-/// S1: everything §1's block says Prepare writes, as `(what it is, where under prepare/)`.
-///
-/// Every path comes from a [`Tree`] accessor, so this list is the contract and its own check, and one test can walk the set. Scratch folders (`asr/c00.wav…`, `diar/`) are included as §1 names them; when they are removed is a flow rule (F1.x).
-pub fn paths(tree: &Tree, source: &str) -> Vec<(&'static str, std::path::PathBuf)> {
-    [
-        ("the sources were read", tree.meta_env()),
-        ("mono 16 kHz audio", tree.voice16k_wav(source)),
-        ("words, plain text", tree.transcript_txt(source)),
-        ("words with times", tree.transcript_tsv(source)),
-        ("the transcript to read", tree.transcript_srt(source)),
-        ("ASR word times", tree.words_json(source)),
-        ("the chunks asked for", tree.asrchunks_json(source)),
-        ("aligned word times", tree.words_aligned_json(source)),
-        ("diarized turns", tree.turns_json(source)),
-        ("ASR scratch", tree.asr_scratch(source)),
-        ("diarization scratch", tree.diar_scratch(source)),
-        ("scene changes", tree.scenes_tsv(source)),
-        ("the grid and threshold used", tree.frames_marker(source)),
-        ("one row per frame", tree.events_tsv(source)),
-        ("where describing got to", tree.describe_state(source)),
-        ("the frames sent, scaled", tree.llm_frames_dir(source)),
-        (
-            "the fixed words of a recording",
-            tree.transcript_fixed_tsv(source),
-        ),
-        (
-            "the fixed words of a microphone",
-            tree.commentary_fixed_tsv(source),
-        ),
-        ("captions for a video", tree.subtitles_srt(source)),
-        ("the merged timeline", tree.session_tsv()),
-        ("the timeline as the cut reads it", tree.session_txt()),
-        ("how far apart the recordings start", tree.offsets_tsv()),
-        ("the marks", tree.retakes_tsv()),
-        ("the words of the finished video", tree.final_txt()),
-    ]
-    .into_iter()
-    .collect()
-}
-
-/// The same list as paths under `prepare/`, which is what §1's block spells.
-pub fn written(tree: &Tree, source: &str) -> Vec<(&'static str, String)> {
-    let prepare = tree.prepare_dir();
-    paths(tree, source)
-        .into_iter()
-        .map(|(what, path)| {
-            let rel = path
-                .strip_prefix(&prepare)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            (what, rel)
-        })
-        .collect()
 }

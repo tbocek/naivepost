@@ -125,19 +125,6 @@ const PLATE_FONT_PX: f64 = 22.0;
 const PLATE_PAD_X: f64 = 10.0;
 const PLATE_PAD_Y: f64 = 6.0;
 
-/// Paint into `cr` (given to `write_png`, and public so a check can drive the same door the shot uses).
-pub fn draw(
-    cr: &cairo::Context,
-    cut: &Cut,
-    t: f64,
-    frame: Option<&Path>,
-    playing: bool,
-    said: &mut String,
-) {
-    let mut unused = String::new();
-    draw_into(cr, cut, t, frame, playing, said, &mut unused, FRAME_W);
-}
-
 /// The same paint with a second out-param for the plate's words, so `write_png` can print them.
 #[allow(clippy::too_many_arguments)] // five inputs plus two out-params and the plate's room: the plate's room cannot
                                      // be derived here (only the caller knows what plate it is painting), and a struct for it would be one field.
@@ -201,7 +188,7 @@ fn draw_into(
     };
     let frame_state = cut_preview_frame::describe_at(cut, t, playing, false, fit, &held);
     let seen = cut_preview_frame::observe(&frame_state, None);
-    if let Some(still) = cut_preview_frame::stop_px(&cut.fx, t, fit) {
+    if let Some(still) = cut_preview_frame::stop_box(cut, t, fit) {
         cut_preview_frame::paint_still(cr, still, frame);
     }
     if playing {
@@ -222,7 +209,7 @@ fn draw_into(
         seen.held.dim_alpha,
         seen.held.overlays.len(),
         seen.held.rect_stroke_px,
-        cut_preview_frame::stop_px(&cut.fx, t, fit).is_some(),
+        cut_preview_frame::stop_box(cut, t, fit).is_some(),
     );
 }
 

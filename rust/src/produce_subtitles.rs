@@ -53,23 +53,7 @@ pub enum Source {
     /// Footage: its own speech is worth reading.
     Footage,
     Insert,
-    Freeze,
     NoVideo,
-}
-
-impl Source {
-    /// Why this clip contributes nothing, in the words a log would use. `None` for footage, which always has
-    /// its speech to offer.
-    pub fn no_cues_reason(self) -> Option<&'static str> {
-        match self {
-            Source::Footage => None,
-            Source::Insert => {
-                Some("an inserted sound or picture says nothing the words of the session said")
-            }
-            Source::Freeze => Some("a freeze holds one frame and no speech"),
-            Source::NoVideo => Some("a clip with no video has no picture to caption"),
-        }
-    }
 }
 
 /// S1: the cues a clip contributes — its narration lines if it has any, else (footage only) its own speech.
@@ -174,15 +158,15 @@ pub fn extend_previous(cues: &mut Vec<Cue>) {
 
 // ---- S2: the produced clock -------------------------------------------------------
 
-pub fn on_clock(cues: &[Cue], produced_start: f64, rate: f64) -> Vec<Cue> {
-    cues.iter()
-        .map(|cue| Cue {
-            s: produced_start + narration::output_seconds(cue.s, rate),
-            e: produced_start + narration::output_seconds(cue.e, rate),
-            text: cue.text.clone(),
-            pos: cue.pos.clone(),
-        })
-        .collect()
+/// One cue onto the video's timeline: the clip's start plus each second shrunk by the clip's rate. A clip's cues
+/// arrive relative to the clip.
+pub fn cue_on_clock(cue: &Cue, produced_start: f64, rate: f64) -> Cue {
+    Cue {
+        s: produced_start + narration::output_seconds(cue.s, rate),
+        e: produced_start + narration::output_seconds(cue.e, rate),
+        text: cue.text.clone(),
+        pos: cue.pos.clone(),
+    }
 }
 
 pub fn tidy(cues: &[Cue]) -> Vec<Cue> {
@@ -383,14 +367,6 @@ fn vtt_timecode(secs: f64) -> String {
 // ---- S3: translation, one batch of numbered lines at a time -----------------------
 
 pub const BATCH: usize = 150;
-
-/// §3.10's thinking-off flag: a translation is arithmetic in somebody else's language, and a model that
-/// reasons out loud over 150 lines answers slowly and charges for the reasoning.
-pub const THINKING_OFF: bool = true;
-
-/// §3.10's two tools. One call per line rather than one answer to be parsed: a line the model cannot place is
-/// then a refused call naming its number, not a line silently lost in prose.
-pub const TOOLS: [&str; 2] = ["translate_line", "finish"];
 
 /// S3: the cues split into requests of [`BATCH`] lines, half-open `[first, last)` ranges numbered from 1 — so
 /// `(0, 150)` holds lines 1 to 150. Empty input costs no request.

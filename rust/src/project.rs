@@ -2,11 +2,9 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-
-use crate::layout;
 
 pub const PROJECT_FILE: &str = "naivepost.json";
 
@@ -17,8 +15,6 @@ pub struct Project {
     pub sources: Vec<Source>,
     /// Inverted on purpose: absent = copy sources into the project.
     pub reference_sources: bool,
-    pub vid_dir: Option<String>,
-    pub aud_dir: Option<String>,
     pub context: String,
     pub policy: Policy,
     pub produce: Produce,
@@ -70,6 +66,37 @@ pub struct Source {
     /// are drawn under one header whose controls set every row of it. Empty = no group. Written only when set.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group: String,
+    /// §4's 🎞: a clip from elsewhere (a demo filmed apart, a video from the web), not a recording of the session. Prepare
+    /// leaves it out of the talk (no sound lined up, no words, no description) and only takes its frames; it is not
+    /// placed by the time in its name, but at the session's start, and moved on its row on the Cut page, where ＋ Add
+    /// cuts to it as to a camera. Written only when set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clip: bool,
+}
+
+impl Source {
+    /// The name the session clock places this source by: its file name, or nothing for a clip, which has no time in
+    /// the session and so sits at its start and never moves zero (a phone video's `VID_20260101_…` would put every
+    /// recording a year later).
+    pub fn clock_name(&self) -> &str {
+        if self.clip {
+            ""
+        } else {
+            self.path.rsplit('/').next().unwrap_or(&self.path)
+        }
+    }
+}
+
+impl Project {
+    /// The stored paths of the sources that are the talk: every source but a clip from elsewhere. What the stages that
+    /// read words, marks and envelopes walk.
+    pub fn talk_paths(&self) -> Vec<String> {
+        self.sources
+            .iter()
+            .filter(|source| !source.clip)
+            .map(|source| source.path.clone())
+            .collect()
+    }
 }
 
 /// Every recording is a voice, 1..N: there is no "no voice", so a row starts at voice 1, the one the
@@ -85,26 +112,12 @@ impl Default for Source {
             sound_off: false,
             sound_from: Vec::new(),
             group: String::new(),
+            clip: false,
         }
     }
 }
 
-impl Project {
-    /// The last video chooser folder.
-    pub fn vid_dir(&self, root: &Path) -> PathBuf {
-        match &self.vid_dir {
-            Some(written) => layout::resolve(root, Path::new(""), written),
-            None => root.join("input_video"),
-        }
-    }
-
-    pub fn aud_dir(&self, root: &Path) -> PathBuf {
-        match &self.aud_dir {
-            Some(written) => layout::resolve(root, Path::new(""), written),
-            None => root.join("input_audio"),
-        }
-    }
-}
+impl Project {}
 
 /// Which Prepare marking pass runs (P.policy.markingPass).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,8 +232,11 @@ impl Default for Policy {
                 origin: Origin::Default,
                 because: None,
             },
+            // Off unless the User Context asks for captions (F0.7 switches it on then): a video's words reach the
+            // viewer as Produce's subtitles, and captions burned over clips nobody asked for were noise (11-news,
+            // 2026-11-21: 26 captions on a news segment with no context).
             captions_pass: Field {
-                value: true,
+                value: false,
                 origin: Origin::Default,
                 because: None,
             },
@@ -368,6 +384,11 @@ pub struct Publish {
     pub prompt: String,
     pub negative: String,
     pub description: String,
+    /// The person emptied the image row: the thumbnail is drawn from the instruction alone, and nothing fills the
+    /// row again until they add a picture (first rewrite: an empty row was read as "never set", and the page, the
+    /// merge and the next run each refilled it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub images_cleared: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -410,6 +431,7 @@ impl Default for Publish {
             prompt: String::new(),
             negative: String::new(),
             description: String::new(),
+            images_cleared: false,
         }
     }
 }
@@ -460,20 +482,26 @@ pub fn load_report(dir: &Path) -> Result<(Project, Vec<String>), String> {
         });
     match parsed {
         Ok(raw) => Ok(migrate(raw, dir, stored)),
-        // Only a `produce`-shaped failure may be carried this way: anything else in the file is still the
-        // person's problem to hear about, spelled exactly as it was before this fallback existed.
+        // A stale word in `produce` is read row by row and the rest of the file as it stands: the block is put back
+        // as that reading and the whole file parsed again. A failure anywhere else is still the person's to hear
+        // about. (First rewrite: any such failure answered a project holding the produce rows alone -- sources,
+        // context, policy and profile dropped, the load reported as a success, and the autosave wrote the empty
+        // project over the file.)
         Err(why) if why.contains("variant") || why.contains("invalid value") => {
-            let mut report = stored.report.clone();
+            let mut value = serde_json::from_str::<serde_json::Value>(&text)
+                .map_err(|err| format!("{}: {err}", file.display()))?;
+            let rows = serde_json::to_value(&stored.settings)
+                .map_err(|err| format!("{}: {err}", file.display()))?;
+            if let Some(map) = value.as_object_mut() {
+                map.insert("produce".to_string(), rows);
+            }
+            let raw = serde_json::from_value::<Raw>(alias_produce(value))
+                .map_err(|err| format!("{}: {err}", file.display()))?;
+            let (project, mut report) = migrate(raw, dir, stored);
             report.push(format!(
                 "produce: read row by row ({why}) \u{2014} a row this app does not offer keeps its default"
             ));
-            Ok((
-                Project {
-                    produce: stored.settings,
-                    ..Project::default()
-                },
-                report,
-            ))
+            Ok((project, report))
         }
         Err(why) => Err(why),
     }
@@ -511,8 +539,6 @@ struct Raw {
     /// written ([`migrate_language`]).
     language: Option<String>,
     reference_sources: bool,
-    vid_dir: Option<String>,
-    aud_dir: Option<String>,
     context: String,
     policy: Option<Policy>,
     produce: Produce,
@@ -531,7 +557,6 @@ struct Raw {
     // Legacy, read and migrated once, never written again.
     videos: Option<Vec<String>>,
     audios: Option<Vec<String>>,
-    in_dir: Option<String>,
     out_dir: Option<String>,
     describe_hints: Option<String>,
     transcript_hints: Option<String>,
@@ -549,8 +574,6 @@ impl Default for Raw {
             sources: empty.sources,
             language: None,
             reference_sources: empty.reference_sources,
-            vid_dir: empty.vid_dir,
-            aud_dir: empty.aud_dir,
             context: empty.context,
             policy: None,
             produce: empty.produce,
@@ -560,7 +583,6 @@ impl Default for Raw {
             folded_groups: Vec::new(),
             videos: None,
             audios: None,
-            in_dir: None,
             out_dir: None,
             describe_hints: None,
             transcript_hints: None,
@@ -588,6 +610,7 @@ pub(crate) struct RawPublish {
     prompt: String,
     negative: String,
     description: String,
+    images_cleared: bool,
     base: Option<usize>,
     title_off: Option<bool>,
 }
@@ -607,6 +630,7 @@ impl Default for RawPublish {
             prompt: empty.prompt,
             negative: empty.negative,
             description: empty.description,
+            images_cleared: empty.images_cleared,
             base: None,
             title_off: None,
         }
@@ -646,8 +670,6 @@ fn migrate(
     let mut project = Project {
         sources: std::mem::take(&mut raw.sources),
         reference_sources: raw.reference_sources,
-        vid_dir: raw.vid_dir.take(),
-        aud_dir: raw.aud_dir.take(),
         context: std::mem::take(&mut raw.context),
         policy: raw.policy.take().unwrap_or_default(),
         produce: std::mem::take(&mut stored.settings),
@@ -657,7 +679,7 @@ fn migrate(
     };
     migrate_language(&mut project, &raw, &mut report);
     migrate_sources(&mut project, &raw, &mut report);
-    migrate_dirs(&mut project, &raw, dir, &mut report);
+    migrate_dirs(&raw, dir, &mut report);
     migrate_style(&mut project, has_policy, &raw, &mut report);
     migrate_hints(&raw, &mut report);
     // §08 §6's legacy `produce` keys, folded into the settings the current model holds and reported there.
@@ -714,7 +736,7 @@ fn migrate_sources(project: &mut Project, raw: &Raw, report: &mut Vec<String>) {
 }
 
 pub fn out_dir_note(from: &str, to: &str) -> String {
-    format!("!!! this project used to write into {from} and now writes into {to} -- the old folder is untouched")
+    format!(">>> this project used to write into {from} and now writes into {to} -- the old folder is untouched")
 }
 
 /// Whether a stored `out_dir` means a folder other than the project itself.
@@ -727,20 +749,12 @@ fn writes_elsewhere(stored: &str, dir: &Path) -> bool {
     !stored.is_empty() && stored != name && Path::new(stored) != dir
 }
 
-fn migrate_dirs(project: &mut Project, raw: &Raw, dir: &Path, report: &mut Vec<String>) {
-    if project.vid_dir.is_none() {
-        if let Some(dir) = &raw.in_dir {
-            project.vid_dir = Some(dir.clone());
-            report.push(format!("in_dir: now vid_dir ({dir})"));
-        }
-    }
-    if project.aud_dir.is_none() {
-        if let Some(stored) = &raw.out_dir {
-            project.aud_dir = Some(stored.clone());
-            report.push(format!("out_dir: now aud_dir ({stored})"));
-            if writes_elsewhere(stored, dir) {
-                report.push(out_dir_note(stored, &dir.display().to_string()));
-            }
+/// The old chooser folders are read past (the one Add chooser starts where New project last chose, F0.12 S1); an
+/// `out_dir` that wrote outside the project is said once, because the renders now land inside it.
+fn migrate_dirs(raw: &Raw, dir: &Path, report: &mut Vec<String>) {
+    if let Some(stored) = &raw.out_dir {
+        if writes_elsewhere(stored, dir) {
+            report.push(out_dir_note(stored, &dir.display().to_string()));
         }
     }
 }
@@ -864,6 +878,7 @@ pub(crate) fn migrate_publish(mut raw: RawPublish) -> Publish {
         prompt: raw.prompt,
         negative: raw.negative,
         description: raw.description,
+        images_cleared: raw.images_cleared,
     }
 }
 
@@ -894,13 +909,6 @@ pub struct Autosave {
 impl Autosave {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Seed with what is on disk, so the first tick after a load writes nothing.
-    pub fn from_project(project: &Project) -> Result<Self, String> {
-        Ok(Self {
-            last_written: Some(marshal(project)?),
-        })
     }
 
     pub fn save_if_changed(&mut self, project: &Project, dir: &Path) -> Result<bool, String> {

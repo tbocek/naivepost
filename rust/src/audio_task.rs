@@ -292,6 +292,63 @@ fn says_missing(status: &u16, body: &str, model: &str) -> bool {
 }
 
 /// The server's own model list, for the message that names what it does serve.
+/// How long one model list answers the recordings of a run ([`catalog_for_run`]). A Prepare over many recordings asks for
+/// the list once a stretch instead of once a recording (first rewrite: 132 model-list requests in one Prepare of
+/// 10-api, 2026-11-22, each a `requests.tsv` row). P.eng.catalogReuseSeconds
+pub const CATALOG_REUSE: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// The model lists [`catalog_for_run`] holds: by server address, when each was asked and what it answered.
+type HeldCatalogs = std::sync::Mutex<
+    std::collections::HashMap<String, (std::time::Instant, Vec<services::AudioModel>)>,
+>;
+
+fn held_catalogs() -> &'static HeldCatalogs {
+    static HELD: std::sync::OnceLock<HeldCatalogs> = std::sync::OnceLock::new();
+    HELD.get_or_init(Default::default)
+}
+
+/// [`catalog`] for a stage that asks once per recording: a list the same server gave within [`CATALOG_REUSE`] is
+/// used again. Only an answer is kept; a failure is asked again next time.
+pub fn catalog_for_run(
+    tree: &Option<Tree>,
+    paths: &crate::settings::Paths,
+    step: &str,
+) -> Result<Vec<services::AudioModel>, String> {
+    let url = services::endpoint_for(paths, Server::Audio, |name| std::env::var(name).ok()).url;
+    if let Some((asked, models)) = held_catalogs()
+        .lock()
+        .ok()
+        .and_then(|held| held.get(&url).cloned())
+    {
+        if asked.elapsed() < CATALOG_REUSE {
+            return Ok(models);
+        }
+    }
+    let models = catalog(tree, paths, step)?;
+    if let Ok(mut held) = held_catalogs().lock() {
+        held.insert(url, (std::time::Instant::now(), models.clone()));
+    }
+    Ok(models)
+}
+
+/// Whether `line` is news: not said within [`CATALOG_REUSE`]. A refusal the run's every recording would repeat (the
+/// configured aligner not served) is said once a stretch, not once a recording.
+pub fn first_saying(line: &str) -> bool {
+    static SAID: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+    > = std::sync::OnceLock::new();
+    let Ok(mut said) = SAID.get_or_init(Default::default).lock() else {
+        return true;
+    };
+    match said.get(line) {
+        Some(at) if at.elapsed() < CATALOG_REUSE => false,
+        _ => {
+            said.insert(line.to_string(), std::time::Instant::now());
+            true
+        }
+    }
+}
+
 pub fn catalog(
     tree: &Option<Tree>,
     paths: &crate::settings::Paths,
@@ -485,7 +542,7 @@ fn with_room<T>(
     match ask() {
         Err(why) if crate::asr::retryable(&why) => {
             said.borrow_mut().push(format!(
-                "!!! [{source}] diarization: the audio server had no room -- unloading its models and asking again"
+                ">>> [{source}] diarization: the audio server had no room -- unloading its models and asking again"
             ));
             unload_now(tree);
             ask()
@@ -624,6 +681,30 @@ fn diar_file_ask(
     diar_answer(&parse_json(&body)?)
 }
 
+/// A recording's quiet stretches (`separate_media::spans`), measured the first time they are asked and kept for the
+/// second asker; never measured when nothing asks.
+pub struct QuietStretches {
+    program: String,
+    wav: std::path::PathBuf,
+    measured: std::cell::OnceCell<Vec<crate::asr::Silence>>,
+}
+
+impl QuietStretches {
+    pub fn new(program: String, wav: std::path::PathBuf) -> Self {
+        QuietStretches {
+            program,
+            wav,
+            measured: std::cell::OnceCell::new(),
+        }
+    }
+
+    pub fn get(&self) -> &[crate::asr::Silence] {
+        self.measured.get_or_init(|| {
+            crate::separate_media::spans(&self.program, &self.wav).unwrap_or_default()
+        })
+    }
+}
+
 /// The `asr` [`crate::transcribe::run`] wants: this source's `words.json` document out.
 #[allow(clippy::too_many_arguments)]
 pub fn transcribe_asr<'a, L>(
@@ -633,7 +714,7 @@ pub fn transcribe_asr<'a, L>(
     model: &'a str,
     language: &'a str,
     duration: f64,
-    silences: &'a [crate::asr::Silence],
+    silences: &'a QuietStretches,
     log: &'a mut L,
 ) -> impl FnOnce() -> Result<WordsDoc, String> + 'a
 where
@@ -647,7 +728,7 @@ where
             duration,
             model,
             language,
-            silences,
+            silences.get(),
             asr_ask(tree, paths, source, model, language),
         )?;
         for line in &outcome.logs {
@@ -945,11 +1026,13 @@ pub fn transcribe_source(
     let asr_model = services::asr_model(&conf).to_string();
     let diar_model = services::diar_model(&conf).to_string();
     let endpoint = services::endpoint_for(paths, Server::Audio, |name| std::env::var(name).ok());
-    let models = catalog(&Some(tree.clone()), paths, "align")?;
+    let models = catalog_for_run(&Some(tree.clone()), paths, "align")?;
     let aligners = match crate::align::aligners(&conf.align_model, &endpoint.url, &models) {
         Ok(ids) => ids,
         Err(refusal) => {
-            log(&refusal);
+            if first_saying(&refusal) {
+                log(&refusal);
+            }
             Vec::new()
         }
     };
@@ -958,16 +1041,17 @@ pub fn transcribe_source(
     let align_lines: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
     let diar_lines: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
     // §F1.4 S2/§F1.5 S2: the quiet stretches of THIS recording, measured once and handed to both
-    // chunking steps so one definition of "quiet" moves both the ASR's cuts and the aligner's windows.
-    let silences = crate::separate_media::spans(
-        &crate::separate_media::program(&conf.ffmpeg),
-        &tree.voice16k_wav(source),
-    )
-    .unwrap_or_default();
+    // chunking steps so one definition of "quiet" moves both the ASR's cuts and the aligner's windows. Measured
+    // only when one of them runs: a recording whose words are on disk asks neither (review Prepare #11; first
+    // rewrite: every recording was read through silencedetect on every ▶).
+    let silences = QuietStretches::new(
+        crate::separate_media::program(&conf.ffmpeg),
+        tree.voice16k_wav(source),
+    );
     let held = Some(tree.clone());
     // Borrowed, not moved: the aligner's closure and the ASR's both need them, and `transcribe::run`
     // calls the ASR first, so whichever were moved would leave the other holding nothing.
-    let silences_ref: &[crate::asr::Silence] = &silences;
+    let silences_ref = &silences;
     let held_ref = &held;
     let align = |doc: &crate::requests::WordsDoc| match aligners.first() {
         None => crate::transcribe::Align::None,
@@ -978,7 +1062,7 @@ pub fn transcribe_source(
                 source,
                 duration,
                 language,
-                silences_ref,
+                silences_ref.get(),
                 &chunks,
                 &doc.words,
                 &doc.text,

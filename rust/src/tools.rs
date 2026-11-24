@@ -22,10 +22,8 @@ pub enum Tool {
     // 3.2 Describe
     RecordEvent,
     SetState,
-    SpeechAround,
     // 3.3 Fix
     FixLine,
-    FlagLine,
     // 3.4 Retake marking
     MarkAbandoned,
     Unmark,
@@ -74,9 +72,7 @@ impl Tool {
             Self::Finish,
             Self::RecordEvent,
             Self::SetState,
-            Self::SpeechAround,
             Self::FixLine,
-            Self::FlagLine,
             Self::MarkAbandoned,
             Self::Unmark,
             Self::DropWords,
@@ -116,9 +112,7 @@ impl Tool {
             Self::Finish => "finish",
             Self::RecordEvent => "record_event",
             Self::SetState => "set_state",
-            Self::SpeechAround => "speech_around",
             Self::FixLine => "fix_line",
-            Self::FlagLine => "flag_line",
             Self::MarkAbandoned => "mark_abandoned",
             Self::Unmark => "unmark",
             Self::DropWords => "drop_words",
@@ -171,11 +165,12 @@ pub fn offered(job: Job) -> Vec<Tool> {
         // speech_around), the model opened nearly every chunk with it and the chunk cost two or three requests (10-interview).
         Job::Describe => vec![Tool::Finish, Tool::RecordEvent, Tool::SetState],
         Job::CleanTranscript => vec![],
+        // No `get_frames`: no picture travels with a retake request, so the read could only ever answer "no frames", and
+        // the model asked it again with every argument it could think of (11-news, 2026-11-21: 13 of 24 rounds).
         Job::Retakes => vec![
             Tool::GetContext,
             Tool::GetLines,
             Tool::GetEvents,
-            Tool::GetFrames,
             Tool::Finish,
             Tool::MarkAbandoned,
             Tool::Unmark,
@@ -262,11 +257,21 @@ impl Tool {
             | Self::CutStatus
             | Self::FinishCut
             | Self::ListEmotions => schema(json!({}), &[]),
-            Self::GetLines | Self::GetEvents | Self::SpeechAround => {
+            Self::GetLines | Self::GetEvents => {
                 schema(json!({"from": number(), "to": number()}), &["from", "to"])
             }
+            // prompts/tools.md's argument lines ride on the arguments: what each rung is copied off.
             Self::WebSearch => schema(
-                json!({"broad": text(), "medium": text(), "narrow": text()}),
+                crate::web_tools::WEB_SEARCH_ARGUMENTS
+                    .iter()
+                    .map(|(name, said)| {
+                        (
+                            name.to_string(),
+                            json!({"type": "string", "description": said}),
+                        )
+                    })
+                    .collect::<serde_json::Map<_, _>>()
+                    .into(),
                 &["broad", "medium", "narrow"],
             ),
             Self::WebRead => schema(json!({"url": text()}), &["url"]),
@@ -284,7 +289,6 @@ impl Tool {
             Self::FixLine | Self::TranslateLine => {
                 schema(json!({"n": integer(), "text": text()}), &["n", "text"])
             }
-            Self::FlagLine => schema(json!({"n": integer(), "why": text()}), &["n", "why"]),
             Self::MarkAbandoned => schema(
                 json!({"from": integer(), "to": integer(), "again": integer()}),
                 &["from", "to", "again"],

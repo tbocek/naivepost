@@ -211,17 +211,6 @@ fn type_into(key: &str, value: &str) {
         .set_text(value);
 }
 
-/// What one box of the open dialog holds right now, by key (`entry-<key>`).
-#[allow(dead_code)] // kept beside `type_into`: reading back is the other half of that helper for a case
-                    // that wants to prove a press wrote a box.
-fn read_box(key: &str) -> String {
-    let dialog = settings::open_settings_window().expect("a dialog is open");
-    find_in(dialog.upcast_ref(), &format!("entry-{key}"))
-        .and_then(|w| w.downcast::<gtk::Entry>().ok())
-        .map(|e| e.text().to_string())
-        .unwrap_or_default()
-}
-
 /// The dialog's own log text — where F0.13 says the verdict lands inside the dialog. Read through the
 /// program's accessor rather than a widget walk: `ui::dialog_log` is what the dialog paints, and a
 /// hand-written tree walk here would miss whatever the expander has not realised yet.

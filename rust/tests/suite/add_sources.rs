@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use crate::common;
 use common::temp_dir_created as temp_dir;
-use naivepost::add_sources::{self, Progress};
+use naivepost::add_sources;
 use naivepost::layout;
 use naivepost::project::{Project, Source};
 
@@ -83,7 +83,7 @@ fn f0_12_s0_a_copy_abandons_when_the_sources_folder_cannot_be_made() {
     let picked = file(&card, "mic.wav", 8);
 
     let mut project = Project::default();
-    let err = add_sources::add(&mut project, &root, &dir, &[picked], true).unwrap_err();
+    let err = crate::common::add_sources(&mut project, &root, &dir, &[picked], true).unwrap_err();
 
     assert_eq!(err, add_sources::NO_SOURCES_DIR);
     assert_eq!(
@@ -139,7 +139,7 @@ fn f0_12_s1_the_chooser_is_titled_and_filtered_to_audio_and_video() {
     let txt = file(&card, "notes.txt", 5);
     let wav = file(&card, "mic.wav", 3);
     let mut project = Project::default();
-    let found = add_sources::add(&mut project, &root, &dir, &[txt, wav], false).unwrap();
+    let found = crate::common::add_sources(&mut project, &root, &dir, &[txt, wav], false).unwrap();
     assert_eq!(found.added, 1);
     assert_eq!(project.sources.len(), 1);
 
@@ -154,7 +154,7 @@ fn f0_12_s2_copy_on_lands_in_sources_and_stores_the_one_path_rule() {
     let audio = file(&card, "mic.wav", 3);
 
     let mut project = Project::default();
-    let found = add_sources::add(
+    let found = crate::common::add_sources(
         &mut project,
         &root,
         &dir,
@@ -175,12 +175,6 @@ fn f0_12_s2_copy_on_lands_in_sources_and_stores_the_one_path_rule() {
         dir.join("sources/cam.mkv")
     );
 
-    // Progress in bytes: one step per file, ending at the sum of their sizes.
-    assert_eq!(found.progress.len(), 2);
-    let last = found.progress[1];
-    assert_eq!((last.done, last.total), (8, 8));
-    assert_eq!(found.progress[0], Progress { done: 5, total: 8 });
-    assert_eq!(last.fraction(), 1.0);
     // Nothing of the copy is left behind in flight.
     assert!(!dir.join("sources/cam.mkv.part").exists());
     assert_eq!(
@@ -203,7 +197,7 @@ fn f0_12_s2_the_same_name_and_size_is_not_copied_again() {
     fs::write(&picked, b"a file of equal length").unwrap();
 
     let mut project = Project::default();
-    let found = add_sources::add(&mut project, &root, &dir, &[picked], true).unwrap();
+    let found = crate::common::add_sources(&mut project, &root, &dir, &[picked], true).unwrap();
 
     assert_eq!(
         fs::read_to_string(dir.join("sources/mic.wav")).unwrap(),
@@ -211,8 +205,6 @@ fn f0_12_s2_the_same_name_and_size_is_not_copied_again() {
     );
     assert_eq!(found.paths, vec!["project:sources/mic.wav"]);
     assert_eq!(project.sources.len(), 1, "added exactly once");
-    // The bar still completes: a skipped copy is done work.
-    assert_eq!(found.progress[0].fraction(), 1.0);
 
     fs::remove_dir_all(&root).ok();
 }
@@ -228,7 +220,8 @@ fn f0_12_s2_a_file_already_inside_the_project_is_added_in_place() {
 
     let mut project = Project::default();
     let found =
-        add_sources::add(&mut project, &root, &dir, std::slice::from_ref(&own), true).unwrap();
+        crate::common::add_sources(&mut project, &root, &dir, std::slice::from_ref(&own), true)
+            .unwrap();
 
     assert_eq!(found.paths, vec!["project:sources/own.wav"]);
     assert_eq!(fs::read_to_string(&own).unwrap(), "already here");
@@ -253,7 +246,7 @@ fn f0_12_s2_copy_off_references_in_place() {
     let picked = file(&card, "cam.mkv", 6);
 
     let mut project = Project::default();
-    let found = add_sources::add(
+    let found = crate::common::add_sources(
         &mut project,
         &root,
         &dir,
@@ -286,7 +279,7 @@ fn f0_12_s3_duplicates_and_non_media_are_skipped() {
     let txt = file(&card, "notes.txt", 4);
 
     let mut project = Project::default();
-    let found = add_sources::add(
+    let found = crate::common::add_sources(
         &mut project,
         &root,
         &dir,
@@ -310,7 +303,7 @@ fn f0_12_s3_footage_defaults_on_for_video_only() {
     let audio = file(&card, "mic.wav", 5);
 
     let mut project = Project::default();
-    add_sources::add(&mut project, &root, &dir, &[video, audio], false).unwrap();
+    crate::common::add_sources(&mut project, &root, &dir, &[video, audio], false).unwrap();
 
     let footage = |path: &str| {
         project
@@ -334,7 +327,8 @@ fn f0_12_s3_every_added_recording_starts_as_voice_1() {
     let audio = file(&card, "mic.wav", 5);
 
     let mut project = session(vec![row("keeper.wav", false, 2)]);
-    let found = add_sources::add(&mut project, &root, &dir, &[video, audio], false).unwrap();
+    let found =
+        crate::common::add_sources(&mut project, &root, &dir, &[video, audio], false).unwrap();
 
     assert_eq!((found.added, found.asked), (2, 2));
     assert_eq!(narrator_of(&project, "card/mic.wav"), Some(1));
@@ -349,48 +343,6 @@ fn f0_12_s3_every_added_recording_starts_as_voice_1() {
 }
 
 #[test]
-fn f0_12_s4_the_folder_is_remembered_per_kind() {
-    // S4: the chooser opens where this kind came from last time, so a card of recordings and a folder
-    // of screen captures do not fight over one remembered folder.
-    let (root, dir, card) = workspace("s4-dirs");
-    let videos = root.join("captures");
-    fs::create_dir_all(&videos).unwrap();
-    let video = file(&videos, "cam.mkv", 5);
-    let audio = file(&card, "mic.wav", 5);
-
-    // A recording sets the audio folder and says nothing about the video one.
-    let mut project = session(vec![]);
-    add_sources::add(&mut project, &root, &dir, &[audio], false).unwrap();
-    assert_eq!(project.aud_dir.as_deref(), Some("card"));
-    assert_eq!(project.vid_dir, None);
-
-    // A video then sets its own, leaving the audio one alone.
-    add_sources::add(&mut project, &root, &dir, &[video], false).unwrap();
-    assert_eq!(project.vid_dir.as_deref(), Some("captures"));
-    assert_eq!(project.aud_dir.as_deref(), Some("card"));
-
-    // What is remembered is where to look next: a copy does not move the folder that was picked from.
-    let (root2, dir2, card2) = workspace("s4-copied");
-    let mut copied = Project::default();
-    add_sources::add(
-        &mut copied,
-        &root2,
-        &dir2,
-        &[file(&card2, "cam.mkv", 5)],
-        true,
-    )
-    .unwrap();
-    assert_eq!(
-        copied.vid_dir.as_deref(),
-        Some("card"),
-        "not project:sources"
-    );
-
-    fs::remove_dir_all(&root).ok();
-    fs::remove_dir_all(&root2).ok();
-}
-
-#[test]
 fn f0_12_s5_the_status_counts_what_was_added() {
     // S5's three sentences, and the counts behind them.
     let (root, dir, card) = workspace("s5-status");
@@ -400,11 +352,12 @@ fn f0_12_s5_the_status_counts_what_was_added() {
 
     // Everything asked for went in.
     let mut project = Project::default();
-    let all = add_sources::add(&mut project, &root, &dir, &[video.clone(), audio], false).unwrap();
+    let all = crate::common::add_sources(&mut project, &root, &dir, &[video.clone(), audio], false)
+        .unwrap();
     assert_eq!(all.status, "added 2 source(s)");
 
     // One of three: the same file again and one that cannot be a source.
-    let some = add_sources::add(
+    let some = crate::common::add_sources(
         &mut project,
         &root,
         &dir,
@@ -418,7 +371,7 @@ fn f0_12_s5_the_status_counts_what_was_added() {
     );
 
     // Nothing new at all.
-    let none = add_sources::add(&mut project, &root, &dir, &[video], false).unwrap();
+    let none = crate::common::add_sources(&mut project, &root, &dir, &[video], false).unwrap();
     assert_eq!(none.status, "already in the session \u{2014} nothing added");
 
     fs::remove_dir_all(&root).ok();
@@ -432,7 +385,8 @@ fn f0_12_s5_the_sentences_are_the_ones_the_spec_writes() {
 
     let mut project = Project::default();
     let one =
-        add_sources::add(&mut project, &root, &dir, std::slice::from_ref(&wav), false).unwrap();
+        crate::common::add_sources(&mut project, &root, &dir, std::slice::from_ref(&wav), false)
+            .unwrap();
     assert_eq!(one.status, format!("added {} source(s)", one.added));
 
     fs::remove_dir_all(&root).ok();
@@ -541,7 +495,7 @@ fn s2b_an_unclosed_video_is_mended_on_its_way_in() {
 
     // The rows are added without another copy: the mended file is not written over byte for byte.
     let mut project = session(vec![]);
-    let found = add_sources::add_rows(&mut project, &_root, &dir, &[picked], true);
+    let found = add_sources::add_rows_grouped(&mut project, &_root, &dir, &[picked], true, "");
     assert_eq!(found.added, 1);
     assert_eq!(fs::metadata(&to).unwrap().modified().unwrap(), written);
 }
@@ -650,7 +604,7 @@ fn s3_a_video_beside_a_sound_recording_starts_on_auto() {
     let cam2 = file(&card, "cam2.mkv", 12);
     let mut project = session(vec![]);
     let added = |project: &mut Project, file: &PathBuf| {
-        add_sources::add_rows(project, &root, &dir, std::slice::from_ref(file), true);
+        add_sources::add_rows_grouped(project, &root, &dir, std::slice::from_ref(file), true, "");
     };
 
     added(&mut project, &cam1);

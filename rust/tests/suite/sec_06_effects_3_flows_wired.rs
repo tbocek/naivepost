@@ -16,11 +16,7 @@
 // once before any window is built, because each pass resolves "this project" through
 // `startup::session_dir(current_dir())` and leaving cwd at `rust/` writes a stray `rust/session.naivepost/`.
 
-#![allow(dead_code)] // every test binary compiles this whole module; a helper it does not call is not a warning
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod wire;
+use crate::suite::captions_wire_harness as wire;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -90,6 +86,13 @@ fn round(app: &adw::Application) {
     let llm = FakeLlm::start(vec![add_captions_json(&[(1, 1.0, 3.0, "the reveal")])]);
     point_at(&llm.url());
     let window = cut_page(app, &common::three_clips_cut());
+    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
+    naivepost::ui::window_policy::write_policy_field(
+        "captionsPass",
+        "on",
+        "this test",
+        naivepost::project::Origin::User,
+    );
     assert!(
         placed_of_kind("text").is_empty(),
         "the seeded cut holds no caption to confuse the count"
@@ -127,6 +130,13 @@ fn round(app: &adw::Application) {
     let llm = FakeLlm::start(vec![speeds_json(&[(2, 2.0)])]);
     point_at(&llm.url());
     let window = cut_page(app, &common::three_clips_cut());
+    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
+    naivepost::ui::window_policy::write_policy_field(
+        "captionsPass",
+        "on",
+        "this test",
+        naivepost::project::Origin::User,
+    );
     let speeds = wait_for_kind(&window, ui::run_speeds_pass, "speed");
     assert_eq!(
         speeds.len(),
@@ -157,6 +167,13 @@ fn round(app: &adw::Application) {
     ])]);
     point_at(&llm.url());
     let window = cut_page(app, &common::three_clips_cut());
+    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
+    naivepost::ui::window_policy::write_policy_field(
+        "captionsPass",
+        "on",
+        "this test",
+        naivepost::project::Origin::User,
+    );
     let zooms = wait_for_kind(&window, ui::run_effects_pass, "zoom");
     assert_eq!(
         zooms.len(),
@@ -230,6 +247,13 @@ fn round(app: &adw::Application) {
         }]);
         point_at(&llm.url());
         let window = cut_page(app, &common::three_clips_cut());
+        // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
+        naivepost::ui::window_policy::write_policy_field(
+            "captionsPass",
+            "on",
+            "this test",
+            naivepost::project::Origin::User,
+        );
         (gate.set)(false);
         assert_eq!(
             ui::window_preview::newest_review_cut().fx.len(),

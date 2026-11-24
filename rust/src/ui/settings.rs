@@ -331,7 +331,11 @@ impl Dialog {
             .borrow_mut()
             .push(line.clone(), verdict.is_ok());
         self.paint_log();
-        self.log_expander.set_expanded(self.test_log.borrow().open);
+        // It may open itself, never close: a log the person opened stays open through the next verdict that passed
+        // (first rewrite: every verdict set it to the log's own state, so a passing test folded it shut).
+        if self.test_log.borrow().open {
+            self.log_expander.set_expanded(true);
+        }
         // And the same line goes to the main log, where it is read after this dialog is gone (§5).
         crate::ui::window::log_line(&line);
     }
@@ -518,11 +522,6 @@ fn divider(grid: &gtk::Grid, row: i32, section: &str, cells: u32) {
     let line = gtk::Separator::new(gtk::Orientation::Horizontal);
     line.set_widget_name(&format!("settings-separator-{key}"));
     grid.attach(&line, 0, row, cells as i32, 1);
-}
-
-/// Build the dialog. `provider` answers each row; see [`no_probe`] for what a build without one says.
-pub fn build(parent: Option<&gtk::Window>, provider: Provider) -> adw::Window {
-    build_owned(parent, provider).window.clone()
 }
 
 pub fn build_from(parent: Option<&gtk::Window>, provider: Provider, conf: &Conf) -> adw::Window {

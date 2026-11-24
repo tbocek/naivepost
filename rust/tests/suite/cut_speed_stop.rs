@@ -444,7 +444,6 @@ fn f3_3_s5e_a_stop_gives_the_render_a_rate_of_nought() {
         "16:9",
         exists,
         &[],
-        &[],
         (1920, 1080),
         true,
         naivepost::produce_render::unknown_footage,

@@ -94,19 +94,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s7_tran
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s8_meta_env_holds_the_video_pair_only_for_footage(
 ) {
     // INTERVAL and SCALE are always there; VIDEO_FILE/BASE only when there is footage. §1's own list of
-    // keys, in order, so a script reading the file finds what it expects where it expects it.
-    assert_eq!(
-        prepare_data::META_KEYS,
-        [
-            "INTERVAL",
-            "SCALE",
-            "VIDEO_FILE",
-            "VIDEO_BASE",
-            "AUDIO_FILE",
-            "AUDIO_BASE"
-        ]
-    );
-
+    // keys, so a script reading the file finds what it expects where it expects it.
     let project = naivepost::project::Project::default();
     let keys = |sources: Vec<naivepost::project::Source>| {
         let mut project = project.clone();
@@ -236,7 +224,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s9_an_o
     // One EVENT for the whole batch, in the prototype's shape, has no stamp to place it by. The batch's
     // first frame is the only frame it can be about: naming any later one would date a change to a second
     // the answer never mentioned.
-    assert_eq!(describe::OLD_SHAPE_FRAME, 1);
 
     // And the line §3.2 says the prototype force-wrote for a batch's opening frame with nothing before it.
     assert_eq!(describe::Batch::SAME_WITHOUT_HISTORY, "Calm; same view.");
@@ -422,7 +409,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s12_one
     );
 
     textfmt::write_retakes(&[], &tree.retakes_tsv()).unwrap();
-    assert_eq!(textfmt::NO_MARKS, "");
     assert_eq!(std::fs::read_to_string(tree.retakes_tsv()).unwrap(), "");
     std::fs::remove_dir_all(&root).ok();
 }

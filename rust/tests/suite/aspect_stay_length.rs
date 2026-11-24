@@ -7,8 +7,9 @@
 // Status lines are compared whole, as `tests/suite/cut_aspect_ratio.rs` does: this tree treats a reworded status line
 // as a broken one.
 
+use crate::common::params;
 use naivepost::cut::Cut;
-use naivepost::{fx_aspect, fx_zoom, params};
+use naivepost::{fx_aspect, fx_zoom};
 
 /// Every list that carries rows. All five are chained because the bare `effects.aspectHoldSeconds` row lives in
 /// `cut()` while §10's `P.` row must be found exactly once across the whole catalogue, not merely per page
@@ -18,7 +19,7 @@ fn anywhere(id: &str) -> params::Param {
         .into_iter()
         .chain(params::cut())
         .chain(params::effects())
-        .chain(naivepost::params_narrate::rows())
+        .chain(crate::common::params_narrate::rows())
         .chain(params::produce())
         .filter(|row| row.id == id)
         .collect::<Vec<_>>();

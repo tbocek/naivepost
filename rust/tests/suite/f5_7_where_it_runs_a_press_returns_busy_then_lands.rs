@@ -111,7 +111,7 @@ fn scenario(server: &str) -> Tree {
     settings::save(&paths, &conf).expect("settings written");
     let tree =
         Tree::new(naivepost::startup::session_dir(&root).as_path()).expect("a session folder");
-    tree.create_dirs().ok();
+    crate::common::project_dirs(&tree);
     let plain = tree.thumbnail_plain_png();
     std::fs::create_dir_all(plain.parent().expect("the publish folder")).ok();
     naivepost::produce_upload_print::flat_png_for_test(&plain, 320, 180, 0.3)

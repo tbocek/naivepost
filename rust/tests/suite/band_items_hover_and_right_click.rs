@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use adw::prelude::*;
 use gtk4 as gtk;
 
-use naivepost::cut::{Cut, Lane, Seg};
+use naivepost::cut::{Cut, Seg};
 use naivepost::cut_insert as ins;
 use naivepost::ui;
 use naivepost::ui::cut_band_marks::{self as marks, Mark, Placed};
@@ -24,7 +24,6 @@ use common::{click, cut_page_unpainted as cut_page, settle, status_text, widget}
 
 static RAN_OVERLAY: AtomicBool = AtomicBool::new(false);
 static RAN_OVER: AtomicBool = AtomicBool::new(false);
-static RAN_LANE: AtomicBool = AtomicBool::new(false);
 
 fn footage() -> Cut {
     Cut {
@@ -81,7 +80,13 @@ fn pixel(x: f64, y: f64) -> [u8; 3] {
         gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, w, h).expect("surface");
     {
         let cr = gtk::cairo::Context::new(&surface).expect("context");
-        ui::cut_tracks::paint(&cr, &scene, w as f64, h as f64);
+        ui::cut_tracks::paint_at(
+            &cr,
+            &scene,
+            w as f64,
+            h as f64,
+            naivepost::ui::cut_tracks::THUMB_DEFAULT_PX,
+        );
     }
     surface.flush();
     let stride = surface.stride() as usize;
@@ -163,7 +168,7 @@ fn image_form_open(window: &adw::ApplicationWindow) -> bool {
 }
 
 fn insert_form_open(window: &adw::ApplicationWindow) -> bool {
-    ui::window_insert::visible_insert_form(window).is_some()
+    ui::window_insert::form_drawn(window)
 }
 
 fn radio(window: &adw::ApplicationWindow, name: &str) -> gtk::CheckButton {
@@ -380,8 +385,7 @@ fn round(app: &adw::Application) {
             }
         }
         assert!(
-            !naivepost::cut_hear::mix_at(&laid.segs, &laid.lanes, &laid.fx, 22.0, 1.0)
-                .footage_muted,
+            !naivepost::cut_hear::mix_at(&laid.segs, &laid.fx, 22.0, 1.0).footage_muted,
             "the camera's sound plays on"
         );
         let bar = item(&window, |mark| matches!(mark, Mark::Bar(0)));
@@ -554,37 +558,6 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- a cut lane's file: hovered and right-clicked like every item ---------------------------------------------------
-    {
-        let with_lane = Cut {
-            lanes: vec![Lane {
-                name: "sting".into(),
-                src: "sting.mp4".into(),
-                at: 5.0,
-                off: 0.0,
-                dur: 8.0,
-            }],
-            ..footage()
-        };
-        let window = cut_page(app, &with_lane);
-        zoom_in(&window);
-        let lane = item(&window, |mark| *mark == Mark::LaneItem(0));
-        hover_names(
-            &window,
-            &lane,
-            "Lane sting 00:05\u{2013}00:13 \u{2014} select on its row and \u{ff0b} Add cuts to it \u{00b7} right-click to remove",
-        );
-        right_click_at(lane.x, lane.y);
-        assert!(
-            cut_now().lanes.is_empty(),
-            "the right-click took the lane out"
-        );
-        ui::press_undo(&window);
-        settle();
-        assert_eq!(cut_now().lanes, with_lane.lanes, "one ↶ brings it back");
-        RAN_LANE.store(true, Ordering::SeqCst);
-        window.close();
-    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -609,5 +582,4 @@ fn sec_06_2_every_band_item_hovers_names_and_right_click_removes() {
         "the overlay check never ran"
     );
     assert!(RAN_OVER.load(Ordering::SeqCst), "the over check never ran");
-    assert!(RAN_LANE.load(Ordering::SeqCst), "the lane check never ran");
 }

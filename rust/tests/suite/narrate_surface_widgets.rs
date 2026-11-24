@@ -230,6 +230,7 @@ fn base_state() -> ui::NarrateState {
         playing: false,
         started: false,
         busy: false,
+        sample_busy: false,
         // F4.4's three inputs, published by the flow that reads the project. Left at "nothing checked":
         // block (4) drives the refusals, and block (11) sets these where it wants a server that answers.
         language: String::new(),
@@ -304,7 +305,7 @@ fn narrate_round(app: &adw::Application) {
     let game_row = widget_in(&window, "narrate-game-row").expect("the game audio row is drawn");
     assert!(
         game_row.is_visible() && game_row.is_sensitive(),
-        "the Game audio slider is shown and live"
+        "the Original audio slider is shown and live"
     );
     assert!(
         widget_in(&window, "narrate-game-audio").is_some(),
@@ -628,7 +629,10 @@ fn narrate_round(app: &adw::Application) {
     let mut voiced = base_state();
     voiced.voice = "narrator1".into();
     let window = narrate_page(app, voiced);
-    let said = ui::press_pitch(&window, -20.0);
+    let said = ui::narrate_page::apply_pitch(
+        &window,
+        naivepost::ui::narrate_page::read_state().pitch - 20.0,
+    );
     assert!(
         (ui::read_state().pitch - narrate_screen::PITCH_MIN_SEMITONES).abs() < 1e-9,
         "the pitch clamps at -6.0 semitones, never below the speaker"
@@ -639,6 +643,23 @@ fn narrate_round(app: &adw::Application) {
         "the status says who speaks at what shift"
     );
     assert_eq!(status_text(&window), said, "the real channel carried it");
+    // A pitch step goes on as the hand moves: the status line says it, the log does not (first rewrite: one log
+    // line per slider step).
+    let logged_before = ui::window_logs().len();
+    ui::narrate_page::apply_pitch(
+        &window,
+        naivepost::ui::narrate_page::read_state().pitch + 0.5,
+    );
+    ui::narrate_page::apply_pitch(
+        &window,
+        naivepost::ui::narrate_page::read_state().pitch + 0.5,
+    );
+    assert_eq!(
+        ui::window_logs().len(),
+        logged_before,
+        "pitch steps add nothing to the log: {:?}",
+        &ui::window_logs()[logged_before..]
+    );
     RAN_PITCH.store(true, Ordering::SeqCst);
     window.close();
     settle();

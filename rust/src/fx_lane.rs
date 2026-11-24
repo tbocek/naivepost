@@ -212,12 +212,6 @@ pub fn box_being_drawn_dashed(drawing: bool) -> bool {
 
 // --- the preview while playing ----------------------------------------------------------------------------------
 
-/// §06-effects#2-the-lane-and-the-preview (`only the black mask over what the finished frame hides`): a zoom is
-/// the only kind that contributes that mask while playing — its framing is why anything is hidden at all.
-pub fn mask_only_while_playing(kind: EffectKind) -> bool {
-    matches!(kind, EffectKind::Zoom)
-}
-
 /// §06-effects#2-the-lane-and-the-preview (`plus titles`): what survives of the paused overlay list while
 /// playing — a caption and a drawing, since they are in the finished frame; the rest is either the mask above or
 /// something with no visual at all.
@@ -373,14 +367,6 @@ pub fn playing_scene(fx: &[Fx], t: f64) -> Vec<(usize, EffectKind, f64)> {
             )
         })
         .collect()
-}
-
-/// Does this bar earn the dashed debt tail?
-pub fn debt_tail_for(fx: &[Fx], index: usize, on_screen: f64, scene_runs_on: bool) -> bool {
-    let Some(effect) = fx.get(index) else {
-        return false;
-    };
-    draws_debt_tail(&effect.snd, debt(effect.dur, on_screen), scene_runs_on)
 }
 
 /// The plate's words, if there is room for the plate.

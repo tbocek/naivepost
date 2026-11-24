@@ -95,7 +95,7 @@ fn encoded_over(
         aspect: "16:9".into(),
         ..Default::default()
     };
-    let run = naivepost::produce_flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut),
         &tree,
         Vec::new(),
@@ -134,13 +134,12 @@ fn encoded_over(
         &naivepost::produce_exec::Materials {
             exists: &exists,
             fx_for: &fx_for,
-            lanes: &[],
             src_shape: (640, 360),
             wav_of: &wav_of,
             source_file: &source_file,
             on_recording: true,
             footage_left: &naivepost::produce_render::unknown_footage,
-            filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+            filmed_runs: &[],
             base_of: &base_of,
             wav_seconds: &wav_seconds,
             cues: Default::default(),
@@ -229,7 +228,15 @@ fn encoded_with(dir: &std::path::Path, take: &std::path::Path, fx: Vec<Fx>) -> s
         blurred_edges: false,
         ..Default::default()
     };
-    let argv = naivepost::produce_render::encode_command(&clip, &settings, &inputs, None, &file);
+    let argv = naivepost::produce_render::encode_command_with(
+        &clip,
+        &settings,
+        &inputs,
+        None,
+        &file,
+        false,
+        (clip).seg_s,
+    );
     let done = std::process::Command::new(&argv[0])
         .args(&argv[1..])
         .output()

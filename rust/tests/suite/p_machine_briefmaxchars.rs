@@ -14,8 +14,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 
+use crate::common::params;
 use naivepost::narration::Entry;
-use naivepost::params;
 use naivepost::produce_upload as up;
 use naivepost::produce_upload_call as call;
 use naivepost::project::Publish;

@@ -2,34 +2,18 @@
 
 use crate::narration::Narration;
 
-/// `P.policy.narrationRewrite`, off: ▶ writes only the clips that have no line. Kept as a named
-/// constant so the default is stated where the rule reads it; the project's own default
-/// ([`crate::project::Policy::default`]) must agree with it, which `p_policy_narrationrewrite_s1` pins.
-pub const REWRITE_DEFAULT: bool = false;
-
 /// The clips this ▶ writes a line for.
 pub fn clips_to_write(
     rewrite: bool,
     clips: &[(f64, f64)],
     narration: &Narration,
 ) -> Vec<(f64, f64)> {
-    if rewrite {
-        return clips.to_vec();
-    }
     clips
         .iter()
         .copied()
-        .filter(|(start, end)| !narration.has_line(*start, *end))
+        .filter(|(start, end)| !narration.left_silent(*start, *end))
+        .filter(|(start, end)| rewrite || !narration.has_line(*start, *end))
         .collect()
-}
-
-/// How many clips have no line — the count the ⚠ readout ([`crate::narrate_details::stale_mark`])
-/// prints as "N unwritten clips", and what decides whether there is anything to write at all.
-pub fn unwritten(clips: &[(f64, f64)], narration: &Narration) -> usize {
-    clips
-        .iter()
-        .filter(|(start, end)| !narration.has_line(*start, *end))
-        .count()
 }
 
 /// The `<why>` of F4.1 S3's log line, `>>> narrate: <why> — writing N clip(s), one LLM call, then
@@ -71,6 +55,7 @@ pub fn indexes_without_line(clips: &[(f64, f64)], narration: &Narration) -> Vec<
         .iter()
         .enumerate()
         .filter(|(_, (start, end))| !narration.has_line(*start, *end))
+        .filter(|(_, (start, end))| !narration.left_silent(*start, *end))
         .map(|(index, _)| index)
         .collect()
 }
@@ -78,6 +63,11 @@ pub fn indexes_without_line(clips: &[(f64, f64)], narration: &Narration) -> Vec<
 /// The whole log line, in the shape F4.1 S3 spells: `>>> narrate: <why> — writing N clip(s), one LLM
 /// call, then speaking them`. Owns the frame so the wording of `<why>` cannot drift from it.
 pub fn log_line(reason: &str, clips: usize) -> String {
+    if clips == 0 {
+        return format!(
+            ">>> narrate: {reason} \u{2014} nothing to write, speaking the lines there"
+        );
+    }
     format!(
         ">>> narrate: {reason} \u{2014} writing {clips} clip(s), one LLM call, then speaking them"
     )

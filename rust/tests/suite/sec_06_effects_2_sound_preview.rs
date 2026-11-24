@@ -10,7 +10,7 @@
 
 use adw::prelude::*;
 use gtk4 as gtk;
-use naivepost::cut::{Cut, Fx, Lane, Seg};
+use naivepost::cut::{Cut, Fx, Seg};
 use naivepost::ui;
 use naivepost::{cut_hear, cut_play_leg, fx_record, fx_volume};
 
@@ -38,17 +38,6 @@ fn footage() -> Vec<Seg> {
     }]
 }
 
-/// One separate recording running the whole time, so "the whole bed" has more than the footage in it.
-fn lanes() -> Vec<Lane> {
-    vec![Lane {
-        name: "mic-lav".into(),
-        src: "project:audio/mic-lav.wav".into(),
-        at: 0.0,
-        off: 0.0,
-        dur: 20.0,
-    }]
-}
-
 /// §06-effects#2 + inventory/effects.md §A.3 (`The earliest covering effect's answer wins`): two speeds over one
 /// second are decided by the first listed, for silence exactly as for the rate.
 #[test]
@@ -58,19 +47,19 @@ fn sec_06_effects_2_the_lane_and_the_preview_s8_the_first_covering_speed_answers
     // Listed first, starting earlier: `""` wins at 12 s, so the `mute` underneath it is not heard.
     let both = [earlier.clone(), later.clone()];
     assert!(
-        !cut_hear::mix_at(&footage(), &lanes(), &both, 12.0, 1.0).bed_silenced,
+        !cut_hear::mix_at(&footage(), &both, 12.0, 1.0).bed_silenced,
         "the earliest covering answer is the empty one, so the bed stays audible"
     );
     // Same two effects, opposite order: the walk takes the FIRST COVERING one, and at 12 s both cover it.
     let swapped = [later.clone(), earlier.clone()];
     assert!(
-        cut_hear::mix_at(&footage(), &lanes(), &swapped, 12.0, 1.0).bed_silenced,
+        cut_hear::mix_at(&footage(), &swapped, 12.0, 1.0).bed_silenced,
         "listed first, the silent answer is the one that decides"
     );
     // Where only the later one reaches, it decides whatever the order.
     for order in [&both, &swapped] {
         assert!(
-            cut_hear::mix_at(&footage(), &lanes(), order, 12.5, 1.0).bed_silenced
+            cut_hear::mix_at(&footage(), order, 12.5, 1.0).bed_silenced
                 == cut_hear::bed_silenced_under(order, 12.5),
             "the mix and the rule agree at 12.5 s whatever the order"
         );
@@ -229,13 +218,7 @@ fn a_two_clock_speed_says_so_in_the_preview(app: &adw::Application) {
     let window = common::cut_page(app, &Cut::default());
     let scene_speed = speed(10.0, 4.0, 2.0, "scene");
     // The mix itself carries the question, which is what lets any door ask it.
-    let asked = cut_hear::mix_at(
-        &footage(),
-        &lanes(),
-        std::slice::from_ref(&scene_speed),
-        11.0,
-        1.0,
-    );
+    let asked = cut_hear::mix_at(&footage(), std::slice::from_ref(&scene_speed), 11.0, 1.0);
     assert!(
         asked.sound_needs_two_clocks,
         "a `scene` speed needs a clock the preview does not have"
@@ -253,18 +236,13 @@ fn a_two_clock_speed_says_so_in_the_preview(app: &adw::Application) {
     // Before it (9 s): nothing owed. Then three ticks INSIDE it: one sentence for the entry, not three — which
     // is what the state the door keeps on the player is FOR, exactly as `report_mute_change`'s twin avoids
     // printing one mute eight times per second.
-    ui::apply_mix(&footage(), &lanes(), &[], 9.0);
+    ui::apply_mix(&footage(), &[], 9.0);
     assert!(
         !ui::preview_sound::sound_clock_noticed(),
         "9 s is an ordinary stretch"
     );
     for _ in 0..3 {
-        let mix = ui::apply_mix(
-            &footage(),
-            &lanes(),
-            std::slice::from_ref(&scene_speed),
-            11.0,
-        );
+        let mix = ui::apply_mix(&footage(), std::slice::from_ref(&scene_speed), 11.0);
         assert!(
             mix.sound_needs_two_clocks,
             "the tick's own answer carries the question"
@@ -275,17 +253,12 @@ fn a_two_clock_speed_says_so_in_the_preview(app: &adw::Application) {
         "the door remembers it has already said this — a 100 ms tick would otherwise print it ten times a second"
     );
     // Walking out and back in earns it again: a per-entry notice, not a once-per-process one.
-    ui::apply_mix(&footage(), &lanes(), &[], 16.0);
+    ui::apply_mix(&footage(), &[], 16.0);
     assert!(
         !ui::preview_sound::sound_clock_noticed(),
         "leaving the stretch clears the remembered notice"
     );
-    ui::apply_mix(
-        &footage(),
-        &lanes(),
-        std::slice::from_ref(&scene_speed),
-        11.0,
-    );
+    ui::apply_mix(&footage(), std::slice::from_ref(&scene_speed), 11.0);
     assert!(
         ui::preview_sound::sound_clock_noticed(),
         "re-entering says it again"
@@ -294,7 +267,7 @@ fn a_two_clock_speed_says_so_in_the_preview(app: &adw::Application) {
     // be worse than silence.
     for snd in ["", "pitch", "mute"] {
         let effect = speed(10.0, 4.0, 2.0, snd);
-        let mix = ui::apply_mix(&footage(), &lanes(), std::slice::from_ref(&effect), 11.0);
+        let mix = ui::apply_mix(&footage(), std::slice::from_ref(&effect), 11.0);
         assert!(
             !mix.sound_needs_two_clocks,
             "`{snd}` previews as the render does"
@@ -388,7 +361,7 @@ fn placed_scene_sound_speed_is_said_about_in_the_preview(app: &adw::Application)
     );
     let inside = placed.t + placed.dur / 2.0;
     // The tick's own door, at a second inside what the click placed.
-    let mix = ui::apply_mix(&cut.segs, &cut.lanes, &cut.fx, inside);
+    let mix = ui::apply_mix(&cut.segs, &cut.fx, inside);
     assert!(
         mix.sound_needs_two_clocks,
         "a placed `scene` speed is one the preview cannot copy (§2)"
@@ -400,7 +373,7 @@ fn placed_scene_sound_speed_is_said_about_in_the_preview(app: &adw::Application)
     );
     // Another tick INSIDE the same stretch says nothing again — the notice is per entry, not per 100 ms.
     for _ in 0..3 {
-        ui::apply_mix(&cut.segs, &cut.lanes, &cut.fx, inside);
+        ui::apply_mix(&cut.segs, &cut.fx, inside);
     }
     let lines = std::cell::RefCell::new(Vec::new());
     ui::preview_sound::report_sound_clock_change(true, true, "scene", &|line| {
@@ -434,7 +407,7 @@ fn placed_silent_speed_silences_the_preview_bed(app: &adw::Application) {
         "the Silent row stores the mute answer (§1's migration spelling)"
     );
     let inside = placed.t + placed.dur / 2.0;
-    let mix = ui::apply_mix(&cut.segs, &cut.lanes, &cut.fx, inside);
+    let mix = ui::apply_mix(&cut.segs, &cut.fx, inside);
     assert!(
         mix.bed_silenced,
         "the mix says the bed is silenced under this speed"
@@ -448,7 +421,7 @@ fn placed_silent_speed_silences_the_preview_bed(app: &adw::Application) {
         0.0,
         "and a line PARKED inside the silent stretch is silent too (§A.6)"
     );
-    let outside = ui::apply_mix(&cut.segs, &cut.lanes, &cut.fx, placed.t - 2.0);
+    let outside = ui::apply_mix(&cut.segs, &cut.fx, placed.t - 2.0);
     assert!(
         !outside.bed_silenced && outside.gain > 0.0,
         "nothing covers the second before it: gain {}",
@@ -586,7 +559,6 @@ fn stopped_early() -> Option<String> {
 fn sec_06_effects_2_the_lane_and_the_preview_s8_the_playing_leg_routes_the_same_silence() {
     let cut = naivepost::cut::Cut {
         segs: footage(),
-        lanes: lanes(),
         fx: vec![speed(10.0, 4.0, 1.5, "mute")],
         ..Default::default()
     };

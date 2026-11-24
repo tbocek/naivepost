@@ -218,32 +218,28 @@ pub fn round_of(
     }
 }
 
-/// The page stamp §7 names the file with: `MMDD-HHMMSS`, month first.
+/// The page stamp §7 names the file with: `MMDD-HHMMSS`, month first, plus a side-by-side row's tag.
 fn stamp() -> String {
-    let now = crate::server_leg::epoch_ms();
-    let local = now + i64::from(crate::server_leg::local_offset_secs()) * 1000;
-    let (days, millis) = (local.div_euclid(86_400_000), local.rem_euclid(86_400_000));
-    // Howard Hinnant's civil-from-days, the same algorithm `requests` uses, so the two stamps cannot
-    // disagree about what day it is.
-    let days = days + 719_468;
-    let era = if days >= 0 { days } else { days - 146_096 } / 146_097;
-    let day_of_era = days - era * 146_097;
-    let year_of_day =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let year = year_of_day + era * 400;
-    let day_of_year = day_of_era - (365 * year_of_day + year_of_day / 4 - day_of_era / 100);
-    let shifted_month = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
-    let month = if shifted_month < 10 {
-        shifted_month + 3
-    } else {
-        shifted_month - 9
-    };
-    let year = if month <= 2 { year + 1 } else { year };
-    let (hours, rest) = ((millis / 3_600_000) as u32, millis % 3_600_000);
-    let (minutes, seconds) = ((rest / 60_000) as u32, (rest % 60_000) / 1000);
     let tag = PAGE_TAG.with(|tag| tag.borrow().clone());
-    format!("{month:02}{day:02}{hours:02}{minutes:02}{seconds:02}{year:04}{tag}")
+    format!(
+        "{}{tag}",
+        page_stamp(
+            crate::server_leg::epoch_ms(),
+            crate::server_leg::local_offset_secs()
+        )
+    )
+}
+
+/// `MMDD-HHMMSS` for an instant in local time. The calendar is [`crate::clock::civil_from_days`], the one
+/// `requests.tsv` reads too (first rewrite: a copy of it with one term wrong named the pages of 2026-11-21
+/// `0226…2027`, and appended the year with no dash).
+pub fn page_stamp(epoch_ms: i64, offset_secs: i32) -> String {
+    let local = epoch_ms + i64::from(offset_secs) * 1000;
+    let (days, millis) = (local.div_euclid(86_400_000), local.rem_euclid(86_400_000));
+    let (_, month, day) = crate::clock::civil_from_days(days);
+    let (hours, rest) = (millis / 3_600_000, millis % 3_600_000);
+    let (minutes, seconds) = (rest / 60_000, (rest % 60_000) / 1000);
+    format!("{month:02}{day:02}-{hours:02}{minutes:02}{seconds:02}")
 }
 
 /// The page the CALLING THREAD's run is writing, open from its first call and closed when the next run starts.

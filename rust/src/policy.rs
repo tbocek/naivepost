@@ -6,7 +6,6 @@
 
 use crate::project::{CutMode, Field, MarkingPass, Origin, Policy};
 use crate::prompts;
-use crate::tool_loop;
 use crate::tools::Tool;
 
 /// The prompt the derivation asks with; its thinking flag is read from [`prompts`] (`prompts::thinking("policy") == false`).
@@ -29,14 +28,9 @@ pub enum Applied {
     Refused(String),
 }
 
-impl Applied {
-    pub fn status(&self) -> String {
-        match self {
-            Self::Set => "set".to_string(),
-            Self::Refused(say) => say.clone(),
-        }
-    }
-}
+/// The status line while Cut's ▶ derives the policy before its suggestion (F0.7's second door).
+pub const DERIVING_FIRST: &str =
+    "reading the User Context for the editing policy first \u{2014} the suggestion follows";
 
 /// Is this context empty enough to skip the model? Whitespace counts as empty.
 pub fn is_empty(context: &str) -> bool {
@@ -249,12 +243,6 @@ pub fn request(context: &str) -> DerivationRequest {
     }
 }
 
-impl DerivationRequest {
-    pub fn tool_schemas(&self) -> Vec<serde_json::Value> {
-        tool_loop::schemas(&self.tools, &|_| None)
-    }
-}
-
 // ---- the consequences: which flows the policy turns on ---------------------------------------
 
 /// Which cut-stage pass a switch governs.
@@ -324,11 +312,6 @@ impl Tracker {
     /// Record that `context` has been derived from.
     pub fn mark_derived(&mut self, context: &str) {
         self.derived_from = Some(context.to_string());
-    }
-
-    /// Forget what was derived; used when a project is opened or replaced.
-    pub fn forget(&mut self) {
-        self.derived_from = None;
     }
 }
 

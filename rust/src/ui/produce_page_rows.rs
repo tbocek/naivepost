@@ -25,13 +25,6 @@ pub fn render_checkpoint(_at: crate::produce_exec::At, _which: &str) -> bool {
     render_asked(_at, _which)
 }
 
-pub(crate) fn render_failure_note(render: &crate::produce_flow::Rendered) -> Option<String> {
-    if render.ok || render.stopped {
-        return None;
-    }
-    Some(render.size.clone())
-}
-
 pub(crate) fn words_half(run: &crate::produce_flow::Run) -> Result<(), String> {
     crate::run_stages::report_progress("writing the upload text and the thumbnail", None);
     crate::ui::produce_languages::upload_half(run)

@@ -356,14 +356,6 @@ impl Outcome {
             Self::Take(_) => None,
         }
     }
-
-    /// The take's path, or `None` when nothing was written.
-    pub fn wav(&self) -> Option<&std::path::Path> {
-        match self {
-            Self::Refused(_) => None,
-            Self::Take(file) => Some(file),
-        }
-    }
 }
 
 #[allow(clippy::too_many_arguments)] // eleven: the line, its key and S2's two answers are all data, not behaviour

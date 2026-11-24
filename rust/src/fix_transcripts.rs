@@ -14,6 +14,13 @@ use crate::tools::fix::{Block, FIX_CONTEXT_SECONDS};
 /// The cache/step key for these replies, so a re-run reads its own answers back.
 pub const FIX_STEP: &str = "fix";
 
+/// The transcript fixer's temperature: greedy, under the 0.6 of the other execute jobs (§09 §1). Repairing a heard line
+/// has one right answer, and sampling it lost one now and then: on 10-api (2026-11-22) "und mit warrants" came back as
+/// "Varints" in 6 of 8 asks at 0.6 and in 8 of 8 at 0 (the run had kept "warnts", and the join then cut the words as a
+/// stumble). It rides in the block's cache key, so an answer drawn at another temperature is asked again.
+/// `P.machine.fixTemperature`.
+pub const FIX_TEMPERATURE: f64 = 0.0;
+
 /// Tries per block before the ASR original is kept.
 pub const BLOCK_TRIES: u32 = 2;
 
@@ -23,6 +30,14 @@ pub fn attempts() -> u32 {
 }
 
 /// What a block that ran out of tries says.
+/// The one line for a recording whose fix no answer reached: its blocks keep their heard text, and the next run asks
+/// for them again since none of them was filed (§09 §2 S8; first rewrite: the wire error was refused back to the model
+/// as an unreadable answer, every try of every block dialled the dead server, and the session-wide walk filed each
+/// block's heard text in the cache as if it were the fix).
+pub fn unreached_log(base: &str, why: &str) -> String {
+    format!("!!! {base}: the fix got no answer -- {why}; its text stays as heard, asked again on the next run")
+}
+
 pub fn give_up_log(base: &str, index: usize, total: usize) -> String {
     format!(
         "!!! {} block {}/{} kept its ASR text -- the fixer's answer was refused \
@@ -48,12 +63,7 @@ pub struct Source {
     pub is_commentary: bool,
 }
 
-impl Source {
-    /// The last second of this recording on the session clock.
-    pub fn end(&self) -> f64 {
-        self.start + self.duration
-    }
-}
+impl Source {}
 
 /// S1: every source's first second on the session clock.
 pub fn placement(names: &[&str]) -> Vec<f64> {
@@ -272,16 +282,14 @@ pub struct BlockOutcome {
     /// The block with the fixes applied: every time and speaker is the one that was there.
     pub lines: Vec<Line>,
     pub fixed: usize,
-    /// What `flag_line` recorded — a wrong speaker, or a row nobody can make out.
-    pub flags: Vec<(u32, String)>,
     /// False only when the tries ran out, in which case the caller keeps the ASR original.
     pub valid: bool,
     /// Which try answered — 1 for the first ask, 2 once a refusal has been shown back to the model.
     pub attempt: u32,
+    /// No answer reached the block ([`Reply::Unreached`]): its lines stand as heard, it is NOT filed in the cache (its
+    /// heard text would replay as the fix), and the recording's later blocks are not asked of the same server.
+    pub unreached: Option<String>,
 }
-
-/// A row the fixer could not read.
-pub const GARBAGE: &str = "cannot be made out";
 
 /// What a model is told when its answer held no rows.
 pub const NO_LINES: &str =
@@ -432,6 +440,17 @@ where
     walk_block(lines, context, true, ask)
 }
 
+/// A block left as heard, not asked: its recording's server gave an earlier block no answer.
+pub fn heard_block(lines: &[Line]) -> BlockOutcome {
+    BlockOutcome {
+        lines: lines.to_vec(),
+        fixed: 0,
+        valid: false,
+        attempt: 0,
+        unreached: Some(String::new()),
+    }
+}
+
 /// A stored answer read back. It went through the checks when it was given, and a block that ran out of tries is stored as its own lines, which must not read as a raw answer to be refused.
 pub fn stored_block(
     lines: &[Line],
@@ -472,6 +491,19 @@ where
             None => message.clone(),
         };
         let mut reply = ask(&ask_with)?;
+        // §09 §2 S8: an ask no answer reached ends the block's tries at once, its lines as heard.
+        if let Some(Reply::Unreached(why)) = reply
+            .iter()
+            .find(|call| matches!(call, Reply::Unreached(_)))
+        {
+            return Ok(BlockOutcome {
+                lines: lines.to_vec(),
+                fixed: 0,
+                valid: false,
+                attempt: try_number,
+                unreached: Some(why.clone()),
+            });
+        }
         if let Some(rows) = bare_rows(lines, &reply) {
             reply = rows.into_iter().map(Reply::Row).collect();
         }
@@ -516,9 +548,9 @@ where
                 return Ok(BlockOutcome {
                     lines: apply(&block, lines),
                     fixed: block.fixes().len(),
-                    flags: block.flags().to_vec(),
                     valid: true,
                     attempt: try_number,
+                    unreached: None,
                 });
             }
         }
@@ -528,9 +560,9 @@ where
     Ok(BlockOutcome {
         lines: lines.to_vec(),
         fixed: 0,
-        flags: block.flags().to_vec(),
         valid: false,
         attempt: BLOCK_TRIES,
+        unreached: None,
     })
 }
 
@@ -647,14 +679,12 @@ pub fn apply_reply(block: &mut Block, reply: &[Reply]) -> Vec<String> {
         .iter()
         .map(|call| match call {
             Reply::Fix { n, text } => block.fix_line(*n, text),
-            Reply::Flag { n, why } => block.flag_line(*n, why),
-            Reply::Done => crate::tools::ok(&serde_json::json!({ "finished": true })),
             // Rows are turned into fixes by `fix_block` before a reply is applied; one reaching here says so.
             Reply::Row(_) => {
                 crate::tools::error("an answered row was not checked against its block")
             }
             Reply::Bare(_) => crate::tools::error(ONE_PARAGRAPH),
-            Reply::Unreadable(why) => crate::tools::error(why),
+            Reply::Unreadable(why) | Reply::Unreached(why) => crate::tools::error(why),
         })
         .collect()
 }
@@ -667,17 +697,66 @@ pub enum Reply {
         n: u32,
         text: String,
     },
-    Flag {
-        n: u32,
-        why: String,
-    },
-    Done,
     /// One row of a wire answer, held against the block by [`fix_block`] before it becomes a fix.
     Row(AnsweredRow),
     Unreadable(String),
+    /// No answer reached the block: the server down, refusing after §09 §3's patience, or ⏹, in the ask's own words.
+    /// Not the model's answer, so it is not refused back to it and asked again (§09 §2 S8).
+    Unreached(String),
 }
 
 /// S4: the source's own fixed files.
+/// S4a: `lines` with each word the project's script writes otherwise written its way ([`crate::script_spelling`]), and
+/// each change with the second of its line. A project without a script keeps its lines as they are.
+pub fn script_spelled(
+    tree: &Tree,
+    lines: &[Line],
+) -> (Vec<Line>, Vec<(f64, crate::script_spelling::Change)>) {
+    let context = crate::project::load(tree.dir())
+        .map(|project| project.context)
+        .unwrap_or_default();
+    let Some(speller) = crate::script_spelling::Speller::from_context(&context) else {
+        return (lines.to_vec(), Vec::new());
+    };
+    let mut changes = Vec::new();
+    let spelled = lines
+        .iter()
+        .map(|line| {
+            let (text, changed) = speller.respell(&line.text);
+            changes.extend(changed.into_iter().map(|change| (line.start, change)));
+            Line {
+                text,
+                ..line.clone()
+            }
+        })
+        .collect();
+    (spelled, changes)
+}
+
+/// The record of S4a's respellings beside the fixed lines, so they can be read and checked; none, no file.
+fn write_spelling_record(
+    tree: &Tree,
+    source: &str,
+    changes: &[(f64, crate::script_spelling::Change)],
+) -> Result<(), String> {
+    let path = tree.script_spelling_tsv(source);
+    if changes.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        return Ok(());
+    }
+    let mut text = String::from("start\theard\twritten\n");
+    for (start, change) in changes {
+        text.push_str(&format!(
+            "{start:.2}\t{}\t{}\n",
+            change.heard, change.written
+        ));
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|why| format!("{}: {why}", parent.display()))?;
+    }
+    std::fs::write(&path, text).map_err(|why| format!("{}: {why}", path.display()))
+}
+
 pub fn write_fixed(
     tree: &Tree,
     source: &str,
@@ -689,6 +768,10 @@ pub fn write_fixed(
         true => tree.commentary_fixed_tsv(source),
         false => tree.transcript_fixed_tsv(source),
     };
+    // S4a: the words the script writes otherwise, written its way, and the list of them beside the lines.
+    let (spelled, changes) = script_spelled(tree, lines);
+    let lines = spelled.as_slice();
+    write_spelling_record(tree, source, &changes)?;
     textfmt::write_lines(lines, &tsv)?;
     let mut written = vec![tsv];
     if is_video {
@@ -848,13 +931,6 @@ pub fn session_line(start: f64, end: f64, label: &str, text: &str) -> String {
     )
 }
 
-/// One line of the grounding text: `mm:ss-mm:ss label: text`, with the text on one line because the
-/// block underneath it is already a wall of lines and a wrapped row reads as two.
-#[allow(dead_code)]
-fn one_line(base: &str, speaker: &str, narrator: &str, text: &str) -> String {
-    format!("{}: {}", label(base, speaker, narrator), flatten(text))
-}
-
 fn covers(mark: &Mark, row: &SessionLine) -> bool {
     row.start >= mark.start && row.start < mark.end
 }
@@ -963,6 +1039,7 @@ where
         let blocks = blocks(&own);
         let total = blocks.len();
         let mut fixed_lines: Vec<Line> = Vec::new();
+        let mut unreached = false;
         for (index, block) in blocks.into_iter().enumerate() {
             out.steps.push(checkpoint(index + 1, total, &source.base));
             let (from, to) = context_window(
@@ -974,18 +1051,20 @@ where
             let from_cache = cached.is_some();
             let outcome = match cached {
                 Some(reply) => stored_block(&block, &context, reply)?,
+                // The server gave this recording no answer: its later blocks are not asked of it again.
+                None if unreached => heard_block(&block),
                 None => fix_block(&block, &context, &mut ask)?,
             };
+            if let (Some(why), false) = (&outcome.unreached, unreached) {
+                out.logs.push(unreached_log(&source.base, why));
+            }
+            unreached = unreached || outcome.unreached.is_some();
             out.blocks += 1;
             out.fixed_lines += outcome.fixed;
-            for (n, why) in outcome.flags {
-                out.logs
-                    .push(format!(">>> {} line {n}: {why}", source.base));
-            }
-            if !outcome.valid {
+            if !outcome.valid && outcome.unreached.is_none() {
                 out.logs.push(give_up_log(&source.base, index, total));
             }
-            if !from_cache {
+            if !from_cache && outcome.unreached.is_none() {
                 if let Err(err) = store_block(tree, prompt, &block, &outcome.lines) {
                     out.logs.push(format!("!!! could not keep the fix: {err}"));
                 }

@@ -2,11 +2,7 @@
 //! answered out of that slot with no wire and no second `requests.tsv` row, and the next ROUND is not.
 //! One scenario per binary -- see `captions_wire_harness.rs`.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use crate::common;
 use common::three_clips;
@@ -27,14 +23,6 @@ fn captioned() -> Vec<(u32, usize)> {
     vec![(3, 1)]
 }
 
-/// The batch the Cut page hands the pass: three 20 s clips at their session seconds, one caption on clip 3.
-fn captioned_batch() -> naivepost::tools::clips::Clips {
-    let mut batch =
-        naivepost::tools::clips::Clips::new(&[(1, 0.0, 20.0), (2, 20.0, 20.0), (3, 40.0, 20.0)]);
-    batch.add_caption(3, 1.0, 6.0, "a line already on screen");
-    batch
-}
-
 /// Where `ask` keeps the answer it just got: its own key, under its own step folder (§6, §F3.10 S4).
 fn slot(fixture: &Fixture) -> std::path::PathBuf {
     speeds_ask::cache_file_for_test(
@@ -45,25 +33,6 @@ fn slot(fixture: &Fixture) -> std::path::PathBuf {
         MODEL,
         ATTEMPT,
     )
-}
-
-/// Whether anything under this step's cache folder holds `needle`.
-fn kept(fixture: &Fixture, needle: &str) -> bool {
-    let mut stack = vec![slot(fixture).parent().unwrap().to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if std::fs::read_to_string(&path).is_ok_and(|text| text.contains(needle)) {
-                return true;
-            }
-        }
-    }
-    false
 }
 
 /// The cache half of S4, read the other way: a second identical ask is answered out of the slot it earned,
@@ -77,11 +46,12 @@ fn f3_10_s4_live_speeds_answer_is_cached_so_the_next_identical_ask_opens_no_sock
     let llm = FakeLlm::start(vec![set_speeds_json(&[(2, 3.0)])]);
     point_at(&llm.url());
 
-    let first = speeds_ask::ask(
+    let first = speeds_ask::ask_named(
         &fixture.tree,
         CTX,
         &three_clips(),
         &captioned(),
+        &[],
         ATTEMPT,
         &|| false,
     );
@@ -108,11 +78,12 @@ fn f3_10_s4_live_speeds_answer_is_cached_so_the_next_identical_ask_opens_no_sock
 
     // Same settings, same prompt, same round: the slot answers it. No socket, so the WIRE row count is
     // unchanged; §09 §10 does want a line for the hit, marked `cache` with no time on the wire.
-    let second = speeds_ask::ask(
+    let second = speeds_ask::ask_named(
         &fixture.tree,
         CTX,
         &three_clips(),
         &captioned(),
+        &[],
         ATTEMPT,
         &|| false,
     );
@@ -142,9 +113,15 @@ fn f3_10_s4_live_speeds_answer_is_cached_so_the_next_identical_ask_opens_no_sock
 
     // A DIFFERENT round of the same cut is a different question and keys elsewhere, so it dials again: §F3.10's
     // second round must not be served the reply that was just refused.
-    let retry = speeds_ask::ask(&fixture.tree, CTX, &three_clips(), &captioned(), 2, &|| {
-        false
-    });
+    let retry = speeds_ask::ask_named(
+        &fixture.tree,
+        CTX,
+        &three_clips(),
+        &captioned(),
+        &[],
+        2,
+        &|| false,
+    );
     assert_eq!(
         retry.calls, first.calls,
         "the retry is answered afresh (the fake repeats; the socket proves it)"

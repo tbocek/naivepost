@@ -20,16 +20,6 @@ fn footage(start: f64, end: f64) -> Seg {
 }
 
 #[test]
-fn sec_05_cut_1_screen_s1_the_toolbar_groups_are_six_and_in_spec_order() {
-    // §1: "Toolbar groups (left to right): transport …; preview volume; verbs …; effects dropdown
-    // …; history …; zoom". The window builds one box per entry, so this list is that order.
-    assert_eq!(
-        cut_screen::TOOLBAR_GROUPS,
-        ["transport", "volume", "verbs", "effects", "history", "zoom"]
-    );
-}
-
-#[test]
 fn sec_05_cut_1_screen_s3_the_lit_state_follows_what_the_preview_is_doing() {
     // ▶✂ is "lit while cutOnly and no review"; ▶✂✂ is lit while the review runs.
     let cut_running = Preview {
@@ -175,9 +165,9 @@ fn verb_names() -> Vec<&'static str> {
 }
 
 #[test]
-fn sec_05_cut_1_screen_s11_the_seven_verbs_are_in_spec_order_with_insert_between_paste_and_lane() {
-    // §1: "10 Add · 11 Split · 12 Remove · 13 Copy · 14 Paste · 15 Insert · 16 Lane" and §A's
-    // linked(＋ Add, | Split, － Remove, ⧉ Copy, ⧉ Paste, Insert/Edit, ⇲ Lane).
+fn sec_05_cut_1_screen_s11_the_six_verbs_are_in_spec_order_with_insert_last() {
+    // §1: "10 Add · 11 Split · 12 Remove · 13 Copy · 14 Paste · 15 Insert" (16 Lane is gone, 2026-11-22) and §A's
+    // linked(＋ Add, | Split, － Remove, ⧉ Copy, ⧉ Paste, Insert/Edit).
     assert_eq!(
         verb_names(),
         [
@@ -187,12 +177,11 @@ fn sec_05_cut_1_screen_s11_the_seven_verbs_are_in_spec_order_with_insert_between
             "copy-button",
             "paste-button",
             "insert-button",
-            "lane-button",
         ],
-        "seven verbs, and Insert sits between Paste and Lane"
+        "six verbs, Insert last: no \u{21f2} Lane"
     );
 
-    // One spelling of each name: the three F2.7 verbs come from cut_verbs and the three F2.9 ones from
+    // One spelling of each name: the three F2.7 verbs come from cut_verbs and the two F2.9 ones from
     // cut_copy, so this table cannot invent a fourth spelling of a control those modules already own.
     let verbs: Vec<&str> = cut_screen::VERB_BUTTONS[..3]
         .iter()
@@ -206,21 +195,14 @@ fn sec_05_cut_1_screen_s11_the_seven_verbs_are_in_spec_order_with_insert_between
             .collect::<Vec<_>>(),
         "Add/Split/Remove keep cut_verbs' names"
     );
-    let copies: Vec<&str> = [
-        cut_screen::VERB_BUTTONS[3],
-        cut_screen::VERB_BUTTONS[4],
-        cut_screen::VERB_BUTTONS[6],
-    ]
-    .iter()
-    .map(|t| t.name)
-    .collect();
+    let copies: Vec<&str> = [cut_screen::VERB_BUTTONS[3], cut_screen::VERB_BUTTONS[4]]
+        .iter()
+        .map(|t| t.name)
+        .collect();
     assert_eq!(
         copies,
-        naivepost::cut_copy::BUTTONS
-            .iter()
-            .map(|(n, _, _)| *n)
-            .collect::<Vec<_>>(),
-        "Copy/Paste/Lane keep cut_copy's names"
+        ["copy-button", "paste-button"],
+        "Copy and Paste are the verbs' fourth and fifth"
     );
 
     // Insert is the one control no other module owns; its label and tooltip are its own.
@@ -485,7 +467,7 @@ fn sec_05_cut_1_screen_s6_the_zoom_ladder_steps_by_the_ratio_and_clamps_both_end
     // The floor is the CALLER'S number, not a constant of its own: zooming out cannot pass "all of it
     // fits". A page whose session is 100 s wide and 400 px across floors at 4 px/s; hand it a wider
     // session and the floor moves with it. That is the rule the page relies on when it passes
-    // `ui::TRACK_STRIP_PPS` (which is itself `layout.zoomAtOpen`) as the floor.
+    // `cut_screen::ZOOM_AT_OPEN` (which is itself `layout.zoomAtOpen`) as the floor.
     let wide_floor = 1.0;
     let mut pps = cut_screen::ZOOM_MAX;
     for _ in 0..200 {
@@ -554,8 +536,15 @@ fn sec_05_cut_1_screen_s8_ctrl_z_ctrl_shift_z_and_ctrl_y_all_reach_one_history()
             // "nothing to redo" and prove nothing about which chord was read. Two edits give the
             // history [open, e1, e2] -- undo lands on e1 with e2 still ahead, and each of the two
             // redo chords then has that one step to take.
-            ui::note_edit(&window);
-            ui::note_edit(&window);
+            for second in [500.0, 520.0] {
+                let mut edited = ui::window_preview::newest_review_cut();
+                edited.segs.push(naivepost::cut::Seg {
+                    s: second,
+                    e: second + 10.0,
+                    ..Default::default()
+                });
+                ui::record_edit(&window, &edited);
+            }
             settle();
 
             // Ctrl+Z undoes. The handler answers with `glib::Propagation`, which has no FromValue, so

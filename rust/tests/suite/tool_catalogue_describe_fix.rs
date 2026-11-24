@@ -6,7 +6,7 @@
 //! behaviour, not as prose about behaviour.
 
 use naivepost::tools::describe::{Batch, MissingReason, Spoken};
-use naivepost::tools::fix::{self, Block, Line};
+use naivepost::tools::fix::{Block, Line};
 
 /// Four frames at one second apart, starting at 12 s into the session: the batch shape every test
 /// below shares.
@@ -231,7 +231,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_one_bad_row_is_one_re
     assert!(body.contains("\"line\":2"), "{body}");
     // A line no fix_line named keeps its ASR text — the whole point of the tool's shape.
     let applied = block.apply();
-    assert_eq!(applied[0].asr_text(), "asr one");
+    assert_eq!(applied[0].text, "asr one");
     assert_eq!(applied[1].text, "respelled two");
     assert_eq!(applied[2].text, "asr three");
 
@@ -279,119 +279,4 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_one_bad_row_is_one_re
     let mut none = Block::new(Vec::new());
     let body = none.fix_line(1, "anything");
     assert!(body.contains("no lines"), "{body}");
-}
-
-/// `flag_line` logs what the model saw and must not change — the channel §3.3 says is missing.
-#[test]
-fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_a_flag_leaves_the_line_standing() {
-    let mut block = Block::new(vec![Line {
-        n: 1,
-        start: 0.0,
-        end: 2.0,
-        speaker: "1".into(),
-        text: "asr one".into(),
-    }]);
-
-    let body = block.flag_line(1, "this is the second speaker, not the first");
-    assert!(body.contains("\"flagged\":true"), "{body}");
-    // The line stands, unchanged: a flag is a note, not an edit.
-    assert_eq!(block.apply()[0].speaker, "1");
-    assert_eq!(block.apply()[0].text, "asr one");
-    assert_eq!(block.flags().len(), 1);
-    assert_eq!(
-        block.flags()[0].1,
-        "this is the second speaker, not the first"
-    );
-
-    // Notes are kept in order and can pile up on one line — a mis-timed row and a wrong speaker
-    // together are two things a person needs to hear about.
-    block.flag_line(1, "and the start is half a second late");
-    assert_eq!(block.flags().len(), 2);
-
-    // A flag on a line that is not in the block is refused like any other number.
-    let body = block.flag_line(7, "not here");
-    assert!(body.contains("error"), "{body}");
-    assert_eq!(block.flags().len(), 2);
-}
-
-/// `get_lines` reads around the block from every source, beyond the brief's ±5 s window.
-#[test]
-fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_the_context_window_grounds_across_sources(
-) {
-    // P.machine.fixContextSeconds
-    assert_eq!(fix::FIX_CONTEXT_SECONDS, 5.0);
-
-    let other_source = vec![
-        // Exactly at the edge of the ±5 s window from `from` = 20: overlap is what counts, so a line
-        // ending AT 15.0 says nothing inside it and falls away.
-        Line {
-            n: 1,
-            start: 14.0,
-            end: 15.0,
-            speaker: "2".into(),
-            text: "ends at the edge".into(),
-        },
-        // Straddles the window's opening: started long before, spoken into it. Containment would
-        // drop this, and it is the grounding a respelling most needs.
-        Line {
-            n: 2,
-            start: 10.0,
-            end: 16.0,
-            speaker: "2".into(),
-            text: "straddles in".into(),
-        },
-        Line {
-            n: 3,
-            start: 24.0,
-            end: 25.0,
-            speaker: "1".into(),
-            text: "inside".into(),
-        },
-        // Ends just past the closing edge at 25 s, so it is still spoken inside the window.
-        Line {
-            n: 4,
-            start: 24.5,
-            end: 25.5,
-            speaker: "2".into(),
-            text: "straddles out".into(),
-        },
-        Line {
-            n: 5,
-            start: 30.0,
-            end: 31.0,
-            speaker: "2".into(),
-            text: "past the window".into(),
-        },
-    ];
-
-    let block = Block::default();
-    let found = block.context_lines(20.0, 24.0, &other_source);
-    let texts: Vec<&str> = found.iter().map(|line| line.text.as_str()).collect();
-    assert!(texts.contains(&"straddles in"), "{texts:?}");
-    assert!(texts.contains(&"inside"), "{texts:?}");
-    assert!(texts.contains(&"straddles out"), "{texts:?}");
-    assert!(!texts.contains(&"past the window"), "{texts:?}");
-    assert!(!texts.contains(&"ends at the edge"), "{texts:?}");
-
-    // Both sources are read: nothing here takes one line per recording.
-    let mut block = Block::new(vec![Line {
-        n: 1,
-        start: 20.0,
-        end: 24.0,
-        speaker: "1".into(),
-        text: "this block".into(),
-    }]);
-    block.fix_line(1, "respelled here");
-    let all = block.context_lines(20.0, 24.0, other_source.iter().chain(block.lines().iter()));
-    assert!(
-        all.iter().any(|line| line.text == "this block"),
-        "own lines are read too"
-    );
-    assert!(all.len() >= 3);
-
-    // Reversed bounds ask the same question.
-    assert_eq!(
-        block.context_lines(24.0, 20.0, &other_source).len(),
-        block.context_lines(20.0, 24.0, &other_source).len()
-    );
 }

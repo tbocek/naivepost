@@ -1,12 +1,11 @@
-// F2.12 S6 (`right-click or double left-click a card → holds it and Insert becomes Edit`) — THE WIRE. The
-// rule lives in `src/ui/cut_card_hold.rs`; this file proves the painted band's own gesture reaches it: a
-// press is emitted on the gesture the page attached, converted by the SAME span the bars were painted from,
-// and what comes back is the held card plus the button's word — the two things S6 says change.
+// F2.12 S6 (`double left-click a card → holds it and Insert becomes Edit`) — THE WIRE. The rule lives in
+// `src/ui/cut_card_hold.rs`; this file proves the painted band's own gesture reaches it: a press is emitted on
+// the gesture the page attached, at a pixel the card was painted at, and what comes back is the held card plus the
+// button's word — the two things S6 says change.
 //
-// F2.12 S6 also names the other doors: a double right click answers `holds_card` twice and holds the same
-// card twice (harmless, and the rule test pins it), a lone left click belongs to F2.4's line and must NOT be
-// a hold, a miss leaves a held card and the button's word alone, and a card picked up by this hold walks
-// through the real `insert-button` so the `Edit` word is the button's and not a string this test compares.
+// Review Cut UI #13: a right-click takes an insert OUT (§06 §2) and holds nothing; a press holds only on the
+// card's ink (its marker over the pictures, or its plate), not anywhere in its seconds at any height; and a miss
+// says nothing, so the footage pick-up the same double click makes keeps its sentence.
 //
 // One application, one `connect_activate`, exactly one `#[test]`, like `insert_form_widgets.rs`: these checks
 // mutate process-shared state (this window's cut slot, its held clip, the status line), so they run once in
@@ -73,19 +72,24 @@ fn cut_page(
     window
 }
 
-/// Fire the band's own hold gesture the toolkit's way.
-///
-/// `released` carries `(n_press, x, y)` — the BUTTON IS NOT AN ARGUMENT: GTK fills `current_button` from a
-/// real button event, and gtk4-rs 0.11 exposes no `set_current_button` (`GestureSingleExt` has `set_button`
-/// only), so a synthetic emit can never say "this was the right button" — it always reports the gesture's own
-/// `button`, which a `set_button(0)` gesture answers as 0. The LEFT half is therefore emitted on the page's
-/// own gesture (that is a real press reaching a real handler); the right-button half goes through the same
-/// `press` the handler forwards to and the gate it gates on, which is the honest limit of a headless test.
-fn press_left(x: f64, n_press: i32) {
+/// Fire the band's own hold gesture the toolkit's way, at band pixel `(x, y)`. `released` carries
+/// `(n_press, x, y)`; the gesture is the left button's, so the button is not the question.
+fn press_left_at(x: f64, y: f64, n_press: i32) {
     let gesture = ui::cut_card_hold::card_hold_gesture_for_test()
         .expect("the page wired a card-hold press onto the painted band");
-    gesture.emit_by_name::<()>("released", &[&n_press, &x, &0f64]);
+    gesture.emit_by_name::<()>("released", &[&n_press, &x, &y]);
     settle();
+}
+
+/// The middle of the first picture row: where a card's marker is drawn.
+fn picture_y() -> f64 {
+    let rows = ui::cut_tracks::rows_for_press(&ui::cut_view::band_scene_for());
+    rows.pictures + rows.row_h / 2.0
+}
+
+/// A press on the picture row at `x`.
+fn press_left(x: f64, n_press: i32) {
+    press_left_at(x, picture_y(), n_press);
 }
 
 /// The x of a second, through the span the band paints its bars with — so the press lands where the ink is.
@@ -107,8 +111,8 @@ fn f2_12_s6_a_double_click_on_a_card_holds_it(app: &adw::Application) {
     );
     assert_eq!(word(&window, "insert-button"), "Insert");
 
-    // 31 s is one second into the card, which runs 30..34 (`s == e`, so its seconds are `s .. s + dur`).
-    press_left(x_of(31.0), 2);
+    // A spliced card is drawn as a marker at its second (it costs the session no time): the press lands on it.
+    press_left(x_of(30.0) + 1.0, 2);
 
     let held = ui::cut_hand::held_clip().expect("the double click took the card up");
     assert_eq!(
@@ -143,29 +147,32 @@ fn f2_12_s6_a_double_click_on_a_card_holds_it(app: &adw::Application) {
     window.close();
 }
 
-/// S6: the right button holds a card on its FIRST press — the half the line gesture can never see, because
-/// that one is `set_button(1)`. A synthetic `released` cannot name a button (see [`press_left`]), so this
-/// drives the SAME conversion the widget uses and then asks the gate the handler asks.
-fn f2_12_s6_a_right_click_holds_a_card_too(app: &adw::Application) {
+/// §06 §2: the right button takes an insert out and holds nothing (first rewrite: the hold's gesture took every
+/// button, so the same right press removed the card and put it in the hand).
+fn f2_12_s6_a_right_click_takes_the_card_out_and_holds_nothing(app: &adw::Application) {
     let seeded = cut::Cut {
         segs: vec![clip(0.0, 90.0), card(30.0, 4.0, "assets/tier.svg")],
         ..Default::default()
     };
     let window = cut_page(app, &tape(), &seeded);
-    assert!(hold::holds_card(3, 1), "one right press is a hold");
-    // Same second, same span, same `press` the gesture forwards to: a first press is a hold, so it holds.
-    let said = hold::press(&window, hold::second_at(x_of(32.0)));
-    let held = ui::cut_hand::held_clip().expect("a first right press takes the card up");
-    assert_eq!(held.ins, "assets/tier.svg");
-    assert!(
-        said.contains("Edit"),
-        "the sentence names the new word: {said}"
+    let gesture = ui::cut_card_hold::card_hold_gesture_for_test().expect("the hold is wired");
+    assert_eq!(gesture.button(), 1, "the hold is the left button's");
+    assert!(!hold::holds_card(1), "one press is not a hold");
+    let rows = ui::cut_tracks::rows_for_press(&ui::cut_view::band_scene_for());
+    // The card's plate, where a right press takes it out.
+    let took = ui::cut_band_marks::right_press_at(&window, x_of(30.0) + 4.0, rows.pictures + 4.0);
+    assert!(took, "the right press on the plate took the card out");
+    assert_eq!(
+        ui::cut_hand::held_clip(),
+        None,
+        "and nothing came into the hand"
     );
-    assert_eq!(word(&window, "insert-button"), "Edit");
-    assert!(hold::holds_card(1, 2), "a second left click is a hold");
     assert!(
-        !hold::holds_card(1, 1),
-        "a lone left click is the line's, not this rule's"
+        !ui::window::newest_review_cut()
+            .segs
+            .iter()
+            .any(|seg| !seg.ins.is_empty()),
+        "the card left the cut"
     );
     window.close();
 }
@@ -179,9 +186,11 @@ fn f2_12_s6_a_press_on_footage_holds_nothing(app: &adw::Application) {
     };
     let window = cut_page(app, &tape(), &seeded);
     // Take a card up first: the refusal must leave THAT hand alone, not merely hold nothing new.
-    press_left(x_of(31.0), 2);
+    press_left(x_of(30.0) + 1.0, 2);
     let before = ui::cut_hand::held_clip().expect("the card is in hand before the miss");
 
+    let status = ui::window::find_status(window.upcast_ref()).expect("the status line");
+    status.set_text("the footage pick-up's own sentence");
     press_left(x_of(10.0), 2);
 
     assert_eq!(
@@ -192,9 +201,24 @@ fn f2_12_s6_a_press_on_footage_holds_nothing(app: &adw::Application) {
     assert_eq!(ui::cut_hand::held_clip().unwrap().s, before.s);
     assert_eq!(
         status_text(&window),
-        hold::NOTHING,
-        "the refusal is the module's sentence, verbatim"
+        "the footage pick-up's own sentence",
+        "a miss says nothing over what the same double click said"
     );
+
+    // The card's four seconds after its marker are the footage's, drawn as footage: a press there holds nothing.
+    ui::set_held_clip(None);
+    ui::refresh_insert_button(&window);
+    press_left(x_of(32.0), 2);
+    assert_eq!(
+        ui::cut_hand::held_clip(),
+        None,
+        "a press in the footage after a spliced card is not on the card"
+    );
+    // Nor does a press on the ruler above the marker.
+    press_left_at(x_of(30.0) + 1.0, 2.0, 2);
+    assert_eq!(ui::cut_hand::held_clip(), None, "the ruler is not the card");
+    press_left(x_of(30.0) + 1.0, 2);
+    assert!(ui::cut_hand::held_clip().is_some(), "the marker is");
     assert_eq!(
         word(&window, "insert-button"),
         "Edit",
@@ -212,7 +236,7 @@ fn f2_12_s6_a_held_card_presses_as_edit(app: &adw::Application) {
         ..Default::default()
     };
     let window = cut_page(app, &tape(), &seeded);
-    press_left(x_of(31.0), 2);
+    press_left(x_of(30.0) + 1.0, 2);
     let held = ui::cut_hand::held_clip().expect("the double click held the card");
     assert!(
         naivepost::cut_insert::hold(Some(&held)),
@@ -245,27 +269,14 @@ fn f2_12_s6_a_held_card_presses_as_edit(app: &adw::Application) {
     window.close();
 }
 
-/// The gate the handler asks, stated once: `button == 3 || clicks >= 2`. A double RIGHT click answers it on
-/// both releases and therefore holds the same card twice, which is what S6's silence about the right button's
-/// click count allows; a LONE left click answers false, because that press belongs to F2.4's line.
+/// The gate the handler asks, stated once: a second or later click of the left button's gesture.
 fn f2_12_s6_the_gate_is_the_rule(app: &adw::Application) {
-    assert!(hold::holds_card(3, 1), "one right press is a hold");
+    assert!(hold::holds_card(2), "a second left click is a hold");
+    assert!(hold::holds_card(3), "and a third is");
     assert!(
-        hold::holds_card(3, 2),
-        "a double right press is still a hold — holds the same card twice"
-    );
-    assert!(hold::holds_card(1, 2), "a second left click is a hold");
-    assert!(hold::holds_card(1, 3), "and a third is");
-    assert!(
-        !hold::holds_card(1, 1),
+        !hold::holds_card(1),
         "a lone left click is the line's, not this rule's"
     );
-    assert!(
-        !hold::holds_card(0, 1),
-        "no button and one click is nothing (a synthetic emit's answer)"
-    );
-    // The refusal sentence, once, with the word for what it is not aimed at.
-    assert!(hold::NOTHING.contains("footage"), "{}", hold::NOTHING);
     let _ = app;
 }
 
@@ -273,7 +284,7 @@ fn window_round() {
     common::one_app_round(|app| {
         f2_12_s6_a_double_click_on_a_card_holds_it(app);
         RAN_DOUBLE.store(true, Ordering::SeqCst);
-        f2_12_s6_a_right_click_holds_a_card_too(app);
+        f2_12_s6_a_right_click_takes_the_card_out_and_holds_nothing(app);
         RAN_RIGHT.store(true, Ordering::SeqCst);
         f2_12_s6_a_press_on_footage_holds_nothing(app);
         RAN_FOOTAGE.store(true, Ordering::SeqCst);

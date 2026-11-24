@@ -149,6 +149,9 @@ where
     FLog: FnMut(&str),
 {
     let gap = poll_interval();
+    // A line only when what the server says changed: sd.cpp is asked every second, and a drawing that runs a minute
+    // said "drawing (running)" sixty times (first rewrite).
+    let mut said: Option<String> = None;
     loop {
         if cancelled() {
             // Best-effort: the stop wins whatever the cancel answers; the reason is logged.
@@ -159,7 +162,11 @@ where
         }
         let asked = Instant::now();
         let state = poll(tree, job)?;
-        log(&upload::poll_line(&state.status, state.ahead));
+        let line = upload::poll_line(&state.status, state.ahead);
+        if said.as_deref() != Some(line.as_str()) {
+            log(&line);
+            said = Some(line);
+        }
         if state.done {
             return Ok(state);
         }

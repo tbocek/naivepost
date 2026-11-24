@@ -13,7 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
-use naivepost::cut::{Cut, Lane, Seg};
+use naivepost::cut::{Cut, Seg};
 use naivepost::layout::Tree;
 use naivepost::narration::Entry;
 use naivepost::produce_exec as exec;
@@ -84,20 +84,16 @@ fn project_sources() -> Vec<Source> {
 /// THE Materials constructor for this file. `words` is the seam under test: whatever the caller answers
 /// here is what S1 captions a line-less footage clip from, so a test sees its own words come back in the
 /// sheet or sees them refused because the clip was not footage.
-fn mats<'a>(
-    lanes: &'a [Lane],
-    words: &'a dyn Fn(&render::Clip) -> Vec<subs::Word>,
-) -> exec::Materials<'a> {
+fn mats<'a>(words: &'a dyn Fn(&render::Clip) -> Vec<subs::Word>) -> exec::Materials<'a> {
     exec::Materials {
         exists: &exists_everything,
         fx_for: &no_fx,
-        lanes,
         src_shape: (1920, 1080),
         wav_of: &no_wav,
         source_file: &any_source,
         on_recording: true,
         footage_left: &naivepost::produce_render::unknown_footage,
-        filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+        filmed_runs: &[],
         base_of: &|_seg| String::new(),
         wav_seconds: &|_entry| None,
         cues: common::produce_cues_for_test(Vec::new()),
@@ -126,7 +122,7 @@ fn planned(
     words: Vec<subs::Word>,
 ) -> (Tree, exec::Plan) {
     let (_root, tree) = common::tree_in(tag);
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut_of(segs)),
         &tree,
         lines,
@@ -136,7 +132,7 @@ fn planned(
         "1".to_string(),
     );
     let held = words;
-    let plan = exec::plan(&run, &tree, &mats(&[], &|_clip| held.clone()));
+    let plan = exec::plan(&run, &tree, &mats(&|_clip| held.clone()));
     (tree, plan)
 }
 
@@ -172,16 +168,17 @@ fn f5_4_s1_a_footage_clip_with_no_narration_is_captioned_from_its_words() {
 
     // And it is EXACTLY what `subs::cues` answers for a footage clip with these words — the plan does
     // not re-decide the grouping, it calls the rule.
-    let expected = subs::tidy(&subs::on_clock(
+    let expected = subs::tidy(
         &subs::cues(
             subs::Source::Footage,
             &[],
             &words(&["the", "lecture", "begins"], 0.0),
             1.0,
-        ),
-        0.0,
-        1.0,
-    ));
+        )
+        .iter()
+        .map(|cue| subs::cue_on_clock(cue, 0.0, 1.0))
+        .collect::<Vec<_>>(),
+    );
     assert_eq!(
         cues, expected,
         "the sheet is the rule's answer, not a second opinion"
@@ -207,7 +204,7 @@ fn f5_4_s1_a_clips_own_words_are_timed_from_the_clip_on_the_videos_clock() {
     };
     let list = vec![word("first", 11.0), word("later", 102.0)];
     let (_root, tree) = common::tree_in("s1-clock");
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut_of(vec![
             common::seg(10.0, 20.0),
             common::seg(100.0, 110.0),
@@ -220,7 +217,7 @@ fn f5_4_s1_a_clips_own_words_are_timed_from_the_clip_on_the_videos_clock() {
         "1".to_string(),
     );
     let words_of = |clip: &render::Clip| naivepost::produce_clip_cues::words_for(clip, &list, &[]);
-    let plan = exec::plan(&run, &tree, &mats(&[], &words_of));
+    let plan = exec::plan(&run, &tree, &mats(&words_of));
     let sheet = sheet(&plan);
     let later = sheet
         .iter()
@@ -245,7 +242,7 @@ fn f5_4_s1_a_clips_own_words_are_timed_from_the_clip_on_the_videos_clock() {
 fn f5_4_s1_an_insert_contributes_no_cues() {
     assert_eq!(ITEM, "f5_4");
     // An inserted sound or picture says nothing the words of the session said: even with words offered,
-    // the clip contributes nothing, and the reason is the module's own sentence.
+    // the clip contributes nothing.
     let (_, plan) = planned(
         "s1-insert",
         vec![insert_seg(0.0, 10.0, "assets/thing.wav")],
@@ -257,9 +254,6 @@ fn f5_4_s1_an_insert_contributes_no_cues() {
         "an insert gives no cues: {:?}",
         sheet(&plan)
     );
-    let reason = subs::Source::Insert
-        .no_cues_reason()
-        .expect("an insert names why it says nothing");
     // The clip never reaches the sheet, and the plan carries no cue for it either way: what is asserted is
     // that the classification came from the clip's own `source` field.
     let clip = plan
@@ -275,7 +269,6 @@ fn f5_4_s1_an_insert_contributes_no_cues() {
         subs::Source::Insert,
         "and that is what makes it contribute nothing"
     );
-    assert!(reason.contains("inserted"), "{reason}");
 }
 
 #[test]
@@ -436,7 +429,7 @@ fn f5_4_s2_the_plan_tidies_across_clips() {
     let mut both = first.clone();
     both.extend(second.clone());
     let (_root, tree) = common::tree_in("s2-across");
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut_of(vec![seg(0.0, 12.0), seg(12.0, 24.0)])),
         &tree,
         Vec::new(),
@@ -445,7 +438,7 @@ fn f5_4_s2_the_plan_tidies_across_clips() {
         Some(Publish::default()),
         "1".to_string(),
     );
-    let plan = exec::plan(&run, &tree, &mats(&[], &|_clip| both.clone()));
+    let plan = exec::plan(&run, &tree, &mats(&|_clip| both.clone()));
     let cues = sheet(&plan);
     assert!(cues.len() >= 2, "both clips contributed: {cues:?}");
     for pair in cues.windows(2) {
@@ -558,12 +551,8 @@ impl WriteSpy {
         let held = words;
         let logs = self.logs.clone();
         exec::walk(
-            &exec::plan(
-                run,
-                tree,
-                &mats_with(&[], &|_c| held.clone(), settings.clone()),
-            ),
-            &mats_with(&[], &|_c| held.clone(), settings.clone()),
+            &exec::plan(run, tree, &mats_with(&|_c| held.clone(), settings.clone())),
+            &mats_with(&|_c| held.clone(), settings.clone()),
             move |line| {
                 logs.borrow_mut().push(line.to_string());
             },
@@ -592,18 +581,17 @@ impl WriteSpy {
 /// them, so the row itself is not repeated here; `translate` is, because the sheet's language list — and so
 /// the set of sidecar names this run owns — comes in through `Materials::cues`, exactly as the page hands it.
 fn mats_with<'a>(
-    lanes: &'a [Lane],
     words: &'a dyn Fn(&render::Clip) -> Vec<subs::Word>,
     settings: Produce,
 ) -> exec::Materials<'a> {
     exec::Materials {
         cues: common::produce_cues_for_test(settings.translate.clone()),
-        ..mats(lanes, words)
+        ..mats(words)
     }
 }
 
 fn held_run(tree: &Tree, segs: Vec<Seg>, lines: Vec<Entry>, settings: Produce) -> flow::Run {
-    flow::snapshot(
+    crate::common::produce_run(
         Some(cut_of(segs)),
         tree,
         lines,
@@ -640,7 +628,7 @@ fn f5_4_s4_the_walk_writes_the_sheet_and_says_what_it_holds() {
     let plan = exec::plan(
         &run,
         &tree,
-        &mats_with(&[], &|_c| words(&["the", "lecture"], 0.0), settings),
+        &mats_with(&|_c| words(&["the", "lecture"], 0.0), settings),
     );
     let written = std::fs::read_to_string(&sheet_path).expect("S4 wrote the sheet");
     assert_eq!(
@@ -768,7 +756,7 @@ fn f5_4_s5_burned_in_lets_each_clip_down_with_its_own_cues() {
     let plan = exec::plan(
         &run,
         &tree,
-        &mats_with(&[], &|_c| words.clone(), settings.clone()),
+        &mats_with(&|_c| words.clone(), settings.clone()),
     );
     let burns = plan.burns.clone();
     assert_eq!(
@@ -786,7 +774,14 @@ fn f5_4_s5_burned_in_lets_each_clip_down_with_its_own_cues() {
         "c001.srt",
         "§B's per-clip name, beside the encode"
     );
-    let text = std::fs::read_to_string(&second).expect("the burn sheet was written");
+    // Queued with the run's scratch files, written by the walk after S1 clears the folder (written here at planning,
+    // S1 deleted it before the first encode).
+    let text = plan
+        .scratch_files
+        .iter()
+        .find(|(path, _)| *path == second)
+        .map(|(_, text)| text.clone())
+        .expect("the burn sheet is queued for the walk");
     assert!(text.contains("second clip"), "{text}");
     // On the CLIP's seconds: the same words on the video's clock would start 10 s later, where the second
     // clip begins in the finished file.
@@ -799,11 +794,11 @@ fn f5_4_s5_burned_in_lets_each_clip_down_with_its_own_cues() {
         "nothing is shifted onto the video clock: {text}"
     );
     let encode = plan.encodes.get(1).expect("the second encode");
-    // The graph names the sheet by the name it is written under, in the scratch folder it is written to:
-    // ffmpeg resolves it from its own working directory, which is where the encode runs.
-    let name = second.file_name().unwrap().to_string_lossy().to_string();
+    // The graph names the sheet by its whole path, escaped for the filter: ffmpeg runs in no folder of the project, and
+    // a bare name was looked for wherever it was started.
+    let named = naivepost::produce_subtitles_run::filter_path(&second);
     assert!(
-        encode.command.log.contains(&format!("subtitles={name}")),
+        encode.command.log.contains(&format!("subtitles={named}")),
         "the filter graph names that file: {}",
         encode.command.log
     );
@@ -830,7 +825,7 @@ fn f5_4_s5_a_track_or_sidecar_run_burns_nothing() {
             ..Default::default()
         };
         let run = held_run(&tree, vec![seg(0.0, 10.0)], Vec::new(), settings.clone());
-        let plan = exec::plan(&run, &tree, &mats_with(&[], &|_c| words.clone(), settings));
+        let plan = exec::plan(&run, &tree, &mats_with(&|_c| words.clone(), settings));
         assert!(
             plan.burns.iter().all(Option::is_none),
             "{subtitles:?} letters nothing"
@@ -918,11 +913,11 @@ fn f5_4_s7_a_ticked_language_gets_its_sidecar_written_by_the_walk() {
     let plan = exec::plan(
         &run,
         &tree,
-        &mats_with(&[], &|_c| held.clone(), settings.clone()),
+        &mats_with(&|_c| held.clone(), settings.clone()),
     );
     exec::walk(
         &plan,
-        &mats_with(&[], &|_c| held.clone(), settings),
+        &mats_with(&|_c| held.clone(), settings),
         move |line| {
             logs.borrow_mut().push(line.to_string());
         },

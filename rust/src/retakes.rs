@@ -39,7 +39,12 @@ pub fn empty_marks_log() -> String {
 
 // ---- S2: the brief --------------------------------------------------------
 
-/// S2: the brief the model is given: every line numbered, a pause drawn where it is long enough to be a restart, and the source change spelled out.
+/// S2: the brief the model is given: every line numbered, with its own seconds, who said it and the words, a pause
+/// drawn where it is long enough to be a restart, and the source change spelled out -- what the retake prompt promises
+/// ("every spoken line of one session, numbered, each with its own seconds, the pause in front of it, and the seams";
+/// "the words themselves are the whole of the evidence"). First rewrite: the number and the pause alone, so the model
+/// never saw a word, asked `get_lines` for them, got numbers and seconds again, and spent its rounds on frames and
+/// events with no answer (11-news, 2026-11-21: three runs, no mark; 10-interview's `retakes.tsv` empty).
 ///
 /// Only gaps of at least [`RETAKE_PAUSE_SECONDS`] draw a marker (measured: 139 of 141 gaps in the reference session sit between 0.7 and 1.1 s);
 /// a shorter gap draws NOTHING, because the absence tells the model where to look.
@@ -54,12 +59,44 @@ pub fn brief(lines: &[Line], source_changes: &[u32]) -> String {
         }
         let pause = crate::tools::retakes::pause_before(lines, line.n);
         if pause >= RETAKE_PAUSE_SECONDS {
-            out.push_str(&format!("{} ({}s pause)\n", line.n, trim_seconds(pause)));
-        } else {
-            out.push_str(&format!("{}\n", line.n));
+            out.push_str(&format!("        ({}s pause)\n", trim_seconds(pause)));
         }
+        out.push_str(&line_row(line));
+        out.push('\n');
     }
     out
+}
+
+/// One line as the brief and `get_lines` spell it: `   N  [mm:ss.t-mm:ss.t] WHO: words`, on the session clock.
+pub fn line_row(line: &Line) -> String {
+    format!(
+        "{:4}  [{}-{}] {}: {}",
+        line.n,
+        crate::preview::clock(Some(line.start)),
+        crate::preview::clock(Some(line.end)),
+        line.who,
+        line.text
+    )
+}
+
+/// One lane's transcript rows as the retakes pass reads them: the fixed transcript where the fix wrote it, else the
+/// recogniser's; each row `(start, end, who, text)` in the recording's own seconds.
+pub fn lane_rows(tree: &Tree, lane: &str) -> Vec<(f64, f64, String, String)> {
+    let text = std::fs::read_to_string(tree.transcript_fixed_tsv(lane))
+        .or_else(|_| std::fs::read_to_string(tree.transcript_tsv(lane)))
+        .unwrap_or_default();
+    text.lines()
+        .filter_map(|row| {
+            let fields: Vec<&str> = row.split('\t').collect();
+            if fields.len() < 4 {
+                return None;
+            }
+            let (Ok(start), Ok(end)) = (fields[0].parse::<f64>(), fields[1].parse::<f64>()) else {
+                return None;
+            };
+            Some((start, end, fields[2].to_string(), fields[3..].join("\t")))
+        })
+        .collect()
 }
 
 /// S2: the separator where one recording ends and the next begins, a sentence the model reads as prose.
@@ -91,7 +128,27 @@ pub fn dedupe(marks: Vec<Mark>) -> Vec<Mark> {
 /// ```
 ///
 /// Line numbers are 1-based, matching the brief.
+/// Whether a reply's text is the job's ABANDONED answer, `{"abandoned":[…]}`, an empty list included ("nothing to
+/// mark" is a whole answer), with or without words or a fence around it.
+pub fn is_abandoned_answer(text: &str) -> bool {
+    let (Some(open), Some(close)) = (text.find('{'), text.rfind('}')) else {
+        return false;
+    };
+    text.get(open..=close)
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
+        .is_some_and(|value| {
+            value
+                .get("abandoned")
+                .is_some_and(serde_json::Value::is_array)
+        })
+}
+
 pub fn parse_answer(json: &str) -> Vec<(u32, u32, u32)> {
+    // The object itself, with any words or fence around it left out, as [`is_abandoned_answer`] reads it.
+    let json = match (json.find('{'), json.rfind('}')) {
+        (Some(open), Some(close)) if open < close => &json[open..=close],
+        _ => json,
+    };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
         // Not JSON at all is no answer, not a crash: the run is set aside (`run_set_aside_log`).
         return Vec::new();
@@ -125,15 +182,7 @@ pub enum Outcome {
     Refused(String),
 }
 
-impl Outcome {
-    /// The span this outcome removes, if any.
-    pub fn removed(&self) -> Option<(f64, f64)> {
-        match self {
-            Outcome::Applied { removed, .. } => Some(*removed),
-            _ => None,
-        }
-    }
-}
+impl Outcome {}
 
 /// S4: check one proposed mark against the words.
 ///
@@ -204,6 +253,13 @@ pub fn verify(
     Outcome::Applied { removed, trimmed }
 }
 
+/// `P.eng.repeatShare`: at least this share of the attempt's words has to turn up again for it to be a repeat,
+/// applied as `ceil(share × words)` so no word counts in halves (a 3-word attempt must be found whole).
+pub const REPEAT_SHARE: f64 = 0.7;
+
+/// `P.eng.repeatSkip`: how many words may be stepped over inside one repeat.
+pub const REPEAT_SKIP: usize = 3;
+
 /// S4: where the later take (`b`) starts repeating the attempt (`a`).
 ///
 /// Loose in three ways, tight elsewhere, because ASR of the same sentence twice rarely agrees letter-for-letter:
@@ -211,8 +267,8 @@ pub fn verify(
 /// * a word counts as matched if it is **equal**, shares a **prefix of at least 3 bytes** (so
 ///   "lecture"/"lecturer" match — the same stem heard differently), or is **one edit** away
 ///   ([`one_edit_apart`]);
-/// * at most **3 skips** are allowed inside the run;
-/// * at least **70 %** of the attempt's words must match for the run to count at all.
+/// * at most [`REPEAT_SKIP`] skips are allowed inside the run;
+/// * at least [`REPEAT_SHARE`] of the attempt's words must match for the run to count at all.
 ///
 /// Returns the index in `b` where the repeat begins; below 70 % it returns `None`, since a partial echo of a common phrase is not a retake.
 ///
@@ -221,8 +277,8 @@ pub fn repeated_tail_match(a: &[String], b: &[String]) -> Option<usize> {
     if a.is_empty() || b.is_empty() {
         return None;
     }
-    let need = (a.len() as f64 * 0.7).ceil() as usize;
-    let max_skips = 3usize;
+    let need = (a.len() as f64 * REPEAT_SHARE).ceil() as usize;
+    let max_skips = REPEAT_SKIP;
 
     // Earliest start wins, so a mark is trimmed as little as possible.
     for start in 0..b.len() {
@@ -424,7 +480,17 @@ pub fn nothing_found_log() -> String {
 ///
 /// With four or more spoken lines the WHOLE pass runs through [`crate::retakes_ask::run_pass`]. Settled here: S1's too-few gate and the
 /// empty `retakes.tsv` it owes Cut, plus the two ways there can be no address to dial. The file's presence tells Cut the pass ran, so even a failure writes it.
-pub fn press_marking(tree: &Tree, project: &Project, pass: MarkingPass) -> Vec<String> {
+pub fn press_marking(
+    tree: &Tree,
+    project: &Project,
+    pass: MarkingPass,
+    say: &mut dyn FnMut(&str),
+) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut tell = |line: String, out: &mut Vec<String>| {
+        say(&line);
+        out.push(line);
+    };
     if pass != MarkingPass::Retakes {
         return Vec::new();
     }
@@ -433,11 +499,18 @@ pub fn press_marking(tree: &Tree, project: &Project, pass: MarkingPass) -> Vec<S
     if too_few(&lines) {
         // S1: nothing to mark, but the file is still owed.
         if let Err(error) = write_marks(tree, &[], &[], &[]).map(|_| ()) {
-            return vec![format!(
-                "!!! retakes: could not write the marks file -- {error}"
-            )];
+            {
+                tell(
+                    format!("!!! retakes: could not write the marks file -- {error}"),
+                    &mut out,
+                );
+                return out;
+            }
         }
-        return vec![empty_marks_log()];
+        {
+            tell(empty_marks_log(), &mut out);
+            return out;
+        }
     }
     // Enough lines to hold a retake. With no settings folder nobody was contacted, so only S1's answer and the file owed Cut are settled.
     let paths = match crate::settings::from_environment() {
@@ -448,29 +521,32 @@ pub fn press_marking(tree: &Tree, project: &Project, pass: MarkingPass) -> Vec<S
         Ok(conf) => conf,
         Err(reason) => {
             // An unreadable settings file is reported, not guessed past; the empty file is still owed (§Failure-is-specific).
-            let mut out = vec![format!(
-                "!!! retakes: the settings could not be read -- {reason}"
-            )];
+            tell(
+                format!("!!! retakes: the settings could not be read -- {reason}"),
+                &mut out,
+            );
             if let Err(error) = write_marks(tree, &[], &[], &[]) {
-                out.push(format!(
-                    "!!! retakes: could not write the marks file -- {error}"
-                ));
+                tell(
+                    format!("!!! retakes: could not write the marks file -- {error}"),
+                    &mut out,
+                );
             }
             return out;
         }
     };
-    // The whole pass runs here, brief to file; every line it speaks is returned in order.
-    let mut out: Vec<String> = Vec::new();
+    // The whole pass runs here, brief to file; every line it speaks is said as it is spoken, beside the pass's own
+    // exchange lines, and returned in order (first rewrite: held to the end, so the brief came after every run).
     let _ = speech;
     if let Err(reason) = crate::retakes_ask::run_pass(tree, project, &paths, &conf, &mut |line| {
-        out.push(line.to_string())
+        tell(line.to_string(), &mut out)
     }) {
         // The flow's own arithmetic failed on disk: say which, and still owe the file.
-        out.push(format!("!!! retakes: {reason}"));
+        tell(format!("!!! retakes: {reason}"), &mut out);
         if let Err(error) = write_marks(tree, &[], &[], &[]) {
-            out.push(format!(
-                "!!! retakes: could not write the marks file -- {error}"
-            ));
+            tell(
+                format!("!!! retakes: could not write the marks file -- {error}"),
+                &mut out,
+            );
         }
     }
     out
@@ -492,27 +568,31 @@ fn brief_log(lines: &[Line]) -> String {
     )
 }
 
-/// The session's spoken lines, numbered across every source in the project's own order.
+/// The session's spoken lines, numbered across every source in the project's own order, ON THE SESSION CLOCK: each
+/// recording's transcript counts from its own start, and the marks made from these lines go to `retakes.tsv`, which
+/// the merge and the words cut read as session seconds (first rewrite: own seconds, so with two or more recordings a
+/// mark in recording 2 at its 10-15 s cut recording 1's lines at session 10-15 s and left the stumble in).
 ///
 /// Numbering runs over the whole session, not per source: an attempt at the end of one file and its retake at the start of the next is the case the pass exists for.
 pub fn spoken_lines(tree: &Tree, project: &Project) -> Vec<Line> {
+    let placed = crate::fix_session::placed_sources(project);
     let mut out: Vec<Line> = Vec::new();
     for source in &project.sources {
         let lane = lane_of(source);
-        let Ok(text) = std::fs::read_to_string(tree.transcript_tsv(&lane)) else {
-            continue;
-        };
-        for row in text.lines() {
-            let fields: Vec<&str> = row.split('\t').collect();
-            if fields.len() < 4 {
-                continue;
-            }
-            let (Ok(start), Ok(end)) = (fields[0].parse::<f64>(), fields[1].parse::<f64>()) else {
-                continue;
-            };
+        let off = placed
+            .iter()
+            .find(|placed| placed.base == lane)
+            .map_or(0.0, |placed| placed.start);
+        for (start, end, who, text) in lane_rows(tree, &lane) {
             // One number per line, continuing where the last source left off.
             let n = out.len() as u32 + 1;
-            out.push(Line { n, start, end });
+            out.push(Line {
+                n,
+                start: start + off,
+                end: end + off,
+                who,
+                text,
+            });
         }
     }
     out

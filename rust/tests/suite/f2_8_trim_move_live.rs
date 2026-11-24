@@ -15,12 +15,11 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
-use naivepost::cut::{self, Cut, Lane, Seg};
+use naivepost::cut::{self, Cut, Seg};
 use naivepost::cut_trim::{self, Border};
 use naivepost::shell::Page;
 use naivepost::timeline::Recording;
 use naivepost::ui;
-use naivepost::ui::cut_trim_press;
 
 use crate::common;
 use common::{fixture_dir, hold_last_window, release_last_window, settle};
@@ -35,16 +34,6 @@ fn footage(s: f64, e: f64) -> Seg {
         s,
         e,
         cam: 0,
-        ..Default::default()
-    }
-}
-
-fn lane(name: &str, at: f64, dur: f64) -> Lane {
-    Lane {
-        name: name.into(),
-        src: format!("project:sources/{name}.wav"),
-        at,
-        dur,
         ..Default::default()
     }
 }
@@ -66,12 +55,10 @@ fn tape() -> Vec<Recording> {
     ]
 }
 
-/// Three scenes plus two separate lanes. Both plates (96..116 s, 120..140 s) lie past the last scene, so a
-/// press inside one is far from any clip border.
-fn lanes_cut() -> Cut {
+/// Three scenes on the lecture take.
+fn three_scenes() -> Cut {
     Cut {
         segs: vec![footage(0.0, 9.5), footage(10.0, 30.0), footage(40.0, 70.0)],
-        lanes: vec![lane("mic-main", 96.0, 20.0), lane("mic-boom", 120.0, 20.0)],
         ..Default::default()
     }
 }
@@ -118,6 +105,7 @@ fn cut_window(
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     }];
     let window = ui::build_window(app, &model, "Prepare");
     hold_last_window(window.clone());
@@ -144,13 +132,13 @@ fn cut_window(
 /// S1 persistence: a trim's trimmed seconds are IN cut.json, so a reopen reads them back, and the second the
 /// picture is asked for is the edge the cut holds.
 fn f2_8_s1_a_trim_survives_reopen(app: &adw::Application) {
-    let cut_ = lanes_cut();
+    let cut_ = three_scenes();
     let tape = tape();
     let (window, _pps) = cut_window(app, "persist", &cut_, &tape);
     let landed = ui::press_trim_border(&window, 0, Border::Start, 1.25);
     // S1's other half, measured where it is decided: the second the picture must show is the second the CUT
     // holds after the write, not the pixel the pointer happened to reach.
-    let edge = cut_trim_press::edge_second(0, Border::Start);
+    let edge = ui::window_preview::newest_review_cut().segs[0].s;
     assert!(
         (edge - landed).abs() < 1e-9,
         "the edge the picture must show is the edge the cut holds, not the pixel the pointer reached: {edge} vs {landed}"
@@ -174,8 +162,8 @@ fn f2_8_s1_a_trim_survives_reopen(app: &adw::Application) {
 /// S1 ("picture scrubs live (throttled)"): the running picture is re-seeked at most once per
 /// `cut_trim::SCRUB_MS`, so a drag that fires an update per mouse-move event does not spend one accurate seek
 /// — and one pipeline flush — per pixel. The throttle is the whole of S1's "live" rule that lives in `src` as
-/// a pure decision, so it is checked here as one; what the seek is pointed AT is `edge_second`, asserted in
-/// [`f2_8_s1_a_trim_survives_reopen`] against the seconds the cut actually holds.
+/// a pure decision, so it is checked here as one; what the seek is pointed AT is the edge the cut holds, asserted in
+/// [`f2_8_s1_a_trim_survives_reopen`].
 #[test]
 fn f2_8_s1_a_live_scrub_is_offered_at_most_one_seek_per_scrub_window() {
     let first = cut_trim::scrubs(None, 50);

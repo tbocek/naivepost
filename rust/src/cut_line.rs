@@ -90,29 +90,6 @@ pub struct Hit {
     pub gutter: bool,
 }
 
-/// F2.4 S1: where the red line goes and what it takes.
-///
-/// A press on a track puts the line at `at`, clears the selection, and takes the scene only when it landed on that scene's picture
-/// ([`click_takes_scene`]). A gutter press does neither.
-pub fn click_outcome(
-    at: f64,
-    on_picture: bool,
-    on_scene_picture: bool,
-    playing: bool,
-    sources: bool,
-    gutter: bool,
-) -> ClickOutcome {
-    click_outcome_in_row(
-        at,
-        on_picture,
-        on_scene_picture,
-        playing,
-        sources,
-        gutter,
-        PICTURE_ROW,
-    )
-}
-
 /// F2.4 S1 on a named row: the same rule, with the clicked row recorded in `watches`.
 pub fn click_outcome_in_row(
     at: f64,

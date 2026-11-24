@@ -247,7 +247,7 @@ fn f5_2_s5_the_video_is_as_long_as_the_cut_and_in_sync() {
             ..Default::default()
         };
         let project = naivepost::project::Project::default();
-        let run = naivepost::produce_flow::snapshot(
+        let run = crate::common::produce_run(
             Some(cut),
             &tree,
             Vec::new(),
@@ -266,7 +266,6 @@ fn f5_2_s5_the_video_is_as_long_as_the_cut_and_in_sync() {
         let mats = exec::Materials {
             exists: &|_f| true,
             fx_for: &|_s: &Seg| Vec::new(),
-            lanes: &[] as &[naivepost::cut::Lane],
             src_shape: (640, 360),
             wav_of: &|_e| None,
             wav_seconds: &|_e| None,
@@ -278,7 +277,7 @@ fn f5_2_s5_the_video_is_as_long_as_the_cut_and_in_sync() {
             words: &|_c| Vec::new(),
             translate: refuse,
             probe: &|_f| None,
-            filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+            filmed_runs: &[],
             base_of: &|_s| "cam".to_string(),
         };
         let plan = exec::plan(&run, &tree, &mats);

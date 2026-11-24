@@ -244,12 +244,21 @@ pub fn ask_round(
 
     // The loop's result is not read: the answer was taken at each dial (`last_answer`) and the tool
     // calls at each dispatch (`collected`), so nothing here needs the finished conversation.
-    let run = tool_loop::run(STEP, messages, &offered, &mut ask, &mut run_tool);
-    // §2 S2/S4's lines reach the user's log: "round i of 8 — the model asked for …" and the
-    // "!!! still calling tools after 8 rounds" refusal are what tells a reader why a step answered nothing,
-    // and they existed only in the returned Run before. Same sink every other headless flow writes to.
-    for line in run.joined().lines() {
-        crate::ui::window::log_line(line);
+    // §2 S2/S4's lines reach the user's log as each round goes: "round i of 8 — the model asked for …" and the
+    // "!!! still calling tools after 8 rounds" refusal are what tells a reader why a step answered nothing.
+    let run = tool_loop::run_saying(
+        STEP,
+        messages,
+        &offered,
+        &mut ask,
+        &mut run_tool,
+        &mut |line| crate::ui::window::log_line(line),
+    );
+    // §09 §2 S8: an ask that got no answer ends the call with the server's sentence. It is not an empty answer for
+    // `drive` to reject three times and switch thinking off over (first rewrite: "the reply could not be read as
+    // narration entries", after three "rejected" lines, for a server that was not there).
+    if let tool_loop::Outcome::Failed(why) = run.outcome {
+        return Err(why);
     }
 
     if !used_tools {

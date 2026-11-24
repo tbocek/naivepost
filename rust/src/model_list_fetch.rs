@@ -55,7 +55,7 @@ pub fn models_ask(
                 &cancelled,
             )
             .1?;
-            Ok(reply.body)
+            model_list::reply_answer(reply.status, &reply.body)
         }
         None => crate::server_leg::send_budget(
             Server::Llm,
@@ -66,6 +66,6 @@ pub fn models_ask(
             Some(budget()),
             &cancelled,
         )
-        .map(|sent| sent.body),
+        .and_then(|sent| model_list::reply_answer(sent.status, &sent.body)),
     }
 }

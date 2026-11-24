@@ -1,6 +1,7 @@
 //! §11-flow-index.md §4 Model calls at a glance — the five rows of the table, each checked
 //! against the module that actually owns the count it shows.
 
+use crate::common::CallOf;
 use naivepost::{
     cut_captions, llm_cache,
     model_calls::{self, Call, Stage},
@@ -359,7 +360,7 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s6_flags_agree_with_the_job_table
 }
 
 #[test]
-fn sec_11_flow_index_4_model_calls_at_a_glance_s6_line_renders_the_notation() {
+fn sec_11_flow_index_4_model_calls_at_a_glance_s6_a_call_is_counted_in_the_notation() {
     assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     let plain = Call {
         model: "speed",
@@ -367,39 +368,24 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s6_line_renders_the_notation() {
         web: false,
         cached: false,
     };
-    assert_eq!(plain.line(), "speed \u{d7}1");
+    // Each call as the log counts it (`Call::counted`); the cache is said once for the whole step, in words, by
+    // the summary's own line, never as a "· cached" per call.
+    assert_eq!(plain.counted(), "speed \u{d7}1");
     let web = Call {
         model: "cut",
         calls: 1,
         web: true,
         cached: false,
     };
-    assert_eq!(web.line(), "cut \u{d7}1 (+web)");
+    assert_eq!(web.counted(), "cut \u{d7}1 (+web)");
     let both = Call {
         model: "describe",
         calls: 10,
         web: false,
         cached: true,
     };
-    assert_eq!(both.line(), "describe \u{d7}10 \u{b7} cached".to_string());
-    assert!(
-        both.line().contains("describe")
-            && both.line().contains("10")
-            && both.line().contains("cached")
-    );
-    // Neither marker leaks into a call that has neither.
-    assert!(!plain.line().contains("web") && !plain.line().contains("cached"));
-    // Zero renders nothing, in the line and in a whole step's summary.
-    assert_eq!(
-        Call {
-            model: "translate",
-            calls: 0,
-            web: false,
-            cached: true
-        }
-        .line(),
-        ""
-    );
+    assert_eq!(both.counted(), "describe \u{d7}10");
+    // Zero renders nothing in a whole step's summary.
     assert_eq!(
         model_calls::produce("x", false, 320, 0).one_line(),
         "youtube \u{d7}1 (+web) \u{b7} sd.cpp \u{d7}1",

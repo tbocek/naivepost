@@ -8,8 +8,9 @@
 // before second 0. The last group keeps this bound apart from the three other rules that also bound a length from
 // below, two of which share its number or its name by coincidence.
 
+use crate::common::params;
 use naivepost::fx_lane;
-use naivepost::{cut_clamp, cut_select, fx_volume, params};
+use naivepost::{cut_clamp, cut_select, fx_volume};
 
 use crate::common;
 use common::assert_close_nano as assert_close;

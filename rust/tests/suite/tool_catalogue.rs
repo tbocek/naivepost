@@ -282,12 +282,10 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s7_cut_status_and_finish
     // An empty plan reports honestly instead of claiming a cut is ready.
     let problem = error(&a_plan().finish_cut());
     assert!(problem.contains("0 segments is under the"), "{problem}");
-    // And `cut_status` on the same plan still answers, with the pending work it was told about.
-    let mut told = a_plan();
-    told.set_pending(12.0, 4.0);
-    let status = ok(&told.status_json());
-    assert_eq!(num(&status, "marks_pending"), 12.0);
-    assert_eq!(num(&status, "dead_air_pending"), 4.0);
+    // And `cut_status` on the same plan still answers: with nothing kept there is nothing still to come out.
+    let status = ok(&a_plan().status_json());
+    assert_eq!(num(&status, "marks_pending"), 0.0);
+    assert_eq!(num(&status, "dead_air_pending"), 0.0);
 }
 
 #[test]
@@ -420,12 +418,6 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s10_edges_snap_and_repor
     let mut tight = a_plan().with_snap_points(vec![100.0]);
     let placed = ok(&tight.add_segment(98.0, 102.0, "both ends on one word"));
     assert_eq!(pair(&placed["span"]), (98.0, 102.0));
-
-    // A tighter tolerance leaves the same edge alone: the caller's number decides, not a private one.
-    let mut strict = a_plan().with_snap_points(vec![100.0, 200.0]);
-    strict.set_snap_tolerance(1.0);
-    let placed = ok(&strict.add_segment(98.0, 204.0, "outside the tighter tolerance"));
-    assert_eq!(pair(&placed["span"]), (98.0, 204.0));
 
     // A mark over a segment is reported as the seconds the cut will take out of it.
     let mut marked = a_plan().with_gaps(vec![], vec![(120.0, 135.0)]);

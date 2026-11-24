@@ -30,6 +30,9 @@ use crate::requests::Request;
 use crate::server_leg::{self, Sent};
 use crate::services::{Endpoint, Kind};
 
+/// What a dial stopped before it went out says: §3's wait, or the gate's, was ended by ⏹.
+const STOPPED_WAITING: &str = "cancelled while waiting for the server to come back";
+
 /// How long [`nap`] sleeps per slice. `cancel_leg::POLL` is private; 50 ms is plenty against a five-second floor.
 const NAP_POLL: Duration = Duration::from_millis(50);
 
@@ -67,17 +70,16 @@ enum Failure {
         status: u16,
         body: String,
     },
-    /// ⏹ landed before this attempt was dialled: not a server problem, and no patience applies.
-    Stopped,
+    /// ⏹ landed: before this attempt was dialled, or while it was on the wire (F0.3 S3). Not a server problem, and no
+    /// patience applies. Carries the words the call ended with.
+    Stopped(String),
 }
 
 impl std::fmt::Display for Failure {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Failure::Gone(why) => out.write_str(why),
-            Failure::Stopped => {
-                out.write_str("cancelled while waiting for the server to come back")
-            }
+            Failure::Stopped(why) => out.write_str(why),
             Failure::Status { status, body } => write!(out, "answered {status}: {}", body.trim()),
         }
     }
@@ -89,7 +91,7 @@ impl Failure {
     fn went_away(&self, endpoint: &str) -> bool {
         match self {
             Failure::Gone(why) => llm_retry::transport_death(why) && has_answered(endpoint),
-            Failure::Stopped => false,
+            Failure::Stopped(_) => false,
             Failure::Status { status, body } => llm_retry::device_failure(Some(*status), body),
         }
     }
@@ -257,8 +259,6 @@ fn record_dial(
 /// was touched, so "asked once and refused" differs from "waited through the ladder".
 pub struct Dialled {
     pub answer: Result<Sent, String>,
-    /// Requests that actually went out; §09 §10 counts one timed row per one.
-    pub attempts: u32,
 }
 
 /// [`chat_on`], the door itself.
@@ -284,13 +284,15 @@ pub fn dial(
         let started = Instant::now();
         // ⏹ between rungs: the dial never goes out and the loop must not spend another wait. Same check `server_leg` applies.
         if cancelled() {
-            return Err(Failure::Stopped);
+            return Err(Failure::Stopped(STOPPED_WAITING.to_string()));
         }
         // §02 §1: one request at a time per server; the wait goes in the row's wait column (§09 §10).
         let (slot, waited) = match crate::slot_gate::hold(&endpoint.url, step, cancelled) {
             Ok(got) => got,
             // ⏹ landed while every slot was busy: nothing went out, so no patience applies.
-            Err(crate::slot_gate::Wait::Cancelled) => return Err(Failure::Stopped),
+            Err(crate::slot_gate::Wait::Cancelled) => {
+                return Err(Failure::Stopped(STOPPED_WAITING.to_string()))
+            }
         };
         if waited > 0.0 {
             if let Some(other) = other_holder(step, &crate::slot_gate::holders(&endpoint.url)) {
@@ -369,11 +371,22 @@ pub fn dial(
                     log,
                     &live,
                 );
+                // ⏹ reached the call on the wire: a stop in the leg's own words, never a death to wait out.
+                if llm_retry::stopped_call(&why) {
+                    return Err(Failure::Stopped(why));
+                }
                 Err(Failure::Gone(why))
             }
         }
     };
     let first = one();
+    // A stop is the run's ending, not a failure: no wait is spent on it and no retry line is said (§3's patience is
+    // for a server that failed, and ⏹ is not one).
+    if let Err(Failure::Stopped(why)) = &first {
+        return Dialled {
+            answer: Err(why.clone()),
+        };
+    }
     let refused_field = match &first {
         Err(Failure::Status { status, body }) => crate::degraded::refused_answer(*status, body),
         _ => false,
@@ -384,10 +397,7 @@ pub fn dial(
             Err(Failure::Status { status, body }) => crate::degraded::refused_reason(*status, body),
             _ => unreachable!("only a refused answer reaches here"),
         };
-        return Dialled {
-            answer: Err(why),
-            attempts,
-        };
+        return Dialled { answer: Err(why) };
     }
     // Everything else rides §3's patience. `attempts` already counts the dial above, so the loop's first call
     // classifies that same result and must NOT dial again.
@@ -396,7 +406,7 @@ pub fn dial(
         Some(carried) => carried,
         None => one(),
     };
-    let outcome = llm_retry::run(
+    let outcome = llm_retry::run_saying(
         step,
         // The first dial is already behind us (needed to see whether this was a `tools` refusal), so the loop starts
         // its patience from there; re-running `one` would turn §3's one short retry into two.
@@ -405,6 +415,8 @@ pub fn dial(
         // The run's OWN switch, not the process-wide one: a never-cancelled test closure must not be stopped by another run's ⏹.
         cancelled,
         &|problem: &Failure| problem.went_away(&endpoint.url),
+        // Said as each wait begins, so the log shows a ladder while it climbs.
+        log,
     );
     // A stopped run reports itself through `Run::stopped`; nothing here may hand a stop back as a server failure.
     // `server_leg`'s wording for a call with no reply names the server and address; keep it to the step's line
@@ -414,25 +426,22 @@ pub fn dial(
         Some(other) => other.to_string(),
         None => String::new(),
     };
-    // §3 gives the death branch a line and the short retry none; `llm_retry::run` writes both to the sink
-    // users and tests read.
-    for line in &outcome.logs {
-        log(line);
-    }
     let answer = match outcome.answer {
         Some(sent) => Ok(sent),
         // Nothing arrived to report. A declined refusal comes back as the server's own wording (the tools-refusal
         // check reads it); anything else gets a reason naming the patience that ran out.
         None => Err(match (outcome.stopped, outcome.last) {
+            // ⏹ on the wire of a later attempt reads as stopped too.
+            (_, Some(Failure::Stopped(why))) => why,
             (false, Some(Failure::Status { status, body })) => {
                 format!("at {} answered {}: {}", endpoint.url, status, body.trim())
             }
-            (true, _) => "cancelled while waiting for the server to come back".to_string(),
+            (true, _) => STOPPED_WAITING.to_string(),
             _ => format!(
                 "{last_reason} -- no answer after {} failed attempt(s)",
                 outcome.failures
             ),
         }),
     };
-    Dialled { answer, attempts }
+    Dialled { answer }
 }

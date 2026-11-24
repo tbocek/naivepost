@@ -11,8 +11,6 @@ pub struct Repaired {
     /// answer out of this exactly as it parsed the first.
     pub body: String,
     pub content_type: String,
-    /// Whether a second request went out. §3's repair is once-only, so this is also "the repair was spent".
-    pub retried: bool,
 }
 
 impl Repaired {
@@ -62,7 +60,6 @@ pub fn ask_repair_after(
     Ok(Repaired {
         body: second_body,
         content_type: second_type,
-        retried: true,
     })
 }
 

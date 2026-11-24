@@ -43,15 +43,6 @@ pub fn review_cut_segs_count() -> usize {
     newest_review_cut().segs.len()
 }
 
-/// This window's shift correction (F2.8 S2), so a test can assert WHICH sources moved and by how much.
-pub fn review_cut_shift() -> std::collections::BTreeMap<String, f64> {
-    newest_review_cut().shift
-}
-
-pub fn review_lanes() -> Vec<cut::Lane> {
-    newest_review_cut().lanes
-}
-
 pub fn preview_player() -> Player {
     WINDOW_PAGE.with(
         |WindowPage {
@@ -228,12 +219,15 @@ pub fn seed_review_cut(cut_: &cut::Cut) {
             }
         },
     );
-    // F2.10/F2.11: rows, fold badges and ⇲ Lane's "anything rolling" read this page's session spans, so a cut seeded after open moves them. A session DECLARED through `set_session_recordings` is never rewritten.
+    // F2.10/F2.11: rows and fold badges read this page's session spans, so a cut seeded after open moves them. A session DECLARED through `set_session_recordings` is never rewritten.
     if !crate::ui::cut_folds::session_declared() {
         crate::ui::cut_folds::set_session_recordings(&crate::ui::cut_session::session_or_kept(
             cut_,
         ));
+        crate::ui::cut_clip_place::laid_with(&cut_.placed);
     }
+    // F2.10 S5: a clip from elsewhere stands where this cut places it.
+    crate::ui::cut_clip_place::follow(cut_);
     // The skipping buttons read this slot: repaint them when it changes.
     crate::ui::cut_cut_play::repaint_soon();
 }

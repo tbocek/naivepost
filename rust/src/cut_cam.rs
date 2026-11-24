@@ -131,12 +131,6 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// F2.10 S3 (**5** — "the preview shows the watched row, not the cut"): which row the preview is showing.
-    /// The watched row while one is watched, else the row the cut itself shows.
-    pub fn preview_shows(&self, cut_row: i32) -> i32 {
-        self.row.unwrap_or(cut_row)
-    }
-
     /// F2.10 S3 (`until ▶ takes the preview back to the cut`): clear the watch. `true` when something was handed
     /// back, so the page only says the row is no longer watched when it had been.
     pub fn play_hands_back(&mut self) -> bool {

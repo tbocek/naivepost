@@ -1,59 +1,12 @@
-//! The band's drawing passes, each from the scene alone: ruler, bars, marks, plates and the lanes.
+//! The band's drawing passes, each from the scene alone: ruler, bars, marks and plates.
 
 use crate::ui::cut_colours::{
     BAND_GROUND, EDGE_AMBER, GUTTER_EDGE, GUTTER_GROUND, INSERT_VIOLET, JOIN_FRAME, JOIN_WASH,
-    KEPT_BORDER, KEPT_EDGE, KEPT_TINT, KEPT_TINT_ALPHA, LANE_BORDER, LANE_GROUND, MARK_IN_GREEN,
-    MARK_OUT_RED, RULER_INK, SELECTION_BLUE, WATCH_OUTLINE,
+    KEPT_BORDER, KEPT_EDGE, KEPT_TINT, KEPT_TINT_ALPHA, LANE_BORDER, MARK_IN_GREEN, MARK_OUT_RED,
+    RULER_INK, SELECTION_BLUE, WATCH_OUTLINE,
 };
 use crate::ui::cut_tracks::*;
 use crate::{cut, cut_screen, cut_trim, fx_lane, timeline};
-
-/// Each cut lane as its own row below the cameras (§F2.12 S5). The PRESS surfaces (`bands_for`) deliberately
-/// stop at the camera rows: F2.9/F2.10 own what a click on a row means.
-pub(crate) fn draw_lane_rows(cr: &cairo::Context, scene: &Scene, rows: Rows, tape: f64) {
-    for (index, lane) in scene.lanes.iter().enumerate() {
-        let top = rows.lane_top(scene, index);
-        // Past the gutter: a lane row filling from x = 0 paints over the rail and its sound switch reads as on the lane.
-        let left = cut_screen::GUTTER_PX;
-        fill(
-            cr,
-            LANE_GROUND,
-            left,
-            top,
-            (tape - left).max(0.0),
-            rows.row_h,
-            1.0,
-        );
-        ink(cr, LANE_BORDER);
-        cr.rectangle(left, top, (tape - left).max(0.0), 1.0);
-        let _ = cr.fill();
-        if let Some((x0, y, width, h)) = lane_item_box(scene, rows, index) {
-            fill(cr, INSERT_VIOLET, x0, y, width, h, 0.75);
-        }
-        cr.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        cr.set_font_size(9.0);
-        ink(cr, (0.9, 0.9, 0.92));
-        let plate = scene
-            .lane_plates
-            .get(index)
-            .map(String::as_str)
-            .unwrap_or(lane.name.as_str());
-        text_at(cr, left + 2.0, top + 10.0, plate);
-    }
-}
-
-/// A cut lane's file on its own row, `(x, y, w, h)` in tape px: the box [`draw_lane_rows`] paints and the band's
-/// hover and right-click take (§06 §2, 2026-11-19). `None` for a lane with no length on the band.
-pub(crate) fn lane_item_box(
-    scene: &Scene,
-    rows: Rows,
-    lane: usize,
-) -> Option<(f64, f64, f64, f64)> {
-    let item = scene.lanes.get(lane)?;
-    let top = rows.lane_top(scene, lane);
-    let (x0, width) = band_span_px(scene, item.at, item.at + item.dur);
-    (width > 0.0).then_some((x0, top + 2.0, width, rows.row_h - 4.0))
-}
 
 /// §B's gutter: the first 30 px, inked from the ruler's bottom edge down (`draw_ruler` prints its first label at x = 2).
 /// Painted LAST (see [`paint_at`]): several painters fill from x = 0 and would paint back over the rail. Keep the call order.

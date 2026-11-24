@@ -53,6 +53,7 @@ fn source(path: &str, footage: bool) -> Source {
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     }
 }
 
@@ -347,7 +348,6 @@ fn sec_04_prepare_5_rules_b6_a_stop_outside_describe_restarts_nothing() {
     let stopped = bar.press_stop(
         Page::Prepare,
         Transport::default(),
-        false,
         &mut Subprocesses::default(),
     );
     assert!(
@@ -355,12 +355,8 @@ fn sec_04_prepare_5_rules_b6_a_stop_outside_describe_restarts_nothing() {
         "the run came down: {stopped:?}"
     );
     assert!(
-        !bar.describe_restarts(),
-        "and it did NOT arm a restart, because the stage was not Describe"
-    );
-    assert!(
         !stop_legs::take_describe_restart(),
-        "nor did the legs' own flag get armed"
+        "and it did NOT arm a restart, because the stage was not Describe"
     );
 
     // The next ▶, un-armed. A clean tree means `describes_from_the_start(false, false)`, so the run
@@ -427,7 +423,7 @@ fn sec_04_prepare_5_rules_b7_a_finished_event_log_survives_the_next_play() {
     let before = survivors(&tree);
     let unarmed = prepare_run::begin(&project, &tree);
     assert!(
-        matches!(&unarmed, prepare_run::Start::Started { cleared, .. } if cleared.quiet()),
+        matches!(&unarmed, prepare_run::Start::Started { cleared, .. } if prepare_run::clear_lines(cleared).is_empty()),
         "a press with no stop behind it clears nothing"
     );
     assert_eq!(
@@ -439,7 +435,7 @@ fn sec_04_prepare_5_rules_b7_a_finished_event_log_survives_the_next_play() {
     stop_legs::arm_describe_restart();
     let armed = prepare_run::begin(&project, &tree);
     assert!(
-        matches!(&armed, prepare_run::Start::Started { cleared, .. } if !cleared.quiet()),
+        matches!(&armed, prepare_run::Start::Started { cleared, .. } if !prepare_run::clear_lines(cleared).is_empty()),
         "after a stop inside Describe the press starts it over"
     );
     let left = survivors(&tree);

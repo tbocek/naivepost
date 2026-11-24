@@ -331,11 +331,6 @@ fn the_playing_half_is_mask_plus_titles(app: &adw::Application) {
         3.0,
         "paused: the line"
     );
-    // And the mask is a zoom's alone: that is the only kind that hides anything.
-    assert_eq!(
-        cut_preview_frame::mask_kinds_for_test(),
-        vec![EffectKind::Zoom]
-    );
     // A settled camera hides nothing, so there is no mask to lay down.
     assert!(
         cut_preview_frame::playing_mask_px(&fx_zoom::SETTLED, FIT).is_empty(),
@@ -451,10 +446,6 @@ fn only_the_scene_end_sound_gets_a_tail(app: &adw::Application) {
     assert!(
         cut_preview_frame_tail(&cut, 0, 12.0, &tape()),
         "a scene-end sound with real debt earns the tail"
-    );
-    assert!(
-        lane::debt_tail_for(&cut.fx, 0, 2.0, true),
-        "and the arithmetic agrees with the page's door"
     );
     let mut other = Cut {
         segs: vec![Seg {
@@ -636,10 +627,6 @@ fn the_playing_half_rides_the_pages_tick(app: &adw::Application) {
         kinds,
         vec![EffectKind::Text],
         "titles only: the zoom is a mask, not a title"
-    );
-    assert!(
-        lane::mask_only_while_playing(EffectKind::Zoom),
-        "and the mask is a zoom's alone"
     );
     assert!(
         cut_preview_frame::playing_mask_px(&seen.camera, FIT)

@@ -182,8 +182,6 @@ fn answer_skipping_first(frames: usize) -> String {
 struct Fake {
     url: String,
     asks: std::sync::Arc<Mutex<usize>>,
-    #[allow(dead_code)] // held so the reply outlives the connection threads reading it
-    answer: std::sync::Arc<Mutex<String>>,
 }
 
 impl Fake {
@@ -212,7 +210,6 @@ impl Fake {
         Fake {
             url: format!("http://127.0.0.1:{port}"),
             asks,
-            answer: held,
         }
     }
 
@@ -342,6 +339,7 @@ impl Scene {
                 sound_off: false,
                 sound_from: Vec::new(),
                 group: String::new(),
+                clip: false,
             }],
             context: "a lecture on linear algebra".to_string(),
             ..Default::default()
@@ -413,13 +411,14 @@ fn sec_04_prepare_3_data_written_s4_the_live_describe_run_lands_every_row() {
     let ran = {
         let _guard = env_lock();
         scene.enter();
-        let outcome = naivepost::describe_call::stage_chunk(
+        let outcome = naivepost::describe_call::stage_chunk_reached(
             &scene.tree(),
             &scene.paths,
             &scene.leg_conf(),
             LANE,
             Some(0),
             &mut |_line| {},
+            &mut |_, _| {},
         );
         Scene::leave();
         outcome

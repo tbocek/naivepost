@@ -6,8 +6,6 @@
 
 use naivepost::cut::{self, Cut, Fx, Seg};
 use naivepost::cut_copy::footage_stretches;
-use naivepost::cut_hear;
-use naivepost::cut_rules::{self, Floor};
 use naivepost::cut_screen;
 use naivepost::cut_select::Scope;
 use naivepost::cut_select::Selection;
@@ -20,8 +18,6 @@ use naivepost::tools::cutpass;
 
 use crate::common;
 use common::clip;
-
-const REC: &str = "2026-09-16 17-26-20";
 
 fn card(s: f64, e: f64, dur: f64) -> Seg {
     Seg {
@@ -111,39 +107,20 @@ fn sec_05_cut_7_rules_s4_inserts_are_files_not_footage() {
     // Never merged: a card sitting flush against a clip stays a card.
     let with_card = vec![clip(0.0, 30.0), card(30.0, 30.0, 4.0)];
     assert_eq!(
-        cut_trim::merge_pair(&with_card, 1),
+        cut_trim::merge_at_border(&mut with_card.clone(), 1, cut_trim::Border::Start),
         None,
         "the card finds no partner"
     );
     assert_eq!(
-        cut_trim::merge_pair(&with_card, 0),
+        cut_trim::merge_at_border(&mut with_card.clone(), 0, cut_trim::Border::End),
         None,
         "and is not one either"
     );
     let two_clips = vec![clip(0.0, 30.0), clip(30.0, 60.0)];
-    assert_eq!(cut_trim::merge_pair(&two_clips, 0), Some(1), "footage does");
-
-    // Never a hearing answer: an insert brings its own sound or replaces the lane it was laid in, so its scene's
-    // `quiet` list is not its question and reads as not hushed.
-    let insert = Seg {
-        ins: "assets/sting.mp4".into(),
-        quiet: vec![REC.into()],
-        ..Default::default()
-    };
-    assert!(
-        cut_hear::hush(&insert).is_empty(),
-        "its quiet list is not its question"
-    );
-    let footage = Seg {
-        s: 0.0,
-        e: 12.0,
-        quiet: vec![REC.into()],
-        ..Default::default()
-    };
     assert_eq!(
-        cut_hear::hush(&footage),
-        &[REC.to_string()],
-        "footage does answer for itself"
+        cut_trim::merge_at_border(&mut two_clips.clone(), 0, cut_trim::Border::End),
+        Some(0),
+        "footage does"
     );
 
     // Costs no session time: a spliced card is not footage, so the stretches of picture under the cut are the
@@ -195,9 +172,9 @@ fn sec_05_cut_7_rules_s5_a_clip_stays_in_its_recording_and_never_overlaps() {
     assert!(!timeline::spans_overlap((start, 60.0), (10.0, 30.0)));
 
     // Remove takes exactly the selection: its floor is the smallest remainder, not a scene's second.
-    assert_eq!(cut_rules::floor(Floor::Remove), 0.04); // P.eng.minPieceSeconds
-    assert_eq!(cut_rules::floor(Floor::Keep), 1.0); // P.policy.minSceneSeconds
-    assert!(cut_rules::floor(Floor::Remove) < cut_rules::floor(Floor::Keep));
+    assert_eq!(naivepost::cut_select::MIN_SECONDS, 0.04); // P.eng.minPieceSeconds
+    assert_eq!(naivepost::cut_select::MIN_SCENE_SECONDS, 1.0); // P.policy.minSceneSeconds
+    const { assert!(naivepost::cut_select::MIN_SECONDS < naivepost::cut_select::MIN_SCENE_SECONDS) };
 }
 
 // --- bullet 6: a suggestion's shape -----------------------------------------------------------------------------
@@ -292,19 +269,19 @@ fn sec_05_cut_7_rules_s6_a_suggestion_keeps_the_cards_and_becomes_the_base() {
 /// is the file being there, not its contents being good, and it is never a lock on those tabs — their ▶ says why
 /// in the step's own words.
 #[test]
-fn sec_05_cut_7_rules_s7_cut_json_exists_once_and_unlocks_the_steps_after_it() {
+fn sec_05_cut_7_rules_s7_cut_json_is_written_by_the_one_writer() {
     let root = std::env::temp_dir().join(format!("naivepost-rules-gate-{}", std::process::id()));
     let dir = root.join("demo.naivepost");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let tree = Tree::new(&dir).unwrap();
 
-    // No file yet: the project has no cut, and that is what the steps after it ask about.
-    assert!(!cut::exists(&tree));
+    // No file yet: nothing has been written.
+    assert!(!tree.cut_json().is_file());
     let mut model = Cut::default();
     model.segs.push(clip(0.0, 12.0));
     cut::save(&model, &tree).expect("the one writer");
-    assert!(cut::exists(&tree));
+    assert!(tree.cut_json().is_file());
     // Reading never writes: a load of the file it just wrote leaves the same bytes behind.
     let bytes = std::fs::read_to_string(tree.cut_json()).unwrap();
     let _again = cut::load(&tree).unwrap();
@@ -342,7 +319,7 @@ fn sec_05_cut_7_rules_s2b_the_two_floors_refuse_different_things() {
         scope: Scope::Footage { row: 0 },
     };
 
-    // A 0.3 s band: too short to be a scene anyone chose to watch, so ＋ Add refuses it at Floor::Keep…
+    // A 0.3 s band: too short to be a scene anyone chose to watch, so ＋ Add refuses it at the scene floor…
     let short = band(10.0, 10.3);
     let added = naivepost::cut_verbs::add(Some(&short), &segs, &[]);
     assert!(
@@ -378,6 +355,6 @@ fn sec_05_cut_7_rules_s2b_the_two_floors_refuse_different_things() {
     );
 
     // And the floors themselves, read through the module that pairs them with their verbs.
-    assert_eq!(cut_rules::floor(Floor::Keep), 1.0); // P.policy.minSceneSeconds
-    assert_eq!(cut_rules::floor(Floor::Remove), 0.04); // P.eng.minPieceSeconds
+    assert_eq!(naivepost::cut_select::MIN_SCENE_SECONDS, 1.0); // P.policy.minSceneSeconds
+    assert_eq!(naivepost::cut_select::MIN_SECONDS, 0.04); // P.eng.minPieceSeconds
 }

@@ -1,9 +1,9 @@
-// F2.9 (Copy, Paste, Lane) — spec/05-cut.md F2.9.
+// F2.9 (Copy, Paste) — spec/05-cut.md F2.9.
 // One test per step: what ⧉ Copy takes and refuses (S1), where ⧉ Paste puts the seconds and what it says about
 // them (S2), and what ⇲ Lane makes of a footage copy (S3). Every rule is a plain function in
 // naivepost::cut_copy, so nothing here needs a widget or a display.
 
-use naivepost::cut::{Cut, Lane, Seg};
+use naivepost::cut::{Cut, Seg};
 use naivepost::cut_copy as cp;
 use naivepost::cut_screen::cut_seconds;
 use naivepost::cut_select::{Scope, Selection};
@@ -90,7 +90,7 @@ fn is_close(got: f64, want: f64) -> bool {
 
 // --- S1: taking it in hand -------------------------------------------------------------------------------
 
-/// F2.9 (Copy, Paste, Lane) S1 — `⧉ Copy takes the selection in hand (≥ 1 s …)`; the floor is
+/// F2.9 (Copy, Paste) S1 — `⧉ Copy takes the selection in hand (≥ 1 s …)`; the floor is
 /// `P.policy.minSceneSeconds`, read from cut_select where §10 catalogues it. Eight seconds of the pictures are
 /// taken whole, and a drag that ran right-to-left normalises to the same seconds.
 #[test]
@@ -139,7 +139,7 @@ fn f2_9_s1_a_second_of_selection_is_taken_in_hand() {
     );
 }
 
-/// F2.9 (Copy, Paste, Lane) S1 — the two refusals are said in words: a stretch under the floor says what was
+/// F2.9 (Copy, Paste) S1 — the two refusals are said in words: a stretch under the floor says what was
 /// offered to two decimals (half a second must not read as "under 1 s" with a number that rounds to it), and an
 /// empty band says where to draw rather than failing quietly.
 #[test]
@@ -157,11 +157,11 @@ fn f2_9_s1_under_a_second_there_is_nothing_worth_copying() {
     };
     assert_eq!(
         why,
-        "select a stretch of the pictures or of a lane first \u{2014} \u{29c9} Copy takes the selection in hand"
+        "select a stretch of the pictures or of their sound first \u{2014} \u{29c9} Copy takes the selection in hand"
     );
 }
 
-/// F2.9 (Copy, Paste, Lane) S1 — `the selection stays visible`: taking a copy is READING and not editing, so
+/// F2.9 (Copy, Paste) S1 — `the selection stays visible`: taking a copy is READING and not editing, so
 /// nothing is cleared and the band keeps what it showed. A pure borrow, checked on both kinds of band.
 #[test]
 fn f2_9_s1_taking_a_copy_leaves_the_selection_on_the_band() {
@@ -184,7 +184,7 @@ fn f2_9_s1_taking_a_copy_leaves_the_selection_on_the_band() {
     );
 }
 
-/// F2.9 (Copy, Paste, Lane) S1 — what the page says once seconds are in hand, and where to take them next. A
+/// F2.9 (Copy, Paste) S1 — what the page says once seconds are in hand, and where to take them next. A
 /// sound names its recording, because "the footage at 00:12" is not what a lane's seconds are.
 #[test]
 fn f2_9_s1_the_hand_says_what_it_holds() {
@@ -210,7 +210,7 @@ fn f2_9_s1_the_hand_says_what_it_holds() {
 
 // --- S2: footage is spliced -------------------------------------------------------------------------------
 
-/// F2.9 (Copy, Paste, Lane) S2 — `footage → spliced insert copy:<seconds>`: the card a footage paste puts in
+/// F2.9 (Copy, Paste) S2 — `footage → spliced insert copy:<seconds>`: the card a footage paste puts in
 /// the cut. `s == e` with a `dur` is what makes it spliced, and the `copy:<seconds>` name round-trips through
 /// the same reader `cut.rs` documents.
 #[test]
@@ -234,7 +234,7 @@ fn f2_9_s2_a_footage_paste_is_a_spliced_copy_card() {
     );
 }
 
-/// F2.9 (Copy, Paste, Lane) S2 — `⧉ Paste puts those seconds at the red line · the video gets longer`: both
+/// F2.9 (Copy, Paste) S2 — `⧉ Paste puts those seconds at the red line · the video gets longer`: both
 /// totals are reported so "it got longer" is checkable against what it was.
 #[test]
 fn f2_9_s2_pasting_footage_lengthens_the_cut_and_names_both_totals() {
@@ -273,7 +273,7 @@ fn f2_9_s2_pasting_footage_lengthens_the_cut_and_names_both_totals() {
     );
 }
 
-/// F2.9 (Copy, Paste, Lane) S2 — `⧉ Paste puts those seconds at the red line`: with no line yet there is
+/// F2.9 (Copy, Paste) S2 — `⧉ Paste puts those seconds at the red line`: with no line yet there is
 /// nowhere to put them. The page asks for the click instead of pasting at zero, and waiting costs nothing.
 #[test]
 fn f2_9_s2_a_paste_needs_a_line_first() {
@@ -290,7 +290,7 @@ fn f2_9_s2_a_paste_needs_a_line_first() {
     assert_eq!(cut.segs.len(), 1, "and nothing was placed at zero");
 }
 
-/// F2.9 (Copy, Paste, Lane) S2 — `sound → laid over the kept footage at the line, one piece per kept stretch`:
+/// F2.9 (Copy, Paste) S2 — `sound → laid over the kept footage at the line, one piece per kept stretch`:
 /// a copy crossing a hole becomes two pieces, each carrying its own part of the file (`ss` walks, so they are
 /// two parts of one sound and not its opening seconds twice) and naming the recording it replaces.
 #[test]
@@ -353,7 +353,7 @@ fn f2_9_s2_sound_is_laid_over_the_kept_footage_in_pieces() {
     );
 }
 
-/// F2.9 (Copy, Paste, Lane) S2 — `the picture is kept exactly as it was and the video does not get longer`: a
+/// F2.9 (Copy, Paste) S2 — `the picture is kept exactly as it was and the video does not get longer`: a
 /// copy lying over one unbroken stretch becomes one piece inside it, and its status says "the footage" rather
 /// than counting a single stretch.
 #[test]
@@ -382,7 +382,7 @@ fn f2_9_s2_one_stretch_says_the_footage_not_stretches() {
     );
 }
 
-/// F2.9 (Copy, Paste, Lane) S2 — `refused: "the cut keeps no footage at m:ss — a sound needs a picture under
+/// F2.9 (Copy, Paste) S2 — `refused: "the cut keeps no footage at m:ss — a sound needs a picture under
 /// it"`. A miss is not a failure: the copy stays in hand so the line can move and ⧉ Paste be pressed again.
 #[test]
 fn f2_9_s2_a_sound_with_no_picture_under_it_is_refused_and_stays_in_hand() {
@@ -411,7 +411,7 @@ fn f2_9_s2_a_sound_with_no_picture_under_it_is_refused_and_stays_in_hand() {
     assert_eq!(cut.segs, before, "and the miss changed nothing");
 }
 
-/// F2.9 (Copy, Paste, Lane) S2 — only footage is a picture under a sound: a card covers none of its own, so a
+/// F2.9 (Copy, Paste) S2 — only footage is a picture under a sound: a card covers none of its own, so a
 /// cut holding just an insert at the line has nothing to lay a copy over and the paste is refused.
 #[test]
 fn f2_9_s2_an_insert_is_not_a_picture_under_a_sound() {
@@ -445,7 +445,7 @@ fn f2_9_s2_an_insert_is_not_a_picture_under_a_sound() {
     assert_eq!(cut.segs.len(), 1, "nothing was laid over the card");
 }
 
-/// F2.9 (Copy, Paste, Lane) S2 — `Pasting consumes the copy`: one paste places one card, a second press with
+/// F2.9 (Copy, Paste) S2 — `Pasting consumes the copy`: one paste places one card, a second press with
 /// nothing in hand places no second one, and there is nothing left for Esc to drop.
 #[test]
 fn f2_9_s2_pasting_consumes_the_copy_once() {
@@ -482,116 +482,5 @@ fn f2_9_s2_pasting_consumes_the_copy_once() {
         1,
         "and no second card appeared"
     );
-    assert!(
-        !cp::drop(&mut hand),
-        "nothing was left in hand for Esc to drop"
-    );
-}
-
-// --- S3: ⇲ Lane ------------------------------------------------------------------------------------------
-
-/// F2.9 (Copy, Paste, Lane) S2 — `Esc drops it`: letting go of a copy that was never wanted is reported, and
-/// dropping nothing says so rather than claiming a copy went away.
-#[test]
-fn f2_9_s3_esc_drops_the_copy() {
-    let mut hand: Option<cp::Hand> = Some(taken(&sound_selection(12.0, 20.0)));
-    assert!(cp::drop(&mut hand), "the copy in hand was dropped");
-    assert!(hand.as_ref().is_none());
-    assert!(
-        !cp::drop(&mut None),
-        "with nothing in hand there is nothing to drop"
-    );
-}
-
-/// F2.9 (Copy, Paste, Lane) S3 — `footage copy on its own row (a cut lane windowing the file), nothing cut
-/// yet`: the row windows the FILE from where the copy was taken and starts where it is told; the caller adds no
-/// scene, because a lane that arrived already green would be a cut nobody made.
-#[test]
-fn f2_9_s3_a_footage_copy_gets_a_row_of_its_own_and_nothing_is_cut() {
-    let cut = kept(&[(0.0, 30.0)]);
-    let before = cut.segs.clone();
-    let hand = taken(&footage_selection(12.0, 20.0));
-
-    // `off` is the FILE second the copy was taken at: a session second and that second in this file differ by
-    // wherever the recording sits, and the caller converts them.
-    let lane = cp::lane(&hand, "project:video/a.mp4", 12.0, 100.0, "a".into())
-        .expect("eight seconds is a row");
-    assert_eq!(
-        lane,
-        Lane {
-            name: "a".into(),
-            src: "project:video/a.mp4".into(),
-            at: 100.0,
-            off: 12.0,
-            dur: 8.0
-        }
-    );
-
-    assert_eq!(cut.segs, before, "nothing was cut to the new row");
-    assert_eq!(
-        cp::lane_status(8.0, 12.0, "a", 100.0),
-        "8.0 s from 00:12 is now the a lane, starting at 01:40"
-    );
-}
-
-/// F2.9 (Copy, Paste, Lane) S3 — `Refused: "that copy is too short to be a lane of its own"` (`P.policy.minSceneSeconds`,
-/// the same floor as ⧉ Copy: a row narrower than it is a band no handle can be grabbed on), and a name nobody
-/// else has already used, because the name is what `Cut::rows` keys on and every scene's `quiet` list names.
-#[test]
-fn f2_9_s3_a_lane_needs_a_seconds_worth_and_a_name_nobody_uses() {
-    let short = cp::Hand {
-        from: 4.0,
-        length: 0.5,
-        scope: Scope::Footage { row: 0 },
-    };
-    assert_eq!(
-        cp::lane(&short, "project:video/a.mp4", 0.0, 0.0, "a".into()),
-        None
-    );
-    assert_eq!(
-        cp::too_short(),
-        "that copy is too short to be a lane of its own"
-    );
-
-    let edge = cp::Hand {
-        from: 4.0,
-        length: 1.0,
-        scope: Scope::Footage { row: 0 },
-    };
-    assert!(
-        cp::lane(&edge, "project:video/a.mp4", 0.0, 0.0, "a".into()).is_some(),
-        "exactly the floor is a row"
-    );
-
-    assert_eq!(
-        cp::lane_name("a", &[]),
-        "a",
-        "a free name is used as offered"
-    );
-    assert_eq!(cp::lane_name("a", &["a".into()]), "a-2");
-    assert_eq!(cp::lane_name("a", &["a".into(), "a-2".into()]), "a-3");
-}
-
-/// F2.9 (Copy, Paste, Lane) S3 — ⇲ Lane is offered for a footage copy; a copied sound has no picture to put on
-/// a row. The refusal lives in the button's tooltip and in the two kinds being distinguishable at the call site:
-/// `Scope` is what decides, so the page never has to ask which kind it holds.
-#[test]
-fn f2_9_s3_a_sound_copy_never_becomes_a_lane() {
-    let sound = taken(&sound_selection(12.0, 20.0));
-    let film = taken(&footage_selection(12.0, 20.0));
-    assert!(
-        !matches!(sound.scope, Scope::Footage { .. }),
-        "a sound hand is not footage, so ⇲ Lane does not apply"
-    );
-    assert!(
-        matches!(film.scope, Scope::Footage { row } if row == 0),
-        "and the footage hand carries the row it shows on"
-    );
-
-    // The kinds are one match away from each other at the call site, which is where the tooltip's words come from.
-    let says: &str = match sound.scope {
-        Scope::Sound { .. } => "a copied SOUND has no picture to put on a row",
-        Scope::Footage { .. } => "the copy gets a row of its own",
-    };
-    assert_eq!(says, "a copied SOUND has no picture to put on a row");
+    assert!(hand.is_none(), "nothing was left in hand for Esc to drop");
 }

@@ -2,11 +2,8 @@
 //! with a restart — so nothing may be remembered between speaks. One scenario per binary; see the
 //! harness.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::common::TakeWav;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use crate::common;
 

@@ -41,7 +41,7 @@ pub fn press_volume_item(window: &adw::ApplicationWindow) -> String {
              ..
          }| *cell.borrow(),
     ) == Some(true);
-    let line = known.then(crate::ui::cut_lane::paste_line);
+    let line = known.then(crate::ui::cut_paste_line::paste_line);
     match fx_volume::press(band, line) {
         fx_volume::Pressed::Refused => {
             close_volume_form(window);
@@ -100,24 +100,6 @@ pub(crate) fn show_volume_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
              ..
          }| *cell.borrow_mut() = Some(window.clone()),
     );
-    let fx = &{
-        let answered = crate::fx_volume::lane_answer(
-            &crate::ui::window_preview::newest_review_cut().lanes,
-            &fx.lane,
-        );
-        cut::Fx {
-            lane: if answered.is_empty() {
-                crate::fx_volume::lane_for_press(
-                    &crate::ui::window_preview::newest_review_cut().lanes,
-                    fx.t,
-                    fx.dur,
-                )
-            } else {
-                answered
-            },
-            ..fx.clone()
-        }
-    };
 
     let heading = gtk::Label::new(Some(&fx_volume::form_title(fx.t, fx.dur)));
     heading.set_xalign(0.0);
@@ -191,7 +173,6 @@ fn volume_form_of(fx: &cut::Fx) -> fx_volume::Form {
         trans: fx.trans,
         tout: fx.tout,
         curve: fx_zoom::CURVE_CHOICES[0].to_string(),
-        lane: fx.lane.clone(),
     }
 }
 
@@ -291,10 +272,6 @@ pub fn land_volume_form(window: &adw::ApplicationWindow) -> String {
         trans: read("volume-field-fade-in", stored.trans),
         tout: read("volume-field-fade-out", stored.tout),
         curve,
-        // §1's `lane`: not a field, so nothing re-derives it here — [`show_volume_form`] settled it against this
-        // window's lanes when the form opened (the press's own seconds, or the edited record's answer), and no
-        // field the user can type moves who owns those seconds.
-        lane: stored.lane,
     };
     set_volume_form(Some(form.clone()));
     match fx_volume::apply(&form) {

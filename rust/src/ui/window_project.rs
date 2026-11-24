@@ -43,6 +43,15 @@ pub fn new_project_confirm(
     dialog
 }
 
+thread_local! {
+    static NEW_QUESTION: RefCell<Option<adw::MessageDialog>> = const { RefCell::new(None) };
+}
+
+/// The question the last ＋ New press asked (S3), if it asked one. What a widget test reads.
+pub fn new_question() -> Option<adw::MessageDialog> {
+    NEW_QUESTION.with(|held| held.borrow().clone())
+}
+
 /// Where a press of ＋ New goes: ask [`new_project::press`], then draw what it says. Whether the session is
 /// empty comes from the live handle the pages mutate; a run under way comes from F0.2's [`run::RunBar`].
 pub(crate) fn wire_new(
@@ -54,7 +63,7 @@ pub(crate) fn wire_new(
     let bar = bar.clone();
     let status = status.clone();
     let session = session.clone();
-    new_.connect_clicked(move |_| {
+    new_.connect_clicked(move |button| {
         let root = std::env::current_dir().unwrap_or_default();
         let open = startup::open_dir();
         let empty = session.borrow().sources.is_empty();
@@ -62,7 +71,13 @@ pub(crate) fn wire_new(
             new_project::Gate::Refused { reason } => status.set_text(reason),
             new_project::Gate::Name => ask_new_project(&status, &root, &open, &session),
             new_project::Gate::Confirm { detail } => {
-                let dialog = new_project_confirm(None, &detail);
+                // On the window the press came from, as ↺ Reset's question is (first rewrite: no parent, so the
+                // question opened as a window of its own, anywhere on the screen).
+                let parent = button
+                    .root()
+                    .and_then(|root| root.downcast::<adw::ApplicationWindow>().ok());
+                let dialog = new_project_confirm(parent.as_ref(), &detail);
+                NEW_QUESTION.with(|held| *held.borrow_mut() = Some(dialog.clone()));
                 let status = status.clone();
                 let open = open.clone();
                 let session = session.clone();
@@ -187,7 +202,7 @@ pub(crate) fn wire_rescan(
     let root = std::env::current_dir().unwrap_or_default();
     let project = session.clone();
     let shell = shell.clone();
-    button.connect_clicked(move |_| {
+    button.connect_clicked(move |button| {
         let dir = startup::open_dir();
         let tree = layout::Tree::new(&dir).ok();
         let found = rescan::rescan(&mut project.borrow_mut(), &root, &dir, tree.as_ref());
@@ -202,6 +217,19 @@ pub(crate) fn wire_rescan(
             &status,
             &shell,
         );
+        // The list is drawn again from the pruned session: a row dropped from it but left on screen sent every row
+        // button below it to the wrong source (first rewrite: nothing redrew it).
+        if let Some(list) = button
+            .root()
+            .and_then(|root| find_widget_by_name(root.upcast_ref(), "sources-list"))
+            .and_then(|widget| widget.downcast::<gtk::ListBox>().ok())
+        {
+            source_rows::repaint(&source_rows::Rows {
+                session: Rc::clone(&project),
+                status: status.clone(),
+                list,
+            });
+        }
     });
 }
 
@@ -375,16 +403,6 @@ pub fn add_chooser_shown_count() -> usize {
     )
 }
 
-/// Zero the count, so a test asserts a delta of one.
-pub fn reset_add_chooser_shown() {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             choosers_shown: shown,
-             ..
-         }| shown.set(0),
-    );
-}
-
 pub(crate) const SAVE_TIP: &str = "Save this project to a file";
 
 /// The seam a widget test drives: the body the chooser's callback calls, reached through the window. It
@@ -460,6 +478,9 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
         log_expanded: true,
         sources: run::snapshot_sources(&session.borrow()),
     });
+    // The bar says it: ⏸/⏹ live for the copy, as for any run (first rewrite: the bar was never repainted, so ⏹ stayed
+    // grey through a copy of gigabytes and ▶ still looked pressable).
+    repaint_run_bar(window, &bar);
     // One job on the first track; each file is one task, so the tooltip counts the pick, not survivors.
     queue.borrow_mut().job(TRACK_IMPORT, IMPORT_JOB, 0, 0);
     queue.borrow_mut().push(TRACK_IMPORT, files.len(), "file");
@@ -501,12 +522,14 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
         }
     };
     let finish = {
+        let window = window.clone();
         move |copied: Result<bool, String>| {
             queue.borrow_mut().done(TRACK_IMPORT, 1.0);
             // Set the status by hand: `end_run` clears it, and this flow needs it for S5's sentence.
             bar.borrow_mut().running = None;
             bar.borrow_mut().stop_flag = false;
             crate::cancel_leg::clear();
+            repaint_run_bar(&window, &bar);
             match copied {
                 Ok(stopped) => {
                     let (went_in, already) = counted.get();
@@ -578,7 +601,15 @@ fn copy_files(
                 ffmpeg: &ffmpeg,
                 run: &crate::source_probe::run_ffprobe,
             };
+            let renamed = add_sources::renamed_line(
+                file,
+                &add_sources::copy_target(file, &dir.join("sources")),
+            );
             said = add_sources::copy_one(file, dir, Some(&repair))?.said(&name);
+            // A file whose name another recording in sources/ already holds is said once, under its new name.
+            if let Some(line) = renamed {
+                crate::ui::window::log_line(&line);
+            }
         }
         done_bytes += size;
         // The bar means bytes on disk, not task count: three tiny files beside one long recording are not mostly copied.
@@ -799,4 +830,21 @@ pub(crate) fn remember_opened(
                 .map(|_| open_project::remember(&mut projects, root, file))
         },
     )
+}
+
+/// Paint ▶, ⏹ and ↺ from `bar` as it stands, the face every run's own press paints.
+fn repaint_run_bar(window: &adw::ApplicationWindow, bar: &Rc<RefCell<run::RunBar>>) {
+    let (Some(play), Some(stop_)) = (
+        crate::ui::window::play_button(window),
+        crate::ui::window::stop_button(window),
+    ) else {
+        return;
+    };
+    crate::ui::window::paint_run_bar(
+        &play,
+        &stop_,
+        &bar.borrow(),
+        crate::ui::window::state(window).page,
+        crate::ui::window::preview_player().transport,
+    );
 }

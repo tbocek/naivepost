@@ -238,7 +238,7 @@ fn f6_1_s3_finish_called_completes_the_flow() {
             .iter()
             .all(|line| !line.contains(tool_loop::FINISH_NUDGE)),
         "{}",
-        run.joined()
+        run.logs.join("\n")
     );
     let _ = asked.get();
 }
@@ -272,7 +272,12 @@ fn f6_1_s3_a_quiet_round_is_asked_once_then_taken_as_finished() {
         .iter()
         .filter(|line| line.contains(tool_loop::FINISH_NUDGE))
         .count();
-    assert_eq!(nudges, 1, "the nudge is asked once: {}", run.joined());
+    assert_eq!(
+        nudges,
+        1,
+        "the nudge is asked once: {}",
+        run.logs.join("\n")
+    );
 
     // Three quiet rounds in a row still ask once — the second and third are taken as finished.
     let mut three = 0;
@@ -298,7 +303,7 @@ fn f6_1_s3_a_quiet_round_is_asked_once_then_taken_as_finished() {
         .iter()
         .filter(|line| line.contains(tool_loop::FINISH_NUDGE))
         .count();
-    assert_eq!(nudges, 1, "{}", again.joined());
+    assert_eq!(nudges, 1, "{}", again.logs.join("\n"));
 
     // The once-only rule is tools::asked_to_finish's, reused rather than restated.
     assert!(
@@ -364,7 +369,12 @@ fn f6_1_s4_the_budget_is_spent_before_the_tools_run() {
         .iter()
         .filter(|line| line.contains("round "))
         .count();
-    assert_eq!(rounds, roles::TOOL_ROUNDS as usize, "{}", run.joined());
+    assert_eq!(
+        rounds,
+        roles::TOOL_ROUNDS as usize,
+        "{}",
+        run.logs.join("\n")
+    );
 
     // The last line is §2's, naming the number and the step so a stalled run reads as a budget, not a hang.
     assert_eq!(
@@ -448,18 +458,18 @@ fn f6_1_s7_the_page_shows_every_call_and_result() {
         .collect();
     assert_eq!(roles, ["assistant", "tool", "tool"], "{roles:?}");
     assert!(
-        run.logs
+        run.notes
             .iter()
             .any(|line| line == "[tool call get_lines({\"a\":1})]"),
         "{}",
-        run.joined()
+        run.logs.join("\n")
     );
     assert!(
-        run.logs
+        run.notes
             .iter()
             .any(|line| line == "[tool call get_events({})]"),
         "{}",
-        run.joined()
+        run.logs.join("\n")
     );
 
     // The page itself is exchanges' work, and writing it cannot fail the call: a Call carrying these notes
@@ -473,7 +483,7 @@ fn f6_1_s7_the_page_shows_every_call_and_result() {
         messages: run.messages.clone(),
         reply: format!(
             "thinking {}",
-            run.logs
+            run.notes
                 .iter()
                 .find(|l| l.starts_with("[tool call"))
                 .expect("a note")

@@ -303,9 +303,7 @@ fn sec_12_decisions_narrate_and_produce_s31_the_word_ceiling_is_counted_in_the_a
 
 /// The live wire: a server answering with TOOL CALLS has its `write_line`/`leave_silent` calls matched by
 /// clip number, not re-guessed from echoed bounds. Loopback fake, the `narrate_live_harness` arrangement.
-#[allow(clippy::duplicate_mod)]
-#[path = "narrate_live_harness.rs"]
-mod harness;
+use crate::suite::narrate_live_harness as harness;
 
 #[test]
 fn sec_12_decisions_narrate_and_produce_s27_the_live_call_answers_through_write_line() {
@@ -807,7 +805,7 @@ fn sec_12_decisions_narrate_and_produce_s34_a_rewritten_title_reprints_until_the
     // run carries no words yet, so its title goes onto it. Without the pass, `thumbnail.png` would still be the
     // previous picture beside a new plain one.
     assert!(
-        !naivepost::audit_gaps::reprint_title_on_change(
+        !naivepost::produce_upload::reprint_title_on_change(
             "An old title",
             "A win nobody expected",
             true

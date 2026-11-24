@@ -145,13 +145,30 @@ fn sec_05_cut_a_click_on_the_preview_plays_and_a_drag_draws_by_real_input() {
             "no zoom, second click",
         );
 
+        // An effect in hand is not an arm: a click still plays, and a second pauses (first rewrite: refused,
+        // "no zoom armed").
+        let held = ui::window_preview::newest_review_cut().fx.first().cloned();
+        ui::set_held_effect(held.clone());
+        assert!(held.is_some(), "the project has a zoom to hold");
+        real_click(&preview, w * 0.8, h * 0.8, 1);
+        common::settle();
+        assert!(
+            playing(),
+            "a click with an effect in hand plays (status \"{}\")",
+            status(&window)
+        );
+        real_click(&preview, w * 0.8, h * 0.8, 1);
+        common::settle();
+        assert!(!playing(), "and a second pauses");
+        ui::set_held_effect(None);
+
         // (1) A zoom under the line: a click clear of its box plays, a second pauses, and neither frames.
         ui::set_playhead(&window, 2.0);
         common::settle();
         assert!(
             !ui::cut_zoom_hand::framed_boxes(
                 &ui::window_preview::newest_review_cut(),
-                ui::cut_lane::paste_line(),
+                ui::cut_paste_line::paste_line(),
                 (w, h)
             )
             .is_empty(),
@@ -173,7 +190,7 @@ fn sec_05_cut_a_click_on_the_preview_plays_and_a_drag_draws_by_real_input() {
         );
         // ...and a click INSIDE the zoom's box is the same click: it plays and pauses, and takes nothing in hand.
         let fit = ui::cut_preview_frame::fit_size_of(ui::PREVIEW_PANEL_W, ui::PREVIEW_PANEL_H);
-        let line_at = ui::cut_lane::paste_line();
+        let line_at = ui::cut_paste_line::paste_line();
         let (_, zoom_box) =
             ui::cut_zoom_hand::framed_boxes(&ui::window_preview::newest_review_cut(), line_at, fit)
                 [0];

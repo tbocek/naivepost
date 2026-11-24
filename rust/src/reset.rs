@@ -30,7 +30,7 @@ pub fn plan(tree: &Tree, page: Page) -> Vec<PathBuf> {
             tree.prepare_dir(),
             tree.stems_dir(),
             dir.join("cache/waves"),
-            dir.join("cache/edges"),
+            tree.edges_dir(),
         ],
         // The red line (`cut/line.json`) is where the page stands, not a result; the page writes it again at once.
         Page::Cut => vec![tree.cut_json(), dir.join("cut/cut.log.json")],

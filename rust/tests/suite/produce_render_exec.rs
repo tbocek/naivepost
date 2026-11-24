@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use naivepost::cut::{Cut, Fx, Lane, Seg};
+use naivepost::cut::{Cut, Fx, Seg};
 use naivepost::layout::Tree;
 use naivepost::narration::Entry;
 use naivepost::produce_exec as exec;
@@ -114,7 +114,6 @@ fn answer_every_number(
 
 /// THE Materials constructor. Never build one inline in a test: one door, nothing to mangle.
 fn mats<'a>(
-    lanes: &'a [Lane],
     cues: exec::Cues,
     wav_of: &'a dyn Fn(&Entry) -> Option<PathBuf>,
     wav_seconds: &'a dyn Fn(&Entry) -> Option<f64>,
@@ -122,13 +121,12 @@ fn mats<'a>(
     exec::Materials {
         exists: &missing_is_gone,
         fx_for: &no_fx,
-        lanes,
         src_shape: (1920, 1080),
         wav_of,
         source_file: &any_source,
         on_recording: true,
         footage_left: &naivepost::produce_render::unknown_footage,
-        filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+        filmed_runs: &[],
         base_of: &|_seg| String::new(),
         wav_seconds,
         cues,
@@ -264,7 +262,7 @@ fn run_over(
     voice: &str,
 ) -> (Tree, flow::Run) {
     let (_root, tree) = common::tree_in(tag);
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut_of(segs)),
         &tree,
         lines,
@@ -287,7 +285,7 @@ fn f5_2_s1_the_run_clears_the_scratch_folder() {
     std::fs::write(scratch.join("old-a.mp4"), b"x").unwrap();
     std::fs::write(scratch.join("old-b.mp4"), b"y").unwrap();
     assert_eq!(
-        exec::clear_scratch(&scratch),
+        naivepost::produce_render::clear_scratch(&scratch),
         Ok(2),
         "both files are removed"
     );
@@ -296,17 +294,10 @@ fn f5_2_s1_the_run_clears_the_scratch_folder() {
         "the folder stays: the render writes into it seconds later"
     );
     assert_eq!(
-        exec::clear_scratch(&scratch),
+        naivepost::produce_render::clear_scratch(&scratch),
         Ok(0),
         "an empty folder has nothing to clear"
     );
-    let never = scratch.join("never-existed");
-    assert_eq!(
-        exec::clear_scratch(&never),
-        Ok(0),
-        "a missing folder is made, not an error"
-    );
-    assert!(never.is_dir());
 }
 
 // ---- S2 -----------------------------------------------------------------------------------------
@@ -329,7 +320,7 @@ fn f5_2_s2_captions_only_speaks_nothing_and_warns_when_no_track() {
     spy.run(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
         None,
     );
     assert!(
@@ -360,7 +351,7 @@ fn f5_2_s2_captions_only_speaks_nothing_and_warns_when_no_track() {
     spy2.run(
         &run2,
         &tree2,
-        &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
         None,
     );
     assert!(
@@ -390,7 +381,7 @@ fn f5_2_s2_a_line_with_no_wav_is_spoken_and_the_job_line_counts_up() {
     spy.run(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &has_one_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &has_one_wav, &seconds_2_5),
         None,
     );
     let spoken = spy.spoken_vec();
@@ -426,7 +417,7 @@ fn f5_2_s3_a_missing_insert_is_skipped_and_named() {
     spy.run(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
         None,
     );
     assert!(
@@ -475,7 +466,7 @@ fn f5_2_s4_final_srt_lands_in_the_scratch_folder() {
     spy.run(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
         None,
     );
     let written = std::fs::read_to_string(&stale).expect("final.srt is written in produce/clips");
@@ -512,7 +503,7 @@ fn f5_2_s5_every_clip_gets_its_own_encode_command_logged_before_it_runs() {
     spy.run(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
         None,
     );
     let held = spy.argv.clone();
@@ -567,7 +558,7 @@ fn f5_2_s5_every_clip_gets_its_own_encode_command_logged_before_it_runs() {
 fn f5_2_s5_the_narration_sits_at_the_game_volume() {
     let game_volume = Produce::default().game_volume;
     assert_eq!(game_volume, 0.22, "P.policy.gameVolume is 0.22 (§10)");
-    let row = naivepost::params::produce()
+    let row = crate::common::params::produce()
         .into_iter()
         .find(|r| r.id == "P.policy.gameVolume")
         .expect("P.policy.gameVolume is catalogued");
@@ -587,7 +578,7 @@ fn f5_2_s5_the_narration_sits_at_the_game_volume() {
     spy.run(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &take_of, &seconds_2_5),
+        &mats(exec::Cues::default(), &take_of, &seconds_2_5),
         None,
     );
     let held = spy.argv.borrow();
@@ -637,7 +628,7 @@ fn f5_2_s6_join_is_a_stream_copy() {
     spy.run(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
         None,
     );
     assert_eq!(
@@ -738,7 +729,7 @@ fn f5_2_s5_a_probed_clip_at_another_size_is_named() {
     let script = fake_ffprobe("mismatch", &[("c001_*", (1280, 720))], (1920, 1080));
     std::env::set_var("NAIVEPOST_FFPROBE", &script);
     let spy = Spy::new();
-    let mut materials = mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5);
+    let mut materials = mats(exec::Cues::default(), &no_wav, &seconds_2_5);
     // The door the page hands the walk IS the program's door, so the walk really spawns ffprobe.
     materials.probe = &naivepost::produce_probe::size_of;
     spy.run(&run, &tree, &materials, None);
@@ -788,7 +779,7 @@ fn f5_2_s5_a_clip_that_cannot_be_probed_claims_nothing() {
     std::fs::set_permissions(&dead, PermissionsExt::from_mode(0o755)).expect("it runs");
     std::env::set_var("NAIVEPOST_FFPROBE", &dead);
     let spy = Spy::new();
-    let mut materials = mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5);
+    let mut materials = mats(exec::Cues::default(), &no_wav, &seconds_2_5);
     // The program's own door again, so "no ffprobe" is measured by a probe that really cannot answer — not
     // by a closure handed a `None`. (This case must set the seam itself: cargo runs the tests in this binary
     // on parallel threads, so it cannot inherit another case's pointing.)
@@ -824,7 +815,7 @@ fn f5_2_s7_translation_is_asked_after_every_encode() {
     spy.run(
         &run,
         &tree,
-        &mats(&[], cues.clone(), &no_wav, &seconds_2_5),
+        &mats(cues.clone(), &no_wav, &seconds_2_5),
         None,
     );
     let steps = spy.steps();
@@ -883,7 +874,6 @@ fn zoom_fx(t: f64, dur: f64) -> Fx {
 /// does it: a per-test local cannot outlive the borrow `Materials` holds, and this is scratch that dies
 /// with the test binary.
 fn mats_with_fx<'a>(cues: exec::Cues, fx: Vec<Fx>) -> exec::Materials<'a> {
-    static LANES: &[Lane] = &[];
     let boxed: &'static Vec<Fx> = Box::leak(Box::new(fx));
     let fx_for: &'static dyn Fn(&Seg) -> Vec<Fx> =
         Box::leak(Box::new(move |_seg: &Seg| boxed.clone()));
@@ -892,13 +882,12 @@ fn mats_with_fx<'a>(cues: exec::Cues, fx: Vec<Fx>) -> exec::Materials<'a> {
     exec::Materials {
         exists: &missing_is_gone,
         fx_for,
-        lanes: LANES,
         src_shape: (1920, 1080),
         wav_of,
         source_file: &any_source,
         on_recording: true,
         footage_left: &naivepost::produce_render::unknown_footage,
-        filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+        filmed_runs: &[],
         base_of: &|_seg| String::new(),
         wav_seconds,
         cues,
@@ -986,7 +975,7 @@ impl Press {
             &tree.narration_json(),
         )
         .expect("narration.json");
-        let run = flow::snapshot(
+        let run = crate::common::produce_run(
             None,
             &tree,
             naivepost::narration::lines_to_speak(&lines),
@@ -1317,7 +1306,7 @@ fn f5_2_s8_the_mux_carries_the_loudnorm_and_the_container_tracks() {
     spy.run(
         &run,
         &tree,
-        &mats(&[], cues.clone(), &no_wav, &seconds_2_5),
+        &mats(cues.clone(), &no_wav, &seconds_2_5),
         None,
     );
     let mux = spy.last_with("loudnorm");
@@ -1356,7 +1345,7 @@ fn f5_2_s8_the_mux_carries_the_loudnorm_and_the_container_tracks() {
     spy2.run(
         &run2,
         &tree2,
-        &mats(&[], cues.clone(), &no_wav, &seconds_2_5),
+        &mats(cues.clone(), &no_wav, &seconds_2_5),
         None,
     );
     let mux2 = spy2.last_with("loudnorm");
@@ -1394,7 +1383,7 @@ fn f5_2_s8_the_mux_reads_every_track_sheet_it_names() {
     let made = spy.run(
         &run,
         &tree,
-        &mats(&[], cues.clone(), &no_wav, &seconds_2_5),
+        &mats(cues.clone(), &no_wav, &seconds_2_5),
         None,
     );
     assert!(made.ok, "{made:?}");
@@ -1442,7 +1431,7 @@ fn f5_2_s9_sidecars_exist_per_language_and_each_is_logged() {
     spy.run(
         &run,
         &tree,
-        &mats(&[], cues.clone(), &no_wav, &seconds_2_5),
+        &mats(cues.clone(), &no_wav, &seconds_2_5),
         None,
     );
     assert!(
@@ -1480,7 +1469,7 @@ fn f5_2_s10_a_stop_at_any_checkpoint_ends_the_run_without_the_stamp() {
     let made = between.run(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
         Some(2),
     );
     assert!(made.stopped);
@@ -1492,7 +1481,7 @@ fn f5_2_s10_a_stop_at_any_checkpoint_ends_the_run_without_the_stamp() {
     let made = spy.run(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
         Some(3),
     );
     assert!(made.stopped, "the report says stopped");
@@ -1511,7 +1500,7 @@ fn f5_2_s10_a_stop_at_any_checkpoint_ends_the_run_without_the_stamp() {
     let made2 = spy2.run(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
         Some(4),
     );
     assert!(made2.stopped, "stopped again, later in the run");
@@ -1542,7 +1531,7 @@ fn f5_2_a_clean_run_reports_its_file_seconds_and_size() {
     let made = spy.run(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
         None,
     );
     assert!(made.ok, "a run whose mux finished is ok: {:?}", made);
@@ -1590,7 +1579,7 @@ fn f5_2_a_clean_run_reports_its_file_seconds_and_size() {
 /// A Run over these narration lines, built through `snapshot` like the page builds it.
 fn run_with_lines(tag: &str, lines: Vec<Entry>) -> (Tree, flow::Run) {
     let (_root, tree) = common::tree_in(tag);
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut_of(vec![common::seg(0.0, 10.0)])),
         &tree,
         lines,
@@ -1614,7 +1603,7 @@ fn f5_2_s2_the_render_speaks_the_lines_that_exist() {
     let plan = exec::speech_plan(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
         true,
     );
     assert!(
@@ -1632,7 +1621,7 @@ fn f5_2_s2_the_render_speaks_the_lines_that_exist() {
     let plan = exec::speech_plan(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &no_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
         true,
     );
     let asked: Vec<&str> = plan.iter().map(|to| to.text.as_str()).collect();
@@ -1660,7 +1649,7 @@ fn f5_2_s2_a_blank_line_is_never_spoken() {
     let plan = exec::speech_plan(
         &run,
         &tree,
-        &mats(&[], exec::Cues::default(), &has_one_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &has_one_wav, &seconds_2_5),
         true,
     );
     let asked: Vec<&str> = plan.iter().map(|to| to.text.as_str()).collect();
@@ -1712,12 +1701,11 @@ fn f5_2_s5_a_footage_clip_is_cut_from_its_own_recording() {
     let snap = naivepost::ui::produce_snapshot::gather(
         &tree,
         &cut,
-        &Default::default(),
         &project,
         &recordings,
         Default::default(),
     );
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut),
         &tree,
         vec![],
@@ -1875,12 +1863,11 @@ fn f5_2_s5_each_scene_is_cut_from_its_own_camera() {
     let snap = naivepost::ui::produce_snapshot::gather(
         &tree,
         &cut,
-        &Default::default(),
         &project,
         &recordings,
         Default::default(),
     );
-    let run = flow::snapshot(
+    let run = crate::common::produce_run(
         Some(cut),
         &tree,
         vec![],
@@ -1938,67 +1925,99 @@ fn f5_2_s5_each_scene_is_cut_from_its_own_camera() {
     );
 }
 
-/// f5_2_s5_a_heard_lane_is_mixed_into_the_bed — §S5's "lane bed": a separate recording running under the clip (a
-/// lapel microphone) is an input of the clip's encode, read from the second it is at when the clip starts, and is
-/// mixed with the clip's own sound before the gain cues and the dips. The first rewrite planned the mix and handed
-/// ffmpeg nothing to mix, and ffmpeg refused every clip that heard a lane.
+/// F5.2 S6: a ⏹ that ends the encoder is a stop, not the encoder's failure, at every tool step (an encode, the join,
+/// the mux); an encoder that dies with no ⏹ is still the failure. First rewrite: a stop during an encode ended the
+/// run with "production failed".
 #[test]
-fn f5_2_s5_a_heard_lane_is_mixed_into_the_bed() {
+fn f5_2_s6_a_stop_that_ends_the_encoder_is_a_stop() {
+    for (tag, dies_at) in [("stop-encode", 0usize), ("stop-join", 2), ("stop-mux", 3)] {
+        for pressed in [true, false] {
+            let (tree, run) = run_over(
+                tag,
+                vec![common::seg(0.0, 10.0), common::seg(10.0, 20.0)],
+                vec![],
+                Default::default(),
+                "",
+            );
+            let stopped = Rc::new(std::cell::Cell::new(false));
+            let spawned = Rc::new(std::cell::Cell::new(0usize));
+            let (stop_asked, stop_set) = (stopped.clone(), stopped.clone());
+            let made = exec::run_render(
+                &run,
+                &tree,
+                &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
+                |_line| {},
+                |_line| Ok(()),
+                move |_at, _which| !stop_asked.get(),
+                move |command: &exec::Command| {
+                    let n = spawned.get();
+                    spawned.set(n + 1);
+                    if n == dies_at {
+                        // ⏹ ends the child; with no ⏹ it died on its own.
+                        stop_set.set(pressed);
+                        return Err("ffmpeg exited with signal 9".to_string());
+                    }
+                    if let Some(out) = command.argv.last() {
+                        let path = Path::new(out);
+                        if let Some(dir) = path.parent() {
+                            let _ = std::fs::create_dir_all(dir);
+                        }
+                        let _ = std::fs::write(path, b"a rendered file");
+                    }
+                    Ok(())
+                },
+            );
+            let ending = flow::finish(&flow::Halves {
+                words_ok: true,
+                words_reason: None,
+                render_ok: made.ok,
+                tag_ok: made.tag_ok,
+                stopped: made.stopped,
+                seconds: made.seconds,
+                size: made.size.clone(),
+            });
+            if pressed {
+                assert!(made.stopped, "{tag}: a ⏹ is a stop");
+                assert_eq!(ending.status, render::stopped_log(), "{tag}");
+            } else {
+                assert!(!made.stopped && !made.ok, "{tag}: no ⏹ is a failure");
+                assert_eq!(ending.status, render::failure_log(), "{tag}");
+            }
+        }
+    }
+}
+
+/// F5.2 S4: a full render takes out the sidecars of languages it no longer carries, as ▶ on the languages alone
+/// does; the session's own sheet stays. First rewrite: an unticked language's `final.fr.srt` stood on.
+#[test]
+fn f5_2_s4_a_full_render_takes_out_unticked_languages() {
     let (tree, run) = run_over(
-        "s5-lane",
-        vec![common::seg(10.0, 20.0)],
+        "s4-unticked",
+        vec![common::seg(0.0, 10.0)],
         vec![],
         Default::default(),
         "",
     );
-    let lanes = [Lane {
-        name: "mic".into(),
-        src: "project:sources/mic.wav".into(),
-        at: 4.0,
-        off: 1.5,
-        dur: 100.0,
-    }];
+    let video = tree.final_video("mp4");
+    let dir = video.parent().expect("the produce folder").to_path_buf();
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["final.fr.srt", "final.fr.vtt", "final.other.srt"] {
+        std::fs::write(dir.join(name), b"1\n00:00:00,000 --> 00:00:01,000\nhi\n").unwrap();
+    }
     let spy = Spy::new();
     spy.run(
         &run,
         &tree,
-        &mats(&lanes, exec::Cues::default(), &no_wav, &seconds_2_5),
+        &mats(exec::Cues::default(), &no_wav, &seconds_2_5),
         None,
     );
-    let held = spy.argv.borrow();
-    let (_, encode) = held
-        .iter()
-        .find(|(step, _)| step == "clip")
-        .expect("the clip's encode");
-    let mic = tree.dir().join("sources/mic.wav").display().to_string();
-    let input = encode
-        .iter()
-        .position(|a| a == &mic)
-        .expect("the lane's own file, resolved against the project, is an input");
-    assert_eq!(
-        &encode[input - 3..input],
-        &["-ss", "7.500", "-i"],
-        "read from 7.5 s in: the clip starts 6 s after the lane, which starts 1.5 s into its file: {encode:?}"
-    );
-    let index = encode[..input - 1].iter().filter(|a| *a == "-i").count();
-    let graph = encode
-        .iter()
-        .skip_while(|a| *a != "-filter_complex")
-        .nth(1)
-        .expect("a filter graph");
     assert!(
-        graph.contains(&format!("[{index}:a]aformat="))
-            // Frame-exact clips: the clip's own sound starts on the picture's first frame, then joins as `[own]`.
-            && graph.contains("[0:a]aresample=async=1:first_pts=0[own]")
-            && graph.contains("[own][ln0]amix=inputs=2:duration=first:normalize=0[bed]"),
-        "the lane joins the clip's own sound by its label: {graph}"
+        !dir.join("final.fr.srt").exists(),
+        "French is not ticked: its sheet goes"
     );
+    assert!(!dir.join("final.fr.vtt").exists(), "and its web copy");
     assert!(
-        graph.contains("[bed]alimiter="),
-        "and what follows acts on the whole bed: {graph}"
-    );
-    assert!(
-        !graph.contains("afade="),
-        "a clip with no seam where its sound rejoins the picture is not dipped: {graph}"
+        dir.join("final.other.srt").exists(),
+        "a sheet no known language names stays"
     );
 }

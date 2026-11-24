@@ -250,7 +250,6 @@ pub fn after_press(window: &adw::ApplicationWindow, pressed: &Press) {
         }
         Press::Paused => {
             play_back::halt();
-            crate::lane_hear::halt_all();
         }
         Press::SwitchedToRecording { .. } | Press::NoFootage => {}
     }

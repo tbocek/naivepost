@@ -1,4 +1,4 @@
-// §07-narrate#4-parameters-used — spec/07-narrate.md §4, checked against naivepost::params::narrate() and the
+// §07-narrate#4-parameters-used — spec/07-narrate.md §4, checked against crate::common::params::narrate() and the
 // owners of every value it names.
 //
 // §4 is a list of ids rather than of numbers, so what these tests pin is that the two cannot drift: every id §4
@@ -7,6 +7,7 @@
 // nothing behind it is caught here rather than shipping. Same shape as §06-effects#6's tests.
 
 use crate::common;
+use crate::common::params;
 use common::seg;
 use naivepost::narrate_data::{self, Take};
 use naivepost::narrate_pass as pass;
@@ -14,13 +15,12 @@ use naivepost::narrate_preview as preview;
 use naivepost::narrate_screen as screen;
 use naivepost::narrate_tts as tts;
 use naivepost::narration::{self, Entry};
-use naivepost::params;
 use naivepost::shell;
 use naivepost::textfmt::SessionLine;
 use naivepost::voice_ref;
 
 fn narrate_rows() -> Vec<params::Param> {
-    naivepost::params_narrate::rows()
+    crate::common::params_narrate::rows()
 }
 
 /// Every id the catalogue carries, from all four sections: what a row's home is when §10 puts it in another
@@ -30,7 +30,7 @@ fn all_sections() -> Vec<String> {
         .into_iter()
         .chain(params::cut())
         .chain(params::effects())
-        .chain(naivepost::params_narrate::rows())
+        .chain(crate::common::params_narrate::rows())
         .map(|param| param.id.to_string())
         .collect()
 }

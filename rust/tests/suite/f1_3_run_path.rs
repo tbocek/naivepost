@@ -70,10 +70,6 @@ static ENV: Mutex<()> = Mutex::new(());
 /// at this scene's fake and this scene's stub tools, and the requests that fake answered.
 struct Scene {
     root: PathBuf,
-    /// The address this scene's fake answers: `conf.audio_server` is set to it, which is the only reason
-    /// a scene needs its port remembered at all.
-    #[allow(dead_code)]
-    url: String,
     tools: PathBuf,
     seen: Arc<Mutex<Vec<Seen>>>,
     /// What THIS scene's fake answers with, and how many pieces it has handed out. Per scene rather than
@@ -136,7 +132,6 @@ impl Scene {
         settings::save(&paths, &conf).expect("the conf is written");
         Scene {
             root,
-            url,
             tools,
             seen,
             fakes,
@@ -214,6 +209,7 @@ impl Scene {
             sound_off: false,
             sound_from: Vec::new(),
             group: String::new(),
+            clip: false,
         };
         naivepost::project::save(
             &Project {
@@ -315,20 +311,6 @@ impl Scene {
                 }
             })
             .collect()
-    }
-
-    /// Wait until this fake has answered `count` requests: the recording happens on the connection's
-    /// own thread, so a reply can return before its entry is in the list. Bounded, never a bare sleep.
-    #[allow(dead_code)] // the walk is synchronous, so no test needs it today; the fake still records async
-    fn wait_until(&self, count: usize) -> Vec<Seen> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            let seen = self.mine();
-            if seen.len() >= count || std::time::Instant::now() > deadline {
-                return seen;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
     }
 }
 
@@ -466,24 +448,6 @@ fn fake_audio() -> (String, u16, Arc<Mutex<Vec<Seen>>>) {
         }
     });
     (format!("http://127.0.0.1:{port}"), port, seen)
-}
-
-/// Two voices, wide enough apart that §F1.3 S6 makes two segments, and long enough each to be an
-/// anchor voice on the 90 s rung (`diarize::ANCHOR_MIN_SECONDS`). Kept as text so a test can name the
-/// shape it is being served; the fake's live ordinary answer is `diar_reply`.
-#[allow(dead_code)] // the shape these tests describe, spelled out where a reader can see it
-const TURNS: &str = r#"{"turns":[{"start_sample":1600,"end_sample":80000,"speaker_id":0},{"start_sample":120000,"end_sample":200000,"speaker_id":1}]}"#;
-
-/// Diarization's answer with ONE voice heard across the whole window (`from..to`), which is what
-/// crowds a small window out: the anchor takes `anchor_per(window)` = min(12, window/4) seconds, so in
-/// a 25 s rung one voice eats 6.25 s and leaves 17.75 s — fine — while in a 10 s rung the same voice is
-/// the whole window. `diar_window_ask` moves each reply onto the recording's clock, so the fake answers
-/// in seconds relative to the window it was asked about.
-#[allow(dead_code)] // documents the single-voice shape the ladder arithmetic is explained with
-fn diar_spanning(from: f64, to: f64) -> String {
-    let start = (from * 16_000.0) as u64;
-    let end = (to * 16_000.0) as u64;
-    format!("{{\"turns\":[{{\"start_sample\":{start},\"end_sample\":{end},\"speaker_id\":0}}]}}")
 }
 
 /// One chunk's text and word times, in that chunk's OWN seconds: `asr::shift` moves them by the
@@ -748,12 +712,6 @@ impl Scene {
             .lock()
             .expect("the reply log lock")
             .clone()
-    }
-
-    /// How many diarization requests this scene's fake answered.
-    #[allow(dead_code)] // the count is `diar_record().len()` today; kept as the request-side twin of it
-    fn diar_asks(&self) -> usize {
-        self.fakes.diar_asks.load(Ordering::SeqCst)
     }
 
     fn payload_for(&self, answer: &'static str) -> String {
@@ -1137,7 +1095,7 @@ fn f1_11_s1_a_prepare_press_leaves_a_wave_cache_behind() {
 
     assert!(
         log.iter()
-            .any(|line| line.starts_with(">>> envelope: measuring lecture")),
+            .any(|line| line == &naivepost::wave_build::measuring_log("lecture")),
         "the walk announced the measurement: {log:?}"
     );
     assert!(tree.wave(LANE).exists(), "the press left a wave cache");
@@ -1714,7 +1672,7 @@ fn f1_4_s1_an_out_of_memory_answer_halves_the_limit_and_retries() {
     let first = asr::halve(LANE, asr::chunk_limit(QWEN_ASR));
     assert_eq!(
         first.log.as_deref(),
-        Some("!!! [lecture] ASR: no room for that much audio -- trying 30 s at a time"),
+        Some(">>> [lecture] ASR: no room for that much audio -- trying 30 s at a time"),
         "the sentence the run is meant to say out loud: {first:?}"
     );
     // The halving line reaches the run's log: `transcribe_asr` hands `Outcome.logs` to the walk's sink,
@@ -2038,7 +1996,7 @@ fn f1_4_s1_the_halving_is_said_by_a_walk() {
         .expect("a halving has a line");
     assert_eq!(
         halved,
-        "!!! [lecture] ASR: no room for that much audio -- trying 30 s at a time"
+        ">>> [lecture] ASR: no room for that much audio -- trying 30 s at a time"
     );
     assert!(
         said.contains("no room for that much audio"),

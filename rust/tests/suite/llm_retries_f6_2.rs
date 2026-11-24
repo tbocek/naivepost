@@ -14,10 +14,9 @@
 use std::cell::Cell;
 use std::collections::VecDeque;
 
-use naivepost::degraded;
+use crate::common::params;
 use naivepost::exchanges::Part;
 use naivepost::llm_retry as retry;
-use naivepost::params;
 use naivepost::roles;
 
 const ITEM: &str = "F6.2";
@@ -86,7 +85,7 @@ fn f6_2_s1_transport_death_words_are_matched_whole() {
         "the server answered 500: internal server error"
     ));
     assert!(
-        !retry::went_away("", Some(500), "internal server error"),
+        !retry::device_failure(Some(500), "internal server error"),
         "a status alone is not a death"
     );
     // And a port in an address is not a status — otherwise every connection failure would read as one the
@@ -95,10 +94,8 @@ fn f6_2_s1_transport_death_words_are_matched_whole() {
         retry::status_of("dial tcp 127.0.0.1:8731: connect: connection refused"),
         None
     );
-    assert!(retry::went_away(
-        "dial tcp 127.0.0.1:8731: connect: connection refused",
-        None,
-        ""
+    assert!(retry::transport_death(
+        "dial tcp 127.0.0.1:8731: connect: connection refused"
     ));
 }
 
@@ -135,10 +132,6 @@ fn f6_2_s1_a_urls_own_message_is_not_read_as_a_status() {
     assert!(
         retry::transport_death(DEATH),
         "§3 lists this wording as a death: {DEATH}"
-    );
-    assert!(
-        retry::went_away(DEATH, None, ""),
-        "and the door asks it the same question"
     );
 }
 
@@ -196,10 +189,10 @@ fn f6_2_s1_the_ladder_and_its_log() {
     // §3's line byte for byte — ASCII `--`, one-based count, the total from the ladder's length.
     assert_eq!(
         retry::gone_log("narrate", "connection reset by peer", 5, 0),
-        "!!! narrate: the server went away mid-call (connection reset by peer) -- waiting 5 s and asking again (1 of 5)"
+        ">>> narrate: the server went away mid-call (connection reset by peer) -- waiting 5 s and asking again (1 of 5)"
     );
     let last = retry::gone_log("publish", "EOF", 240, 4);
-    assert_eq!(last, "!!! publish: the server went away mid-call (EOF) -- waiting 4 min and asking again (5 of 5)");
+    assert_eq!(last, ">>> publish: the server went away mid-call (EOF) -- waiting 4 min and asking again (5 of 5)");
     assert!(
         last.contains(&format!("(5 of {})", retry::BACKOFF_SECONDS.len())),
         "{last}"
@@ -219,24 +212,25 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
     // ⏹ pressed during a wait: the run ends there rather than sleeping through eight minutes of dead button.
     let waits = std::cell::RefCell::new(Vec::new());
     let calls = Cell::new(0);
-    let run = retry::run::<(), Failure>(
+    let run = retry::run_saying::<(), Failure>(
         "narrate",
         &mut || {
             calls.set(calls.get() + 1);
             Err(Failure("connection reset by peer"))
-        },
-        // The first wait is granted; during it the user stops the run.
+        }, // The first wait is granted; during it the user stops the run (the stop lands once the wait began: a stop
+        // already down when the failure is read says no wait at all, 2026-11-21).
         &|seconds| {
             waits.borrow_mut().push(seconds);
             true
         },
-        &|| true,
+        &|| !waits.borrow().is_empty(),
         &died_by_words(),
+        &|_| {},
     );
     assert!(
         run.stopped,
         "the caller must not report this as a server failure: {}",
-        run.joined()
+        run.logs.join("\n")
     );
     assert_eq!(run.answer, None);
     assert_eq!(
@@ -246,20 +240,21 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
     );
     // The wait was *asked for*, with the ladder's first value — the module never sleeps, so this is the proof.
     assert_eq!(*waits.borrow(), vec![retry::BACKOFF_SECONDS[0]]);
-    assert_eq!(run.logs.len(), 1, "{}", run.joined());
+    assert_eq!(run.logs.len(), 1, "{}", run.logs.join("\n"));
     assert!(
-        run.logs[0].starts_with("!!! narrate: the server went away mid-call"),
+        run.logs[0].starts_with(">>> narrate: the server went away mid-call"),
         "{}",
-        run.joined()
+        run.logs.join("\n")
     );
 
     // Or the sleep itself reports the stop (the real one returns false when the context is done).
-    let stopped = retry::run::<(), Failure>(
+    let stopped = retry::run_saying::<(), Failure>(
         "narrate",
         &mut || Err(Failure("broken pipe")),
         &|_| false,
         &|| false,
         &died_by_words(),
+        &|_| {},
     );
     assert!(stopped.stopped);
     assert_eq!(stopped.failures, 1);
@@ -277,7 +272,7 @@ fn f6_2_s2_anything_else_is_asked_again_once_after_2_s() {
     assert_eq!(retry::wait_seconds(false, 2), None);
 
     let calls = Cell::new(0);
-    let run = retry::run::<(), Failure>(
+    let run = retry::run_saying::<(), Failure>(
         "suggest",
         &mut || {
             calls.set(calls.get() + 1);
@@ -286,14 +281,23 @@ fn f6_2_s2_anything_else_is_asked_again_once_after_2_s() {
         &|_| true,
         &|| false,
         &died_by_words(),
+        &|_| {},
     );
     assert_eq!(run.answer, None, "the step fails");
-    assert!(!run.stopped, "a failure is not a stop: {}", run.joined());
+    assert!(
+        !run.stopped,
+        "a failure is not a stop: {}",
+        run.logs.join("\n")
+    );
     assert_eq!(calls.get(), 2, "one retry, first failure only");
     assert_eq!(run.failures, 2);
     // Only the short line — no death was claimed for a server that answered.
-    assert_eq!(run.logs.len(), 1, "{}", run.joined());
-    assert!(!run.joined().contains("went away"), "{}", run.joined());
+    assert_eq!(run.logs.len(), 1, "{}", run.logs.join("\n"));
+    assert!(
+        !run.logs.join("\n").contains("went away"),
+        "{}",
+        run.logs.join("\n")
+    );
 }
 
 #[test]
@@ -310,7 +314,7 @@ fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
         Ok(()),
     ]);
     let waits = std::cell::RefCell::new(Vec::new());
-    let run = retry::run::<(), Failure>(
+    let run = retry::run_saying::<(), Failure>(
         "narrate",
         &mut || {
             seen.borrow_mut().push(arguments);
@@ -322,6 +326,7 @@ fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
         },
         &|| false,
         &died_by_words(),
+        &|_| {},
     );
     assert_eq!(run.answer, Some(()));
     assert_eq!(run.failures, 2);
@@ -336,26 +341,33 @@ fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
     let deaths: Vec<&String> = run
         .logs
         .iter()
-        .filter(|line| line.starts_with("!!!"))
+        .filter(|line| line.contains("the server went away mid-call"))
         .collect();
-    assert_eq!(deaths.len(), 2, "{}", run.joined());
+    assert_eq!(deaths.len(), 2, "{}", run.logs.join("\n"));
+    // A retry the app makes by itself is no error: plain, not red (§03 §1).
+    assert!(
+        deaths.iter().all(|line| line.starts_with(">>>")),
+        "{}",
+        run.logs.join("\n")
+    );
     assert!(
         deaths[0].contains("(1 of 5)") && deaths[1].contains("(2 of 5)"),
         "{}",
-        run.joined()
+        run.logs.join("\n")
     );
 
     // A call that answers first asks once and logs nothing: no waiting, no apology.
-    let quiet = retry::run::<(), Failure>(
+    let quiet = retry::run_saying::<(), Failure>(
         "narrate",
         &mut || Ok(()),
         &|_| true,
         &|| false,
         &died_by_words(),
+        &|_| {},
     );
     assert_eq!(quiet.answer, Some(()));
     assert_eq!(quiet.failures, 0);
-    assert!(quiet.logs.is_empty(), "{}", quiet.joined());
+    assert!(quiet.logs.is_empty(), "{}", quiet.logs.join("\n"));
 }
 
 // ---- s3: the 5xx that names a device -------------------------------------------------
@@ -369,11 +381,7 @@ fn f6_2_s3_a_5xx_naming_a_device_backs_off() {
         Some(500),
         "CUDA error: out of memory"
     ));
-    let died = retry::went_away(
-        "the server answered 500",
-        Some(500),
-        "CUDA error: out of memory",
-    );
+    let died = retry::device_failure(Some(500), "CUDA error: out of memory");
     assert!(died, "a device failure backs off like a transport death");
     assert_eq!(
         retry::wait_seconds(died, 0),
@@ -383,18 +391,9 @@ fn f6_2_s3_a_5xx_naming_a_device_backs_off() {
 
     // A 4xx never qualifies: that is the request's fault and no wait changes what the server objects to.
     assert!(!retry::device_failure(Some(400), "out of memory"));
-    assert!(!retry::went_away(
-        "the server answered 400",
-        Some(400),
-        "out of memory"
-    ));
     // A 5xx that says nothing of the kind is still just an answer — one short retry, first failure only.
     assert!(!retry::device_failure(Some(500), "internal server error"));
-    let plain = retry::went_away(
-        "the server answered 500",
-        Some(500),
-        "internal server error",
-    );
+    let plain = retry::device_failure(Some(500), "internal server error");
     assert!(!plain);
     assert_eq!(retry::wait_seconds(plain, 0), Some(retry::RETRY_SECONDS));
     // A 2xx cannot be a device failure either: nothing failed.
@@ -424,49 +423,11 @@ fn f6_2_s3_a_5xx_naming_a_device_backs_off() {
 #[test]
 fn f6_2_s4_content_repair_in_json_mode() {
     assert_eq!(ITEM, "F6.2");
-    // The whole reply was reasoning: a parser would call this "unexpected end of JSON input", the same words it
-    // uses for an answer truncated at the ceiling — and those two want opposite fixes.
+    // The whole reply was reasoning, or no text at all: there is no answer to parse, and the model is told so.
     let reasoning = "Let me think about the cut... I will list every segment</think>";
-    let (kind, problem) = retry::repair(reasoning, "").expect("a repair");
-    assert_eq!(kind, retry::Repair::NoAnswer);
-    assert!(problem.contains("whole reply was reasoning"), "{problem}");
-
-    // No text at all is the same failure. Telling it apart from a truncated answer matters more than the model
-    // can see: one wants a shorter answer, the other wants an answer.
-    let (kind, _) = retry::repair("   \n ", "unexpected end of JSON input").expect("a repair");
-    assert_eq!(
-        kind,
-        retry::Repair::NoAnswer,
-        "empty is no answer, not a truncated one"
-    );
-
-    // A non-empty reply whose parse stopped for want of a tail: the ceiling was hit.
-    let (kind, problem) = retry::repair(
-        "{\"segments\": [{\"start\": 1",
-        "unexpected end of JSON input",
-    )
-    .expect("a repair");
-    assert_eq!(kind, retry::Repair::CutOff);
-    assert_eq!(problem, degraded::CUTOFF_RETRY, "one sentence, one home");
-    assert!(problem.contains("far fewer items"), "{problem}");
-
-    // A real syntax problem wants care, not brevity — telling it to shorten would be the wrong advice.
-    let (kind, problem) =
-        retry::repair("{\"a\":}", "expected value at line 1 column 5").expect("a repair");
-    assert_eq!(kind, retry::Repair::Other);
-    assert!(problem.starts_with("not valid JSON:"), "{problem}");
-
-    // And a reply that parsed is not a problem.
-    assert_eq!(retry::repair("{\"segments\": []}", ""), None);
-    // `cut_off_problem` alone: an empty reply is no_answer's case, and another error is not a cutoff.
-    assert_eq!(
-        retry::cut_off_problem("", "unexpected end of JSON input"),
-        None
-    );
-    assert_eq!(
-        retry::cut_off_problem("{\"a\":1", "trailing characters"),
-        None
-    );
+    assert_eq!(retry::no_answer(reasoning), Some(retry::NO_ANSWER));
+    assert_eq!(retry::no_answer("   \n "), Some(retry::NO_ANSWER));
+    assert_eq!(retry::no_answer("{\"segments\": []}"), None);
 
     // thinkAgain: an empty answer means the thinking budget was spent with no words, so the retry turns it off.
     assert!(!retry::think_again(true, ""), "thinking off for the retry");

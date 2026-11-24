@@ -61,6 +61,8 @@ pub fn press_line_add_below(window: &adw::ApplicationWindow, index: usize) -> St
 
 /// **19** 🗑 remove this line.
 pub fn press_line_remove(window: &adw::ApplicationWindow, index: usize) -> String {
+    // Typed words onto their lines while the rows still number them, before the line goes.
+    crate::ui::narrate_text::pull_boxes(window);
     let s = narrate_page::read_state();
     let Some(entry) = s.entries.get(index) else {
         return narrate_page::say(window, narrate_details::nothing_picked());
@@ -88,6 +90,8 @@ pub fn press_line_remove(window: &adw::ApplicationWindow, index: usize) -> Strin
 
 /// **14** the row's time field, typed.
 pub fn press_line_move(window: &adw::ApplicationWindow, index: usize, typed: &str) -> String {
+    // Typed words onto their lines while the rows still number them, before the order can change.
+    crate::ui::narrate_text::pull_boxes(window);
     let s = narrate_page::read_state();
     let Some(entry) = s.entries.get(index).cloned() else {
         return narrate_page::say(window, narrate_details::nothing_picked());

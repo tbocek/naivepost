@@ -9,12 +9,15 @@ pub const SEAM_REACH_WORDS: usize = 140;
 /// Most words one join may remove. P.machine.seamMaxWords
 pub const SEAM_MAX_WORDS: usize = 40;
 
+/// How much of a removal from BEFORE past [`SEAM_MAX_WORDS`] the take after the join must say again, in order: its
+/// content words (three letters or more) found in AFTER's opening as a common subsequence. A first take abandoned whole
+/// is often longer than 40 words, and it is the one place a long removal is right. Measured 2026-11-22 over every join
+/// of the lecture projects: the eight answers the 40-word ceiling refused were restarts said again at 0.58 to 0.75
+/// (one at 0.31), the 164 joins kept whole scored at most 0.48 (99th percentile 0.38). P.machine.seamSaidAgain
+pub const SEAM_SAID_AGAIN: f64 = 0.55;
+
 /// Most of the words shown that one join may remove. P.machine.seamCeil
 pub const SEAM_CEIL: f64 = 0.6;
-
-pub const SEAM_SNAP_WORDS: usize = 3;
-
-pub const SEAM_NOISE_WORDS: usize = 2;
 
 pub const JOIN_REACH_WORDS: usize = 3;
 
@@ -41,8 +44,6 @@ pub struct Join {
     after: Vec<String>,
     /// Words dropped so far, by side — in order, because "which words" is answered from these.
     dropped: Vec<(Side, usize)>,
-    /// `keep_join`: a whole answer that removes nothing.
-    kept: bool,
 }
 
 impl Join {
@@ -51,7 +52,6 @@ impl Join {
             before: before.iter().map(|word| word.to_string()).collect(),
             after: after.iter().map(|word| word.to_string()).collect(),
             dropped: Vec::new(),
-            kept: false,
         }
     }
 
@@ -97,7 +97,12 @@ impl Join {
         // Asked past the end of the side (across calls) still counts every one asked for.
         let total =
             spoken(&self.get_words(side, asked)) + asked.saturating_sub(self.all(side).len());
-        if total > SEAM_MAX_WORDS {
+        // A removal from BEFORE that AFTER says again is a take abandoned whole: the ceiling is for removals that are
+        // not (first rewrite: a 49-word first take on 10-api, said again from its first words, was refused, and both
+        // takes stayed in the cut).
+        let said_again = side == Side::Before
+            && said_again_share(&self.get_words(side, asked), &self.after) >= SEAM_SAID_AGAIN;
+        if total > SEAM_MAX_WORDS && !said_again {
             return crate::tools::error(&format!(
                 "that is {total} words from the {} side -- one join removes at most \
                  {SEAM_MAX_WORDS}",
@@ -127,14 +132,8 @@ impl Join {
 
     /// `keep_join` — nothing removed here, and a whole answer: the pass is over.
     pub fn keep_join(&mut self) -> String {
-        self.kept = true;
         self.dropped.clear();
         crate::tools::ok(&json!({"kept": true, "removed": 0}))
-    }
-
-    /// Whether `keep_join` was the answer.
-    pub fn kept(&self) -> bool {
-        self.kept
     }
 
     /// `get_words(side, count)` — more words than the brief's [`SEAM_REACH_WORDS`] on either side.
@@ -193,6 +192,40 @@ impl Join {
             Side::After => &self.after,
         }
     }
+}
+
+/// How much of `removed` the take `after` says again: `removed`'s content words (three letters or more, compared bare)
+/// that `after`'s opening holds in the same order, as a share of them. The opening read is twice the removal and 20
+/// words more, room for a restart that rewords.
+pub fn said_again_share(removed: &[String], after: &[String]) -> f64 {
+    let content = |words: &[String]| -> Vec<String> {
+        words
+            .iter()
+            .flat_map(|word| word.split_whitespace())
+            .map(crate::word_list::bare)
+            .filter(|word| word.chars().count() >= 3)
+            .collect()
+    };
+    let gone = content(removed);
+    if gone.is_empty() {
+        return 0.0;
+    }
+    let reach = removed.len() * 2 + 20;
+    let opening = content(&after[..reach.min(after.len())]);
+    // The longest common subsequence: a restart says the same things in the same order.
+    let mut previous = vec![0usize; opening.len() + 1];
+    for word in &gone {
+        let mut row = vec![0usize; opening.len() + 1];
+        for (at, other) in opening.iter().enumerate() {
+            row[at + 1] = if word == other {
+                previous[at] + 1
+            } else {
+                previous[at + 1].max(row[at])
+            };
+        }
+        previous = row;
+    }
+    previous[opening.len()] as f64 / gone.len() as f64
 }
 
 /// How many of these entries are words that were said: an empty one (written out of the fixed text) is not.

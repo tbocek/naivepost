@@ -238,7 +238,13 @@ fn band_rgb(x: f64, y: f64) -> (u8, u8, u8) {
         gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, w, h).expect("surface");
     {
         let cr = gtk::cairo::Context::new(&surface).expect("context");
-        ui::cut_tracks::paint(&cr, &scene, f64::from(w), f64::from(h));
+        ui::cut_tracks::paint_at(
+            &cr,
+            &scene,
+            f64::from(w),
+            f64::from(h),
+            naivepost::ui::cut_tracks::THUMB_DEFAULT_PX,
+        );
     }
     surface.flush();
     let stride = surface.stride();

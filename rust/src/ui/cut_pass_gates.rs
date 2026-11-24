@@ -21,10 +21,6 @@ pub struct CaptionBatch {
     pub calls: Vec<crate::cut_captions::Call>,
 }
 
-/// F3.10's wording — the name the job is called by in the log.
-#[allow(dead_code)]
-pub const SPEEDS_PASS_LABEL: &str = "\u{23e9} Speeds";
-
 /// What the three passes read off the window before they run, so their walks need nothing else from it and can
 /// run on a worker (§03-shell §1, "The window thread never waits"): the policy whose switches gate them, the User
 /// Context their briefs carry, the project folder they ask from, and the sources the captions' words come from.
@@ -47,7 +43,8 @@ pub fn pass_inputs() -> PassInputs {
         policy: crate::ui::window_policy::live_session_policy(),
         context: ui::user_context(),
         tree: ui::narrate_session_tree(),
-        sources: ui::session_sources(),
+        // The talk's recordings: a clip from elsewhere has no words to caption.
+        sources: ui::session_handle().borrow().talk_paths(),
         cameras: camera_names(),
         sync_cameras: sync_cameras(),
     }
@@ -145,24 +142,43 @@ pub struct PassOut {
     pub cut: Option<crate::cut::Cut>,
 }
 
-/// Land one pass's walk on the window: the cut written and recorded as its own undo step (one ↶ takes the whole
-/// pass back), the effects lane redrawn, the sentence on the status line.
-pub fn land_pass(window: &adw::ApplicationWindow, out: &PassOut) {
-    if let Some(cut_) = &out.cut {
-        ui::save_insert_cut(cut_);
-        ui::record_edit(window, cut_);
-        refresh_effects_lane(window);
+/// Land one pass's walk on the window: what it did to `over`, the cut it was asked over, put onto the cut on screen
+/// (`cut_suggest_passes::onto`, 05 F2.14), written and recorded as its own undo step (one ↶ takes the whole pass back),
+/// the effects lane redrawn, the sentence on the status line. A pass whose work would overwrite a hand edit is not
+/// placed: its sentence goes on the status line and once in the log, and is returned.
+pub fn land_pass(
+    window: &adw::ApplicationWindow,
+    over: &crate::cut::Cut,
+    out: &PassOut,
+) -> Option<String> {
+    let mut said = out.said.clone();
+    let mut refused = None;
+    if let Some(left) = &out.cut {
+        match crate::cut_suggest_passes::onto(&ui::newest_review_cut(), over, left) {
+            Ok(cut_) => {
+                ui::save_insert_cut(&cut_);
+                ui::record_edit(window, &cut_);
+                refresh_effects_lane(window);
+            }
+            Err(why) => {
+                ui::log_line(&format!(">>> {why}"));
+                said = why.clone();
+                refused = Some(why);
+            }
+        }
     }
     if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-        status_line.set_text(&out.said);
+        status_line.set_text(&said);
     }
+    refused
 }
 
 /// F3.9 S1–S6: run the captions pass over this window's newest cut and say what happened.
 pub fn run_captions_pass(window: &adw::ApplicationWindow) -> String {
     let inputs = pass_inputs();
-    let out = walk_captions(&inputs, &ui::newest_review_cut());
-    land_pass(window, &out);
+    let over = ui::newest_review_cut();
+    let out = walk_captions(&inputs, &over);
+    land_pass(window, &over, &out);
     out.said
 }
 
@@ -198,10 +214,12 @@ pub fn walk_captions(inputs: &PassInputs, cut_: &crate::cut::Cut) -> PassOut {
             .enumerate()
             .map(|(i, (_, length))| (first + i as u32, length))
             .collect();
+        let numbers: Vec<u32> = clips.iter().map(|(n, _)| *n).collect();
+        let placed_clips = crate::cut_captions::clips_on_the_session(&runs, &numbers);
         let mut accepted: Option<Vec<crate::cut::Fx>> = None;
         for runs_so_far in 1..=2u32 {
             let reply = ask_captions(inputs, &clips, &runs, runs_so_far);
-            match crate::cut_captions::place(&clips, &reply) {
+            match crate::cut_captions::place(&placed_clips, &reply) {
                 crate::cut_captions::Reply::Accepted(fx) => {
                     accepted = Some(fx);
                     break;
@@ -285,9 +303,15 @@ pub fn run_captions_pass_with_reply(
             batch.clips.first().map(|(n, _)| *n).unwrap_or(0),
             batch.clips.last().map(|(n, _)| *n).unwrap_or(0),
         );
+        // The batch names its clips by number and length; where they are is the cut's own kept runs, as the live pass reads them.
+        let numbers: Vec<u32> = batch.clips.iter().map(|(n, _)| *n).collect();
+        let placed_clips = crate::cut_captions::clips_on_the_session(
+            &crate::cut_play::kept_runs(&cut_.segs),
+            &numbers,
+        );
         let mut accepted: Option<Vec<crate::cut::Fx>> = None;
         for runs_so_far in 1..=2u32 {
-            match crate::cut_captions::place(&batch.clips, &batch.calls) {
+            match crate::cut_captions::place(&placed_clips, &batch.calls) {
                 crate::cut_captions::Reply::Accepted(fx) => {
                     accepted = Some(fx);
                     break;

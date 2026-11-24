@@ -63,25 +63,6 @@ pub fn clamp_edge(
     }
 }
 
-/// F2.8 S1: is this a new edge at all? A drag landing back where it started is not an edit and must not push history.
-pub fn trims(
-    segs: &[Seg],
-    index: usize,
-    border: Border,
-    t: f64,
-    rec_start: f64,
-    rec_end: f64,
-) -> bool {
-    let Some(held) = segs.get(index) else {
-        return false;
-    };
-    let now = match border {
-        Border::End => held.e,
-        Border::Start => held.s,
-    };
-    clamp_edge(segs, index, border, t, rec_start, rec_end) != now
-}
-
 /// F2.8 S1 ("picture scrubs live (throttled)"): least time between two scrub seeks, `spec/inventory/cut.md`'s "live scrub throttled 90 ms". No `P.*` id (precedent: `machine.jpegQuality`).
 pub const SCRUB_MS: u64 = 90;
 
@@ -107,29 +88,6 @@ fn is_card(seg: &Seg) -> bool {
 /// §7 (`Inserts are files: never trimmed`): a card has no edge to grab; trimming would edit a file, not the cut. The merge half is [`merge_pair`], which refuses a card partner.
 pub fn trimmable(seg: &Seg) -> bool {
     !is_card(seg)
-}
-
-/// F2.8 S1 ("on release a neighbour within 0.04 s merges (same camera only, never an insert)"): the clip this one has come to touch, or nothing. [`crate::cut_select::MIN_SECONDS`] (`// P.eng.minPieceSeconds`) is a frame or two, not a visible gap, else a hole removed mid-scene would be closed again. A card ([`is_card`], wider than [`crate::cut::Seg::is_insert`]) is refused on both sides: an overwriting card's borders are other clips' own.
-pub fn merge_pair(segs: &[Seg], held: usize) -> Option<usize> {
-    let held_seg = segs.get(held)?;
-    let near = |a: f64, b: f64| (a - b).abs() <= MIN_SECONDS;
-    let pair = segs.iter().enumerate().find(|(other, seg)| {
-        *other != held
-            && !is_card(seg)
-            && seg.cam == held_seg.cam
-            && (near(seg.s, held_seg.e) || near(seg.e, held_seg.s))
-    });
-    if is_card(held_seg) {
-        return None;
-    }
-    pair.map(|(other, _)| other)
-}
-
-/// F2.8 S1: join the pair in place: widen the earlier piece over the neighbour, drop it, and clear the survivor's `split` (a deliberate
-/// Split survives until something joins it). Returns the held index and clips removed; the earlier piece keeps its identity.
-pub fn merge(segs: &mut Vec<Seg>, held: usize) -> Option<(usize, usize)> {
-    let other = merge_pair(segs, held)?;
-    Some(join(segs, held, other))
 }
 
 pub fn merge_at_border(segs: &mut Vec<Seg>, held: usize, border: Border) -> Option<usize> {
@@ -198,11 +156,6 @@ pub fn slide_scene(
         return hi;
     }
     to.clamp(lo, hi)
-}
-
-/// §7 ("one Undo per drag"): push only on the first real move of a hold.
-pub fn pushes_undo(moved: bool, already_pushed: bool) -> bool {
-    moved && !already_pushed
 }
 
 /// F2.8 S1: the tooltip saying a border is grabbable; the reach is [`EDGE_GRAB_PX`] (`// layout.edgeGrabPx`).

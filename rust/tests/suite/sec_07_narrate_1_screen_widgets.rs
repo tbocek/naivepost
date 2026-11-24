@@ -286,7 +286,10 @@ fn round(app: &adw::Application) {
             "\u{ff0d} took the span back out"
         );
         // Under P.eng.takeMinSeconds the seam refuses and the lane keeps what it had.
-        let too_short = (10.0, 10.0 + naivepost::narrate_screen::take_min() - 0.1);
+        let too_short = (
+            10.0,
+            10.0 + naivepost::narrate_screen::TAKE_MIN_SECONDS - 0.1,
+        );
         let said = ui::press_take_add(&window, too_short);
         assert_eq!(
             said,
@@ -395,8 +398,10 @@ fn round(app: &adw::Application) {
         assert!(made.success(), "the test's own source wav was made");
         let folder = ui::narrate_voices::voices_folder();
         let before = naivepost::voices::list_wavs(&folder);
-        let said =
-            ui::narrate_voices::add_voice_file(&window, &source).expect("the copy succeeded");
+        // The chooser's own answer door: the copy runs on a worker and lands back on the page.
+        ui::narrate_voices::answer_chooser(&window, Some(source.clone()));
+        common::settle_workers();
+        let said = common::status_text(&window);
         let after = naivepost::voices::list_wavs(&folder);
         assert_eq!(
             after.len(),
@@ -410,7 +415,8 @@ fn round(app: &adw::Application) {
             "{landed} is a MONO pcm wav (channels == 1)"
         );
         // A second add of the same recording never overwrites.
-        ui::narrate_voices::add_voice_file(&window, &source).expect("the second copy");
+        ui::narrate_voices::answer_chooser(&window, Some(source.clone()));
+        common::settle_workers();
         assert!(
             naivepost::voices::list_wavs(&folder).contains(&"my-take-2-2.wav".to_string()),
             "the next copy counts up"
@@ -1192,7 +1198,10 @@ fn s13_pitch_round(app: &adw::Application) {
         ui::narrate_page::read_state().pitch == -2.5
     });
     // The other path: the keyboard step, which moves the same state by a delta.
-    let said = ui::narrate_page::press_pitch(&window, 1.0);
+    let said = ui::narrate_page::apply_pitch(
+        &window,
+        naivepost::ui::narrate_page::read_state().pitch + 1.0,
+    );
     assert_eq!(
         ui::narrate_page::read_state().pitch,
         -1.5,
@@ -1203,14 +1212,20 @@ fn s13_pitch_round(app: &adw::Application) {
         || text_of(&found(&window, "pitch-value")) == "-1.5",
     );
     // And past the top of the slider the face reads the end it acts as, not a number nothing can do.
-    ui::narrate_page::press_pitch(&window, 9.0);
+    ui::narrate_page::apply_pitch(
+        &window,
+        naivepost::ui::narrate_page::read_state().pitch + 9.0,
+    );
     wait_until("the pitch readout to clamp at the slider's top", || {
         text_of(&found(&window, "pitch-value")) == "6.0"
     });
     RAN_PITCH_ROW.store(true, Ordering::SeqCst);
     eprintln!("SEC07-1 s13 (labelled pitch row) done");
     // Back to no shift, so a later stage of this application sees the default face.
-    ui::narrate_page::press_pitch(&window, -6.0);
+    ui::narrate_page::apply_pitch(
+        &window,
+        naivepost::ui::narrate_page::read_state().pitch - 6.0,
+    );
     window.close();
     settle();
 }

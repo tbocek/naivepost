@@ -1,9 +1,6 @@
 //! F0.7 S2/S3 over the wire, scenario 2: a `set_policy` call read off the socket lands on the policy.
-#![allow(dead_code)]
 
-#[allow(clippy::duplicate_mod)]
-#[path = "policy_live_harness.rs"]
-mod harness;
+use crate::suite::policy_live_harness as harness;
 
 use harness::*;
 use naivepost::project::{MarkingPass, Origin};
@@ -64,8 +61,8 @@ fn f0_7_s2_a_live_set_policy_answer_lands_as_model_with_its_because() {
     );
     // Untouched fields keep their defaults -- the model spoke to one field, so only one moved.
     assert!(
-        run.policy.captions_pass.value,
-        "P.policy.captionsPass stays at its default"
+        !run.policy.captions_pass.value,
+        "P.policy.captionsPass stays at its default, off"
     );
     // And the answer went into the project cache, so the same context next time costs no request.
     let cache = fixture.tree.dir().join("cache/llm/policy");

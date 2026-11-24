@@ -1,7 +1,6 @@
 //! F1.13 The session's word list (spec/04-prepare.md) — the one list retakes, joins, `final.txt` and
 //! subtitles all read.
 
-use crate::prepare::base_name;
 use crate::tools::mm_ss;
 
 /// A word whose loudest moment is under 1/N of its recording's median word was put on no sound.
@@ -325,44 +324,6 @@ pub fn written(words: &[Word]) -> Vec<String> {
     words.iter().map(|word| word.written.clone()).collect()
 }
 
-/// Whether the join pass's answer names this word.
-pub fn joins_token(word: &str, printed: &str) -> bool {
-    let (word, printed) = (named_forms(word), named_forms(printed));
-    if word[0].is_empty() || printed[0].is_empty() {
-        return false;
-    }
-    // forms[0] is the whole token and the rest are its pieces at a seam: a whole matching a piece of the
-    // other side is the seam rule, and two wholes equal is what lets a plain heard word match a plain
-    // printed one. Two pieces never match each other — that would let any folded word name any other.
-    word.iter().any(|one| printed[1..].contains(one))
-        || printed.iter().any(|one| word[1..].contains(one))
-        || word[0] == printed[0]
-}
-
-/// Every form a token can be named by: its whole shape first, then the shape of each piece at a hyphen or
-/// space seam — "RSA-260" is named both by "rsa260" and by "rsa". [`bare`] alone would weld the pieces into
-/// one string and lose the seam, so this splits first and only then strips punctuation.
-fn named_forms(token: &str) -> Vec<String> {
-    let whole = bare(token);
-    let mut forms: Vec<String> = token
-        .split(['-', ' '])
-        .map(bare)
-        .filter(|form| !form.is_empty() && *form != whole)
-        .collect();
-    // The whole shape leads, but only when it carries sound: a bare "" must never match a piece.
-    forms.insert(0, whole);
-    forms
-}
-
-/// Which word of the list a printed piece belongs to: matched against the bare form every pass uses and,
-/// since a fold empties the words behind it, against what is written as well.
-pub fn owns(words: &[Word], printed: &str) -> Option<usize> {
-    words.iter().position(|word| {
-        !word.written.is_empty()
-            && (joins_token(&word.written, printed) || joins_token(&word.match_word, printed))
-    })
-}
-
 /// The whole of F1.13 for one session: tokens in, the list and its log out.
 pub const WORDS_TASK: &str = "naivepost:words";
 
@@ -376,13 +337,11 @@ pub fn row(project: &crate::project::Project) -> Option<crate::run_stages::Task>
     if crate::policy::marking_pass_of(&project.policy) == crate::project::MarkingPass::None {
         return None;
     }
-    Some(crate::run_stages::Task {
-        label: "building the word list".to_string(),
-        program: WORDS_TASK.to_string(),
-        args: Vec::new(),
-        already_done: false,
-        session: None,
-    })
+    Some(crate::run_stages::Task::run_it(
+        "building the word list",
+        WORDS_TASK,
+        Vec::new(),
+    ))
 }
 
 /// The row [`crate::run_stages::drive_walk`] hands here: build the list from the session on disk.
@@ -469,6 +428,38 @@ pub fn save(tree: &crate::layout::Tree, words: &[Word]) -> Result<(), String> {
 /// Read the saved list: `None` when no list was ever written, which is the state before the fix pass
 /// finished and NOT an error. Callers fall back to their own ASR reading in that case rather than
 /// failing a run over a step that has not happened yet.
+/// Fillers as the recogniser writes them bare: what the transcript fix takes out as disfluency.
+/// Not "um" or "eh": German words too ("um zu", "eh schon").
+pub const FILLERS: [&str; 13] = [
+    "äh", "ähm", "äähm", "ehm", "öh", "öhm", "hm", "hmm", "mhm", "uh", "uhm", "umm", "erm",
+];
+
+/// The stutters the transcript fix wrote out of the text, as (start, end) session seconds: a word left with no text
+/// that repeats the word its recording said just before it, a word that kept its text (within a second, "der der"),
+/// or a filler ("ähm"). A word emptied for any other reason is not one: a fix that wrote several heard words as one
+/// empties the rest ("HTTP eins eins" written "HTTP/1.1"), and that is speech. What the profile's `Cut stutters`
+/// option takes out of the sound (F2.14).
+pub fn stutters(words: &[Word]) -> Vec<(f64, f64)> {
+    let mut before: std::collections::HashMap<&str, &Word> = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for word in words {
+        let emptied = word.written.trim().is_empty() && !word.match_word.is_empty();
+        if emptied {
+            let filler = FILLERS.contains(&word.match_word.as_str());
+            let repeat = before.get(word.source.as_str()).is_some_and(|prev| {
+                !prev.written.trim().is_empty()
+                    && prev.match_word == word.match_word
+                    && word.start - prev.end < 1.0
+            });
+            if filler || repeat {
+                out.push((word.start, word.end));
+            }
+        }
+        before.insert(word.source.as_str(), word);
+    }
+    out
+}
+
 pub fn load(tree: &crate::layout::Tree) -> Result<Option<Vec<Word>>, String> {
     let path = tree.session_word_list_json();
     let text = match std::fs::read_to_string(&path) {
@@ -490,7 +481,7 @@ pub fn press_word_list(
     if pass == crate::project::MarkingPass::None {
         return Vec::new();
     }
-    match resume_line(tree) {
+    match resume_line(tree, project) {
         Ok(Some(line)) => return vec![line],
         Ok(None) => (),
         Err(error) => {
@@ -513,6 +504,7 @@ pub fn press_word_list(
     // One stat per lane up front: the closure runs once per word and must not touch the disk each time.
     let lanes = lane_stats(tree, project);
     let offsets = lane_offsets(project);
+    let inputs = inputs_of(tree, project);
     let built = build_session(
         &sources,
         |lane, start, end| peak_in(&lanes, lane, start, end),
@@ -527,7 +519,11 @@ pub fn press_word_list(
         tree,
     );
     let (words, mut logs) = match built {
-        Ok(pair) => pair,
+        Ok(pair) => {
+            // What this list was made from, so the next press keeps it only while that is unchanged.
+            let _ = std::fs::write(inputs_path(tree), &inputs);
+            pair
+        }
         Err(error) => {
             return vec![format!(
                 "!!! words: could not build the session word list -- {error}"
@@ -540,8 +536,54 @@ pub fn press_word_list(
 }
 
 /// The resume answer: one line when the list is already on disk, `None` when it has to be built.
-fn resume_line(tree: &crate::layout::Tree) -> Result<Option<String>, String> {
+fn resume_line(
+    tree: &crate::layout::Tree,
+    project: &crate::project::Project,
+) -> Result<Option<String>, String> {
+    // Kept only while what it was built from is unchanged; a list built before the inputs file was kept is made again.
+    let kept = std::fs::read_to_string(inputs_path(tree)).unwrap_or_default();
+    if kept != inputs_of(tree, project) {
+        return Ok(None);
+    }
     Ok(load(tree)?.map(|words| already_built_log(words.len())))
+}
+
+/// Beside `word_list.json`: what it was built from, so a resume can tell a list still true from one that is not.
+fn inputs_path(tree: &crate::layout::Tree) -> std::path::PathBuf {
+    tree.session_word_list_json().with_extension("inputs")
+}
+
+/// What the list is made from, one line a source: its lane, and the size and time of each file its words come off (the
+/// recogniser's, the aligner's, the fixer's). A recording added or removed, transcribed again or fixed again changes it.
+/// First rewrite: a list on disk was kept whatever changed, so joins and retakes read a session that was not there.
+pub fn inputs_of(tree: &crate::layout::Tree, project: &crate::project::Project) -> String {
+    let stamp = |path: std::path::PathBuf| {
+        std::fs::metadata(&path)
+            .ok()
+            .map(|meta| {
+                let at = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_nanos());
+                format!("{}@{at}", meta.len())
+            })
+            .unwrap_or_else(|| "-".to_string())
+    };
+    project
+        .sources
+        .iter()
+        .map(|source| {
+            let lane = lane_of(source);
+            format!(
+                "{lane}\t{}\t{}\t{}\t{}\n",
+                stamp(tree.words_json(&lane)),
+                stamp(tree.words_aligned_json(&lane)),
+                stamp(tree.transcript_fixed_tsv(&lane)),
+                stamp(tree.commentary_fixed_tsv(&lane))
+            )
+        })
+        .collect()
 }
 
 /// The line said when the list was already there, so a re-press reads as a resume and not a redo.
@@ -601,7 +643,7 @@ fn lane_offsets(project: &crate::project::Project) -> std::collections::HashMap<
     let names: Vec<&str> = project
         .sources
         .iter()
-        .map(|source| base_name(&source.path))
+        .map(|source| source.clock_name())
         .collect();
     project
         .sources
@@ -627,7 +669,7 @@ fn lane_stats(tree: &crate::layout::Tree, project: &crate::project::Project) -> 
     let names: Vec<&str> = project
         .sources
         .iter()
-        .map(|source| base_name(&source.path))
+        .map(|source| source.clock_name())
         .collect();
     let offsets = crate::fix_transcripts::placement(&names);
     project

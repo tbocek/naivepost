@@ -113,11 +113,10 @@ fn probe_seconds(path: &Path) -> Option<f64> {
     let configured = crate::settings::from_environment()
         .map(|paths| crate::settings::read(&paths).unwrap_or_default().ffmpeg)
         .unwrap_or_default();
-    let seconds =
-        crate::cut_lanes::probe_duration(&configured, &path.display().to_string(), &mut |line| {
-            crate::ui::window::log_line(line)
-        })
-        .ok()?;
+    let seconds = crate::run_stages::probe_duration(&configured, path, &mut |line| {
+        crate::ui::window::log_line(line)
+    })
+    .ok()?;
     (seconds > 0.0).then_some(seconds)
 }
 

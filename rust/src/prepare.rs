@@ -114,6 +114,16 @@ pub fn count(tree: &Tree, project: &Project) -> Counts {
     counts
 }
 
+/// Whether the frames or the words a bill counts are still to come: a footage source with no frame on disk, or a
+/// source with no transcript yet. A first run's bill cannot know how many describe and fix requests it will make.
+pub fn ingest_pending(tree: &Tree, project: &Project) -> bool {
+    project.sources.iter().any(|source| {
+        let lane = lane(source);
+        (source.footage && count_files(&tree.frames_dir(&lane)) == 0)
+            || !tree.transcript_tsv(&lane).exists()
+    })
+}
+
 pub fn inputs_tip(tree: &Tree, project: &Project) -> String {
     project
         .sources
@@ -181,7 +191,7 @@ fn walk_size(dir: &std::path::Path) -> (u64, Option<SystemTime>) {
 }
 
 /// The folder name Prepare files a source's work under: the file's name without its
-/// extension, which is also what §1's clash rule makes unique across sources.
+/// extension, which is also what §1's clash rule makes unique across sources ([`crate::sources::clash`]).
 pub(crate) fn lane(source: &Source) -> String {
     crate::audio_task::source_lane(&source.path)
 }

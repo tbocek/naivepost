@@ -6,18 +6,12 @@
 //! `prepare_decisions::classify`) are checked directly; the other eight rows point at existing
 //! machinery, which is asserted to still do what its row claims.
 //!
-//! Cited ids and tools: `tool:mark_abandoned`, `tool:drop_words`, `tool:fix_line`, `tool:flag_line`,
-//! `tool:record_event`, `tool:speech_around`; `P.machine.retakeCeil`, `P.machine.seamSnapWords`,
-//! `P.machine.seamNoiseWords`; rule 2.2 (models propose, the machine places); `09 F6.1` (the tool
+//! Cited ids and tools: `tool:mark_abandoned`, `tool:drop_words`, `tool:fix_line`,
+//! `tool:record_event`, `tool:speech_around`; `P.machine.retakeCeil`; rule 2.2 (models propose, the machine places); `09 F6.1` (the tool
 //! protocol).
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
 
 use naivepost::edges::{self as edge, Edges};
 use naivepost::exchanges::ToolCall;
-use naivepost::prepare_decisions as pd;
 use naivepost::textfmt::Retake;
 use naivepost::tool_loop;
 use naivepost::tools::describe::{Batch, Spoken};
@@ -46,46 +40,74 @@ fn no_envelope(_: f64) -> Option<&'static Edges> {
     None
 }
 
+// --- the audit table: where each §12 row lives now, read against the code by the checks below -----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Ruled {
+    what: &'static str,
+    /// Where the decision lives now, in §1's terms.
+    home: &'static str,
+    lives_in: &'static str,
+}
+
+/// The ten rows of §12 §3 Prepare, in order.
+fn audit() -> [Ruled; 10] {
+    [
+        Ruled {
+            what: "a retake mark is trimmed to a fuzzy-matched word suffix",
+            home: "mark_abandoned's result: the stretch that will really go",
+            lives_in: "retakes::repeated_tail_match through retakes::verify, reported as tools::retakes::Marks::mark_abandoned's `removed`",
+        },
+        Ruled {
+            what: "both edges of every mark are moved onto the audio envelope",
+            home: "after finish (rule 2.2), with the placed seconds in the same tool result",
+            lives_in: "edges::place_edges",
+        },
+        Ruled {
+            what: "a whole take rewrites its `again` to 0, a rephrase trims to the fragment, a refused mark is re-heard",
+            home: "the result, each with a one-sentence reason",
+            lives_in: "retakes::verify (Applied, Dropped, Refused, Rehear) + the tool's reason sentence",
+        },
+        Ruled {
+            what: "over the ceiling every mark from all three runs is thrown away",
+            home: "finish's answer, with the running total, so marks can be taken back",
+            lives_in: "tools::retakes::Marks::finish + Marks::unmark (P.machine.retakeCeil)",
+        },
+        Ruled {
+            what: "the join pass's counts are snapped to the join and small stretches read as respellings",
+            home: "drop_words takes the counts as arguments and answers with the words that go",
+            lives_in: "tools::textedit::Join::drop_words",
+        },
+        Ruled {
+            what: "dedupeJoins deletes words the model deliberately kept",
+            home: "after finish -- a rule about the cut, not the sentence -- named in the log",
+            lives_in: "tools::textedit::dedupe_note",
+        },
+        Ruled {
+            what: "one bad row threw away a block of 25 lines, re-asked twice with no word why",
+            home: "each answered row is held against its block; a refusal says why and the retry hears it",
+            lives_in: "fix_transcripts::fix_block",
+        },
+        Ruled {
+            what: "describe discarded drifted stamps, dropped unparseable offsets, flattened multi-line answers, force-wrote the first frame",
+            home: "record_event answers with the frame it landed on; finish names frames still empty",
+            lives_in: "tools::describe::Batch::record_event + Batch::finish + place_offset",
+        },
+        Ruled {
+            what: "two lines of speech context a side, indistinguishable from nobody having spoken",
+            home: "speech_around answers with every overlapping line, capped by nothing",
+            lives_in: "tools::describe::speech_around",
+        },
+        Ruled {
+            what: "retries never told the model it was being re-asked",
+            home: "the tool loop is the correction (F6.1); only a transport retry is silent",
+            lives_in: "tool_loop::tool_result + tool_loop::retry_without_tools",
+        },
+    ]
+}
+
 #[test]
 fn sec_12_decisions_prepare_s1_the_mark_is_trimmed_to_a_fuzzy_matched_word_suffix() {
-    assert_eq!(ITEM, "§12-decisions#prepare");
-    // tool:mark_abandoned -- the model marks whole lines; the app cuts inside a line at its own
-    // boundary, so what comes back is the stretch that will really go rather than the range sent.
-    let tail = ["so", "the", "tower", "fires", "again"];
-
-    // Four of five turning up again clears the 70% bar; the anchor is the earliest hit, not the best.
-    let later = ["and", "then", "so", "the", "tower", "fires", "again"];
-    let found = pd::suffix_match(&tail, &later).expect("a repeat starting two words in is found");
-    assert_eq!(found.starts_at, 2, "earliest anchor");
-    assert!(found.share >= pd::TAIL_MATCH_MIN, "{}", found.share);
-
-    // Stepping over three words is allowed...
-    let skip3 = ["so", "x", "y", "z", "the", "tower", "fires", "again"];
-    let m = pd::suffix_match(&tail, &skip3).expect("three skipped words still match");
-    assert_eq!(m.skipped, 3, "{m:?}");
-    // ...four is not.
-    let skip4 = ["so", "x", "y", "z", "w", "the", "tower", "fires", "again"];
-    assert!(
-        pd::suffix_match(&tail, &skip4).is_none(),
-        "TAIL_SKIP_MAX = 3"
-    );
-
-    // One imperfectly-heard word is forgiven; two are not.
-    let edit1 = ["so", "the", "towr", "fires", "again"];
-    let m = pd::suffix_match(&tail, &edit1).expect("one edit allowed");
-    assert_eq!(m.edits, 1, "{m:?}");
-    let edit2 = ["so", "the", "towrr", "fyres", "again"];
-    assert!(
-        pd::suffix_match(&tail, &edit2).is_none(),
-        "TAIL_EDIT_MAX = 1"
-    );
-
-    // Two of five is 40%, under the bar.
-    assert!(pd::suffix_match(&["a", "b", "c", "d", "e"], &["a", "b", "zz", "yy", "xx"]).is_none());
-    // Nothing to match.
-    assert!(pd::suffix_match(&[], &["x"]).is_none());
-    assert!(pd::suffix_match(&["a"], &[]).is_none());
-
     // Wired through the tool: marking lines whose words differ from the take still answers with
     // `removed` seconds -- the trimmed stretch -- not the line bounds that were sent.
     let mut marks = Marks::new(
@@ -94,28 +116,31 @@ fn sec_12_decisions_prepare_s1_the_mark_is_trimmed_to_a_fuzzy_matched_word_suffi
                 n: 1,
                 start: 0.0,
                 end: 4.0,
+                ..Default::default()
             },
             Line {
                 n: 2,
                 start: 4.0,
                 end: 8.0,
+                ..Default::default()
             },
             Line {
                 n: 3,
                 start: 8.0,
                 end: 12.0,
+                ..Default::default()
             },
         ],
         12.0,
     );
-    let replied = json(&marks.mark_abandoned(1, 2, None, Trim::none()));
+    let replied = json(&marks.mark_abandoned_at(1, 2, None, Trim::none(), 0.0));
     assert!(replied["error"].is_null(), "{replied}");
     let removed = [
         replied["removed"][0].as_f64().unwrap(),
         replied["removed"][1].as_f64().unwrap(),
     ];
     // A trim of 1.5 s off the front moves the removal inside the marked lines.
-    let trimmed = json(&marks.mark_abandoned(
+    let trimmed = json(&marks.mark_abandoned_at(
         3,
         3,
         None,
@@ -123,6 +148,7 @@ fn sec_12_decisions_prepare_s1_the_mark_is_trimmed_to_a_fuzzy_matched_word_suffi
             lead: 1.5,
             tail: 0.0,
         },
+        0.0,
     ));
     assert!(trimmed["trimmed"].as_bool().unwrap(), "{trimmed}");
     let second = [
@@ -167,86 +193,12 @@ fn sec_12_decisions_prepare_s2_both_edges_move_onto_the_envelope_and_are_seen_in
         assert!(!note.contains('\n'), "one sentence: {note}");
     }
     // And the audit says so: after finish, with the placed seconds in the same result.
-    let row = &pd::audit()[1];
+    let row = &audit()[1];
     assert!(row.home.contains("after finish"), "{}", row.home);
     assert!(row.home.contains("rule 2.2"), "{}", row.home);
     assert_eq!(row.lives_in, "edges::place_edges");
     // Both edges are in what came back -- the pair (s, to) is the placed cut.
     assert!(placed[0].to >= placed[0].s);
-}
-
-#[test]
-fn sec_12_decisions_prepare_s3_each_case_comes_back_with_one_sentence_of_reason() {
-    // The one-sentence reason is not only in the audit prose: the tool's own answer carries it, because a
-    // model that cannot tell WHICH of the three happened cannot decide whether to take a mark back.
-    let mut marked = Marks::new(
-        (1..=10)
-            .map(|i| Line {
-                n: i,
-                start: f64::from(i - 1) * 2.0,
-                end: f64::from(i) * 2.0,
-            })
-            .collect(),
-        40.0,
-    );
-    let whole = json(&marked.mark_abandoned(1, 3, None, Trim::none()));
-    let never = whole["why"].as_str().expect("a whole take says why");
-    assert!(never.contains("never picked up"), "{whole}");
-    assert!(!never.contains('\n'), "one sentence: {never}");
-
-    // A mark that names its replacement is told the cut reaches to the retake's onset, and the same answer
-    // gives the second it will really cut to (§12 §2) rather than leaving it in the marks file.
-    let picked = json(&marked.mark_abandoned_at(5, 6, Some(9), Trim::none(), 18.0));
-    let reached = picked["why"].as_str().expect("a picked-up take says why");
-    assert!(reached.contains("onset"), "{picked}");
-    assert_eq!(
-        picked["cut_to_seconds"].as_f64(),
-        Some(18.0),
-        "the cut goes to the retake's first word: {picked}"
-    );
-
-    // Merging says so, in the same place.
-    let again_mark = json(&marked.mark_abandoned(1, 3, None, Trim::none()));
-    assert!(again_mark["merged"].as_bool().unwrap(), "{again_mark}");
-    assert!(
-        again_mark["why"]
-            .as_str()
-            .expect("a merge says why")
-            .contains("became one"),
-        "{again_mark}"
-    );
-
-    assert_eq!(pd::classify(true, false), pd::MarkCase::WholeTake);
-    let whole = pd::MarkCase::WholeTake.reason();
-    assert!(whole.contains("again") && whole.contains('0'), "{whole}");
-
-    assert_eq!(pd::classify(false, false), pd::MarkCase::RephraseFragment);
-    let fragment = pd::MarkCase::RephraseFragment.reason();
-    assert!(fragment.contains("fragment"), "{fragment}");
-
-    // A second ASR pass overrides either reading of the first.
-    assert_eq!(pd::classify(true, true), pd::MarkCase::Resurrected);
-    assert_eq!(pd::classify(false, true), pd::MarkCase::Resurrected);
-    let lifted = pd::MarkCase::Resurrected.reason();
-    assert!(
-        lifted.contains("second") && lifted.contains("lifted"),
-        "{lifted}"
-    );
-
-    // One sentence each: non-empty, single-line, all three different.
-    let reasons = [whole, fragment, lifted];
-    for reason in &reasons {
-        assert!(!reason.trim().is_empty(), "an empty reason is no reason");
-        assert!(!reason.contains('\n'), "one sentence: {reason}");
-    }
-    assert_ne!(whole, fragment);
-    assert_ne!(fragment, lifted);
-    assert_ne!(whole, lifted);
-
-    // The audit row names the classifier as the owner of this home.
-    let row = &pd::audit()[2];
-    assert!(row.home.contains("result"), "{}", row.home);
-    assert!(row.lives_in.contains("classify"), "{}", row.lives_in);
 }
 
 #[test]
@@ -259,19 +211,20 @@ fn sec_12_decisions_prepare_s4_over_the_ceiling_finish_tells_the_total_so_marks_
                 n: i,
                 start: f64::from(i - 1) * 2.0,
                 end: f64::from(i) * 2.0,
+                ..Default::default()
             })
             .collect(),
         20.0,
     );
     // Six of twenty seconds marked is 0.3 -- under the ceiling.
-    marks.mark_abandoned(1, 3, None, Trim::none());
+    marks.mark_abandoned_at(1, 3, None, Trim::none(), 0.0);
     let under = marks.finish();
     assert!(!under.over, "{}", under.share);
     assert!((under.share - 0.3).abs() < 1e-9, "{}", under.share);
 
     // Push past it and finish reports the running total rather than silently discarding. Lines 4-6
     // overlap line 3's mark at a boundary, so they merge into one stretch -- which is itself reported.
-    let merged = json(&marks.mark_abandoned(4, 6, None, Trim::none()));
+    let merged = json(&marks.mark_abandoned_at(4, 6, None, Trim::none(), 0.0));
     assert!(
         merged["merged"].as_bool().unwrap(),
         "touching marks merge: {merged}"
@@ -287,7 +240,7 @@ fn sec_12_decisions_prepare_s4_over_the_ceiling_finish_tells_the_total_so_marks_
     assert_eq!(over.marks, 1, "the two marks merged into one stretch");
 
     // A second, separate stretch keeps the count honest about how many there are.
-    marks.mark_abandoned(9, 10, None, Trim::none());
+    marks.mark_abandoned_at(9, 10, None, Trim::none(), 0.0);
     assert_eq!(marks.finish().marks, 2);
 
     // Taking marks back is the way out -- unmark clears the condition without losing the session.
@@ -315,7 +268,7 @@ fn sec_12_decisions_prepare_s4_over_the_ceiling_finish_tells_the_total_so_marks_
     assert!(lines[1].contains("going on with 2"), "{lines:?}");
 
     // The audit row says the ceiling is enforced where the pass ends and the model hears it there.
-    let row = &pd::audit()[3];
+    let row = &audit()[3];
     assert!(row.home.contains("finish"), "{}", row.home);
     assert!(row.lives_in.contains("Marks::finish"), "{}", row.lives_in);
 }
@@ -353,7 +306,7 @@ fn sec_12_decisions_prepare_s6_dedupejoins_is_named_in_the_log_not_asked_of_the_
         "not a tool answer: {note}"
     );
 
-    let row = &pd::audit()[5];
+    let row = &audit()[5];
     assert!(row.what.contains("dedupeJoins"), "{}", row.what);
     assert!(row.home.contains("after finish"), "{}", row.home);
     assert!(
@@ -366,7 +319,7 @@ fn sec_12_decisions_prepare_s6_dedupejoins_is_named_in_the_log_not_asked_of_the_
 
 #[test]
 fn sec_12_decisions_prepare_s7_one_bad_row_is_one_refusal_and_a_wrong_speaker_can_be_reported() {
-    // tool:fix_line / tool:flag_line. The prototype threw away a block of 25 lines when one row's
+    // tool:fix_line. The prototype threw away a block of 25 lines when one row's
     // time, speaker or tab did not match, and re-asked twice without saying why. Here a bad row is a
     // single refusal, and a speaker the model must not touch can still be flagged.
     let mut block = Block::new(vec![
@@ -397,30 +350,19 @@ fn sec_12_decisions_prepare_s7_one_bad_row_is_one_refusal_and_a_wrong_speaker_ca
     assert!(ok["error"].is_null(), "{ok}");
     assert_eq!(ok["text"], "second line, respelled");
 
-    // The flag reports without rewriting: the line stands exactly as it was.
-    let flagged = json(&block.flag_line(1, "this speaker is wrong"));
-    assert_eq!(flagged["flagged"], serde_json::json!(true));
-    assert_eq!(flagged["why"], "this speaker is wrong");
+    // A row no fix named stands exactly as it was.
     let applied = block.apply();
-    assert_eq!(
-        applied[0].text, "first line",
-        "a flag changes nothing on the row"
-    );
+    assert_eq!(applied[0].text, "first line");
     assert_eq!(applied[0].speaker, "SPEAKER_01", "nor the speaker");
     assert_eq!(
         applied[1].text, "second line, respelled",
         "but the fix did land"
     );
-    assert_eq!(block.flags().len(), 1);
     assert_eq!(block.fixes().len(), 1);
-    // An out-of-block flag is refused too -- there is nowhere to attach the note.
-    assert!(block
-        .flag_line(9, "nowhere to put this")
-        .contains("\"error\""));
 
-    let row = &pd::audit()[6];
-    assert!(row.home.contains("per line"), "{}", row.home);
-    assert!(row.home.contains("flag_line"), "{}", row.home);
+    let row = &audit()[6];
+    assert!(row.home.contains("held against its block"), "{}", row.home);
+    assert!(row.home.contains("retry hears it"), "{}", row.home);
 }
 
 #[test]
@@ -478,7 +420,7 @@ fn sec_12_decisions_prepare_s9_speech_around_returns_every_overlap_with_no_cap()
     // extract was full.
     assert!(batch.speech_around(100.0, 101.0, &lines).is_empty());
     // No cap constant exists to apply.
-    let row = &pd::audit()[8];
+    let row = &audit()[8];
     assert!(row.home.contains("capped by nothing"), "{}", row.home);
     assert!(row.lives_in.contains("speech_around"), "{}", row.lives_in);
 }
@@ -523,7 +465,7 @@ fn sec_12_decisions_prepare_s10_the_tool_loop_is_the_correction_not_a_quiet_repl
         "the model is never told: {logged}"
     );
 
-    let row = &pd::audit()[9];
+    let row = &audit()[9];
     assert!(
         row.home.contains("tool loop is the correction"),
         "{}",
@@ -548,11 +490,12 @@ fn sec_12_decisions_prepare_s12_over_the_ceiling_the_answer_itself_says_the_mark
                 n: i,
                 start: f64::from(i - 1) * 2.0,
                 end: f64::from(i) * 2.0,
+                ..Default::default()
             })
             .collect(),
         20.0,
     );
-    marks.mark_abandoned(1, 6, None, Trim::none());
+    marks.mark_abandoned_at(1, 6, None, Trim::none(), 0.0);
     let over = json(&naivepost::retakes_ask::finish_answer(&marks));
     assert!(over["over_ceiling"].as_bool().unwrap(), "{over}");
     assert!(
@@ -585,7 +528,7 @@ fn quote(text: &str) -> String {
 
 #[test]
 fn sec_12_decisions_prepare_s11_the_audit_table_covers_all_ten_rows_in_order() {
-    let table = pd::audit();
+    let table = audit();
     assert_eq!(table.len(), 10);
     for row in &table {
         assert!(!row.what.is_empty(), "{row:?}");
@@ -602,21 +545,18 @@ fn sec_12_decisions_prepare_s11_the_audit_table_covers_all_ten_rows_in_order() {
         let home = table[index].home;
         assert!(
             home.contains("result")
-                || home.contains("answers")
-                || home.contains("fix_line")
+                || home.contains("answer")
+                || home.contains("refusal says why")
                 || home.contains("drop_words"),
             "row {index} should name a told home: {home}"
         );
     }
 
     // Each row points at code that exists in this build.
-    assert!(table[0].lives_in.contains("suffix_match"));
+    assert!(table[0].lives_in.contains("repeated_tail_match"));
     assert!(table[3].lives_in.contains("Marks::finish"));
     assert!(table[3].lives_in.contains("P.machine.retakeCeil"));
     assert!(table[4].lives_in.contains("drop_words"));
-    assert!(table[4].lives_in.contains("P.machine.seamSnapWords"));
-    assert!(table[4].lives_in.contains("P.machine.seamNoiseWords"));
-    assert!(table[6].lives_in.contains("fix_line"));
-    assert!(table[6].lives_in.contains("flag_line"));
+    assert!(table[6].lives_in.contains("fix_block"));
     assert!(table[9].lives_in.contains("tool_loop"));
 }

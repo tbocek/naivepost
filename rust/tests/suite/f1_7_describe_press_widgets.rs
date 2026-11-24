@@ -104,7 +104,6 @@ fn events_answer(frames: usize) -> String {
 /// A fake LLM that answers every chat ask with `answer`, and counts the asks it took.
 struct FakeLlm {
     url: String,
-    asks: std::sync::Arc<std::sync::Mutex<usize>>,
 }
 
 impl FakeLlm {
@@ -129,23 +128,6 @@ impl FakeLlm {
         });
         FakeLlm {
             url: format!("http://127.0.0.1:{port}"),
-            asks,
-        }
-    }
-
-    /// How many chat asks arrived — recording happens on the connection's own thread, so a caller that
-    /// needs them all waits for the count it expects.
-    #[allow(dead_code)]
-    fn waited(&self, count: usize) -> bool {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            if *self.asks.lock().expect("the count lock") >= count {
-                return true;
-            }
-            if std::time::Instant::now() > deadline {
-                return false;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
 }

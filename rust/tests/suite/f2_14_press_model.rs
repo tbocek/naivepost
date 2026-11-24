@@ -17,9 +17,7 @@ use press_fixture::{one_scene_cut, point_llm_at, retake, tool_turn, Fixture};
 use crate::common;
 use common::settle;
 
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -77,6 +75,9 @@ fn round(app: &adw::Application) {
     point_llm_at(&llm.url());
     cut_suggest_land::point_session_at(Some(f.tree.clone()));
     let window = ui::build_window(app, &f.project, "Prepare");
+    // The fixture's User Context is one this window never derived from, so Cut's ▶ would ask the policy first
+    // (F0.7's second door) and spend a scripted reply on it; this test is about the suggestion, so the policy answers nothing.
+    ui::set_policy_sender_for_tests(|_req, _refusals| Vec::new());
     window.present();
     ui::tab_button(&window, Page::Cut)
         .expect("the shell has a Cut tab")

@@ -1,8 +1,5 @@
 //! §08-produce#6-details-confirmed-against-the-code-verification-pass — 08 §6, the verification pass.
 
-use std::collections::BTreeMap;
-
-use crate::produce_render as render;
 use crate::produce_screen as screen;
 use crate::project::{self, Produce, Subtitles};
 use crate::render_fx;
@@ -12,8 +9,6 @@ use crate::tools;
 pub const DRIFT_SECONDS: f64 = 0.05;
 
 pub const BOUNDS_TOLERANCE_SECONDS: f64 = 0.05;
-
-pub const DRAG_MIN_PX: f64 = 8.0;
 
 pub const DESCRIPTION_HEADING_CHARS: usize = 40;
 
@@ -88,8 +83,6 @@ pub fn drifts(planned: f64, actual: f64) -> bool {
     (planned - actual).abs() >= DRIFT_SECONDS
 }
 
-pub const SCRATCH: &str = render::SCRATCH;
-
 pub fn card_copy(card_file: &str) -> String {
     let name = card_file.rsplit('/').next().unwrap_or(card_file);
     let name = name.strip_prefix("project:").unwrap_or(name);
@@ -139,39 +132,6 @@ pub fn stored_resolution(known: bool) -> project::Resolution {
     } else {
         Produce::default().resolution
     }
-}
-
-pub fn answer_number(line: &str) -> Option<(usize, &str)> {
-    let digits = line
-        .trim_start()
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect::<String>();
-    if digits.is_empty() {
-        return None;
-    }
-    let rest = line.trim_start()[digits.len()..].trim_start();
-    // The separator is a tab, space, dot or colon — and optional: `1 eins` and `1eins` differ only in whether a
-    // digit follows, and a model that forgets the separator still means line 1.
-    let value = match rest.strip_prefix(['.', ':']) {
-        Some(value) => value.trim(),
-        None if rest.starts_with(char::is_whitespace) => rest.trim(),
-        None => rest,
-    };
-    if value.is_empty() {
-        return None;
-    }
-    Some((digits.parse().ok()?, value))
-}
-
-pub fn read_answers(reply: &str) -> BTreeMap<usize, String> {
-    let mut got = BTreeMap::new();
-    for line in reply.lines() {
-        if let Some((number, value)) = answer_number(line) {
-            got.entry(number).or_insert_with(|| value.to_string());
-        }
-    }
-    got
 }
 
 pub fn thumbnail_box_without_aspect() -> (u32, u32) {
@@ -320,10 +280,6 @@ pub const REQUEST_NO_IMAGES_LOG: &str = "    publish: drawn from the instruction
 
 pub fn already_drawn(both_files: bool, stamp_matches: bool) -> bool {
     both_files && stamp_matches
-}
-
-pub fn youtube_title_redraws_picture() -> bool {
-    false
 }
 
 pub const TEXT_CHIP_HINT: &str = "Printed to fill the box you marked \u{2014} a longer line comes out smaller, and Enter starts a new line.";

@@ -95,8 +95,21 @@ fn press(ask: Ask, queue: Queue, note: &dyn Fn(Note)) -> Answer {
                 // on disk, which is why it is said here and not by the press.
                 let bill =
                     crate::ui::run_bill::bill_for(crate::run::Step::Prepare, &asked, Some(&tree));
-                if bill.asked() > 0 {
-                    log(&format!("{}: {}", bill.stage.label(), bill.one_line()));
+                // A first run has no frames or words on disk yet, so describe and fix are not counted: said, not
+                // left out as if they asked nobody (11-news, 2026-11-21: "Prepare: retake ×3 · cached").
+                let later = crate::prepare::ingest_pending(&tree, &asked)
+                    .then_some(crate::model_calls::COUNTED_LATER);
+                let bill = if later.is_some() {
+                    bill.before_ingest()
+                } else {
+                    bill
+                };
+                if bill.asked() > 0 || later.is_some() {
+                    log(&format!(
+                        "{}: {}",
+                        bill.stage.label(),
+                        bill.line_with(later)
+                    ));
                 }
             }
         }
@@ -115,19 +128,9 @@ fn say_describe_plan(tree: &Tree, asked: &Project) {
     let lanes: Vec<String> = asked
         .sources
         .iter()
-        .filter(|source| source.footage)
-        .map(|source| {
-            // The lane Describe files a source's work under is its file name minus the extension, the same
-            // rule `prepare_run::lane` and `frames.rs` use.
-            source
-                .path
-                .rsplit('/')
-                .next()
-                .unwrap_or(&source.path)
-                .split_once('.')
-                .map(|(stem, _)| stem.to_string())
-                .unwrap_or_else(|| source.path.clone())
-        })
+        .filter(|source| source.footage && !source.clip)
+        // The lane Describe files a source's work under, by the one rule every stage uses.
+        .map(|source| crate::audio_task::source_lane(&source.path))
         .collect();
     for line in crate::describe::plan_lines(tree, &lanes) {
         crate::ui::window::log_line(&line);

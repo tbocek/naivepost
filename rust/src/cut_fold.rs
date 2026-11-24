@@ -267,27 +267,3 @@ pub fn kill_row(
     cut.nrows = (drawn - 1) as i32;
     Some(format!("removed the empty row {}", row + 1))
 }
-
-/// F2.11 S2 (`a cut lane's ✕ removes the lane, its pins, shift, pictures and sound`).
-pub fn remove_lane(cut: &mut Cut, name: &str) -> String {
-    let sources: Vec<String> = cut
-        .lanes
-        .iter()
-        .filter(|lane| lane.name == name)
-        .map(|lane| lane.src.clone())
-        .collect();
-    cut.lanes.retain(|lane| lane.name != name);
-    cut.rows.remove(name);
-    cut.shift.remove(name);
-    // A file another lane still windows keeps its pictures, and a laid sound belongs to the lane it names.
-    let shared: Vec<String> = cut.lanes.iter().map(|lane| lane.src.clone()).collect();
-    cut.segs.retain(|seg| {
-        let its_sound = seg.lane == name;
-        let its_picture = seg.lane.is_empty()
-            && !seg.ins.is_empty()
-            && sources.contains(&seg.ins)
-            && !shared.contains(&seg.ins);
-        !(its_sound || its_picture)
-    });
-    format!("removed the {name} lane")
-}

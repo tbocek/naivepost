@@ -7,7 +7,8 @@
 
 use crate::common;
 use common::seg as clip;
-use naivepost::narrate_screen::{self as page, BoxRole, Fit, RowStatus};
+use naivepost::narrate_edit;
+use naivepost::narrate_screen::{self as page, Fit, RowStatus};
 use naivepost::narration::{self, Entry};
 use naivepost::tools;
 
@@ -60,36 +61,41 @@ fn sec_07_narrate_1_screen_s2_the_clock_reads_two_places_and_the_outputs_name_th
 /// number, the box never prints it back`. P.policy.narrationEmotionTag.
 #[test]
 fn sec_07_narrate_1_screen_s4_the_box_reads_a_tag_and_never_writes_the_second_back() {
-    let parsed = page::parse_box("[excited @65] Weee");
-    assert_eq!(parsed.tag, "excited");
-    assert_eq!(parsed.at, Some(65.0));
-    assert_eq!(parsed.body, "Weee");
-    assert_eq!(parsed.role, BoxRole::Emotion);
+    let parsed = narrate_edit::parsed_text("[happy @65] Weee", "");
+    assert_eq!(parsed.emotion, "happy");
+    assert_eq!(parsed.moves_to, Some(65.0));
+    assert_eq!(parsed.words, "Weee");
 
-    // Every placement spelling §B.4 lists makes a caption, and a caption carries no emotion.
-    for spelling in ["top", "center", "centre", "middle", "bottom"] {
-        let caption = page::parse_box(&format!("[{spelling}] words"));
-        assert_eq!(caption.role, BoxRole::Caption, "{spelling}");
+    // Every placement §1 lists makes a caption, and a caption carries no emotion.
+    for spelling in ["top", "center", "bottom"] {
+        let caption = narrate_edit::parsed_text(&format!("[{spelling}] words"), "");
+        assert_eq!(caption.pos, spelling);
         assert_eq!(
-            caption.tag, "",
+            caption.emotion, "",
             "{spelling}: the placement is not an emotion"
         );
-        assert_eq!(caption.body, "words");
+        assert_eq!(caption.words, "words");
     }
 
     // A weighted mix stays one tag: the weights belong to the names, not to a second.
-    let weighted = page::parse_box("[happy=0.8, surprised=0.4] words");
-    assert_eq!((weighted.role, weighted.at), (BoxRole::Emotion, None));
-    assert_eq!(weighted.tag, "happy=0.8, surprised=0.4");
-
-    // No tag at all: the whole box is words, and nothing moves.
-    let bare = page::parse_box("just words");
+    let weighted = narrate_edit::parsed_text("[happy=0.8, surprised=0.4] words", "");
     assert_eq!(
-        (bare.role, bare.at, bare.body.as_str()),
-        (BoxRole::None, None, "just words")
+        (weighted.emotion.as_str(), weighted.moves_to),
+        ("happy=0.8, surprised=0.4", None)
     );
 
-    // Write-only: the second is dropped on the way out even though it was read on the way in.
+    // No tag at all: the whole box is words, and nothing moves.
+    let bare = narrate_edit::parsed_text("just words", "");
+    assert_eq!(
+        (
+            bare.emotion.as_str(),
+            bare.pos.as_str(),
+            bare.moves_to,
+            bare.words.as_str()
+        ),
+        ("", "", None, "just words")
+    );
+
     let moved = Entry {
         s: 0.0,
         e: 90.0,
@@ -149,21 +155,25 @@ fn sec_07_narrate_1_screen_s6_the_row_says_where_the_line_ends_and_whether_that_
         "the take's name always exists; the file need not"
     );
 
-    assert_eq!(page::status(&spoken, false), RowStatus::Estimated(64.0));
-    // The end is a session second — the row's own time entry reads the same clock — so the estimate carries the
-    // clip's head (60 s) plus the placement inside it, and never prints a bare 4 s.
+    // The end is where the line stops speaking (2026-11-22): its start (the clip's head, 60 s, plus 4 s into it) plus
+    // how long it speaks — the page's estimate before the take exists, the take's own length after. A session second,
+    // as the row's own time entry reads. First rewrite: the line's start, "01:04.0 – 01:04.0 (~)", take or no take.
     assert_eq!(
-        page::status_line(page::status(&spoken, false)),
-        "\u{2013} 01:04.0 (~)"
+        page::status(&spoken, false, 2.5),
+        RowStatus::Estimated(66.5)
     );
     assert_eq!(
-        page::status_line(page::status(&spoken, true)),
-        "\u{2013} 01:04.0"
+        page::status_line(page::status(&spoken, false, 2.5)),
+        "\u{2013} 01:06.5 (~)"
+    );
+    assert_eq!(
+        page::status_line(page::status(&spoken, true, 3.2)),
+        "\u{2013} 01:07.2"
     );
 
     // A deliberate silence and a caption answer before the take question: neither will ever have one.
     let silent = line(60.0, 90.0, 0.0, "");
-    assert_eq!(page::status(&silent, false), RowStatus::Silent);
+    assert_eq!(page::status(&silent, false, 0.0), RowStatus::Silent);
     assert_eq!(
         page::status_line(RowStatus::Silent),
         "(no line \u{2014} this clip plays on its own audio)"
@@ -172,7 +182,7 @@ fn sec_07_narrate_1_screen_s6_the_row_says_where_the_line_ends_and_whether_that_
         pos: "top".into(),
         ..line(60.0, 90.0, 0.0, "words")
     };
-    assert_eq!(page::status(&caption, false), RowStatus::Caption);
+    assert_eq!(page::status(&caption, false, 1.0), RowStatus::Caption);
     assert_eq!(
         page::status_line(RowStatus::Caption),
         "(caption \u{2014} the viewer reads it; never spoken)"
@@ -320,11 +330,16 @@ fn sec_07_narrate_1_screen_s9_a_line_is_added_where_the_cut_can_carry_it() {
         "a line is speaking here until 00:20.0 \u{2014} add after it"
     );
 
-    // The row's ＋: half a second after the line above, refused when the clip ends first.
-    assert_eq!(page::add_below(8.0, 20.0), Ok(8.5));
-    assert_eq!(page::ADD_BELOW_SECONDS, 0.5);
+    // The row's ＋ (`narrate_edit::add_below`): half a second after a line with words, refused when the clip
+    // ends first.
+    use naivepost::narrate_edit as edit;
     assert_eq!(
-        page::add_below(8.6, 10.0),
+        edit::add_below(8.0, 20.0, edit::BELOW_WORDED_SECONDS),
+        Ok(8.5)
+    );
+    assert_eq!(edit::BELOW_WORDED_SECONDS, 0.5);
+    assert_eq!(
+        edit::add_below(8.6, 10.0, edit::BELOW_WORDED_SECONDS),
         Err("no room after this line \u{2014} the clip ends first".to_string())
     );
 }
@@ -377,7 +392,7 @@ fn sec_07_narrate_1_screen_s10_re_roll_and_removal_say_what_happened_to_the_clip
 #[test]
 fn sec_07_narrate_1_screen_s14_the_numbers_the_page_draws_with_are_catalogued() {
     let row = |id: &str| {
-        naivepost::params_narrate::rows()
+        crate::common::params_narrate::rows()
             .into_iter()
             .find(|param| param.id == id)
             .unwrap_or_else(|| panic!("no catalogue row for {id}"))
@@ -439,7 +454,7 @@ fn sec_07_narrate_1_screen_s14_the_numbers_the_page_draws_with_are_catalogued() 
 
     // The one row §1 needs that §10 has no id for stays absent rather than invented: the ＋'s half-second gap is
     // F4.7's, so it does not pretend to be tuned here. F4.3's fitting trio now HAS ids and rows.
-    let ids: Vec<&str> = naivepost::params_narrate::rows()
+    let ids: Vec<&str> = crate::common::params_narrate::rows()
         .iter()
         .map(|param| param.id)
         .collect();

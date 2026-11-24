@@ -1,4 +1,4 @@
-// §06-effects#6-parameters-used — spec/06-effects.md §6, checked against naivepost::params::effects() and the
+// §06-effects#6-parameters-used — spec/06-effects.md §6, checked against crate::common::params::effects() and the
 // rows §05's list already carries.
 //
 // §6 is a list of ids, not of numbers, so what these tests pin is that the two cannot drift: every id §6 names
@@ -6,10 +6,10 @@
 // and the second case is asserted too, so a number arriving with nothing behind it is caught here rather than
 // shipping. An id §05's §6 names as well keeps its single row there: one row, one home.
 
+use crate::common::params;
 use naivepost::cut_hear;
 use naivepost::cut_speed;
 use naivepost::cut_speed_pass;
-use naivepost::params;
 use naivepost::tools::clips;
 use naivepost::tools::cutpass;
 use naivepost::{cut_cards, cut_clamp};

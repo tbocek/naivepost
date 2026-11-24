@@ -5,11 +5,7 @@
 //! It drives [`naivepost::ui::narrate_run_speak`], the module `run_narrate_with` calls through, whose
 //! per-line leg is the same door the row's ▶ uses (`narrate_page::press_line_speak` → `speak_leg::speak`).
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use harness::*;
 use naivepost::narrate_run;

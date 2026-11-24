@@ -6,7 +6,7 @@
 //! S1 the value and family · S2 inside the lead it opens · S3 past the lead it waits · S4 the tolerance
 //! decides what counts as ahead · S5 the current clip's remaining time · S6 one row, one home.
 
-use naivepost::params::{self, Family};
+use crate::common::params::{self, Family};
 use naivepost::preview;
 
 use crate::common;
@@ -116,7 +116,7 @@ fn p_eng_preloadleadseconds_s6_catalogued_once_in_the_cut_page() {
     for other in [
         params::prepare(),
         params::effects(),
-        naivepost::params_narrate::rows(),
+        crate::common::params_narrate::rows(),
         params::produce(),
     ] {
         assert_eq!(

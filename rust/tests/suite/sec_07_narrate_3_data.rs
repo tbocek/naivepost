@@ -213,7 +213,10 @@ fn doors_write_their_files(
         ui::read_state().pitch.abs() < 1e-9,
         "the round starts unshifted, or the pitch move below is not what changes the file"
     );
-    let said = ui::press_pitch(&window, narrate_screen::PITCH_MAX_SEMITONES + 4.0);
+    let said = ui::narrate_page::apply_pitch(
+        &window,
+        naivepost::ui::narrate_page::read_state().pitch + narrate_screen::PITCH_MAX_SEMITONES + 4.0,
+    );
     settle();
     assert!(
         !said.is_empty(),

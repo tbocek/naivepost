@@ -46,11 +46,7 @@ pub struct Cleared {
     pub failures: Vec<(String, String)>,
 }
 
-impl Cleared {
-    pub fn quiet(&self) -> bool {
-        self.removed.is_empty() && self.failures.is_empty()
-    }
-}
+impl Cleared {}
 
 pub fn clear_stopped_describe(tree: &Tree, project: &Project) -> Cleared {
     let mut cleared = Cleared::default();
@@ -112,7 +108,11 @@ pub fn start_log(project: &Project, inputs: &prepare::Counts) -> Vec<String> {
     for source in &project.sources {
         lines.push(format!(">>>   {}", base_name(&source.path)));
     }
-    lines.push(format!(">>> prepare: {}", prepare::inputs_readout(inputs)));
+    // What is already on disk; a first run has nothing yet, and "0 frames → 0 vision · 0 lines → 0 fixer" read as a run
+    // with nothing to do (11-news, 2026-11-21).
+    if inputs.frames > 0 || inputs.lines > 0 {
+        lines.push(format!(">>> prepare: {}", prepare::inputs_readout(inputs)));
+    }
     let chars = project.context.chars().count();
     if chars > 0 {
         lines.push(format!(

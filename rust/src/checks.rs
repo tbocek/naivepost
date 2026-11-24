@@ -332,13 +332,6 @@ pub fn firefox_verdict(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
-    pub name: String,
-    pub ok: bool,
-    pub why: String,
-}
-
 /// No Save button (§5): the file is written 600 ms after the last keystroke and again on close if owed, so screen and disk never differ.
 pub const CONF_SAVE_WAIT: Duration = Duration::from_millis(600);
 
@@ -546,33 +539,6 @@ impl TestRow {
 
     pub fn finish(&mut self, verdict: Result<String, String>) {
         self.phase = Phase::Finished(verdict);
-    }
-
-    pub fn spinning(&self) -> bool {
-        matches!(self.phase, Phase::Running)
-    }
-
-    pub fn mark(&self) -> Option<char> {
-        match &self.phase {
-            Phase::Finished(Ok(_)) => Some('✓'),
-            Phase::Finished(Err(_)) => Some('✗'),
-            _ => None,
-        }
-    }
-
-    /// The tooltip: the verdict (§5), as ✗ says a row failed and only the sentence says why.
-    pub fn tooltip(&self) -> Option<String> {
-        match &self.phase {
-            Phase::Finished(Ok(detail)) | Phase::Finished(Err(detail)) => Some(detail.clone()),
-            _ => None,
-        }
-    }
-
-    pub fn log(&self) -> Option<String> {
-        match &self.phase {
-            Phase::Finished(verdict) => Some(log_line(self.name, verdict)),
-            Phase::Running | Phase::Idle => None,
-        }
     }
 }
 

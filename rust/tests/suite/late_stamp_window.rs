@@ -17,8 +17,8 @@
 // boundaries `start_at` answers on (`off + j/hz - EDGE_PAD`), not round literals: at 200 Hz the
 // window is `(0.6 * 200) as i64 = 120` buckets and the loops allow `i - j <= window`.
 
+use crate::common::params;
 use naivepost::edges::{self as edge, Edges};
-use naivepost::params;
 use naivepost::textfmt::Retake;
 
 use crate::common;
@@ -35,7 +35,6 @@ fn edges(total: f64, spans: &[(f64, f64, u8)]) -> Edges {
 
 /// One aligned word. This round asks the envelope alone (no word times), so the helper is kept for
 /// shape-parity with `tests/suite/edge_reach_limit.rs` rather than used here.
-#[allow(dead_code)]
 fn mark(s: f64, e: f64, again: f64, to: f64) -> Retake {
     Retake {
         s,
@@ -47,17 +46,9 @@ fn mark(s: f64, e: f64, again: f64, to: f64) -> Retake {
     }
 }
 
-/// No envelope anywhere. Kept for shape-parity with the sibling fixture files; every case here
-/// supplies one, because the late-stamp window only exists in the envelope-only placement.
-#[allow(dead_code)]
-fn none(_: f64) -> Option<&'static Edges> {
-    None
-}
-
 /// A row found anywhere in the catalogue, asserted NON-EMPTY: some ids are deliberately catalogued twice
 /// in this tree, so a strict helper would trip on sibling ids named below. This round's own single-row
 /// check is done explicitly in s1.
-#[allow(dead_code)]
 /// S1: `P.eng.lateStampSeconds` = 0.6, held by `edges::LATE_STAMP`, catalogued once under the family
 /// §10 files it in.
 #[test]

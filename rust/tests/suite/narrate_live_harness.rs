@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! F4.2's live half over a socket: the harness the one-scenario-per-binary tests share.
 //!
 //! `tests/suite/narrate_call.rs` and `tests/suite/narrate_call_flow.rs` prove the message pair and the attempt
@@ -13,8 +11,8 @@
 //! `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working directory are process-wide, so each scenario
 //! gets its own test BINARY (the sibling files) sharing this harness by `#[path]` include.
 //!
-//! Included by `#[path]` into each test file that uses it (hence `#[allow(clippy::duplicate_mod)]` there): every
-//! copy keeps its own statics, so the one-fixture-per-scenario guard counts per file, also under one `cargo test`.
+//! Declared once in `suite/mod.rs` and `use`d by each test file; `just test` runs every file in a process of its own,
+//! so the one-fixture guard holds one scenario per process.
 
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -72,12 +70,6 @@ impl FakeLlm {
         FakeLlm { port, received }
     }
 
-    /// A port nothing listens on: the down-server case.
-    pub fn dead_port() -> u16 {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind to hand out a port");
-        listener.local_addr().expect("a local address").port()
-    }
-
     pub fn url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
     }
@@ -101,11 +93,6 @@ impl FakeLlm {
 }
 
 // --- the two answer shapes a real server sends --------------------------------------------------
-
-/// Wrap content in the chat envelope a real server answers with.
-pub fn envelope_of(content: &str) -> String {
-    json!({ "choices": [ { "message": { "content": content } } ] }).to_string()
-}
 
 /// The prototype's own content answer: `{"entries":[{start,end,at,text,emotion}]}` (§F4.2's last
 /// paragraph), as an INLINE JSON value inside the envelope's `content` string — the way a real server
@@ -245,17 +232,22 @@ pub fn rows(fixture: &Fixture) -> Vec<String> {
         .collect()
 }
 
-/// Build the request pair the leg would send, the same way the program's seam does.
-pub fn build_request(fixture: &Fixture) -> naivepost::narrate_call::Request {
+/// Build the request pair the leg would send for `segs`, the clips the round writes, the way the program's seam
+/// (`narrate_ask`) does: the shipped prompts under this machine's edits, the brief numbering exactly those clips.
+pub fn build_request(fixture: &Fixture, segs: &[Seg]) -> naivepost::narrate_call::Request {
     let voice = naivepost::narrate_data::read_voice(&fixture.tree);
     let paths = settings_folder();
-    let read_prompt = |key: &str| settings::prompt_text(&paths, key, "").unwrap_or_default();
-    naivepost::narrate_call::request_from_tree(
+    let read_prompt = |key: &str| {
+        let shipped = naivepost::prompts::shipped_text(key).unwrap_or_default();
+        settings::prompt_text(&paths, key, &shipped).unwrap_or(shipped)
+    };
+    naivepost::narrate_call::request_for_clips(
         &fixture.tree,
         &fixture.project,
         &voice,
         &read_prompt("narrate"),
         &read_prompt("system"),
+        segs,
     )
 }
 
@@ -270,7 +262,7 @@ pub fn ask_one(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<naivepost::narrate_live::Round, String> {
     let (segs, transcript, narrator) = material(fixture);
-    let request = build_request(fixture);
+    let request = build_request(fixture, &segs);
     naivepost::narrate_live::ask_round(
         &fixture.tree,
         &request,

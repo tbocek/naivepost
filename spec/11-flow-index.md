@@ -76,7 +76,7 @@ flowchart LR
 | [F2.6](05-cut.md#f26-select) | Select | [05](05-cut.md) |
 | [F2.7](05-cut.md#f27-add-split-remove-) | Add, Split, Remove, ⌦ | [05](05-cut.md) |
 | [F2.8](05-cut.md#f28-trim) | Trim | [05](05-cut.md) |
-| [F2.9](05-cut.md#f29-copy-paste-lane) | Copy, Paste, Lane | [05](05-cut.md) |
+| [F2.9](05-cut.md#f29-copy-paste) | Copy, Paste | [05](05-cut.md) |
 | [F2.10](05-cut.md#f210-cameras-and-hearing) | Cameras and hearing | [05](05-cut.md) |
 | [F2.11](05-cut.md#f211-folds-and-rows) | Folds and rows | [05](05-cut.md) |
 | [F2.12](05-cut.md#f212-insert-a-card-still-video-or-sound) | Insert a card, still, video or sound | [05](05-cut.md) |
@@ -124,6 +124,8 @@ flowchart LR
 | Narrate | narrate ×1 (+web) · TTS ×(lines) | |
 | Produce | youtube ×1 (+web) · sd.cpp ×1 when drawn · translate ×(languages × batches) | translation batches run side by side up to the same `slots` |
 | Setup | policy ×1 | new; on the next ▶ after the context changed |
+
+The log says a ▶'s row before it asks, as "Prepare: describe ×10 · fix ×4 · retake ×3 — an unchanged ask is answered from the cache" (the cache said once, in words; where only some calls are cached, "captions, speed answered from the cache when unchanged"). Prepare's row is said after the audio check and before any stage, so on a first run the frames and the words are not on disk yet: describe and fix are left out of it and named instead, "Prepare: retake ×3 — describe and fix are counted once the frames and the words are in; an unchanged ask is answered from the cache" (first rewrite: each call carried the table's "· cached", and a first run said "Prepare: retake ×3 · cached", as if it asked nothing else and had its answers in hand).
 
 ## 5. Where each kind of decision lives (directive A)
 

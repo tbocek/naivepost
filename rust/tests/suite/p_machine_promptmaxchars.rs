@@ -16,7 +16,6 @@
 //!
 //! One scenario per test binary: `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working folder are
 //! process-wide, and `just test` runs test programs side by side (see `policy_live_harness.rs`).
-#![allow(dead_code)]
 
 use crate::common;
 

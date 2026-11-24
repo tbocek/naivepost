@@ -1,19 +1,9 @@
-//! F2.9 (Copy, Paste, Lane) — `spec/05-cut.md` F2.9.
+//! F2.9 (Copy, Paste) — `spec/05-cut.md` F2.9.
 
-use crate::cut::{Cut, Lane, Seg};
+use crate::cut::{Cut, Seg};
 use crate::cut_select::{Scope, Selection, MIN_SCENE_SECONDS};
 use crate::timeline::Recording;
 use crate::{timeline, tools};
-
-/// F2.9: the three buttons' labels and tooltips, spelled once here so the page's widgets and the
-/// tests that read them cannot drift apart.
-pub const COPY_LABEL: &str = "\u{29c9} Copy";
-pub const COPY_TIP: &str =
-    "take the selection in hand \u{2014} a second at least; the band keeps showing it";
-pub const PASTE_LABEL: &str = "\u{29c9} Paste";
-pub const PASTE_TIP: &str = "put what is in hand where the red line is \u{2014} footage splices in, sound lays over kept footage";
-pub const LANE_LABEL: &str = "\u{21f2} Lane";
-pub const LANE_TIP: &str = "give the copy a row of its own \u{2014} nothing is cut to it yet";
 
 /// F2.9 S2: what Esc says when it drops the copy. Plain words, because the person asked for nothing
 /// to happen and the status line is where the app answers.
@@ -54,13 +44,6 @@ impl Hand {
     }
 }
 
-/// F2.9: the three buttons as `(widget name, label, tooltip)`, in the order the spec lists them.
-pub const BUTTONS: [(&str, &str, &str); 3] = [
-    ("copy-button", COPY_LABEL, COPY_TIP),
-    ("paste-button", PASTE_LABEL, PASTE_TIP),
-    ("lane-button", LANE_LABEL, LANE_TIP),
-];
-
 /// F2.9 S1: what ⧉ Copy did — took the seconds, refused for length, or found nothing marked.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Take {
@@ -75,7 +58,7 @@ pub enum Take {
 pub fn copy(selection: Option<&Selection>) -> Take {
     let Some(band) = selection else {
         return Take::NothingSelected(
-            "select a stretch of the pictures or of a lane first \u{2014} \u{29c9} Copy takes the selection in hand",
+            "select a stretch of the pictures or of their sound first \u{2014} \u{29c9} Copy takes the selection in hand",
         );
     };
     // A drag may run either way (F2.6), so the length is measured before anything is compared with
@@ -232,7 +215,6 @@ pub fn lay_over(cut: &mut Cut, path: &str, hand: &Hand, at: f64, file_seconds: f
                     s: from,
                     e: to,
                     cam: seg.cam,
-                    quiet: seg.quiet.clone(),
                     ..piece.clone()
                 });
             }
@@ -272,15 +254,10 @@ pub fn file_seconds(cut: &Cut, filmed: &[Recording], hand: &Hand) -> f64 {
     let Some(recording) = recording else {
         return 0.0;
     };
-    let off = cut
-        .lanes
-        .iter()
-        .find(|lane| lane.name == recording.base)
-        .map_or(0.0, |lane| lane.off);
     timeline::local_at(
         hand.from,
         recording.start,
-        off,
+        0.0,
         timeline::shift_of(cut, &recording.base),
     )
     .max(0.0)
@@ -307,6 +284,9 @@ pub fn paste(
     if held.is_footage() {
         let was = crate::cut_screen::cut_seconds(cut);
         cut.segs.push(spliced(held, at));
+        // As Insert splices a card (F2.12 S5): the scene the line stands in splits at the card and the list is in
+        // time order again (first rewrite: the card went on the end, unsorted, and ▶✂✂ counted a join that was not one).
+        cut.segs = crate::cut::spliced(std::mem::take(&mut cut.segs));
         let from = held.from;
         let length = held.length;
         *hand = None;
@@ -366,95 +346,9 @@ pub fn no_footage_status(at: f64) -> String {
     )
 }
 
-/// F2.9 S2 (`Esc drops it`): let go of the copy.
-pub fn drop(hand: &mut Option<Hand>) -> bool {
-    hand.take().is_some()
-}
-
-// --- S3: ⇲ Lane ------------------------------------------------------------------------------------------
-
-/// §05-cut#8 (`Lane refuses "click the timeline where the new lane starts first"`): ⇲ Lane's own
-/// sentence for a page never clicked. ⧉ Paste says the same thing differently ([`NO_LINE_YET`])
-/// because it asks where the copy GOES.
-pub const NO_LANE_LINE_YET: &str = "click the timeline where the new lane starts first";
-
-/// F2.9 S3: what a lane refuses a copy too short to be a window on.
-pub fn too_short() -> &'static str {
-    "that copy is too short to be a lane of its own"
-}
-
-/// §05-cut#8 (`Lane refuses "nothing is rolling at m:ss any more"`): the refusal when the second
-/// the new row would start at lies outside every recording.
-pub fn not_rolling(at: f64) -> String {
-    format!("nothing is rolling at {} any more", tools::mm_ss(at))
-}
-
+/// F2.9 S2: a sound copy whose recording left the session has nowhere to be read from.
 pub fn no_source(base: &str) -> String {
     format!(
         "{base} is not in the session any more \u{2014} the copied sound has nowhere to come from"
-    )
-}
-
-/// F2.9 S3: a name for the new lane that nothing already uses.
-pub fn lane_name(want: &str, taken: &[String]) -> String {
-    if !taken.iter().any(|name| name == want) {
-        return want.to_string();
-    }
-    let mut n = 2;
-    loop {
-        let try_name = format!("{want}-{n}");
-        if !taken.iter().any(|name| name == &try_name) {
-            return try_name;
-        }
-        n += 1;
-    }
-}
-
-/// F2.9 S3 (`footage copy on its own row (a cut lane windowing the file), nothing cut yet`): where
-/// ⇲ Lane may put the new row, decided from the seconds alone so the two refusals have one home: no
-/// line yet ([`NO_LANE_LINE_YET`]), a line no recording is running at ([`not_rolling`]), or a copy
-/// too short for a row of its own ([`too_short`]).
-#[derive(Debug, Clone, PartialEq)]
-pub enum LaneStart {
-    Start(f64),
-    Refusal(String),
-}
-
-pub fn lane_start(at: Option<f64>, hand: &Hand, filmed: &[(f64, f64)]) -> LaneStart {
-    let Some(at) = at else {
-        return LaneStart::Refusal(NO_LANE_LINE_YET.to_string());
-    };
-    if !filmed.iter().any(|(from, to)| *from <= at && at < *to) {
-        return LaneStart::Refusal(not_rolling(at));
-    }
-    if hand.length < MIN_SCENE_SECONDS {
-        return LaneStart::Refusal(too_short().to_string());
-    }
-    LaneStart::Start(at)
-}
-
-/// F2.9 S3 (`footage copy on its own row (a cut lane windowing the file), nothing cut yet`): the
-/// lane this copy becomes.
-pub fn lane(hand: &Hand, source: &str, file_seconds: f64, at: f64, name: String) -> Option<Lane> {
-    if hand.length < MIN_SCENE_SECONDS {
-        return None;
-    }
-    Some(Lane {
-        name,
-        src: source.to_string(),
-        at,
-        off: file_seconds,
-        dur: hand.length,
-    })
-}
-
-/// F2.9 S3: what the lane says when it arrives — the seconds, where they came from, its name, and
-/// where it starts.
-pub fn lane_status(length: f64, from: f64, name: &str, at: f64) -> String {
-    format!(
-        "{} from {} is now the {name} lane, starting at {}",
-        tools::tenths(length),
-        tools::mm_ss(from),
-        tools::mm_ss(at)
     )
 }

@@ -167,7 +167,7 @@ pub fn upload_mats<'a>(
 }
 
 pub struct Owned {
-    pub save_publish: Box<PublishSaver>,
+    pub save_publish: Box<crate::produce_upload::SavePublish>,
     pub ask_model: Box<crate::produce_upload::AskModel>,
     pub ask_draw: Box<crate::produce_upload::AskDraw>,
     pub poll: Box<crate::produce_upload::Poll>,
@@ -184,7 +184,6 @@ pub struct Owned {
 
 // The leg shapes `Owned` holds. Named once each so the struct reads as a list of doors, not as six lines of
 // `Box<dyn Fn …>` (clippy's `type_complexity` rightly objects to the inline spelling).
-type PublishSaver = dyn Fn(&crate::project::Publish) -> Result<(), String>;
 type Nearest = dyn Fn(f64) -> Option<f64>;
 type Spread = dyn Fn() -> Vec<String>;
 type StampWriter = dyn Fn(&str) -> Result<(), String>;
@@ -847,7 +846,6 @@ pub fn legs(
                 .filter(|text| !text.trim().is_empty())
                 .collect(),
         }),
-        instruction: Box::new(move || crate::ui::produce_page::read_state().instruction),
         // §S3: a press with no run in front of it still reads the record on disk, which is what
         // "the page left it" means.
         print: print_leg(stored_title_band(), || {

@@ -5,7 +5,6 @@
 //! lookup a request is built from, and §1's table (which URL, which timeout) is tested in
 //! tests/suite/four_servers.rs.
 
-use naivepost::project::{CutMode, MarkingPass};
 use naivepost::roles as job;
 use naivepost::services::Server;
 
@@ -91,18 +90,6 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_joins_think_and_
     assert_eq!(job::server(job::Job::Joins), Server::Llm);
     // Not one of the `(+ web tools)` rows: a join is decided from the two takes in front of it.
     assert!(!job::web_tools(job::Job::Joins));
-
-    // Only under markingPass joins — and never alongside retakes, which is the other pass.
-    for mode in [CutMode::Words, CutMode::Model] {
-        assert!(job::job_applies(job::Job::Joins, MarkingPass::Joins, mode));
-        assert!(!job::job_applies(
-            job::Job::Joins,
-            MarkingPass::Retakes,
-            mode
-        ));
-        // "No marking pass" asks for neither marking job.
-        assert!(!job::job_applies(job::Job::Joins, MarkingPass::None, mode));
-    }
 }
 
 /// Model cut: three attempts, web tools withdrawn after the first rejected one, thinking off for a
@@ -140,13 +127,6 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s8_the_cut_gets_thr
     // produces more thinking and still no answer.
     assert!(!job::cut_retry_thinking(true, true));
 
-    // Only under cutMode model; under words the timeline comes from the words alone and nobody is
-    // asked.
-    for pass in [MarkingPass::Joins, MarkingPass::Retakes, MarkingPass::None] {
-        assert!(job::job_applies(job::Job::ModelCut, pass, CutMode::Model));
-        assert!(!job::job_applies(job::Job::ModelCut, pass, CutMode::Words));
-    }
-
     // A call may run this many tool rounds before the step gets no answer from it.
     assert_eq!(job::TOOL_ROUNDS, 8); // P.eng.llmToolRounds
 }
@@ -157,12 +137,6 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s9_clip_rules_are_p
     assert_eq!(job::server(job::Job::ClipRules), Server::Llm);
     assert!(!job::thinking(job::Job::ClipRules));
     assert!(!job::web_tools(job::Job::ClipRules));
-    // Not gated by the marking pass or the cut mode: every project gets its captions.
-    for pass in [MarkingPass::Joins, MarkingPass::Retakes, MarkingPass::None] {
-        for mode in [CutMode::Words, CutMode::Model] {
-            assert!(job::job_applies(job::Job::ClipRules, pass, mode));
-        }
-    }
 }
 
 /// Thumbnail: sd.cpp, and only when an instruction exists and no frame was named.
@@ -184,11 +158,4 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s11_a_thumbnail_nee
     assert!(!job::thumbnail_wanted("   \n ", false));
     // Both missing at once is still no.
     assert!(!job::thumbnail_wanted("", true));
-
-    // Not gated by policy either: a thumbnail is asked for when the instruction says so.
-    assert!(job::job_applies(
-        job::Job::Thumbnail,
-        MarkingPass::None,
-        CutMode::Words
-    ));
 }

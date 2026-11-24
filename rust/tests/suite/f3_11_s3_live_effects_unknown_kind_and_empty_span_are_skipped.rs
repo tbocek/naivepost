@@ -2,11 +2,7 @@
 //! decoration lands, each skip is SAID, and neither costs the round. One scenario per binary
 //! (`XDG_CONFIG_HOME`/cwd are process-wide) — see `captions_wire_harness.rs`.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 use naivepost::cut_effects_pass;
@@ -52,7 +48,7 @@ fn f3_11_s3_live_effects_unknown_kind_and_empty_span_are_skipped_and_said() {
     point_at(&llm.url());
 
     let batch = batch();
-    let first = effects_ask::ask(&fixture.tree, CTX, &batch, &[], 1, &|| false);
+    let first = effects_ask::ask_noted(&fixture.tree, CTX, &batch, &[], &[], &[], 1, &|| false);
     assert_eq!(
         first.calls.len(),
         3,
@@ -62,7 +58,7 @@ fn f3_11_s3_live_effects_unknown_kind_and_empty_span_are_skipped_and_said() {
 
     // S3 (`unknown kind or end ≤ start → skipped`): the reply is NOT unusable, so no retry is owed.
     assert!(
-        reply.usable(),
+        reply.fault.is_none(),
         "a bad line skips itself instead of throwing the answer away"
     );
     assert!(

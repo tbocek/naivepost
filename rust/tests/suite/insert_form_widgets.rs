@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
 use gtk4 as gtk;
-use naivepost::cut::{self, Lane, Seg};
+use naivepost::cut::{self, Seg};
 use naivepost::cut_insert as ins;
 use naivepost::cut_screen;
 use naivepost::shell::Page;
@@ -35,7 +35,6 @@ static RAN_FORM: AtomicBool = AtomicBool::new(false);
 static RAN_SPLICE: AtomicBool = AtomicBool::new(false);
 static RAN_OVER: AtomicBool = AtomicBool::new(false);
 static RAN_EDIT: AtomicBool = AtomicBool::new(false);
-static RAN_LANE_ONLY: AtomicBool = AtomicBool::new(false);
 static RAN_SOUND_TICK: AtomicBool = AtomicBool::new(false);
 static RAN_LOGO: AtomicBool = AtomicBool::new(false);
 
@@ -88,7 +87,6 @@ fn cut_page(
 fn cut_of() -> cut::Cut {
     cut::Cut {
         segs: ui::review_cut_segs(),
-        lanes: ui::review_lanes(),
         ..Default::default()
     }
 }
@@ -288,7 +286,6 @@ fn f2_12_s4_the_form_offers_modes_seconds_and_the_sound_tick(app: &adw::Applicat
     let holder = form_holder(&window);
     let between = child_check(&holder, "insert-mode-between");
     let over = child_check(&holder, "insert-mode-over");
-    let lane = child_check(&holder, "insert-mode-lane");
     assert_eq!(
         between.label().unwrap_or_default().to_string(),
         ins::BETWEEN_LABEL,
@@ -299,30 +296,25 @@ fn f2_12_s4_the_form_offers_modes_seconds_and_the_sound_tick(app: &adw::Applicat
         ins::OVER_LABEL,
         "OVER likewise"
     );
-    assert_eq!(
-        lane.label().unwrap_or_default().to_string(),
-        ins::LANE_LABEL,
-        "and LANE, offered because it is video"
+    assert!(
+        child_named(&holder, "insert-mode-lane").is_none(),
+        "no \"on a lane of its own\": a picture from elsewhere is a clip from Prepare (2026-11-22)"
     );
     assert!(between.is_active(), "no selection means splice first (S3)");
-    assert!(!over.is_active() && !lane.is_active(), "one mode at a time");
+    assert!(!over.is_active(), "one mode at a time");
     assert_eq!(
         child_entry(&holder, "insert-seconds").text().as_str(),
         "7.5",
         "S3: the file's own length opens the Seconds entry"
     );
 
-    // --- a still card: LANE is NOT offered, so the radio is simply absent ---
+    // --- a still card ---
     let card_path = write_card("still-card.svg");
     let said =
         ui::insert_chosen_with_length(&window, std::path::Path::new(&card_path), 20.0, Some(3.0));
     settle();
     assert!(said.contains("still-card.svg"), "{said}");
     let holder = form_holder(&window);
-    assert!(
-        child_named(&holder, "insert-mode-lane").is_none(),
-        "a still cannot have a row of its own, so no LANE radio is drawn"
-    );
     // The card's declared field got its own named entry (§G: one entry per declared card field).
     assert!(
         child_named(&holder, "insert-field-title").is_some(),
@@ -494,36 +486,6 @@ fn f2_12_s6_a_held_card_makes_insert_edit(app: &adw::Application) {
     window.close();
 }
 
-/// S5/S4: the LANE radio turns the placed video into a row and cuts nothing — no insert segment, one lane, and the
-/// lane carries the file.
-fn f2_12_s5_lane_adds_a_row_and_cuts_nothing(app: &adw::Application) {
-    let seeded = cut::Cut {
-        segs: vec![clip(0.0, 90.0)],
-        ..Default::default()
-    };
-    let window = cut_page(app, &tape(), &seeded);
-    ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 20.0 });
-    let path = write_card("lane-video.mp4");
-    ui::insert_chosen_with_length(&window, std::path::Path::new(&path), 20.0, Some(6.0));
-    settle();
-    radio(&window, "insert-mode-lane").set_active(true);
-    settle();
-
-    let after = cut_of();
-    assert_eq!(after.segs.len(), 1, "a lane cuts nothing: {:?}", after.segs);
-    let lanes: Vec<&Lane> = after.lanes.iter().collect();
-    assert_eq!(lanes.len(), 1, "one row was added: {lanes:?}");
-    assert!(lanes[0].src.contains("lane-video.mp4"), "{}", lanes[0].src);
-    assert_eq!(lanes[0].at, 20.0, "starting where the page read");
-    assert_eq!(lanes[0].dur, 6.0, "for the file's own seconds");
-    assert!(
-        status_text(&window).contains("on a lane of its own"),
-        "{}",
-        status_text(&window)
-    );
-    window.close();
-}
-
 /// S4's sound tick through the widget: ticked, the spliced video is silent (`Seg::mute`); left alone, it is heard.
 fn f2_12_s4_the_sound_tick_decides_whether_the_insert_is_heard(app: &adw::Application) {
     for ticked in [true, false] {
@@ -653,8 +615,6 @@ fn window_round() {
         RAN_OVER.store(true, Ordering::SeqCst);
         f2_12_s6_a_held_card_makes_insert_edit(app);
         RAN_EDIT.store(true, Ordering::SeqCst);
-        f2_12_s5_lane_adds_a_row_and_cuts_nothing(app);
-        RAN_LANE_ONLY.store(true, Ordering::SeqCst);
         f2_12_s4_the_sound_tick_decides_whether_the_insert_is_heard(app);
         RAN_SOUND_TICK.store(true, Ordering::SeqCst);
         f2_12_s4_logo_raises_one_chooser_and_its_answer_lands_in_the_field(app);
@@ -692,10 +652,6 @@ fn f2_12_wire_the_insert_button_and_form_reach_the_rules_through_real_widgets() 
     assert!(
         RAN_EDIT.load(Ordering::SeqCst),
         "the held-card Edit check never ran"
-    );
-    assert!(
-        RAN_LANE_ONLY.load(Ordering::SeqCst),
-        "the lane check never ran"
     );
     assert!(
         RAN_SOUND_TICK.load(Ordering::SeqCst),

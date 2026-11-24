@@ -109,7 +109,6 @@ fn f0_7_s2_the_produce_press_derives_on_a_worker_and_renders_after() {
         ui::seed_review_cut(&cut);
         let mut state = ui::produce_page::read_state();
         state.clips = 1;
-        state.seconds = 10.0;
         ui::produce_page::set_state(state);
         ui::produce_page::refresh(&window);
         common::settle();
@@ -119,7 +118,7 @@ fn f0_7_s2_the_produce_press_derives_on_a_worker_and_renders_after() {
         // go straight to Produce.
         ui::set_session_context(CONTEXT);
         assert!(
-            !ui::policy_is_current(CONTEXT),
+            ui::derive_owed(CONTEXT),
             "a fresh window has derived nothing"
         );
         let logged_before = ui::window_logs().len();
@@ -153,7 +152,7 @@ fn f0_7_s2_the_produce_press_derives_on_a_worker_and_renders_after() {
             let turn = Instant::now();
             common::settle();
             longest = longest.max(turn.elapsed());
-            if ui::policy_is_current(CONTEXT) {
+            if !ui::derive_owed(CONTEXT) {
                 landed = true;
                 break;
             }

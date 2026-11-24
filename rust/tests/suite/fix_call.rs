@@ -349,6 +349,14 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript
         sent.get("tools").is_none(),
         "no tools are offered: the answer is the rows (the prototype asked with none): {sent}"
     );
+    // P.machine.fixTemperature: a heard line has one right answer, so the fixer is asked greedily (10-api, 2026-11-22:
+    // "warrants" came back "Varints" in 6 of 8 asks at 0.6 and in 8 of 8 at 0).
+    assert_eq!(
+        sent["temperature"].as_f64(),
+        Some(naivepost::fix_transcripts::FIX_TEMPERATURE),
+        "the fixer is asked at its own temperature: {sent}"
+    );
+    assert_eq!(naivepost::fix_transcripts::FIX_TEMPERATURE, 0.0);
 }
 
 /// The session note, a script included, reaches the fixer above the block: the spellings of names come from

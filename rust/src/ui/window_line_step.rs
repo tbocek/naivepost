@@ -414,10 +414,25 @@ pub fn space_toggles(window: &adw::ApplicationWindow, text_focus: bool) -> bool 
             }
             return false;
         }
-        if let Some(player) = ui::live_player() {
-            let mut held = player.borrow_mut();
-            held.transport.playing = !held.transport.playing;
-            held.transport.started = held.transport.playing || held.transport.started;
+        // F2.3: what a face says, the media does. Space presses the lit one of ▶, ▶✂, ▶✂✂ through its own door, so
+        // the picture and the sound start and stop with the face (it flipped the transport flag alone: the media
+        // played on behind a ⏸, or stood still under a ▶ that said it played).
+        let player = ui::preview_player();
+        let lits = crate::tab_states::preview_lits(&crate::cut_screen::Preview {
+            cut_only: player.cut_only,
+            reviewing: player.reviewing,
+        });
+        let buttons = [
+            ui::play_recording_button(window),
+            ui::play_cut_button(window),
+            ui::review_cuts_button(window),
+        ];
+        if let Some(lit) = buttons
+            .into_iter()
+            .zip(lits)
+            .find_map(|(button, lit)| button.filter(|_| lit))
+        {
+            lit.emit_clicked();
         }
     }
     toggle
@@ -480,7 +495,6 @@ pub(crate) fn pause_for_step(window: &adw::ApplicationWindow) {
     if crate::play_back::running() {
         crate::play_back::halt();
     }
-    crate::lane_hear::halt_all();
     crate::ui::cut_record_play::paint_transport(window);
 }
 /// A coarse millisecond clock for the write throttle (it only asks whether a second has passed).
@@ -495,39 +509,49 @@ pub(crate) fn now_ms() -> u64 {
 pub(crate) fn wire_line_keys(window: &adw::ApplicationWindow) {
     let controller = gtk::EventControllerKey::new();
     let win = window.clone();
-    controller.connect_key_pressed(move |_ctrl, key, _code, mods| {
-        let shift = mods.contains(gtk::gdk::ModifierType::SHIFT_MASK);
-        // S2/S3: the hold comes from the window's own held state; a hardcoded `None` could never take S2's nudge branch.
-        let held = crate::ui::cut_hand::held_kind();
-        // F3.8 S2 (`Frame steps and ←/→ nudge a held effect unsnapped`): with an effect in hand the steps move that record.
-        // One read of the session's rate per press.
-        let fps = crate::cut_fps::session_fps();
-        let response = match key {
-            gtk::gdk::Key::Left => arrow_steps(&win, shift, true, held, fps, now_ms()),
-            gtk::gdk::Key::Right => arrow_steps(&win, shift, false, held, fps, now_ms()),
-            gtk::gdk::Key::comma => step_the_line(&win, shift, true, held, fps, now_ms()),
-            gtk::gdk::Key::period => step_the_line(&win, shift, false, held, fps, now_ms()),
-            gtk::gdk::Key::space => {
-                // Space is not a line step: it answers the propagation directly; handled means the focused widget never sees it.
-                return if space_toggles(&win, false) {
-                    glib::Propagation::Stop
-                } else {
-                    glib::Propagation::Proceed
-                };
-            }
-            _ => return glib::Propagation::Proceed,
-        };
-        // Every handled key stops the default action; `Still` does not, so an unheld arrow does what the focused widget would.
-        if matches!(response, Step::Still) {
-            glib::Propagation::Proceed
-        } else {
-            glib::Propagation::Stop
-        }
-    });
+    controller.connect_key_pressed(move |_ctrl, key, _code, mods| line_key(&win, key, mods));
     window.add_controller(controller.clone());
     WINDOW_PAGE.with(
         |WindowPage {
              line_keys: cell, ..
          }| *cell.borrow_mut() = Some(controller),
     );
+}
+
+/// The line keys (←/→, comma/period, Space) as the window's controller answers them: on the Cut page only.
+pub fn line_key(
+    window: &adw::ApplicationWindow,
+    key: gtk::gdk::Key,
+    mods: gtk::gdk::ModifierType,
+) -> glib::Propagation {
+    if !crate::ui::window_doors::cut_page_shown(window) {
+        return glib::Propagation::Proceed;
+    }
+    let shift = mods.contains(gtk::gdk::ModifierType::SHIFT_MASK);
+    // S2/S3: the hold comes from the window's own held state; a hardcoded `None` could never take S2's nudge branch.
+    let held = crate::ui::cut_hand::held_kind();
+    // F3.8 S2 (`Frame steps and ←/→ nudge a held effect unsnapped`): with an effect in hand the steps move that record.
+    // One read of the session's rate per press.
+    let fps = crate::cut_fps::session_fps();
+    let response = match key {
+        gtk::gdk::Key::Left => arrow_steps(window, shift, true, held, fps, now_ms()),
+        gtk::gdk::Key::Right => arrow_steps(window, shift, false, held, fps, now_ms()),
+        gtk::gdk::Key::comma => step_the_line(window, shift, true, held, fps, now_ms()),
+        gtk::gdk::Key::period => step_the_line(window, shift, false, held, fps, now_ms()),
+        gtk::gdk::Key::space => {
+            // Space is not a line step: it answers the propagation directly; handled means the focused widget never sees it.
+            return if space_toggles(window, false) {
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            };
+        }
+        _ => return glib::Propagation::Proceed,
+    };
+    // Every handled key stops the default action; `Still` does not, so an unheld arrow does what the focused widget would.
+    if matches!(response, Step::Still) {
+        glib::Propagation::Proceed
+    } else {
+        glib::Propagation::Stop
+    }
 }

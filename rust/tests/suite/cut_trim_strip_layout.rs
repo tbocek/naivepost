@@ -1,6 +1,6 @@
 // F2.8 (Trim and move) — the geometry the Cut page's strip paints, so the bar is visible instead of an
 // empty box. Every number here is hand-computed at 4 px per second (`cut_screen::ZOOM_AT_OPEN`, which
-// `ui::TRACK_STRIP_PPS` copies), the zoom the snapshot renders at: a clip from 10 s to 30 s is 40 px to
+// `cut_screen::ZOOM_AT_OPEN` copies), the zoom the snapshot renders at: a clip from 10 s to 30 s is 40 px to
 // 120 px wide 80 px. The draw callback in `src/ui/window.rs` paints exactly these boxes and ticks; it
 // holds no arithmetic of its own, so what these tests pin is what appears on screen.
 

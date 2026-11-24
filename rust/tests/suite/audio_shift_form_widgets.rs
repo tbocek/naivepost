@@ -261,7 +261,13 @@ fn round(app: &adw::Application) {
                 .expect("surface");
             {
                 let cr = gtk::cairo::Context::new(&surface).expect("context");
-                ui::cut_tracks::paint(&cr, &scene, w as f64, h as f64);
+                ui::cut_tracks::paint_at(
+                    &cr,
+                    &scene,
+                    w as f64,
+                    h as f64,
+                    naivepost::ui::cut_tracks::THUMB_DEFAULT_PX,
+                );
             }
             surface.flush();
             let stride = surface.stride() as usize;

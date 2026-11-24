@@ -131,7 +131,7 @@ fn check_a_sound_selection_reaches_the_verb_state(app: &adw::Application) {
 
     // Sixty seconds of a lane's sound -- long past P.policy.minSceneSeconds, so the grey-out that
     // follows is scope alone and not a length floor quietly doing the work.
-    let band = ui::draw_selection(&window, Surface::Lane, Some(recording), 10.0, 70.0)
+    let band = ui::draw_selection(&window, Surface::BelowRows, Some(recording), 10.0, 70.0)
         .expect("a drag on a lane selects that recording's sound");
     assert_eq!(
         band.scope,

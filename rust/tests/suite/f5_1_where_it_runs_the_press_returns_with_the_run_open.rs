@@ -77,7 +77,6 @@ fn f5_1_where_it_runs_the_press_returns_with_the_run_open() {
         ui::seed_review_cut(&cut);
         let mut state = ui::produce_page::read_state();
         state.clips = cut.segs.len();
-        state.seconds = 20.0;
         ui::produce_page::set_state(state);
         ui::produce_page::refresh(&window);
         common::settle();

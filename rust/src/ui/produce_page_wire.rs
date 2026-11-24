@@ -112,7 +112,7 @@ pub(crate) fn wire_settings(window: &adw::ApplicationWindow) {
             set_setting(&w, &row, value);
         });
     }
-    for row in ["Game audio", "Quality (CRF)"] {
+    for row in ["Original audio", "Quality (CRF)"] {
         let Some(scale) =
             widget_in(window, &row_widget(row)).and_then(|w| w.downcast::<gtk::Scale>().ok())
         else {

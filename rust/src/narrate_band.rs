@@ -41,16 +41,6 @@ pub fn content_px(zoom: f64, duration: f64, width: f64) -> f64 {
     duration * px_per_second(zoom, duration, width)
 }
 
-/// Keep the view inside the recording: the left edge never goes below 0 and never past the point
-/// where less than a screenful of file remains (unless the file is shorter than the band).
-pub fn clamp_view(offset: f64, zoom: f64, duration: f64, width: f64) -> f64 {
-    let span = content_px(zoom, duration, width);
-    if span <= width {
-        return 0.0;
-    }
-    offset.clamp(0.0, span - width)
-}
-
 /// A pixel in the band's own coordinates → the second of the recording it sits on.
 pub fn x_to_second(x: f64, offset: f64, pps: f64) -> f64 {
     ((x + offset) / pps.max(f64::EPSILON)).max(0.0)

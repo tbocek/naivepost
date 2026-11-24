@@ -13,11 +13,7 @@
 //! `XDG_DATA_HOME` and the working directory are process-wide, so two fixtures in one binary would
 //! each read whichever env the other set last.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 use naivepost::speeds_ask;
@@ -56,10 +52,11 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s1_the_offer_names_the_read_tools()
     // (a `{"speeds": []}` document is now unreadable and would spend an ask-again this test is not about).
     let llm = FakeLlm::start(vec![finish_json()]);
     point_at(&llm.url());
-    let asked = speeds_ask::ask(
+    let asked = speeds_ask::ask_named(
         &fixture.tree,
         "Run the dull stretches fast.",
         &three_clips(),
+        &[],
         &[],
         1,
         &|| false,

@@ -25,7 +25,7 @@ pub fn stage(project: &Project) -> Stage {
         .sources
         .iter()
         .enumerate()
-        .filter(|(_, source)| source.sepvoice && crate::sources::separable(source))
+        .filter(|(_, source)| source.sepvoice && !source.clip && crate::sources::separable(source))
         .map(|(index, source)| Task {
             // The lane is the same word the recording's own rows use (§F1.3's stem rule), so one
             // recording reads as one thing in the run log however many stages touch it.
@@ -39,11 +39,6 @@ pub fn stage(project: &Project) -> Stage {
                 source.path.clone(),
                 index.to_string(),
             ],
-            already_done: false,
-            // The window's own project folder, handed over by [`run_stages::plan`] through
-            // [`run_stages::Task::session`]; a split that wrote into the launcher's folder would split
-            // the wrong session.
-            session: None,
         })
         .collect();
     Stage {
@@ -68,11 +63,32 @@ pub fn run_task(task: &Task, log: &mut impl FnMut(&str)) -> Result<(), String> {
         )
     })?;
     let mut project = crate::project::load(tree.dir())?;
-    let index = task
-        .args
-        .get(2)
-        .and_then(|raw| raw.parse::<usize>().ok())
-        .ok_or("the split row names no recording")?;
+    // The row is found by the recording it names, as the list stands NOW: a split before this one put its halves into
+    // the list and moved every row after it, so the index the plan wrote named another row, or a half just split
+    // (first rewrite: the index alone). The index is only a fallback for a plan that names no path.
+    let named = task.args.get(1).cloned().unwrap_or_default();
+    let index = match project
+        .sources
+        .iter()
+        .position(|source| source.path == named)
+    {
+        Some(index) => index,
+        None if named.is_empty() => task
+            .args
+            .get(2)
+            .and_then(|raw| raw.parse::<usize>().ok())
+            .ok_or("the split row names no recording")?,
+        None => {
+            return Err(format!(
+                "{named}: no longer in the list -- nothing to split"
+            ))
+        }
+    };
+    // Already split (its ✂ cleared, or nothing left to split off): not split again.
+    let source = &project.sources[index];
+    if !(source.sepvoice && crate::sources::separable(source)) {
+        return Ok(());
+    }
     let conf = crate::settings::read(&paths).unwrap_or_default();
     let outcome = split(
         &mut project,
@@ -131,7 +147,7 @@ fn split(
     // Both halves already on disk is not a re-run, it is a second split: without this check ▶ would cut
     // a voice off a voice and write `<base>.split-voice.split-voice.wav`. Asked BEFORE any ffmpeg runs,
     // because the answer costs nothing and the decode does not.
-    if let Some(done) = separate::already_split(project, tree, tree.dir(), index) {
+    if let Some(done) = separate::already_split(project, tree, index) {
         return Ok(done);
     }
     media::clear_work(&work)?;

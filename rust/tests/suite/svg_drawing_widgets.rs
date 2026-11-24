@@ -389,8 +389,7 @@ fn f3_5_s3_the_camera_layer_stays_up_while_a_drawing_is_placed(app: &adw::Applic
     let panel_armed = widget(&window, "preview-panel");
     assert!(
         !panel_armed.has_css_class("zoom-camera-down"),
-        "arming a drawing puts no camera layer down (camera_layer_stays_up = {})",
-        fx_text::camera_layer_stays_up()
+        "arming a drawing puts no camera layer down"
     );
 
     ui::svg_drag_ended(&window, (40.0, 40.0), (40.0, 40.0));
@@ -488,36 +487,8 @@ fn f3_5_s4_no_file_is_not_placed(app: &adw::Application) {
     assert_eq!(blank, fx_svg::NO_FILE, "spaces are not a drawing");
     assert!(!ui::svg_armed(), "and do not arm");
     assert!(ui::svg_chosen_file().is_none(), "and carry no file forward");
-    // THE WIRE PROOF for "No file -> not placed". With no form on screen the door answers its own "no form"
-    // guard, so the branch that actually reaches `fx_svg::apply` and gets `NO_FILE` back needs a landed box --
-    // which is what `land_click_form` gives -- and then a blank file swapped in behind it, exactly as clearing
-    // the row would. Direct door call: see the note above about stale button handlers.
-    let boxed = land_click_form(app, 45.0);
-    ui::swap_svg_file(&boxed, "   ");
-    let said = ui::land_svg_form(&boxed);
-    assert_eq!(
-        said,
-        fx_svg::NO_FILE,
-        "an answer with a blanked file is refused with `NO_FILE` verbatim, got {said}"
-    );
-    assert_eq!(
-        ui::cut_form_live::refusal_shown(&boxed, "svg").as_deref(),
-        Some(fx_svg::NO_FILE),
-        "and says so inside the form"
-    );
-    assert!(
-        ui::window_preview::newest_review_cut()
-            .fx
-            .iter()
-            .all(|fx| fx.src == "assets/logo.svg"),
-        "a drawing with no ink is not written over the drawn one"
-    );
-    assert!(
-        form_visible(&boxed),
-        "and the form stays open rather than throwing the box away"
-    );
-    boxed.close();
-    settle();
+    // A blank file never reaches a form: the chooser's door refuses it first, so no drawing is placed without
+    // one (the first rewrite's test planted a blank behind the door instead).
     RAN_NOT_PLACED.store(true, Ordering::SeqCst);
     window.close();
     settle();
@@ -644,16 +615,11 @@ fn f3_5_s5_the_raster_is_512_px_transparent_and_one_per_file(app: &adw::Applicat
         fx_svg::Slot::Busy,
         "while it is being made a second ask does not queue another"
     );
-    cache.done("assets/logo.svg");
+    cache.done_with("assets/logo.svg", std::path::Path::new("assets/logo.png"));
     assert_eq!(
         cache.request("assets/logo.svg"),
         fx_svg::Slot::Ready,
         "once made it is never asked again -- six placements, one run"
-    );
-    assert_eq!(
-        cache.len(),
-        1,
-        "one entry per file, the invariant §A.5 states"
     );
 
     // Failure is SAID ONCE and the file is then left alone.

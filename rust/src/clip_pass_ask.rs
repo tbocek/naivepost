@@ -123,7 +123,7 @@ pub fn run<C: PartialEq>(
         Ok(sent) => sent,
         // The ask itself failed. §F3.11's two rounds count rejections of ANSWERS, so a wire failure spends none of
         // them: a server that is not there answers the same way however often it is called.
-        Err(reason) => return Asked::failed(reason),
+        Err(reason) => return Asked::failed(asked_of(pass.step, model, &reason)),
     };
     let reply = match llm_request::reply_from(&sent.content_type, &sent.body) {
         Ok(reply) => reply,
@@ -144,7 +144,6 @@ pub fn run<C: PartialEq>(
         // §3's answered question on this item: the tools ARE on the wire, and a reply carrying a JSON document
         // instead of calling `add_effect` has not answered. Ask again, once, with the correction in the
         // conversation (§3's repair); a second prose answer is this pass's failure, said by name.
-        let went_out = std::time::Instant::now();
         let dial = |body: &str| chat(body).map(|sent| (sent.content_type, sent.body));
         let second = match crate::clip_rules_tools_leg::ask_again_for_calls(
             pass.step,
@@ -158,9 +157,8 @@ pub fn run<C: PartialEq>(
             Ok(second) => second,
             Err(reason) => return Asked::failed(reason),
         };
-        // That retry was a request, and §09 §10 wants every request on the record; the repair leg owns the dial,
-        // so the row is written here (`chat` files rows only for what IT dials -- one line per request).
-        crate::clip_rules_tools_leg::record_repair_row(tree, base_row(pass.step, model), went_out);
+        // That retry is on the record already: `chat` writes one timed row per request it dials, this one too
+        // (first rewrite: a second, empty row was written here by hand for the same request).
         keep(&second);
         return Asked::answered(calls_of(&second));
     }
@@ -198,7 +196,7 @@ pub fn run<C: PartialEq>(
             &mut batch,
             &mut |conversation, tools| {
                 let body = conversation_body(pass.step, model, conversation, Some(tools))?;
-                let sent = chat(&body)?;
+                let sent = chat(&body).map_err(|why| asked_of(pass.step, model, &why))?;
                 let round = llm_request::reply_from(&sent.content_type, &sent.body)
                     .map_err(|reason| format!("{}: {reason}", pass.step))?;
                 // A call repeated in a later round is the same work asked twice (the decorations model re-sent one
@@ -227,8 +225,19 @@ pub fn run<C: PartialEq>(
                 })
             },
         );
-        for line in &looped.run.logs {
-            crate::ui::window::log_line(line);
+        // §09 §2 S8: a round that got no answer is the server's failure, said by the pass, not an answer of nothing
+        // (first rewrite: the empty list was taken as the model's answer). As for a first ask that fails at the wire,
+        // the batch places nothing and nothing is cached.
+        if let crate::tool_loop::Outcome::Failed(why) = &looped.run.outcome {
+            return Asked::failed(why.clone());
+        }
+        if looped.run.outcome == crate::tool_loop::Outcome::Exhausted {
+            // Out of rounds: what was placed stands, said once; nothing placed is the loop's own §2 S4 line.
+            crate::ui::window::log_line(&if collected.is_empty() {
+                crate::tool_loop::exhausted(pass.step)
+            } else {
+                crate::clip_rules_tools_leg::out_of_rounds_log(pass.step, collected.len())
+            });
         }
         keep(&llm_request::Reply {
             tool_calls: answered,
@@ -238,13 +247,19 @@ pub fn run<C: PartialEq>(
     }
     // The frames a model may aim at are only this far apart: §3.7's `get_frames` walks the batch's
     // grid, and a default 1 s spread would name pictures this session never extracted.
-    for line in crate::clip_rules_tools_leg::answer_calls(&reply.tool_calls, &mut batch) {
+    for line in crate::clip_rules_tools_leg::refused_calls(pass.step, &reply.tool_calls, &mut batch)
+    {
         crate::ui::window::log_line(&line);
     }
     keep(&reply);
     // A call this pass can already answer ENDS the ask: the model has its result, so no second request goes out
     // (§F3.11 counts batches by rows in `requests.tsv`).
     Asked::answered(placed)
+}
+
+/// An ask that got no answer, in the words that name the model it was put to (§00: failure is specific).
+pub fn asked_of(step: &str, model: &str, why: &str) -> String {
+    format!("{step} call to {model}: {why}")
 }
 
 /// The SYSTEM for one job: the house rules cut to its section, its wording, and the precedence rule only when

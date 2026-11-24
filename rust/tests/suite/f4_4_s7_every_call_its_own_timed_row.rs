@@ -2,11 +2,8 @@
 //! `requests.tsv` — health, models, upload and speech, all service `audio`, each with the time it
 //! really spent on the wire. One scenario per binary; see the harness.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::common::TakeWav;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use crate::common;
 

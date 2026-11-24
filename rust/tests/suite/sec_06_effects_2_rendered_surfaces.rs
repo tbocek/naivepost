@@ -161,8 +161,6 @@ fn probe_scene(cut: &Cut, width: i32) -> Scene {
         watched_row: None,
         row_count: 1,
         shift: Default::default(),
-        lanes: Vec::new(),
-        lane_plates: Vec::new(),
         thumbs: Vec::new(),
         line: 0.0,
     }
@@ -195,7 +193,7 @@ fn painted_grounds(cut: &Cut, dir: &Path, width: i32, lane_rows: usize) -> Vec<(
         ..cut.clone()
     };
     let out = dir.join("bare-lane.png");
-    snapshot_lane::write_png(&bare, dir, &out).expect("the empty lane paints");
+    crate::common::lane_png(&bare, dir, &out).expect("the empty lane paints");
     let shot = decode(&out);
     let geo = lane_geo(lane_rows);
     let y = (geo.top + geo.row_h / 2.0) as i32;
@@ -212,7 +210,7 @@ fn alone_shot(cut: &Cut, dir: &Path, keep: usize, tag: &str) -> Decoded {
         ..cut.clone()
     };
     let out = dir.join(format!("only-{tag}.png"));
-    snapshot_lane::write_png(&only, dir, &out).expect("one bar paints");
+    crate::common::lane_png(&only, dir, &out).expect("one bar paints");
     decode(&out)
 }
 
@@ -240,7 +238,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s19_the_lane_file_shows_every_kind_
     pin_channel_order(&dir);
     let cut = snapshot_lane::staged_cut();
     let out = dir.join("06-lane.png");
-    let said = snapshot_lane::write_png(&cut, &dir, &out).expect("the lane paints");
+    let said = crate::common::lane_png(&cut, &dir, &out).expect("the lane paints");
     let shot = decode(&out);
     let bars = fx_lane::lane_layout(&cut.fx);
     assert!(!bars.is_empty(), "the staged cut carries effects: {said}");
@@ -317,7 +315,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s20_the_wash_lies_between_the_band_
     pin_channel_order(&dir);
     let cut = snapshot_lane::staged_cut();
     let out = dir.join("06-lane.png");
-    snapshot_lane::write_png(&cut, &dir, &out).expect("the lane paints");
+    crate::common::lane_png(&cut, &dir, &out).expect("the lane paints");
     let shot = decode(&out);
     let bars = fx_lane::lane_layout(&cut.fx);
     let geo = lane_geo(bars.iter().map(|b| b.row).max().unwrap_or(0) + 1);

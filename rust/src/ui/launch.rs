@@ -9,8 +9,15 @@ use crate::{icons, machine_store, open_project, project, settings, startup, ui, 
 /// Open one folder the way a launch opens it: the project AND the load report (§8 [F0.9]). An unreadable folder still opens blank.
 /// F0.9 S3's dropped-source lines come from [`open_project::apply`], the ONE door that decides which sources are gone, appended after the load report.
 pub fn load_for_launch(path: &Path) -> (project::Project, Vec<String>) {
-    let (mut project, mut report) =
-        project::load_report(path).unwrap_or_else(|_| (project::Project::default(), Vec::new()));
+    let (mut project, mut report) = match project::load_report(path) {
+        Ok(loaded) => loaded,
+        // Said, and held: the session opens empty, and nothing is written over the file it could not read until the
+        // person saves (it was dropped silently, and the autosave wrote the empty session over the file 2 s later).
+        Err(why) => {
+            crate::project_autosave::hold(path);
+            (project::Project::default(), vec![unreadable_line(&why)])
+        }
+    };
     // Only a folder with a project file has sources to lose.
     if path.join(project::PROJECT_FILE).is_file() {
         let kept = std::mem::take(&mut project.sources);
@@ -36,6 +43,14 @@ pub fn load_for_launch(path: &Path) -> (project::Project, Vec<String>) {
     (project, report)
 }
 
+/// The line a launch says over a project file it could not read.
+pub fn unreadable_line(why: &str) -> String {
+    format!(
+        "!!! the project file could not be read ({why}) -- it opened empty, and nothing is written over the file \
+         until you save"
+    )
+}
+
 /// The launch's icon search: beside the binary, under the app root, then the working directory. Split out so a test pins the same order.
 pub fn icons_for_launch(exe: &Path, cwd: &Path) -> Option<PathBuf> {
     let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -45,6 +60,16 @@ pub fn icons_for_launch(exe: &Path, cwd: &Path) -> Option<PathBuf> {
 
 /// Which project this launch opens (F0.6), decided by [`startup::decide`]. The root is the start folder, which S2 keys its remembered project by and S3 looks for the working copy in. A blank session loads empty and writes nothing; an unreadable folder opens blank (F0.9 will say why).
 pub fn open_at_start(app: &adw::Application, handed: &[PathBuf]) {
+    // A second launch reaches the running app: its window comes forward and nothing moves under it, a run least of
+    // all (first rewrite: a second window was built and the open folder moved under the first one's run). A folder
+    // handed in is named, for Open to take when the person chooses to.
+    if let Some(window) = app.windows().into_iter().next() {
+        window.present();
+        if let Some(path) = handed.first() {
+            ui::window::log_line(&already_open_line(path));
+        }
+        return;
+    }
     let root = std::env::current_dir().unwrap_or_default();
     // Environment is read here and handed to settings.rs as strings, keeping its tests off the real `$HOME`.
     let paths = settings_paths();
@@ -63,6 +88,12 @@ pub fn open_at_start(app: &adw::Application, handed: &[PathBuf]) {
         opened.kind(),
         opened.path().display()
     );
+    // F0.9 S4 at launch as on Open: old folder names move before anything is read (first rewrite: only Open
+    // migrated, so a project opened at start read its frames and transcripts from where they no longer are).
+    let migrated = match &opened {
+        startup::Opened::Blank { .. } => Vec::new(),
+        named => launch_migration(named.path()),
+    };
     // §8 [F0.9]: a legacy `out_dir` is reported via `load_report`.
     let (project, load_lines) = match &opened {
         startup::Opened::Blank { .. } => (project::Project::default(), Vec::new()),
@@ -72,7 +103,7 @@ pub fn open_at_start(app: &adw::Application, handed: &[PathBuf]) {
     ui::window::build_window_at(app, &project, "", opened.path()).present();
     let remembered = remember_launch(paths.as_ref(), &conf, &root, &opened);
     // §7: register with the desktop unless this is a build cache or Flatpak; the lines wait in `note_startup` until a window exists.
-    let mut startup_lines = Vec::new();
+    let mut startup_lines = migrated;
     if let (Some(paths), Some(exe)) = (paths.as_ref(), std::env::current_exe().ok()) {
         let mut databases = icons::Databases::new();
         let (log, commands) = machine_store::register_with_desktop(
@@ -140,5 +171,27 @@ fn settings_paths() -> Option<settings::Paths> {
         var("HOME").as_deref(),
         None,
         var("XDG_DATA_HOME").as_deref(),
+    )
+}
+
+/// F0.9 S4's folder moves on `dir`, as Open runs them, and the lines that say what moved or would not.
+pub fn launch_migration(dir: &Path) -> Vec<String> {
+    if !dir.is_dir() {
+        return Vec::new();
+    }
+    let (mut moved, mut failures) = crate::migrate::pass_one(dir);
+    let (two, fail_two) = crate::migrate::pass_two(dir);
+    moved.extend(two);
+    failures.extend(fail_two);
+    let mut lines = crate::migrate::log_lines(&moved);
+    lines.extend(failures);
+    lines
+}
+
+/// What a second launch handed a folder says: the window stays on its project, Open is the way over.
+pub fn already_open_line(path: &Path) -> String {
+    format!(
+        ">>> naivepost is already open -- {} was not opened over it; Open it from the header to switch",
+        path.display()
     )
 }

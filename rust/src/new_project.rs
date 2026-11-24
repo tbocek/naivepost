@@ -50,7 +50,7 @@ pub fn confirm_detail(open: &Path) -> String {
             .unwrap_or_default();
         format!(
             "{DETAIL}\n\n{base} stays on disk as it is, with everything it has written \
--- this session simply stops being it."
+\u{2014} this session simply stops being it."
         )
     } else {
         format!(

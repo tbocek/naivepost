@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! F2.14's press scenarios, shared by the three one-scenario-per-binary test files
 //! (`f2_14_press_words.rs`, `f2_14_press_model.rs`, `f2_14_press_dead.rs`).
 //!

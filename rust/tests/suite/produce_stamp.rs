@@ -92,8 +92,9 @@ struct Case {
     aspect: String,
     voice: String,
     fx: Vec<naivepost::cut::Fx>,
-    lanes: Vec<naivepost::cut::Lane>,
     shape: (i32, i32),
+    rows: std::collections::BTreeMap<String, i32>,
+    shift: std::collections::BTreeMap<String, f64>,
     facts: Vec<(String, u64, u64)>,
 }
 
@@ -110,8 +111,9 @@ impl Case {
             aspect: "16:9".to_string(),
             voice: "1".to_string(),
             fx: Vec::new(),
-            lanes: Vec::new(),
             shape: (1920, 1080),
+            rows: Default::default(),
+            shift: Default::default(),
             facts: vec![
                 (FIRST_WAV.into(), 40_000, 1_700_000_000),
                 (SECOND_WAV.into(), 30_000, 1_700_000_000),
@@ -129,8 +131,10 @@ impl Case {
             aspect: &self.aspect,
             voice: &self.voice,
             fx: &self.fx,
-            lanes: &self.lanes,
             shape: self.shape,
+            rows: &self.rows,
+            shift: &self.shift,
+            placed: &crate::common::NO_SHIFT,
         }
     }
 
@@ -138,14 +142,14 @@ impl Case {
         let fake = Fake {
             facts: self.facts.clone(),
         };
-        stamp::stamp(&self.input(), one_wav, fake.facts())
+        (self.input()).stamp_of(one_wav, fake.facts())
     }
 
     fn parts(&self) -> Vec<(&'static str, String)> {
         let fake = Fake {
             facts: self.facts.clone(),
         };
-        stamp::parts(&self.input(), one_wav, fake.facts())
+        (self.input()).parts_named(one_wav, fake.facts())
     }
 
     /// The same state with one file's facts replaced — what a re-spoken take or a re-recorded source does.
@@ -170,18 +174,18 @@ impl Case {
         self.fx.push(effect);
         self
     }
-
-    /// …and with one bed lane added.
-    fn with_lane(mut self, lane: naivepost::cut::Lane) -> Self {
-        self.lanes.push(lane);
-        self
-    }
 }
 
-/// `changed_parts` for two states, which is how a test says *which* group moved rather than only that
-/// something did.
+/// The groups whose part differs between two states, which is how a test says *which* group moved rather than
+/// only that something did.
 fn changed(before: &Case, after: &Case) -> Vec<&'static str> {
-    stamp::changed_parts(&before.parts(), &after.parts())
+    before
+        .parts()
+        .iter()
+        .zip(after.parts().iter())
+        .filter(|(stored, current)| stored.1 != current.1)
+        .map(|(_, current)| current.0)
+        .collect()
 }
 
 // ---- the hash's ingredients ------------------------------------------------------
@@ -240,8 +244,8 @@ fn f5_3_s2_the_output_path_is_not_in_it() {
     assert_eq!(base.stamp(), Case::new().stamp());
     let input = base.input();
     let fake = Fake::empty();
-    let first = stamp::stamp(&input, one_wav, fake.facts());
-    let second = stamp::stamp(&input, one_wav, fake.facts());
+    let first = (input).stamp_of(one_wav, fake.facts());
+    let second = (input).stamp_of(one_wav, fake.facts());
     assert_eq!(first, second);
     assert_eq!(first.len(), 16, "a stamp is 16 hex characters: {first}");
     assert!(first.chars().all(|c| c.is_ascii_hexdigit()), "{first}");
@@ -279,14 +283,37 @@ fn f5_3_s3_a_moved_or_edited_segment_moves_the_hash() {
         assert_eq!(changed(&base, &moved), vec!["segments"], "{what}");
     }
 
-    // A segment shown from another picture row, or one whose preview hush is different, encodes the same
-    // bytes: those are view state, and re-encoding a whole video for them would be absurd.
+    // A segment shown from another camera is cut from another recording (the render's `footage_file`, 2026-11-20):
+    // a different video. Its preview hush is view state and encodes the same bytes.
     let mut moved = base.clone();
     moved.segs[0].cam = 2;
-    assert_eq!(moved.stamp(), base.stamp());
+    assert_ne!(
+        moved.stamp(),
+        base.stamp(),
+        "a camera switch must move the hash"
+    );
+    assert_eq!(changed(&base, &moved), vec!["segments"]);
+    // Which row a recording is on, and the cut's shift for it, decide what the render cuts and where it seeks.
     let mut moved = base.clone();
-    moved.segs[0].quiet = vec!["Music".to_string()];
-    assert_eq!(moved.stamp(), base.stamp());
+    moved.rows.insert("talk".to_string(), 1);
+    assert_ne!(
+        moved.stamp(),
+        base.stamp(),
+        "a recording moved to another row must move the hash"
+    );
+    let mut moved = base.clone();
+    moved.shift.insert("talk".to_string(), 0.5);
+    assert_ne!(
+        moved.stamp(),
+        base.stamp(),
+        "a sync shift must move the hash"
+    );
+    // One camera never moved says nothing of cameras: its stamp is what it was, and its video is not encoded again.
+    assert!(
+        !base.parts().iter().any(|(name, _)| *name == "cameras"),
+        "{:?}",
+        base.parts()
+    );
 
     // Dropping a segment is a change, and so is adding one back at the end.
     let mut fewer = base.clone();
@@ -576,7 +603,8 @@ fn f5_3_s11_the_stamp_is_ten_named_parts_not_one_blob() {
     let fake = Fake {
         facts: base.facts.clone(),
     };
-    let joined = stamp::parts(&base.input(), one_wav, fake.facts())
+    let joined = (base.input())
+        .parts_named(one_wav, fake.facts())
         .iter()
         .map(|(name, hash)| format!("{name}={hash}"))
         .collect::<Vec<String>>()
@@ -593,16 +621,13 @@ fn f5_3_s11_the_stamp_is_ten_named_parts_not_one_blob() {
             .join("\n"),
         joined
     );
-    assert_eq!(
-        stamp::stamp(&base.input(), one_wav, fake.facts()),
-        base.stamp()
-    );
+    assert_eq!((base.input()).stamp_of(one_wav, fake.facts()), base.stamp());
 }
 
 // ---- what the RENDER reads beside the segments -----------------------------------
 //
 // §F5.3's wording folds these into "the segments", but the encoder is handed them as their own lists: the
-// cut's effects (`Materials::fx_for`, answered from `cut.fx`), the bed lanes mixed under each clip and the
+// cut's effects (`Materials::fx_for`, answered from `cut.fx`) and the
 // footage frame every frame box is built on. A hash that counted only `segs` could call a video up to date
 // when an effect was added beside it, so each of the three gets its own named group and its own test.
 
@@ -613,17 +638,6 @@ fn zoom_at(t: f64) -> naivepost::cut::Fx {
         t,
         dur: 3.0,
         ..Default::default()
-    }
-}
-
-/// One bed lane over a music file the fake file system knows about.
-fn bed(name: &str, src: &str) -> naivepost::cut::Lane {
-    naivepost::cut::Lane {
-        name: name.to_string(),
-        src: src.to_string(),
-        at: 0.0,
-        off: 0.0,
-        dur: 60.0,
     }
 }
 
@@ -692,50 +706,6 @@ fn f5_3_s12_adding_a_zoom_moves_the_hash_and_names_effects() {
         .with_settings(|s| s.crf = 30)
         .with_fx(zoom_at(4.0));
     assert_eq!(changed(&base, &both), vec!["settings", "effects"]);
-}
-
-#[test]
-fn f5_3_s13_a_lane_bed_moves_the_hash_and_names_beds() {
-    assert_eq!(ITEM, "F5.3");
-    let base = Case::new();
-    let with_bed = base.clone().with_lane(bed("music", "media/synth.wav"));
-    assert_eq!(
-        changed(&base, &with_bed),
-        vec!["beds"],
-        "a bed mixed under the clips is a different file"
-    );
-    assert_ne!(base.stamp(), with_bed.stamp());
-
-    // The bed's OWN file weighs here, not only its name: a replaced recording under the same name is heard
-    // differently, which is the same rule §F5.3 states for the sources.
-    let base_bed = base.clone().with_lane(bed("music", "media/synth.wav"));
-    let swapped = base.clone().with_lane(bed("music", "media/other.wav"));
-    assert_eq!(changed(&base_bed, &swapped), vec!["beds"]);
-    // The bed file's facts weigh only once it is on the lane: with no bed there is nothing to read, so the
-    // same touch moves no group at all.
-    assert!(changed(
-        &base,
-        &base
-            .clone()
-            .with_facts("media/synth.wav", 99, 2_000_000_000)
-    )
-    .is_empty());
-    let touched = base_bed
-        .clone()
-        .with_facts("media/synth.wav", 99, 2_000_000_000);
-    assert_eq!(
-        changed(&base_bed, &touched),
-        vec!["beds"],
-        "a re-recorded bed file moves the hash through the bed's own facts"
-    );
-
-    // Where it sits and how long it runs are in the line too.
-    let later = base.clone().with_lane(naivepost::cut::Lane {
-        at: 12.0,
-        ..bed("music", "media/synth.wav")
-    });
-    assert_eq!(changed(&base, &later), vec!["beds"]);
-    assert_ne!(with_bed.stamp(), later.stamp());
 }
 
 #[test]

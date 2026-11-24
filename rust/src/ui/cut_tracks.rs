@@ -8,7 +8,7 @@ use gtk4 as gtk;
 
 use crate::ui::cut_picture_rows as picture_rows;
 pub use crate::ui::cut_picture_rows::{allow_frame_decoding, first_second, THUMB_BATCH};
-use crate::{clock, cut, cut_screen, cut_trim, fx_lane, layout, timeline, tools};
+use crate::{clock, cut, cut_screen, cut_trim, fx_lane, layout, timeline};
 
 use crate::ui::cut_colours::{GROUND, PLAYHEAD_RGB};
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
@@ -82,9 +82,6 @@ pub struct Scene {
     pub watched_row: Option<i32>,
     pub row_count: usize,
     pub shift: std::collections::BTreeMap<String, f64>,
-    pub lanes: Vec<cut::Lane>,
-    /// §05-cut F2.5 badge 2: each lane's name plate with its channel layout (`‹name› mono`), from `crate::cut_lanes::plates`.
-    pub lane_plates: Vec<String>,
     /// Thumbnails keyed by the recording's base name; an absent entry draws no pictures.
     pub thumbs: Vec<(String, Vec<std::path::PathBuf>)>,
     pub marks: crate::ui::cut_band_marks::BandMarks,
@@ -206,7 +203,6 @@ pub fn scene_of(
     watched_row: Option<i32>,
     row_count: usize,
     shift: &std::collections::BTreeMap<String, f64>,
-    lanes: &[cut::Lane],
     pps: f64,
     origin: f64,
     line: f64,
@@ -224,8 +220,6 @@ pub fn scene_of(
         watched_row,
         row_count,
         shift: shift.clone(),
-        lanes: lanes.to_vec(),
-        lane_plates: crate::cut_lanes::plates(lanes),
         thumbs: Vec::new(),
         line,
     }
@@ -247,7 +241,6 @@ pub fn scene_from(
         watched_row.map(|row| row as i32),
         timeline::row_count(recordings, cut_),
         &cut_.shift,
-        &cut_.lanes,
         crate::ui::cut_view::pps(),
         crate::ui::cut_view::origin(),
         line,
@@ -379,8 +372,6 @@ pub fn idle_scene(count: usize) -> Scene {
         watched_row: None,
         row_count: count.max(1),
         shift: Default::default(),
-        lanes: Vec::new(),
-        lane_plates: Vec::new(),
         thumbs: Vec::new(),
         line: 0.0,
     }
@@ -421,8 +412,6 @@ pub struct Band {
     pub surface: gtk::DrawingArea,
     pub playhead: gtk::DrawingArea,
     pub layers: gtk::Overlay,
-    pub gutter_badges: gtk::Box,
-    pub gutter_switches: gtk::Box,
 }
 
 pub fn build(height: i32, width: i32) -> Band {
@@ -494,8 +483,6 @@ pub fn build(height: i32, width: i32) -> Band {
         surface,
         playhead,
         layers,
-        gutter_badges,
-        gutter_switches,
     }
 }
 
@@ -579,7 +566,7 @@ pub fn band_height_px(scene: &Scene, thumb_px: u32) -> f64 {
     rows(scene, thumb_px).height(scene)
 }
 
-/// Grow the band's surfaces to the scene (a row per camera AND per cut lane). Compared against the SIZE REQUEST, not
+/// Grow the band's surfaces to the scene (a row per camera). Compared against the SIZE REQUEST, not
 /// the measured height, which only catches up after the next layout. The red line is grown too (§1: "across both bands").
 pub fn fit_band_height(layers: &gtk::Overlay, band: &gtk::DrawingArea, scene: &Scene) {
     let tall = band_height_for(scene);
@@ -605,12 +592,7 @@ pub fn fit_band_height(layers: &gtk::Overlay, band: &gtk::DrawingArea, scene: &S
 
 impl Rows {
     fn height(&self, scene: &Scene) -> f64 {
-        // A lane is a ROW of the band (§F2.12 S5), costing height as a camera does; `lane_rows` is the same count.
-        self.pictures + (scene.row_count.max(1) + lane_rows(scene)) as f64 * self.row_h
-    }
-
-    pub fn lane_top(&self, scene: &Scene, lane: usize) -> f64 {
-        self.pictures + self.camera_rows(scene) as f64 * self.row_h + lane as f64 * self.row_h
+        self.pictures + scene.row_count.max(1) as f64 * self.row_h
     }
 
     pub fn camera_rows(&self, scene: &Scene) -> usize {
@@ -624,7 +606,7 @@ pub const ROW_GRIP_PX: f64 = 3.0;
 /// Answers how many rows sit at or above that edge, since a drag grows every one of them.
 pub fn row_grip_at(scene: &Scene, y: f64) -> Option<usize> {
     let rows = rows_for_press(scene);
-    let count = rows.camera_rows(scene) + lane_rows(scene);
+    let count = rows.camera_rows(scene);
     (1..=count)
         .find(|above| (y - (rows.pictures + *above as f64 * rows.row_h)).abs() <= ROW_GRIP_PX)
 }
@@ -641,19 +623,10 @@ pub fn grip_at(scene: &Scene, y: f64) -> Option<Grip> {
         return Some(Grip::Row(above));
     }
     let rows = rows_for_press(scene);
-    let count = rows.camera_rows(scene) + lane_rows(scene);
+    let count = rows.camera_rows(scene);
     (0..count)
         .any(|row| (y - rows.wave_top(row)).abs() <= ROW_GRIP_PX)
         .then_some(Grip::Wave)
-}
-
-/// Rows the band gives the cut lanes, one each below the cameras; a spliced or overwriting card takes no row.
-pub fn lane_rows(scene: &Scene) -> usize {
-    scene.lanes.len()
-}
-
-pub fn paint(cr: &cairo::Context, scene: &Scene, width: f64, height: f64) {
-    paint_at(cr, scene, width, height, THUMB_DEFAULT_PX);
 }
 
 pub fn paint_at(cr: &cairo::Context, scene: &Scene, width: f64, height: f64, thumb_px: u32) {
@@ -676,12 +649,12 @@ pub fn paint_at(cr: &cairo::Context, scene: &Scene, width: f64, height: f64, thu
     draw_insert_bands(cr, scene, rows, tape);
     draw_in_out_marks(cr, scene, rows, tape);
     draw_laid_pieces(cr, scene, rows, tape);
-    draw_lane_rows(cr, scene, rows, tape);
     crate::ui::cut_band_marks::paint_tape(cr, scene, rows);
     let _ = cr.restore();
     draw_gutter(cr, rows, height);
     crate::ui::cut_band_marks::paint_pinned(cr, scene, rows);
     draw_name_plates(cr, scene, rows);
+    crate::ui::cut_clip_place::draw(cr, scene, rows);
 }
 
 pub const THUMB_DEFAULT_PX: u32 = cut_screen::THUMB_AT_OPEN;
@@ -737,30 +710,6 @@ fn rows_of(fx_rows: usize, thumb_px: u32) -> Rows {
     }
 }
 
-/// The kept scenes' boxes AT THE HAND CORRECTIONS: each scene moves by its camera's shift through [`timeline::session_at`]
-/// (file offset 0, as these are session seconds), then the press geometry's box arithmetic, so paint and grab agree.
-pub fn clip_boxes_shifted(
-    segs: &[cut::Seg],
-    shift: &std::collections::BTreeMap<String, f64>,
-    pps: f64,
-) -> Vec<cut_trim::Box_> {
-    segs.iter()
-        .enumerate()
-        .map(|(index, seg)| {
-            let moved = timeline::session_at(seg.s, 0.0, 0.0, shift_of_camera(shift, seg.cam))
-                .max(0.0)
-                * pps;
-            cut_trim::Box_ {
-                x: moved,
-                w: ((seg.e - seg.s).max(0.0)) * pps,
-                index,
-                // Any insert, spliced or laid over: its edges are no clip's to trim (2026-11-19).
-                insert: !seg.ins.is_empty(),
-            }
-        })
-        .collect()
-}
-
 fn shift_of_camera(shift: &std::collections::BTreeMap<String, f64>, cam: i32) -> f64 {
     shift.get(&format!("cam{cam}")).copied().unwrap_or(0.0)
 }
@@ -769,15 +718,10 @@ pub(crate) const PLATE_LINE_PX: f64 = 11.0;
 
 pub fn plates(scene: &Scene, recording: &timeline::Recording) -> Vec<String> {
     let mut out = vec![recording.base.clone()];
-    if let Some(lane) = scene.lanes.iter().find(|lane| lane.name == recording.base) {
-        out.push(format!("from {}", tools::mm_ss(lane.at)));
-    }
     if let Some(shift) = scene.shift.get(&recording.base) {
-        if let Some(sound) = crate::ui::cut_sound_plate::carried(&recording.base) {
-            out.push(format!("sound: {sound}"));
-        }
         out.push(format!("{:+.2} s", shift));
     }
+    // Once, after the shift (first rewrite: a row with a hand shift said its sound twice).
     if let Some(sound) = crate::ui::cut_sound_plate::carried(&recording.base) {
         out.push(format!("sound: {sound}"));
     }

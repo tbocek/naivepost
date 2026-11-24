@@ -33,6 +33,7 @@ static RAN_CEILING: AtomicBool = AtomicBool::new(false);
 static RAN_SILENT: AtomicBool = AtomicBool::new(false);
 static RAN_UNDO: AtomicBool = AtomicBool::new(false);
 static RAN_WIRE: AtomicBool = AtomicBool::new(false);
+static RAN_SCENE_MUTE: AtomicBool = AtomicBool::new(false);
 
 /// A second inside every passage this file builds, comfortably past any fade and before any fade-out.
 const AT: f64 = 10.0;
@@ -119,7 +120,6 @@ fn volume(percent: f64, dur: f64) -> Fx {
         trans: 0.0,
         tout: 0.0,
         curve: String::new(),
-        lane: String::new(),
     })
     .expect("a volume record over the parked second")
 }
@@ -263,6 +263,61 @@ fn round(app: &adw::Application) {
         wired.close();
     }
 
+    // --- F2.5: a scene its badge silences is heard at 0, by ▶ and by ▶✂ alike -------------------------
+    // A heard scene up to AT and a silenced one after it; each preview plays across the seam on its own tick,
+    // and the player must go to 0 there, as the render leaves that scene's sound out. (2026-11-23: ▶'s tick had
+    // asked the player nothing since the cut's lanes went, and ▶✂ never asked the scene's mute at all.)
+    // Its own window: a preview's ticks belong to the newest one, and the wire block's has just closed.
+    let seamed = cut_page(
+        app,
+        &Cut {
+            segs: vec![
+                naivepost::cut::Seg {
+                    s: 0.0,
+                    e: AT,
+                    ..Default::default()
+                },
+                naivepost::cut::Seg {
+                    s: AT,
+                    e: 12.0,
+                    mute: true,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        },
+    );
+    for cut_only in [false, true] {
+        let from = AT - 0.3;
+        ui::set_line_position(&seamed, LinePos { t: from });
+        settle();
+        wait_for_volume(&flat);
+        naivepost::play_built_in::cue(&tape_text, from, true).expect("the tape plays");
+        ui::set_preview_state(
+            cut_only,
+            false,
+            naivepost::run::Transport {
+                playing: true,
+                started: true,
+            },
+        );
+        let ok = wait_until(|| asked_volume().as_deref() == Some("0.000"));
+        assert!(
+            ok,
+            "{} played the silenced scene at {:?}",
+            if cut_only {
+                "\u{25b6}\u{2702}"
+            } else {
+                "\u{25b6}"
+            },
+            asked_volume()
+        );
+        play_back::halt();
+        ui::set_preview_state(false, false, Default::default());
+    }
+    seamed.close();
+    RAN_SCENE_MUTE.store(true, Ordering::SeqCst);
+
     play_back::halt();
     window.close();
 }
@@ -295,6 +350,7 @@ fn f3_6_s5_the_gain_reaches_sound() {
         (RAN_SILENT.load(Ordering::SeqCst), "silent"),
         (RAN_UNDO.load(Ordering::SeqCst), "undo"),
         (RAN_WIRE.load(Ordering::SeqCst), "wire"),
+        (RAN_SCENE_MUTE.load(Ordering::SeqCst), "scene mute"),
     ]
     .iter()
     .filter(|(ran, _)| !*ran)

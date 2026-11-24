@@ -137,7 +137,7 @@ fn f3_4_s4_the_render_sheet_uses_the_shared_fitter() {
     }
     // And the preview agrees on the break: same words, same box fractions, same number of lines.
     let (_, _, preview_lines) =
-        ui::cut_preview_caption::layout(&caption(WORDS, None), (FRAME.0 as f64, FRAME.1 as f64));
+        crate::common::caption_layout(&caption(WORDS, None), (FRAME.0 as f64, FRAME.1 as f64));
     assert_eq!(
         preview_lines.len(),
         drawn.len(),
@@ -353,7 +353,7 @@ fn f3_4_s4_a_caption_placed_by_the_widgets_renders_fitted(app: &adw::Application
         naivepost::ui::window::PREVIEW_PANEL_W,
         naivepost::ui::window::PREVIEW_PANEL_H,
     );
-    let (_, preview_size, preview_lines) = ui::cut_preview_caption::layout(&placed, fit_panel);
+    let (_, preview_size, preview_lines) = crate::common::caption_layout(&placed, fit_panel);
     assert!(
         preview_size > 0.0 && !preview_lines.is_empty(),
         "the preview painted nothing"

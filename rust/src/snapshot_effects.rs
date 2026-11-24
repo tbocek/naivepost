@@ -486,17 +486,7 @@ pub fn paint(
         // list (a zoom, a staying zoom, a ×0.5 scene-sound speed, a caption, a volume, a label) at the same
         // 4 px/s the spec's own lane is drawn with, so every bar is wide enough to carry its mark, its caption
         // and its grips/✕ (`fx_band::GRIP_MIN_PX` / `KILL_MIN_PX`).
-        let mut lane = crate::snapshot_lane::staged_cut();
-        // §2's gutter holds a sound switch per cut LANE (`refresh_camera_rows` draws one per `cut.lanes`),
-        // and `spec/img/06-lane.png` shows those round 🔊 buttons at each row's left edge — so the shot needs
-        // a lane or the gutter has nothing to show.
-        lane.lanes = vec![crate::cut::Lane {
-            name: "mic-lav".to_string(),
-            src: String::new(),
-            at: 0.0,
-            off: 0.0,
-            dur: 300.0,
-        }];
+        let lane = crate::snapshot_lane::staged_cut();
         ui::seed_review_cut(&lane);
         ui::set_line_position(window, cut_line::LinePos { t: 140.0 });
         ui::press_effect_bar(window, 0, 100.0, 200.0, 20.0, false);

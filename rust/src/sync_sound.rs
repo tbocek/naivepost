@@ -498,13 +498,11 @@ pub fn moved_line(name: &str, reference: &str, offset: f64, how: &Move) -> Strin
 /// nothing (S1).
 pub fn stage(project: &Project) -> run_stages::Stage {
     let tasks = if project.sources.len() >= 2 {
-        vec![run_stages::Task {
-            label: "lining up the recordings".to_string(),
-            program: SYNC_TASK.to_string(),
-            args: Vec::new(),
-            already_done: false,
-            session: None,
-        }]
+        vec![run_stages::Task::run_it(
+            "lining up the recordings",
+            SYNC_TASK,
+            Vec::new(),
+        )]
     } else {
         Vec::new()
     };
@@ -574,17 +572,50 @@ pub fn pass(
         .iter()
         .map(|source| crate::audio_task::source_lane(&source.path))
         .collect();
-    let borrowed: Vec<&str> = names.iter().map(String::as_str).collect();
-    let clock = crate::clock::clock(&borrowed);
+    let clocked: Vec<&str> = project
+        .sources
+        .iter()
+        .map(|source| source.clock_name())
+        .collect();
+    let clock = crate::clock::clock(&clocked);
 
-    // S3: every source decoded whole, never by seeking.
+    // S1 before S3: only a recording that shares seconds with another has anything to be lined up by, and whether it
+    // does is read off its name and its length (a probe) before anything is decoded (first rewrite: every recording
+    // was decoded at 8 kHz first, minutes and a gigabyte of scratch for a lecture of takes one after another). A
+    // length the probe cannot read counts as sharing, so the decode decides.
+    let spans: Vec<Option<(f64, f64)>> = project
+        .sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| {
+            let path = layout::resolve(tree.dir(), tree.dir(), &source.path);
+            let seconds = probed_seconds(&tools.ffprobe, &path)?;
+            let at = clock.offset(index);
+            Some((at, at + seconds))
+        })
+        .collect();
+    let shares = |index: usize| -> bool {
+        let Some((from, to)) = spans[index] else {
+            return true;
+        };
+        spans.iter().enumerate().any(|(other, span)| {
+            other != index
+                && span.is_none_or(|(other_from, other_to)| from < other_to && other_from < to)
+        })
+    };
+
+    // S3: every source that shares seconds decoded whole, never by seeking.
     let mut heard = Vec::new();
     for (index, source) in project.sources.iter().enumerate() {
         if crate::cancel_leg::cancelled() {
             return Ok(());
         }
         let path = layout::resolve(tree.dir(), tree.dir(), &source.path);
-        if !path.exists() {
+        // A camera whose own sound is off, or that is linked to a recording, is read whatever it shares: what it is
+        // to hear is said of it (F1.15).
+        let lends = source.sound_off || !source.sound_from.is_empty();
+        // A clip from elsewhere is not lined up by sound: it is placed by hand on the Cut page.
+        if source.clip || !path.exists() || !(shares(index) || lends) {
             continue;
         }
         // A file with no sound, or one ffmpeg cannot read, has nothing to be lined up by: it stays where
@@ -854,8 +885,14 @@ pub fn mix_args(
 }
 
 /// The sound-derived files of one row: gone when the sound it was transcribed from is.
-fn forget_transcript(tree: &Tree, base: &str) {
+/// Everything a recording's transcript was made into, so it is made again under its new sound: the decode, the
+/// recogniser's and aligner's files, and the fixer's copies with the subtitles cut from them (first rewrite: the fixed
+/// copies stayed, so the merge read the old conversation beside the new one and `session.tsv` held it three times).
+pub fn forget_transcript(tree: &Tree, base: &str) {
     for file in [
+        tree.transcript_fixed_tsv(base),
+        tree.commentary_fixed_tsv(base),
+        tree.subtitles_srt(base),
         tree.voice16k_wav(base),
         tree.input_dir(base).join("voice16k.clock"),
         tree.words_json(base),
@@ -1058,6 +1095,32 @@ fn shifted(samples: &[f32], offset: f64) -> Vec<f32> {
 }
 
 /// Decode a source whole to mono [`RATE`] on its own clock (as F1.3 S1 decodes its wav).
+/// A recording's length in seconds as ffprobe reads its container, `None` when it cannot.
+fn probed_seconds(ffprobe: &str, path: &Path) -> Option<f64> {
+    if !path.exists() {
+        return None;
+    }
+    let shown = path.display().to_string();
+    let out = crate::subprocess::run(
+        ffprobe,
+        &[
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+            &shown,
+        ],
+        |_| {},
+    )
+    .ok()?;
+    out.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|seconds| *seconds > 0.0)
+}
+
 fn decode(
     tree: &Tree,
     path: &Path,

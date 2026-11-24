@@ -149,7 +149,7 @@ fn check_the_verb_buttons_reach_the_rule(app: &adw::Application) {
 /// `selection_verbs` gives, so the greying cannot drift from the rule.
 fn check_a_sound_band_greys_the_three(app: &adw::Application) {
     let window = cut_window(app);
-    let sound = ui::draw_selection(&window, Surface::Lane, Some("lecture"), 10.0, 40.0)
+    let sound = ui::draw_selection(&window, Surface::BelowRows, Some("lecture"), 10.0, 40.0)
         .expect("a drag on a lane selects that recording's sound");
     assert_eq!(
         sound.scope,

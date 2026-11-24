@@ -111,43 +111,38 @@ fn recordings(cams: &[i32]) -> Vec<Recording> {
 }
 
 #[test]
-fn f2_14_s2_the_four_kinds_are_one_list_spelled_once() {
-    // §2: "one list spells the kinds for both jobs" — the four kinds exist ONCE, as `Candidate`, and
-    // the weights §S3 quotes are that enum's own. A second list of words for the same four places is
+fn f2_14_s2_the_three_kinds_are_one_list_spelled_once() {
+    // §2: "one list spells the kinds for both jobs" — the three kinds exist ONCE, as `Candidate`, and
+    // the weights §S3 quotes are that enum's own. A second list of words for the same places is
     // what would drift, so this pins the enum and its weights rather than a sentence.
     use naivepost::cut_effect_decisions::{
-        Candidate, WEIGHT_LINE_EDGE, WEIGHT_SILENCE, WEIGHT_VISUAL_CUT, WEIGHT_WORD_EDGE,
+        Candidate, WEIGHT_SILENCE, WEIGHT_VISUAL_CUT, WEIGHT_WORD_EDGE,
     };
     let kinds = [
         Candidate::SilenceMidpoint,
         Candidate::WordEdge,
-        Candidate::LineEdge,
         Candidate::VisualCut,
     ];
-    assert_eq!(kinds.len(), 4);
-    // §05 F2.14 S3's numbers, in the order the spec lists them: silence 0.8, word edge 0.9, line
-    // edge 0.95, visual cut where nobody talks 1.0 — each one read off the kind itself, so a weight
-    // can only be stated once.
+    // §05 F2.14 S3's numbers, in the order the spec lists them: silence 0.8, word edge 0.9, a picture
+    // change where nobody talks 1.0 — each one read off the kind itself, so a weight can only be stated once.
     assert_eq!(
         Candidate::weight(Candidate::SilenceMidpoint),
         WEIGHT_SILENCE
     );
     assert_eq!(Candidate::weight(Candidate::WordEdge), WEIGHT_WORD_EDGE);
-    assert_eq!(Candidate::weight(Candidate::LineEdge), WEIGHT_LINE_EDGE);
     assert_eq!(Candidate::weight(Candidate::VisualCut), WEIGHT_VISUAL_CUT);
     assert_eq!(
         kinds.map(|kind| kind.weight()),
-        [0.8_f64, 0.9, 0.95, 1.0],
+        [0.8_f64, 0.9, 1.0],
         "§S3's weights, in §S3's order"
     );
     // And the contest really uses them: at equal distance and direction, the better KIND wins, which
-    // is the whole reason the four kinds are one ordered list rather than four ad-hoc checks.
+    // is the whole reason the kinds are one ordered list rather than ad-hoc checks.
     let score = |kind: Candidate| {
         naivepost::cut_effect_decisions::edge_score(kind, 10.0, 10.5, 5.0, false)
             .expect("inside the tolerance")
     };
-    assert!(score(Candidate::VisualCut) > score(Candidate::LineEdge));
-    assert!(score(Candidate::LineEdge) > score(Candidate::WordEdge));
+    assert!(score(Candidate::VisualCut) > score(Candidate::WordEdge));
     assert!(score(Candidate::WordEdge) > score(Candidate::SilenceMidpoint));
 }
 

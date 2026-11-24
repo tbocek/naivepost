@@ -30,12 +30,6 @@ impl ServerPath {
     }
 }
 
-/// The voice reference is uploaded again before every line, not once per run (§5).
-///
-/// The path a server hands out lives as long as its temp folder: a restart (model swap, container update) leaves a remembered path naming nothing. One small wav per line costs
-/// milliseconds against seconds of synthesis. The prototype's `serverFile` (go/audiocpp.go:63-93) does this before every request, sending the base name as `X-Audiocpp-Filename`.
-pub const VOICE_REF_REUPLOADED_EVERY_LINE: bool = true;
-
 /// `POST /v1/tasks/run` for speech-to-text: `{"audio","language"}`.
 ///
 /// The envelope is the server's (`{"model","request"}`, [Kind::RunTask]); these return the whole body, built with [`json!`] so key order follows §5.

@@ -17,6 +17,7 @@ A project is a folder ending in `.naivepost`. The folder **is** the output folde
   stems/                             voice-separation products: <base>.split-voice.wav, <base>.split-novoice.wav|.mkv
   prepare/
     inputs/meta.env                  INTERVAL (the 0.25 s extraction grid), SCALE always; VIDEO_FILE, VIDEO_BASE when there is footage; AUDIO_FILE, AUDIO_BASE when narrator 1 resolves
+    inputs/<source>/                 (<source> = the file name less its LAST extension, for every stage alike: `talk.v2.mkv` files under `inputs/talk.v2`, a voice split's halves under `inputs/lecture.split-voice` and `inputs/lecture.split-novoice`; first rewrite: the merge and the describe plan cut at the first dot and read the original's folder for both halves)
     inputs/<source>/                 voice16k.wav (on the recording's own clock; voice16k.clock beside it says so), transcript.txt, transcript.tsv, transcript.srt,
                                      words.json, asrchunks.json, words.aligned.json, turns.json
                                      (scratch while running: asr/c00.wav… chunks, kept on failure, removed on success; align/ w<ms>.wav per window and its .plan; diar/ s.wav, a00.wav…, anchor.list, anchor.wav, seg.wav, cc.list, win.wav)
@@ -50,7 +51,7 @@ A project is a folder ending in `.naivepost`. The folder **is** the output folde
   requests.tsv                       every request sent outside, timed (new; [09 §10](09-llm-and-tools.md#10-every-request-timed-new))
 ```
 
-Directories 0755, files 0644, except prompts, the settings file and the machine's watchdog dumps (0700 / 0600).
+Folders are made as the system's umask makes them (0755 with the usual 022, 0775 for a group that works at 002; the first rewrite's spec forced 0755, which no code did), files 0644, except prompts, the settings file and the machine's watchdog dumps (0700 / 0600). The settings folder's files are written whole: to a sibling made at the file's own mode, which then takes the name in one step (first rewrite: written in place and chmod-ed after, so a crash mid-write left half a file).
 
 Paths written into any project file follow one rule: inside the project → `project:<slash-relative>`; under the application root → root-relative; else absolute. One reader resolves them.
 
@@ -60,7 +61,6 @@ Paths written into any project file follow one rule: inside the project → `pro
 {
   "sources": [{"path": "project:sources/a.mkv", "footage": true, "narrator": 1, "sepvoice": false, "tracks": [0, 1]}],
   "reference_sources": false,
-  "vid_dir": "…", "aud_dir": "…",
   "context": "The weekly blockchain lecture …",
   "policy": { … },
   "produce": { … },
@@ -70,7 +70,7 @@ Paths written into any project file follow one rule: inside the project → `pro
 
 | key | meaning | default |
 |---|---|---|
-| sources | in order; `footage` only on video; `narrator` 1..4 (P.policy.narratorSlots; on load 0 becomes 1, and past the last one becomes 1 and is logged), the voice that speaks in the recording, shared by every recording of that voice (an audio recording with one is a narrator microphone, [03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it)); new rows start at 1; `sepvoice` is a wish cleared when granted; `tracks` = audio stream indices in the session (empty = first); `sound_off` (written only when set) = a video whose own sound is not used, and `sound_from` (written only when set) = the sound rows it hears instead, empty meaning the one that ran at the same time ([04 F1.15](04-prepare.md#f115-a-video-whose-own-sound-is-off-hears-the-separate-recording-new)); `group` (new, written only when set) = the name typed beside "Add sources…" when the file was added, under whose header the row is drawn ([03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it) Groups) | [] |
+| sources | in order; `footage` only on video; `narrator` 1..4 (P.policy.narratorSlots; on load 0 becomes 1, and past the last one becomes 1 and is logged), the voice that speaks in the recording, shared by every recording of that voice (an audio recording with one is a narrator microphone, [03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it)); new rows start at 1; `sepvoice` is a wish cleared when granted; `tracks` = audio stream indices in the session (empty = first); `sound_off` (written only when set) = a video whose own sound is not used, and `sound_from` (written only when set) = the sound rows it hears instead, empty meaning the one that ran at the same time ([04 F1.15](04-prepare.md#f115-a-video-whose-own-sound-is-off-hears-the-separate-recording-new)); `group` (new, written only when set) = the name typed beside "Add sources…" when the file was added, under whose header the row is drawn ([03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it) Groups); `clip` (new, 2026-11-22, written only when set) = a clip from elsewhere, not a recording of the session: no place on the session's clock by its name (it sits at the session's start and is moved on its row on the Cut page), and Prepare takes only its frames ([04 §5](04-prepare.md#5-rules)) | [] |
 | folded_groups | (new, written only when not empty) the groups folded shut in the sources list, by name ([03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it) Groups) | [] |
 | interval | gone with Freq: ignored on load, never written (first rewrite: Freq, seconds between the frames sent to the describe model, 0.25 to 5; prototype: the extraction interval, 0 = every frame) | |
 | frame_scale | prototype only: the Frame size preset; ignored on load, never written (frames are stored at the video's own size, [F1.7](04-prepare.md#f17-describe-per-footage-source-chunks-of-pmachinedescribeframesperreq--4) S1) | — |
@@ -78,37 +78,36 @@ Paths written into any project file follow one rule: inside the project → `pro
 | language | prototype and first rewrite only: the Language box's code; read once into P.policy.language (unless the file's policy holds a language of its own, said in the log), never written at the top level | — |
 | no_narration | gone: there is no narration switch ([07 §1](07-narrate.md#1-screen)); ignored on load, never written (first rewrite: the Narration tick, narration off) | |
 | reference_sources | kept as stored, read by nothing: every added file is copied into `sources/` ([03 F0.12](03-shell.md#f012-add-sources-from-prepare) S2). A project made while files could be referenced keeps its rows where they point. First rewrite: the "copy into project" tick's state, inverted on purpose (absent = copy sources in) | false |
-| vid_dir / aud_dir | last chooser folders | root/input_video, root/input_audio |
 | context | the User Context, verbatim; with a profile, the template filled in (rebuilt on every field change) | "" |
 | profile | new: the profile this project's context is made from and its own values, `{"name": "News show", "values": {"title": "…", "episode": "6"}, "produce_rows": "Preset: veryslow\n…"}` (`produce_rows`: the profile's produce rows as this project last took them, so only rows changed in Profiles since are taken again); new: `template`, the profile's whole text as this project last used it, so the project folder copied to another machine brings its profile with it (written only when there is one; [03 §5b](03-shell.md#5b-profiles-new) "Carried in the project") ([03 F0.14](03-shell.md#f014-profiles)); absent = free-text context | absent |
 | policy | new, not in the prototype: the editing policy ([`10-parameters.md` §2](10-parameters.md#2-editing-policy-project-derived-from-the-user-context-by-f07-else-defaults)) with a `source` per field (user / model / default) | defaults |
 | produce | encoder settings ([`08-produce.md` §2](08-produce.md#2-flows)), each option spelled as §A lists it (`"resolution": "original"`; the first rewrite wrote `Original`, which its own reader did not know, so the choice was lost on the next open; that spelling is still read); `out_file` is never stored; `vfr` is gone with the peak-rate tick ([08 §1](08-produce.md#1-screen)): ignored on load, never written (first rewrite: the Frame timing tick, `true` = the frame rate as a ceiling) | defaults |
 | publish | upload text and thumbnail state ([§5](#5-producepublishpublishjson)) | absent |
 
-Legacy keys read and migrated once, never written: `videos`, `audios` (first recording → narrator 1), `in_dir`, `out_dir`, `*_hints` and `prompts` (the load logs them as folded or adopted, and their text goes nowhere: prompts come only from a profile or the shipped wording); `style` ("read" → P.policy.markingPass joins and cutMode words, "" → retakes and model, as a `source: default` the context can still override); `language` (→ P.policy.language, as a `source: user` the context can still override); inside `publish`: `base` (an index, turned into the frames list) and `title_off` (the old spelling of "not printed"). An old `pitch` key is ignored (the field is gone).
+Legacy keys read and migrated once, never written: `videos`, `audios` (first recording → narrator 1), `in_dir`, `out_dir`, `vid_dir`, `aud_dir` (the chooser folders: read past, since the one Add chooser starts where New project last chose, [03 F0.12](03-shell.md#f012-add-sources-from-prepare) S1; an `out_dir` that wrote outside the project is said once), `*_hints` and `prompts` (the load logs them as folded or adopted, and their text goes nowhere: prompts come only from a profile or the shipped wording); `style` ("read" → P.policy.markingPass joins and cutMode words, "" → retakes and model, as a `source: default` the context can still override); `language` (→ P.policy.language, as a `source: user` the context can still override); inside `publish`: `base` (an index, turned into the frames list) and `title_off` (the old spelling of "not printed"). An old `pitch` key is ignored (the field is gone).
 
-Autosave: the project is marshalled every 2 s, written only when the bytes differ from the last write, and flushed on window close. A write that worked says nothing; only a failure is logged ("autosave failed: …"; first rewrite: "saved — autosave" in the log at every write, two dozen lines while a project was set up). No "unsaved changes" prompt.
+Autosave: the project is marshalled every 2 s, written only when the bytes differ from the last write, and flushed on window close. A project just opened has had no write yet, so the first tick writes it, and an older file is on disk in today's format from then on (the user, 2026-11-23: "always autosave"). A write that worked says nothing; only a failure is logged ("autosave failed: …"; first rewrite: "saved — autosave" in the log at every write, two dozen lines while a project was set up). No "unsaved changes" prompt.
 
 ## 3. cut/cut.json
 
 ```json
 {
-  "segs": [{"s": 1.5, "e": 34.7, "cam": 0, "quiet": ["mic"]},
+  "segs": [{"s": 1.5, "e": 34.7, "cam": 0},
            {"s": 40.0, "e": 40.0, "ins": "assets/tier.svg?S=Dust II", "dur": 4.0, "mute": true},
-           {"s": 60.0, "e": 65.0, "ins": "project:assets/sting.wav", "ss": 2.0, "lane": "mic"}],
+           {"s": 60.0, "e": 65.0, "ins": "project:sources/lecture.mkv", "ss": 31.0, "lane": "cam0"}],
   "aspect": "9:16",
   "fx": [{"kind": "zoom", "t": 12.0, "dur": 3.0, "trans": 1, "tout": 1, "cx": 0.5, "cy": 0.5, "hf": 0.6}],
   "shift": {"cam2": -1.25},
   "rows": {"cam2": 1},
-  "lanes": [{"name": "cam-2", "src": "project:sources/cam.mkv", "at": 100.0, "off": 30.0, "dur": 20.0}],
   "nrows": 2,
+  "placed": {"intro": 1204.5},
   "folds": [[34.7, 40.0]]
 }
 ```
 
-Segment fields: `s`, `e` session seconds (`s == e` with `dur > 0` = spliced insert); `ins` asset path by the one path rule of [§1](#1-layout) (`project:…` for a file inside the project, root-relative for a card under `<root>/assets`, else absolute; may carry `?key=value&…`; `copy:<seconds>` = a pasted stretch of the session); `dur` (spliced length); `rate` (written only by the render planner); `ss` (start inside an inserted sound); `mute` (spliced: silent; overwriting: the footage's sound stays); `cam` (picture row); `lane` (which recording an overlaid sound replaces; "" = everything audible); `quiet` (lanes this scene does not hear); `split` (starts at a Split border; never merged automatically).
+Segment fields: `s`, `e` session seconds (`s == e` with `dur > 0` = spliced insert); `ins` asset path by the one path rule of [§1](#1-layout) (`project:…` for a file inside the project, root-relative for a card under `<root>/assets`, else absolute; may carry `?key=value&…`; `copy:<seconds>` = a pasted stretch of the session); `dur` (spliced length); `rate` (written only by the render planner); `ss` (start inside an inserted sound); `mute` (spliced: silent; overwriting: the footage's sound stays); `cam` (picture row); `lane` (a laid sound's piece: the recording it was copied from, drawn on the piece); `split` (starts at a Split border; never merged automatically).
 
-Effects: see [`06-effects.md` §1](06-effects.md#1-record). `shift`/`rows`: hand corrections of where a recording sits and on which row. `lanes`: windows of a file given a row of their own. `nrows`: floor under the row count. `lanes` rows always write `name`, `src`, `at`, `dur`; only `off` is omitted when 0. `folds`: view only, ignored by the render. Legacy `sound` (whole-cut hearing) is migrated into per-scene `quiet` on first save.
+Effects: see [`06-effects.md` §1](06-effects.md#1-record). `shift`/`rows`: hand corrections of where a recording sits and on which row. `nrows`: floor under the row count. `placed` (new, 2026-11-22): where each clip from elsewhere (`clip` in §2) starts on the session clock, by its base name, written by a drag of its grip on the Cut page ([05 F2.10](05-cut.md#f210-cameras-and-hearing) S5); a clip with no entry starts at 0:00, so an unplaced clip writes none. `folds`: view only, ignored by the render. `lanes`, `quiet` and the legacy `sound` (2026-11-22: the cut's sound lanes are gone, [05 F2.5](05-cut.md#f25-hush-and-mix-what-the-preview-hears)) are read past in an older file and not written again.
 
 Existing segments unlock the Narrate and Produce ▶: the live editor's if it has any, else those parsed from `cut.json` — a file holding `{"segs":[]}` unlocks nothing, an unsaved editor with segments does; refusal: "no cut yet — build one on the Cut step first" (the tabs always open). One function writes `cut.json`.
 
@@ -141,7 +140,7 @@ The first frame is the base the image model edits; the rest are references. `own
 - `events.tsv`: `start\tend\ttext` per frame; a `same` row extends the previous row when read.
 - `retakes.tsv`: `S\tE\tAgain\tTo\tText[\tWhole]` (3- to 6-column files accepted); `Whole` = the recordings the mark takes out entire, base names comma-separated, empty or absent when none.
 - `final.txt`: the surviving words as written, `|cut N|` or `|cut|` at every join.
-- `requests.tsv` (new): one line per request sent outside, appended when it ends, a header line first: `started\trun\tstep\tjob\tservice\tmodel\tkind\tsent_bytes\timages\treceived_bytes\ttokens_in\ttokens_out\twait_s\tfirst_byte_s\ton_wire_s\tthinking_s\toutcome\tattempt`. `started` local time with milliseconds; `service` one of `llm`, `audio`, `image`, `web`; `kind` e.g. `chat`, `asr`, `align`, `diarize`, `tts`, `separate`, `upload`, `image`, `search`, `read`; seconds with two decimals, empty when not known; `outcome` one of `ok`, `cache`, `error <status or reason>`, `stalled`, `cancelled`. Kept across runs, never rewritten; moves with the project on Save As; a new project starts an empty one.
+- `requests.tsv` (new): one line per request sent outside, appended when it ends, a header line first: `started\trun\tstep\tjob\tservice\tmodel\tkind\tsent_bytes\timages\treceived_bytes\ttokens_in\ttokens_out\twait_s\tfirst_byte_s\ton_wire_s\tthinking_s\toutcome\tattempt`. `started` local time with milliseconds, when that try went out (each retry its own, never empty; first rewrite: a retry carried the first try's time and rows built without the stamp left it empty); `service` one of `llm`, `audio`, `image`, `web`; `kind` e.g. `chat`, `asr`, `align`, `diarize`, `tts`, `separate`, `upload`, `image`, `search`, `read`; seconds with two decimals, empty when not known; `outcome` one of `ok`, `cache`, `error <status or reason>`, `stalled`, `cancelled`. Kept across runs, never rewritten; moves with the project on Save As; a new project starts an empty one.
 - `meta.env`: `KEY=VALUE` lines; its existence says the sources were read. Prototype: the only reader (`loadMeta`) looks in the old place, `inputs/meta.env`, and nothing calls it — the file is for humans and scripts; the rewrite MAY drop it.
 - `words.json`: the ASR server's own document (`{"text", "words":[{word,start_sample,end_sample}]}`); `words.aligned.json`: `{"words":[…]}` from the aligner; `turns.json`: `[{start_sample,end_sample,speaker_id}]`; `asrchunks.json`: a bare array `[{"s","e","text"}]` — the seconds each ASR request covered and exactly what came back for them. A recording under P.policy.minTakeSeconds is written as silence, no server: `transcript.txt` = "\n", `words.json` = `{"text":""}`, `turns.json` = `[]`, no `asrchunks.json`.
 - `.frames`: `<grid>|<scene threshold>` (frames are always the video's own size); `scenes.tsv`: `time\tscore` per scene change (prototype: `.interval` = `<interval>|<scale name>`, no scenes).

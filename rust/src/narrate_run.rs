@@ -60,8 +60,6 @@ pub fn spoken_log(spoken: usize, cached: usize) -> String {
 /// S7: narrated, spoken, ready to hear.
 pub const DONE_SPOKEN: &str =
     "narration ready and spoken \u{2014} \u{25b6} the preview hears it in place";
-/// S7: captions-only voice, so there was never anything to speak.
-pub const DONE_CAPTIONS: &str = "narration ready \u{2014} captions only, nothing spoken";
 
 /// S7: ⏹ ended the run inside `stage`.
 pub fn stopped_status(stage: &str) -> String {
@@ -101,12 +99,8 @@ pub fn plan_run(rewrite: bool, clips: &[(f64, f64)], narration: &Narration, voic
     );
     Plan {
         // With the toggle off, the clips to write are exactly the ones with no line; with it on they are
-        // all of them.
-        clips: if rewrite {
-            clips.to_vec()
-        } else {
-            without.iter().map(|i| clips[*i]).collect()
-        },
+        // all of them. Either way a clip left silent on purpose is not asked about (12 §3.24).
+        clips: crate::narrate_rewrite::clips_to_write(rewrite, clips, narration),
         why: reason.clone(),
         log: log_line(&reason, written_count(rewrite, clips, narration)),
         captions_only: voice_is_captions_only(voice),
@@ -148,18 +142,6 @@ pub fn speak_line(text: &str, cached_wav_exists: bool) -> Speak {
     Speak::Synthesize
 }
 
-/// Count a speaking pass's outcome for [`spoken_log`]: how many were synthesized, how many were already
-/// there.
-pub fn tally(outcomes: &[Speak]) -> (usize, usize) {
-    outcomes
-        .iter()
-        .fold((0, 0), |(spoken, cached), outcome| match outcome {
-            Speak::Synthesize => (spoken + 1, cached),
-            Speak::SkippedCached => (spoken, cached + 1),
-            Speak::SkippedBlank => (spoken, cached),
-        })
-}
-
 // --- S4: folding what the call answered into the record ---------------------------------------
 
 /// One line the F4.2 call answered with.
@@ -172,10 +154,14 @@ pub struct Written {
     pub emotion: String,
 }
 
-/// Fold the written lines into the record and return the result.
+/// Fold the written lines into the record and return the result. A line for a clip left silent on purpose is not
+/// landed: the run was not asked about it, and the person's choice stands (12 §3.24).
 pub fn fold_written(record: &Narration, written: &[Written]) -> Narration {
     let mut folded = record.clone();
-    for line in written {
+    for line in written
+        .iter()
+        .filter(|line| !record.left_silent(line.start, line.end))
+    {
         folded
             .entries
             .retain(|entry| !(entry.s == line.start && entry.e == line.end));
@@ -204,38 +190,10 @@ pub fn speak_pass(record: &[Entry], cached: impl Fn(&Entry) -> bool) -> Vec<Spea
         .collect()
 }
 
-/// Run the whole F4.1 flow over a prepared plan, with the model and the synth supplied by the caller.
-pub fn run_with<FWrite, FSpeak>(
-    plan: &Plan,
-    mut write: FWrite,
-    mut synthesize: FSpeak,
-) -> Result<Outcome, String>
-where
-    FWrite: FnMut(&[(f64, f64)]) -> Result<usize, String>,
-    FSpeak: FnMut(f64, f64, &str) -> Result<bool, String>,
-{
-    let written = write(&plan.clips)?;
-    if written == 0 {
-        return Ok(Outcome::NothingWritten);
-    }
-    if plan.captions_only {
-        return Ok(Outcome::CaptionsOnly { written });
-    }
-    let mut spoken = 0usize;
-    for (start, end) in &plan.clips {
-        let ok = synthesize(*start, *end, "")?;
-        if ok {
-            spoken += 1;
-        }
-    }
-    Ok(Outcome::Spoken { written, spoken })
-}
-
 /// How the run ended, mapped onto the S7 statuses by the caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     NothingWritten,
-    CaptionsOnly { written: usize },
     Spoken { written: usize, spoken: usize },
 }
 
@@ -246,9 +204,39 @@ impl Outcome {
             Outcome::NothingWritten => {
                 "!!! narrate: no usable answer \u{2014} nothing was written".to_string()
             }
-            Outcome::CaptionsOnly { .. } => DONE_CAPTIONS.to_string(),
             Outcome::Spoken { .. } => DONE_SPOKEN.to_string(),
         }
+    }
+}
+
+/// §07 F4.1 S4: where a run's record lands on the page: its lines for the clips it was `asked` to write, and for
+/// every other clip the lines the page holds now, in time order. A line typed into another clip while the model
+/// answered stands (first rewrite: the record taken at the press replaced everything).
+pub fn landed_over(
+    record: &crate::narration::Narration,
+    now: &[crate::narration::Entry],
+    asked: &[(f64, f64)],
+) -> crate::narration::Narration {
+    let in_asked = |entry: &crate::narration::Entry| {
+        asked
+            .iter()
+            .any(|(s, e)| (entry.s - s).abs() < 1e-6 && (entry.e - e).abs() < 1e-6)
+    };
+    let mut entries: Vec<crate::narration::Entry> = record
+        .entries
+        .iter()
+        .filter(|entry| in_asked(entry))
+        .cloned()
+        .collect();
+    entries.extend(now.iter().filter(|entry| !in_asked(entry)).cloned());
+    entries.sort_by(|a, b| {
+        (a.s, a.at)
+            .partial_cmp(&(b.s, b.at))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    crate::narration::Narration {
+        entries,
+        ..record.clone()
     }
 }
 
@@ -268,12 +256,12 @@ mod smoke {
         let folded = super::fold_written(&Narration::default(), &[w]);
         assert_eq!(folded.entries.len(), 1);
         assert_eq!(
-            super::tally(&super::speak_pass(&folded.entries, |_| false)),
-            (1, 0)
+            super::speak_pass(&folded.entries, |_| false),
+            [super::Speak::Synthesize]
         );
         assert_eq!(
-            super::tally(&super::speak_pass(&folded.entries, |_| true)),
-            (0, 1)
+            super::speak_pass(&folded.entries, |_| true),
+            [super::Speak::SkippedCached]
         );
     }
 }

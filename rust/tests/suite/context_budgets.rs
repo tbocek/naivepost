@@ -15,10 +15,10 @@
 //!   pinned whole by `tests/suite/model_exchange_log.rs`; what this adds is that the same figure does
 //!   NOT appear in the page's HTML.
 
+use crate::common::params;
 use naivepost::exchanges::{self, Call, Message, Mode, Part};
 use naivepost::layout::Tree;
 use naivepost::llm_budget::{self, PROMPT_MAX_CHARS};
-use naivepost::params;
 use naivepost::produce_subtitles as subs;
 use naivepost::project::{Project, Source};
 use naivepost::run;
@@ -27,7 +27,7 @@ use naivepost::services::Server;
 use naivepost::settings::{self, Conf, Paths};
 use naivepost::textfmt::{self, Line};
 use naivepost::tools::{self, clips::Clips, Tool};
-use naivepost::{cut_captions, cut_speed_pass, roles};
+use naivepost::{cut_captions, roles};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -82,6 +82,7 @@ impl FixScene {
                     sound_off: false,
                     sound_from: Vec::new(),
                     group: String::new(),
+                    clip: false,
                 },
                 Source {
                     path: format!("project:sources/{AUDIO}"),
@@ -92,6 +93,7 @@ impl FixScene {
                     sound_off: false,
                     sound_from: Vec::new(),
                     group: String::new(),
+                    clip: false,
                 },
             ],
             ..Project::default()
@@ -422,7 +424,7 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_the_cut_brief_is_folded_per_cli
         .map(|n| (n, f64::from(n) * 12.0, 12.0))
         .collect();
     let clips = Clips::new(&many);
-    let brief = cut_speed_pass::brief(&clips, 2400.0);
+    let brief = crate::common::speed_brief(&clips);
     assert!(
         brief.chars().count() < PROMPT_MAX_CHARS,
         "a 200-clip brief is {} chars",
@@ -437,17 +439,21 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_the_cut_brief_is_folded_per_cli
     assert_eq!(lines.len(), 200, "one line per clip");
     assert!(lines[0].starts_with("CLIP 1:"), "{}", lines[0]);
     assert!(lines[199].starts_with("CLIP 200:"), "{}", lines[199]);
-    // Plus the header lines above the list (the footage total and the list's own heading).
+    // Around the list the brief is the same whatever the number of clips (the footage line and the list's heading
+    // above, the total and the rules below), so it grows by exactly one line a clip.
     let total = brief.lines().count();
+    let one = crate::common::speed_brief(&Clips::new(&many[..1]))
+        .lines()
+        .count();
     assert_eq!(
         total,
-        200 + 3,
-        "the two headers and a blank line above the clip list"
+        200 + one - 1,
+        "one line per clip and nothing else grows"
     );
 
     // The effects pass folds the same way: one line per clip, with the speed noted on it.
     let speeds: Vec<(u32, f64)> = (1..=200u32).map(|n| (n, 2.0)).collect();
-    let fx_brief = naivepost::cut_effects_pass::brief(&clips, &speeds);
+    let fx_brief = naivepost::cut_effects_pass::brief_with(&clips, &speeds, &[], &[]);
     assert!(fx_brief.chars().count() < PROMPT_MAX_CHARS);
     let fx_lines: Vec<&str> = fx_brief
         .lines()

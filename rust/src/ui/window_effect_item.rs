@@ -52,7 +52,7 @@ pub fn press_effect_item(window: &adw::ApplicationWindow, kind: cut::EffectKind)
     let mut cut_ = crate::ui::window_preview::newest_review_cut();
     // The red line, read the way Paste reads it: the live preview's playhead if one is going, else the
     // saved line position. No new position store — the line already has one owner.
-    let at = crate::ui::cut_lane::paste_line();
+    let at = crate::ui::cut_paste_line::paste_line();
     fx_record::record_into(&mut cut_, kind, at, fx_record::NEW_EFFECT_SECONDS);
     save_insert_cut(&cut_);
     record_edit(window, &cut_);

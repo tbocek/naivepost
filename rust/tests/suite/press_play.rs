@@ -8,7 +8,7 @@
 
 use naivepost::project::{Project, Source};
 use naivepost::run::{
-    self as run, Controls, Finish, Pressed, Run, RunBar, Snapshot, Step, Transport, NARRATOR_SLOTS,
+    self as run, Controls, Pressed, Run, RunBar, Snapshot, Step, Transport, NARRATOR_SLOTS,
 };
 use naivepost::shell::Page;
 
@@ -294,7 +294,8 @@ fn f0_2_s3_the_sources_are_snapshotted() {
         footage: true,
         ..Default::default()
     });
-    bar.finish(Finish::Done);
+    // The run ends the way every run ends (`runqueue::end_run`).
+    naivepost::runqueue::end_run(&mut bar);
     let pressed = bar.press(Page::Prepare, Transport::default(), &grew);
     assert_eq!(sources_of(&pressed).unwrap().footage.len(), 3);
 }

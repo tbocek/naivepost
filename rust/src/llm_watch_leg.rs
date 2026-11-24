@@ -30,6 +30,15 @@ pub struct Probe {
     last_byte: AtomicU64,
     ever_arrived: AtomicBool,
     gave_up: AtomicBool,
+    /// The text the stream carried since the watch last looked, each piece with whether it is reasoning: what §4's
+    /// heartbeat counts and quotes. First rewrite: only arrival was told, so every minute said "nothing yet".
+    written: std::sync::Mutex<Vec<(String, bool)>>,
+    /// How much thinking and how much answer the stream carried so far, for the run's live reading
+    /// ([`crate::llm_live`]); never drained.
+    thought_bytes: AtomicU64,
+    answered_bytes: AtomicU64,
+    /// The answer written so far, never drained: what the cut's live reading counts its segments in (05 S2b).
+    answer: std::sync::Mutex<String>,
 }
 
 impl Probe {
@@ -48,6 +57,48 @@ impl Probe {
     pub fn byte_at(&self, now: u64) {
         self.last_byte.store(now, Ordering::Relaxed);
         self.ever_arrived.store(true, Ordering::Relaxed);
+    }
+
+    /// Text the reply carried: the answer, or (`reasoning`) the thinking sent alongside it.
+    pub fn wrote(&self, text: &str, reasoning: bool) {
+        let counter = if reasoning {
+            &self.thought_bytes
+        } else {
+            &self.answered_bytes
+        };
+        counter.fetch_add(text.len() as u64, Ordering::Relaxed);
+        if !reasoning {
+            if let Ok(mut answer) = self.answer.lock() {
+                answer.push_str(text);
+            }
+        }
+        if let Ok(mut written) = self.written.lock() {
+            written.push((text.to_string(), reasoning));
+        }
+    }
+
+    /// The text written since the last take, in arrival order.
+    pub fn take_written(&self) -> Vec<(String, bool)> {
+        self.written
+            .lock()
+            .map(|mut written| std::mem::take(&mut *written))
+            .unwrap_or_default()
+    }
+
+    /// The thinking and the answer the stream carried so far, in bytes.
+    pub fn carried(&self) -> (usize, usize) {
+        (
+            self.thought_bytes.load(Ordering::Relaxed) as usize,
+            self.answered_bytes.load(Ordering::Relaxed) as usize,
+        )
+    }
+
+    /// The answer the stream carried so far, thinking left out.
+    pub fn answer(&self) -> String {
+        self.answer
+            .lock()
+            .map(|answer| answer.clone())
+            .unwrap_or_default()
     }
 
     /// When the most recent byte arrived; `None` when none has.
@@ -113,11 +164,28 @@ fn now_secs() -> u64 {
 
 /// Run `send` under §4's watch: heartbeats out of the calling thread every minute, and a give-up when the silence
 /// bound passes.
+///
+/// ⏹ is read here too, every [`crate::server_leg::LET_GO_POLL`], from the first moment the request is out — while it
+/// waits for its first byte and while its reply streams in — and a stop answers at once, as stopped (F0.3 S3: "⏹
+/// reaches the call in flight"). Both endings set `let_go`, which the detached send's connection reads before every
+/// wait, so the socket is closed and the server is free for the next request instead of answering nobody (first
+/// rewrite: this loop never read the switch, so ⏹ waited for the whole reply, up to a thinking model's 65 536 tokens,
+/// and the abandoned read went on holding the server).
 pub fn guarded<T: Send + 'static>(
     liveness: &Liveness,
     probe: &Arc<Probe>,
+    cancelled: &dyn Fn() -> bool,
+    let_go: &crate::server_leg::LetGo,
     send: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
+    let stopped = || {
+        let_go.now();
+        Err(crate::server_leg::stopped_on_the_wire(&liveness.step))
+    };
+    if cancelled() {
+        let_go.now();
+        return Err(crate::server_leg::stopped_before_sending(&liveness.step));
+    }
     // One clock for the whole call. The worker holds its OWN clone of it (a clock is two numbers), so its stamps and
     // the ticker's `now` share one origin — otherwise the differences the watch takes are not elapsed time.
     let clock = WatchClock::start();
@@ -139,8 +207,12 @@ pub fn guarded<T: Send + 'static>(
         false => Watch::unstreamed(&liveness.step, clock.now()),
     }
     .with_stall_seconds(llm_liveness::stall_seconds());
+    // The watch still looks four times per heartbeat (§4); ⏹ is read between its looks, far more often.
+    let look = poll_wait();
+    let mut looked = std::time::Instant::now();
+    let mut read_out = std::time::Instant::now();
     loop {
-        match receiver.recv_timeout(poll_wait()) {
+        match receiver.recv_timeout(look.min(crate::server_leg::LET_GO_POLL)) {
             Ok(answer) => return answer,
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 return Err(format!(
@@ -150,8 +222,32 @@ pub fn guarded<T: Send + 'static>(
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
         }
+        if cancelled() {
+            return stopped();
+        }
+        // The run's live reading: how far the call has got, every few seconds, for a step that shows one.
+        if read_out.elapsed() >= crate::llm_live::EVERY {
+            read_out = std::time::Instant::now();
+            let (thought, answered) = probe.carried();
+            crate::llm_live::publish(
+                &liveness.step,
+                &crate::llm_live::Reading {
+                    thought,
+                    answered,
+                    seconds: clock.origin.elapsed().as_secs(),
+                },
+                probe,
+            );
+        }
+        if looked.elapsed() < look {
+            continue;
+        }
+        looked = std::time::Instant::now();
         if let Some(secs) = probe.last_byte_seen() {
             watch.byte_arrived(secs);
+        }
+        for (text, reasoning) in probe.take_written() {
+            watch.wrote(&text, reasoning);
         }
         let now = clock.now();
         match watch.poll(now) {
@@ -168,8 +264,9 @@ pub fn guarded<T: Send + 'static>(
                     &liveness.step,
                     std::time::Duration::from_secs(watch.quiet(now)),
                 );
-                // §4's give-up ENDS the call here and now: no wait on the worker, no wait on the server. Dropping the
-                // receiver leaves the abandoned read to finish on its own and drop its own socket.
+                // §4's give-up ENDS the call here and now: no wait on the worker, no wait on the server. The abandoned
+                // read is let go of, so it closes its socket at its next look instead of holding the server.
+                let_go.now();
                 return Err(blame);
             }
         }

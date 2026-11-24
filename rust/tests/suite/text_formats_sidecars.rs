@@ -470,19 +470,14 @@ fn sec_01_project_and_files_6_text_formats_scenes_tsv_is_a_time_and_a_score_per_
 
     // `time\tscore`, the time with two decimals like every other time in these files.
     assert_eq!(read(&t.scenes_tsv("lecture")), "34.70\t0.42\n65.00\t1\n");
-    let back = requests::read_scenes(&t, "lecture").unwrap();
+    let back = crate::common::read_scenes(&t, "lecture");
     assert_eq!(back.len(), 2);
     assert_eq!((back[0].time, back[0].score), (34.7, 0.42));
     assert_eq!((back[1].time, back[1].score), (65.0, 1.0));
 
     // No file is no scene changes: a video of one shot has none.
-    assert!(requests::read_scenes(&t, "never").unwrap().is_empty());
+    assert!(crate::common::read_scenes(&t, "never").is_empty());
     requests::write_scenes(&t, "oneshot", &[]).unwrap();
     assert_eq!(read(&t.scenes_tsv("oneshot")), "");
-    assert!(requests::read_scenes(&t, "oneshot").unwrap().is_empty());
-
-    // A row that is not two numbers names the row it failed on.
-    plant(&t.scenes_tsv("lecture"), "34.70\n");
-    let err = requests::read_scenes(&t, "lecture").unwrap_err();
-    assert!(err.contains("scenes.tsv"), "{err}");
+    assert!(crate::common::read_scenes(&t, "oneshot").is_empty());
 }

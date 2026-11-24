@@ -121,7 +121,6 @@ fn a_line_is_spoken_once_in_the_split_piece_holding_it_at_that_pieces_clock() {
         |_| Vec::new(),
         "16:9",
         |_| true,
-        &[],
         &[line],
         (1920, 1080),
         false,
@@ -244,8 +243,15 @@ fn the_encoded_clips_show_the_words_only_while_the_band_runs() {
         let path = source.display().to_string();
         let mut inputs: Vec<(&str, Option<&str>)> = vec![("video", Some(path.as_str()))];
         inputs.extend(built.inputs.iter().map(|(k, p)| (k.as_str(), p.as_deref())));
-        let argv =
-            naivepost::produce_render::encode_command(&clip, &settings, &inputs, None, &file);
+        let argv = naivepost::produce_render::encode_command_with(
+            &clip,
+            &settings,
+            &inputs,
+            None,
+            &file,
+            false,
+            (clip).seg_s,
+        );
         let done = std::process::Command::new(&argv[0])
             .args(&argv[1..])
             .output()
@@ -301,7 +307,15 @@ fn encoded(
         blurred_edges: false,
         ..Default::default()
     };
-    let argv = naivepost::produce_render::encode_command(&clip, &settings, &inputs, None, &file);
+    let argv = naivepost::produce_render::encode_command_with(
+        &clip,
+        &settings,
+        &inputs,
+        None,
+        &file,
+        false,
+        (clip).seg_s,
+    );
     let done = std::process::Command::new(&argv[0])
         .args(&argv[1..])
         .output()
@@ -518,12 +532,14 @@ fn a_muted_stretch_is_silent_and_one_keeping_its_own_sound_is_heard_late_in_the_
         blurred_edges: false,
         ..Default::default()
     };
-    let argv = naivepost::produce_render::encode_command(
+    let argv = naivepost::produce_render::encode_command_with(
         &clip,
         &settings,
         &[("video", Some(path.as_str()))],
         None,
         &out,
+        false,
+        (clip).seg_s,
     );
     let done = std::process::Command::new(&argv[0])
         .args(&argv[1..])
@@ -538,83 +554,39 @@ fn a_muted_stretch_is_silent_and_one_keeping_its_own_sound_is_heard_late_in_the_
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// §06 F3.4 / F3.8: on a clip played at ×2 a caption's fades run on the clip's clock, half as long as the record
+/// says, as its window and a volume's fades do. First rewrite: the record's seconds, so it faded twice as long.
 #[test]
-fn a_cue_naming_a_lane_ducks_that_lane_and_not_the_clip() {
-    let dir = workspace("lane");
-    let source = moving_footage(&dir);
-    let quiet = dir.join("quiet.mp4");
-    let made = std::process::Command::new("ffmpeg")
-        .args([
-            "-v",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=black:s=64x36:r=10:d=12",
-        ])
-        .args([
-            "-f",
-            "lavfi",
-            "-i",
-            "anullsrc=r=48000:cl=stereo",
-            "-shortest",
-        ])
-        .arg(&quiet)
-        .status()
-        .unwrap();
-    assert!(made.success());
-    let encode = |gain: f64| {
-        let cue = Fx {
-            kind: "volume".into(),
-            t: 0.0,
-            dur: 10.0,
-            gain,
-            lane: "mic".into(),
-            ..Default::default()
-        };
-        let clip = Clip {
-            no: 1,
-            on_screen: 5.0,
-            rate: 1.0,
-            frame: (640, 360),
-            src: (640, 360),
-            fx: vec![cue],
-            lanes: vec!["mic".into()],
-            lane_files: vec![naivepost::produce_render::LaneFile {
-                name: "mic".into(),
-                path: source.display().to_string(),
-                seek: 0.0,
-                delay: 0.0,
-            }],
-            scratch: dir.clone(),
-            ..Default::default()
-        };
-        let path = quiet.display().to_string();
-        let out = dir.join(format!("lane{gain}.mp4"));
-        let settings = naivepost::project::Produce {
-            blurred_edges: false,
-            ..Default::default()
-        };
-        let argv = naivepost::produce_render::encode_command(
-            &clip,
-            &settings,
-            &[("video", Some(path.as_str()))],
-            None,
-            &out,
-        );
-        let done = std::process::Command::new(&argv[0])
-            .args(&argv[1..])
-            .output()
-            .unwrap();
-        assert!(
-            done.status.success(),
-            "{}",
-            String::from_utf8_lossy(&done.stderr)
-        );
-        loudest(&out, 1.0, 4.0)
+fn a_caption_s_fades_run_at_the_clip_s_rate() {
+    let text = Fx {
+        kind: "text".into(),
+        t: 4.0,
+        dur: 4.0,
+        trans: 1.0,
+        tout: 1.0,
+        text: "words".into(),
+        ..Default::default()
     };
-    let (full, ducked) = (encode(1.0), encode(0.05));
-    assert!(ducked < full - 15.0, "{ducked} against {full}");
-    let _ = std::fs::remove_dir_all(&dir);
+    let clip = Clip {
+        seg_s: 0.0,
+        on_screen: 10.0,
+        rate: 2.0,
+        frame: (1920, 1080),
+        ..Default::default()
+    };
+    let drawn = for_clip(&clip, &[text], (1920, 1080), std::path::Path::new("/tmp"))
+        .overlays
+        .iter()
+        .map(|overlay| format!("{};{}", overlay.prep.join(";"), overlay.place))
+        .collect::<Vec<_>>()
+        .join(";");
+    assert!(
+        drawn.contains("between(t\\,2\\,4)"),
+        "the window on the clip's clock: {drawn}"
+    );
+    assert!(
+        drawn.contains("fade=t=in:st=2:d=0.5"),
+        "half a second in: {drawn}"
+    );
+    assert!(drawn.contains("d=0.5:alpha=1"), "{drawn}");
 }

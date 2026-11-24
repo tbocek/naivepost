@@ -59,7 +59,7 @@ pub fn caption_of(effect: &Fx) -> String {
             // "silent". A rate of nought has no sound answer (§A.2's cost note says so), so it says none either.
             let suffix = match effect.snd.as_str() {
                 "" | "mute" if !effect.snd.is_empty() && effect.rate > 0.0 => " silent",
-                "pitched" => " pitched",
+                "pitch" => " pitched",
                 "own" => " \u{00b7} sound 1\u{00d7}",
                 "scene" => " \u{00b7} sound 1\u{00d7} to the scene's end",
                 _ => "",
@@ -194,7 +194,7 @@ pub const LABEL_TAG_PX: f64 = 14.0;
 
 /// A layout of `words` in the lane's bold face at `size` px, through Pango so a glyph the UI font lacks (every
 /// kind's mark) comes from a font that has it; cairo's own text call has no such fallback and drew empty boxes.
-fn layout(cr: &cairo::Context, words: &str, size: f64) -> gtk4::pango::Layout {
+pub(crate) fn layout(cr: &cairo::Context, words: &str, size: f64) -> gtk4::pango::Layout {
     let layout = pangocairo::functions::create_layout(cr);
     let mut font = gtk4::pango::FontDescription::from_string("Sans Bold");
     font.set_absolute_size(size * f64::from(gtk4::pango::SCALE));

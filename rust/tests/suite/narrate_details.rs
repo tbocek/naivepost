@@ -10,6 +10,7 @@
 //! `P.eng.takeMinSeconds`, `P.eng.narrationMaxExtendSeconds`, `tool:ffmpeg.pcm`.
 
 use crate::common;
+use crate::common::params::Param;
 use common::entry_at as entry;
 use naivepost::cut::Seg;
 use naivepost::narrate_details as det;
@@ -18,7 +19,6 @@ use naivepost::narrate_reply as reply;
 use naivepost::narrate_rules as rules;
 use naivepost::narrate_screen as screen;
 use naivepost::narration::{Narration, Silent};
-use naivepost::params::Param;
 
 const ITEM: &str = "sec_07_narrate_6_details_confirmed_against_the_code_verification_pass";
 
@@ -72,7 +72,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s1_prev
     assert!(rules::voice_is_captions(
         naivepost::narrate_screen::CAPTIONS
     ));
-    assert_eq!(pass::progress(2, 2), "writing 2/2 clips");
+    assert_eq!(naivepost::narrate_run::writing(2, 2), "writing 2/2 clips");
 }
 
 // ---- s2 [F4.2] validation: every clip answered, entries matched forward only -------
@@ -113,7 +113,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s2_vali
     // Every line has to survive the word budget (§10's floor and ceiling per second of video).
     assert_eq!(pass::word_ceiling(5.0), 8);
     assert_eq!(pass::word_ceiling(120.0), 30);
-    let rows = naivepost::params_narrate::rows();
+    let rows = crate::common::params_narrate::rows();
     assert_eq!(
         spelled(&rows, "P.policy.narrationMinWords").as_deref(),
         Some("8")
@@ -142,16 +142,11 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s2_vali
     assert_eq!(at, vec![1.0, 4.0, 1.0]);
 
     // §6's "with tools, these are finish's answers": a reply is refused before anything is written, so the
-    // faults above are all a caller can get. entry_at keeps a placement the model gave and defaults to the
-    // clip's head when it gave none.
-    assert_eq!(
-        reply::entry_at(&entry(0.0, 10.0, 2.5, "placed"), &seg(0.0, 10.0)),
-        2.5
-    );
-    assert_eq!(
-        reply::entry_at(&entry(0.0, 10.0, 0.0, ""), &seg(0.0, 10.0)),
-        0.0
-    );
+    // faults above are all a caller can get. A placement the model gave is kept inside the clip, never on its last
+    // second, and none is the clip's head.
+    assert_eq!(pass::at_offset(2.5, 10.0), 2.5);
+    assert_eq!(pass::at_offset(0.0, 10.0), 0.0);
+    assert_eq!(pass::at_offset(12.0, 10.0), 9.0);
 }
 
 // ---- s3: the Inputs tooltip names its inputs -------------------------------------
@@ -162,24 +157,9 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s3_inpu
         ITEM,
         "sec_07_narrate_6_details_confirmed_against_the_code_verification_pass"
     );
-    // The row: N clip(s) · mm:ss, and the two counts ▶ would fix after a ⚠.
-    assert_eq!(det::clips_line(2, 120.0), "2 clips \u{b7} 02:00");
-    assert_eq!(det::clips_line(1, 5.0), "1 clip \u{b7} 00:05");
+    // The two counts ▶ would fix, as the ⚠ readout's tooltip says them.
     assert_eq!(det::stale_mark(1, 0), "1 clip unwritten");
     assert_eq!(det::stale_mark(0, 1), "1 line off the cut");
-    assert_eq!(
-        det::inputs_line(4, 95.0, 3, 2, true, true),
-        "4 clips \u{b7} 01:35 \u{b7} \u{26a0} 3 clips unwritten, 2 lines off the cut"
-    );
-    // A missing timeline is a missing input, so it goes on the line rather than into the tooltip.
-    assert_eq!(
-        det::inputs_line(4, 95.0, 0, 0, false, true),
-        "4 clips \u{b7} 01:35 \u{b7} no timeline"
-    );
-    assert_eq!(
-        det::inputs_line(0, 0.0, 0, 0, true, false),
-        det::NO_CUT_LINE
-    );
 
     assert_eq!(pass::CONTEXT_SECONDS, 4.0);
     assert_eq!(
@@ -218,10 +198,8 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s3_inpu
         "Session context (Describe), sent with the narration:\na demo of the app"
     );
 
-    // The page's own readout is the same row (§1). It writes the counts parenthetically — "4 clip(s)",
-    // "2 line(s)" — where det::inputs_line writes them as the prototype's plural helper does ("4 clips",
-    // "2 lines"). Same shape, same ⚠, same "no timeline"; only that spelling differs, so the two are
-    // pinned side by side instead of asserted equal.
+    // The page's own row (§1): N clip(s) · mm:ss, the counts ▶ would fix after a ⚠, and a missing timeline named on
+    // the line rather than in the tooltip.
     assert_eq!(
         screen::inputs_readout(4, 95.0, 3, 2, true, true),
         "4 clip(s) \u{b7} 01:35 \u{b7} \u{26a0} 3 clip(s) unwritten, 2 line(s) off the cut"
@@ -275,7 +253,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s5_refe
     // tie-break, takes under P.eng.refMinWordsPerSecond dropped unless that leaves none — is F4.6's decision
     // and deliberately not re-implemented or restated here. Its five numbers are catalogued once each, in
     // §07's section, built from the `voice_ref` constants `plan_reference` reads (§07-narrate#4-parameters-used).
-    let rows = naivepost::params_narrate::rows();
+    let rows = crate::common::params_narrate::rows();
     assert_eq!(
         spelled(&rows, "P.machine.refWantSeconds").as_deref(),
         Some("14")

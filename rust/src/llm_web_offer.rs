@@ -32,8 +32,13 @@ pub fn availability(firefox: &str) -> (bool, String) {
     if crate::machine_store::inside_flatpak() {
         return (false, String::new());
     }
+    // Nothing named is a search of PATH and the usual install paths, not a yes: with no Firefox anywhere the tools
+    // are not offered (first rewrite: an empty setting offered them on every machine, and each call failed).
     if firefox.trim().is_empty() {
-        return (true, String::new());
+        return match crate::web_browser::firefox_path("") {
+            Ok(_) => (true, String::new()),
+            Err(reason) => (false, reason),
+        };
     }
     crate::web_browser::availability(firefox)
 }

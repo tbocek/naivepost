@@ -4,16 +4,15 @@
 
 use std::path::PathBuf;
 
-use naivepost::audit_gaps::silent_survives_entry_rewrite;
 use naivepost::cut::NO_CUT_YET;
 use naivepost::layout::Tree;
 use naivepost::narrate_data::keep_previous;
 use naivepost::narrate_rewrite::{log_line, why};
 use naivepost::narrate_run::{
     captions_only_done, failed_status, fold_written, plan_run, refuse, speak_line, speak_pass,
-    spoken_log, stopped_status, tally, voice_is_captions_only, written_log, Outcome, Plan, Speak,
-    Written, DONE_CAPTIONS, DONE_SPOKEN, JOBS, JOB_NARRATION, JOB_SPEAKING, NO_SESSION_TIMELINE,
-    SPEAKING_STATUS, STAGE_THINKING,
+    spoken_log, stopped_status, voice_is_captions_only, written_log, Outcome, Speak, Written,
+    DONE_SPOKEN, JOBS, JOB_NARRATION, JOB_SPEAKING, NO_SESSION_TIMELINE, SPEAKING_STATUS,
+    STAGE_THINKING,
 };
 use naivepost::narrate_screen::CAPTIONS;
 use naivepost::narration::{Entry, Narration, Silent};
@@ -206,14 +205,6 @@ fn f4_1_s4_rewrite_toggle_off_writes_only_missing() {
     );
     assert!(plan.log.contains("writing 2 clip(s)"));
     assert!(!plan.captions_only);
-    // The default the project ships agrees with the rule's default.
-    assert_eq!(
-        naivepost::narrate_rewrite::REWRITE_DEFAULT,
-        naivepost::project::Policy::default()
-            .narration_rewrite
-            .value,
-        "the toggle's default must be one number in two places at most"
-    );
 }
 
 #[test]
@@ -242,19 +233,6 @@ fn f4_1_s4_silent_list_survives() {
     // plan_run takes the record by reference and writes nothing: silence survives by construction.
     assert_eq!(narration, before, "plan_run must not mutate the record");
     assert!(narration.is_silent(24.0, 31.0));
-
-    // And the rewrite path itself keeps the markers: entries change, the silent list does not.
-    let new_entries = vec![Entry {
-        s: 0.0,
-        e: 10.0,
-        text: "a freshly written line".to_string(),
-        ..Default::default()
-    }];
-    let kept = silent_survives_entry_rewrite(&narration.silent, &narration.entries, &new_entries);
-    assert_eq!(
-        kept, narration.silent,
-        "the user's own silence decisions are not the model's to drop"
-    );
 }
 
 #[test]
@@ -281,20 +259,10 @@ fn f4_1_s5_captions_only_stops_before_speaking() {
 
     let narration = one_line();
     let plan = plan_run(false, &CLIPS, &narration, CAPTIONS);
-    assert!(plan.captions_only);
-
-    // With that plan, the run ends at the write: synthesize is never called.
-    let mut synth_calls = 0usize;
-    let outcome = plan_with(
-        &plan,
-        |_clips| Ok(2),
-        |_s, _e, _t| {
-            synth_calls += 1;
-            Ok(true)
-        },
+    assert!(
+        plan.captions_only,
+        "with that plan the run ends at the write"
     );
-    assert_eq!(outcome, Ok(Outcome::CaptionsOnly { written: 2 }));
-    assert_eq!(synth_calls, 0, "captions only means NOTHING is spoken");
     assert_eq!(
         captions_only_done(2),
         "narrate: captions only \u{2014} 2 line(s) written, none spoken"
@@ -321,19 +289,6 @@ fn f4_1_s6_speak_skips_blank_and_cached() {
         spoken_log(2, 3),
         "    narrate: 2 line(s) spoken, 3 already in the cache"
     );
-
-    // Blanks count as neither spoken nor cached.
-    assert_eq!(
-        tally(&[
-            Speak::Synthesize,
-            Speak::SkippedCached,
-            Speak::SkippedBlank,
-            Speak::Synthesize,
-            Speak::SkippedCached,
-            Speak::SkippedCached,
-        ]),
-        (2, 3)
-    );
 }
 
 // --- S7: the final statuses live on the status line -----------------------------------------
@@ -343,10 +298,6 @@ fn f4_1_s7_done_statuses() {
     assert_eq!(
         DONE_SPOKEN,
         "narration ready and spoken \u{2014} \u{25b6} the preview hears it in place"
-    );
-    assert_eq!(
-        DONE_CAPTIONS,
-        "narration ready \u{2014} captions only, nothing spoken"
     );
     assert_eq!(stopped_status("speaking"), "speaking stopped");
     assert_eq!(
@@ -364,7 +315,6 @@ fn f4_1_s7_done_statuses() {
         .status(),
         DONE_SPOKEN
     );
-    assert_eq!(Outcome::CaptionsOnly { written: 3 }.status(), DONE_CAPTIONS);
     // A call that answered with no line at all is not reported as a finished narration.
     let nothing = Outcome::NothingWritten.status();
     assert!(nothing.contains("no usable answer"));
@@ -520,9 +470,6 @@ fn f4_1_s4_fold_keeps_silent() {
         "the user's own silence marker survives a rewrite of every other clip"
     );
     assert_eq!(folded.silent, record.silent);
-    // And the rule the fold leans on says the same thing about the same swap.
-    let kept = silent_survives_entry_rewrite(&record.silent, &record.entries, &folded.entries);
-    assert_eq!(kept, record.silent);
 }
 
 #[test]
@@ -558,26 +505,7 @@ fn f4_1_s6_speak_pass_counts() {
         "one decision per line, in the record's order"
     );
     assert_eq!(
-        tally(&speaks),
-        (1, 1),
-        "one synthesized, one cached, the blank neither"
-    );
-    assert_eq!(
         spoken_log(1, 1),
         "    narrate: 1 line(s) spoken, 1 already in the cache"
     );
-}
-
-/// Run a plan through [`naivepost::narrate_run::run_with`] with stub seams, keeping the helper short
-/// at the call sites above.
-fn plan_with<FWrite, FSpeak>(
-    plan: &Plan,
-    write: FWrite,
-    synthesize: FSpeak,
-) -> Result<Outcome, String>
-where
-    FWrite: FnMut(&[(f64, f64)]) -> Result<usize, String>,
-    FSpeak: FnMut(f64, f64, &str) -> Result<bool, String>,
-{
-    naivepost::narrate_run::run_with(plan, write, synthesize)
 }

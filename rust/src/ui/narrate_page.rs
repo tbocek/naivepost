@@ -42,6 +42,9 @@ pub struct NarrateState {
     /// §5: has this preview been cued and not ⏹-ed since. `started` (not `playing`) makes the run bar serve the preview rather than the step.
     pub started: bool,
     pub busy: bool,
+    /// ▶ Sample's synthesis is out on a worker: its own flag, so ⏹ on the sample cannot give up a line's take and a
+    /// line's cannot answer for the sample (first rewrite: one `busy` for both).
+    pub sample_busy: bool,
     /// Session spans a recording covers (F4.5 S1 checks before cueing). Empty means nothing was published, read as full coverage.
     pub covered_spans: Vec<(f64, f64)>,
 }
@@ -167,12 +170,12 @@ pub fn build() -> gtk::Widget {
     top_row.append(&spacer);
     let game_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     game_row.set_widget_name("narrate-game-row");
-    let game_label = gtk::Label::new(Some("Game audio:"));
+    let game_label = gtk::Label::new(Some("Original audio:"));
     game_label.add_css_class("dim-label");
     let game = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.02);
     game.set_widget_name("narrate-game-audio");
     game.set_size_request(140, -1);
-    game.set_tooltip_text(Some(crate::produce_screen::tooltip("Game audio")));
+    game.set_tooltip_text(Some(crate::produce_screen::tooltip("Original audio")));
     game_row.append(&game_label);
     game_row.append(&game);
     top_row.append(&game_row);
@@ -368,9 +371,12 @@ fn sync_scrub(window: &adw::ApplicationWindow, s: &NarrateState) {
              ..
          }| held.set(true),
     );
+    // The bar is the finished video, end to end: its knob stands at the red line's second IN the cut (first rewrite: at
+    // the recordings' second, so on a cut shorter than its recordings the knob ran to the end early).
     slider.set_range(0.0, s.length.max(1.0));
-    if (slider.value() - s.session).abs() > 0.01 {
-        slider.set_value(s.session);
+    let at = cut_second(s);
+    if (slider.value() - at).abs() > 0.01 {
+        slider.set_value(at);
     }
     NARRATE_PAGE.with(
         |NarratePage {
@@ -409,7 +415,13 @@ fn paint_head(window: &adw::ApplicationWindow) {
 /// §1 badge 5's clock, "session · cut/length"; the middle field is where `session` falls in the finished video, read off the page's clips at every paint.
 /// In a removed stretch it is the kept length before the line; with no clips published the stored number stands.
 pub(crate) fn clock_text(s: &NarrateState) -> String {
-    let cut_at = if s.segs.is_empty() {
+    narrate_screen::clock_line(s.session, cut_second(s), s.length)
+}
+
+/// Where the red line falls in the finished video: its cut second, or in a removed stretch the kept length before it;
+/// with no clips published the stored number. The clock and the slider both read it.
+fn cut_second(s: &NarrateState) -> f64 {
+    if s.segs.is_empty() {
         s.cut_at
     } else {
         crate::cut_play::cut_time(&s.segs, s.session).unwrap_or_else(|| {
@@ -419,8 +431,7 @@ pub(crate) fn clock_text(s: &NarrateState) -> String {
                 .map(|seg| seg.e - seg.s)
                 .sum()
         })
-    };
-    narrate_screen::clock_line(s.session, cut_at, s.length)
+    }
 }
 
 /// The session's recordings were measured: the take band's tape follows, when this page is on screen. Another page is left alone (Produce's run must not wait behind it).
@@ -525,12 +536,15 @@ fn draw_rows_now(window: &adw::ApplicationWindow, s: &NarrateState) {
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal))
     });
+    let tree = crate::ui::window::narrate_session_tree();
     for (index, entry) in ordered.clone() {
+        let (speech, measured) = line_speech(tree.as_ref(), entry, &s.voice);
         let row = crate::ui::narrate_row::build(
             index,
             entry,
             entry.s + entry.at,
             fit_for(entry, &ordered, &s.voice),
+            narrate_screen::status(entry, measured, speech),
         );
         list.append(&row);
     }
@@ -557,19 +571,39 @@ fn fit_for(entry: &Entry, all: &[(usize, &Entry)], voice: &str) -> Fit {
             (*index, other.at, spoken)
         })
         .collect();
-    narrate_screen::mirror_fit((entry.e - entry.s).max(0.0), &lines)
+    // The clip's speeds as the render applies them: the cut's own record of this clip, else its bounds at 1×.
+    let cut_ = crate::ui::window::newest_review_cut();
+    let seg = cut_
+        .segs
+        .iter()
+        .find(|seg| (seg.s - entry.s).abs() < 1e-6 && (seg.e - entry.e).abs() < 1e-6)
+        .cloned()
+        .unwrap_or(crate::cut::Seg {
+            s: entry.s,
+            e: entry.e,
+            ..Default::default()
+        });
+    narrate_screen::fit_through_speeds(&seg, &cut_.fx, &lines)
 }
 
 /// How long one line runs on the page: §F4.3's measured rate once its wav is on disk, else §C.2's 15 chars/s, clamped to 8..28.
 fn speech_for(tree: Option<&crate::layout::Tree>, entry: &Entry, voice: &str) -> f64 {
+    line_speech(tree, entry, voice).0
+}
+
+/// [`speech_for`], and whether it was measured off the line's take (the row's end then carries no "(~)").
+fn line_speech(tree: Option<&crate::layout::Tree>, entry: &Entry, voice: &str) -> (f64, bool) {
     let chars = entry.text.chars().count();
     let measured = tree.and_then(|tree| {
         crate::narrate_tts::take_seconds(tree, &crate::narration::key_for(entry, Some(voice)))
     });
     // Only a wild measurement (past 8 or 28 chars/s) is moved; no wav means §C.2's estimate answers.
     match narrate_screen::measured_char_rate(chars, measured.unwrap_or(0.0)) {
-        Some(rate) if measured.is_some() => (chars as f64 / rate).max(f64::EPSILON),
-        _ => narrate_screen::page_speech_seconds(chars, narrate_screen::SPEECH_CHARS_PER_SECOND),
+        Some(rate) if measured.is_some() => ((chars as f64 / rate).max(f64::EPSILON), true),
+        _ => (
+            narrate_screen::page_speech_seconds(chars, narrate_screen::SPEECH_CHARS_PER_SECOND),
+            false,
+        ),
     }
 }
 
@@ -592,6 +626,9 @@ impl PageDriver {
 }
 
 impl narrate_preview_leg::PreviewPage for PageDriver {
+    fn alive(&self) -> bool {
+        crate::ui::window::window_alive(&self.0)
+    }
     fn running(&self) -> bool {
         read_state().playing
     }
@@ -658,6 +695,20 @@ pub fn offer_voice(name: &str) {
             state.voice_files.sort();
         }
     });
+}
+
+thread_local! {
+    /// The pitch slider's apply still waiting for the hand to rest.
+    static PITCH_PENDING: std::cell::RefCell<Option<glib::SourceId>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The status line only, for an edit that goes on as the hand moves (a pitch step, a typed line): the log keeps what
+/// changed the run, and a sentence per keystroke or slider step is not that (first rewrite: each one was logged).
+pub(crate) fn show(window: &adw::ApplicationWindow, said: &str) -> String {
+    if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
+        status.set_text(said);
+    }
+    said.to_string()
 }
 
 pub(crate) fn say(window: &adw::ApplicationWindow, said: &str) -> String {
@@ -749,13 +800,7 @@ pub fn press_line_speak(window: &adw::ApplicationWindow, index: usize) -> String
     };
     let blank = entry.text.is_empty() && entry.pos.is_empty();
     let caption = !entry.pos.is_empty();
-    let prev_speaks_at = s
-        .entries
-        .iter()
-        .filter(|other| other.s == entry.s)
-        .map(|other| other.s + other.at)
-        .filter(|other| *other < entry.s + entry.at)
-        .fold(0.0_f64, f64::max);
+    let prev_speaks_at = narrate_screen::audition_floor(&s.entries, entry);
     let (case, said) = narrate_screen::audition(
         false,
         blank,
@@ -822,9 +867,10 @@ pub fn press_line_reroll(window: &adw::ApplicationWindow, index: usize) -> Strin
     say(window, &refused)
 }
 
-pub fn press_pitch(window: &adw::ApplicationWindow, delta: f64) -> String {
+/// S4: the pitch the slider settled on, in semitones: clamped, kept for the session, shown and said.
+pub fn apply_pitch(window: &adw::ApplicationWindow, semitones: f64) -> String {
     let pitch = mutate(|s| {
-        s.pitch = narrate_screen::clamp_pitch(s.pitch + delta);
+        s.pitch = narrate_screen::clamp_pitch(semitones);
         s.pitch
     });
     // S4: a pitch change invalidates only the shifted copy. The value goes to `narrate/pitch.txt` (§07-narrate#3-data); a write failure goes to the log.
@@ -833,7 +879,7 @@ pub fn press_pitch(window: &adw::ApplicationWindow, delta: f64) -> String {
     }
     let voice = read_state().voice;
     crate::ui::narrate_pitch::show_value(window, pitch);
-    say(window, &narrate_details::voice_line(&voice, pitch))
+    show(window, &narrate_details::voice_line(&voice, pitch))
 }
 
 /// F4.6 S1: one choice, resolved against what Prepare tagged and the voices folder, then persisted and reported.
@@ -847,6 +893,7 @@ pub fn press_voice(window: &adw::ApplicationWindow, id: &str) -> String {
         voice_ref::VoiceChoice::Silent(said) => {
             let _ = crate::ui::narrate_seed::note_voice_for_session(id);
             mutate(|state| state.voice = id.to_string());
+            crate::ui::produce_page::set_voice(id);
             // A new voice means a different recording: the band's hand (selection, zoom, red bar) must not carry over.
             crate::ui::narrate_band::clear_hand();
             refresh(window);
@@ -858,6 +905,7 @@ pub fn press_voice(window: &adw::ApplicationWindow, id: &str) -> String {
                 return say(window, voice_ref::INSTALL_FAILED);
             }
             mutate(|state| state.voice = id.clone());
+            crate::ui::produce_page::set_voice(&id);
             crate::ui::narrate_band::clear_hand();
             refresh(window);
             say(window, &said)
@@ -965,27 +1013,23 @@ pub fn wire(window: &adw::ApplicationWindow) {
         // §1: the shift applies 400 ms after the last move: one re-clone per drag, not per pixel.
         pitch.connect_value_changed(move |scale| {
             let value = scale.value();
-            glib::timeout_add_local(
+            // One pending apply, moved by every later step: the deadline is 400 ms after the LAST move (first rewrite:
+            // each step scheduled its own, so a drag applied, saved and said every pixel of the way).
+            if let Some(earlier) = PITCH_PENDING.with(|slot| slot.borrow_mut().take()) {
+                earlier.remove();
+            }
+            let id = glib::timeout_add_local(
                 std::time::Duration::from_millis(narrate_screen::PITCH_APPLY_MS),
                 {
                     let w = w.clone();
                     move || {
-                        let pitch = mutate(|s| {
-                            s.pitch = narrate_screen::clamp_pitch(value);
-                            s.pitch
-                        });
-                        if let Some(why) = crate::ui::narrate_seed::note_pitch_for_session(pitch) {
-                            crate::ui::window::log_line(&format!(
-                                "!!! could not save the pitch -- {why}"
-                            ));
-                        }
-                        let voice = read_state().voice;
-                        crate::ui::narrate_pitch::show_value(&w, value);
-                        say(&w, &narrate_details::voice_line(&voice, value));
+                        PITCH_PENDING.with(|slot| slot.borrow_mut().take());
+                        apply_pitch(&w, value);
                         glib::ControlFlow::Break
                     }
                 },
             );
+            PITCH_PENDING.with(|slot| *slot.borrow_mut() = Some(id));
         });
     }
     crate::ui::narrate_band::attach(&win);
@@ -1003,10 +1047,16 @@ pub fn wire(window: &adw::ApplicationWindow) {
             if scrub_is_being_painted() {
                 return;
             }
-            let target = scale.value();
+            // The bar's second is the finished video's; the red line is a recordings' second (first rewrite: the
+            // bar's number was taken for one, so a drag never reached the recordings past the cut's length).
+            let segs = read_state().segs;
+            let target = if segs.is_empty() {
+                scale.value()
+            } else {
+                crate::cut_play::session_time(&segs, scale.value())
+            };
             let forward = target >= read_state().session;
             // The bar's drag knows which clips the page shows; the session's cut.json is the fallback for the buttons.
-            let segs = read_state().segs;
             note_scrub_drag(&w, target, Some(&segs), forward);
         });
     }
@@ -1131,7 +1181,7 @@ pub(crate) fn paint_game_audio(window: &adw::ApplicationWindow) {
              game_guard: guard, ..
          }| guard.set(false),
     );
-    let set_by = crate::ui::profile_form::sets_row("Game audio");
+    let set_by = crate::ui::profile_form::sets_row("Original audio");
     row.set_sensitive(set_by.is_none());
     row.set_tooltip_text(
         set_by

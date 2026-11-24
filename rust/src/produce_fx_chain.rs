@@ -15,9 +15,8 @@ pub struct Built {
     /// Picture filters in §4's order: camera, frozen spans, then whatever is printed on top; the caller puts them around the burned-subtitle filter.
     pub video: Vec<String>,
     pub audio: Vec<String>,
-    pub lane_gains: Vec<(String, String)>,
     pub overlays: Vec<render_fx::Overlay>,
-    /// Extra inputs the filters read, as `(kind, path)` in the order after `-i` #0 ([`crate::produce_render::encode_command`]).
+    /// Extra inputs the filters read, as `(kind, path)` in the order after `-i` #0 ([`crate::produce_render::encode_command_with`]).
     pub inputs: Vec<(String, Option<String>)>,
     pub logs: Vec<String>,
     /// Files the encode reads but the program must create first: `(path, contents)`; today only §4's generated title sheets.
@@ -40,6 +39,8 @@ pub fn for_clip(clip: &Clip, fx: &[Fx], src: (i32, i32), scratch: &Path) -> Buil
     if let Some(line) = capped {
         built.logs.push(line);
     }
+    // §06 §4 A: a zoom looks at the picture in the output's shape, never into the bars around it.
+    let samples = render_fx::onto_picture(&samples, src, clip.frame);
     // A parked camera that looks at the full frame needs no crop+scale (§4's static branch is a CROP).
     if !samples.is_empty() && (!render_fx::is_static(&samples) || !fills_frame(&samples[0])) {
         let rate = if clip.rate > 0.0 { clip.rate } else { 1.0 };
@@ -127,20 +128,10 @@ pub fn for_clip(clip: &Clip, fx: &[Fx], src: (i32, i32), scratch: &Path) -> Buil
         built.audio.extend(sound_of(clip, speed));
     }
 
-    // Volume: §4's `after the lane mix, before the narration` is the CALLER's seam (`produce_render::audio_chain`). Cues come in seconds already divided by the clip's rate.
+    // Volume: §4's `before the narration` is the CALLER's seam (`produce_render::audio_chain`). Cues come in seconds
+    // already divided by the clip's rate.
     let cues = render_fx::all_gain_cues(&drawn, clip.seg_s, clip.rate, clip.on_screen);
-    // §9's lane reach: a cue naming a lane runs BEFORE the lane mix, the rest after it. A card hears no lane, so a named cue over one rides its own sound (§9 MUST row).
-    let (before, after): (Vec<_>, Vec<_>) = cues
-        .into_iter()
-        .partition(|cue| cue.before_the_mix() && clip.source.is_empty());
-    for cue in &before {
-        built.lane_gains.extend(
-            render_fx::gain_filters(std::slice::from_ref(cue))
-                .into_iter()
-                .map(|filter| (cue.lane.clone(), filter)),
-        );
-    }
-    built.audio.extend(render_fx::gain_filters(&after));
+    built.audio.extend(render_fx::gain_filters(&cues));
     built
 }
 
@@ -199,13 +190,15 @@ fn on_clip(effect: &Fx, clip: &Clip) -> Option<((f64, f64), (f64, f64))> {
     if to <= from {
         return None;
     }
+    // On the clip's clock, as the window is and as a volume's fades are (first rewrite: the session's seconds, so on
+    // a clip at ×2 a caption faded for twice as long as the record said).
     let fade_in = if start >= 0.0 {
-        effect.trans.max(0.0)
+        (effect.trans.max(0.0) / rate).min(to - from)
     } else {
         0.0
     };
     let fade_out = if end <= clip.on_screen {
-        effect.tout.max(0.0)
+        (effect.tout.max(0.0) / rate).min(to - from - fade_in)
     } else {
         0.0
     };

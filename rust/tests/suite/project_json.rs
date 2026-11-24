@@ -1,7 +1,7 @@
 //! §01-project-and-files#2-naivepostjson — the project file's current keys, their
 //! defaults, and the prototype-only keys that are read and ignored, never written.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::common;
 use common::{read_tree as read, temp_dir};
@@ -19,7 +19,7 @@ fn with_file(tag: &str, text: &str) -> (PathBuf, Tree) {
 
 #[test]
 fn sec_01_project_and_files_2_naivepostjson_empty_file_holds_the_table_defaults() {
-    let (root, t) = with_file("defaults", "{}");
+    let (_root, t) = with_file("defaults", "{}");
     let p = project::load(t.dir()).expect("loads");
 
     assert!(p.sources.is_empty());
@@ -27,8 +27,6 @@ fn sec_01_project_and_files_2_naivepostjson_empty_file_holds_the_table_defaults(
     // Inverted on purpose: absent = copy sources in.
     assert!(!p.reference_sources);
     assert_eq!(p.context, "");
-    assert_eq!(p.vid_dir(&root), root.join("input_video"));
-    assert_eq!(p.aud_dir(&root), root.join("input_audio"));
 
     // P.policy.markingPass defaults to retakes, P.policy.cutMode to model, both
     // with origin default so the User Context can still override them.
@@ -59,7 +57,7 @@ fn sec_01_project_and_files_2_naivepostjson_empty_file_holds_the_table_defaults(
 
 #[test]
 fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key() {
-    let (root, t) = with_file("round-trip", "{}");
+    let (_root, t) = with_file("round-trip", "{}");
     let p = project::Project {
         sources: vec![Source {
             path: "project:sources/a.mkv".to_string(),
@@ -70,10 +68,9 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
             sound_off: false,
             sound_from: Vec::new(),
             group: String::new(),
+            clip: false,
         }],
         reference_sources: true,
-        vid_dir: Some("clips".to_string()),
-        aud_dir: Some("/srv/mic".to_string()),
         context: "The weekly blockchain lecture".to_string(),
         policy: project::Policy {
             language: project::Field {
@@ -131,6 +128,7 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
             prompt: "an instruction".to_string(),
             negative: "no words".to_string(),
             description: "the description".to_string(),
+            images_cleared: false,
         }),
         // F0.14: the profile this context is filled in from, and this project's own values.
         profile: Some(project::ProfileUse {
@@ -149,8 +147,6 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
         "\"sources\"",
         "\"language\"",
         "\"reference_sources\"",
-        "\"vid_dir\"",
-        "\"aud_dir\"",
         "\"context\"",
         "\"policy\"",
         "\"produce\"",
@@ -164,9 +160,6 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
 
     let got = project::load(t.dir()).unwrap();
     assert_eq!(p, got);
-    // A stored chooser folder resolves against the root; an absolute one does not.
-    assert_eq!(got.vid_dir(&root), root.join("clips"));
-    assert_eq!(got.aud_dir(&root), PathBuf::from("/srv/mic"));
 }
 
 #[test]
@@ -240,23 +233,6 @@ fn sec_01_project_and_files_2_naivepostjson_publish_absent_by_default_and_presen
     // §5: the first frame is the base, so its position is the whole answer.
     assert_eq!(publish.crop.x, 0.5);
     assert!(!publish.own);
-}
-
-/// The path rule (§1) reaches into this file's keys: a stored folder is written
-/// by the one rule and read back by the one reader.
-#[test]
-fn sec_01_project_and_files_2_naivepostjson_chooser_folders_follow_the_path_rule() {
-    let root = Path::new("/data/naivepost");
-    let mut p = project::Project::default();
-    assert_eq!(
-        p.vid_dir(root),
-        PathBuf::from("/data/naivepost/input_video")
-    );
-
-    p.vid_dir = Some("shots".to_string());
-    p.aud_dir = Some("/srv/mics".to_string());
-    assert_eq!(p.vid_dir(root), PathBuf::from("/data/naivepost/shots"));
-    assert_eq!(p.aud_dir(root), PathBuf::from("/srv/mics"));
 }
 
 /// §2's `language`, from before it moved into the policy: an old file's top-level key lands in

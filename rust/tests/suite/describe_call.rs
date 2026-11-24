@@ -63,6 +63,10 @@ fn events_answer(frames: usize) -> String {
 /// The reply marker that means "answer each request with exactly the frames it carried"; see `serve`.
 const BY_SIZE: &str = "@by-size";
 
+/// A prefix on the answer: a request carrying a `tools` key gets a 400 naming the field, as a server without
+/// tool support answers; one without it gets the rest of the answer.
+const REFUSE_TOOLS: &str = "@refuse-tools:";
+
 /// What the fake answers with, and how many chat asks it has taken.
 struct Fake {
     url: String,
@@ -188,6 +192,27 @@ fn serve(mut stream: TcpStream, answer: &str) -> Option<ChatAsk> {
     // The reply is chosen from the request, because one fake answers several chunk sizes: `BY_SIZE` means
     // "one record_event per picture THIS request carried", which is the only way a chunk-size test can
     // prove the batch the stage chose without the answer giving away the frame count first.
+    let (refusing, answer) = match answer.strip_prefix(REFUSE_TOOLS) {
+        Some(rest) => (true, rest),
+        None => (false, answer),
+    };
+    let offered = serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .is_some_and(|value| value.get("tools").is_some());
+    if refusing && offered {
+        let payload = r#"{"error":{"message":"the requested tools field is not supported by this server","type":"invalid_request_error"}}"#;
+        let framed = format!(
+            "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            payload.len()
+        );
+        let _ = stream.write_all(framed.as_bytes());
+        let _ = stream.flush();
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        return Some(ChatAsk {
+            path,
+            body: String::from_utf8_lossy(&body).into_owned(),
+        });
+    }
     let text = match answer {
         BY_SIZE => events_answer(
             String::from_utf8_lossy(&body)
@@ -280,6 +305,7 @@ impl Scene {
                 sound_off: false,
                 sound_from: Vec::new(),
                 group: String::new(),
+                clip: false,
             }],
             context: SCENE_CONTEXT.to_string(),
             ..Default::default()
@@ -353,6 +379,7 @@ impl Scene {
                     sound_off: false,
                     sound_from: Vec::new(),
                     group: String::new(),
+                    clip: false,
                 }],
                 context: SCENE_CONTEXT.to_string(),
                 ..Default::default()
@@ -446,13 +473,14 @@ impl Scene {
     }
 
     fn describe(&self, conf: &Conf, log: &mut impl FnMut(&str)) -> Result<usize, String> {
-        naivepost::describe_call::stage_chunk(
+        naivepost::describe_call::stage_chunk_reached(
             &self.tree(),
             &self.paths,
             conf,
             "lecture",
             Some(0),
             log,
+            &mut |_, _| {},
         )
     }
 
@@ -903,6 +931,62 @@ fn sec_02_services_3_tool_catalogue_s3_2_describe_reads_a_prose_reply_beside_a_b
     assert_eq!(scene.state().trim(), "Live demo on the swap page.");
 }
 
+/// Review Prepare #12: rows that cannot be written stop the stage with the reason (first rewrite: the failure was
+/// logged and the chunk counted as described, so a full disk ended in "prepared" with holes in `events.tsv`).
+#[test]
+fn sec_02_services_2_describe_a_chunk_that_cannot_be_written_fails_the_stage() {
+    let fake = Fake::start(String::new());
+    fake.answer_batch_sizes();
+    let scene = Scene::new("unwritable", 4, &fake.url);
+    // A folder where the file goes: the rename onto it fails, as a full or read-only disk does.
+    std::fs::create_dir_all(scene.tree().events_tsv("lecture"))
+        .expect("a folder in the file's place");
+    let walked = walk(&scene, &mut |_line| {});
+    let why = walked.expect_err("a chunk whose rows were not written is not described");
+    assert!(
+        why.contains("could not write this chunk's rows"),
+        "the stage says why: {why}"
+    );
+}
+
+/// §2 S5 for describe: a server that refuses the `tools` field is asked the same chunk again without it, and the
+/// prose answer fills the chunk (first rewrite: describe sent the field on every ask, and every chunk failed).
+#[test]
+fn f6_1_s5_describe_asks_again_without_the_tools_field() {
+    let at = |index: usize| index as f64 * SCENE_INTERVAL;
+    let content = format!(
+        "EVENT [+{:.1}s]: A slide on idempotency.\\nEVENT [+{:.1}s]: same\\nEVENT [+{:.1}s]: He points at the retry arrow.\\nEVENT [+{:.1}s]: The class looks up.\\nSTATE: Lecture on API design.",
+        at(0),
+        at(1),
+        at(2),
+        at(3)
+    );
+    let fake = Fake::start(format!(
+        r#"{REFUSE_TOOLS}{{"choices":[{{"message":{{"content":"{content}"}}}}]}}"#
+    ));
+    let scene = Scene::new("refused", 4, &fake.url);
+    walk(&scene, &mut |_line| {}).expect("a server without tools still describes the chunk");
+    let asked = fake.waited(2);
+    let offers = |body: &str| {
+        serde_json::from_str::<serde_json::Value>(body)
+            .ok()
+            .is_some_and(|value| value.get("tools").is_some())
+    };
+    assert!(
+        offers(&asked[0].body),
+        "the first ask offered describe's tools"
+    );
+    assert!(
+        !offers(&asked.last().expect("an ask").body),
+        "the ask that answered carried no `tools` field"
+    );
+    let events = scene.events();
+    assert!(
+        events.contains("He points at the retry arrow."),
+        "the prose answer filled the chunk: {events}"
+    );
+}
+
 /// The other shape the user's model answers with (08-dex 19-30-48, 1 of 4 replays): every frame as text, and
 /// `record_event` beside it numbered by the frame's SECONDS (`frame: 0`, `frame: 40` in a batch of four),
 /// which the tool surface refuses. The text fills what the calls did not record; a call that does name a
@@ -1075,6 +1159,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_speech_around_answers
                 sound_off: false,
                 sound_from: Vec::new(),
                 group: String::new(),
+                clip: false,
             },
             naivepost::project::Source {
                 path: "project:sources/commentary.wav".to_string(),
@@ -1085,6 +1170,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_speech_around_answers
                 sound_off: false,
                 sound_from: Vec::new(),
                 group: String::new(),
+                clip: false,
             },
         ],
         context: "a lecture on linear algebra".to_string(),
@@ -1213,15 +1299,16 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_the_reads_describe_is
         "{answered}"
     );
 
-    // And the answer still lands: every frame of the chunk got its row beside the readings that stood.
+    // And the answer still lands: every frame of the chunk got its row, and the readings that stood for the same seconds
+    // were replaced, not kept beside them (two rows a second was the first rewrite's duplicate, F1.7 S2).
     let events = scene.events();
     let written: Vec<&str> = events.lines().filter(|row| !row.is_empty()).collect();
     assert!(events.contains("frame 1 of the take"), "{events}");
     assert!(events.contains("frame 4 of the take"), "{events}");
     assert_eq!(
         written.len(),
-        frames + 2,
-        "four new rows plus the two that stood: {events}"
+        frames,
+        "the four new rows, one a second: {events}"
     );
 }
 
@@ -1668,4 +1755,102 @@ fn f1_7_describe_hears_the_aligned_words_and_a_lent_rows_carrier() {
         "a row that hears cam1's sound hears cam1's words"
     );
     assert_eq!(lent[0].word, "hello");
+}
+
+/// Review Prepare #10: a video that hears another recording's sound hears it on that recording's clock. The camera
+/// started a minute after the recorder, so the recorder's word at its 70 s is said over the camera's 10 s, and one at
+/// its 20 s was said before the camera ran (first rewrite: taken on the camera's own clock, the minute-old word was
+/// sent as "spoken during these frames").
+#[test]
+fn f1_7_a_video_hears_its_carrier_on_the_carrier_s_clock() {
+    const VIDEO: &str = "2026-11-05 10-01-00";
+    const CARRIER: &str = "2026-11-05 10-00-00";
+    let fake = Fake::start(String::new());
+    fake.answer_batch_sizes();
+    let scene = Scene::new("carrier-clock", 4, &fake.url);
+    let tree = scene.tree();
+    std::fs::rename(tree.frames_dir("lecture"), tree.frames_dir(VIDEO))
+        .expect("the frames under the video's name");
+    std::fs::create_dir_all(
+        tree.llm_frames_dir(VIDEO)
+            .parent()
+            .expect("a describe folder"),
+    )
+    .expect("the video's describe folder");
+    std::fs::rename(tree.llm_frames_dir("lecture"), tree.llm_frames_dir(VIDEO))
+        .expect("the scaled copies too");
+    let source = |path: &str, footage: bool| naivepost::project::Source {
+        path: path.to_string(),
+        footage,
+        ..Default::default()
+    };
+    let project = naivepost::project::Project {
+        sources: vec![
+            source(&format!("project:sources/{VIDEO}.mkv"), true),
+            source(&format!("project:sources/{CARRIER}.wav"), false),
+        ],
+        context: SCENE_CONTEXT.to_string(),
+        ..Default::default()
+    };
+    naivepost::project::save(&project, &scene.session()).expect("the project file");
+    scene.lock_project();
+    std::fs::create_dir_all(tree.prepare_dir()).expect("prepare/");
+    std::fs::write(
+        naivepost::sync_sound::same_sound_path(&tree),
+        format!("{VIDEO}\t{CARRIER}\n"),
+    )
+    .expect("same_sound.tsv");
+    let word = |text: &str, at: f64| naivepost::requests::Word {
+        word: text.to_string(),
+        start_sample: (at * 16000.0) as u64,
+        end_sample: ((at + 0.5) * 16000.0) as u64,
+    };
+    naivepost::requests::write_aligned(
+        &tree,
+        CARRIER,
+        &naivepost::requests::AlignedDoc {
+            words: vec![word("zufrüh", 20.0), word("rechtzeitig", 70.0)],
+        },
+    )
+    .expect("the carrier's words");
+
+    let described = {
+        let _guard = env_lock();
+        scene.enter();
+        let conf = scene.leg_conf();
+        let out = naivepost::describe_call::stage_chunk_reached(
+            &scene.tree(),
+            &scene.paths,
+            &conf,
+            VIDEO,
+            Some(0),
+            &mut |_| {},
+            &mut |_, _| {},
+        );
+        Scene::leave();
+        out
+    };
+    described.expect("the video is described");
+    let asks = fake.waited(1);
+    let body = &asks.first().expect("an ask went out").body;
+    let text: String = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let during_at = text
+        .find("--- spoken during these frames ---")
+        .expect("the speech sections");
+    let after_at = text[during_at..]
+        .find("--- context after")
+        .map(|at| during_at + at)
+        .unwrap_or(text.len());
+    let during = &text[during_at..after_at];
+    assert!(
+        during.contains("rechtzeitig"),
+        "the word said over the frames is heard there: {during}"
+    );
+    assert!(
+        !during.contains("zufrüh"),
+        "a word from before the camera ran is not: {during}"
+    );
 }

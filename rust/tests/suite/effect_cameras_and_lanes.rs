@@ -253,21 +253,6 @@ fn sec_06_effects_9_where_recordings_overlap_s6_a_mute_or_a_stop_silences_the_wh
     // Preview and render agree on what `mute` does to the sound the person hears.
     assert!(fx_lane::mute_silences_the_preview("mute"));
     assert!(!fx_lane::mute_silences_the_preview(""));
-
-    // The prototype half §9 says the render must stop doing: a hush is a per-lane list, and it is not the whole bed.
-    let hushed = Seg {
-        s: 0.0,
-        e: 10.0,
-        quiet: vec!["mic".into()],
-        ..Default::default()
-    };
-    assert_eq!(
-        cut_hear::hush(&hushed),
-        &["mic".to_string()],
-        "one lane named, not the bed"
-    );
-    // An insert's `quiet` answers nothing, so it silences no lane at all.
-    assert!(cut_hear::hush(&card()).is_empty());
 }
 
 // --- row 6: volume ---------------------------------------------------------------------------------------------------
@@ -357,7 +342,6 @@ fn sec_06_effects_9_where_recordings_overlap_s10_the_model_passes_know_no_camera
         }],
     );
     let gained = &suggested_volume.effects[0];
-    assert!(gained.lane.is_empty(), "a proposed volume names no lane");
     assert_eq!(gained.cam, overlap::SUGGESTED_ROW);
     assert!(fx_record::rides_whole_bed(gained));
 }

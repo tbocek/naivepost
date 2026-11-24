@@ -128,7 +128,7 @@ fn sec_06_effects_9_where_recordings_overlap_s15_the_cut_pass_puts_the_naming_li
         .first()
         .expect("the pass asked at least once")
         .clone();
-    let header = naivepost::effect_overlap::brief_lines(&camera_rows(&two), &[])
+    let header = naivepost::effect_overlap::brief_lines(&camera_rows(&two))
         .expect("two camera rows are named");
     assert!(turn.contains(&header), "{turn}");
     assert!(turn.contains("camera 1, camera 2"), "{turn}");
@@ -298,13 +298,23 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_an_all_r
         all_reasoning_turn(),
         good_turn(""),
     ]);
+    // What each ask is told to do about thinking: the dial builds its request from it.
+    let mut thinking = Vec::new();
     let made = model::run_model(
         &s.tree,
         &s.project,
         &two_cam_cut(),
         30.0,
         Some(&s.paths),
-        |c, t| scripted.ask(c, t),
+        |c, t| {
+            thinking.push(model::thinking_now());
+            scripted.ask(c, t)
+        },
+    );
+    assert_eq!(
+        thinking,
+        [true, true, false],
+        "attempt 1 thinks, the attempt after its all-reasoning replies does not"
     );
     assert!(
         made.log
@@ -513,7 +523,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_every_fa
     );
     assert!(said.ends_with("Add, drop or move segments and call finish_cut again."));
     // With no model-authored number the wording is the check's own, unchanged for every earlier case.
-    let plain = model::correction(&["one fault".to_string()]);
+    let plain = model::correction_from(&["one fault".to_string()], None);
     assert_eq!(
         plain,
         "That is not a valid cut: one fault. Add, drop or move segments and call finish_cut again."
@@ -531,10 +541,10 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_every_fa
 /// backwards, pulsing under the thinking sentence until the first segment closes.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_the_progress_rules_hold() {
-    use naivepost::ui::cut_suggest_watch::Call;
-    let mut call = Call::new();
+    use naivepost::ui::cut_suggest_watch::Live;
+    let mut call = Live::new(60.0);
     // Nothing closed yet: no position, so the bar pulses under the thinking sentence rather than claiming 0%.
-    let first = call.report("{ \"segments\": [", 60.0);
+    let first = call.report("{ \"segments\": [");
     assert_eq!(first.line, cut_suggest::THINKING_STATUS);
     assert!(first.pulsing, "nothing has closed, so it pulses");
     assert!(
@@ -544,7 +554,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_the_prog
     // Two segments closed, the second ending at 24 s: the line names both the count and the place.
     let second = call.report(
         "{ \"segments\": [ {\"start\": 2.0, \"end\": 10.0}, {\"start\": 12.0, \"end\": 24.0} ]",
-        60.0,
     );
     assert_eq!(
         second.line,
@@ -556,7 +565,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_the_prog
         "a closed segment is a position, not a pulse"
     );
     // An answer that then arrives with nothing in it cannot pull the line back: never below 0.02, never back.
-    let third = call.report("{ \"segments\": [", 60.0);
+    let third = call.report("{ \"segments\": [");
     assert!(
         third.fraction >= second.fraction,
         "the line stands still or moves on, never back"
@@ -576,4 +585,16 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_the_prog
         cut_suggest::streamed(text, "segments"),
         Some((1, Some(7.0)))
     );
+    // A model writing compact JSON is counted as well.
+    assert_eq!(
+        cut_suggest::streamed(
+            "{\"segments\":[{\"start\":1,\"end\":9},{\"start\":12,\"end\":20",
+            "segments"
+        ),
+        Some((1, Some(9.0)))
+    );
+    // A list asked for in chunks (S2b) counts what the earlier chunks kept, then the new chunk's own segments.
+    call.after(2);
+    let chunk = call.report("{\"segments\": [{\"start\": 30.0, \"end\": 36.0}");
+    assert_eq!(chunk.line, cut_suggest::progress(3, 36.0, 60.0));
 }

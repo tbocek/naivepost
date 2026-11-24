@@ -8,16 +8,17 @@ use crate::layout::Tree;
 use crate::project::{MarkingPass, Project};
 use crate::prompt_assembly;
 use crate::prompts;
-use crate::seam_retries;
 use crate::textfmt::{self, Retake};
-use crate::tools::textedit::{
-    Join, Side, JOIN_REACH_WORDS, SEAM_CEIL, SEAM_MAX_WORDS, SEAM_REACH_WORDS, SEAM_SNAP_WORDS,
-};
+use crate::tools::textedit::{Join, Side, SEAM_REACH_WORDS};
 use crate::word_list::{self, Word};
 
-/// The step name under `cache/llm/<step>/` and in the progress line. Same page F1.7's Describe writes
-/// to, because §F1.10 says the join calls land on the run's `…-describe.html`.
-pub const STEP: &str = "textedit";
+/// The step name in the log and on the exchange page, the one the pass's own lines carry (§09 §2: step names, not
+/// prompt keys; first rewrite: its calls said "textedit" between lines that said "text edit"). Same page F1.7's
+/// Describe writes to, because §F1.10 says the join calls land on the run's `…-describe.html`.
+pub const STEP: &str = "text edit";
+
+/// The prompt key, which also names the pass's folder under `cache/llm/`.
+pub const KEY: &str = "textedit";
 
 /// Fewer joinable words than this and there is no seam worth asking about: the session is one short
 /// take, or less. S1 states the count rather than a ratio for the same reason F1.9 does — with three
@@ -115,7 +116,7 @@ pub fn request(
             "\n\nYour previous answer at this join was refused: {reason}. Answer again."
         ));
     }
-    prompt_assembly::user_message(context, "textedit", &material)
+    prompt_assembly::user_message(context, KEY, &material)
 }
 
 /// The wide view of one join: up to `reach` standing words either side of `seam`, with [`CUT`] at it and
@@ -158,7 +159,7 @@ pub fn wide_view(
 pub const JOIN_TEMPERATURE: f64 = 0.6;
 
 pub fn thinking_on() -> bool {
-    prompts::thinking("textedit")
+    prompts::thinking(KEY)
 }
 
 /// What one join's answer came to.
@@ -197,14 +198,6 @@ pub struct Choice {
 }
 
 impl Outcome {
-    /// How many words this outcome takes out. Zero for a kept join and for a refusal.
-    pub fn removed(&self) -> usize {
-        match self {
-            Outcome::Applied { before, after, .. } => before + after,
-            _ => 0,
-        }
-    }
-
     /// Whether the answer may be cached. Only a usable one may: caching a refusal turns a join that
     /// could be answered tomorrow into a permanent nothing, and the retry would be served straight
     /// back out of the cache it was supposed to escape.
@@ -804,12 +797,7 @@ pub fn refusal_line(k: usize, reason: &str, tail: &str) -> String {
 /// is a bare recording name, never a path (first rewrite: it was stat-ed as one, found nothing, and no join edge was
 /// ever placed by the sound).
 pub fn project_lanes(tree: &Tree, project: &crate::project::Project) -> Vec<crate::edges::Lane> {
-    let stored: Vec<String> = project
-        .sources
-        .iter()
-        .map(|source| source.path.clone())
-        .collect();
-    crate::hand_edit::session_lanes(tree, &stored)
+    crate::hand_edit::session_lanes(tree, &project.talk_paths())
 }
 
 /// S5: the dropped runs as marks, their edges placed by the sound.
@@ -967,6 +955,7 @@ pub fn press_joins(
     project: &Project,
     pass: MarkingPass,
     reached: &mut dyn FnMut(f64, &str),
+    say: &mut dyn FnMut(&str),
 ) -> Vec<String> {
     if pass != MarkingPass::Joins {
         return Vec::new();
@@ -979,36 +968,52 @@ pub fn press_joins(
     if too_few(&words) {
         // S1: nothing to repair, and both files still owed.
         if let Err(error) = write_pair(tree, &[], &[], &[], &[], &[]) {
-            return vec![format!(
-                "!!! text edit: could not write the text files -- {error}"
-            )];
+            {
+                let line = format!("!!! text edit: could not write the text files -- {error}");
+                say(&line);
+                return vec![line];
+            }
         }
-        return vec![too_few_log(words.len())];
+        {
+            let line = too_few_log(words.len());
+            say(&line);
+            return vec![line];
+        }
     }
     let seams = seams(&words);
     if seams.is_empty() {
         // S2: one recording. Still owe the files: the text is the whole session and there are no
         // marks, which is a real answer and not the same as having skipped.
-        let written: Vec<String> = words.iter().map(|word| word.written.clone()).collect();
+        let written = word_list::written(&words);
         let kept: Vec<bool> = vec![true; written.len()];
         if let Err(error) = write_pair(tree, &sources, &written, &kept, &[], &[]) {
-            return vec![format!(
-                "!!! text edit: could not write the text files -- {error}"
-            )];
+            {
+                let line = format!("!!! text edit: could not write the text files -- {error}");
+                say(&line);
+                return vec![line];
+            }
         }
-        return vec![no_seam_log()];
+        {
+            let line = no_seam_log();
+            say(&line);
+            return vec![line];
+        }
     }
     // Seams exist; the answers come from the textedit model, asked here over the wire. The brief
     // line goes first so the person sees the pass start, then each seam's own line: applied, kept,
     // or refused with its reason.
-    let pass = crate::join_ask::run_seams(tree, project, &words, &times, reached);
-    let mut lines = vec![brief_log(&words, seams.len())];
+    let brief = brief_log(&words, seams.len());
+    say(&brief);
+    let pass = crate::join_ask::run_seams_saying(tree, project, &words, &times, reached, say);
+    let mut lines = vec![brief];
     let spoke = !pass.logs.is_empty();
     lines.extend(pass.logs);
     if !spoke {
         // Nothing was applied and nothing was refused — every seam had no words left to ask about.
         // S6's own line says that, so the pass does not end on a silence that reads "not run".
-        lines.push(written_log(0, words.len(), 0));
+        let none = written_log(0, words.len(), 0);
+        say(&none);
+        lines.push(none);
     }
     lines
 }
@@ -1093,18 +1098,4 @@ fn session_words(tree: &Tree, project: &Project) -> (Vec<Word>, Vec<(f64, f64)>)
         }
     }
     (words, times)
-}
-
-/// The numbers this module's rules count with, exposed so a test can assert the parameter ids rather
-/// than retyping them: `P.machine.seamReachWords`, `P.machine.seamSnapWords`, `P.machine.seamMaxWords`,
-/// `P.machine.seamCeil`, `P.machine.seamRetries`, and the dedupe reach `P.eng.joinReachWords`.
-pub fn bounds() -> (usize, usize, usize, f64, u32, usize) {
-    (
-        SEAM_REACH_WORDS,
-        SEAM_SNAP_WORDS,
-        SEAM_MAX_WORDS,
-        SEAM_CEIL,
-        seam_retries::SEAM_RETRIES,
-        JOIN_REACH_WORDS,
-    )
 }

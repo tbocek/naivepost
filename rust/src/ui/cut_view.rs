@@ -11,11 +11,22 @@ pub const DRAG_PER_SCREENFUL_PX: f64 = 40.0;
 
 /// The session's filmed seconds: the takes' own spans merged, so dropped stretches still count (§B:
 /// a fold is a view, not an edit). Read through `cut_folds`, which already holds this window's takes.
+/// The seconds the band lays out: the filmed runs, less what is folded (a fold takes no width), so the scroll
+/// ends where the tape does (first rewrite: the folded seconds still counted, and the scrollbar ran on past the end
+/// of a folded tape).
 pub fn filmed_seconds() -> f64 {
-    timeline::filmed_runs(&cut_folds::page_recordings())
+    let runs = timeline::filmed_runs(&cut_folds::page_recordings());
+    let filmed: f64 = runs.iter().map(|(start, end)| end - start).sum();
+    let folds = crate::ui::window::newest_review_cut().folds;
+    let folded: f64 = folds
         .iter()
-        .map(|(start, end)| end - start)
-        .sum()
+        .map(|fold| {
+            runs.iter()
+                .map(|(start, end)| (fold[1].min(*end) - fold[0].max(*start)).max(0.0))
+                .sum::<f64>()
+        })
+        .sum();
+    (filmed - folded).max(0.0)
 }
 
 pub fn surface_width(window: &adw::ApplicationWindow) -> f64 {
@@ -124,11 +135,22 @@ pub fn strip_clip_boxes_for_test() -> Vec<crate::cut_trim::Box_> {
     crate::cut_trim::clip_boxes(&crate::ui::window::newest_review_cut().segs, strip_pps())
 }
 
-/// The kept scenes as the REAL band draws them, hand corrections applied (§B's `shift`) — what `cut_tracks`
-/// paints its green bars from, so a check reads exactly that geometry. Test-only reader, hence the name.
+/// The kept scenes as the REAL band draws them ([`crate::ui::cut_tracks::band_boxes`] over the page's own scene:
+/// gutter, filmed cells and hand corrections counted, unscrolled), so a check reads exactly that geometry.
+/// Test-only reader, hence the name.
 pub fn band_clip_boxes_for_test() -> Vec<crate::cut_trim::Box_> {
-    let cut_ = crate::ui::window::newest_review_cut();
-    crate::ui::cut_tracks::clip_boxes_shifted(&cut_.segs, &cut_.shift, pps())
+    let scene = band_scene_for();
+    crate::ui::cut_tracks::band_boxes(&scene)
+        .into_iter()
+        .zip(&scene.segs)
+        .enumerate()
+        .map(|(index, ((x, w), seg))| crate::cut_trim::Box_ {
+            x,
+            w,
+            index,
+            insert: !seg.ins.is_empty(),
+        })
+        .collect()
 }
 
 /// How far the timeline reaches: the gutter plus every filmed second at the current zoom. Dropped
@@ -360,22 +382,6 @@ pub fn line_px(runs: &[(f64, f64)], folds: &[[f64; 2]], pps: f64, at: f64) -> f6
     span.x_of(at)
 }
 
-/// §1's three wheel gestures, attached to the widgets they belong to: transport bar and preview step
-/// frames (Shift five), the tracks zoom around the cursor and pan an eighth with Shift — which gesture a
-/// notch is stays `cut_screen::wheel`'s rule. `wire_wheel_gestures` attaches them; this is what one does.
-pub fn apply_wheel<S: Fn(i64)>(
-    window: &adw::ApplicationWindow,
-    over: cut_screen::WheelOver,
-    shift: bool,
-    dy: f64,
-    dx: f64,
-    on_step: S,
-) -> Option<String> {
-    // A Shift notch pans an eighth of the view the tape is drawn on, so `cut_screen::wheel` gets the page's own
-    // width; the zoom branch below re-reads it over the strip, which is where the ladder's floor lives.
-    apply_wheel_at(window, over, shift, dy, dx, 0.0, on_step)
-}
-
 /// [`apply_wheel`] with the pointer's x on the band (page pixels), so a zoom keeps the second under the
 /// cursor where it is (§1: "over the tracks it zooms around the cursor"); 0.0 means no pointer is known.
 pub fn apply_wheel_at<S: Fn(i64)>(
@@ -407,10 +413,8 @@ pub fn apply_wheel_at<S: Fn(i64)>(
 /// Move the view `px` over a few frames instead of in one jump. A notch during a glide adds to the target; anything
 /// else that moves the view (a zoom, the scrollbar, the line) ends it, since the view is then no longer where the glide left it.
 fn glide_pan(window: &adw::ApplicationWindow, px: f64) {
-    let runs = timeline::filmed_runs(&cut_folds::page_recordings());
-    let filmed: f64 = runs.iter().map(|(start, end)| end - start).sum();
     let view = wheel_gestures_view(window);
-    let total = total_px(filmed, pps());
+    let total = total_px(filmed_seconds(), pps());
     let running = CUT_PAGE.with(|CutPage { glide, .. }| glide.get());
     let from = running.map_or_else(origin, |(target, _)| target);
     CUT_PAGE.with(|CutPage { glide, .. }| {
@@ -431,13 +435,7 @@ fn glide_pan(window: &adw::ApplicationWindow, px: f64) {
             CUT_PAGE.with(|CutPage { glide, .. }| glide.set(None));
             return glib::ControlFlow::Break;
         }
-        let total = total_px(
-            timeline::filmed_runs(&cut_folds::page_recordings())
-                .iter()
-                .map(|(start, end)| end - start)
-                .sum(),
-            pps(),
-        );
+        let total = total_px(filmed_seconds(), pps());
         let moved = set_origin(
             cut_screen::glide_step(left, target),
             total,
@@ -571,7 +569,7 @@ fn apply_wheel_result(
     action: cut_screen::Wheel,
 ) -> Option<String> {
     let runs = timeline::filmed_runs(&cut_folds::page_recordings());
-    let filmed: f64 = runs.iter().map(|(start, end)| end - start).sum();
+    let filmed = filmed_seconds();
     // The surface the caller measured — see [`wheel_gestures_view`], which both wheel doors go through so a
     // notch's zoom clamp and its eighth cannot disagree about how wide the page is.
     let view = wheel_gestures_view(window);

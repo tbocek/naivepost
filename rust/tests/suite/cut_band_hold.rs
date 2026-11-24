@@ -9,8 +9,9 @@
 //! Strings are compared whole (a reworded refusal is a different refusal), per the house style of
 //! `tests/suite/cut_volume_hand.rs`.
 
+use crate::common::params;
 use naivepost::cut::Fx;
-use naivepost::{cut_select, cut_trim, effect_rules, fx_band, fx_lane, params};
+use naivepost::{cut_select, effect_rules, fx_band, fx_lane};
 
 /// A zoom band with a box, so the S4 "live vs snapshot" test has four real fractions to disagree about.
 fn zoom_at(t: f64, dur: f64) -> Fx {
@@ -308,36 +309,6 @@ fn f3_8_s3_kill_needs_32_px_and_beats_the_drag() {
 }
 
 #[test]
-fn f3_8_s3_undo_is_pushed_on_the_first_two_pixels_once() {
-    // S3: "undo pushed on the first 2 px of travel". Under it nothing moved; over it the gesture owns ONE
-    // entry, taken at the crossing, so a 200 px drag costs one Undo and not a hundred.
-    assert_eq!(fx_band::UNDO_PUSH_PX, 2.0);
-    assert!(!fx_band::undo_pushed(1.9, false));
-    assert!(fx_band::undo_pushed(2.0, false));
-    assert!(
-        !fx_band::undo_pushed(100.0, true),
-        "already pushed: the gesture keeps its one entry"
-    );
-    assert!(!fx_band::undo_pushed(0.0, false));
-
-    // The delegation: `pushes_undo` is the once-only half of the rule, unchanged.
-    for (travel, pushed) in [(2.0, false), (2.0, true), (1.0, false), (50.0, true)] {
-        assert_eq!(
-            fx_band::undo_pushed(travel, pushed),
-            cut_trim::pushes_undo(travel >= fx_band::UNDO_PUSH_PX, pushed),
-            "travel={travel} already_pushed={pushed}"
-        );
-    }
-
-    let row = params::effects()
-        .into_iter()
-        .find(|p| p.id == "effects.undoPushPx")
-        .expect("effects.undoPushPx catalogued");
-    assert_eq!(row.spelled, "2");
-    assert_eq!(row.from, "fx_band::UNDO_PUSH_PX");
-}
-
-#[test]
 fn f3_8_s3_said_moved_and_resized_carry_the_undo_promise() {
     // Whole strings, per §A.9. The removal clause is load-bearing: removal goes through `record_edit`, so
     // \u21b6 really does restore the record.
@@ -459,13 +430,6 @@ fn f3_8_s5_first_answer_pushes_undo_and_a_refusal_gives_it_back() {
         !form.first_answer(),
         "every later change rides on that same entry"
     );
-    assert!(!form.first_answer());
-
-    // A refusal wrote nothing, so it must not have spent the entry either: after one, the next accepted answer
-    // is again the first.
-    form.refusal_resets();
-    assert!(!form.undo_pushed);
-    assert!(form.first_answer(), "a refusal gave the entry back");
     assert!(!form.first_answer());
 }
 

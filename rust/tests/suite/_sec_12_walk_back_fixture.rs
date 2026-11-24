@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! The session folder §12 §4's live walk-back checks dial, shared by the two one-scenario-per-binary files
 //! (`sec_12_decisions_4_walk_back_live.rs` and `sec_12_decisions_4_walk_back_live_b.rs`) because libadwaita
 //! initialises only inside the one `run_with_args` a process gets.
@@ -22,8 +20,6 @@ use crate::suite::_f2_14_press_fixture::Fixture;
 /// Peak rate of the envelope this fixture writes, and the bucket length it follows. `wave::encode` keeps whole
 /// hertz, so 5 Hz means every peak covers 0.2 s and the silence edges below land on exact buckets.
 const HZ: f64 = 5.0;
-/// A byte under `SILENCE_THRESHOLD_DB` (`dbfs(0)` is minus infinity), i.e. quiet enough to cut in.
-const QUIET: u8 = 0;
 /// A byte that is sound by a wide margin, so rounding cannot make it quiet.
 const LOUD: u8 = 200;
 /// Where the second scene starts, on both clocks: the recording has no hand shift and no offset, so

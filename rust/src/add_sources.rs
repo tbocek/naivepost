@@ -96,25 +96,6 @@ pub fn is_video(path: &Path) -> bool {
     VIDEO_EXT.contains(&extension(path).as_str())
 }
 
-/// S2's progress in bytes, over all the files of one copy: `total` is the sum of their sizes taken
-/// up front, so the bar means "how much of this import is on disk", which is what a slow card is
-/// waiting on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Progress {
-    pub done: u64,
-    pub total: u64,
-}
-
-impl Progress {
-    /// The bar's fraction.
-    pub fn fraction(&self) -> f64 {
-        if self.total == 0 {
-            return 0.0;
-        }
-        self.done as f64 / self.total as f64
-    }
-}
-
 /// What one press added, in the form the window draws.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Added {
@@ -124,45 +105,7 @@ pub struct Added {
     pub asked: usize,
     /// The stored paths of the rows that went in, in the one path rule.
     pub paths: Vec<String>,
-    pub progress: Vec<Progress>,
     pub status: String,
-}
-
-/// S2 → S5.
-pub fn add(
-    project: &mut Project,
-    root: &Path,
-    dir: &Path,
-    files: &[PathBuf],
-    copy: bool,
-) -> Result<Added, String> {
-    // S0's second half, and only for a copy: referencing in place needs no folder, so it is never
-    // refused for the want of one.
-    let tree = Tree::new(dir).ok();
-    let sources = dir.join("sources");
-    if copy {
-        fs::create_dir_all(&sources).map_err(|_| NO_SOURCES_DIR.to_string())?;
-    }
-
-    if copy {
-        for file in files {
-            copy_in(file, &tree, dir, &sources, None)?;
-        }
-    }
-
-    Ok(add_rows(project, root, dir, files, copy))
-}
-
-/// S3 → S5 alone: the rows for files whose bytes are already where they belong. The window copies on
-/// a worker ([`copy_one`]) and calls this as each file lands, so a repaired copy is never written over.
-pub fn add_rows(
-    project: &mut Project,
-    root: &Path,
-    dir: &Path,
-    files: &[PathBuf],
-    copy: bool,
-) -> Added {
-    add_rows_grouped(project, root, dir, files, copy, "")
 }
 
 /// [`add_rows`], each new row tagged with the group the box beside the button held at the press (§4);
@@ -176,14 +119,6 @@ pub fn add_rows_grouped(
     group: &str,
 ) -> Added {
     let sources = dir.join("sources");
-    let sizes: Vec<u64> = files.iter().map(|file| size(file)).collect();
-    let total: u64 = sizes.iter().sum();
-    let mut progress = Vec::new();
-    let mut done = 0u64;
-    for size in sizes {
-        done += size;
-        progress.push(Progress { done, total });
-    }
 
     let mut paths = Vec::new();
     let mut already = 0usize;
@@ -193,7 +128,7 @@ pub fn add_rows_grouped(
             continue;
         }
         let stored = if copy && !inside(file, dir) {
-            sources.join(file.file_name().unwrap_or_default())
+            copy_target(file, &sources)
         } else {
             file.clone()
         };
@@ -210,17 +145,6 @@ pub fn add_rows_grouped(
             ..Default::default()
         });
         paths.push(written);
-
-        let parent = layout::write_path(
-            root,
-            dir,
-            &file.parent().map(Path::to_path_buf).unwrap_or_default(),
-        );
-        if is_video(file) {
-            project.vid_dir = Some(parent);
-        } else {
-            project.aud_dir = Some(parent);
-        }
     }
 
     hear_the_separate_recording(project, &paths);
@@ -233,7 +157,6 @@ pub fn add_rows_grouped(
         added,
         asked,
         paths,
-        progress,
         status,
     }
 }
@@ -348,8 +271,9 @@ fn copy_in(
     let name = file
         .file_name()
         .ok_or_else(|| format!("{} has no name to copy it under", file.display()))?;
-    let to = sources.join(name);
+    let to = copy_target(file, sources);
     if fs::metadata(&to).is_ok_and(|had| had.len() == size(file)) {
+        record_origin(sources, &to, file);
         return Ok(Copied::Skipped);
     }
     let part = match tree {
@@ -375,6 +299,7 @@ fn copy_in(
         match (ran, header(repair, &mended)) {
             (Ok(_), Header::Seconds(seconds)) => {
                 fs::rename(&mended, &to).map_err(|err| format!("{}: {err}", to.display()))?;
+                record_origin(sources, &to, file);
                 return Ok(Copied::Repaired { seconds });
             }
             (ran, _) => {
@@ -403,9 +328,115 @@ fn copy_in(
     }
     drop(out);
     fs::rename(&part, &to).map_err(|err| format!("{}: {err}", to.display()))?;
+    record_origin(sources, &to, file);
     Ok(match unrepaired {
         Some(why) => Copied::Unrepaired(why),
         None => Copied::Copied,
+    })
+}
+
+/// The file beside `sources/` (in the project folder, so `sources/` holds only recordings) that records where each
+/// copy came from: `name\toriginal path`, one line a copy.
+pub const ORIGINS_FILE: &str = ".sources-origins.tsv";
+
+fn origins_path(sources: &Path) -> PathBuf {
+    sources.with_file_name(ORIGINS_FILE)
+}
+
+fn origin_of(file: &Path) -> String {
+    fs::canonicalize(file)
+        .unwrap_or_else(|_| file.to_path_buf())
+        .display()
+        .to_string()
+}
+
+fn read_origins(sources: &Path) -> Vec<(String, String)> {
+    fs::read_to_string(origins_path(sources))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let (name, origin) = line.split_once('\t')?;
+            Some((name.to_string(), origin.to_string()))
+        })
+        .collect()
+}
+
+fn record_origin(sources: &Path, to: &Path, file: &Path) {
+    let Some(name) = to
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+    else {
+        return;
+    };
+    let origin = origin_of(file);
+    let mut held = read_origins(sources);
+    if held
+        .iter()
+        .any(|(had, from)| *had == name && *from == origin)
+    {
+        return;
+    }
+    held.retain(|(had, _)| *had != name);
+    held.push((name, origin));
+    let text: String = held
+        .iter()
+        .map(|(name, from)| format!("{name}\t{from}\n"))
+        .collect();
+    let at = origins_path(sources);
+    let part = at.with_file_name(format!("{ORIGINS_FILE}.part"));
+    if fs::write(&part, text).is_ok() {
+        let _ = fs::rename(&part, &at);
+    }
+}
+
+/// Where `file` is copied to in `sources/`: the copy it already has, by where it came from; else its own name when that
+/// is free; else, when a DIFFERENT file holds that name, the first free `stem-2.ext`, `stem-3.ext`… A copy from before
+/// the origins were kept is the same file when its size matches. First rewrite: always `sources/<file name>`, so two
+/// cameras' GX010001.MP4 from CAM_A/ and CAM_B/ overwrote each other, or the second was skipped as already in.
+pub fn copy_target(file: &Path, sources: &Path) -> PathBuf {
+    let name = file.file_name().unwrap_or_default();
+    let origins = read_origins(sources);
+    let origin = origin_of(file);
+    if let Some((had, _)) = origins.iter().find(|(_, from)| *from == origin) {
+        return sources.join(had);
+    }
+    let stem = Path::new(name)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    let ending = Path::new(name)
+        .extension()
+        .map(|ext| format!(".{}", ext.to_string_lossy()))
+        .unwrap_or_default();
+    for k in 1.. {
+        let candidate = if k == 1 {
+            name.to_string_lossy().to_string()
+        } else {
+            format!("{stem}-{k}{ending}")
+        };
+        let at = sources.join(&candidate);
+        let recorded = origins.iter().any(|(had, _)| *had == candidate);
+        if !at.exists() && !recorded {
+            return at;
+        }
+        if at.exists() && !recorded && fs::metadata(&at).is_ok_and(|had| had.len() == size(file)) {
+            return at;
+        }
+    }
+    unreachable!("a free name is always found")
+}
+
+/// The log line for a copy that could not keep its own name, or `None`.
+pub fn renamed_line(file: &Path, to: &Path) -> Option<String> {
+    let (asked, given) = (file.file_name()?, to.file_name()?);
+    (asked != given).then(|| {
+        format!(
+            ">>> {} is copied as {} -- sources/ already holds a different {}",
+            asked.to_string_lossy(),
+            given.to_string_lossy(),
+            asked.to_string_lossy()
+        )
     })
 }
 

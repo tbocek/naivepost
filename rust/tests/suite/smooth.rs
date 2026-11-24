@@ -225,3 +225,125 @@ fn f1_17_s4_a_deblur_server_gets_no_upload_and_the_recording_is_left_alone() {
     assert_eq!(left, ["take.mkv"], "no upload copy left behind");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Review Prepare #13: a download cut off mid-stream fails the stage, the job is deleted on the service, and no
+/// `.part` stays beside the recording (first rewrite: the half-fetched result stayed, and the job stood on the server).
+#[test]
+fn f1_17_a_download_cut_short_leaves_no_part_and_no_job() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let root = std::env::temp_dir().join(format!("naivepost-f117-cut-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = root.join("cut.naivepost");
+    std::fs::create_dir_all(dir.join("sources")).unwrap();
+    let tree = naivepost::layout::Tree::new(&dir).unwrap();
+    let video = dir.join("sources/take.mkv");
+    let made = std::process::Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=160x90:rate=30",
+            "-t",
+            "2",
+        ])
+        .arg(&video)
+        .status()
+        .expect("ffmpeg runs");
+    assert!(made.success());
+    let before = std::fs::read(&video).unwrap();
+    let frames = tree.frames_dir("take");
+    std::fs::create_dir_all(&frames).unwrap();
+    std::fs::write(
+        frames.join("holds.tsv"),
+        format!("{}\n0.500\t0.100\trepeat\n", naivepost::holds::TSV_HEADER),
+    )
+    .unwrap();
+
+    let job = |state: &str, received: u64| {
+        format!(
+            r#"{{"id": "j1", "name": "take.mkv", "size": 1, "state": "{state}", "mode": "rife", "error": "", "received": {received}}}"#
+        )
+    };
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let record = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut stream = stream;
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            if reader.read_line(&mut first).is_err() {
+                continue;
+            }
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+                    break;
+                }
+                if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = rest.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0u8; length];
+            let _ = reader.read_exact(&mut body);
+            let asked: Vec<&str> = first.split_whitespace().take(2).collect();
+            let asked = asked.join(" ");
+            record.lock().unwrap().push(asked.clone());
+            if asked.ends_with("/download") {
+                // Promises a megabyte and sends three bytes: the stream breaks mid-way.
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 1000000\r\nConnection: close\r\n\r\nabc"
+                );
+                continue;
+            }
+            let answer = if asked == "POST /api/jobs" {
+                job("uploading", 0)
+            } else if asked.starts_with("PUT ") {
+                job("queued", u64::MAX / 2)
+            } else if asked == "GET /api/jobs/j1" {
+                job("done", u64::MAX / 2)
+            } else {
+                "{}".to_string()
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+    });
+
+    let mut conf = naivepost::settings::Conf::default();
+    conf.video_server = url.clone();
+    let failed = smooth::smooth_source(
+        &tree,
+        &conf,
+        "project:sources/take.mkv",
+        &mut |_| {},
+        &mut |_, _| {},
+    );
+    assert!(failed.is_err(), "a download cut short is no smoothed video");
+    let asked = seen.lock().unwrap().clone();
+    assert!(
+        asked.contains(&"DELETE /api/jobs/j1".to_string()),
+        "the job was deleted on the service: {asked:?}"
+    );
+    assert_eq!(
+        std::fs::read(&video).unwrap(),
+        before,
+        "the recording is as it was"
+    );
+    let left: Vec<String> = std::fs::read_dir(dir.join("sources"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(left, ["take.mkv"], "no part file left behind: {left:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}

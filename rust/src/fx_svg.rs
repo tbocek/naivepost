@@ -12,7 +12,7 @@ use crate::fx_text::{self, BoxChoice, Box_};
 use crate::fx_zoom;
 use crate::tools;
 
-/// F3.5 S1 (`no line? → "click a track first — the drawing needs a moment to appear at"`): its own wording beside [`fx_zoom::NO_LINE`], [`crate::cut_copy::NO_LINE_YET`] and `crate::cut_insert::NO_LANE_LINE_YET`; deliberately not zoom's sentence, and a test keeps them apart.
+/// F3.5 S1 (`no line? → "click a track first — the drawing needs a moment to appear at"`): its own wording beside [`fx_zoom::NO_LINE`] and [`crate::cut_copy::NO_LINE_YET`]; deliberately not zoom's sentence, and a test keeps them apart.
 pub const NO_LINE: &str = "click a track first \u{2014} the drawing needs a moment to appear at";
 
 /// F3.5 S1: the chooser's title, spoken before the arm since the arm sentence names the file.
@@ -330,13 +330,7 @@ impl Rasters {
         }
     }
 
-    pub fn done(&mut self, path: &str) {
-        let entry = self.entries.entry(path.to_string()).or_default();
-        entry.busy = false;
-        entry.ready = true;
-    }
-
-    /// F3.5 S5: the raster arrived AND where; `done` alone would mark a file ready with nothing to paint.
+    /// F3.5 S5: the raster arrived, and where it is.
     pub fn done_with(&mut self, path: &str, file: &std::path::Path) {
         let key = path.to_string();
         let entry = self.entries.entry(key).or_default();
@@ -367,13 +361,5 @@ impl Rasters {
             base(path),
             reason
         ))
-    }
-
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
     }
 }

@@ -143,12 +143,13 @@ fn sec_04_prepare_5_rules_b3_a_retake_answer_in_line_numbers_becomes_seconds() {
             n,
             start: f64::from(n) - 1.0,
             end: f64::from(n),
+            ..Default::default()
         })
         .collect();
     let mut marks = Marks::new(lines, 5.0);
 
     // The model's own answer shape: line numbers, `again` a line number too.
-    let outcome = marks.mark_abandoned(2, 3, Some(5), Trim::none());
+    let outcome = marks.mark_abandoned_at(2, 3, Some(5), Trim::none(), 0.0);
     assert!(
         !tool_refused(&outcome),
         "a mark inside the session is accepted: {outcome}"
@@ -175,7 +176,7 @@ fn sec_04_prepare_5_rules_b3_a_retake_answer_in_line_numbers_becomes_seconds() {
 
     // A line number outside the session is refused rather than guessed at: a model that invents a line
     // has misread the brief, and answering for it would mark arbitrary audio.
-    let bogus = marks.mark_abandoned(2, 99, None, Trim::none());
+    let bogus = marks.mark_abandoned_at(2, 99, None, Trim::none(), 0.0);
     assert!(
         tool_refused(&bogus),
         "line 99 of a five-line session is refused: {bogus}"
@@ -234,7 +235,6 @@ fn sec_04_prepare_5_rules_b3_a_join_answer_can_only_delete() {
     // A kept join keeps every shown word: the pass's other answer is to change nothing.
     let mut kept = textedit::Join::new(&before, &after);
     kept.keep_join();
-    assert!(kept.kept(), "keep_join is the no-change answer");
     assert_eq!(
         kept.dropped_count(Side::Before),
         0,
@@ -310,6 +310,7 @@ fn sec_04_prepare_5_rules_b4_an_empty_marks_file_means_asked_none() {
             n,
             start: f64::from(n),
             end: f64::from(n) + 1.0,
+            ..Default::default()
         })
         .collect();
     let refused = retakes::stage_marking(true, &spoken, &[], 90.0, 100.0);
@@ -358,6 +359,7 @@ fn sec_04_prepare_5_rules_b4_an_empty_marks_file_means_asked_none() {
             n,
             start: f64::from(n),
             end: f64::from(n) + 1.0,
+            ..Default::default()
         })
         .collect();
     assert!(

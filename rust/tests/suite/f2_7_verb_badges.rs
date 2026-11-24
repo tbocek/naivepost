@@ -1,4 +1,4 @@
-//! F2.7 ✕ badges — the five places a ✕ appears on the Cut page, each fired through its own widget and each
+//! F2.7 ✕ badges — the four places a ✕ appears on the Cut page, each fired through its own widget and each
 //! doing what `cut_verbs::badge_action` says it does.
 //!
 //! Every ✕ on this page now fires through ONE door (`ui::cut_verb_press::press_badge`), which forwards to
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
 use gtk4 as gtk;
-use naivepost::cut::{Cut, Fx, Lane, Seg};
+use naivepost::cut::{Cut, Fx, Seg};
 use naivepost::shell::Page;
 use naivepost::ui;
 use naivepost::ui::cut_verb_press;
@@ -131,22 +131,15 @@ fn f2_7_badges_the_green_bar_cross_drops_that_scene(app: &adw::Application) {
     window.close();
 }
 
-/// The other four badges still do their own thing after being routed through the one badge door: the
-/// selection's ✕ clears and removes nothing, the effect's ✕ removes the record, the row's and the lane's
-/// crosses spend their fold rules, and each keeps the sentence its own round pinned.
+/// The other three badges still do their own thing after being routed through the one badge door: the
+/// selection's ✕ clears and removes nothing, the effect's ✕ removes the record, the row's cross spends its
+/// fold rule, and each keeps the sentence its own round pinned.
 fn f2_7_badges_each_other_cross_still_does_its_own_thing(app: &adw::Application) {
     let seeded = Cut {
-        // The lane this cut carries is SOUND (a `lane` segment), and `clamp_effects_to_cut` runs after every
-        // verb that rewrites the segments — with nothing filmed under the line it would drop the effects as
-        // outside the cut. This check is about the ✕, so it gives them footage to live on.
+        // `clamp_effects_to_cut` runs after every verb that rewrites the segments — with nothing filmed under
+        // the line it would drop the effects as outside the cut. This check is about the ✕, so it gives them
+        // footage to live on.
         segs: vec![footage(0.0, 60.0, 0)],
-        lanes: vec![Lane {
-            name: "mic-main".to_string(),
-            src: "project:audio/mic-main.m4a".to_string(),
-            at: 5.0,
-            off: 0.0,
-            dur: 20.0,
-        }],
         fx: vec![Fx {
             kind: "zoom".to_string(),
             t: 10.0,
@@ -188,28 +181,13 @@ fn f2_7_badges_each_other_cross_still_does_its_own_thing(app: &adw::Application)
         0,
         "the effect went"
     );
-    // And the door says so when the slot it was aimed at has already been spent — which is what a stale ✕
-    // would otherwise hide.
-    let said =
-        cut_verb_press::press_badge(&window, naivepost::cut_verbs::Badge::Effect, usize::MAX);
+    // And the ✕'s door (`remove_effect_at`) says so when the slot it was aimed at has already been spent —
+    // which is what a stale ✕ would otherwise hide.
+    let said = ui::remove_effect_at(&window, usize::MAX);
     println!("EFFECT CROSS (spent slot): {said}");
     assert!(
         said.contains("no longer in the cut"),
         "a ✕ aimed at a spent slot says so rather than pretending: {said}"
-    );
-
-    // The lane's ✕: `lane-cross-<name>`, routed by the lane's ORDER in `cut.lanes`.
-    let lane_cross = button(&window, "lane-cross-mic-main").expect("the lane carries its ✕");
-    lane_cross.emit_by_name::<()>("clicked", &[]);
-    settle();
-    assert!(
-        ui::window_preview::newest_review_cut().lanes.is_empty(),
-        "the lane was taken away"
-    );
-    assert!(
-        status_text(&window).contains("mic-main"),
-        "naming the lane it took: {}",
-        status_text(&window)
     );
 
     // The empty bottom row's ✕: `row-cross-2`, live only because `nrows` holds that row open and empty.

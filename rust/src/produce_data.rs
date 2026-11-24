@@ -1,6 +1,6 @@
 //! §08-produce#3-data — the files `produce/` holds.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::layout::Tree;
 use crate::produce_embed;
@@ -55,23 +55,6 @@ pub fn kind(rel: &str) -> Kind {
 /// The scratch folder's own name, spelled by [`crate::produce_render`] and named here so the four
 /// `clips/` entries of §3 have one prefix rather than four copies of it.
 pub const SCRATCH: &str = render::SCRATCH;
-
-pub const CONCAT_NAME: &str = "concat.txt";
-
-pub fn concat_path(tree: &Tree) -> PathBuf {
-    tree.clips_dir().join(CONCAT_NAME)
-}
-
-/// The cue sheet on the produced clock, before any language is added to it:
-/// `produce/clips/final.srt`.
-///
-/// §3 lists this file *and* the sidecar beside the video, and they are not the same file: this one
-/// is the working track the mux burns in or maps, written while the clips are still separate; that
-/// one is `<stem>.srt` beside `final.<ext>`, which is what a desktop player and the `.html`'s
-/// tracks read. Both come from [`render::final_srt_name`] so the stems cannot drift apart.
-pub fn scratch_srt(tree: &Tree) -> PathBuf {
-    tree.clips_dir().join(render::final_srt_name())
-}
 
 // --- the three groups, read off the disk ---------------------------------------------
 
@@ -146,8 +129,11 @@ pub fn written(tree: &Tree) -> Vec<&'static str> {
 /// The path §3 spells as `rel` (one entry of [`DATA_FILES`]) inside this project's `produce/`.
 pub fn resolve(tree: &Tree, rel: &str) -> Option<PathBuf> {
     match rel {
-        "clips/final.srt" => Some(scratch_srt(tree)),
-        "clips/concat.txt" => Some(concat_path(tree)),
+        "clips/final.srt" => Some(
+            tree.clips_dir()
+                .join(crate::produce_render::final_srt_name()),
+        ),
+        "clips/concat.txt" => Some(tree.clips_dir().join("concat.txt")),
         produce_stamp::STAMP_FILE => Some(tree.final_stamp()),
         "final.jpg" => Some(tree.final_jpg()),
         "final.html" => Some(tree.final_html()),
@@ -166,24 +152,4 @@ pub fn poster_quality() -> (u8, &'static str) {
     )
 }
 
-/// The scratch folder as [`render::clear_scratch`] empties it: every file inside, never the folder.
-pub fn clear_scratch(tree: &Tree) -> Result<usize, String> {
-    render::clear_scratch(&tree.clips_dir())
-}
-
-/// Whether a path is under one of §3's three groups.
-pub fn in_produce(tree: &Tree, path: &Path) -> bool {
-    let under = |folder: &Path| path.starts_with(folder);
-    under(&tree.dir().join("produce")) || under(&tree.publish_dir())
-}
-
 // --- §08 §5's fourth bullet: the two halves of ▶ --------------------------------------
-
-/// §5 fixes this order, and each step's reason is in it: the record goes down **before** the
-/// picture is drawn (a draw that dies leaves the record, so the next ▶ finishes the job instead of
-/// starting it over), then the picture, then the `<video>` tag.
-pub const WRITE_ORDER: [&str; 3] = [
-    "publish/publish.json",
-    "publish/thumbnail.png",
-    "final.html",
-];

@@ -2,11 +2,8 @@
 //! confident its status, files nothing; a non-200 files nothing; a real reply lands at
 //! `narrate/tts/‹hash›.wav` holding the bytes that crossed the wire. One scenario per binary.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::common::TakeWav;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use harness::*;
 use std::path::PathBuf;

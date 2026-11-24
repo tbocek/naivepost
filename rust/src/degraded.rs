@@ -11,10 +11,6 @@ pub const SILENCE_MIN_SECONDS: f64 = 0.4;
 /// `finish_reason` for a reply that ran into the token ceiling and was cut off mid-answer.
 pub const FINISH_LENGTH: &str = "length";
 
-/// says what to do about it.
-pub const CUTOFF_RETRY: &str = "your answer stopped in the middle -- it was too long to finish. \
-                                Answer again with far fewer items";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CutSource {
     /// Word timings: an edge can land between two words of one breath.
@@ -94,14 +90,6 @@ pub fn cut_points(wanted: &[f64], silences: &[(f64, f64)], tolerance: f64) -> Ve
         .collect()
 }
 
-pub fn web_available(firefox: &str, flatpak: bool) -> bool {
-    if flatpak {
-        return false;
-    }
-    let firefox = firefox.trim();
-    !firefox.is_empty() && !firefox.eq_ignore_ascii_case("off")
-}
-
 pub fn tools_refused(error: &str) -> bool {
     let lower = error.to_ascii_lowercase();
     if lower.contains("stop") || lower.contains("end of turn") {
@@ -110,7 +98,19 @@ pub fn tools_refused(error: &str) -> bool {
     if crate::llm_retry::transport_death(&lower) {
         return false;
     }
+    // A server that broke (a 5xx) is no refusal, whatever its message says about tools; a 501 is one, the server
+    // saying it does not do that (first rewrite: any error mentioning a tool, a 500 too, was remembered as a refusal
+    // for the session and the tools were never offered again).
+    if answered_status(&lower).is_some_and(|status| (500..600).contains(&status) && status != 501) {
+        return false;
+    }
     lower.contains("tool")
+}
+
+/// The HTTP status an error sentence quotes ("… answered 500: …"), if it quotes one.
+fn answered_status(lower: &str) -> Option<u16> {
+    let at = lower.find("answered ")? + "answered ".len();
+    lower.get(at..at + 3)?.parse().ok()
 }
 
 pub fn refused_field(status: u16) -> bool {

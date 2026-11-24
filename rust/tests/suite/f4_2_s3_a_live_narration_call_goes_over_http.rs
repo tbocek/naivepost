@@ -2,11 +2,7 @@
 //! a content answer comes back matched to the clip it echoed. One scenario per binary (`XDG_CONFIG_HOME`
 //! and cwd are process-wide) -- see the harness.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "narrate_live_harness.rs"]
-mod harness;
+use crate::suite::narrate_live_harness as harness;
 
 use harness::*;
 
@@ -29,7 +25,6 @@ fn f4_2_s3_a_live_narration_call_goes_over_http_to_the_settings_address() {
     let llm = FakeLlm::start(vec![answer]);
     let _addr = point_at(&llm.url());
     let (segs, _transcript, _narrator) = material(&fixture);
-    let _request = build_request(&fixture);
 
     // One ask over the socket, then the matching through drive's own rules. Asked explicitly rather
     // than inside the loop because every round lands its own `requests.tsv` row, and the claim below

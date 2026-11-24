@@ -6,11 +6,8 @@
 //! refused the instant it is attempted. A held-but-unserved listener would NOT do: `connect` succeeds
 //! against a listening socket's backlog, and this leg has no read timeout, so the call would sit waiting
 //! for a reply that never comes.
-#![allow(dead_code)]
 
-#[allow(clippy::duplicate_mod)]
-#[path = "policy_live_harness.rs"]
-mod harness;
+use crate::suite::policy_live_harness as harness;
 
 use harness::*;
 use naivepost::project::{CutMode, MarkingPass, Origin};

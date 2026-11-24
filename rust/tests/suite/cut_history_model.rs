@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use naivepost::cut::{self as cut, Cut, Fx, History, Lane, Seg, Snapshot};
+use naivepost::cut::{self as cut, Cut, Fx, History, Seg, Snapshot};
 
 /// A cut with one of every editable thing in it, plus a fold: the view that must not travel with a
 /// snapshot (§B: folds are "a view, not an edit").
@@ -28,23 +28,16 @@ fn full_cut(segs: usize) -> Cut {
         aspect: "9:16".to_string(),
         shift: BTreeMap::from([("cam2".to_string(), -1.25)]),
         rows: BTreeMap::from([("cam2".to_string(), 1)]),
-        lanes: vec![Lane {
-            name: "cam-2".into(),
-            src: "project:sources/cam.mkv".into(),
-            at: 100.0,
-            dur: 20.0,
-            ..Default::default()
-        }],
         nrows: 2,
+        placed: BTreeMap::from([("intro".to_string(), 1204.5)]),
         folds: vec![[20.0, 30.0]],
-        ..Default::default()
     }
 }
 
 #[test]
 fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s6_a_snapshot_holds_the_seven_editable_things_and_no_view(
 ) {
-    // §2: "undo snapshots (segments, effects, aspect, shift, rows, lanes, nrows)".
+    // §2: "undo snapshots (segments, effects, aspect, shift, rows, nrows, the clips' placement)".
     let source = full_cut(3);
     let snap = Snapshot::of(&source);
 
@@ -56,10 +49,10 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s6_a_snaps
     assert_eq!(target.aspect, "9:16", "aspect");
     assert_eq!(target.shift, source.shift, "shift");
     assert_eq!(target.rows, source.rows, "rows");
-    assert_eq!(target.lanes, source.lanes, "lanes");
     assert_eq!(target.nrows, 2, "nrows");
+    assert_eq!(target.placed, source.placed, "the clips' placement");
 
-    // The eighth field is not part of a snapshot: undoing an Add must not unfold the page.
+    // The view is not part of a snapshot: undoing an Add must not unfold the page.
     assert!(
         target.folds.is_empty(),
         "the view came from the target, not the snapshot"

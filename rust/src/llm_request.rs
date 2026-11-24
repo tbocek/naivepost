@@ -5,7 +5,6 @@ use serde_json::{json, Value};
 use crate::checks;
 use crate::exchanges::{Message, Mode, Part, ToolCall};
 use crate::llm_budget;
-use crate::services::{self};
 use crate::tools::Tool;
 
 /// §1's own sentence for the one thing a request cannot do without.
@@ -17,17 +16,6 @@ pub fn model_required(model: &str) -> Result<&str, String> {
         return Err(NO_MODEL.to_string());
     }
     Ok(model)
-}
-
-pub fn headers(key: &str, streaming: bool) -> Vec<(String, String)> {
-    let mut out = vec![("content-type".to_string(), "application/json".to_string())];
-    if let Some(bearer) = services::authorization(key) {
-        out.push(("authorization".to_string(), bearer));
-    }
-    if streaming {
-        out.push(("accept".to_string(), EVENT_STREAM.to_string()));
-    }
-    out
 }
 
 /// What a streaming response is recognised by, and what the request asks for. Compared by prefix
@@ -286,26 +274,9 @@ pub fn reply_from(content_type: &str, body: &str) -> Result<Reply, String> {
     Ok(parse_reply(&parsed))
 }
 
-/// What the event stream ended with: `[DONE]`, or the connection closing first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ended {
-    Done,
-    Eof,
-}
-
 #[derive(Debug, Clone)]
 pub struct Streamed {
     pub reply: Reply,
-    pub ended: Ended,
-}
-
-impl Streamed {
-    /// §1's last streaming rule: EOF without `[DONE]` keeps what arrived. The partial is the answer — a run
-    /// that lost its tail mid-sentence is dealt with by [`Reply::cut_off`] and the retry flow, not by throwing
-    /// away everything that did arrive.
-    pub fn complete(&self) -> bool {
-        self.ended == Ended::Done
-    }
 }
 
 pub fn from_events(lines: &[&str]) -> Streamed {
@@ -321,7 +292,6 @@ pub fn from_events(lines: &[&str]) -> Streamed {
         if payload == DONE {
             return Streamed {
                 reply: assemble(content, reasoning, calls),
-                ended: Ended::Done,
             };
         }
         let Ok(chunk) = serde_json::from_str::<Value>(payload) else {
@@ -383,19 +353,62 @@ pub fn from_events(lines: &[&str]) -> Streamed {
         if let Some(reason) = reason {
             let mut reply = assemble(content, reasoning, calls.clone());
             reply.finish_reason = reason;
-            return Streamed {
-                reply,
-                ended: Ended::Eof,
-            };
+            return Streamed { reply };
         }
     }
     Streamed {
         reply: assemble(content, reasoning, calls),
-        ended: Ended::Eof,
     }
 }
 
 pub const DONE: &str = "[DONE]";
+
+/// §4's heartbeat counts: the text one event line of a stream carries, each piece with whether it is reasoning. A
+/// tool call's arguments are the reply's text. Anything that is not an event with a delta carries nothing.
+pub fn delta_text(line: &str) -> Vec<(String, bool)> {
+    let Some(payload) = line.trim().strip_prefix("data:") else {
+        return Vec::new();
+    };
+    let Ok(chunk) = serde_json::from_str::<Value>(payload.trim()) else {
+        return Vec::new();
+    };
+    let Some(delta) = chunk
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("delta"))
+    else {
+        return Vec::new();
+    };
+    let mut pieces = Vec::new();
+    for (key, reasoning) in [
+        ("reasoning_content", true),
+        ("reasoning", true),
+        ("content", false),
+    ] {
+        if let Some(piece) = delta.get(key).and_then(Value::as_str) {
+            if !piece.is_empty() {
+                pieces.push((piece.to_string(), reasoning));
+            }
+        }
+    }
+    for call in delta
+        .get("tool_calls")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(piece) = call
+            .get("function")
+            .and_then(|f| f.get("arguments"))
+            .and_then(Value::as_str)
+        {
+            if !piece.is_empty() {
+                pieces.push((piece.to_string(), false));
+            }
+        }
+    }
+    pieces
+}
 
 fn assemble(content: String, reasoning: String, mut calls: Vec<(usize, ToolCall)>) -> Reply {
     // Back in index order for the caller: the wire may interleave two calls, the model asked for

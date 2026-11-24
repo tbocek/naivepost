@@ -171,27 +171,6 @@ fn drawing(root: &Path, name: &str) -> String {
     file.display().to_string()
 }
 
-/// One placed drawing: chosen through the chooser's door, landed by the gesture's door. Returns the window it was
-/// placed on, whose cut now holds exactly one `kind="svg"` record — the state the painter is offered.
-/// Land a box and open the form, through the gesture's own door, and require the record it writes.
-#[allow(dead_code)] // kept as the one-call version of the sequence; the round drives the steps separately
-fn placed_drawing_window(app: &adw::Application, t: f64, src: &str) -> adw::ApplicationWindow {
-    let window = common::cut_page_settled_first(app, &Cut::default());
-    ui::note_place(true);
-    ui::set_line_position(&window, cut_line::LinePos { t });
-    ui::svg_chosen(&window, Some(src));
-    ui::svg_drag_ended(&window, (30.0, 30.0), (150.0, 96.0));
-    let said = ui::land_svg_form(&window);
-    settle();
-    let held_cut = ui::window_preview::newest_review_cut();
-    assert_eq!(
-        held_cut.fx.len(),
-        1,
-        "the drawing landed on the cut through record_edit: {said}"
-    );
-    window
-}
-
 /// The box an effect carries, in the fitted picture's px — read through the same doors the painter reads it
 /// through ([`fx_svg`] exposes the box shape, and an effect's fractions come from `Fx::centre` plus its stored
 /// `wf`/`hf`), so the assertion measures what the rule measures instead of restating its arithmetic.
@@ -311,21 +290,14 @@ fn round(app: &adw::Application) {
             1,
             "one file, one raster — a second placement costs no ffmpeg"
         );
-        let mut cache = fx_svg::Rasters::default();
-        cache.done_with(&file, Path::new("x.png"));
-        assert_eq!(
-            cache.len(),
-            1,
-            "one entry per file, the invariant §A.5 states"
-        );
         RAN_ONCE.store(true, Ordering::SeqCst);
 
         // --- 5: the REAL widget shows the picture. A form opened BEFORE the raster arrived is pushed the picture
-        // through the same door a re-Choose uses (`swap_svg_file` -> `paint_svg_raster`), which is what "the row
-        // updates when the raster arrives" means for a widget already on screen.
+        // through the door a re-Choose uses (`svg_chosen` -> `paint_svg_raster`), which is what "the row updates
+        // when the raster arrives" means for a widget already on screen.
         ui::svg_drag_ended(&window, (24.0, 24.0), (150.0, 96.0));
         settle();
-        ui::swap_svg_file(&window, &file);
+        ui::svg_chosen(&window, Some(&file));
         settle();
         assert_eq!(
             ui::svg_form_open().map(|form| form.file),

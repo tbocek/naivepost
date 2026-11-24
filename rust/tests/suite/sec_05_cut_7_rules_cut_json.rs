@@ -5,8 +5,7 @@
 //!
 //! * **s7_a** — a － Remove through the real widget leaves a `cut.json` whose `segs` are the ones on screen,
 //!   read back with [`naivepost::cut::load`] rather than trusted from memory.
-//! * **s7_c** — [`naivepost::cut_save::exists`] answers false before the first edit and true after, which is the
-//!   gate §7 says unlocks Narrate and Produce.
+//! * **s7_c** — `cut.json` is absent before the first edit and there after it.
 //!
 //! Everything runs in ONE application round against a temp `.naivepost` folder pinned as the process working
 //! directory, because `startup::session_dir(current_dir())` is where every write lands (§1's working copy).
@@ -82,10 +81,10 @@ fn round(app: &adw::Application) {
              on reopen: disk={:?} screen={:?}",
             on_disk.segs, on_screen.segs
         );
-        // And `exists` says the file is there now, from the same resolution the writer used.
+        // And the file is there now, where the writer's own resolution put it.
         assert!(
-            cut_save::exists(),
-            "the gate is the FILE: an edit that wrote nothing would leave Narrate and Produce greyed forever"
+            tree().cut_json().is_file(),
+            "an edit that wrote nothing would be an edit lost on reopen"
         );
         RAN_REMOVE.store(true, Ordering::Relaxed);
         release_last_window();
@@ -103,15 +102,15 @@ fn round(app: &adw::Application) {
             .expect("cut/ has a parent")
             .to_path_buf();
         std::fs::remove_dir_all(&cut_dir).expect("the cut folder is this run's to remove");
-        let untouched = cut_save::exists();
+        let untouched = tree().cut_json().is_file();
         let window = cut_page(app, &three_clips());
         fire_remove_over(&window, 10.0, 20.0);
-        let after = cut_save::exists();
+        let after = tree().cut_json().is_file();
         assert!(
-                !untouched && after,
-                "Narrate and Produce grey from the file being there: false in a session nobody has cut yet, \
-                 true as soon as one edit has been written (untouched={untouched} after={after})"
-            );
+            !untouched && after,
+            "no file in a session nobody has cut yet, one as soon as an edit has been written \
+                 (untouched={untouched} after={after})"
+        );
         RAN_EXISTS.store(true, Ordering::Relaxed);
     }
 
@@ -120,15 +119,15 @@ fn round(app: &adw::Application) {
         let before_cwd = std::env::current_dir().expect("cwd readable");
         crate::suite::sec_05_cut_7_rules_cut_json::cut_save::write_cut(&three_clips())
             .expect("the one writer wrote");
-        let written_then_exists = tree().cut_json().is_file() && cut_save::exists();
+        let written_then_exists = tree().cut_json().is_file() && tree().cut_json().is_file();
         std::fs::remove_dir_all(tree().cut_json().parent().expect("cut/ has a parent"))
             .expect("cut/ removed");
-        let gone = cut_save::exists();
+        let gone = tree().cut_json().is_file();
         let after_cwd = std::env::current_dir().expect("cwd readable again");
         assert!(
                 written_then_exists && !gone,
-                "§7's writer answers from the program's OWN resolution: write_cut put the file where `exists` \
-                 looks ({written_then_exists}) and taking the folder away makes the gate say no again ({gone})"
+                "§7's writer answers from the program's OWN resolution: write_cut put the file where the session \
+                 keeps it ({written_then_exists}) and taking the folder away takes it ({gone})"
             );
         assert_eq!(
             before_cwd, after_cwd,

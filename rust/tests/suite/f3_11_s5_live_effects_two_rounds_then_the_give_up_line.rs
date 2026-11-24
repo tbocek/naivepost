@@ -2,11 +2,7 @@
 //! exactly two requests, never a third. One scenario per binary (`XDG_CONFIG_HOME`/cwd are process-wide) —
 //! see `captions_wire_harness.rs`.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 use naivepost::cut_effects_pass;
@@ -54,7 +50,10 @@ fn f3_11_s5_live_effects_two_rounds_then_the_give_up_line_is_said() {
     for attempt in 1..=2u32 {
         // The same budget and the same doors the pass uses: each round asks afresh, the fault is said back, and
         // `cut_captions::retries` decides whether another round is owed. A third never is.
-        let asked = effects_ask::ask(&fixture.tree, CTX, &batch, &[], attempt, &|| false);
+        let asked =
+            effects_ask::ask_noted(&fixture.tree, CTX, &batch, &[], &[], &[], attempt, &|| {
+                false
+            });
         assert!(
             !asked.failed,
             "the wire answered both times: {:?}",
@@ -64,7 +63,7 @@ fn f3_11_s5_live_effects_two_rounds_then_the_give_up_line_is_said() {
         if let Some(problem) = &reply.fault {
             said.push(cut_effects_pass::rejected(problem));
         }
-        if reply.usable() {
+        if reply.fault.is_none() {
             placed = Some(reply.effects.clone());
             break;
         }

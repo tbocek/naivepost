@@ -1,12 +1,11 @@
 //! The project's folder layout: spec/01-project-and-files.md §1.
 
 use std::fs;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 pub const PROJECT_SUFFIX: &str = ".naivepost";
 
-const DIR_MODE: u32 = 0o755;
 const FILE_MODE: u32 = 0o644;
 
 /// A handle on one project folder.
@@ -47,10 +46,6 @@ impl Tree {
     }
 
     // --- the project file and the folders beside it -------------------------
-
-    pub fn project_file(&self) -> PathBuf {
-        self.dir.join("naivepost.json")
-    }
 
     /// Copies of added files, when "copy into project" is on.
     pub fn sources_dir(&self) -> PathBuf {
@@ -185,10 +180,6 @@ impl Tree {
         self.dir().join(crate::exchanges::LLM_DIR)
     }
 
-    pub fn transcript_src_dir(&self, source: &str) -> PathBuf {
-        self.prepare_dir().join("transcript").join(source)
-    }
-
     fn transcript_dir(&self) -> PathBuf {
         self.prepare_dir().join("transcript")
     }
@@ -217,6 +208,12 @@ impl Tree {
     pub fn transcript_fixed_tsv(&self, source: &str) -> PathBuf {
         self.transcript_source_dir(source)
             .join("transcript.fixed.tsv")
+    }
+
+    /// The words of one source's fixed transcript written as its script writes them (F1.8 S4a): `start\theard\twritten`.
+    pub fn script_spelling_tsv(&self, source: &str) -> PathBuf {
+        self.transcript_source_dir(source)
+            .join("script_spelling.tsv")
     }
 
     /// …or the recorder's, which is commentary rather than somebody's speech (§1).
@@ -273,11 +270,6 @@ impl Tree {
 
     pub fn cut_json(&self) -> PathBuf {
         self.dir.join("cut/cut.json")
-    }
-
-    /// `{"t": <session second>}` — the red line.
-    pub fn cut_line_json(&self) -> PathBuf {
-        self.dir.join("cut/line.json")
     }
 
     pub fn narration_json(&self) -> PathBuf {
@@ -428,77 +420,12 @@ impl Tree {
 
     // --- the record of runs -------------------------------------------------
 
-    /// One readable page per run, named for the run's `<MMDD-HHMMSS>` stamp.
-    pub fn llm_page(&self, run: &str, step: &str) -> PathBuf {
-        self.dir.join("llm").join(format!("{run}-{step}.html"))
-    }
-
     /// Every request sent outside, timed; appended to, never rewritten.
     pub fn requests_tsv(&self) -> PathBuf {
         self.dir.join("requests.tsv")
     }
 
     // --- creating and writing ----------------------------------------------
-
-    /// The project's directory spine, every directory at 0755.
-    pub fn create_dirs(&self) -> Result<(), String> {
-        for dir in self.dir_spine() {
-            let mut built = self.dir.join(dir);
-            let mut parents = vec![built.clone()];
-            while let Some(parent) = built.parent() {
-                if parent == self.dir || parent.as_os_str().is_empty() {
-                    break;
-                }
-                built = parent.to_path_buf();
-                parents.push(built.clone());
-            }
-            for path in parents.iter().rev() {
-                if path.is_dir() {
-                    continue;
-                }
-                fs::DirBuilder::new()
-                    .mode(DIR_MODE)
-                    .create(path)
-                    .or_else(|err| {
-                        if err.kind() == std::io::ErrorKind::AlreadyExists {
-                            Ok(())
-                        } else {
-                            Err(err)
-                        }
-                    })
-                    .map_err(|err| format!("{}: {err}", path.display()))?;
-                fs::set_permissions(path, fs::Permissions::from_mode(DIR_MODE))
-                    .map_err(|err| format!("{}: {err}", path.display()))?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Every directory §1 lists inside the project, as paths relative to it.
-    fn dir_spine(&self) -> Vec<PathBuf> {
-        [
-            "sources",
-            "stems",
-            "prepare/inputs",
-            "prepare/inputs/frames",
-            "prepare/describe",
-            "prepare/transcript",
-            "prepare",
-            "cache/llm",
-            "cache/waves",
-            "cache/edges",
-            "cache/svg",
-            "cut",
-            "narrate/tts",
-            "narrate/samples",
-            "produce/clips",
-            "produce/publish",
-            "llm",
-        ]
-        .into_iter()
-        .map(PathBuf::from)
-        .collect()
-    }
 
     /// Write a project file at 0644.
     pub fn write_file(&self, rel: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -515,6 +442,13 @@ impl Tree {
 /// SVG cards and other inserts, shared by every project under the root.
 pub fn assets_dir(root: &Path) -> PathBuf {
     root.join("assets")
+}
+
+/// The `assets/` every chooser for an insert or a ▨ Image opens on: the open project's (F2.12 S2, F3.5 S1). One
+/// answer for both, so the cards seeded for Insert are the ones ▨ Image offers (first rewrite: ▨ Image opened the
+/// `assets/` of the folder the app was launched from).
+pub fn open_assets_dir() -> PathBuf {
+    assets_dir(&crate::startup::open_dir())
 }
 
 /// The one path rule, read side.

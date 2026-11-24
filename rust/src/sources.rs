@@ -64,6 +64,8 @@ pub enum Control {
     Footage,
     /// §4 (new): whether a video's own sound is used (04 F1.15).
     Sound,
+    /// §4 (new, 2026-11-22): a clip from elsewhere, not a recording of the session (`Source::clip`).
+    Clip,
     Narrator,
     Name,
     Tracks,
@@ -78,31 +80,21 @@ pub fn row_name(path: &str) -> String {
     base_name(path).to_owned()
 }
 
-/// The row's controls as §4 lists them, with the two probe-dependent ones resolved: `stream_count` is
-/// how many audio streams the file turned out to have and `any_track_out` whether any ticked one is
-/// still being read (F1.x owns probing). A track button on a row whose tracks are all out would open a
-/// menu over audio that is not there yet, so it is dropped rather than dimmed to a dead click.
-pub fn controls(source: &Source, stream_count: usize, any_track_out: bool) -> Vec<Control> {
-    let mut controls = row_controls(source, stream_count);
-    if controls.contains(&Control::Tracks) && tracks_dimmed(any_track_out) {
-        controls.retain(|control| *control != Control::Tracks);
-    }
-    controls
-}
-
 /// The controls this row shows, in order.
 pub fn row_controls(source: &Source, stream_count: usize) -> Vec<Control> {
     let mut controls = vec![];
     if is_video(Path::new(base_name(&source.path))) {
         controls.push(Control::Footage);
         controls.push(Control::Sound);
+        controls.push(Control::Clip);
     }
     controls.push(Control::Narrator);
     controls.push(Control::Name);
     if stream_count >= 2 {
         controls.push(Control::Tracks);
     }
-    if clock::name_stamp(base_name(&source.path)).is_none() {
+    // A clip from elsewhere has no time in the session to read off its name, so none is missing.
+    if !source.clip && clock::name_stamp(base_name(&source.path)).is_none() {
         controls.push(Control::Warning);
     }
     // Greyed on a split product (see `separable`), never dropped: a row without it would pull the
@@ -157,6 +149,37 @@ pub fn toggle_footage(project: &mut Project, index: usize, on: bool) -> bool {
 
 /// §4's sound button: `on` = the video's own sound is used. Only a video has the button: a sound
 /// recording with its sound off would be a row that is nothing.
+/// §4's 🎞: what a clip from elsewhere is, said where the switch is.
+pub const CLIP_TIP: &str =
+    "Clip from elsewhere \u{2014} not a recording of this session (a demo filmed apart,\n\
+    a video from the web). \u{25b6} Prepare takes only its frames. On the Cut page it has a row\n\
+    of its own, starting at 0:00: drag its name to where it belongs, then select on its row\n\
+    and press \u{ff0b} Add to show it there.";
+
+/// §4's 🎞 on a video row: a clip from elsewhere, or a recording of the session again. A clip is footage (its
+/// frames are taken), so marking one marks it footage too. `false` for a row that is not a video.
+pub fn set_clip(project: &mut Project, index: usize, on: bool) -> bool {
+    let Some(source) = project.sources.get_mut(index) else {
+        return false;
+    };
+    if !is_video(Path::new(base_name(&source.path))) {
+        return false;
+    }
+    source.clip = on;
+    if on {
+        source.footage = true;
+    }
+    true
+}
+
+/// 🎞 on the header: every video of the group a clip from elsewhere, or none.
+pub fn group_set_clip(project: &mut Project, group: &str, on: bool) -> usize {
+    group_members(project, group)
+        .into_iter()
+        .filter(|index| set_clip(project, *index, on))
+        .count()
+}
+
 pub fn set_own_sound(project: &mut Project, index: usize, on: bool) -> bool {
     let Some(source) = project.sources.get_mut(index) else {
         return false;
@@ -241,7 +264,9 @@ pub fn is_narrator_mic(source: &Source) -> bool {
 /// narration's voice).
 pub fn slot_tip(slot: u32) -> String {
     match slot {
-        0 | 1 => "voice 1: the narration is spoken in this voice \u{2014} click for voice 2".into(),
+        // Nought is nobody (`is_narrator_mic`): not voice 1, which a click makes it (first rewrite: said voice 1).
+        0 => "no voice yet \u{2014} click for voice 1, the one the narration is spoken in".into(),
+        1 => "voice 1: the narration is spoken in this voice \u{2014} click for voice 2".into(),
         slot if slot >= NARRATOR_SLOTS as u32 => {
             format!("voice {slot} \u{2014} click for voice 1")
         }
@@ -296,14 +321,17 @@ pub fn removal_status(path: &str, left: usize) -> String {
     format!("removed {} -- {left} source(s) left", base_name(path))
 }
 
+/// Two sources Prepare would file under one folder: the name without its extension, as every stage names it
+/// ([`crate::audio_task::source_lane`]). First rewrite: whole names were compared, so `talk.mkv` beside `talk.wav`
+/// passed and both wrote into `inputs/talk`.
 pub fn clash(project: &Project) -> Option<(String, String)> {
-    let mut seen: Vec<(&str, &str)> = vec![];
+    let mut seen: Vec<(String, &str)> = vec![];
     for source in &project.sources {
-        let base = base_name(&source.path);
-        if let Some((_, first)) = seen.iter().find(|(earlier, _)| *earlier == base) {
+        let lane = crate::audio_task::source_lane(&source.path);
+        if let Some((_, first)) = seen.iter().find(|(earlier, _)| *earlier == lane) {
             return Some(((*first).to_string(), source.path.clone()));
         }
-        seen.push((base, &source.path));
+        seen.push((lane, &source.path));
     }
     None
 }

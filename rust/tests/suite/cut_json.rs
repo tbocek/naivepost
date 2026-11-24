@@ -5,7 +5,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use naivepost::cut::{self, Cut, EffectKind, Fx, Lane, Seg};
+use naivepost::cut::{self, Cut, EffectKind, Fx, Seg};
 use naivepost::layout::Tree;
 
 use crate::common;
@@ -28,14 +28,13 @@ fn read(t: &Tree) -> String {
 
 /// §3's example, verbatim.
 const SPEC_CUT: &str = r#"{
-  "segs": [{"s": 1.5, "e": 34.7, "cam": 0, "quiet": ["mic"]},
+  "segs": [{"s": 1.5, "e": 34.7, "cam": 0},
            {"s": 40.0, "e": 40.0, "ins": "assets/tier.svg?S=Dust II", "dur": 4.0, "mute": true},
            {"s": 60.0, "e": 65.0, "ins": "project:assets/sting.wav", "ss": 2.0, "lane": "mic"}],
   "aspect": "9:16",
   "fx": [{"kind": "zoom", "t": 12.0, "dur": 3.0, "trans": 1, "tout": 1, "cx": 0.5, "cy": 0.5, "hf": 0.6}],
   "shift": {"cam2": -1.25},
   "rows": {"cam2": 1},
-  "lanes": [{"name": "cam-2", "src": "project:sources/cam.mkv", "at": 100.0, "off": 30.0, "dur": 20.0}],
   "nrows": 2,
   "folds": [[34.7, 40.0]]
 }"#;
@@ -46,10 +45,9 @@ fn sec_01_project_and_files_3_cutcutjson_the_specs_example_round_trips() {
     let c = cut::load(&t).expect("the spec's own file loads");
 
     assert_eq!(c.segs.len(), 3);
-    // A footage scene on row 0 that does not hear "mic".
+    // A footage scene on row 0.
     assert_eq!((c.segs[0].s, c.segs[0].e), (1.5, 34.7));
     assert_eq!(c.segs[0].cam, 0);
-    assert_eq!(c.segs[0].quiet, ["mic".to_string()]);
     // s == e with a length: the spliced card.
     assert!(c.segs[1].is_insert());
     assert_eq!(c.segs[1].dur, 4.0);
@@ -58,7 +56,7 @@ fn sec_01_project_and_files_3_cutcutjson_the_specs_example_round_trips() {
     assert!(!c.segs[2].is_insert());
     assert!(c.segs[2].is_overwrite_insert());
     assert_eq!(c.segs[2].ss, 2.0);
-    assert_eq!(c.segs[2].lane(), Some("mic"));
+    assert_eq!(c.segs[2].lane, "mic");
 
     assert_eq!(c.aspect, "9:16");
     assert_eq!(c.fx.len(), 1);
@@ -71,51 +69,12 @@ fn sec_01_project_and_files_3_cutcutjson_the_specs_example_round_trips() {
 
     assert_eq!(c.shift.get("cam2"), Some(&-1.25));
     assert_eq!(c.rows.get("cam2"), Some(&1));
-    assert_eq!(c.lanes.len(), 1);
-    let lane = &c.lanes[0];
-    assert_eq!(lane.name, "cam-2");
-    assert_eq!(lane.src, "project:sources/cam.mkv");
-    assert_eq!((lane.at, lane.off, lane.dur), (100.0, 30.0, 20.0));
     assert_eq!(c.nrows, 2);
     assert_eq!(c.folds, [[34.7, 40.0]]);
 
     // One writer, and what it writes reads back the same.
     cut::save(&c, &t).unwrap();
     assert_eq!(cut::load(&t).unwrap(), c);
-}
-
-#[test]
-fn sec_01_project_and_files_3_cutcutjson_lanes_always_write_name_src_at_dur_and_drop_only_zero_off()
-{
-    let c = Cut {
-        segs: vec![seg(0.0, 5.0)],
-        lanes: vec![Lane {
-            name: "mic".to_string(),
-            src: "project:sources/mic.wav".to_string(),
-            // A lane that starts at nought and runs for nought still says so.
-            at: 0.0,
-            off: 0.0,
-            dur: 0.0,
-        }],
-        ..Default::default()
-    };
-    let (_root, t) = with_file("lane-shape", None);
-    cut::save(&c, &t).unwrap();
-    let text = read(&t);
-
-    for key in ["\"name\"", "\"src\"", "\"at\": 0.0", "\"dur\": 0.0"] {
-        assert!(text.contains(key), "{key} missing from\n{text}");
-    }
-    assert!(
-        !text.contains("\"off\""),
-        "a zero off must not be written\n{text}"
-    );
-
-    // Only `off` is the one that may be dropped.
-    let mut moved = c.clone();
-    moved.lanes[0].off = 30.0;
-    cut::save(&moved, &t).unwrap();
-    assert!(read(&t).contains("\"off\": 30.0"), "{}", read(&t));
 }
 
 #[test]
@@ -217,8 +176,8 @@ fn sec_01_project_and_files_3_cutcutjson_ins_follows_the_one_path_rule() {
         Some(root.join("assets/tier.svg"))
     );
     assert_eq!(
-        card.insert_query(),
-        Some(vec![("S".to_string(), "Dust II".to_string())])
+        naivepost::cut_cards::split_path(&card.ins).args,
+        vec![("S".to_string(), "Dust II".to_string())]
     );
 
     let absolute = Seg {
@@ -242,37 +201,9 @@ fn sec_01_project_and_files_3_cutcutjson_ins_follows_the_one_path_rule() {
     let footage = seg(0.0, 1.0);
     assert_eq!(footage.insert_asset(root, project), None);
     assert_eq!(footage.copy_seconds(), None);
-    assert_eq!(footage.insert_query(), None);
-}
-
-#[test]
-fn sec_01_project_and_files_3_cutcutjson_quiet_decides_what_a_scene_hears_and_lane_says_what_it_replaces(
-) {
-    let scene = Seg {
-        quiet: vec!["mic".to_string()],
-        ..seg(0.0, 5.0)
-    };
-    assert!(!scene.hears("mic"));
-    assert!(scene.hears("cam-2"));
-
-    // An overlaid sound replaces a lane; it does not silence it.
-    let overlay = Seg {
-        ins: "project:sources/sting.wav".to_string(),
-        lane: "mic".to_string(),
-        ..seg(0.0, 5.0)
-    };
-    assert!(overlay.hears("mic"));
-    assert_eq!(overlay.lane(), Some("mic"));
-
-    let everything = seg(0.0, 5.0);
-    assert!(everything.hears("mic") && everything.hears("anything"));
-    // Absent and "" both mean "everything audible", and stay distinguishable.
-    assert_eq!(everything.lane(), None);
-    let spelled = Seg {
-        lane: String::new(),
-        ..seg(0.0, 5.0)
-    };
-    assert_eq!(spelled.lane(), None);
+    assert!(naivepost::cut_cards::split_path(&footage.ins)
+        .args
+        .is_empty());
 }
 
 #[test]
@@ -408,7 +339,6 @@ fn sec_01_project_and_files_3_cutcutjson_an_effect_record_carries_its_kinds_fiel
         hf: Some(0.16),
         ..fx("text", 4.0)
     };
-    assert!(text.has_box());
     let svg = Fx {
         src: "assets/mark.svg".to_string(),
         ..fx("svg", 6.0)
@@ -416,10 +346,9 @@ fn sec_01_project_and_files_3_cutcutjson_an_effect_record_carries_its_kinds_fiel
     assert_eq!(svg.src, "assets/mark.svg");
     let volume = Fx {
         gain: 0.5,
-        lane: "mic".to_string(),
         ..fx("volume", 8.0)
     };
-    assert_eq!((volume.gain, volume.lane()), (0.5, Some("mic")));
+    assert_eq!(volume.gain, 0.5);
     // A label's `text` is the name, not words to draw — the kind says which.
     let label = Fx {
         text: "Q&A".to_string(),
@@ -485,7 +414,6 @@ fn sec_01_project_and_files_3_cutcutjson_a_missing_box_falls_back_to_its_kinds_d
     // A caption with no box of its own — written by an older build, or proposed by the
     // model — goes in the lower third (06 §1 and §F3.7).
     let caption = fx("text", 1.0);
-    assert!(!caption.has_box());
     assert_eq!(caption.centre(), (0.5, 0.78));
 
     // A stored box wins, and only the parts stored are overridden.
@@ -493,7 +421,6 @@ fn sec_01_project_and_files_3_cutcutjson_a_missing_box_falls_back_to_its_kinds_d
         cx: Some(0.2),
         ..caption.clone()
     };
-    assert!(placed.has_box());
     assert_eq!(placed.centre(), (0.2, 0.78));
 
     // A drawing is put mid-frame (§1: "svg: middle"). Its band's SIZE is not this file's
@@ -501,10 +428,8 @@ fn sec_01_project_and_files_3_cutcutjson_a_missing_box_falls_back_to_its_kinds_d
     assert_eq!(fx("svg", 1.0).centre(), (0.5, 0.5));
 
     // A zoom has no output-frame default: its cx/cy are fractions of the SOURCE frame,
-    // a different frame entirely. It reports mid-frame and says it stored nothing.
-    let zoom = fx("zoom", 1.0);
-    assert_eq!(zoom.centre(), (0.5, 0.5));
-    assert!(!zoom.has_box());
+    // a different frame entirely. It reports mid-frame.
+    assert_eq!(fx("zoom", 1.0).centre(), (0.5, 0.5));
 }
 
 #[test]
@@ -539,46 +464,26 @@ fn sec_01_project_and_files_3_cutcutjson_legacy_view_becomes_a_zoom_and_legacy_m
     assert_eq!(cut::load(&t).unwrap(), c);
 }
 
+/// 2026-11-22: cut lanes, a scene's `quiet` list, a volume's `lane` and the legacy whole-cut `sound` are gone. An older
+/// file carrying them still loads, with everything else in it, and the next save writes none of them.
 #[test]
-fn sec_01_project_and_files_3_cutcutjson_legacy_whole_cut_sound_becomes_per_scene_quiet() {
-    let recordings: Vec<String> = ["mic", "cam-2"].iter().map(|s| s.to_string()).collect();
-    let (_root, t) = with_file(
-        "legacy-sound",
-        Some(r#"{"segs":[{"s":0,"e":10},{"s":10,"e":20,"quiet":["cam-2"]}],"sound":"mic"}"#),
-    );
-    let mut c = cut::load(&t).unwrap();
-
-    let note = c.migrate_sound(&recordings).expect("a sound to migrate");
-    // The silent scene is left alone; the other silences everything but mic.
-    assert_eq!(c.segs[0].quiet, ["cam-2".to_string()]);
-    assert_eq!(c.segs[1].quiet, ["cam-2".to_string()]);
-    assert_eq!(
-        note,
-        "this cut was heard on mic from end to end; that is now said scene by scene, \
-         and every scene has been set to silence the other lanes"
-    );
-
-    // The key is gone for good.
-    cut::save(&c, &t).unwrap();
-    assert!(!read(&t).contains("\"sound\""), "{}", read(&t));
-    // Nothing left to do a second time.
-    assert_eq!(c.migrate_sound(&recordings), None);
-
-    // A sound naming no known recording: nothing was heard, so every lane goes quiet.
-    let mut deaf = Cut {
-        segs: vec![seg(0.0, 1.0)],
-        sound: Some("ghost".to_string()),
-        ..Default::default()
-    };
-    assert!(deaf.migrate_sound(&recordings).is_some());
-    assert_eq!(deaf.segs[0].quiet, recordings);
-    // And the key does not survive a save.
-    let (_root, ghost) = with_file("legacy-sound-ghost", None);
-    cut::save(&deaf, &ghost).unwrap();
-    assert!(!read(&ghost).contains("\"sound\""), "{}", read(&ghost));
-
-    // No sound at all is not a migration and gets no note.
-    let (_root, none) = with_file("legacy-sound-none", Some(r#"{"segs":[{"s":0,"e":1}]}"#));
-    let mut silent = cut::load(&none).unwrap();
-    assert_eq!(silent.migrate_sound(&recordings), None);
+fn sec_01_project_and_files_3_cutcutjson_an_older_file_with_lanes_still_loads() {
+    let old = r#"{
+  "segs": [{"s": 1.0, "e": 9.0, "quiet": ["mic"]}],
+  "fx": [{"kind": "volume", "t": 2.0, "dur": 3.0, "gain": 0.5, "lane": "mic"}],
+  "lanes": [{"name": "mic", "src": "project:sources/mic.wav", "at": 0.0, "dur": 60.0}],
+  "sound": "mic"
+}"#;
+    let (_root, t) = with_file("older-lanes", Some(old));
+    let c = cut::load(&t).expect("an older file loads");
+    assert_eq!((c.segs[0].s, c.segs[0].e), (1.0, 9.0));
+    assert_eq!((c.fx[0].kind.as_str(), c.fx[0].gain), ("volume", 0.5));
+    cut::save(&c, &t).expect("it saves");
+    let written = read(&t);
+    for gone in ["lanes", "quiet", "\"lane\"", "\"sound\""] {
+        assert!(
+            !written.contains(gone),
+            "{gone} is not written again: {written}"
+        );
+    }
 }

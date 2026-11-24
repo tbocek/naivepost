@@ -10,43 +10,11 @@
 
 use crate::tools::mm_ss;
 
-/// P.eng.narrationMaxExtendSeconds: how long past its own end a line may still be speaking when the cut moves on; [`crate::narrate_preview::tick`] owns the value.
-pub const MAX_EXTEND_SECONDS: f64 = crate::narrate_preview::MAX_EXTEND_SECONDS;
-
 /// P.machine.refWantSeconds: the length the automatic reference pick aims for, and the mark a hand-picked band is judged against in [`commit_status`].
 /// Kept out of [`crate::params::narrate`] on purpose (§07-narrate#4 lists it among values a rule does not read yet).
 pub const REFERENCE_WANTED_SECONDS: f64 = 14.0;
 
 // ---- the Inputs row (F4.2) -------------------------------------------------------
-
-/// The row's first half: `N clip(s) · mm:ss` of video, or the one sentence that says why there is none.
-/// One clip reads "1 clip", not "1 clip(s)" (§6 confirms against the prototype's `plural`).
-pub fn clips_line(clips: usize, seconds: f64) -> String {
-    format!("{} \u{b7} {}", plural(clips, "clip"), mm_ss(seconds))
-}
-
-/// The whole Inputs row: the counts ▶ would fix go after a ⚠, and a missing timeline is named on the line itself; [`crate::narrate_screen::inputs_readout`] must match.
-pub fn inputs_line(
-    clips: usize,
-    seconds: f64,
-    unwritten_clips: usize,
-    lines_off_cut: usize,
-    has_timeline: bool,
-    has_cut: bool,
-) -> String {
-    if !has_cut {
-        return NO_CUT_LINE.to_string();
-    }
-    let mut line = clips_line(clips, seconds);
-    let mark = stale_mark(unwritten_clips, lines_off_cut);
-    if !mark.is_empty() {
-        line.push_str(&format!(" \u{b7} \u{26a0} {mark}"));
-    }
-    if !has_timeline {
-        line.push_str(" \u{b7} no timeline");
-    }
-    line
-}
 
 pub const NO_CUT_LINE: &str = "no cut yet \u{2014} build one on the Cut step";
 
@@ -61,9 +29,6 @@ pub fn stale_mark(unwritten_clips: usize, lines_off_cut: usize) -> String {
     }
     parts.join(", ")
 }
-
-/// The transcript row of the tooltip: the ±4 s rule quoted with its number (§10). No lines at all moves the row to the main line (a missing input).
-pub const CONTEXT_WINDOW_ID: &str = "P.machine.narrationContextSeconds";
 
 pub fn timeline_line(lines: usize) -> Option<String> {
     if lines == 0 {

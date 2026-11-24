@@ -10,12 +10,12 @@
 //! tests and compared through a tolerance; clips are ten seconds each so those derivations stay exact. No widget and no
 //! display: `rust/src/ui/window.rs` renders only Prepare, so there is no ▶ to press yet.
 
+use crate::common::params;
 use naivepost::cut::Fx;
 use naivepost::cut_captions;
 use naivepost::cut_effects_pass::{self as pass, Answer, Call};
 use naivepost::cut_speed;
 use naivepost::fx_record;
-use naivepost::params;
 use naivepost::tools::clips::Clips;
 
 use crate::common;
@@ -65,7 +65,7 @@ fn f3_11_s1_one_call_told_the_captions_and_speeds() {
     clips.add_caption(1, 4.0, 6.0, "second line");
     let speeds = [(2u32, 2.0f64), (3, 1.5), (4, 1.0), (5, 0.0)];
 
-    let text = pass::brief(&clips, &speeds);
+    let text = pass::brief_with(&clips, &speeds, &[], &[]);
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[0], cut_captions::CLIPS_HEADER, "{text}");
     // Captions first on clip 1, in §F3.10's spelling; the rate note is this flow's own and drops a whole rate's
@@ -82,7 +82,7 @@ fn f3_11_s1_one_call_told_the_captions_and_speeds() {
     // get mentioned — the pair reads as a reason and an exception.
     let mut both = five_clips();
     both.add_caption(2, 1.0, 3.0, "words");
-    let noted = pass::brief(&both, &[(2, 4.0)]);
+    let noted = pass::brief_with(&both, &[(2, 4.0)], &[], &[]);
     assert!(
         noted.contains("CLIP 2: 10.0 s long, 1 caption(s) -- runs at 1, plays at 4x"),
         "{noted}"
@@ -125,7 +125,7 @@ fn f3_11_s2_a_clip_outside_the_list_loses_the_reply() {
         "{:?}",
         reply.fault
     );
-    assert!(!reply.usable());
+    assert!(!reply.fault.is_none());
     // The good zoom did not survive: a batch is one answer about a known set of clips.
     assert!(reply.effects.is_empty(), "{:?}", reply.effects);
 
@@ -145,8 +145,12 @@ fn f3_11_s2_a_clip_outside_the_list_loses_the_reply() {
     assert!(second.answers.is_empty(), "{:?}", second.answers);
 
     // Inside at both ends of a cut numbered from 1, and two rounds then no more.
-    assert!(pass::place(&clips, &[call(1, "zoom", 1.0, 4.0, None)]).usable());
-    assert!(pass::place(&clips, &[call(5, "zoom", 1.0, 4.0, None)]).usable());
+    assert!(pass::place(&clips, &[call(1, "zoom", 1.0, 4.0, None)])
+        .fault
+        .is_none());
+    assert!(pass::place(&clips, &[call(5, "zoom", 1.0, 4.0, None)])
+        .fault
+        .is_none());
     assert!(
         cut_captions::retries(1),
         "one attempt made, so one retry owed"
@@ -177,7 +181,7 @@ fn f3_11_s3_an_unknown_kind_or_an_empty_span_is_skipped() {
             ],
         );
         assert!(
-            reply.usable(),
+            reply.fault.is_none(),
             "{kind} must not fault the whole reply: {:?}",
             reply.fault
         );
@@ -201,7 +205,7 @@ fn f3_11_s3_an_unknown_kind_or_an_empty_span_is_skipped() {
     // rather than being read backwards — an effect has no direction to travel in).
     for (start, end) in [(4.0, 4.0), (6.0, 2.0)] {
         let reply = pass::place(&clips, &[call(1, "zoom", start, end, None)]);
-        assert!(reply.usable());
+        assert!(reply.fault.is_none());
         assert!(
             reply.effects.is_empty(),
             "{start}..{end}: {:?}",
@@ -230,14 +234,26 @@ fn f3_11_s4_the_apps_defaults_per_kind() {
     // A zoom over 6 s: centred at sixty per cent height, gliding a second each way — min(1, 6/3) = min(1, 2.0), so the
     // cap wins. `// P.policy.effectDefaultFades`, whose row reads "zoom 1": a camera that arrives without gliding is a
     // jump cut, the same reason §F3.1 gives a hand-placed zoom the same default.
-    let zoom = pass::defaults("zoom", 0.0, (0.0, 6.0), None);
+    let zoom = pass::defaults_styled(
+        "zoom",
+        0.0,
+        (0.0, 6.0),
+        None,
+        &naivepost::cut_effects_pass::ZoomStyle::default(),
+    );
     assert_eq!(zoom.kind, "zoom");
     assert_eq!((zoom.cx, zoom.cy), (Some(0.5), Some(0.5)));
     assert_eq!(zoom.hf, Some(0.6));
     assert_close("the glide cap", zoom.trans, 1.0);
     assert_close("both edges", zoom.tout, 1.0);
     // And d/3 wins below the cap: 1.5 / 3 = 0.5, exact in binary.
-    let brief_zoom = pass::defaults("zoom", 0.0, (0.0, 1.5), None);
+    let brief_zoom = pass::defaults_styled(
+        "zoom",
+        0.0,
+        (0.0, 1.5),
+        None,
+        &naivepost::cut_effects_pass::ZoomStyle::default(),
+    );
     assert_close(
         "a short zoom glides for half a second",
         brief_zoom.trans,
@@ -249,14 +265,26 @@ fn f3_11_s4_the_apps_defaults_per_kind() {
     // A stop over 8 s is a SPEED whose rate is 0 — §06#1's table has no stop kind, because the picture standing still
     // while its footage runs on IS a rate of nought. Faded min(0.3, d/4) = min(0.3, 2.0) = 0.3: this 0.3 is §F3.11's own
     // cap and NOT P.policy.effectDefaultFades' "stop 0.5", which is §F3.3's value for a stop placed by hand from ⏩.
-    let stop = pass::defaults("stop", 0.0, (0.0, 8.0), None);
+    let stop = pass::defaults_styled(
+        "stop",
+        0.0,
+        (0.0, 8.0),
+        None,
+        &naivepost::cut_effects_pass::ZoomStyle::default(),
+    );
     assert_eq!(stop.kind, "speed");
     assert_close("a stop is a rate of nought", stop.rate, 0.0);
     assert!(fx_record::is_stop(&stop), "{stop:?}");
     assert_close("faded to §F3.11's cap", stop.trans, 0.3);
     assert_close("both edges", stop.tout, 0.3);
     // d/4 wins below the cap: 0.8 / 4 = 0.2, exact.
-    let short_stop = pass::defaults("stop", 0.0, (0.0, 0.8), None);
+    let short_stop = pass::defaults_styled(
+        "stop",
+        0.0,
+        (0.0, 0.8),
+        None,
+        &naivepost::cut_effects_pass::ZoomStyle::default(),
+    );
     assert_close("a short stop fades less", short_stop.trans, 0.2);
     // §F3.11's "stop 2 s" is P.policy.effectDefaultSeconds ("stop/speed/volume/label 2") — the length a stop is ASKED
     // for. It cannot be applied to a span here: the flowchart skips an empty one instead of padding it, which is why a
@@ -270,24 +298,33 @@ fn f3_11_s4_the_apps_defaults_per_kind() {
 
     // A volume over 4 s: ramps min(1, 4/4) = 1.0 each way, the same 1 s cap F3.10 gives a proposed speed (read from that
     // pass's constant, so one number is one decision), with this flow's quarter.
-    let volume = pass::defaults("volume", 0.0, (0.0, 4.0), Some(0.5));
+    let volume = pass::defaults_styled(
+        "volume",
+        0.0,
+        (0.0, 4.0),
+        Some(0.5),
+        &naivepost::cut_effects_pass::ZoomStyle::default(),
+    );
     assert_eq!(volume.kind, "volume");
     assert_close("the gain as sent", volume.gain, 0.5);
     assert_close("a second of ramp", volume.trans, 1.0);
     assert_close("both ways", volume.tout, 1.0);
-    let half = pass::defaults("volume", 0.0, (0.0, 2.0), Some(0.5));
+    let half = pass::defaults_styled(
+        "volume",
+        0.0,
+        (0.0, 2.0),
+        Some(0.5),
+        &naivepost::cut_effects_pass::ZoomStyle::default(),
+    );
     assert_close(
         "2 s of passage ramps for a quarter of itself",
         half.trans,
         0.5,
     );
 
-    // The record carries nothing else: no words, no file, no lane — §1's table marks all of those "–" for these kinds,
-    // and the box belongs to a zoom alone.
-    assert_eq!(
-        (zoom.text.as_str(), zoom.src.as_str(), zoom.lane.as_str()),
-        ("", "", "")
-    );
+    // The record carries nothing else: no words, no file — §1's table marks those "–" for these kinds, and the
+    // box belongs to a zoom alone.
+    assert_eq!((zoom.text.as_str(), zoom.src.as_str()), ("", ""));
     assert_eq!((volume.cx, volume.hf), (None, None));
 }
 

@@ -29,8 +29,8 @@ static RAN_REACH: AtomicBool = AtomicBool::new(false);
 static RAN_WIRE: AtomicBool = AtomicBool::new(false);
 
 /// One row by its §6 id.
-fn row(id: &str) -> naivepost::params::Param {
-    naivepost::params::cut()
+fn row(id: &str) -> crate::common::params::Param {
+    crate::common::params::cut()
         .into_iter()
         .find(|param| param.id == id)
         .unwrap_or_else(|| panic!("{id} is one of §6's pixel reaches and so must be catalogued"))
@@ -166,7 +166,7 @@ fn check_a_picture_grab_reaches_10_px_where_the_band_reaches_6() {
         "the wave strip is aimed at, not through"
     );
     assert_eq!(cut_select::grip_px(Surface::Ruler), 6.0);
-    assert_eq!(cut_select::grip_px(Surface::Lane), 6.0);
+    assert_eq!(cut_select::grip_px(Surface::BelowRows), 6.0);
     assert_eq!(cut_select::grip_px(Surface::FxLane), 6.0);
 
     // The thin-band rule survives the wider reach: a band narrower than two grips answers an END, because a
@@ -178,7 +178,7 @@ fn check_a_picture_grab_reaches_10_px_where_the_band_reaches_6() {
     );
     // And `part_at` (no reach given) is still the narrow rule, which is what every older caller relies on.
     assert_eq!(
-        cut_select::part_at(108.0, from_px, to_px),
+        cut_select::part_at_reach(108.0, from_px, to_px, cut_select::GRIP_PX),
         Part::Middle,
         "part_at kept its 6 px meaning"
     );
@@ -200,10 +200,9 @@ fn widget_check(app: &adw::Application) {
         ui::band_selection_gesture_for_test().expect("the painted band carries a selection drag");
     let geo = Geometry::of();
     println!(
-        "GRIP pps={} origin={} gutter={} first_picture={} row_height={} wave={} rows={}",
+        "GRIP pps={} origin={} first_picture={} row_height={} wave={} rows={}",
         geo.pps,
         geo.origin,
-        geo.gutter,
         geo.bands.first_picture,
         geo.bands.row_height,
         geo.bands.wave_height,

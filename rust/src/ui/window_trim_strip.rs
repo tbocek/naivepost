@@ -1,11 +1,10 @@
-//! §F2.8 — trim on the track strip, the copy/paste hand, and the lane press that places a line.
+//! §F2.8 — trim on the track strip, the copy/paste hand, whether a line is placed, and the delete keys.
 
 use adw::prelude::*;
 use gtk4 as gtk;
 
 use crate::cut_copy;
 use crate::cut_line;
-use crate::cut_screen;
 use crate::cut_select;
 use crate::cut_trim;
 use crate::ui::window as ui;
@@ -26,9 +25,6 @@ pub fn delete_key_controller() -> Option<gtk::EventControllerKey> {
          }| cell.borrow().clone(),
     )
 }
-
-/// Pixels-per-second for the strip: the same zoom `select-surface` runs at.
-pub const TRACK_STRIP_PPS: f64 = cut_screen::ZOOM_AT_OPEN;
 
 pub use crate::ui::cut_view::strip_pps;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
@@ -85,11 +81,11 @@ pub fn session_wall() -> f64 {
 }
 
 /// The row a press lands on, and the row a zoom records itself as framed on (§1's `cam` column):
-/// F2.4's watched row, else row 0; clamped to the rows this cut has.
+/// F2.4's watched row, else the row the preview shows (F2.10 S4: the camera of the scene under the line); clamped
+/// to the rows this cut has. First rewrite: row 0 with nothing watched, so a zoom drawn on a scene shown from
+/// camera 1 was framed on camera 0 and never drawn there (§9).
 pub fn press_row(_window: &adw::ApplicationWindow) -> usize {
-    let Some(row) = ui::watched_row() else {
-        return 0;
-    };
+    let row = ui::watched_row().unwrap_or_else(crate::ui::preview_row);
     let rows = crate::timeline::rows_for(
         &crate::timeline::kept_footage_recordings(&ui::newest_review_cut()),
         &ui::newest_review_cut(),
@@ -156,15 +152,8 @@ fn hand_file(hand: &cut_copy::Hand, sources: &[String]) -> Option<String> {
             .find(|source| stem_of(source) == stem_of(name))
             .cloned()
     };
-    if let Some(recording) = hand.recording() {
-        let lane = ui::newest_review_cut()
-            .lanes
-            .iter()
-            .find(|lane| lane.name == recording)
-            .map(|lane| lane.src.clone());
-        if let Some(file) = lane.or_else(|| named(recording)) {
-            return Some(file);
-        }
+    if let Some(file) = hand.recording().and_then(named) {
+        return Some(file);
     }
     crate::ui::cut_folds::page_recordings()
         .iter()
@@ -203,7 +192,7 @@ pub fn press_paste(window: &adw::ApplicationWindow) -> String {
     let outcome = cut_copy::paste(
         &mut cut_,
         &mut hand,
-        crate::ui::cut_lane::paste_line_opt(),
+        crate::ui::cut_paste_line::paste_line_opt(),
         &path,
         file_seconds,
         &session,
@@ -221,50 +210,6 @@ pub fn press_paste(window: &adw::ApplicationWindow) -> String {
     match outcome {
         Ok(status) => status,
         Err(refusal) => refusal,
-    }
-}
-/// F2.9 S3: ⇲ Lane. [`cut_copy::lane_start`] says whether the line may open a row and [`cut_copy::lane`]
-/// builds it. NOTHING is cut to the new row (a lane that arrived already green would be a cut nobody made).
-/// Name: `Copied`, then `Copied-2`, `Copied-3`… since `Lane::name` keys `Cut::rows` and every `quiet` list.
-/// The ⇲ button's door: [`press_lane`], except with nothing in hand the footage file is probed on a worker
-/// (§03-shell §1: ffprobe can take half a second) and the row is filed when the length lands.
-pub fn press_lane_from_button(window: &adw::ApplicationWindow) -> String {
-    if copy_hand().is_some() {
-        return press_lane(window);
-    }
-    crate::ui::cut_lane::lane_for_footage_file_on_worker(window)
-}
-
-pub fn press_lane(window: &adw::ApplicationWindow) -> String {
-    let Some(hand) = copy_hand() else {
-        // §B's other half: nothing in hand, so a footage FILE gets the row.
-        return crate::ui::cut_lane::lane_for_footage_file(window);
-    };
-    let at = crate::ui::cut_lane::paste_line();
-    let mut cut_ = ui::newest_review_cut();
-    // The session's FILMED runs, as `lane_start`'s "nothing is rolling at m:ss" asks. Where no session was
-    // resolved the page's list is the kept clips' spans, so this only adds a real project's tape.
-    let mut spans = crate::ui::cut_folds::page_recordings();
-    spans.extend(crate::timeline::kept_footage_recordings(&cut_));
-    let filmed: Vec<(f64, f64)> = crate::timeline::filmed_runs(&spans);
-    match cut_copy::lane_start(Some(at), &hand, &filmed) {
-        cut_copy::LaneStart::Refusal(say) => say,
-        cut_copy::LaneStart::Start(at) => {
-            let taken: Vec<String> = cut_.lanes.iter().map(|lane| lane.name.clone()).collect();
-            let name = cut_copy::lane_name("Copied", &taken);
-            let source = hand_file(&hand, &ui::session_sources())
-                .or_else(|| hand.recording().map(str::to_string))
-                .unwrap_or_default();
-            let file_seconds =
-                cut_copy::file_seconds(&cut_, &crate::ui::cut_folds::page_recordings(), &hand);
-            let Some(lane) = cut_copy::lane(&hand, &source, file_seconds, at, name.clone()) else {
-                return cut_copy::too_short().to_string();
-            };
-            cut_.lanes.push(lane);
-            ui::save_insert_cut(&cut_);
-            ui::record_edit(window, &cut_);
-            cut_copy::lane_status(hand.length, hand.from, &name, at)
-        }
     }
 }
 /// Record whether a second has been placed. `false` clears the flag AND drops the line to zero, so the page
@@ -369,8 +314,8 @@ pub(crate) fn wire_hand_esc(window: &adw::ApplicationWindow) {
 pub const HAND_EDGE_DOWN: &str = "the edge in hand is put down";
 pub const HAND_CLIP_DOWN: &str = "the clip in hand is put down";
 pub const SELECTION_DROPPED: &str = "the selection is cleared";
-/// F2.9: set the three copy buttons from live ui::state. Copy is live with a band a second or longer; Paste
-/// and Lane only while a hand is held.
+/// F2.9: set the two copy buttons from live ui::state. Copy is live with a band a second or longer; Paste
+/// only while a hand is held.
 pub(crate) fn refresh_copy_buttons(window: &adw::ApplicationWindow) {
     let copy_live = ui::selection()
         .map(|band| band.length() >= cut_select::MIN_SCENE_SECONDS)
@@ -379,12 +324,8 @@ pub(crate) fn refresh_copy_buttons(window: &adw::ApplicationWindow) {
     if let Some(button) = ui::line_step_button(window, "copy-button") {
         button.set_sensitive(copy_live);
     }
-    for name in ["paste-button", "lane-button"] {
-        let live =
-            held || (name == "lane-button" && crate::ui::cut_lane::footage_source_path().is_some());
-        if let Some(button) = ui::line_step_button(window, name) {
-            button.set_sensitive(live);
-        }
+    if let Some(button) = ui::line_step_button(window, "paste-button") {
+        button.set_sensitive(held);
     }
 }
 /// Attach the trim gesture to `track-strip`: the left button trims a border.
@@ -444,8 +385,7 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
                     x / strip_pps(),
                     first,
                 );
-                let landed = crate::ui::cut_trim_press::edge_second(drag.index, drag.border);
-                crate::ui::cut_trim_press::scrub_picture(landed);
+                crate::ui::cut_trim_press::scrub_edge(drag.index, drag.border);
                 *cell.borrow_mut() = Some(drag);
             },
         );
@@ -462,8 +402,7 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
         if let Some(drag) = done {
             press_trim_border(&win_end, drag.index, drag.border, x / strip_pps());
             // The LAST edge always reaches the picture, even when the throttle swallowed the updates before it.
-            let landed = crate::ui::cut_trim_press::edge_second(drag.index, drag.border);
-            crate::ui::cut_trim_press::scrub_picture(landed);
+            crate::ui::cut_trim_press::scrub_edge(drag.index, drag.border);
         } else {
             // A release with no border in hand: the picture goes to the released pixel.
             crate::ui::cut_trim_press::scrub_picture(x / strip_pps());
@@ -483,27 +422,32 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
          }| *cell.borrow_mut() = Some(trimmer),
     );
 }
+/// ⌦ / Delete / BackSpace as the window's controller answers it: on the Cut page only (on another page the key is
+/// that page's, or nobody's), an effect in hand first, then the scene ([`crate::ui::cut_verb_press::press_delete_key`]).
+pub fn delete_key(window: &adw::ApplicationWindow, key: gtk::gdk::Key) -> glib::Propagation {
+    if !matches!(key, gtk::gdk::Key::Delete | gtk::gdk::Key::BackSpace)
+        || !crate::ui::window_doors::cut_page_shown(window)
+    {
+        return glib::Propagation::Proceed;
+    }
+    // F3.8 S3: `⌦ with an effect held removes it`; the effect comes first, as `cut_verbs::delete_verb` does.
+    if crate::ui::cut_hand::held_effect().is_some() {
+        // The removal logs its own sentence; logged here too, every ⌦ said it twice (first rewrite).
+        let said = ui::remove_held_effect(window);
+        if let Some(status_line) = ui::find_status(window.upcast_ref()) {
+            status_line.set_text(&said);
+        }
+    } else {
+        crate::ui::cut_verb_press::press_delete_key(window);
+    }
+    glib::Propagation::Stop
+}
+
 /// Add the ⌦ / Delete / BackSpace controller. It claims ONLY those two keys, so typing in an entry is safe.
 pub(crate) fn wire_delete_keys(window: &adw::ApplicationWindow) {
     let controller = gtk::EventControllerKey::new();
     let win = window.clone();
-    controller.connect_key_pressed(move |_ctrl, key, _code, _mods| {
-        if matches!(key, gtk::gdk::Key::Delete | gtk::gdk::Key::BackSpace) {
-            // F3.8 S3: `⌦ with an effect held removes it`; the effect comes first, as `cut_verbs::delete_verb` does.
-            if crate::ui::cut_hand::held_effect().is_some() {
-                let said = ui::remove_held_effect(&win);
-                if let Some(status_line) = ui::find_status(win.upcast_ref()) {
-                    status_line.set_text(&said);
-                }
-                ui::log_line(&said);
-            } else {
-                crate::ui::cut_verb_press::press_delete_key(&win);
-            }
-            glib::Propagation::Stop
-        } else {
-            glib::Propagation::Proceed
-        }
-    });
+    controller.connect_key_pressed(move |_ctrl, key, _code, _mods| delete_key(&win, key));
     window.add_controller(controller.clone());
     WINDOW_PAGE.with(
         |WindowPage {

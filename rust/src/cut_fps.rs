@@ -50,7 +50,7 @@ pub fn probe(ffprobe: &str, path: &Path, run: &Tool) -> Option<f64> {
     parse_rate(&answer)
 }
 
-/// Which ffprobe to ask: next to the configured ffmpeg (§1), as [`crate::ui::cut_lane`] does.
+/// Which ffprobe to ask: next to the configured ffmpeg (§1), as [`crate::ui::cut_paste_line`] does.
 fn ffprobe_program() -> String {
     let configured = crate::settings::from_environment()
         .map(|paths| crate::settings::read(&paths).unwrap_or_default().ffmpeg)
@@ -102,7 +102,7 @@ fn ask(file: &Path) -> f64 {
 /// The footage row's file, resolved with `layout::resolve`, if it exists.
 /// DECISION where the spec is silent: with several cameras the footage-marked row is what ▶ plays ([`crate::ui::cut_record_play`]) and its rate is the session's.
 fn footage_file() -> Option<PathBuf> {
-    let written = crate::ui::cut_lane::footage_source_path()?;
+    let written = crate::ui::cut_paste_line::footage_source_path()?;
     let root = std::env::current_dir().unwrap_or_default();
     let project_dir = crate::startup::open_dir();
     let path = crate::layout::resolve(&root, &project_dir, &written);

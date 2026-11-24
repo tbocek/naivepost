@@ -78,22 +78,8 @@ fn cut_page(app: &adw::Application) -> adw::ApplicationWindow {
         }],
         ..Default::default()
     };
+    // §1 badge 29 is "the row's sound switch": the seeded scene's row has one in the gutter.
     naivepost::ui::seed_review_cut(&seeded);
-    // §1 badge 29 is "the row's sound switch", and `refresh_camera_rows` draws one gutter switch per cut
-    // LANE (`cut_.lanes`), so the page needs a lane to have a switch at all. The demo fixture ships none, and
-    // the band's own left edge is measured from the fold badge (§B puts both in the same 30 px column).
-    let mut with_lane = seeded;
-    with_lane.lanes = vec![naivepost::cut::Lane {
-        name: "mic-lav".into(),
-        src: String::new(),
-        at: 0.0,
-        off: 0.0,
-        dur: 30.0,
-    }];
-    naivepost::ui::seed_review_cut(&with_lane);
-    // A silent-everywhere lane would show its switch OFF; press the door the switch itself fires so the
-    // widget on screen carries the state the rule writes (and the wire is exercised by a real click below).
-    naivepost::ui::press_gutter_switch(&window, "mic-lav");
     settle();
     window
 }
@@ -507,23 +493,17 @@ fn check_the_gutter_is_a_column_not_a_band(app: &adw::Application) {
     }
     println!("GUTTER rails inside track-layers: gutter-badges + gutter-switches");
     // And the controls §B names are drawn IN the gutter, on the band itself: badge 23 (the whole-cut fold
-    // badge) at its top and badge 29 (each lane's sound switch) below it, every one inside the first 30 px.
+    // badge) at its top and badge 29 (the row's sound switch) below it, every one inside the first 30 px.
     let marks = naivepost::ui::cut_band_marks::placed_on();
     use naivepost::ui::cut_band_marks::Mark;
     let badge = marks
         .iter()
         .find(|placed| matches!(placed.mark, Mark::FoldAll(_)))
         .expect("\u{a7}1 badge 23: the fold-all badge is drawn in the gutter");
-    let lane = "mic-lav";
-    let lane_index = naivepost::ui::cut_view::band_scene_for()
-        .lanes
-        .iter()
-        .position(|kept| kept.name == lane)
-        .unwrap_or_else(|| panic!("`{lane}` is one of the cut's lanes"));
     let switch = marks
         .iter()
-        .find(|placed| matches!(placed.mark, Mark::LaneSound(i, _) if i == lane_index))
-        .unwrap_or_else(|| panic!("\u{a7}1 badge 29: `{lane}` has no gutter switch"));
+        .find(|placed| matches!(placed.mark, Mark::RowSound(0, _)))
+        .unwrap_or_else(|| panic!("\u{a7}1 badge 29: row 1 has no gutter switch"));
     for placed in [badge, switch] {
         assert!(
             placed.pinned && placed.x < naivepost::cut_screen::GUTTER_PX,
@@ -531,34 +511,34 @@ fn check_the_gutter_is_a_column_not_a_band(app: &adw::Application) {
             naivepost::cut_screen::GUTTER_PX
         );
     }
-    // §1's order IN the gutter: the whole-cut fold-all badge is its first control, above every lane's own
-    // sound switch ("fold-all badge, per-lane and per-row sound switches, empty-row cross").
+    // §1's order IN the gutter: the whole-cut fold-all badge is its first control, above the rows' sound switches
+    // ("fold-all badge, per-row sound switches, empty-row cross").
     println!(
-        "GUTTER order: fold-all y={}, `{lane}` switch y={}",
+        "GUTTER order: fold-all y={}, row 1 switch y={}",
         badge.y, switch.y
     );
     assert!(
         badge.y <= switch.y,
-        "the fold-all badge sits at the gutter's TOP, above the lane switches (\u{a7}1's order): \
-         badge y={} vs {lane} switch y={}",
+        "the fold-all badge sits at the gutter's TOP, above the row switches (\u{a7}1's order): \
+         badge y={} vs row 1 switch y={}",
         badge.y,
         switch.y
     );
-    // The real press, fired the way the toolkit fires it: a click on the band where the lane's switch is drawn
+    // The real press, fired the way the toolkit fires it: a click on the band where the row's switch is drawn
     // reaches the hearing rule, which is what makes this the wire as well as the position check.
-    let heard_before = matches!(switch.mark, Mark::LaneSound(_, true));
+    let heard_before = matches!(switch.mark, Mark::RowSound(_, true));
     let gesture =
         naivepost::ui::window::band_line_gesture_for_test().expect("the band takes clicks");
     gesture.emit_by_name::<()>("released", &[&1i32, &switch.x, &switch.y]);
     settle();
     let after = naivepost::ui::cut_band_marks::placed_on()
         .into_iter()
-        .find(|placed| matches!(placed.mark, Mark::LaneSound(i, _) if i == lane_index))
+        .find(|placed| matches!(placed.mark, Mark::RowSound(0, _)))
         .expect("the switch is still drawn");
     assert_ne!(
-        matches!(after.mark, Mark::LaneSound(_, true)),
+        matches!(after.mark, Mark::RowSound(_, true)),
         heard_before,
-        "the press turned `{lane}` over for the whole cut: {after:?}"
+        "the press turned row 1's sound over for the whole cut: {after:?}"
     );
     RAN_GUTTER.store(true, Ordering::SeqCst);
 }

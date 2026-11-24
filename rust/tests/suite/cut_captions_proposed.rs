@@ -10,9 +10,9 @@
 //! compared through a tolerance, since 0.1 and 0.2 are not representable in binary. No widget and no display:
 //! `rust/src/ui/window.rs` renders only Prepare, so there is no ▶ to press yet.
 
+use crate::common::params;
 use naivepost::cut::Fx;
 use naivepost::cut_captions::{self as captions, Call, Reply};
-use naivepost::params;
 use naivepost::roles::Job;
 use naivepost::tools::clips::Clips;
 use naivepost::tools::Tool;
@@ -27,14 +27,18 @@ use common::{assert_close, row};
 /// The batch S4 and S5 argue about: clips 6 to 10, ten seconds each. Ten is exact in binary, so every offset below
 /// is derived by addition of whole or halved numbers rather than by a run. Starting at 6 rather than 1 is what makes
 /// S4's refusal interesting — "clip 3" is then a clip that exists somewhere but not in this batch.
-fn batch() -> Vec<(u32, f64)> {
-    (6..=10).map(|n| (n, 10.0)).collect()
+fn batch() -> Vec<(u32, f64, f64)> {
+    (6..=10)
+        .map(|n| (n, f64::from(n - 1) * 10.0, 10.0))
+        .collect()
 }
 
 /// The whole session: fifteen clips of ten seconds, so the batches S1 prints for it are (1–5), (6–10), (11–15) and a
 /// caption's session second is ten times the number of clips before it — 11 sits at 100.0, exactly.
-fn session() -> Vec<(u32, f64)> {
-    (1..=15).map(|n| (n, 10.0)).collect()
+fn session() -> Vec<(u32, f64, f64)> {
+    (1..=15)
+        .map(|n| (n, f64::from(n - 1) * 10.0, 10.0))
+        .collect()
 }
 
 fn call(clip: u32, start: f64, end: f64, text: &str) -> Call {
@@ -319,7 +323,7 @@ fn f3_9_s6_a_batch_that_keeps_failing_is_dropped_and_said_so() {
 
     // Batch 6–10: two attempts, both naming clip 5 — a clip that exists in the cut but was not one of the clips
     // given to this request. `place` takes only the batch it was asked about, which is what makes S4's check real.
-    let first_batch: Vec<(u32, f64)> = all[5..10].to_vec();
+    let first_batch: Vec<(u32, f64, f64)> = all[5..10].to_vec();
     let hopeless = call(5, 1.0, 3.0, "counted from the wrong end");
     for runs in 1..=2 {
         match captions::place(&first_batch, std::slice::from_ref(&hopeless)) {
@@ -333,17 +337,17 @@ fn f3_9_s6_a_batch_that_keeps_failing_is_dropped_and_said_so() {
     }
     assert_eq!(log.len(), 1, "one line for a batch asked twice: {log:?}");
 
-    // Batch 11–15 answers first time, so its caption is kept — at the session second ten clips in, not at the offset
-    // the model sent. The whole cut goes in as well as the batch, because that is where a clip's seconds come from:
-    // given the batch alone, which has no memory of what preceded it, the same caption would sit at 1.0.
-    let second_batch: Vec<(u32, f64)> = all[10..].to_vec();
-    let kept: Vec<Fx> = match captions::place(&all, &[call(11, 1.0, 3.0, "words")]) {
+    // Batch 11–15 answers first time, so its caption is kept — at its clip's session second, not at the offset the
+    // model sent. The batch carries each clip's own start, so the batch alone places it right (first rewrite: lengths
+    // only, the start summed inside the batch, and the same caption sat at 1.0).
+    let second_batch: Vec<(u32, f64, f64)> = all[10..].to_vec();
+    let kept: Vec<Fx> = match captions::place(&second_batch, &[call(11, 1.0, 3.0, "words")]) {
         Reply::Accepted(fxs) => fxs,
         Reply::Rejected(reason) => panic!("a reply inside its batch was rejected: {reason}"),
     };
     assert_eq!(
         second_batch.first(),
-        Some(&(11, 10.0)),
+        Some(&(11, 100.0, 10.0)),
         "the batch asked about starts at clip 11"
     );
     assert_eq!(log, vec![captions::skipped(6, 10).to_string()], "{log:?}");

@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use crate::common;
+use crate::common::params;
 use common::temp_dir_tagged;
 use naivepost::layout::Tree;
 use naivepost::project::{Project, Source};
@@ -25,7 +26,7 @@ use naivepost::requests;
 use naivepost::run::{self, Subprocesses};
 use naivepost::run_stages;
 use naivepost::settings::{self, Conf, Paths};
-use naivepost::{clock, frames, params};
+use naivepost::{clock, frames};
 
 /// The stamp the recording's name carries, which is what puts its frames on the file's own clock (§S4).
 /// OBS's spelling, the one `clock::name_stamp` reads year-first; it is the head of [`LANE`].
@@ -87,6 +88,7 @@ impl Scene {
                     sound_off: false,
                     sound_from: Vec::new(),
                     group: String::new(),
+                    clip: false,
                 }],
                 ..Project::default()
             },
@@ -401,7 +403,7 @@ fn f1_6_s2_the_scene_pass_runs_over_the_whole_video_and_scenes_tsv_holds_each_ch
 
     // `scenes.tsv`: the two changes the log holds, merged across the gap, and NOT the 2.0 s score that
     // sits exactly on `P.machine.sceneThreshold` (over it is the bound).
-    let scenes = requests::read_scenes(&scene.tree, LANE).expect("readable");
+    let scenes = crate::common::read_scenes(&scene.tree, LANE);
     let times: Vec<f64> = scenes.iter().map(|change| change.time).collect();
     assert_eq!(
         times,
@@ -442,8 +444,7 @@ fn f1_6_s3_frames_land_on_the_grid_restarted_at_every_change_and_the_pass_report
         "{drive:?} / {log:?}"
     );
 
-    let changes: Vec<f64> = requests::read_scenes(&scene.tree, LANE)
-        .expect("scenes.tsv")
+    let changes: Vec<f64> = crate::common::read_scenes(&scene.tree, LANE)
         .into_iter()
         .map(|change| change.time)
         .collect();
@@ -474,10 +475,11 @@ fn f1_6_s3_frames_land_on_the_grid_restarted_at_every_change_and_the_pass_report
             .any(|line| line.starts_with("extracting frames 1/")),
         "the chunk progress never reached the run: {log:?}"
     );
+    // The recording's frames are said once, by its own line: no worker says its share beside it (11-news, 2026-11-21:
+    // "1 frames extracted (ffmpeg 0.0 s)" next to "63 frames, 3 scene changes").
     assert!(
-        log.iter()
-            .any(|line| line.contains("frames extracted (ffmpeg ") && line.contains(" s)")),
-        "ffmpeg's -progress was never parsed: {log:?}"
+        !log.iter().any(|line| line.contains("frames extracted")),
+        "a worker's share is not a line of its own: {log:?}"
     );
     // No frame extraction scales or re-times the video: the model's copies are made in F1.7.
     // (The scene sweep and S7's held-picture scan read the video small; neither writes a frame.)
@@ -493,10 +495,6 @@ fn f1_6_s3_frames_land_on_the_grid_restarted_at_every_change_and_the_pass_report
         assert!(
             !line.contains("fps="),
             "an extraction re-timed the video: {line}"
-        );
-        assert!(
-            line.contains("-progress"),
-            "an extraction reported no progress: {line}"
         );
     }
 }
@@ -525,8 +523,7 @@ fn f1_6_s4_every_frame_is_named_by_its_second_on_the_files_clock() {
         "the date half first, §8's rule"
     );
 
-    let changes: Vec<f64> = requests::read_scenes(&scene.tree, LANE)
-        .expect("scenes.tsv")
+    let changes: Vec<f64> = crate::common::read_scenes(&scene.tree, LANE)
         .into_iter()
         .map(|change| change.time)
         .collect();
@@ -577,9 +574,7 @@ fn f1_6_s5_the_marker_is_written_last_and_a_second_walk_skips_the_pass() {
         "{drive:?} / {log:?}"
     );
     let on_disk = scene.frames_on_disk();
-    let changes = requests::read_scenes(&scene.tree, LANE)
-        .expect("scenes.tsv")
-        .len();
+    let changes = crate::common::read_scenes(&scene.tree, LANE).len();
     assert_eq!(
         said(&log).last().copied().unwrap_or_default(),
         frames::done_log(LANE, on_disk.len(), changes).as_str(),
@@ -646,9 +641,7 @@ fn f1_6_s2_a_short_take_gets_its_first_frame_alone() {
         "one worker for one frame: {:?}",
         said(&log)
     );
-    let changes = requests::read_scenes(&scene.tree, LANE)
-        .expect("scenes.tsv")
-        .len();
+    let changes = crate::common::read_scenes(&scene.tree, LANE).len();
     assert_eq!(
         said(&log).last().copied().unwrap_or_default(),
         frames::done_log(LANE, 1, changes).as_str(),

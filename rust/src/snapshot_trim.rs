@@ -44,13 +44,6 @@ fn seeded() -> cut::Cut {
                 ..Default::default()
             },
         ],
-        lanes: vec![cut::Lane {
-            name: "mic-lav".to_string(),
-            src: "project:sources/mic-lav.wav".to_string(),
-            at: 12.0,
-            off: 0.0,
-            dur: 46.0,
-        }],
         ..Default::default()
     }
 }
@@ -94,11 +87,10 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
         "snapshot: 05-trim dragged clip {}'s end border to {TRIM_TO} s, it landed at {landed} s",
         CLIP + 1
     );
-    // And the ink: the panel asks for the frame at the edge, the strip repaints from the trimmed cut, and the
-    // camera rows redraw so the green bar ends where the drag left it. The line moves LAST so the frame on the
-    // panel is the one at the landed edge, not the one at where the drag started.
-    ui::set_line_position(window, crate::cut_line::LinePos { t: landed - 1.0 });
-    let _painted = ui::cut_picture::refresh(window);
+    // And the ink: the paused picture follows the edge through the drag's own door (F2.8 S1, 2026-11-22): the line
+    // inside the clip's last kept frame and the panel's still at that second; the strip repaints from the trimmed
+    // cut, and the camera rows redraw so the green bar ends where the drag left it.
+    ui::cut_trim_press::scrub_edge(CLIP, Border::End);
     ui::cut_view::repaint_page(window);
     ui::refresh_camera_rows(window);
     said

@@ -3,7 +3,6 @@
 use adw::prelude::*;
 use gtk4 as gtk;
 
-use crate::cut::Cut;
 use crate::cut_select::{self, Part, Surface};
 use crate::timeline;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
@@ -18,8 +17,6 @@ pub struct Geometry {
     pub pps: f64,
     /// Scroll into the timeline, px (`cut_view::origin`).
     pub origin: f64,
-    /// The §B gutter: the left strip of name plates, which is not tape.
-    pub gutter: f64,
     /// The press bands the painter's own row arithmetic produces (`cut_tracks::bands_for`).
     pub bands: crate::cut_select::SurfaceBands,
     /// Rows the page draws, so `surface_at` knows where the last row ends.
@@ -38,7 +35,6 @@ impl Geometry {
         Geometry {
             pps: scene.pps,
             origin: scene.origin,
-            gutter: cut_view::gutter_px(),
             bands: cut_tracks::bands_for(crate::fx_lane::row_count(&cut_.fx)),
             row_count: timeline::row_count(&cut_folds::page_recordings(), &cut_),
             span: cut_tracks::band_span(&scene),
@@ -74,12 +70,7 @@ impl Geometry {
             + self.row_count as f64 * (self.bands.row_height + self.bands.wave_height)
     }
 
-    /// S2: which part of the band already drawn this press lands on.
-    pub fn part_of(&self, x_px: f64, band: &cut_select::Selection) -> Part {
-        self.part_of_on(x_px, band, Surface::SelectionBand)
-    }
-
-    /// [`Self::part_of`] with the press's surface named, so the reach is the one that surface earns.
+    /// S2: which part of the band already drawn this press lands on, with the reach the press's surface earns.
     pub fn part_of_on(&self, x_px: f64, band: &cut_select::Selection, surface: Surface) -> Part {
         cut_select::part_at_reach(
             x_px,
@@ -128,18 +119,12 @@ pub fn press_at(
 }
 
 /// S1: which camera the wave strip under row `row` belongs to — §B's `cam<N>` spelling, the same one
-/// `timeline::kept_footage_recordings` writes and a scene's `quiet` list stores, taken from the cut's own
-/// footage cameras in row order (the order the page stacks rows).
-pub fn camera_for_row(cut_: &Cut, row: usize) -> Option<String> {
-    let mut cams: Vec<i32> = cut_
-        .segs
-        .iter()
-        .filter(|seg| !seg.is_insert() && seg.e > seg.s)
-        .map(|seg| seg.cam)
-        .collect();
-    cams.sort_unstable();
-    cams.dedup();
-    cams.get(row).map(|cam| format!("cam{cam}"))
+/// `timeline::kept_footage_recordings` writes and a scene's `quiet` list stores. Row N is drawn for `cam<N>`
+/// whether or not a scene sits on it yet, so the row's own number names it; a row the page does not draw
+/// names nothing. First rewrite: the Nth of the cameras holding scenes, so with scenes only on row 1 the
+/// strip under row 0 said cam1 and row 1's said nothing.
+pub fn camera_for_row(row_count: usize, row: usize) -> Option<String> {
+    (row < row_count).then(|| format!("cam{row}"))
 }
 
 fn row_of(geo: &Geometry, y_px: f64) -> usize {
@@ -151,31 +136,12 @@ fn row_of(geo: &Geometry, y_px: f64) -> usize {
 }
 
 /// The sound scope for a surface, resolved through live state: a wave strip names the camera of the row it
-/// hangs under, a lane names the separate recording stacked there.
-pub fn sound_scope(geo: &Geometry, surface: Surface, cut_: &Cut, y_px: f64) -> Option<String> {
+/// hangs under.
+pub fn sound_scope(geo: &Geometry, surface: Surface, y_px: f64) -> Option<String> {
     match surface {
-        Surface::WaveStrip => camera_for_row(cut_, row_of(geo, y_px)),
-        // A lane press names the recording stacked at THAT y: the lanes are drawn in the order the cut
-        // lists them, one row each, starting under the last camera row.
-        Surface::Lane => {
-            let index = cut_
-                .lanes
-                .len()
-                .saturating_sub(1)
-                .min(lane_row_at(geo, y_px));
-            cut_.lanes.get(index).map(|lane| lane.name.clone())
-        }
+        Surface::WaveStrip => camera_for_row(geo.row_count, row_of(geo, y_px)),
         _ => None,
     }
-}
-
-/// Which lane row (0-based, in the cut's own order) a y below the last camera row falls in.
-fn lane_row_at(geo: &Geometry, y_px: f64) -> usize {
-    let row_px = crate::fx_lane::lane_height_px(1).max(1.0);
-    if y_px < geo.bands.fx.0 {
-        return 0;
-    }
-    ((y_px - geo.bands.fx.0) / row_px).floor().max(0.0) as usize
 }
 
 /// Remember where this window's drag started, in session seconds.
@@ -319,8 +285,7 @@ pub fn update(window: &adw::ApplicationWindow, x_px: f64, y_px: f64) {
         return;
     }
     let surface = cut_select::keep_started_surface(Some(drag.surface), geo.surface_at(y_px));
-    let cut_ = ui::newest_review_cut();
-    let recording = sound_scope(&geo, surface, &cut_, y_px);
+    let recording = sound_scope(&geo, surface, y_px);
     ui::draw_selection(window, surface, recording.as_deref(), drag.from, at);
 }
 
@@ -332,10 +297,9 @@ pub fn end(window: &adw::ApplicationWindow) {
     cut_view::repaint_page(window);
 }
 
-/// The recording name a wave-strip or lane selection is scoped to.
+/// The recording name a wave-strip selection is scoped to.
 pub fn recording_for_surface(surface: Surface, y_px: f64) -> Option<String> {
-    let cut_ = ui::newest_review_cut();
-    sound_scope(&Geometry::of(), surface, &cut_, y_px)
+    sound_scope(&Geometry::of(), surface, y_px)
 }
 
 /// Attach this window's selection drag to the PAINTED band and store it for a test to fire.

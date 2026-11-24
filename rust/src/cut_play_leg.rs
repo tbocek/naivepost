@@ -99,24 +99,12 @@ pub struct SpareArm {
 /// Ask for the next jump's spare AND record it, as the tick loop does. See [`arm_spare`] and [`spare_arms_for_test`].
 pub fn arm_spare_page(cut: &Cut, t: f64, page: &dyn CutPreviewPage) -> Option<f64> {
     let opened = arm_spare(cut, t);
-    // Re-arming the held second would only rebuild a pipeline, so the page is asked only when the armed second CHANGED ([`cut_play::worth_arming`]); the time since the last arm is handed in for the record.
-    let now = std::time::UNIX_EPOCH
-        .elapsed()
-        .map(|since| since.as_millis() as u64)
-        .unwrap_or_default();
-    let since_last = LAST_ARM_AT_MS.with(|slot| *slot.borrow());
-    let worth = cut_play::worth_arming(
-        since_last.map(|last| now.saturating_sub(last)),
-        previous_spare(),
-        opened,
-    );
+    // Re-arming the held second would only rebuild a pipeline, so the page is asked only when the armed second CHANGED ([`cut_play::worth_arming`]).
+    let worth = cut_play::worth_arming(previous_spare(), opened);
     let prerolled = match (worth, opened) {
         (true, Some(at)) => page.arm_spare_at(at),
         _ => false,
     };
-    if prerolled {
-        LAST_ARM_AT_MS.with(|slot| *slot.borrow_mut() = Some(now));
-    }
     // Only a second the page really prerolled is "held": an arm refused for coming too soon after the last one
     // is asked again on the next tick. First rewrite wrote the wanted second down either way, so the next tick
     // read it as already armed and the join after a short clip was never prerolled.
@@ -199,7 +187,6 @@ pub fn route(cut: &Cut, t: f64, volume: f64) -> Routings {
 thread_local! {
     static SPARE: std::cell::RefCell<Option<f64>> = const { std::cell::RefCell::new(None) };
     static LAST_ARMED: std::cell::RefCell<Option<f64>> = const { std::cell::RefCell::new(None) };
-    static LAST_ARM_AT_MS: std::cell::RefCell<Option<u64>> = const { std::cell::RefCell::new(None) };
     static SPARE_ARMS: std::cell::RefCell<Vec<SpareArm>> = const { std::cell::RefCell::new(Vec::new()) };
     static SWAPPED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
@@ -242,18 +229,14 @@ pub fn other_way_in(cut: &Cut) -> Option<&'static str> {
     }
 }
 
-pub fn dimmed(cut: &Cut, filmed: &[(f64, f64)]) -> Vec<(f64, f64)> {
-    cut_play::dimmed_spans(filmed, cut)
-}
-
-/// The old alpha: 0.18 measured invisible against the ground (§F2.2 S6 redo).
-pub const DIM_ALPHA: f64 = 0.18;
-
 /// S5: run the cut preview's tick loop while ▶✂ is the preview. Started once per window from `build_window`; every [`crate::preview::TICK_MS`] it asks [`tick`] where the line goes, moves the playhead, arms the spare ([`arm_spare`]) and writes the CUT's time to the status line ([`cut_play::cut_clock_note`]; no clock widget exists yet). No-op unless the preview is the plain cut.
 pub fn start_cut_preview_tick(page: Rc<dyn CutPreviewPage>) {
     glib::timeout_add_local(
         std::time::Duration::from_millis(crate::preview::TICK_MS),
         move || {
+            if !page.alive() {
+                return glib::ControlFlow::Break;
+            }
             // Only a PLAYING ▶✂ drives this loop; a paused cut's line and picture stand.
             if !page.cut_only() || !page.playing() {
                 return glib::ControlFlow::Continue;
@@ -331,8 +314,36 @@ fn run_step(page: &dyn CutPreviewPage, cut_: &Cut, step: Tick) {
     }
 }
 
+/// What one tick does to the player's still (F3.3 S4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StillStep {
+    /// A stop began: hold the frame.
+    Hold,
+    /// The stop is over: play on.
+    Release,
+    /// Nothing changes: held and still under the stop, or playing and no stop.
+    Nothing,
+}
+
+/// The tick's step from whether the player `was_held` and whether a stop covers the line now, and whether this tick
+/// RELEASED a still (the one tick whose rate waits, since a re-cue would lose the frame). First rewrite: the page
+/// resumed the player on every tick outside a stop and answered "released" each time, so no speed effect ever
+/// reached the player and ▶✂ played every sped-up clip at 1× (11-news, 2026-11-21).
+pub fn still_step(was_held: bool, hold: bool) -> (StillStep, bool) {
+    match (was_held, hold) {
+        (false, true) => (StillStep::Hold, false),
+        (true, false) => (StillStep::Release, true),
+        _ => (StillStep::Nothing, false),
+    }
+}
+
 /// What the tick loop needs from the page; `src/ui/window.rs` implements it over its player and cut slots.
 pub trait CutPreviewPage {
+    /// Is the page's window still the app's? A closed one (Open and New build a new window) ends its tick; it went on
+    /// ticking beside the new window's in the first rewrite. Defaults to alive (a test's page).
+    fn alive(&self) -> bool {
+        true
+    }
     fn cut_only(&self) -> bool;
     /// Is the transport playing? A paused ▶✂ holds its line (S4); defaults to playing.
     fn playing(&self) -> bool {

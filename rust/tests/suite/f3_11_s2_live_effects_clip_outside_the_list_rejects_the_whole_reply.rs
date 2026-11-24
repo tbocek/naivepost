@@ -5,11 +5,7 @@
 //! The page's own door drives it (`ui::run_effects_pass`), so the rejection travels the route a ✨ Decorations
 //! press takes: telephone → [`naivepost::cut_effects_pass::place`] → the status row and the log.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 use naivepost::effects_ask;
@@ -58,7 +54,7 @@ fn f3_11_s2_live_effects_reply_naming_a_clip_outside_the_list_loses_the_whole_re
     point_at(&llm.url());
 
     let batch = batch();
-    let first = effects_ask::ask(&fixture.tree, CTX, &batch, &[], 1, &|| false);
+    let first = effects_ask::ask_noted(&fixture.tree, CTX, &batch, &[], &[], &[], 1, &|| false);
     assert_eq!(
         first.calls.len(),
         2,
@@ -69,7 +65,10 @@ fn f3_11_s2_live_effects_reply_naming_a_clip_outside_the_list_loses_the_whole_re
     // S2 (`a clip outside the list rejects the whole reply`). Nothing is placed, and the sentence is the spec's
     // own, spelled by `cut_captions::clip_outside` so all three passes phrase it alike.
     let rejected = naivepost::cut_effects_pass::place(&batch, &first.calls);
-    assert!(!rejected.usable(), "clip 9 makes the whole reply unusable");
+    assert!(
+        !rejected.fault.is_none(),
+        "clip 9 makes the whole reply unusable"
+    );
     assert!(
         rejected.effects.is_empty(),
         "and NOTHING from it lands, not even the good zoom"
@@ -87,11 +86,11 @@ fn f3_11_s2_live_effects_reply_naming_a_clip_outside_the_list_loses_the_whole_re
 
     // S4's retry budget: one more round, and a third never happens. Each round asks afresh, so the second ask
     // keys elsewhere in the cache rather than reading back what was just rejected.
-    let second = effects_ask::ask(&fixture.tree, CTX, &batch, &[], 2, &|| false);
+    let second = effects_ask::ask_noted(&fixture.tree, CTX, &batch, &[], &[], &[], 2, &|| false);
     assert_eq!(second.calls.len(), 1, "the retry got its own answer");
     assert_eq!(asked(&fixture), 2, "two rounds, two requests: {CTX}");
     let placed = naivepost::cut_effects_pass::place(&batch, &second.calls);
-    assert!(placed.usable(), "the retried reply is usable");
+    assert!(placed.fault.is_none(), "the retried reply is usable");
     assert_eq!(
         placed.effects.len(),
         1,

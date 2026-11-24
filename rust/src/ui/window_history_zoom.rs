@@ -23,12 +23,6 @@ use crate::ui::window as ui;
 use crate::ui::window_bench::refresh_cut_readouts;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
-pub fn note_edit(window: &adw::ApplicationWindow) {
-    let history = cut_history(window);
-    history.borrow_mut().push(&ui::newest_review_cut());
-    refresh_history_buttons(window);
-}
-
 /// This window's history, opened on the cut it currently shows if none was opened yet.
 pub(crate) fn cut_history(
     _window: &adw::ApplicationWindow,
@@ -81,7 +75,6 @@ pub fn press_undo(window: &adw::ApplicationWindow) -> String {
         Some(snapshot) => {
             let mut cut_ = ui::newest_review_cut();
             snapshot.restore(&mut cut_);
-            crate::ui::cut_folds::sync_page_folds(&mut cut_);
             land_history(window, &cut_);
             // S1: the sentence is `cut::undone`'s, not composed here.
             let said = cut::undone(cut_.segs.len());
@@ -106,7 +99,6 @@ pub fn press_redo(window: &adw::ApplicationWindow) -> String {
         Some(snapshot) => {
             let mut cut_ = ui::newest_review_cut();
             snapshot.restore(&mut cut_);
-            crate::ui::cut_folds::sync_page_folds(&mut cut_);
             land_history(window, &cut_);
             // S1: one walk sentence for both directions (spec F2.13 gives the pair a single line).
             let said = cut::undone(cut_.segs.len());
@@ -165,6 +157,7 @@ pub fn press_clear_cut(window: &adw::ApplicationWindow) -> String {
 
 /// A walk through the history landed: on the file, and on everything drawn from the cut.
 fn land_history(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
+    let cut_ = &folds_synced(cut_);
     publish_cut(cut_);
     ui::save_insert_cut(cut_);
     // What was in hand may be gone from this state.
@@ -189,11 +182,24 @@ pub(crate) fn publish_cut(cut_: &cut::Cut) {
             }
         },
     );
+    // F2.10 S5: a clip from elsewhere stands where this cut places it, so ↶ takes a drag of its grip back.
+    crate::ui::cut_clip_place::follow(cut_);
     // The skipping buttons read this slot: repaint them when it changes.
     crate::ui::cut_cut_play::repaint_soon();
 }
 
-pub(crate) fn record_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
+/// §05 F2.11: a fold hides only what the cut dropped. Every door a cut takes onto the page (an edit, an amend,
+/// a step through the history, a landed suggestion) passes it through here, so seconds a trim, a paste or a
+/// revert gave back never sit folded at zero width. First rewrite: only ↶ and ↷ re-synced the folds.
+pub(crate) fn folds_synced(cut_: &cut::Cut) -> cut::Cut {
+    let mut synced = cut_.clone();
+    crate::ui::cut_folds::sync_page_folds(&mut synced);
+    synced
+}
+
+pub fn record_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
+    let cut_ = &folds_synced(cut_);
+    let before = ui::newest_review_cut();
     publish_cut(cut_);
     // The one door every edit takes, so no edit can reach the screen and miss the file; mid-drag the writer waits.
     ui::save_insert_cut(cut_);
@@ -205,20 +211,24 @@ pub(crate) fn record_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
     // built ONCE by `cut_form_column` for an empty cut, so without this the page kept saying `Segments: 0`
     // beside landed scenes until something else happened to repaint it.
     refresh_cut_readouts(window);
+    crate::ui::cut_form_live::follow(window, &before, cut_);
 }
 
 pub(crate) fn amend_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
+    let cut_ = &folds_synced(cut_);
+    let before = ui::newest_review_cut();
     crate::ui::window::seed_review_cut(cut_);
     ui::save_insert_cut(cut_);
     cut_history(window).borrow_mut().amend(cut_);
     refresh_history_buttons(window);
     refresh_cut_readouts(window);
+    crate::ui::cut_form_live::follow(window, &before, cut_);
 }
 
 pub fn press_zoom(window: &adw::ApplicationWindow, inward: bool) -> String {
     let view = crate::ui::cut_view::wheel_gestures_view(window);
     let runs = crate::timeline::filmed_runs(&page_recordings());
-    let filmed: f64 = runs.iter().map(|(start, end)| end - start).sum();
+    let filmed = crate::ui::cut_view::filmed_seconds();
     let before = crate::ui::cut_view::pps();
     // Where the red line stands on screen before the step, in the band's own pixels.
     let line = ui::line_position().t;
@@ -362,29 +372,37 @@ pub fn press_thumb(window: &adw::ApplicationWindow, px: u32) -> u32 {
     now
 }
 
+/// Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y as the window's controller answers them: the cut's history, on the Cut page only
+/// (from Narrate, Ctrl+Z took back a Cut edit nobody could see).
+pub fn history_key(
+    window: &adw::ApplicationWindow,
+    key: gtk::gdk::Key,
+    mods: gtk::gdk::ModifierType,
+) -> glib::Propagation {
+    let ctrl = mods.contains(gtk::gdk::ModifierType::CONTROL_MASK);
+    let shift = mods.contains(gtk::gdk::ModifierType::SHIFT_MASK);
+    if !ctrl || !crate::ui::window_doors::cut_page_shown(window) {
+        return glib::Propagation::Proceed;
+    }
+    let status = match key {
+        // Z alone undoes; Z with Shift redoes, and so does Y — §1 spells both, because both hands
+        // reach for one of them and a person should not have to remember which editor they opened.
+        gtk::gdk::Key::z | gtk::gdk::Key::Z if !shift => press_undo(window),
+        gtk::gdk::Key::z | gtk::gdk::Key::Z if shift => press_redo(window),
+        gtk::gdk::Key::y | gtk::gdk::Key::Y => press_redo(window),
+        _ => return glib::Propagation::Proceed,
+    };
+    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
+        status_line.set_text(&status);
+    }
+    refresh_history_buttons(window);
+    glib::Propagation::Stop
+}
+
 pub(crate) fn wire_history_keys(window: &adw::ApplicationWindow) {
     let controller = gtk::EventControllerKey::new();
     let win = window.clone();
-    controller.connect_key_pressed(move |_ctrl, key, _code, mods| {
-        let ctrl = mods.contains(gtk::gdk::ModifierType::CONTROL_MASK);
-        let shift = mods.contains(gtk::gdk::ModifierType::SHIFT_MASK);
-        if !ctrl {
-            return glib::Propagation::Proceed;
-        }
-        let status = match key {
-            // Z alone undoes; Z with Shift redoes, and so does Y — §1 spells both, because both hands
-            // reach for one of them and a person should not have to remember which editor they opened.
-            gtk::gdk::Key::z | gtk::gdk::Key::Z if !shift => press_undo(&win),
-            gtk::gdk::Key::z | gtk::gdk::Key::Z if shift => press_redo(&win),
-            gtk::gdk::Key::y | gtk::gdk::Key::Y => press_redo(&win),
-            _ => return glib::Propagation::Proceed,
-        };
-        if let Some(status_line) = ui::find_status(win.upcast_ref()) {
-            status_line.set_text(&status);
-        }
-        refresh_history_buttons(&win);
-        glib::Propagation::Stop
-    });
+    controller.connect_key_pressed(move |_ctrl, key, _code, mods| history_key(&win, key, mods));
     window.add_controller(controller.clone());
     WINDOW_PAGE.with(
         |WindowPage {
@@ -433,7 +451,7 @@ pub(crate) fn wire_zoom_drag(window: &adw::ApplicationWindow) {
         // snap to. Asked before the armed dispatch because this is the one left-button gesture on the panel; the
         // door answers `None` for every other press (anything armed or held, no travel, no box under the pointer),
         // so an armed drag still gets only the box the flow that owns it draws.
-        let at = crate::ui::cut_lane::paste_line();
+        let at = crate::ui::cut_paste_line::paste_line();
         // Measured on the picture, as the release is (F3.8 S3); the shown box goes back into the panel's px.
         let (from, to, fit) = crate::ui::cut_preview_frame::drag_on_picture(
             &win_update,
@@ -465,7 +483,7 @@ pub(crate) fn wire_zoom_drag(window: &adw::ApplicationWindow) {
             // Every placed box (caption, drawing, zoom) is measured on the PICTURE: the pointer is carried past the
             // letterbox bars and read against the picture's displayed size, the one mapping drawing, moving and
             // sizing share (F3.1, F3.4 S5, F3.5, F3.8 S3).
-            let at = crate::ui::cut_lane::paste_line();
+            let at = crate::ui::cut_paste_line::paste_line();
             let (from, to, fit) = crate::ui::cut_preview_frame::drag_on_picture(
                 &win_end,
                 (sx, sy),

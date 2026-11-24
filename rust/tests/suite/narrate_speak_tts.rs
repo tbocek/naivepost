@@ -5,14 +5,15 @@
 // a plain function in naivepost::narrate_tts, so nothing here opens a socket or needs a display — the two
 // tests that touch a folder use a throwaway one.
 
+use crate::common::TakeWav;
 use std::path::{Path, PathBuf};
 
-use naivepost::bodies::{self, ServerPath};
+use naivepost::bodies::ServerPath;
 use naivepost::checks;
 use naivepost::layout::Tree;
 use naivepost::narrate_screen::EMOTIONS;
 use naivepost::narrate_tts as tts;
-use naivepost::narration::{self, Entry};
+use naivepost::narration::{self};
 use naivepost::services::AudioModel;
 
 fn model(id: &str, family: &str, task: &str) -> AudioModel {
@@ -27,17 +28,6 @@ fn model(id: &str, family: &str, task: &str) -> AudioModel {
 fn uploaded() -> ServerPath {
     ServerPath::from_upload("/srv/uploads/voice_ref.wav\n")
         .expect("a server path starts at the root")
-}
-
-#[allow(dead_code)]
-fn entry(text: &str, emotion: &str) -> Entry {
-    Entry {
-        s: 0.0,
-        e: 10.0,
-        text: text.into(),
-        emotion: emotion.into(),
-        ..Default::default()
-    }
 }
 
 /// A project folder inside a throwaway root, with `narrate/` present or absent as the test needs.
@@ -501,15 +491,9 @@ fn f4_4_s7_the_steps_run_in_order_and_a_refusal_touches_nothing_after_it() {
 }
 
 /// S3: the reference goes up again for EVERY line. Nothing caches a server path across calls, because a
-/// restart forgets it and a remembered path names nothing — `bodies::VOICE_REF_REUPLOADED_EVERY_LINE`.
+/// restart forgets it and a remembered path names nothing.
 #[test]
 fn f4_4_s8_the_reference_is_uploaded_for_every_single_line() {
-    const {
-        assert!(
-            bodies::VOICE_REF_REUPLOADED_EVERY_LINE,
-            "the rule this test pins is the constant stating it"
-        )
-    };
     let (root, tree) = temp_tree("s8-reupload");
     with_reference(&tree);
 

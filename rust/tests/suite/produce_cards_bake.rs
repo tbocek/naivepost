@@ -631,13 +631,12 @@ fn sec_06_effects_5_cards_svg_inserts_s15b_the_plan_stages_the_card_before_it_en
     let mats = exec::Materials {
         exists: &exists,
         fx_for: &fx_for,
-        lanes: &[],
         src_shape: (1920, 1080),
         wav_of: &wav_of,
         source_file: &source_file,
         on_recording: true,
         footage_left: &naivepost::produce_render::unknown_footage,
-        filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+        filmed_runs: &[],
         base_of: &|_seg| String::new(),
         wav_seconds: &|_entry| None,
         cues: exec::Cues::default(),
@@ -785,13 +784,12 @@ fn sec_06_effects_5_cards_svg_inserts_s15c_the_run_loops_a_card_with_no_own_leng
     let mats = exec::Materials {
         exists: &exists,
         fx_for: &fx_for,
-        lanes: &[],
         src_shape: (1920, 1080),
         wav_of: &wav_of,
         source_file: &source_file,
         on_recording: true,
         footage_left: &naivepost::produce_render::unknown_footage,
-        filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+        filmed_runs: &[],
         base_of: &|_seg| String::new(),
         wav_seconds: &|_entry| None,
         cues: exec::Cues::default(),
@@ -835,7 +833,7 @@ fn sec_06_effects_5_cards_svg_inserts_s15c_the_run_loops_a_card_with_no_own_leng
 
 /// A run carrying this cut, with the settings a render would use.
 fn exec_run(cut: &naivepost::cut::Cut, tree: &Tree) -> naivepost::produce_flow::Run {
-    naivepost::produce_flow::snapshot(
+    crate::common::produce_run(
         Some(cut.clone()),
         tree,
         Vec::new(),

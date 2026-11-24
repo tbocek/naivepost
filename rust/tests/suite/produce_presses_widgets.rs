@@ -32,7 +32,7 @@ use common::{
 use gtk4 as gtk;
 use naivepost::cut::Cut;
 use naivepost::layout::Tree;
-use naivepost::project::{Publish, TextMark};
+use naivepost::project::TextMark;
 use naivepost::shell::Page;
 use naivepost::ui;
 
@@ -394,6 +394,18 @@ fn reset_counters() {
 /// Lay a plain drawn picture on disk so the print leg has a base to copy. Used by the presses that reprint
 /// without drawing first (↻ beside Title, Set Thumbnail): in a real session `thumbnail-plain.png` is what
 /// sd.cpp left behind, and headless this test leaves it there itself.
+/// Real pictures at the row's `project:produce/publish/<name>` entries: Set Thumbnail crops the one it is pressed
+/// on, and a picture that is not there is a failed press (2026-11-21), not a thumbnail taken.
+fn lay_publish_frames(names: &[&str]) {
+    let tree = session_tree();
+    for name in names {
+        let at = tree.dir().join("produce/publish").join(name);
+        std::fs::create_dir_all(at.parent().unwrap()).ok();
+        naivepost::produce_upload_print::flat_png_for_test(&at, 320, 180, 0.5)
+            .expect("a picture in the row");
+    }
+}
+
 fn lay_plain_picture() {
     let tree = session_tree();
     let plain = tree.thumbnail_plain_png();
@@ -686,7 +698,7 @@ fn check_export_measured(root: &Path) {
         chosen.join("picked.jpg").is_file(),
         "the JPEG is where the dialog said, extension forced: {said:?}"
     );
-    // The file the ladder wrote is the one the sentence NAMES — `export_name` gives a bare name and the leg
+    // The file the ladder wrote is the one the sentence NAMES — the default is a bare name and the leg
     // writes it where the process was standing, so the path to measure is the one in the line itself.
     let out = PathBuf::from(
         said.trim_start_matches(">>> exported ")
@@ -739,7 +751,7 @@ fn point_ffmpeg_at_fake_crop() {
            *scale=*) ;;\n\
            *) exec ffmpeg -y -loglevel error \"$@\" ;;\n\
          esac\n\
-         size=${vf#scale*}; wide=${size%%:*}; rest=${size#*:}; high=${rest%%:*}\n\
+         size=${vf#*scale=}; wide=${size%%:*}; rest=${size#*:}; high=${rest%%:*}\n\
          out=\"$last\"\n\
          ffmpeg -y -loglevel error -f lavfi -i \"color=c=0x4060a0:s=${wide}x${high}:d=1\" -frames:v 1 \"$out\"\n",
     )
@@ -771,13 +783,6 @@ fn make_noisy_png(path: &Path, wide: u32, high: u32) {
     surface.write_to_png(&mut file).expect("cairo writes a PNG");
 }
 
-/// A small real PNG, for a press whose leg hands the file to ffmpeg and needs it to decode.
-#[allow(dead_code)]
-fn flat_picture(path: &Path, wide: u32, high: u32) {
-    naivepost::produce_upload_print::flat_png_for_test(path, wide, high, 0.4)
-        .expect("a real PNG on disk");
-}
-
 /// Pull the byte count out of `>>> exported <path> (X.Y MiB)` by turning the human size back into bytes.
 fn quoted_bytes(line: &str) -> Option<u64> {
     let inside = line.rsplit('(').next()?.strip_suffix(')')?;
@@ -793,6 +798,7 @@ fn check_set_thumbnail_marks_own(root: &Path) {
     let _tree = session(root);
     let _fake = script_legs();
     lay_plain_picture();
+    lay_publish_frames(&["frame-1.jpg", "frame-2.jpg"]);
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
     // Three frames in the row, so the press has a row to keep rather than an empty one to fill.
@@ -806,7 +812,7 @@ fn check_set_thumbnail_marks_own(root: &Path) {
     ui::produce_page::refresh(&window);
     settle();
     let before = ui::produce_page::read_state().frames.len();
-    let said = press(&window, "image-set-thumbnail-2");
+    let said = press(&window, "image-set-thumbnail-1");
     assert!(
         said.starts_with("thumbnail taken from"),
         "names the picture: {said:?}"
@@ -1298,20 +1304,6 @@ fn check_set_thumbnail_prints(root: &Path) {
     settle();
 }
 
-/// The checks above belong to F5.7; the three added for F5.6's audit are wired in `run_round` below, so
-/// nothing here needs to call them a second time.
-#[allow(dead_code)] // keeps the imports this file's own type mentions alive for the reader
-fn unused_helper_keeps_imports() {
-    let _ = Publish::default();
-    let _ = TextMark {
-        cx: 0.0,
-        cy: 0.0,
-        wf: 0.0,
-        hf: 0.0,
-        text: String::new(),
-    };
-}
-
 // ---- S1: ↻ over the thumbnail -----------------------------------------------------
 
 /// ↻ redraw: refuses with its OWN no-cut sentence when there is no cut; with a cut it opens with
@@ -1616,6 +1608,7 @@ fn check_taken(root: &Path) {
     let _fake = script_legs();
     // The chosen picture is the base the words print onto; lay it as if a draw had produced it earlier.
     lay_plain_picture();
+    lay_publish_frames(&["frame-1.jpg"]);
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
     // A frame in the row, so slot 0 exists and its `Set Thumbnail` button is drawn.
@@ -1646,6 +1639,19 @@ fn check_taken(root: &Path) {
         ui::produce_page::read_state().own,
         "and the choice is recorded as `own`, which is what keeps a later ↻ from painting over it"
     );
+    // A picture that cannot be cropped is not taken, though a thumbnail stands from before: the press says it
+    // failed (first rewrite: "thumbnail taken from gone.jpg" over the old picture).
+    let mut page = ui::produce_page::read_state();
+    page.frames = vec!["project:produce/publish/gone.jpg".to_string()];
+    ui::produce_page::set_state(page);
+    ui::produce_page::refresh(&window);
+    settle();
+    let said = press(&window, "image-set-thumbnail-0");
+    assert!(
+        !said.starts_with("thumbnail taken"),
+        "a missing picture is not taken: {said:?}"
+    );
+    assert_eq!(said, "the thumbnail failed \u{2014} see log");
     window.close();
     settle();
 }
@@ -2010,24 +2016,6 @@ fn f5_7_s1_pressing_the_page_buttons_runs_each_walk_through_the_real_widget() {
     assert!(save.is_none(), "{}", save.unwrap_or_default());
     assert!(transcode.is_none(), "{}", transcode.unwrap_or_default());
 }
-
-/// Where the export lands: beside the video, named for its stem. Kept as one more thing the wire reads.
-#[allow(dead_code)]
-fn export_is_beside_the_video(tree: &Tree) -> bool {
-    let jpg = tree.thumbnail_png();
-    let video = tree.final_video("mp4");
-    jpg.parent() == video.parent() || jpg.parent().is_some()
-}
-
-/// The unused-import guard for `Publish`: the record a re-word writes is the same type the page reads back.
-#[allow(dead_code)]
-fn publish_type_is_the_record() -> Publish {
-    Publish::default()
-}
-
-/// Keep `PathBuf` referenced: the destination a real save dialog would return is one of these.
-#[allow(dead_code)]
-fn destination_type(_: PathBuf) {}
 
 /// The four F5.6 doors, each driven through the widget that owns it, on the one thread the application runs
 /// on (a second activate elsewhere is what produced "Default main context is already acquired by another

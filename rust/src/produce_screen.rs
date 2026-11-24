@@ -18,19 +18,19 @@ pub const SETTINGS_ROWS: [&str; 12] = [
     "Audio",
     "Subtitles",
     "Translate",
-    "Game audio",
+    "Original audio",
     "Quality (CRF)",
     "Channels",
     "Frame edges",
 ];
 
-/// The encoder rows the Produce page draws: every stored row but `Game audio`, which lives on the Narrate
+/// The encoder rows the Produce page draws: every stored row but `Original audio`, which lives on the Narrate
 /// page (§07 §1) but is still stored with the encoder settings.
 pub fn settings_rows_shown() -> Vec<&'static str> {
     SETTINGS_ROWS
         .iter()
         .copied()
-        .filter(|row| *row != "Game audio")
+        .filter(|row| *row != "Original audio")
         .collect()
 }
 
@@ -86,7 +86,7 @@ pub fn defaults() -> [(&'static str, &'static str); 12] {
         ("Subtitles", "none in the video"),
         // No language ticked: translating is asked for, never assumed.
         ("Translate", ""),
-        ("Game audio", "0.22"),
+        ("Original audio", "0.22"),
         ("Quality (CRF)", "24"),
         ("Channels", "off"),
         // The one tick that starts on: a black band is the uglier answer to an odd-shaped frame.
@@ -105,7 +105,7 @@ pub fn tooltip(row: &str) -> &'static str {
         "Audio" => "audio bitrate in kbit/s",
         "Subtitles" => "what the VIDEO carries; an .srt is written beside the video either way, one per language ticked",
         "Translate" => "Also write the subtitles in these languages, translated — this video's own language is not offered",
-        "Game audio" => "how loud the original game audio sits under the narration",
+        "Original audio" => "how loud the recording's own sound sits under the narration",
         "Quality (CRF)" => "quality: lower is better and bigger (18–24 is the usual range; 24 is the default, marked)",
         "Channels" => "Mix the finished audio down to a single channel",
         "Frame edges" => "Fill the empty edges of the frame with a blown-up, blurred copy of the picture itself, instead of black",
@@ -157,16 +157,6 @@ pub fn add_image(frames: &mut Vec<String>, path: &str) -> bool {
     }
     frames.push(path.to_string());
     true
-}
-
-/// §10's `P.policy.publishFrames`: the first run hands the model three Prepare frames, not none. Three is a
-/// start, not a cap ([`MAX_IMAGES`]); the first is the base ([`crate::publish::base`]).
-pub const FIRST_IMAGES: usize = 3;
-
-/// The first run's frames: up to [`FIRST_IMAGES`] of what the session offers, in order, so the earliest is
-/// the base. None means an empty row ([`EMPTY_IMAGES`]).
-pub fn seed_frames(available: &[String]) -> Vec<String> {
-    available.iter().take(FIRST_IMAGES).cloned().collect()
 }
 
 /// §10's `P.machine.thumbnailLongSide`: 1280, the size every uploader displays. The *long* side: a 9:16
@@ -250,12 +240,8 @@ pub const EXPORT_TIP: &str =
 
 pub const REDRAW_TIP: &str = "Make the thumbnail again — the model takes a frame of the video or writes an instruction to draw; the title and description stay";
 
-/// §A ("Text overlays"): the picture column's width, the smallest box that holds words, the snap distance
-/// to edges, middles and other boxes, and the ✎ chip's size.
-pub const OVERLAY_EDGE_PX: f64 = 200.0;
 pub const OVERLAY_MIN_PX: f64 = 28.0;
 pub const OVERLAY_SNAP_PX: f64 = 10.0;
-pub const OVERLAY_CHIP_PX: f64 = 22.0;
 
 /// A drag that ends smaller than [`OVERLAY_MIN_PX`] in either direction is not a box. Pixels, the hand's unit.
 pub fn box_is_too_small(w_px: f64, h_px: f64) -> bool {
@@ -428,9 +414,6 @@ pub fn remove_words(marks: &mut Vec<TextMark>, index: usize) -> bool {
     marks.remove(index);
     true
 }
-
-/// §A: the title band's default box, in fractions of the picture: across the top, on its own.
-pub const TITLE_BOX_DEFAULT: (f64, f64, f64, f64) = (0.5, 0.25, 1.0, 0.4);
 
 /// §A's ↻ suggest rewrites all three written things at once so they cannot disagree about the video.
 pub const SUGGEST_TIP: &str =

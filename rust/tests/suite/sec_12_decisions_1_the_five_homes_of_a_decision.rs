@@ -5,7 +5,7 @@
 //! so each home is exercised here through the code that owns it —
 //! [`naivepost::tool_loop`] for the two hearing homes (a tool result per item, `finish`'s verdict on the
 //! whole), [`naivepost::suggest::walk_back_audit`] for the walk-back the model never sees, and
-//! [`naivepost::decision_homes`] for the fifth home, where a number or a wording lives instead of a
+//! `tests/suite/decision_homes.rs` for the fifth home, where a number or a wording lives instead of a
 //! judgement. Rule of thumb under all of them: *if the app changes what the model said, the model hears
 //! about it* — and the one place it does not, the walk-back, is only allowed to be invisible because the
 //! audit says it is mechanical, explainable and visible.
@@ -15,8 +15,6 @@
 //! state (the log, this thread's session). The loop cases need no window at all: they drive the same
 //! functions the live call drives, with the scripted-turn closures `tests/suite/f2_14_model_mode.rs` uses, so
 //! nothing here reaches a socket or waits on a clock.
-
-#![allow(dead_code)]
 
 use naivepost::cut_effect_decisions::Candidate;
 use naivepost::decision_audit::{self, Home};
@@ -107,10 +105,6 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s1_tool_argument_home_states_
         "an argument is the model's own statement: there is nothing in it for the model to react to"
     );
     assert_eq!(Home::ToolArgument.scope(), "one item");
-    assert!(
-        Home::ToolArgument.model_sees_it(),
-        "it is the model's own words"
-    );
 
     // The arguments the program runs ARE the model's: `add_segment` receives the seconds it asked with,
     // unedited, and the segment it makes carries the model's reason verbatim.
@@ -253,10 +247,6 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s3_finish_answer_home_says_wh
 /// loud which home its silence came from.
 #[test]
 fn sec_12_decisions_1_the_five_homes_of_a_decision_s4_walk_back_is_audited_and_never_shown() {
-    assert!(
-        !Home::WalkBack.model_sees_it(),
-        "this is the row that is deliberately unseen"
-    );
     assert!(!decision_audit::change_is_announced(Home::WalkBack));
 
     // Admitted: the walk places from real word edges, so every move is inside the bound and the result is

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::exchanges::RunLog;
 use crate::run::{Run, RunBar, Snapshot, Step};
-use crate::services::{Kind, UNLOAD_IS_BEST_EFFORT, UNLOAD_TIMEOUT};
+use crate::services::Kind;
 
 /// S3: how often a paused run re-asks whether it may go on. §10 gives it no `P.` id (only prose), so it takes the bare `machine.` prefix, like `machine.jpegQuality`.
 pub const CHECKPOINT_POLL: Duration = Duration::from_millis(200);
@@ -298,11 +298,6 @@ pub fn end_run(bar: &mut RunBar) -> EndRun {
     }
 }
 
-/// Whether the unload [`end_run`] asks for is the bounded best-effort one §1 describes (20 s, quiet, never failing the run); for a test.
-pub fn audio_unload_is_bounded() -> (Duration, bool) {
-    (UNLOAD_TIMEOUT, UNLOAD_IS_BEST_EFFORT)
-}
-
 /// What stands between the parts of one track's status: the stage, the task, the step inside it.
 pub const PART_JOIN: &str = " \u{b7} ";
 
@@ -379,8 +374,9 @@ mod tests {
         let end = end_run(&mut bar);
         assert_eq!(end.audio_unload, Kind::UnloadAll);
         assert!(bar.running.is_none());
-        let (dur, best) = audio_unload_is_bounded();
-        assert_eq!(dur.as_secs(), 20);
-        assert!(best);
+        assert_eq!(
+            crate::services::timeout_for(Kind::UnloadAll),
+            Some(std::time::Duration::from_secs(20))
+        );
     }
 }

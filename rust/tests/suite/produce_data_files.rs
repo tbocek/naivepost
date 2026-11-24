@@ -44,7 +44,9 @@ fn sec_08_produce_3_data_s2_the_working_cue_sheet_is_not_the_sidecar() {
     // §3 lists `clips/final.srt` *and* the sidecars beside the video. They are two files: this is the
     // cue sheet on the produced clock while the clips are still separate; that is what a player and
     // the `<video>` tag read afterwards.
-    let working = data::scratch_srt(&tree);
+    let working = tree
+        .clips_dir()
+        .join(naivepost::produce_render::final_srt_name());
     assert_eq!(working, tree.clips_dir().join("final.srt"));
     assert_ne!(
         working,
@@ -95,11 +97,14 @@ fn sec_08_produce_3_data_s5_resolve_names_only_the_single_files() {
     assert_eq!(data::resolve(&tree, "final[.<code>].srt"), None);
     assert_eq!(
         data::resolve(&tree, "clips/final.srt"),
-        Some(data::scratch_srt(&tree))
+        Some(
+            tree.clips_dir()
+                .join(naivepost::produce_render::final_srt_name())
+        )
     );
     assert_eq!(
         data::resolve(&tree, "clips/concat.txt"),
-        Some(data::concat_path(&tree))
+        Some(tree.clips_dir().join("concat.txt"))
     );
     assert_eq!(
         data::resolve(&tree, "final.stamp"),

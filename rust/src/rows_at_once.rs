@@ -14,7 +14,7 @@ const POLL: Duration = Duration::from_millis(100);
 
 /// What a stage of rows came to.
 pub enum Walked {
-    Done { ran: usize, skipped: usize },
+    Done { ran: usize },
     Stopped { ran: usize, left: usize },
     Failed(String),
 }
@@ -44,12 +44,7 @@ fn independent(task: &Task) -> bool {
 
 /// Do two or more independent rows to run start at `index`? Asks no server, so the walk asks the slots at most once a stage.
 pub fn starts_run(stage: &Stage, index: usize) -> bool {
-    run_end(stage, index) > index
-        && stage.tasks[index..run_end(stage, index)]
-            .iter()
-            .filter(|task| !task.already_done)
-            .count()
-            >= 2
+    run_end(stage, index) > index && run_end(stage, index) - index >= 2
 }
 
 fn run_end(stage: &Stage, index: usize) -> usize {
@@ -164,15 +159,8 @@ pub fn walk(
         stage.name
     ));
 
-    let rows: Vec<usize> = range
-        .clone()
-        .filter(|row| !stage.tasks[*row].already_done)
-        .collect();
-    let skipped = total - rows.len();
-    let mut finished = skipped;
-    for _ in 0..skipped {
-        queue.take(stage.track);
-    }
+    let rows: Vec<usize> = range.clone().collect();
+    let mut finished = 0;
     let next = AtomicUsize::new(0);
     let hold = AtomicBool::new(false);
     let leave = AtomicBool::new(false);
@@ -295,8 +283,8 @@ pub fn walk(
     if finished < total || stopped() {
         return Walked::Stopped {
             ran,
-            left: total - ran - skipped,
+            left: total - ran,
         };
     }
-    Walked::Done { ran, skipped }
+    Walked::Done { ran }
 }

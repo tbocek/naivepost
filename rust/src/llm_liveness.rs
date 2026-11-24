@@ -8,8 +8,6 @@ pub const WHOLE_MINUTES: u64 = 10;
 
 pub const HEARTBEAT_SECONDS: u64 = 60;
 
-pub const POLL_SECONDS: u64 = HEARTBEAT_SECONDS / 4;
-
 pub const TAIL_BYTES: usize = 90;
 
 pub const TAIL_KEPT_BYTES: usize = 360;
@@ -166,11 +164,6 @@ impl Watch {
         self.last_byte = Some(now);
     }
 
-    pub fn answered_at(&mut self, now: u64, text: &str, is_reasoning: bool) {
-        self.byte_arrived(now);
-        self.wrote(text, is_reasoning);
-    }
-
     /// What those bytes turned out to be — the answer, or the reasoning sent alongside it.
     pub fn wrote(&mut self, text: &str, is_reasoning: bool) {
         let (counted, kept) = if is_reasoning {
@@ -272,10 +265,6 @@ impl Watch {
     }
 }
 
-pub fn blame(ran_for: u64, quiet: u64, ever_arrived: bool) -> String {
-    blame_at(ran_for, quiet, ever_arrived, STALL_MINUTES * 60)
-}
-
 pub fn blame_at(ran_for: u64, quiet: u64, ever_arrived: bool, bound_seconds: u64) -> String {
     let stall = duration_spelling(bound_seconds);
     if !ever_arrived {
@@ -296,8 +285,6 @@ pub enum Acquisition {
     Waiting {
         log: String,
     },
-    /// ⏹ ended the wait before a slot came free.
-    Cancelled,
 }
 
 /// One model's slots and who holds them — first come first served.
@@ -413,11 +400,6 @@ impl Gate {
         self.queue.len() < before
     }
 
-    /// Who is queued, front first — the order they will be admitted in.
-    pub fn waiting(&self) -> Vec<String> {
-        self.queue.clone()
-    }
-
     fn waiting_log(&mut self, step: &str) -> String {
         if self.naming_itself(step) {
             return String::new();
@@ -426,10 +408,21 @@ impl Gate {
             // Already said once for this queueing spell; repeating it every poll would bury the log.
             return String::new();
         }
-        let holders = self.held.join(", ");
+        // Named as the steps call themselves: `slot_gate::hold` keys each ask `step#N`, and the number is the queue's,
+        // not the person's (first rewrite: "narrate#41: waiting for … -- busy with publish#40, publish#42").
+        let named = |holder: &str| holder.split('#').next().unwrap_or(holder).to_string();
+        let mut holders: Vec<String> = Vec::new();
+        for holder in &self.held {
+            let name = named(holder);
+            if !holders.contains(&name) {
+                holders.push(name);
+            }
+        }
         format!(
-            ">>> {step}: waiting for {} -- busy with {holders}",
-            self.model
+            ">>> {}: waiting for {} -- busy with {}",
+            named(step),
+            self.model,
+            holders.join(", ")
         )
     }
 

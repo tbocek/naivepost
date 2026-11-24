@@ -95,7 +95,7 @@ Prototype: the Cut page is one editor (`cutEditor`, `cut.go`, 6 874 lines) that 
 ## 6. Generalisations
 
 - **No styles.** The prototype's Style dropdown (Lecture / Gaming) is gone: the User Context says what kind of video this is, and the policy derived from it ([F0.7](03-shell.md#f07-derive-the-editing-policy-new)) picks the flows — P.policy.markingPass (joins / retakes / none), P.policy.cutMode (words / model) and which cut-stage passes run (captionsPass, speedPass, decorationsPass). The rewrite asks no job the context rules out.
-- **Languages** for subtitles become a settings list (code, ISO-639-2 tag, name), not three constants.
+- **Languages** for subtitles become a settings list (code, ISO-639-2 tag, name), not three constants. A translation is asked for, and said, by the list's name ("Polish" for `pl:pol:Polish`); a code nobody names is said as it stands (first rewrite: only the built-in three had names, so a listed language was asked for by its bare code).
 - **Cards** (SVG inserts) stay a folder of files with a declared-inputs convention; the built-ins (the tier board and its badges) are shipped text, written into `assets/` on first use.
 - **Narrator slots** stay four; the number is a constant in code (`NARRATOR_SLOTS`).
 - **Encoder option lists** stay shipped lists in code. The frame-interval stops are gone with the Freq row: frames sit on a fixed 250 ms grid.
@@ -107,7 +107,7 @@ Prototype: the Cut page is one editor (`cutEditor`, `cut.go`, 6 874 lines) that 
 - **Row / camera**: a horizontal timeline band of non-overlapping recordings; a scene names the row its picture comes from.
 - **Lane**: the waveform of one audio track (a recording, or a further track of a capture).
 - **Scene / clip / segment**: a kept stretch `[s, e)` of session time on one row (one thing, three words: *scene* on the Cut page, *clip* in the model's briefs and the render, *segment* in `cut.json`'s `segs` and the code's `Seg`); a *spliced insert* is a card with `s == e` and its own duration; an *overwriting insert* replaces footage seconds.
-- **Cut**: the list of scenes plus effects, aspect, corrections and lanes (`cut/cut.json`).
+- **Cut**: the list of scenes plus effects, aspect, corrections and where each clip from elsewhere is placed (`cut/cut.json`).
 - **Join / seam**: where one kept scene ends and the next begins; in a lecture, also where one recording stopped and the next started (F1.10 "Repair the joins" says *join*; its constants and the `textedit` tools say *seam*; its log lines start "text edit:").
 - **Retake / mark**: a stretch that was said, broken off and said again; marked, never deleted. Every removal the text passes make (F1.9's retakes, F1.10's join repairs, a hand edit of `final.txt`) is a *mark* in `retakes.tsv`.
 - **Effect**: zoom, speed (incl. stop), text, svg, volume, label; spans `[t, t+dur)` of session time.

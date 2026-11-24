@@ -64,20 +64,18 @@ pub(crate) use crate::ui::window_session::{holder_children_named, session_reads,
 
 pub use crate::ui::window_selection::{
     apply_mix, clear_selection, clear_selection_button, drag_held_band, draw_selection,
-    live_form_answer_is_undo, live_form_refused, nudge_held_effect, nudge_selection,
-    press_band_esc, press_edit_effect, press_effect_bar, press_fx_lane, pressed_surface,
-    preview_playhead, preview_volume, remove_effect_at, remove_held_effect, select_surface,
-    selection, selection_gesture, selection_readout, selection_surface, selection_verbs,
-    set_preview_volume,
+    live_form_answer_is_undo, nudge_held_effect, nudge_selection, press_band_esc,
+    press_edit_effect, press_effect_bar, press_fx_lane, pressed_surface, preview_playhead,
+    preview_volume, remove_effect_at, remove_held_effect, select_surface, selection,
+    selection_gesture, selection_readout, selection_surface, selection_verbs, set_preview_volume,
 };
 pub(crate) use crate::ui::window_selection::{
     held_narration, refresh_selection_readout, refresh_verb_buttons,
 };
 
 pub use crate::ui::window_trim_strip::{
-    copy_esc_controller, copy_hand, delete_key_controller, note_place, press_copy, press_lane,
-    press_paste, press_row, press_trim_border, track_strip, trim_gesture, TRACK_REC_END,
-    TRACK_STRIP_PPS,
+    copy_esc_controller, copy_hand, delete_key_controller, note_place, press_copy, press_paste,
+    press_row, press_trim_border, track_strip, trim_gesture, TRACK_REC_END,
 };
 pub(crate) use crate::ui::window_trim_strip::{
     refresh_copy_buttons, wire_copy_esc, wire_delete_keys, wire_track_strip,
@@ -365,6 +363,7 @@ pub fn build_window_at(
         }
     });
 
+    install_own_icons(window.upcast_ref());
     let play = gtk::Button::from_icon_name(run::PLAY_ICON);
     play.set_widget_name("play-button");
     play.add_css_class("suggested-action");
@@ -688,10 +687,6 @@ the Produce settings",
             press_copy as fn(&adw::ApplicationWindow) -> String,
         ),
         ("paste-button", press_paste),
-        (
-            "lane-button",
-            crate::ui::window_trim_strip::press_lane_from_button,
-        ),
     ] {
         if let Some(button) = line_step_button(&window, name) {
             let win = window.clone();
@@ -739,6 +734,7 @@ the Produce settings",
     cut_picture::wire_click(&window);
     crate::ui::cut_preview_frame::install_draw(&window);
     crate::ui::cut_suggest_land::install(newest_review_cut, |window, landed| {
+        let landed = &crate::ui::window_history_zoom::folds_synced(landed);
         publish_cut(landed);
         // note_change before suggested: Revert then keeps the model's work and drops only hand edits after it.
         cut_history(window).borrow_mut().note_change(landed);
@@ -904,8 +900,8 @@ fn save_held_narration(held: &narration::Narration, tree: &crate::layout::Tree) 
 }
 
 pub use crate::ui::window_policy::{
-    built_window, derive_policy, live_session_policy, main_window, policy_is_current,
-    set_policy_sender_for_tests, set_session_context,
+    built_window, derive_policy, live_session_policy, main_window, set_policy_sender_for_tests,
+    set_session_context,
 };
 pub(crate) use crate::ui::window_policy::{user_context, wire_settings};
 
@@ -913,7 +909,7 @@ pub(crate) type LineStates =
     std::cell::RefCell<Vec<Rc<std::cell::RefCell<(cut_line::LinePos, cut_line::LineWriter)>>>>;
 
 pub use crate::ui::window_line_step::{
-    arrow_steps, flush_line_on_close, line_key_controller, line_position, line_root,
+    arrow_steps, flush_line_on_close, line_key, line_key_controller, line_position, line_root,
     line_step_button, place_line_press, set_line_position, space_toggles, step_frames_of, Step,
     NO_RECORDING_STATUS,
 };
@@ -952,7 +948,7 @@ pub use crate::ui::cut_view::{band_clip_boxes_for_test, strip_clip_boxes_for_tes
 
 pub use crate::ui::window_insert::{
     close_insert_form, insert_chosen_with_length, insert_open, land_insert_form, press_insert,
-    press_insert_esc, visible_insert_form,
+    press_insert_esc,
 };
 pub(crate) use crate::ui::window_insert::{
     press_insert_from_button, refresh_insert_button, save_insert_cut,
@@ -960,14 +956,13 @@ pub(crate) use crate::ui::window_insert::{
 
 pub const STRIP_HEIGHT: i32 = crate::ui::cut_trim_press::STRIP_H as i32;
 
-/// F2.8 S1: placeholder strip width; at [`TRACK_STRIP_PPS`] 480 px covers two minutes, keeping the first ticks and the clips on screen.
+/// F2.8 S1: placeholder strip width; at [`crate::cut_screen::ZOOM_AT_OPEN`] 480 px covers two minutes, keeping the first ticks and the clips on screen.
 pub const STRIP_WIDTH: i32 = 480;
 
 pub(crate) use crate::ui::window_narrate::live_project;
 pub use crate::ui::window_narrate::{
-    narrate_pulsed, narrate_script_loaded, narrate_session_tree, narrate_stage, narrate_stages,
-    narrate_wrote, press_narrate_run, refuse_narrate_run, set_narrate_script,
-    set_narrate_script_slow, set_status_line,
+    narrate_session_tree, narrate_stage, narrate_wrote, press_narrate_run, pull_half_typed,
+    refuse_narrate_run, set_narrate_script, set_narrate_script_slow, set_status_line,
 };
 
 fn wire_review_cuts(button: &gtk::Button, window: &adw::ApplicationWindow) {
@@ -984,7 +979,7 @@ pub use crate::ui::window_logs::{
 };
 
 pub use crate::ui::window_history_zoom::{
-    close_zoom_form, history_key_controller, land_zoom_form, note_edit, press_clear_cut,
+    close_zoom_form, history_key, history_key_controller, land_zoom_form, press_clear_cut,
     press_revert, press_undo, press_wave, press_zoom, press_zoom_esc, reopen_history_on,
     zoom_gesture,
 };
@@ -996,7 +991,15 @@ pub(crate) use crate::ui::window_history_zoom::{
 
 struct CutPreviewSlot(adw::ApplicationWindow);
 
+/// Is `window` still one of the app's? A closed window leaves the application, and every per-window tick stops on it.
+pub fn window_alive(window: &adw::ApplicationWindow) -> bool {
+    window.application().is_some()
+}
+
 impl cut_play_leg::CutPreviewPage for CutPreviewSlot {
+    fn alive(&self) -> bool {
+        window_alive(&self.0)
+    }
     fn cut_only(&self) -> bool {
         preview_player().cut_only
     }
@@ -1061,13 +1064,12 @@ pub use crate::ui::window_doors::{
     running_step, save_button, save_tooltip, session_handle, session_sources, set_marking_pass,
     state, stop_button, tab_button, tab_dimmed, tab_info_button, tab_info_parts, tab_tooltip,
 };
+pub use crate::ui::window_doors::{cut_page_shown, switch_latch, view_stack};
 pub(crate) use crate::ui::window_doors::{find_switcher, find_widget_by_name};
-pub use crate::ui::window_doors::{switch_latch, view_stack};
 
 pub use crate::ui::window_project::{
     add_chooser_shown_count, add_files, last_ask, last_open_ask_for_test, name_chosen,
-    new_project_confirm, new_project_dialog, open_folder, open_from, reset_add_chooser_shown,
-    OPEN_STOP_FIRST,
+    new_project_confirm, new_project_dialog, new_question, open_folder, open_from, OPEN_STOP_FIRST,
 };
 pub(crate) use crate::ui::window_project::{
     remember_opened, wire_add, wire_new, wire_open, wire_rescan, NEW_TIP, OPEN_TIP, RESCAN_TIP,
@@ -1080,6 +1082,22 @@ pub use crate::ui::window_preview::newest_review_cut;
 pub use crate::ui::window_preview::{
     play_cut_button, play_recording_button, press_play_cut, press_play_recording,
     press_review_cuts, preview_player, preview_volume_scale, publish_preview_transport,
-    register_preview_player_slot, review_cut_segs, review_cut_segs_count, review_cut_shift,
-    review_cuts_button, review_lanes, seed_review_cut, set_playhead, set_preview_state,
+    register_preview_player_slot, review_cut_segs, review_cut_segs_count, review_cuts_button,
+    seed_review_cut, set_playhead, set_preview_state,
 };
+
+thread_local! {
+    static OWN_ICONS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The app's own button icons ([`crate::icons::own_icons_dir`]) on the display's icon search path, once: the run bar's
+/// ▶ with a cog is found by name like any theme icon, and coloured by the theme.
+pub fn install_own_icons(widget: &gtk::Widget) {
+    if OWN_ICONS.with(std::cell::Cell::get) {
+        return;
+    }
+    if let Some(dir) = crate::icons::own_icons_dir() {
+        gtk::IconTheme::for_display(&widget.display()).add_search_path(dir);
+        OWN_ICONS.with(|done| done.set(true));
+    }
+}

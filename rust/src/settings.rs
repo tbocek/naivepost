@@ -88,15 +88,6 @@ impl Paths {
     }
 }
 
-/// The remembered project list: a session folder and the project file last open in it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectRef {
-    /// `PROJECT_<n>_ROOT`.
-    pub root: String,
-    /// `PROJECT_<n>_FILE`.
-    pub file: String,
-}
-
 /// The endpoints, the local tools and the remembered state, as `llm.conf` holds them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Conf {
@@ -178,11 +169,6 @@ impl Conf {
 
     pub fn key_names() -> Vec<&'static str> {
         Self::KEYS.iter().map(|(key, _)| *key).collect()
-    }
-
-    /// The remembered projects, ordered by folder — the order `PROJECT_<n>` is numbered in.
-    pub fn projects(&self) -> Vec<ProjectRef> {
-        remembered(&self.projects)
     }
 
     /// The remembered projects, as numbered pairs (§7).
@@ -488,17 +474,6 @@ pub const RETIRED_SLOT_KEYS: [&str; 7] = [
     "SD_SLOTS",
 ];
 
-pub fn remembered(projects: &BTreeMap<String, String>) -> Vec<ProjectRef> {
-    projects
-        .iter()
-        .filter(|(root, file)| !root.is_empty() && !file.is_empty())
-        .map(|(root, file)| ProjectRef {
-            root: root.clone(),
-            file: file.clone(),
-        })
-        .collect()
-}
-
 pub const DEFAULTED_WHEN_CLEARED: [&str; 5] = [
     "AUDIOCPP_VOICES",
     "AUDIOCPP_ASR_MODEL",
@@ -563,16 +538,6 @@ pub fn write_prompt(paths: &Paths, key: &str, text: &str, shipped: &str) -> Resu
     write_mode(&paths.prompts_dir(), 0o700)?;
     write_bytes(&paths.prompt_file(key), text.as_bytes(), 0o600)?;
     Ok(true)
-}
-
-/// The edited text, or `None` meaning "use the shipped text".
-pub fn read_prompt(paths: &Paths, key: &str) -> Result<Option<String>, String> {
-    let path = paths.prompt_file(key);
-    match fs::read_to_string(&path) {
-        Ok(text) => Ok(Some(text)),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(format!("{}: {err}", path.display())),
-    }
 }
 
 /// A prompt key is a file name under `prompts/`, so it may not climb out of that folder.
@@ -676,28 +641,6 @@ pub(crate) fn seconds_for(wait: std::time::Duration) -> String {
     }
 }
 
-pub fn resolve<'a>(
-    dialog: Option<&'a str>,
-    conf: Option<&'a str>,
-    legacy: Option<&'a str>,
-    default: &'a str,
-) -> &'a str {
-    [dialog, conf, legacy]
-        .into_iter()
-        .flatten()
-        .find(|v| !v.is_empty())
-        .unwrap_or(default)
-}
-
-pub fn audio_url(
-    dialog: Option<&str>,
-    tts_url_env: Option<&str>,
-    conf: Option<&str>,
-    default: &str,
-) -> String {
-    resolve(dialog, tts_url_env, conf, default).to_string()
-}
-
 pub fn wants_desktop_file(exe: &Path, flatpak: bool, build_cache: bool) -> bool {
     if flatpak || build_cache {
         return false;
@@ -763,7 +706,30 @@ fn write_bytes(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|err| format!("{}: {err}", parent.display()))?;
     }
-    fs::write(path, bytes).map_err(|err| format!("{}: {err}", path.display()))?;
-    fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode))
-        .map_err(|err| format!("{}: {err}", path.display()))
+    // Atomic: the bytes go to a sibling made with the file's own mode, then take its name in one step, so a crash or
+    // a full disk mid-write leaves the old settings whole, and a key is never on disk at a wider mode (first
+    // rewrite: written in place, then chmod-ed).
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let part = path.with_file_name(format!("{name}.part"));
+    let written = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(mode)
+            .open(&part)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::set_permissions(&part, std::os::unix::fs::PermissionsExt::from_mode(mode))?;
+        fs::rename(&part, path)
+    })();
+    written.map_err(|err| {
+        let _ = fs::remove_file(&part);
+        format!("{}: {err}", path.display())
+    })
 }

@@ -125,12 +125,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s2_the_
     extend(&mut second, &speaks(1, 92.0, 6.0, 7.0, 4)); // two real voices in window 1
 
     let windows = [first.as_slice(), second.as_slice()];
-    assert_eq!(
-        diarize::voices(&first),
-        1,
-        "the 2 s slot does not count as a voice"
-    );
-    assert_eq!(diarize::voices(&second), 2);
+    // The 2 s slot does not count as a voice, so the window with two real voices is the anchor.
     assert_eq!(diarize::pick_window(&windows), Some(1));
 
     // Nothing anywhere long enough to anchor on: no window, and the caller logs it.
@@ -151,8 +146,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s2_a_ti
     extend(&mut broad, &speaks(1, 92.0, 8.0, 4.0, 2));
 
     let windows = [thin.as_slice(), broad.as_slice()];
-    assert_eq!(diarize::voices(&thin), 2);
-    assert_eq!(diarize::voices(&broad), 2);
     assert_eq!(
         diarize::pick_window(&windows),
         Some(1),
@@ -289,14 +282,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s4_ever
         (place.last().unwrap().1 - 600.0).abs() < 1e-9,
         "the tail of the recording must be placed too: {place:?}"
     );
-
-    // Where an answer's sample lands inside its own window — the number the caller subtracts before
-    // asking which anchor block that is.
-    let first = diarize::Placement {
-        from: place[0].0,
-        to: place[0].1,
-    };
-    assert!((first.within(3 * SAMPLE_RATE) - 3.0).abs() < 1e-9);
 }
 
 // --- S5: slots are claimed one-to-one by anchor overlap ------------------------------------------

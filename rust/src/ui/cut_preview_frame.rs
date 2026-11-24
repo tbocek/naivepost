@@ -285,12 +285,46 @@ pub fn observe(frame: &Frame, live: Option<f64>) -> Observed {
     Observed {
         held: fx_lane::paused_scene(&frame.cut.fx, frame.t, frame.held, frame.drawing_box),
         titles: fx_lane::playing_scene(&frame.cut.fx, frame.t),
-        camera: fx_zoom::camera_at(&frame.cut.fx, at),
+        // §9: only the zooms the scene under `at` carries, as the render's clip there (paused and playing alike).
+        camera: crate::effect_overlap::camera_shown(&frame.cut, at),
     }
 }
 
 /// The rectangle the camera keeps, in px of the fitted box; §2 dims everything outside. A camera is a fraction OF THE FOOTAGE ([`fx_zoom::Camera`]: `hf`, `cx`/`cy`), converted like [`crate::fx_text::Box_::to_px`], so `fit` ([`fit_size`]) is carried in. A rect falling outside is clamped.
 pub fn camera_rect_px(camera: &Camera, fit: (f64, f64)) -> (f64, f64, f64, f64) {
+    camera_rect_px_shaped(camera, fit, output_aspect())
+}
+
+/// The output's shape, width over height, when the cut has one of its own; `None` for the recording's (§06 §4).
+fn output_aspect() -> Option<f64> {
+    let aspect = crate::ui::window::newest_review_cut().aspect;
+    if aspect.is_empty() || aspect == crate::fx_aspect::SOURCE {
+        return None;
+    }
+    // The ratio itself: the box is measured on any picture, and compared with the real one beside it.
+    let (w, h) = crate::render_fx::frame_box(&aspect, 1600, 1600);
+    (h > 0).then(|| f64::from(w) / f64::from(h))
+}
+
+/// [`camera_rect_px`] with the output's shape: where it is not the picture's, the zoom's window is the output's shape on
+/// the picture, as the render frames it ([`crate::render_fx::window_on_picture`]), moving there from the whole picture as
+/// the zoom deepens. The same rule as the render, so the preview shows what the finished short will (§06 §4, answer A).
+pub fn camera_rect_px_shaped(
+    camera: &Camera,
+    fit: (f64, f64),
+    out_a: Option<f64>,
+) -> (f64, f64, f64, f64) {
+    if let Some(out_a) = out_a.filter(|a| fit.1 > 0.0 && (a - fit.0 / fit.1).abs() > 1e-3) {
+        let (x, y, w, h) =
+            crate::render_fx::window_on_picture(camera.cx, camera.cy, camera.hf, fit, out_a);
+        let k = crate::render_fx::shaped_weight(camera.hf);
+        return (
+            k * x,
+            k * y,
+            (fit.0 + k * (w - fit.0)).max(1.0),
+            (fit.1 + k * (h - fit.1)).max(1.0),
+        );
+    }
     let share = camera.hf.min(1.0);
     let w = share * fit.0;
     let h = share * fit.1;
@@ -320,12 +354,10 @@ pub fn stop_px(fx: &[crate::cut::Fx], at: f64, fit: (f64, f64)) -> Option<(f64, 
         .then(|| camera_rect_px(&fx_zoom::camera_at(fx, at), fit))
 }
 
-/// The kinds contributing the playing mask: only a zoom's ([`fx_lane::mask_only_while_playing`]), in [`fx_lane::MENU_ORDER`]. Test-only; the painter uses [`playing_mask_px`].
-pub fn mask_kinds_for_test() -> Vec<cut::EffectKind> {
-    fx_lane::MENU_ORDER
-        .into_iter()
-        .filter(|kind| fx_lane::mask_only_while_playing(*kind))
-        .collect()
+/// The painters' door to [`stop_px`]: a stop's still on this cut at `at`, framed by the camera the scene under `at`
+/// shows (§9, [`crate::effect_overlap::drawn_at`]), the same one as the mask.
+pub fn stop_box(cut: &Cut, at: f64, fit: (f64, f64)) -> Option<(f64, f64, f64, f64)> {
+    stop_px(&crate::effect_overlap::drawn_at(cut, at), at, fit)
 }
 
 /// The black the playing frame lays over what the finished frame hides: outside the rect a gliding camera travels to.
@@ -381,7 +413,7 @@ pub fn paint(cr: &cairo::Context, frame: &Frame, seen: &Observed) {
 pub fn paint_paused(cr: &cairo::Context, frame: &Frame, seen: &Observed) {
     let fit = frame.fit;
     let (x, y, w, h) = camera_rect_px(&seen.camera, fit);
-    if let Some(still) = stop_px(&frame.cut.fx, frame.t, fit) {
+    if let Some(still) = stop_box(&frame.cut, frame.t, fit) {
         paint_still(cr, still, crate::ui::cut_picture::frame_shown().as_deref());
     }
     // §F3.4 S5's snap lines are shown while a caption box is dragged, asked via `fx_text::snap_lines_px`, under the overlays.
@@ -447,7 +479,7 @@ pub fn paint_still(
 
 /// The playing half: the mask over what the finished frame hides (none at the settled framing). PUBLIC so `snapshot_preview` can paint a stop's still and caption (§2 playing half) on its own surface.
 pub fn paint_playing(cr: &cairo::Context, frame: &Frame, seen: &Observed) {
-    if let Some(still) = stop_px(&frame.cut.fx, frame.t, frame.fit) {
+    if let Some(still) = stop_box(&frame.cut, frame.t, frame.fit) {
         // A stop's still is drawn even when nothing is hidden (§2), via [`stop_px`]; ink first, then a solid outline (a dash would mean "unfinished").
         paint_still(cr, still, crate::ui::cut_picture::frame_shown().as_deref());
         draw_box_outline(cr, still, false, [1.0, 1.0, 1.0], 1.0);

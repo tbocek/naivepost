@@ -15,12 +15,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use crate::common;
+use crate::common::params;
 use common::temp_dir_tagged;
 use naivepost::layout::Tree;
 use naivepost::project::{MarkingPass, Origin, Project, Source};
 use naivepost::settings::{self, Conf, Paths};
 use naivepost::textfmt::{self, FrameEvent, Line, Retake};
-use naivepost::{fix_transcripts, params, run, run_stages};
+use naivepost::{fix_transcripts, run, run_stages};
 
 /// The env and the working folder belong to the PROCESS and cargo runs these tests as threads, so the
 /// tests that move them take them one at a time and put them back before asserting.
@@ -80,12 +81,6 @@ impl Fake {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
-
-    /// How many asks arrived, without waiting.
-    #[allow(dead_code)]
-    fn count(&self) -> usize {
-        self.asks.lock().expect("the record lock").len()
-    }
 }
 
 /// The §3 patience ladder divided by 1000 (5 s → 5 ms). A walk that dials a server which never answers
@@ -101,9 +96,6 @@ fn scale_the_waits() {
 /// events for the deck, and a settings folder naming its own fake LLM.
 struct Scene {
     root: PathBuf,
-    /// The scene's own settings folder, kept so a test could re-point the conf if it needed to.
-    #[allow(dead_code)]
-    paths: Paths,
     tree: Tree,
 }
 
@@ -138,6 +130,7 @@ impl Scene {
                     sound_off: false,
                     sound_from: Vec::new(),
                     group: String::new(),
+                    clip: false,
                 },
                 Source {
                     path: format!("project:sources/{AUDIO}"),
@@ -148,6 +141,7 @@ impl Scene {
                     sound_off: false,
                     sound_from: Vec::new(),
                     group: String::new(),
+                    clip: false,
                 },
             ],
             ..Project::default()
@@ -178,8 +172,8 @@ impl Scene {
                 text: "the speaker writes".to_string(),
             },
         ];
-        textfmt::write_events(&events, &tree.events_tsv(DECK)).expect("events.tsv");
-        Scene { root, paths, tree }
+        crate::common::write_events(&events, &tree.events_tsv(DECK)).expect("events.tsv");
+        Scene { root, tree }
     }
 
     /// Name the microphone the narrator's row: its words go to `commentary.fixed.tsv` (S4) and its lane
@@ -730,5 +724,144 @@ fn f1_8_a_silent_recording_owes_the_fixer_nothing() {
     assert!(
         owes_the_fixer(&tree, &source),
         "words, and no fixed file yet"
+    );
+}
+
+// ---- §09 §2 S8: a server that gives the fixer no answer ---------------------------------------
+
+/// A fake LLM that answers every request 503, counting the chat asks: a server up enough to refuse, not to answer.
+fn refusing_server() -> (String, std::sync::Arc<AtomicUsize>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+    let port = listener.local_addr().expect("an address").port();
+    let asks = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = asks.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let counted = counted.clone();
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream.try_clone().expect("a second handle"));
+                let mut length = 0usize;
+                let mut chat = false;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    chat = chat || line.starts_with("POST") && line.contains("chat/completions");
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap_or(0);
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut body = vec![0u8; length];
+                let _ = reader.read_exact(&mut body);
+                if chat {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                }
+                let _ = stream.write_all(
+                    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            });
+        }
+    });
+    (format!("http://127.0.0.1:{port}"), asks)
+}
+
+/// §09 §2 S8 on the per-recording rows: a block no answer reached keeps its heard text and ends the recording's
+/// asks, one line says the server's fault, and nothing is filed, so the next run asks again. First rewrite: the wire
+/// error went back to the model as an unreadable answer, so every try of every block dialled the dead server (here 2
+/// tries × 2 blocks × 2 recordings, each with its retry), and the log said the fixer's answer "was refused".
+#[test]
+fn f1_8_s3_a_server_with_no_answer_is_asked_once_a_recording_and_nothing_is_filed() {
+    let (url, asks) = refusing_server();
+    let scene = Scene::new(30, &url);
+    let (_, log) = walk(&scene);
+    // One ask a recording, each with §3's one retry for a 5xx: four requests, where the first rewrite made sixteen.
+    assert_eq!(asks.load(Ordering::SeqCst), 4, "{log:#?}");
+    let said: Vec<&String> = log
+        .iter()
+        .filter(|line| line.contains("the fix got no answer"))
+        .collect();
+    assert_eq!(said.len(), 2, "one line a recording: {log:#?}");
+    assert!(
+        said[0].contains("fix call to qwen-text"),
+        "the sentence names the model: {}",
+        said[0]
+    );
+    assert!(
+        !log.iter().any(|line| line.contains("was refused")),
+        "the server's fault is not the model's refusal: {log:#?}"
+    );
+    let filed = std::fs::read_dir(
+        scene
+            .tree
+            .dir()
+            .join("cache/llm")
+            .join(fix_transcripts::FIX_STEP),
+    )
+    .map(|entries| entries.count())
+    .unwrap_or(0);
+    assert_eq!(filed, 0, "a block no answer reached is not filed");
+    let deck = scene.fixed(DECK);
+    assert!(
+        deck.iter()
+            .all(|line| line.text.starts_with("asr heard line")),
+        "the text stays as heard: {deck:?}"
+    );
+}
+
+/// The session-wide walk keeps the same rule: a block no answer reached is not filed, and the recording's later
+/// blocks are not asked. First rewrite: this walk filed every block's heard text as its fix, so a later run with the
+/// server back replayed the unfixed text and never asked.
+#[test]
+fn f1_8_s3_the_session_walk_files_nothing_no_answer_reached() {
+    let _guard = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let scene = Scene::new(30, "http://127.0.0.1:9");
+    let project = scene.project();
+    let sources = naivepost::fix_session::placed_sources(&project);
+    let mut asked = 0usize;
+    let outcome = fix_transcripts::run(
+        &scene.tree,
+        &sources,
+        "",
+        MarkingPass::None,
+        "",
+        |_| {
+            asked += 1;
+            Ok(vec![fix_transcripts::Reply::Unreached(
+                "fix call to qwen-text: llm (http://127.0.0.1:9) is not answering".to_string(),
+            )])
+        },
+        || Ok(Vec::new()),
+    )
+    .expect("the walk still writes the timeline");
+    assert_eq!(asked, 2, "one ask a recording, none for its later blocks");
+    let filed = std::fs::read_dir(
+        scene
+            .tree
+            .dir()
+            .join("cache/llm")
+            .join(fix_transcripts::FIX_STEP),
+    )
+    .map(|entries| entries.count())
+    .unwrap_or(0);
+    assert_eq!(
+        filed, 0,
+        "nothing no answer reached is filed: {:?}",
+        outcome.logs
+    );
+    assert_eq!(
+        outcome
+            .logs
+            .iter()
+            .filter(|line| line.contains("the fix got no answer"))
+            .count(),
+        2,
+        "{:?}",
+        outcome.logs
     );
 }

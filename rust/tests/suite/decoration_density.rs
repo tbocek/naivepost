@@ -9,8 +9,8 @@
 
 use std::path::Path;
 
+use crate::common::params::{self, Family};
 use naivepost::cut_effects_pass::{self as fx};
-use naivepost::params::{self, Family};
 use naivepost::prompts;
 
 /// The shipped effects prompt, read from the spec tree.
@@ -48,7 +48,7 @@ fn p_policy_decorationdensity_three_or_four_per_five_minutes() {
 fn p_policy_decorationdensity_the_guide_is_the_shipped_effects_prompt() {
     let shipped = shipped_effects();
     assert!(
-        shipped.contains("Few and deliberate: three or four across five minutes of finished video"),
+        shipped.contains("At most three or four across five minutes of finished video"),
         "the shipped prompt no longer says the default §10 records"
     );
     // And the clause the code quotes is in there verbatim, so neither can move alone.
@@ -104,7 +104,7 @@ fn p_policy_decorationdensity_the_cap_not_the_guide_bounds_a_reply() {
 fn p_policy_decorationdensity_the_context_outranks_the_default() {
     let shipped = shipped_effects();
     assert!(
-        shipped.contains("the USER CONTEXT outranks it"),
+        shipped.contains("The USER CONTEXT outranks this"),
         "prompt changed shape"
     );
     assert!(
@@ -133,7 +133,7 @@ fn p_policy_decorationdensity_row_points_at_the_prompt_clause() {
         .into_iter()
         .chain(params::cut())
         .chain(params::effects())
-        .chain(naivepost::params_narrate::rows())
+        .chain(crate::common::params_narrate::rows())
         .chain(params::produce())
         .filter(|row| row.id == "P.policy.decorationDensity")
         .collect::<Vec<_>>();

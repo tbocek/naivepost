@@ -2,7 +2,6 @@
 
 use std::fmt::Display;
 
-use crate::degraded;
 use crate::exchanges::{Message, Part};
 
 pub const BACKOFF_SECONDS: [u64; 5] = [5, 20, 60, 120, 240];
@@ -23,8 +22,20 @@ const DEATH_WORDS: [&str; 7] = [
 
 pub const GONE_REPLY: &str = "is not answering";
 
-/// The two ways `server_leg` says the USER ended a call rather than the server dying.
-const CANCELLED_CASES: [&str; 2] = ["cancelled before sending", "cancelled mid-reply"];
+/// The ways a leg says the USER ended a call rather than the server dying: before it went out, on the wire, or while
+/// it waited for its server or for §3's next try.
+const CANCELLED_CASES: [&str; 3] = [
+    "cancelled before sending",
+    "cancelled mid-reply",
+    "cancelled while waiting",
+];
+
+/// Whether a leg's failure is ⏹ ending the call — before it went out or while it was on the wire — rather than the
+/// server failing: the retry leg spends no patience on it and the step reads it as stopped.
+pub fn stopped_call(error: &str) -> bool {
+    let lower = error.to_lowercase();
+    CANCELLED_CASES.iter().any(|case| lower.contains(case))
+}
 
 /// Whether a `server_leg` failure string is a death rather than a stop dressed in the same words.
 fn leg_says_gone(lower: &str) -> bool {
@@ -58,12 +69,6 @@ pub fn transport_death(error: &str) -> bool {
         || DEATH_CONDITIONS.iter().any(|(word, needs_noun)| {
             contains_word(&lower, word) && (!needs_noun || contains_word(&lower, "connection"))
         })
-}
-
-/// Whether the failure should back off like a dead connection: the transport died, or the body says the box ran
-/// out of device memory. Everything else takes the one short retry.
-pub fn went_away(error: &str, status: Option<u16>, body: &str) -> bool {
-    transport_death(error) || device_failure(status, body)
 }
 
 /// A 5xx naming a device or memory failure. A 4xx never qualifies: that is the request's fault, and no wait
@@ -145,12 +150,12 @@ pub fn wait_spelling(seconds: u64) -> String {
     format!("{seconds} s")
 }
 
-/// §3's line, byte for byte: `!!! <step>: the server went away mid-call (…) -- waiting T and asking again (i of
+/// §3's line, byte for byte: `>>> <step>: the server went away mid-call (…) -- waiting T and asking again (i of
 /// 5)`. ASCII `--` because that is what the spec's bytes hold. `attempt` counts from zero, as the loop sees it;
 /// the log shows one-based, and the total is the ladder's length rather than a literal 5 that could drift.
 pub fn gone_log(step: &str, reason: &str, seconds: u64, attempt: u32) -> String {
     format!(
-        "!!! {step}: the server went away mid-call ({reason}) -- waiting {} and asking again ({} of {})",
+        ">>> {step}: the server went away mid-call ({reason}) -- waiting {} and asking again ({} of {})",
         wait_spelling(seconds),
         attempt + 1,
         BACKOFF_SECONDS.len()
@@ -183,20 +188,18 @@ pub struct Run<T, E> {
     pub last: Option<E>,
 }
 
-impl<T, E> Run<T, E> {
-    /// The lines joined for an assertion message.
-    pub fn joined(&self) -> String {
-        self.logs.join("\n")
-    }
-}
+impl<T, E> Run<T, E> {}
 
-/// Ask until the call answers, the patience runs out, or ⏹ says otherwise.
-pub fn run<T, E: Display>(
+/// [`run`], each line also said through `say` as it happens: a wait is said before it is waited out, not after the
+/// whole ladder (first rewrite: the lines reached the log only once every rung had run, minutes late). A ⏹ that has
+/// landed by the time a failure is read says no wait at all, since none will happen.
+pub fn run_saying<T, E: Display>(
     step: &str,
     call: &mut dyn FnMut() -> Result<T, E>,
     sleep: &dyn Fn(u64) -> bool,
     stopped: &dyn Fn() -> bool,
     died: &dyn Fn(&E) -> bool,
+    say: &dyn Fn(&str),
 ) -> Run<T, E> {
     let mut out = Run {
         answer: None,
@@ -221,13 +224,19 @@ pub fn run<T, E: Display>(
                     // No patience left: the step fails, and says nothing about waiting because it is not.
                     return out;
                 };
+                if stopped() {
+                    out.stopped = true;
+                    return out;
+                }
                 // Only the death branch has a line in §3. The short retry gets one too: a run that pauses two
                 // seconds between two identical requests should say that it did.
-                out.logs.push(if died {
+                let line = if died {
                     gone_log(step, &reason, wait, attempt)
                 } else {
                     waited_log(step, &reason)
-                });
+                };
+                say(&line);
+                out.logs.push(line);
                 if !sleep(wait) || stopped() {
                     out.stopped = true;
                     return out;
@@ -237,34 +246,10 @@ pub fn run<T, E: Display>(
     }
 }
 
-/// Why an answer could not be used, and what the retry does about it. §3 names four repairs — `noAnswer`,
-/// `cutOff`, `thinkAgain` (see [`think_again`]), `retryTurn` (see [`retry_turn`]) — and with tools they become
-/// tool results rather than user turns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Repair {
-    /// The whole reply was reasoning: nothing to parse.
-    NoAnswer,
-    /// The answer stopped at the token ceiling — "unexpected end of JSON", which wants a *shorter* answer.
-    CutOff,
-    /// Anything else the parser objected to, which wants care rather than brevity.
-    Other,
-}
-
 /// The correction for a reply with no answer in it at all: the thinking budget spent and not a word written.
 pub const NO_ANSWER: &str = "you returned no answer at all -- the whole reply was reasoning. \
                              Think briefly, then write the complete JSON: every segment and every effect, \
                              not a sample";
-
-/// The correction for an answer that stopped in the middle — [`degraded::CUTOFF_RETRY`], reused rather than
-/// retyped so one sentence has one home: "Answer again with far fewer items".
-pub fn cut_off_problem(reply: &str, parse_error: &str) -> Option<&'static str> {
-    // An empty reply is no answer, not a truncated one; and an error that is not about a missing tail is a
-    // different complaint.
-    if reply.trim().is_empty() || !parse_error.contains("unexpected end of JSON") {
-        return None;
-    }
-    Some(degraded::CUTOFF_RETRY)
-}
 
 /// The whole reply was reasoning: everything up to `</think>` and nothing after it, or simply no text.
 fn answer_of(reply: &str) -> &str {
@@ -309,20 +294,4 @@ pub fn retry_turn(
         parts: vec![Part::Text(correction)],
     });
     messages
-}
-
-/// The prototype's `jsonReply` order as a decision: is there an answer at all, did it stop in the middle, or is
-/// it simply wrong? `parse_error` is what the JSON parser said (`""` when it parsed), and `None` means the reply
-/// is usable.
-pub fn repair(reply: &str, parse_error: &str) -> Option<(Repair, String)> {
-    if let Some(problem) = no_answer(reply) {
-        return Some((Repair::NoAnswer, problem.to_string()));
-    }
-    if parse_error.is_empty() {
-        return None;
-    }
-    if let Some(problem) = cut_off_problem(reply, parse_error) {
-        return Some((Repair::CutOff, problem.to_string()));
-    }
-    Some((Repair::Other, format!("not valid JSON: {parse_error}")))
 }

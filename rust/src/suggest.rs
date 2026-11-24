@@ -349,21 +349,15 @@ pub fn dead_air_block(max: f64) -> String {
     )
 }
 
-/// The cut request's own MATERIAL: session length, finished length, surviving silence, then the timeline. §8's User Context block and speech rule come first via [`crate::prompt_assembly::user_message`], so this takes no context. §9: with one camera and one recording this is the whole message; richer cuts use `suggest::message_over`.
-pub fn message(session_len: f64, target: f64, dead_air_max: f64, session_txt: &str) -> String {
-    message_over(session_len, target, dead_air_max, session_txt, &[], &[])
-}
-
-/// §9's last paragraph at the cut pass's door: the material with camera rows and heard lanes named above the length, target and dead-air lines ([`crate::effect_overlap::brief_lines`]). A single-camera session gets the byte-identical message. `rows` are the page's **1-based** camera numbers (`camera 1, camera 2`), counted by `crate::cut_cam::row_count`.
+/// §9's last paragraph at the cut pass's door: the material with camera rows named above the length, target and dead-air lines ([`crate::effect_overlap::brief_lines`]). A single-camera session gets the byte-identical message. `rows` are the page's **1-based** camera numbers (`camera 1, camera 2`), counted by `crate::cut_cam::row_count`.
 pub fn message_over(
     session_len: f64,
     target: f64,
     dead_air_max: f64,
     session_txt: &str,
     rows: &[String],
-    lanes: &[String],
 ) -> String {
-    let named: Vec<String> = crate::effect_overlap::brief_lines(rows, lanes)
+    let named: Vec<String> = crate::effect_overlap::brief_lines(rows)
         .into_iter()
         .collect();
     let naming = if named.is_empty() {
@@ -401,13 +395,6 @@ pub fn whole_cut_problems(segs: &[(f64, f64)], target: f64) -> Vec<String> {
     cutpass::cut_problems(&status)
 }
 
-pub fn answer(problems: &[String]) -> String {
-    if problems.is_empty() {
-        return "ok".to_string();
-    }
-    problems.join("; ")
-}
-
 /// A hole the model left closes when no wider than this AND somebody talked in it. `P.eng.seamMaxSeconds`
 pub const SEAM_MAX_SECONDS: f64 = 1.5;
 
@@ -432,6 +419,17 @@ pub fn hole_has_speech(gap: (f64, f64), talked: &[(f64, f64)]) -> bool {
         let padded = (talked.0 - TALK_PAD_SECONDS, talked.1 + TALK_PAD_SECONDS);
         timeline::spans_overlap(padded, gap)
     })
+}
+
+/// Where somebody talked, as [`close_holes`] asks it: the spoken words when the runs know them, else each run from its
+/// first word to its last. First rewrite: always the runs, so every hole inside a recording read as talked in and a
+/// pause the model left out was closed again (review Cut #9).
+pub fn spoken_spans(walk: &Walk) -> &[(f64, f64)] {
+    if walk.words.is_empty() {
+        &walk.talked
+    } else {
+        &walk.words
+    }
 }
 
 /// S3: close the small holes the model left, only where somebody talked; a quiet hole stays open (closing it would join scenes across a silence the speaker made).
@@ -464,13 +462,9 @@ fn coalesced_sorted(segs: &[(f64, f64)]) -> Vec<(f64, f64)> {
     sorted
 }
 
-/// S3: move one stamped edge onto the best candidate near it. The loop is here because [`decisions::choose_edge`] takes ONE `moves_outward` flag for all candidates. Outward (earlier for a start, later for an end) is preferred (§05) as it keeps more footage. No candidate inside the tolerance leaves the stamp.
-pub fn snap_edge(candidates: &[(f64, Candidate)], stamp: f64, outward_is_earlier: bool) -> f64 {
-    snap_edge_among(candidates, stamp, outward_is_earlier, &[])
-}
-
-/// [`snap_edge`], never across a spoken word: a candidate with a word between it and the stamp (the word's
-/// middle strictly between the two) is no candidate. An edge is moved inside the pause it stands in; carried
+/// S3: move one stamped edge onto the best candidate near it, outward judged per candidate. Outward (earlier for a start, later for an end) is preferred (§05) as
+/// it keeps more footage. No candidate inside the tolerance leaves the stamp. Never across a spoken word: a candidate
+/// with a word between it and the stamp (the word's middle strictly between the two) is no candidate. An edge is moved inside the pause it stands in; carried
 /// over a word it changes what is said. 10-htlc, 2026-11-13: a cut placed after "…ihrer Bitcoins zurück." (891.66)
 /// was snapped onto the middle of the pause before "ihrer" (889.73), and the three words were gone.
 pub fn snap_edge_among(
@@ -526,6 +520,8 @@ pub fn effects_line(count: usize) -> String {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Applied {
     pub segs: Vec<(f64, f64)>,
+    /// The cards of the cut the press read, handed back untouched and counted in the walk's account. The landing
+    /// (`ui::cut_suggest_land::suggested_cut`) takes the cards from the cut it lands onto, so none lands from here.
     pub kept_inserts: Vec<Seg>,
     pub effects: Vec<Fx>,
     pub log: Vec<String>,
@@ -540,7 +536,7 @@ fn walk_account(segs: usize, inserts: usize, total: f64) -> String {
     )
 }
 
-/// Whether this [`Walk`] may happen unseen (§1 fourth row). **Mechanical**: edge moves are bounded by [`decisions::SNAP_TOLERANCE_SECONDS`] (`P.policy.snapToleranceSeconds`) via [`snap_edge`]. **Explainable in one sentence**: [`walk_account`]. **Visible afterwards**: the materialisation (word edges, silence midpoints or marks) must be present. Not fed back to the model ([`decision_audit::Home::WalkBack`]).
+/// Whether this [`Walk`] may happen unseen (§1 fourth row). **Mechanical**: edge moves are bounded by [`decisions::SNAP_TOLERANCE_SECONDS`] (`P.policy.snapToleranceSeconds`) via [`snap_edge_among`]. **Explainable in one sentence**: [`walk_account`]. **Visible afterwards**: the materialisation (word edges, silence midpoints or marks) must be present. Not fed back to the model ([`decision_audit::Home::WalkBack`]).
 pub fn walk_back_audit(walk: &Walk) -> Result<&'static str, String> {
     // An edge travels no further than the tolerance to reach a word edge.
     let mechanical = decisions::SNAP_TOLERANCE_SECONDS > 0.0;
@@ -631,7 +627,7 @@ pub struct Walked {
 
 /// §12 §4's fourth bullet as one function: hole closing, edge snapping, mark removal, dead-air removal, coalescing, in that order. Shared by [`apply`] (adds the audit gate and effect clamp) and [`crate::cut_suggest_words_run::run_words`], so words-mode replies get the same walk and [`walk_report`]. Edge moves are bounded ([`decisions::SNAP_TOLERANCE_SECONDS`]), holes close only where [`hole_has_speech`], a snap crossing its own segment keeps the stamp.
 pub fn walk_back_spans(segs: &[(f64, f64)], walk: &Walk) -> Walked {
-    let closed = close_holes(segs, &walk.talked, SEAM_MAX_SECONDS);
+    let closed = close_holes(segs, spoken_spans(walk), SEAM_MAX_SECONDS);
     let snapped: Vec<(f64, f64)> = closed
         .iter()
         .map(|(from, to)| {
@@ -645,12 +641,14 @@ pub fn walk_back_spans(segs: &[(f64, f64)], walk: &Walk) -> Walked {
             }
         })
         .collect();
-    // One count per step: an edge landing where it started is not a move; a mark over gone footage is not a removal.
+    // One count per EDGE: a stretch whose start and end both snapped moved two (first rewrite: it counted the
+    // stretch once, so "N edge(s) moved" was a count of stretches). An edge landing where it started is not a move;
+    // a mark over gone footage is not a removal.
     let moved = snapped
         .iter()
         .zip(closed.iter())
-        .filter(|((start, end), (from, to))| start != from || end != to)
-        .count();
+        .map(|((start, end), (from, to))| usize::from(start != from) + usize::from(end != to))
+        .sum();
     let (unmarked, marks_out) = remove_marks(&snapped, &walk.marks);
     let (kept, silence_out) = remove_dead_air(
         &unmarked,

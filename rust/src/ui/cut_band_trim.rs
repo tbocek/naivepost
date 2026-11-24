@@ -70,8 +70,7 @@ fn trim_to(window: &adw::ApplicationWindow, drag: &mut BorderDrag, x: f64, last:
         drag.pushed = true;
         cut_trim_press::press_border_move(window, drag.index, drag.border, to, first);
     }
-    let landed = cut_trim_press::edge_second(drag.index, drag.border);
-    cut_trim_press::scrub_picture(landed);
+    cut_trim_press::scrub_edge(drag.index, drag.border);
     cut_view::repaint_page(window);
 }
 
@@ -93,6 +92,14 @@ pub fn cursor_at(x: f64, y: f64) -> Option<&'static str> {
     // first, so where the end's reach meets its round ✕ the pointer says what a press takes.
     if crate::ui::cut_effect_edge::edge_under(x, y).is_some() {
         return Some("col-resize");
+    }
+    // A clip's grip moves the clip (F2.10 S5), asked before what lies under it, as the press asks it.
+    if crate::ui::cut_clip_place::plate_under(x, y).is_some() {
+        return Some(if crate::ui::cut_clip_place::held() {
+            "grabbing"
+        } else {
+            "grab"
+        });
     }
     let mark = mark_at(&scene, rows, x, y);
     // A badge is the hand; a box item (a bar, an insert's plate) lets a clip border at its edge show first.
@@ -216,6 +223,13 @@ pub(crate) fn wire(window: &adw::ApplicationWindow) {
             gesture.set_state(gtk::EventSequenceState::Claimed);
             return;
         }
+        // A clip's grip places the clip (F2.10 S5): the drag is the grip's, nothing under it is pressed.
+        if let Some(base) = crate::ui::cut_clip_place::plate_under(x, y) {
+            CUT_PAGE.with(|CutPage { left: cell, .. }| *cell.borrow_mut() = None);
+            crate::ui::cut_clip_place::take(base, x);
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            return;
+        }
         // Its middle: a click (the band's mark opens the form) until the hand travels, then a move (F3.8 S2,
         // `cut_band_press`); not claimed here, or the click could not be one.
         if let Some((index, bar_x, width)) = crate::ui::cut_band_press::middle_under(x, y) {
@@ -269,6 +283,10 @@ pub(crate) fn wire(window: &adw::ApplicationWindow) {
             crate::ui::cut_effect_edge::drag_to(&win, dx, false);
             return;
         }
+        if crate::ui::cut_clip_place::held() {
+            crate::ui::cut_clip_place::drag_to(&win, dx, false);
+            return;
+        }
         if crate::ui::cut_band_press::held() {
             if crate::ui::cut_band_press::update(&win, dx, dy) {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
@@ -305,6 +323,10 @@ pub(crate) fn wire(window: &adw::ApplicationWindow) {
         }
         if crate::ui::cut_effect_edge::held() {
             crate::ui::cut_effect_edge::drag_to(&win, dx, true);
+            return;
+        }
+        if crate::ui::cut_clip_place::held() {
+            crate::ui::cut_clip_place::drag_to(&win, dx, true);
             return;
         }
         if crate::ui::cut_band_press::held() {

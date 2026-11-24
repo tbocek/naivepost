@@ -226,7 +226,7 @@ fn sec_01_project_and_files_8_session_clock_s2_impossible_or_day_first_names_are
     // So an impossible name is unstamped: it sits at the session start and warns.
     let c = clock(&["2026-08-08 19-55-15.mp4", "2026-13-08 19-55-15.mp4"]);
     assert_eq!(c.offset(1), 0.0);
-    assert!(c.needs_warning(1));
+    assert!(!c.sources[1].stamped);
 }
 
 #[test]
@@ -255,8 +255,8 @@ fn sec_01_project_and_files_8_session_clock_s3_unstamped_sits_at_the_session_sta
         path.file_name().unwrap().to_str().unwrap(),
     ]);
     assert_eq!(c.offset(1), 0.0, "at the session start, not at its mtime");
-    assert!(c.needs_warning(1), "its row shows a warning");
-    assert!(!c.needs_warning(0), "a stamped row does not");
+    assert!(!c.sources[1].stamped, "its row shows a warning");
+    assert!(c.sources[0].stamped, "a stamped row does not");
 
     // Nothing read the disk to find that out: the same name in another folder is placed the
     // same way, which is why the signature takes names and no stat or ffprobe happens.
@@ -279,7 +279,7 @@ fn sec_01_project_and_files_8_session_clock_s4_nothing_stamped_starts_at_zero() 
     assert_eq!(c.zero, 0.0);
     for (i, name) in names.iter().enumerate() {
         assert_eq!(c.offset(i), 0.0);
-        assert!(c.needs_warning(i), "{name} warns");
+        assert!(!c.sources[i].stamped, "{name} warns");
     }
 
     // An empty session is the same case with nothing to warn about.

@@ -9,10 +9,10 @@
 //! one log line per failing file. Pixel comparisons go through a tolerance; `assert_eq!` is for constants, arrays and
 //! strings.
 
+use crate::common::params;
 use naivepost::fx_svg::{self, Chose, Press, Slot};
 use naivepost::fx_text::{self};
 use naivepost::fx_zoom;
-use naivepost::params;
 use naivepost::tools;
 
 /// The preview is a 640 × 360 window on a 1920 × 1080 finished frame: the box's fractions are always of the FINISHED
@@ -310,7 +310,6 @@ fn f3_5_s5_the_preview_raster_is_512_px_and_transparent() {
 #[test]
 fn f3_5_s5b_one_raster_per_file_and_one_log_line_per_file() {
     let mut rasters = fx_svg::Rasters::default();
-    assert!(rasters.is_empty());
 
     // First ask takes on the job; a second, while it is still running, does not start another.
     assert_eq!(rasters.request("logo.svg"), Slot::NeedsRaster);
@@ -329,26 +328,26 @@ fn f3_5_s5b_one_raster_per_file_and_one_log_line_per_file() {
     );
     assert_eq!(rasters.request("/x/assets/logo.svg"), Slot::Failed);
 
-    // A different file is a different question and still gets its line. (Three entries: the logo was asked about
-    // under its bare name before it failed under its path, and the cache keys on the path as given — two paths are
-    // two files until something says otherwise.)
+    // A different file is a different question and still gets its line.
     let other = rasters.failure_line("badge.svg", "no such file");
     assert_eq!(
         other.as_deref(),
         Some(">>> the drawing badge.svg cannot be shown: no such file")
     );
-    assert_eq!(rasters.len(), 3);
 
     // Two effects on one logo share one entry, and a finished raster is Ready for both of them.
     let mut shared = fx_svg::Rasters::default();
     assert_eq!(shared.request("logo.svg"), Slot::NeedsRaster);
     assert_eq!(shared.request("logo.svg"), Slot::Busy);
-    shared.done("logo.svg");
+    shared.done_with("logo.svg", std::path::Path::new("logo.png"));
     assert_eq!(shared.request("logo.svg"), Slot::Ready);
-    assert_eq!(shared.request("logo.svg"), Slot::Ready);
-    assert_eq!(shared.len(), 1, "one raster per file");
+    assert_eq!(
+        shared.request("logo.svg"),
+        Slot::Ready,
+        "one raster per file"
+    );
 
     // A file that succeeded is not asked for again even after another file fails.
-    shared.done("second.svg");
+    shared.done_with("second.svg", std::path::Path::new("second.png"));
     assert_eq!(shared.request("second.svg"), Slot::Ready);
 }

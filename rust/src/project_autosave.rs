@@ -35,6 +35,30 @@ pub enum Tick {
 
 thread_local! {
     static SLOTS: RefCell<Vec<Rc<RefCell<Ticker>>>> = const { RefCell::new(Vec::new()) };
+    /// Folders whose project file could not be read when they were opened: the session there opened empty, and neither
+    /// the autosave nor the close flush writes it over the file (an explicit Save still does). Without this the first
+    /// tick, two seconds after the launch, wrote the empty session over the file it could not read.
+    static HELD: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Write nothing over `dir`'s project file until an explicit Save: it could not be read.
+pub fn hold(dir: &Path) {
+    HELD.with(|held| {
+        let mut held = held.borrow_mut();
+        if !held.iter().any(|known| known == dir) {
+            held.push(dir.to_path_buf());
+        }
+    });
+}
+
+/// An explicit Save wrote `dir`: the autosave may write there again.
+pub fn release(dir: &Path) {
+    HELD.with(|held| held.borrow_mut().retain(|known| known != dir));
+}
+
+/// Whether `dir`'s project file is held against the autosave and the close flush.
+pub fn held(dir: &Path) -> bool {
+    HELD.with(|held| held.borrow().iter().any(|known| known == dir))
 }
 
 /// The newest slot, created empty on first use so `start` always has somewhere to put a session.
@@ -59,6 +83,9 @@ pub fn slot_for_test(session: &Rc<RefCell<Project>>, dir: &Path) -> Rc<RefCell<T
 }
 
 pub fn write_session_now(project: &Project, dir: &Path) -> bool {
+    if held(dir) {
+        return false;
+    }
     let slot = newest_slot();
     let mut slot = slot.borrow_mut();
     if slot.dir.as_os_str().is_empty() {
@@ -100,6 +127,9 @@ pub fn tick(slot: &Rc<RefCell<Ticker>>) -> Tick {
     // The folder is taken out before the write: `slot` is already borrowed mutably for `autosave`,
     // and a second `&slot.dir` inside the same call is a borrow the checker cannot allow.
     let dir = slot.dir.clone();
+    if self::held(&dir) {
+        return Tick::Nothing;
+    }
     let said = match slot.autosave.save_if_changed(&held, &dir) {
         Ok(true) => Some(SAVED_STATUS),
         Ok(false) => None,
@@ -119,7 +149,7 @@ pub fn tick(slot: &Rc<RefCell<Ticker>>) -> Tick {
 }
 
 pub fn flush_on_close(project: &Project, dir: &Path) -> bool {
-    if dir.as_os_str().is_empty() {
+    if dir.as_os_str().is_empty() || held(dir) {
         return false;
     }
     match project::save(project, dir) {

@@ -1,7 +1,6 @@
 //! F2.7 (Add, Split, Remove, ⌦) — `spec/05-cut.md` F2.7.
 
 use crate::cut::{Fx, Seg};
-use crate::cut_rules::{self, Floor};
 use crate::cut_select::{Scope, Selection, ANY_ROW, MIN_SECONDS};
 
 /// The three F2.7 verbs as (widget name, label, tooltip), in the spec's order. Held here rather than in
@@ -89,7 +88,7 @@ pub fn add(sel: Option<&Selection>, segs: &[Seg], snap_points: &[f64]) -> Outcom
             "\u{ff0b} Add keeps footage \u{2014} the selection is {recording}'s sound"
         ));
     }
-    if band.length() < cut_rules::floor(Floor::Keep) {
+    if band.length() < crate::cut_select::MIN_SCENE_SECONDS {
         // P.policy.minSceneSeconds, read as the KEEP verb's floor: a scene shorter than a second is not
         // something anyone chose to watch.
         return Outcome::Refused(format!(
@@ -98,15 +97,27 @@ pub fn add(sel: Option<&Selection>, segs: &[Seg], snap_points: &[f64]) -> Outcom
         ));
     }
 
-    let start = snap_end(band.start, snap_points);
-    let end = snap_end(band.end, snap_points);
-    // Snapping may walk the two ends onto each other; a zero-length band keeps nothing.
-    if end - start < cut_rules::floor(Floor::Remove) {
+    // Each end snaps on its own, and two ends within reach of one point both walk onto it: what is kept is the snapped
+    // band where it is a scene, else the band with one end snapped, else the band as drawn (first rewrite: the two
+    // ends met at one point and a 1.5 s selection was refused as "1.5 s selected, a scene is 1 s or more").
+    let snapped = (
+        snap_end(band.start, snap_points),
+        snap_end(band.end, snap_points),
+    );
+    let floor = crate::cut_select::MIN_SCENE_SECONDS;
+    let Some((start, end)) = [
+        snapped,
+        (snapped.0, band.end),
+        (band.start, snapped.1),
+        (band.start, band.end),
+    ]
+    .into_iter()
+    .find(|(from, to)| to - from >= floor) else {
         return Outcome::Refused(format!(
-            "nothing to add: {} selected, a scene is 1 s or more",
-            crate::tools::tenths(band.length())
+            "nothing to add: {} after snapping to the nearest edges, a scene is 1 s or more",
+            crate::tools::tenths(snapped.1 - snapped.0)
         ));
-    }
+    };
 
     let row = match band.scope {
         Scope::Footage { row } => row,
@@ -129,8 +140,15 @@ pub fn add(sel: Option<&Selection>, segs: &[Seg], snap_points: &[f64]) -> Outcom
 
     let mut out: Vec<Seg> = Vec::with_capacity(segs.len() + targets.len());
     for seg in segs {
+        // A spliced card holds no session seconds and stands; an insert laid OVER the footage gives way where the
+        // band keeps footage, as another camera's scene does (first rewrite: it stood under the kept scene, two
+        // segments over the same seconds).
         if !is_footage(seg) {
-            out.push(seg.clone());
+            if seg.e > seg.s {
+                out.extend(subtract_span(seg, start, end));
+            } else {
+                out.push(seg.clone());
+            }
             continue;
         }
         if targets.contains(&(seg.cam as usize)) {
@@ -507,31 +525,16 @@ pub enum Badge {
     GreenBar,
     /// On the selection: clear it — nothing is removed (`clear-selection`, F2.6 S2).
     Selection,
-    /// On a cut lane: take the lane away.
-    CutLane,
     /// On an empty row: drop the row.
     EmptyRow,
-    /// On an effect: put the effect down.
-    Effect,
 }
-
-/// The five places, in the order the spec lists them.
-pub const BADGE_TARGETS: [Badge; 5] = [
-    Badge::GreenBar,
-    Badge::Selection,
-    Badge::CutLane,
-    Badge::EmptyRow,
-    Badge::Effect,
-];
 
 /// What pressing the ✕ at `badge` means, in the words the tooltip uses.
 pub fn badge_action(badge: Badge) -> &'static str {
     match badge {
         Badge::GreenBar => "drop that scene",
         Badge::Selection => "clear the selection \u{2014} nothing is removed",
-        Badge::CutLane => "take this lane away",
         Badge::EmptyRow => "drop this row",
-        Badge::Effect => "put this effect down",
     }
 }
 

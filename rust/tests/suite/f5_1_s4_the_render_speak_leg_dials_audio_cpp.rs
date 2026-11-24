@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! F5.1 S4 over a socket: the render's **speak** leg really dials audio.cpp.
 //!
 //! §F5.1 S4 says the run has two halves and §F5.2 S2 makes the render speak "every line without a wav".
@@ -14,9 +12,7 @@
 
 //! One scenario per binary, so exactly one `#[test]` lives here.
 
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use harness::{FakeAudio, Script};
 use naivepost::layout::Tree;

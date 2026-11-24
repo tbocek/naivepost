@@ -135,7 +135,9 @@ pub fn set_session_context(text: &str) {
     }
 }
 
-pub fn policy_is_current(context: &str) -> bool {
+/// Whether a step's ▶ owes a derivation before it reads the policy: this window tracks one, and `context` is not
+/// the text it was last derived from.
+pub fn derive_owed(context: &str) -> bool {
     WINDOW_PAGE
         .with(
             |WindowPage {
@@ -143,7 +145,7 @@ pub fn policy_is_current(context: &str) -> bool {
                  ..
              }| trackers.borrow().last().cloned(),
         )
-        .is_some_and(|tracker| !tracker.borrow().needs_derive(context))
+        .is_some_and(|tracker| tracker.borrow().needs_derive(context))
 }
 
 fn live_policy_answer(

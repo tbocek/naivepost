@@ -9,7 +9,7 @@ use std::path::Path;
 
 use crate::common;
 use common::{project_tree as project, read_file_text as read};
-use naivepost::textfmt::{self, FrameEvent, Line, Retake, SessionLine};
+use naivepost::textfmt::{self, Line, Retake, SessionLine};
 
 /// Plant a file's text at a path, making its directory.
 fn plant(path: &Path, text: &str) {
@@ -54,7 +54,9 @@ fn sec_01_project_and_files_6_text_formats_times_are_written_with_two_decimals_a
 {
     let (_root, t) = project("decimals");
     // The fixed transcript is the same shape in another folder (§6's `*.fixed.tsv`).
-    let path = t.transcript_src_dir("lecture").join("transcript.fixed.tsv");
+    let path = t
+        .transcript_source_dir("lecture")
+        .join("transcript.fixed.tsv");
     textfmt::write_lines(
         &[
             Line {
@@ -197,27 +199,13 @@ fn sec_01_project_and_files_6_text_formats_a_session_row_carries_the_source_and_
 fn sec_01_project_and_files_6_text_formats_events_are_one_row_per_frame_as_written() {
     let (_root, t) = project("events");
     let path = t.events_tsv("lecture");
-    textfmt::write_events(
-        &[
-            FrameEvent {
-                start: 0.0,
-                end: 1.0,
-                text: "a title slide".into(),
-            },
-            FrameEvent {
-                start: 1.0,
-                end: 2.0,
-                text: "same".into(),
-            },
-            FrameEvent {
-                start: 2.0,
-                end: 3.0,
-                text: "the code scrolls".into(),
-            },
-        ],
-        &path,
-    )
-    .unwrap();
+    // Written the way describe writes a chunk (`describe::write_chunk`), one `event_row` per frame.
+    let rows = [
+        textfmt::event_row(0.0, 1.0, "a title slide"),
+        textfmt::event_row(1.0, 2.0, "same"),
+        textfmt::event_row(2.0, 3.0, "the code scrolls"),
+    ];
+    naivepost::describe::write_chunk(&t, "lecture", &rows, None).unwrap();
 
     // Writing keeps every frame it was given — the folding is a read-side rule, so the
     // file still says what each frame was stamped with.

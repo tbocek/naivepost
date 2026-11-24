@@ -109,13 +109,15 @@ pub fn clear_selection(window: &adw::ApplicationWindow) -> bool {
     had
 }
 
-/// F2.6 S2: drag one part of the band to `to` (session seconds) at `pps`. Snap marks are rebuilt each call from the cut, lanes and playhead. `Part::Outside` moves nothing (a new selection is S1's job).
+/// F2.6 S2: drag one part of the band to `to` (session seconds) at `pps`. Snap marks are rebuilt each call from the cut, the
+/// recordings as the band lays them out, and the playhead. `Part::Outside` moves nothing (a new selection is S1's job).
 pub fn nudge_selection(window: &adw::ApplicationWindow, part: cut_select::Part, to: f64, pps: f64) {
     let Some(band) = selection() else {
         return;
     };
-    let (cut_, lanes) = selection_snap_inputs(window);
-    let marks = cut_select::snap_marks(&cut_, &lanes, preview_playhead());
+    let cut_ = selection_snap_inputs(window);
+    let recordings = crate::ui::cut_cameras::session_recordings(&cut_);
+    let marks = cut_select::selection_snap_marks(&cut_, &recordings, preview_playhead());
     let moved = match part {
         cut_select::Part::Start => cut_select::resize(&band, false, to, &marks, pps),
         cut_select::Part::End => cut_select::resize(&band, true, to, &marks, pps),
@@ -136,15 +138,15 @@ pub fn nudge_selection(window: &adw::ApplicationWindow, part: cut_select::Part, 
 
 /// F2.6 S4: the verbs' state for the current band: Add/Split/Remove greyed for a sound selection, Copy and Insert re-aimed; `refresh_verb_buttons` reads this.
 pub fn selection_verbs(window: &adw::ApplicationWindow) -> cut_select::Verbs {
-    let (cut_, _) = selection_snap_inputs(window);
+    let cut_ = selection_snap_inputs(window);
     // "is there a recording to cut": a cut with no segment has nothing to split.
     let has_footage = !cut_.segs.is_empty();
     cut_select::verbs(selection().as_ref(), has_footage)
 }
 
 /// What this window can offer the snap-mark builder: the review-cut slot until the cut model round supplies a real `Cut`.
-fn selection_snap_inputs(_window: &adw::ApplicationWindow) -> (cut::Cut, Vec<cut::Lane>) {
-    let cut_ = WINDOW_PAGE.with(
+fn selection_snap_inputs(_window: &adw::ApplicationWindow) -> cut::Cut {
+    WINDOW_PAGE.with(
         |WindowPage {
              review_cuts: slots, ..
          }| {
@@ -154,9 +156,7 @@ fn selection_snap_inputs(_window: &adw::ApplicationWindow) -> (cut::Cut, Vec<cut
                 .map(|slot| slot.borrow().clone())
                 .unwrap_or_default()
         },
-    );
-    let lanes = cut_.lanes.clone();
-    (cut_, lanes)
+    )
 }
 
 /// F2.7: which of the three buttons is live, as (add, split, remove). Split stays live with no band (F2.6's `verbs()` says false): one border at the red line, right half in hand. With a band up, `verbs()` decides all three.
@@ -292,6 +292,32 @@ pub(crate) fn close_any_effect_form(window: &adw::ApplicationWindow) {
     cut_form_frame::set_pinned(window, None);
 }
 
+/// F3.8 S5: one effect form at a time. Every effect form but `keep`'s (a form's kind as its widgets are named, as
+/// [`crate::ui::cut_form_live::begin`] is told it) closes, each record left as its form last wrote it.
+pub(crate) fn close_effect_forms_but(window: &adw::ApplicationWindow, keep: &str) {
+    if keep != "zoom" && ui::zoom_form_open().is_some() {
+        ui::close_zoom_form(window);
+    }
+    if keep != "speed" && speed_form_open().is_some() {
+        close_speed_form(window);
+    }
+    if keep != "text" && text_form_open().is_some() {
+        close_text_form(window);
+    }
+    if keep != "svg" && svg_form_open().is_some() {
+        close_svg_form(window);
+    }
+    if keep != "volume" && volume_form_open().is_some() {
+        close_volume_form(window);
+    }
+    if keep != "label" && label_form_open().is_some() {
+        close_label_form(window);
+    }
+    if keep != "audioshift" && crate::ui::cut_audio_shift_hand::audio_shift_form_open().is_some() {
+        crate::ui::cut_audio_shift_hand::close_audio_shift_form(window);
+    }
+}
+
 /// Close the form of `kind` if one stands open (a badge's right-click removes its effect, §2 Badges): one form per
 /// kind, so it is that effect's or one about to be refused for it.
 pub(crate) fn close_effect_form_of(window: &adw::ApplicationWindow, kind: cut::EffectKind) {
@@ -424,17 +450,18 @@ pub fn press_effect_bar(
             let said = fx_band::picked_up(fx_record::label_of(
                 fx.effect_kind().unwrap_or(cut::EffectKind::Zoom),
             ));
+            // A pick-up changes nothing in the cut: the status line says it, the log keeps the move it ends in
+            // (first rewrite: every drag logged "picked up" and then "moved").
             if let Some(status_line) = ui::find_status(window.upcast_ref()) {
                 status_line.set_text(&said);
             }
-            ui::log_line(&said);
         }
         fx_band::Press::Kill => {
+            // `remove_effect_at` logs the removal; this only puts it on the status line.
             let said = remove_effect_at(window, index);
             if let Some(status_line) = ui::find_status(window.upcast_ref()) {
                 status_line.set_text(&said);
             }
-            ui::log_line(&said);
         }
         fx_band::Press::Dropped => {
             ui::set_held_effect(None);
@@ -447,7 +474,7 @@ pub fn press_effect_bar(
 /// F3.8 S3: take ONE record out by index via `ui::record_edit`, NEVER `ui::seed_review_cut`, so F2.13's ↶ restores it.
 pub fn remove_effect_at(window: &adw::ApplicationWindow, index: usize) -> String {
     // An Insert form standing on this record (a picture laid on as an overlay) goes first, as its own form would.
-    crate::ui::window_insert::close_insert_form_on(window, Some(index), None);
+    crate::ui::window_insert::close_insert_form_on(window, index);
     let mut cut_ = crate::ui::window_preview::newest_review_cut();
     if index >= cut_.fx.len() {
         return fx_band::GONE.to_string();
@@ -638,15 +665,6 @@ pub fn live_form_answer_is_undo(_window: &adw::ApplicationWindow) -> bool {
     )
 }
 
-/// F3.8 S5: a refused answer wrote nothing, so it gives the Undo entry back.
-pub fn live_form_refused() {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             live_form: cell, ..
-         }| cell.borrow_mut().refusal_resets(),
-    );
-}
-
 /// F2.6 S1: a press on the effects lane, the only ground that refuses a selection. With an effect in hand it PUTS IT DOWN; otherwise nothing. No band is drawn, so the selection stays.
 pub fn press_fx_lane(window: &adw::ApplicationWindow) -> cut_select::FxLanePress {
     let answer = cut_select::fx_lane_press(crate::ui::cut_hand::held_effect().is_some());
@@ -726,11 +744,16 @@ pub fn preview_volume() -> f64 {
 }
 
 /// F2.5: ask the hearing rules what this tick means and store it on this window's player. `cut_hear::mix_at` decides lanes, footage mute, loudness and speed; this lands `footage_muted` for the pipeline.
-pub fn apply_mix(segs: &[cut::Seg], lanes: &[cut::Lane], fx: &[cut::Fx], t: f64) -> cut_hear::Mix {
-    let mut mix = cut_hear::mix_at(segs, lanes, fx, t, preview_volume());
+pub fn apply_mix(segs: &[cut::Seg], fx: &[cut::Fx], t: f64) -> cut_hear::Mix {
+    let mut mix = cut_hear::mix_at(segs, fx, t, preview_volume());
     // F2.5 S6a: a quiet recording is played louder, on top of the slider and the cut's own gain, under the ceiling.
     let sources = crate::ui::window::session_handle().borrow().sources.clone();
-    mix.gain = crate::preview_level::levelled(&sources, mix.gain, t);
+    mix.gain = crate::preview_level::levelled(
+        &sources,
+        &crate::ui::window::newest_review_cut().placed,
+        mix.gain,
+        t,
+    );
     // F2.12 S7 (`card sound is its own pipeline`): while a SPLICED card plays the footage is held on the wall clock (`card_hold_advance`), so the footage is muted here, never the card.
     let held_by_card = crate::ui::cut_card_preview::card_hearing(
         &cut::Cut {

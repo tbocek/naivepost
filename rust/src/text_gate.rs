@@ -22,8 +22,8 @@ pub const HEARTBEAT_S: f64 = 20.0;
 pub const UNSEEN_S: f64 = 160.0;
 /// The pixel pass's changes are each judged until this many in a row were SAME; from then on one per wait.
 pub const SAME_RUN: usize = 3;
-/// The gate gives up after this many calls if every one failed (the server is not there): the scenes stay the
-/// pixel pass's rather than every judge being asked into a dead socket.
+/// The gate gives up after this many failed calls in a row (the server is not there, or no longer): the scenes stay
+/// the pixel pass's rather than every judge being asked into a dead socket.
 const GIVE_UP_AFTER: usize = 3;
 
 /// Who found a change.
@@ -106,20 +106,6 @@ fn snap_up(at: f64, grid: f64) -> f64 {
     (at / grid - 1e-9).ceil() * grid
 }
 
-/// The gate over one recording: `rough` the pixel pass's changes, `duration` the file's length as F1.7 reads it
-/// (last frame plus one grid step), `grid` the extraction grid; `judge(a, b)` answers whether the text changed
-/// between the frames at `a` and `b`.
-pub fn run(
-    rough: &[f64],
-    duration: f64,
-    grid: f64,
-    judge: &mut dyn FnMut(f64, f64) -> Result<bool, String>,
-    reached: &mut dyn FnMut(Reached),
-) -> Result<Gate, String> {
-    let scored: Vec<(f64, f64)> = rough.iter().map(|at| (*at, 0.0)).collect();
-    run_backed(&scored, duration, grid, PROBE_GAP_S, judge, reached)
-}
-
 /// The wait after one more SAME: nothing while the run is short, then [`PROBE_GAP_S`], then double, up to `longest`.
 fn longer(wait: f64, longest: f64) -> f64 {
     if wait <= 0.0 {
@@ -129,8 +115,10 @@ fn longer(wait: f64, longest: f64) -> f64 {
     }
 }
 
-/// [`run`] with the back-off: `rough` carries each pixel-pass change with its score, `longest` is the longest a
-/// change may go unseen ([`UNSEEN_S`]; [`PROBE_GAP_S`] or less means every change is judged and every 20 s probed).
+/// The gate over one recording, with the back-off: `rough` carries each pixel-pass change with its score, `duration`
+/// is the file's length as F1.7 reads it (last frame plus one grid step), `grid` the extraction grid, `longest` the
+/// longest a change may go unseen ([`UNSEEN_S`]; [`PROBE_GAP_S`] or less means every change is judged and every 20 s
+/// probed); `judge(a, b)` answers whether the text changed between the frames at `a` and `b`.
 pub fn run_backed(
     rough: &[(f64, f64)],
     duration: f64,
@@ -145,17 +133,25 @@ pub fn run_backed(
     if last <= 0.0 {
         return Ok(gate);
     }
+    // Failures since the last answer: a server that goes away after some judges answered is given up on as well.
+    let in_a_row = std::cell::Cell::new(0usize);
     let mut ask = |gate: &mut Gate, a: f64, b: f64| -> Option<bool> {
         gate.calls += 1;
         match judge(a, b) {
-            Ok(changed) => Some(changed),
+            Ok(changed) => {
+                in_a_row.set(0);
+                Some(changed)
+            }
             Err(why) => {
+                in_a_row.set(in_a_row.get() + 1);
                 gate.failures.push(why);
                 None
             }
         }
     };
-    let dead = |gate: &Gate| gate.calls >= GIVE_UP_AFTER && gate.failures.len() == gate.calls;
+    // §09 §2 S8: given up after GIVE_UP_AFTER failed calls in a row, whether or not some answered before (first
+    // rewrite: only when every call had failed, so a server that died part-way was asked for every judge left).
+    let dead = |_gate: &Gate| in_a_row.get() >= GIVE_UP_AFTER;
 
     let mut starts = vec![0.0];
     let candidates: Vec<(f64, f64)> = rough
@@ -379,17 +375,21 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
     let tasks = project
         .sources
         .iter()
-        .filter(|source| source.footage)
+        // The row's place among ALL the project's rows, as the frames stage numbers it: the clock helpers
+        // (`describe_scale::clock_start`, `alongside`) read it so (first rewrite: counted among footage rows only, so a
+        // microphone listed before a camera put the camera on the microphone's clock).
         .enumerate()
-        .map(|(index, source)| crate::run_stages::Task {
-            label: format!(
-                "reading the text of {}",
-                crate::audio_task::source_lane(&source.path)
-            ),
-            program: TEXT_GATE_TASK.to_string(),
-            args: vec![source.path.clone(), index.to_string()],
-            already_done: false,
-            session: None,
+        // A clip from elsewhere is not the session's picture: it is not read or described.
+        .filter(|(_, source)| source.footage && !source.clip)
+        .map(|(index, source)| {
+            crate::run_stages::Task::run_it(
+                &format!(
+                    "reading the text of {}",
+                    crate::audio_task::source_lane(&source.path)
+                ),
+                TEXT_GATE_TASK,
+                vec![source.path.clone(), index.to_string()],
+            )
         })
         .collect();
     crate::run_stages::Stage {
@@ -478,7 +478,7 @@ pub fn gate_source(
         }
         Err(why) => {
             log(&format!(
-                "!!! [{lane}] text gate: the model did not answer ({why}) -- the pixel pass's scenes stay"
+                "!!! [{lane}] text gate: no answer came back ({why}) -- the pixel pass's scenes stay"
             ));
             None
         }

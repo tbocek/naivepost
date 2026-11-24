@@ -7,11 +7,7 @@
 //! wording, thinking off as §4 says, and `set_policy` offered. The session policy changing is the
 //! proof the answer was applied rather than only sent.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use crate::common;
 use adw::prelude::*;
@@ -53,7 +49,7 @@ fn press_play_and_wait(window: &adw::ApplicationWindow, context: &str) {
     ui::play_button(window)
         .expect("the run bar has a \u{25b6}")
         .emit_by_name::<()>("clicked", &[]);
-    common::wait_until("the policy ask landed", || ui::policy_is_current(context));
+    common::wait_until("the policy ask landed", || !ui::derive_owed(context));
     ui::stop_button(window)
         .expect("the run bar has a \u{23f9}")
         .emit_by_name::<()>("clicked", &[]);
@@ -79,7 +75,7 @@ fn check_the_play_press_dials_the_policy_prompt(app: &adw::Application) {
     // for deriving on the next ▶.
     ui::set_session_context("cut on the words, not the model");
     assert!(
-        !ui::policy_is_current("cut on the words, not the model"),
+        ui::derive_owed("cut on the words, not the model"),
         "a fresh window has derived nothing"
     );
     let before = ui::window_policy::live_session_policy().cut_mode.value;
@@ -136,7 +132,7 @@ fn check_the_play_press_dials_the_policy_prompt(app: &adw::Application) {
         "the model's proposal landed in the session policy"
     );
     assert!(
-        ui::policy_is_current("cut on the words, not the model"),
+        !ui::derive_owed("cut on the words, not the model"),
         "the tracker recorded the derivation, so the next press costs no wire"
     );
 }

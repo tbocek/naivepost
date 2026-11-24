@@ -14,8 +14,6 @@
 //! One scenario per binary (cwd and XDG are process-wide), one application, one `connect_activate`, every
 //! fact staged inside `run_round` and asserted by a `#[test]` — the shape `tests/suite/speak_tts_wire_widgets.rs`.
 
-#![allow(dead_code)]
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
@@ -32,9 +30,7 @@ use naivepost::ui;
 use crate::common;
 use common::{hold_last_window, narrate_button, release_last_window, settle, status_text};
 
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 use harness::{FakeAudio, Script};
 
 /// The session's one footage row, and the stub file written at it: `footage_path` matches a one-camera
@@ -305,6 +301,7 @@ fn run_round(app: &adw::Application) {
         playing: false,
         started: false,
         busy: false,
+        sample_busy: false,
         covered_spans: vec![],
         language: "pl".to_string(),
     });
@@ -434,13 +431,12 @@ fn f4_4_s4_the_auditioned_take_reaches_a_real_player() {
                 stage.voice_first
             )
         });
-    // S3/inventory C.4: the take sits AT the game volume while it speaks — asserted against the leg's own
-    // rule, never a literal, so a retuned floor cannot quietly pass.
+    // S3: the take plays in full, as the render mixes it; the game volume is the bed's (§08 F5.2).
     let wanted = naivepost::narrate_preview_leg::voice_gain(GAME_VOLUME);
     let got = arg_of(voice, "gain=");
     assert!(
         (got - wanted).abs() < 5e-4,
-        "the take plays at the ducked game volume {wanted:.3}; the player was asked for {got:.3}: {voice}"
+        "the take plays at {wanted:.3}, as the render mixes it; the player was asked for {got:.3}: {voice}"
     );
     assert!(
         (arg_of(voice, "start=") - 0.0).abs() < 5e-4,

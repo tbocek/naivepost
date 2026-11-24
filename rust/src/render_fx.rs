@@ -40,14 +40,6 @@ fn tier_other(short_side: i32, short_leg: i32, long_leg: i32) -> i32 {
     ((short_side as i64 * long_leg as i64) / short_leg.max(1) as i64) as i32
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Picture {
-    pub from: f64,
-    pub to: f64,
-    pub rate: f64,
-    pub setpts: Option<String>,
-}
-
 /// S1 (`the middle carries the rate (setpts=PTS/rate)`): a stretch at 1× needs no filter.
 pub fn setpts(rate: f64) -> Option<String> {
     if rate == 1.0 {
@@ -147,6 +139,75 @@ pub struct Sample {
     pub hf: f64,
 }
 
+/// How deep a zoom is before its window is wholly the output's shape on the picture ([`window_on_picture`]): from the
+/// whole frame at rest (hf 1) the window moves to it linearly, so a glide never jumps.
+pub const SHAPED_BY_HF: f64 = 0.75;
+
+/// §06 §4, answer A (2026-11-21): where a zoom looks when the output's shape is not the recording's, a 9:16 short cut
+/// from 16:9 footage. The window is the OUTPUT's shape, `hf` of the picture's height (narrowed to fit its width), centred
+/// on (cx, cy) of the picture and kept inside it, so the zoomed frame is all picture and fills the output; the bars a
+/// letterboxed frame carries are never zoomed into. Returns `(x, y, w, h)` in the picture's own units, `pic` its size.
+pub fn window_on_picture(
+    cx: f64,
+    cy: f64,
+    hf: f64,
+    pic: (f64, f64),
+    out_a: f64,
+) -> (f64, f64, f64, f64) {
+    let mut h = hf.clamp(0.0, 1.0) * pic.1;
+    let mut w = h * out_a;
+    if w > pic.0 {
+        w = pic.0;
+        h = w / out_a;
+    }
+    let x = (cx * pic.0 - w / 2.0).clamp(0.0, (pic.0 - w).max(0.0));
+    let y = (cy * pic.1 - h / 2.0).clamp(0.0, (pic.1 - h).max(0.0));
+    (x, y, w, h)
+}
+
+/// How far a zoom of depth `hf` has moved from the whole frame toward [`window_on_picture`]: 0 at rest, 1 from
+/// [`SHAPED_BY_HF`] deeper.
+pub fn shaped_weight(hf: f64) -> f64 {
+    ((1.0 - hf.min(1.0)) / (1.0 - SHAPED_BY_HF)).clamp(0.0, 1.0)
+}
+
+/// The render's camera samples moved onto the picture inside the output frame ([`window_on_picture`]): the frame holds
+/// the recording fitted inside it (bars where the shapes differ), and the camera chain measures its window on that
+/// frame. Unchanged where the output is the recording's shape. First rewrite: the window was measured on the frame,
+/// bars included, so a 9:16 zoom magnified the blurred bars with the picture between them.
+pub fn onto_picture(samples: &[Sample], src: (i32, i32), frame: (i32, i32)) -> Vec<Sample> {
+    let (sw, sh) = (f64::from(src.0), f64::from(src.1));
+    let (fw, fh) = (f64::from(frame.0), f64::from(frame.1));
+    if sw <= 0.0 || sh <= 0.0 || fw <= 0.0 || fh <= 0.0 {
+        return samples.to_vec();
+    }
+    let out_a = fw / fh;
+    if (sw / sh - out_a).abs() < 1e-3 {
+        return samples.to_vec();
+    }
+    let scale = (fw / sw).min(fh / sh);
+    let (pw, ph) = (sw * scale, sh * scale);
+    let (px, py) = ((fw - pw) / 2.0, (fh - ph) / 2.0);
+    samples
+        .iter()
+        .map(|sample| {
+            let (x, y, w, h) = window_on_picture(sample.cx, sample.cy, sample.hf, (pw, ph), out_a);
+            let k = shaped_weight(sample.hf);
+            // From the whole frame (0, 0, fw, fh) to the window on the picture: both the output's shape, so every step is.
+            let left = k * (px + x);
+            let top = k * (py + y);
+            let wide = fw + k * (w - fw);
+            let high = fh + k * (h - fh);
+            Sample {
+                t: sample.t,
+                cx: (left + wide / 2.0) / fw,
+                cy: (top + high / 2.0) / fh,
+                hf: high / fh,
+            }
+        })
+        .collect()
+}
+
 /// §4 (2026-11-20): how far apart a glide is sampled. A glide is a curve (eased, and even in how close the picture
 /// is: `fx_zoom::camera_at`), so the straight lines between samples must be short to follow it: one frame at 30.
 pub const GLIDE_SAMPLE_SECONDS: f64 = 1.0 / 30.0;
@@ -189,19 +250,10 @@ pub fn camera_samples(fx: &[Fx], sess_s: f64, span: f64) -> Vec<Sample> {
     at.dedup_by(|a, b| (*a - *b).abs() < 0.001);
     at.iter()
         .map(|t| {
-            let mut frame = fx_zoom::camera_at(fx, *t);
-            // A staying zoom parks on its rect for good (§A.1), so a later sample is that rect; `camera_at` knows this only up to the zoom's end. Render and preview read the same walk.
-            if let Some(last) = fx
-                .iter()
-                .filter(|e| e.effect_kind() == Some(EffectKind::Zoom) && e.stay && *t >= e.t)
-                .max_by(|a, b| a.t.total_cmp(&b.t))
-            {
-                frame = fx_zoom::Camera {
-                    cx: last.cx.unwrap_or(frame.cx),
-                    cy: last.cy.unwrap_or(frame.cy),
-                    hf: last.hf.unwrap_or(frame.hf),
-                };
-            }
+            // The preview's walk and nothing else: `camera_at` already settles on a staying zoom once it has ended
+            // (F3.2, first rewrite: every sample at or after any staying zoom's start was forced to that zoom's rect,
+            // so its own glide in and every zoom drawn after it never reached the render).
+            let frame = fx_zoom::camera_at(fx, *t);
             Sample {
                 t: *t,
                 cx: frame.cx,
@@ -575,46 +627,16 @@ pub fn title_svg(words: &str, w: i32, h: i32) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-/// §9 (`A volume SHOULD carry `lane`: "" the whole bed (today), or one lane's name, gained before the mix`): a cue's reach and graph place as ONE pair. A naming cue acts on one recording before the mix; an unnamed one is the bed, after it. The render (`render_fx::all_gain_cues`) and preview (`cut_hear::mix_at`) both take their halves from here.
+/// One volume over a clip, in the clip's seconds: the whole bed's gain, before the narration.
 pub struct Cue {
     pub from: f64,
     pub to: f64,
     pub gain: f64,
     pub fin: f64,
     pub fout: f64,
-    pub lane: String,
 }
 
-impl Cue {
-    /// [`crate::effect_overlap::gained_before_the_mix`]: a cue naming one lane runs before the lanes are summed.
-    pub fn before_the_mix(&self) -> bool {
-        crate::effect_overlap::gained_before_the_mix(&self.as_effect())
-    }
-
-    /// [`crate::effect_overlap::gain_reaches`]: does this cue touch the lane named `lane`? Asked per clip, so a duck on a lane nobody hears is not work.
-    pub fn reaches(&self, lane: &str) -> bool {
-        crate::effect_overlap::gain_reaches(&self.as_effect(), lane)
-    }
-
-    /// [`crate::effect_overlap::gain_reaches_the_clip`]: whether it acts on a clip hearing exactly `heard`; a card's own sound is gained (a whole-bed cue needs no heard lane).
-    pub fn reaches_the_clip(&self, heard: &[String]) -> bool {
-        crate::effect_overlap::gain_reaches_the_clip(&self.as_effect(), heard)
-    }
-
-    /// The cue as the record it came from, so §9's reach predicates have one wording in plan and encode.
-    pub fn as_effect(&self) -> Fx {
-        Fx {
-            kind: "volume".to_string(),
-            t: self.from,
-            dur: (self.to - self.from).max(0.0),
-            gain: self.gain,
-            lane: self.lane.clone(),
-            ..Default::default()
-        }
-    }
-}
-
-/// Every volume cue, including lane-naming ones; [`gain_cues`] is the bed's half, split via [`Cue::before_the_mix`].
+/// Every volume cue over a clip.
 pub fn all_gain_cues(fx: &[Fx], sess_s: f64, rate: f64, length: f64) -> Vec<Cue> {
     if length <= 0.0 || rate <= 0.0 {
         return Vec::new();
@@ -645,7 +667,6 @@ pub fn all_gain_cues(fx: &[Fx], sess_s: f64, rate: f64, length: f64) -> Vec<Cue>
             } else {
                 0.0
             },
-            lane: effect.lane().unwrap_or_default().to_string(),
         });
     }
     out

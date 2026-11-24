@@ -97,21 +97,6 @@ pub fn anchor_per(window: f64) -> f64 {
     ANCHOR_PER_SECONDS.min(window / 4.0)
 }
 
-pub fn voices(window_turns: &[Turn]) -> usize {
-    let mut voices: Vec<(u32, f64)> = Vec::new();
-    for turn in window_turns {
-        let seconds = speech(turn);
-        if seconds < ANCHOR_MIN_SECONDS {
-            continue;
-        }
-        match voices.iter_mut().find(|(slot, _)| *slot == turn.speaker_id) {
-            Some((_, held)) => *held += seconds,
-            None => voices.push((turn.speaker_id, seconds)),
-        }
-    }
-    voices.len()
-}
-
 pub fn pick_window(windows: &[&[Turn]]) -> Option<usize> {
     let mut best: Option<(usize, usize, f64)> = None;
     for (index, turns) in windows.iter().enumerate() {
@@ -312,19 +297,6 @@ pub fn anchor_too_long(anchor: f64, window: f64) -> String {
         crate::tools::short_seconds(anchor),
         crate::tools::short_seconds(window)
     )
-}
-
-/// One pass-2 request's span and where it sits on the recording's clock.
-pub struct Placement {
-    pub from: f64,
-    pub to: f64,
-}
-
-impl Placement {
-    /// Seconds into the window — hence into the audio after the anchor — a turn's start answers about.
-    pub fn within(&self, start_sample: u64) -> f64 {
-        start_sample as f64 / SAMPLE_RATE as f64 - self.from
-    }
 }
 
 pub fn match_slots(claims: &[(u32, f64, f64)], anchor: &Anchor) -> Vec<(u32, Option<usize>)> {

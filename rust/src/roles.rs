@@ -3,7 +3,6 @@
 //! The table of fourteen jobs: who answers each, whether the model thinks first, whether it gets the web, and what its answer may change. Lookups and small rules;
 //! no socket or file is read here (calls belong to §6's client, prompts to §3).
 
-use crate::project::{CutMode, MarkingPass};
 use crate::services::{AudioTask, Server};
 
 /// The diarization window ladder, biggest first (measured: 90 passes, 150 fails).
@@ -131,19 +130,6 @@ pub fn vision_batches(frames: usize) -> usize {
     frames / per_call + usize::from(!frames.is_multiple_of(per_call))
 }
 
-/// Whether this job runs under this project's policy (§5, `P.policy.markingPass` and
-/// `P.policy.cutMode`).
-///
-/// joins only runs under the joins marking pass, retakes under retakes, the model cut under the model mode; `MarkingPass::None` asks for neither marking job.
-pub fn job_applies(job: Job, marking_pass: MarkingPass, cut_mode: CutMode) -> bool {
-    match job {
-        Job::Joins => marking_pass == MarkingPass::Joins,
-        Job::Retakes => marking_pass == MarkingPass::Retakes,
-        Job::ModelCut => cut_mode == CutMode::Model,
-        _ => true,
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CutAttempt {
     /// 1, 2 or 3 — §2's "three attempts".
@@ -264,10 +250,31 @@ pub fn language_code(given: &str) -> String {
         .map_or_else(|| given.to_string(), |(code, _, _)| code.to_string())
 }
 
-/// The name a language is asked for and said by (`de` answers `German`); an unknown one keeps its code.
+/// The languages Settings knows (its subtitle list, else the built-in three): what Produce ticks from, and what a
+/// render may find a sheet of beside the video.
+pub fn known_languages() -> Vec<Language> {
+    languages_or_built_in(
+        &crate::settings::from_environment()
+            .and_then(|paths| crate::settings::read(&paths).ok())
+            .map(|conf| conf.subtitle_languages)
+            .unwrap_or_default(),
+    )
+}
+
+/// The name a language is asked for and said by: Settings' list's name for the code, else the built-in three's (`de`
+/// answers `German`); a code nobody names keeps its code.
 pub fn language_name(code: &str) -> String {
-    BUILT_IN_LANGUAGES
-        .iter()
-        .find(|(known, _, _)| known.eq_ignore_ascii_case(code.trim()))
-        .map_or_else(|| code.trim().to_string(), |(_, _, name)| name.to_string())
+    let code = code.trim();
+    // Settings' list first (its name is what a prompt reads, [`Language::ask_for`]), then the built-in three.
+    known_languages()
+        .into_iter()
+        .find(|language| language.code.eq_ignore_ascii_case(code))
+        .map(|language| language.ask_for().to_string())
+        .or_else(|| {
+            BUILT_IN_LANGUAGES
+                .iter()
+                .find(|(known, _, _)| known.eq_ignore_ascii_case(code))
+                .map(|(_, _, name)| name.to_string())
+        })
+        .unwrap_or_else(|| code.to_string())
 }

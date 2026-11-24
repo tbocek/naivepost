@@ -315,17 +315,17 @@ fn run_sample_leg(window: &adw::ApplicationWindow, roll: usize) {
         );
         return;
     };
-    mutate(|state| state.busy = true);
+    mutate(|state| state.sample_busy = true);
     let held = window.clone();
     crate::ui::background::run(
         "sample",
         move || narrate_sample::speak(&tree, &s.voice, s.pitch, &text, roll),
         move |outcome| {
-            if !read_state().busy {
+            if !read_state().sample_busy {
                 narrate_sample::stop();
                 return;
             }
-            mutate(|state| state.busy = false);
+            mutate(|state| state.sample_busy = false);
             match outcome {
                 Ok(status) => say(&held, &status),
                 Err(why) => say(&held, &why),
@@ -336,7 +336,7 @@ fn run_sample_leg(window: &adw::ApplicationWindow, roll: usize) {
 
 /// The four ways ▶ Sample refuses, in the order §6 lists them, then the working answer.
 fn sample_ladder(s: &NarrateState, text: &str) -> &'static str {
-    if s.busy {
+    if s.sample_busy {
         return narrate_details::busy_sample_status();
     }
     if s.voice == narrate_screen::CAPTIONS {
@@ -355,7 +355,7 @@ pub fn press_sample_stop(window: &adw::ApplicationWindow) -> String {
     // ⏹ gives up on the sample, which means both halves: the flag, and the player that may be holding
     // the audio.
     let killed = narrate_sample::stop();
-    mutate(|s| s.busy = false);
+    mutate(|s| s.sample_busy = false);
     if killed > 0 {
         return say(
             window,

@@ -173,7 +173,7 @@ fn speeds_round(app: &adw::Application) {
     );
     // P.policy.speedGapSeconds
     assert_eq!(
-        naivepost::params::cut()
+        crate::common::params::cut()
             .into_iter()
             .find(|param| param.id == "P.policy.speedGapSeconds")
             .expect("the Cut rows carry the speed gap")

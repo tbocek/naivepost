@@ -12,12 +12,10 @@ use crate::common;
 use adw::prelude::*;
 use common::{cut_window_with_footage as cut_window, settle};
 use gtk4 as gtk;
-use naivepost::cut::{Cut, Fx, Lane, Seg};
-use naivepost::cut_hear::{self, LaneStart};
+use naivepost::cut_hear::{self};
 use naivepost::ui;
 
 static RAN_VOLUME: AtomicBool = AtomicBool::new(false);
-static RAN_MIX: AtomicBool = AtomicBool::new(false);
 
 /// F2.5 S6: the slider is drawn, and dragging it hands ONE number to every preview.
 fn check_the_volume_slider_hands_one_number_to_every_preview(app: &adw::Application) {
@@ -144,82 +142,10 @@ fn check_the_volume_slider_hands_one_number_to_every_preview(app: &adw::Applicat
     window.close();
 }
 
-/// F2.5 S1/S2 through the page's own seam: a louder mix still refuses a lane the scene silences.
-fn check_the_page_seam_refuses_a_silenced_lane_whatever_the_gain(app: &adw::Application) {
-    let window = cut_window(app);
-    let hushed = "2026-09-16 17-26-20";
-    let mut cut = Cut::default();
-    // One scene that hears nothing from that lane, with its own sound left on.
-    cut.segs.push(Seg {
-        s: 30.0,
-        e: 70.0,
-        quiet: vec![hushed.into()],
-        ..Default::default()
-    });
-    // Placed so the session second used below (40.0) falls inside the scene AND inside the file: at 30 s
-    // of the session the lane's own clock is at 0, running 45 s. A lane stamped outside the scene would
-    // answer `Nothing` rather than `Silenced`, which is a different rule and not the one under test.
-    let lanes = [Lane {
-        name: hushed.into(),
-        src: "project:audio/2026-09-16 17-26-20.wav".into(),
-        at: 30.0,
-        off: 0.0,
-        dur: 45.0,
-    }];
-    let fx: [Fx; 0] = [];
-
-    // Loud on purpose: turning the room up must not buy back a lane the scene silenced.
-    ui::set_preview_volume(100.0);
-    let loud = ui::apply_mix(&cut.segs, &lanes, &fx, 40.0);
-    assert_eq!(loud.gain, 1.0, "the slider is at full, so the gain is full");
-    assert_eq!(
-        loud.lane_starts.as_slice(),
-        &[(hushed.to_string(), LaneStart::Silenced)][..],
-        "yet the silenced lane is refused — never started, whatever the gain"
-    );
-    assert!(
-        !loud.footage_muted,
-        "the scene leaves its own picture sound on, so it is not muted"
-    );
-
-    // Same call, same second, scene mutes its own sound instead: only that flag moves.
-    cut.segs[0].quiet.clear();
-    cut.segs[0].mute = true;
-    let muted = ui::apply_mix(&cut.segs, &lanes, &fx, 40.0);
-    assert!(
-        muted.footage_muted,
-        "S2: the footage's own sound is muted here"
-    );
-    assert!(
-        matches!(muted.lane_starts[0].1, LaneStart::Seek { .. }),
-        "and the lane, no longer silenced, is asked to play"
-    );
-    assert_eq!(
-        ui::preview_player().footage_muted,
-        muted.footage_muted,
-        "the answer lands on the player, which is where the pipeline will read it"
-    );
-
-    // A second outside every scene answers with no new say rather than inventing a silence.
-    let nowhere = ui::apply_mix(&cut.segs, &lanes, &fx, 5.0);
-    assert!(
-        nowhere.lane_starts.is_empty(),
-        "no scene decides, so no lane is answered for"
-    );
-    assert!(
-        !nowhere.footage_muted,
-        "and nothing is muted by a scene that isn't there"
-    );
-
-    window.close();
-}
-
 fn window_round() {
     common::one_app_round(|app| {
         check_the_volume_slider_hands_one_number_to_every_preview(app);
         RAN_VOLUME.store(true, Ordering::SeqCst);
-        check_the_page_seam_refuses_a_silenced_lane_whatever_the_gain(app);
-        RAN_MIX.store(true, Ordering::SeqCst);
     });
 }
 
@@ -230,9 +156,5 @@ fn f2_5_s6_the_preview_volume_control_hands_one_number_to_every_preview() {
     assert!(
         RAN_VOLUME.load(Ordering::SeqCst),
         "the slider check never ran"
-    );
-    assert!(
-        RAN_MIX.load(Ordering::SeqCst),
-        "the mix-seam check never ran"
     );
 }

@@ -83,6 +83,12 @@ impl Narration {
         self.silent.iter().any(|q| q.s == s && q.e == e)
     }
 
+    /// A clip left silent on purpose: its last line was deleted ("the clip at m:ss plays its own audio") and none
+    /// was added since. ▶ Write-and-speak neither asks the model about it nor lands a line in it (07 F4.1, 12 §3.24).
+    pub fn left_silent(&self, s: f64, e: f64) -> bool {
+        self.is_silent(s, e) && !self.has_line(s, e)
+    }
+
     pub fn has_line(&self, s: f64, e: f64) -> bool {
         self.entries
             .iter()

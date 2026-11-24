@@ -121,6 +121,7 @@ fn seed(tag: &str, kept: &[&str]) -> (PathBuf, Tree, String) {
             sound_off: false,
             sound_from: Vec::new(),
             group: String::new(),
+            clip: false,
         }],
         ..Project::default()
     };
@@ -339,7 +340,14 @@ fn check_marked_text_and_never_said_word_through_the_widgets(app: &adw::Applicat
             hand_edit::remake(MARKED_WITH_TYPO, &words, &times, |_| None)
         }
     };
-    assert_eq!(expected.extra, 1, "one word nobody spoke");
+    assert!(
+        expected
+            .logs
+            .iter()
+            .any(|line| line.starts_with("!!! text edit: 1 word(s) in the text were never said")),
+        "one word nobody spoke: {:?}",
+        expected.logs
+    );
     assert_eq!(
         expected.dropped, 4,
         "`the clip` under the marker, plus `it` and `twice`"

@@ -25,11 +25,6 @@ pub enum Field {
     /// The `src` key: an svg's file.
     Source,
     Cam,
-    Lane,
-    /// F3.13 (new): an audio shift's seconds.
-    Delay,
-    /// F3.13 (new): an audio shift's reach — every scene of its camera, or one.
-    Global,
 }
 
 /// §06-effects#1-record — does this kind read this field? §1 is normative for the answer and this function is
@@ -49,8 +44,6 @@ pub fn uses(kind: EffectKind, field: Field) -> bool {
         F::Words => matches!(kind, K::Text | K::Label),
         F::Source => matches!(kind, K::Svg),
         F::Cam => matches!(kind, K::Zoom | K::AudioShift),
-        F::Lane => matches!(kind, K::Volume),
-        F::Delay | F::Global => matches!(kind, K::AudioShift),
     }
 }
 
@@ -66,45 +59,16 @@ pub fn is_stop(fx: &Fx) -> bool {
     fx.effect_kind() == Some(EffectKind::Speed) && fx.rate == 0.0
 }
 
-/// §06-effects#1-record (`sound answer "" / pitch / own / scene / mute`): what a rate does with the clip's
-/// sound. `Default` is the empty string — say nothing and the clip keeps its own sound at the new rate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Snd {
-    Default,
-    Pitch,
-    Own,
-    Scene,
-    Mute,
-}
-
-/// §1's four answers, in the order the table lists them. `""` is deliberately absent: it is the absence of an
-/// answer rather than one of them, which is why [`Snd::Default`] exists.
-pub const SND_ANSWERS: [&str; 4] = ["pitch", "own", "scene", "mute"];
-
 /// §06-effects#1-record (`gain … linear`): the loudest a volume effect may ask for. `// P.eng.maxGain`, read
 /// from [`crate::cut_hear`] where that row lives — it is playbin's own ceiling, so this cannot raise it.
 pub fn gain_ceiling() -> f64 {
     cut_hear::MAX_GAIN
 }
 
-/// §06-effects#1-record (`lane (new): "" = the whole bed; a lane's name = that lane only`): does this volume
-/// ride everything? Asked through [`Fx::lane`] so the empty string is read in one place. A kind with no `lane`
-/// row never rides the whole bed either — it rides nothing.
+/// §06-effects#1-record: does this effect ride the whole bed? Every volume does (a volume for one lane went with the
+/// cut lanes, 2026-11-22); another kind rides nothing.
 pub fn rides_whole_bed(fx: &Fx) -> bool {
-    fx.effect_kind() == Some(EffectKind::Volume) && fx.lane().is_none()
-}
-
-/// §06-effects#1-record (`text / src … the words | the file | – | the name`): the `text` key, which is a
-/// caption's words on a text and a label's name on a label. Which of the two it is comes from the kind, exactly
-/// as the row reads; splitting it into two keys would leave a second answer to keep in step.
-pub fn words(fx: &Fx) -> &str {
-    &fx.text
-}
-
-/// §06-effects#1-record (`src`): an svg's file. Its own key, so a caption that happens to look like a path is
-/// still words.
-pub fn drawing(fx: &Fx) -> &str {
-    &fx.src
+    fx.effect_kind() == Some(EffectKind::Volume)
 }
 
 /// The length a hand-added effect starts with, so its bar is visible before F3.8 resizes it.

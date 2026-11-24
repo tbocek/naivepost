@@ -12,6 +12,7 @@
 //! One shared `ENV` guard: `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working folder belong to the
 //! process and cargo runs these as threads, so exactly one test may hold them at a time.
 
+use crate::common::CallOf;
 use std::collections::BTreeMap;
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -35,7 +36,6 @@ static ENV: Mutex<()> = Mutex::new(());
 struct Fake {
     url: String,
     asks: Arc<Mutex<Vec<String>>>,
-    #[allow(dead_code)] // held so the reply outlives the connection threads that read it
     answer: Arc<Mutex<String>>,
 }
 
@@ -291,7 +291,7 @@ fn sec_09_llm_and_tools_6_cache_s7_translate_files_its_answer_and_replays_it_wit
 fn sec_09_llm_and_tools_6_cache_s7_retake_files_each_draw_and_replays_it_without_a_socket() {
     let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     // `finish` with no marks is a whole answer ("nothing abandoned"), and it is the body this run's
-    // cache entry stands for — see `final_body` in `retakes_ask::ask_run`.
+    // cache entry stands for: an empty list of marks.
     let answer = json!({"choices": [{"message": {"content": "", "tool_calls": [
         {"id": "c1", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
     ]}}]})
@@ -305,6 +305,7 @@ fn sec_09_llm_and_tools_6_cache_s7_retake_files_each_draw_and_replays_it_without
             n,
             start: f64::from(n) - 1.0,
             end: f64::from(n) - 0.5,
+            ..Default::default()
         })
         .collect();
     let speech = naivepost::retakes::speech_seconds(&lines);
@@ -430,11 +431,12 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_files_its_answer_and_replays_it_with
         "at least one request went out: {asked_first_time}"
     );
     let rows_after_first = requests::read(&scene.tree).expect("requests.tsv").len();
-    assert_one_hex_slot(&scene.cached_names(naivepost::joins::STEP), "textedit");
+    // The folder the sessions on disk already hold: the step is "text edit" in the log, the cache stays keyed.
+    assert_one_hex_slot(&scene.cached_names("textedit"), "textedit");
     // What is filed is the ANSWER this door reads back, the quoted words, which is what makes the replay
     // below cost no socket.
-    let slot_name = scene.cached_names(naivepost::joins::STEP).remove(0);
-    let kept = std::fs::read_to_string(scene.tree.cache_llm(naivepost::joins::STEP, &slot_name))
+    let slot_name = scene.cached_names("textedit").remove(0);
+    let kept = std::fs::read_to_string(scene.tree.cache_llm("textedit", &slot_name))
         .expect("the slot is readable");
     assert!(
         naivepost::joins::parse_quotes(&kept).is_some(),
@@ -860,6 +862,345 @@ fn sec_09_llm_and_tools_6_cache_s7_the_gap_filling_call_is_never_filed() {
         scene.cached_names(step).is_empty(),
         "§6: the gap-filling call is never filed -- {:?}",
         scene.cached_names(step)
+    );
+    scene.leave();
+}
+
+/// A draw that marks one stretch a round and runs out of rounds still answered: each mark went through the tool. The
+/// first rewrite set the whole draw aside as "no answer from it", and with every draw so, the session got no marks at
+/// all (11-news, 2026-11-21: seven marks placed, then nothing written).
+#[test]
+fn f1_9_s3_a_draw_out_of_rounds_keeps_the_marks_it_placed() {
+    let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Every round marks lines 1-2 as said again at 3 and never calls `finish`.
+    let answer = json!({"choices": [{"message": {"content": "", "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "mark_abandoned", "arguments": "{\"from\": 1, \"to\": 2, \"again\": 3}"}}
+    ]}}]})
+    .to_string();
+    let fake = Fake::start(answer);
+    let scene = Scene::new("retakes-rounds", &fake.url);
+    scene.enter();
+    use naivepost::tools::retakes::{Line, Marks};
+    let lines: Vec<Line> = (1..=6u32)
+        .map(|n| Line {
+            n,
+            start: f64::from(n) * 4.0,
+            end: f64::from(n) * 4.0 + 3.0,
+            who: "SPEAKER_00".into(),
+            text: format!("line {n}"),
+        })
+        .collect();
+    let speech = naivepost::retakes::speech_seconds(&lines);
+    let brief = naivepost::retakes::brief(&lines, &[]);
+    let mut marks = Marks::new(lines, speech);
+    let outcome = naivepost::retakes_ask::ask_run(
+        &scene.tree,
+        &scene.paths,
+        &scene.conf,
+        &brief,
+        0,
+        &mut marks,
+    );
+    assert!(
+        matches!(outcome, naivepost::retakes_ask::RunOutcome::Answered { marks } if marks > 0),
+        "the draw answered with the marks it placed: {outcome:?}"
+    );
+    assert!(!marks.marks().is_empty(), "and the marks stand");
+    scene.leave();
+}
+
+/// §04 F1.9 S3 / §02 §3.4: the retake hunt's `get_events` reads what was on screen, from the session timeline on the
+/// lines' own clock, and `get_frames` is not offered: no picture travels with the job. 11-news (2026-11-21): the
+/// read answered `[]` beside a session of 34 EVENT rows, `get_frames` answered "this request carried no frames to
+/// read", and the model spent its rounds asking both again with other arguments.
+#[test]
+fn f1_9_s3_get_events_reads_the_session_s_events_and_get_frames_is_not_offered() {
+    let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Every round asks for the events of the first two minutes.
+    let answer = json!({"choices": [{"message": {"content": "", "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "get_events", "arguments": "{\"from\": 0, \"to\": 120}"}}
+    ]}}]})
+    .to_string();
+    let fake = Fake::start(answer);
+    let scene = Scene::new("retakes-events", &fake.url);
+    scene.enter();
+    use naivepost::textfmt::SessionLine;
+    use naivepost::tools::retakes::{Line, Marks};
+    let row = |start: f64, end: f64, who: &str, text: &str| SessionLine {
+        start,
+        end,
+        source: "2026-11-21 14-21-55".into(),
+        who: who.into(),
+        text: text.into(),
+    };
+    naivepost::textfmt::write_session(
+        &[
+            row(
+                61.0,
+                72.75,
+                "EVENT",
+                "Static intro shot, the caption reads the speaker's name",
+            ),
+            row(63.61, 75.61, "SPEAKER_00", "This is a weekly summary"),
+            row(
+                200.0,
+                210.0,
+                "EVENT",
+                "A browser page, long after the two minutes asked about",
+            ),
+        ],
+        &scene.tree.session_tsv(),
+    )
+    .expect("the session timeline is written");
+    let lines: Vec<Line> = (1..=6u32)
+        .map(|n| Line {
+            n,
+            start: 60.0 + f64::from(n) * 4.0,
+            end: 60.0 + f64::from(n) * 4.0 + 3.0,
+            who: "SPEAKER_00".into(),
+            text: format!("line {n}"),
+        })
+        .collect();
+    let speech = naivepost::retakes::speech_seconds(&lines);
+    let brief = naivepost::retakes::brief(&lines, &[]);
+    let mut marks = Marks::new(lines, speech);
+    let _ = naivepost::retakes_ask::ask_run(
+        &scene.tree,
+        &scene.paths,
+        &scene.conf,
+        &brief,
+        0,
+        &mut marks,
+    );
+    let asks = fake.waited(2);
+    assert!(
+        asks.len() >= 2,
+        "the read was answered and asked on: {} ask(s)",
+        asks.len()
+    );
+    let second: serde_json::Value = serde_json::from_str(&asks[1]).expect("a JSON request");
+    let offered: Vec<String> = second["tools"]
+        .as_array()
+        .map(|tools| {
+            tools
+                .iter()
+                .filter_map(|tool| tool["function"]["name"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        offered.iter().any(|name| name == "get_events"),
+        "get_events is offered: {offered:?}"
+    );
+    assert!(
+        !offered.iter().any(|name| name == "get_frames"),
+        "no picture travels with a retake request, so get_frames is not offered: {offered:?}"
+    );
+    let answered: Vec<String> = second["messages"]
+        .as_array()
+        .map(|messages| {
+            messages
+                .iter()
+                .filter(|message| message["role"] == "tool")
+                // A string, or the parts as the wire spells them: either way the words are in its JSON.
+                .map(|message| message["content"].to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let events = answered.first().cloned().unwrap_or_default();
+    assert!(
+        events.contains("Static intro shot"),
+        "the session's event in those seconds is read back: {events}"
+    );
+    assert!(
+        !events.contains("A browser page"),
+        "an event outside the seconds asked about is not: {events}"
+    );
+    assert!(
+        !events.contains("This is a weekly summary"),
+        "spoken lines are get_lines', not get_events': {events}"
+    );
+    scene.leave();
+}
+
+/// §09 §6 "the cached unit is the finished item list": a draw's entry is the marks and unmarks the tool accepted, in
+/// order, and a rerun with the transcript unchanged replays them. First rewrite: the entry was the last round's raw
+/// reply, an SSE body holding a `finish` call and none of the earlier rounds' marks, read back as JSON content: every
+/// rerun's draws came back `Cached { marks: 0 }` and the abandoned takes stood in the cut, with no word said.
+#[test]
+fn f1_9_s3_a_cached_draw_replays_the_marks_it_placed() {
+    let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Round 1 marks lines 1-2 as said again at 3; the SSE stream is what every chat request gets back.
+    let marking = json!({"choices": [{"message": {"content": "", "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "mark_abandoned", "arguments": "{\"from\": 1, \"to\": 2, \"again\": 3}"}}
+    ]}}]})
+    .to_string();
+    let fake = Fake::start(marking);
+    let scene = Scene::new("retakes-replay", &fake.url);
+    scene.enter();
+    use naivepost::tools::retakes::{Line, Marks};
+    let lines: Vec<Line> = (1..=6u32)
+        .map(|n| Line {
+            n,
+            start: f64::from(n) * 4.0,
+            end: f64::from(n) * 4.0 + 3.0,
+            who: "SPEAKER_00".into(),
+            text: format!("line {n}"),
+        })
+        .collect();
+    let speech = naivepost::retakes::speech_seconds(&lines);
+    let brief = naivepost::retakes::brief(&lines, &[]);
+    // The first round marks, every later one finishes.
+    let finishing = json!({"choices": [{"message": {"content": "", "tool_calls": [
+        {"id": "c2", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
+    ]}}]})
+    .to_string();
+    let switch = std::thread::spawn({
+        let answer = fake.answer.clone();
+        let asks = fake.asks.clone();
+        move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while asks.lock().expect("the record lock").is_empty()
+                && std::time::Instant::now() < deadline
+            {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            *answer.lock().expect("the reply lock") = finishing;
+        }
+    });
+    let mut live = Marks::new(lines.clone(), speech);
+    let first = naivepost::retakes_ask::ask_run(
+        &scene.tree,
+        &scene.paths,
+        &scene.conf,
+        &brief,
+        0,
+        &mut live,
+    );
+    switch.join().expect("the switch");
+    assert!(
+        matches!(
+            first,
+            naivepost::retakes_ask::RunOutcome::Answered { marks: 1 }
+        ),
+        "the live draw placed its mark: {first:?}"
+    );
+    let asked = fake.count();
+
+    let mut replayed = Marks::new(lines.clone(), speech);
+    let second = naivepost::retakes_ask::ask_run(
+        &scene.tree,
+        &scene.paths,
+        &scene.conf,
+        &brief,
+        0,
+        &mut replayed,
+    );
+    assert_eq!(fake.count(), asked, "the rerun opened no socket");
+    assert!(
+        matches!(
+            second,
+            naivepost::retakes_ask::RunOutcome::Cached { marks: 1 }
+        ),
+        "the cached draw replays its mark: {second:?}"
+    );
+    assert_eq!(
+        replayed.marks(),
+        live.marks(),
+        "and the pooled marks are the live draw's"
+    );
+
+    // A slot the first rewrite filed (the raw reply of the last round) is asked again, not replayed as no marks.
+    let slot = scene.cached_names(naivepost::retakes_ask::STEP)[0].clone();
+    let path = scene.tree.cache_llm(naivepost::retakes_ask::STEP, &slot);
+    std::fs::write(
+        &path,
+        "data: {\"choices\":[{\"delta\":{\"content\":\"\"}}]}\n\ndata: [DONE]\n",
+    )
+    .expect("an old slot");
+    let mut again = Marks::new(lines, speech);
+    let third = naivepost::retakes_ask::ask_run(
+        &scene.tree,
+        &scene.paths,
+        &scene.conf,
+        &brief,
+        0,
+        &mut again,
+    );
+    assert!(fake.count() > asked, "an unreadable slot is asked again");
+    assert!(
+        !matches!(third, naivepost::retakes_ask::RunOutcome::Cached { .. }),
+        "and is not a hit: {third:?}"
+    );
+    scene.leave();
+}
+
+/// §04 F1.9 S3 "an answer in that JSON is still honoured beside the tools": a reply that holds ABANDONED is the
+/// draw's answer, kept and placed, with no nudge to call `finish`. 11-news (2026-11-21): each draw answered
+/// `{"abandoned":[{"from":1,"to":2,"again":3},…]}`, was told "Call finish when you are done", called `finish` with prose
+/// around it, and only that last turn was read: three full answers, no marks.
+#[test]
+fn f1_9_s3_an_abandoned_answer_in_the_reply_is_the_draw_s_answer() {
+    let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let answer = json!({"choices": [{"message": {"content":
+        "{ \"abandoned\": [ { \"from\": 1, \"to\": 2, \"again\": 3 } ] }"
+    }}]})
+    .to_string();
+    let fake = Fake::start(answer);
+    // Any later turn would be the nudge's `finish` with prose, as the model gave it.
+    let nudged = json!({"choices": [{"message": {"content": "Looking at the seams: lines 1-2 repeat at 3.", "tool_calls": [
+        {"id": "c2", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
+    ]}}]})
+    .to_string();
+    let switch = std::thread::spawn({
+        let answer = fake.answer.clone();
+        let asks = fake.asks.clone();
+        move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while asks.lock().expect("the record lock").is_empty()
+                && std::time::Instant::now() < deadline
+            {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            *answer.lock().expect("the reply lock") = nudged;
+        }
+    });
+    let scene = Scene::new("retakes-json", &fake.url);
+    scene.enter();
+    use naivepost::tools::retakes::{Line, Marks};
+    let lines: Vec<Line> = (1..=6u32)
+        .map(|n| Line {
+            n,
+            start: f64::from(n) * 4.0,
+            end: f64::from(n) * 4.0 + 3.0,
+            who: "SPEAKER_00".into(),
+            text: format!("line {n}"),
+        })
+        .collect();
+    let speech = naivepost::retakes::speech_seconds(&lines);
+    let brief = naivepost::retakes::brief(&lines, &[]);
+    let mut marks = Marks::new(lines, speech);
+    let outcome = naivepost::retakes_ask::ask_run(
+        &scene.tree,
+        &scene.paths,
+        &scene.conf,
+        &brief,
+        0,
+        &mut marks,
+    );
+    switch.join().expect("the switch");
+    assert!(
+        matches!(
+            outcome,
+            naivepost::retakes_ask::RunOutcome::Answered { marks: 1 }
+        ),
+        "the answer's mark is placed: {outcome:?}"
+    );
+    assert_eq!(marks.marks().len(), 1, "and it stands");
+    assert_eq!(
+        fake.count(),
+        1,
+        "the answer ended the draw: no nudge was asked"
     );
     scene.leave();
 }

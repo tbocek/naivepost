@@ -7,22 +7,18 @@
 //! real `gtk::GestureDrag` through `emit_by_name`, the shape tests/suite/cut_select_widgets.rs uses: one
 //! application, one `connect_activate`, one `#[test]`, results through flags.
 //!
-//! # Why a lane PRESS is not widget-driven here
+//! # The sound ground
 //!
-//! The painted band now draws each row's own wave strip (`cut_tracks::bands_for` splits the row pitch into
+//! The painted band draws each row's own wave strip (`cut_tracks::bands_for` splits the row pitch into
 //! picture + [`ROW_WAVE_PX`](naivepost::ui::cut_tracks::ROW_WAVE_PX)), so a y in that third resolves to
-//! `Surface::WaveStrip` by press. Lane rows are still not drawn, and `cut_select::surface_at` answers
-//! `Surface::SelectionBand` for any y past the last row's bottom, by its own documented rule — so `Lane`
-//! is reached here through `sound_scope` directly
-//! (`s1_a_lane_press_names_the_recording_stacked_there` names both lanes by row) and, for S4, through
-//! `ui::draw_selection`. It becomes press-reachable when the band draws lane rows.
+//! `Surface::WaveStrip` by press, and the sound scope names that row's camera.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::common;
 use adw::prelude::*;
 use common::{fixture_dir, settle};
-use naivepost::cut::{Cut, Lane, Seg};
+use naivepost::cut::{Cut, Seg};
 use naivepost::cut_select::{self, Part, Scope, Surface, SurfaceBands};
 use naivepost::shell::Page;
 use naivepost::ui;
@@ -40,12 +36,11 @@ static RAN_S4_VERBS: AtomicBool = AtomicBool::new(false);
 /// 8 px/s with a 60 px gutter and 20 px scrolled away — numbers chosen so every assertion below can be
 /// done in the comment beside it without a calculator. This is the PLACEHOLDER layout (`wave_height: 0.0`),
 /// deliberately: the live band splits its row pitch into picture + wave strip (`cut_tracks::bands_for`),
-/// and this fixed box keeps the arithmetic below readable while the lane/wave scope rules are exercised.
+/// and this fixed box keeps the arithmetic below readable while the wave scope rules are exercised.
 fn geometry(rows: usize) -> Geometry {
     Geometry {
         pps: 8.0,
         origin: 20.0,
-        gutter: 60.0,
         bands: SurfaceBands {
             ruler: (0.0, 18.0),
             selection: (18.0, 40.0),
@@ -68,8 +63,7 @@ fn geometry(rows: usize) -> Geometry {
     }
 }
 
-/// A cut with two cameras' worth of footage (cam 0 and cam 1), one effect at 20 s, and two separate
-/// recordings laid down as lanes at 5 s and 50 s.
+/// A cut with two cameras' worth of footage (cam 0 and cam 1) and one effect at 20 s.
 fn two_cam_cut() -> Cut {
     Cut {
         segs: vec![
@@ -91,27 +85,11 @@ fn two_cam_cut() -> Cut {
             t: 20.0,
             ..Default::default()
         }],
-        lanes: vec![
-            Lane {
-                name: "mic-left".to_string(),
-                src: "project:audio/mic-left.m4a".to_string(),
-                at: 5.0,
-                off: 0.0,
-                dur: 20.0,
-            },
-            Lane {
-                name: "mic-right".to_string(),
-                src: "project:audio/mic-right.m4a".to_string(),
-                at: 50.0,
-                off: 0.0,
-                dur: 20.0,
-            },
-        ],
         ..Default::default()
     }
 }
 
-/// A cut with one camera only (the fixture's shape: every segment on cam 0), no fx, no lanes.
+/// A cut with one camera only (the fixture's shape: every segment on cam 0), no fx.
 fn one_cam_cut() -> Cut {
     Cut {
         segs: vec![Seg {
@@ -169,7 +147,7 @@ fn s1_the_band_geometry_reads_the_zoom_it_is_painted_at() {
     );
     // The 12 s clip border and the playhead both snap, and both are only findable through snap_marks, so
     // the marks come from the rule and are not retyped here.
-    let marks = cut_select::snap_marks(&two_cam_cut(), &two_cam_cut().lanes, 33.0);
+    let marks = cut_select::snap_marks(&two_cam_cut(), 33.0);
     assert!(
         marks.contains(&0.0) && marks.contains(&30.0),
         "the cam-0 clip's borders are marks"
@@ -179,10 +157,6 @@ fn s1_the_band_geometry_reads_the_zoom_it_is_painted_at() {
         "and the cam-1 clip's"
     );
     assert!(marks.contains(&20.0), "an effect's start is a mark");
-    assert!(
-        marks.contains(&5.0) && marks.contains(&70.0),
-        "so are a recording's ends (5..70 merged)"
-    );
     assert!(marks.contains(&33.0), "and the playhead is a mark");
 
     // names_ground: the ruler through the last row's bottom is ground (100 + 2*40 = 180); below that is
@@ -206,73 +180,50 @@ fn s1_the_band_geometry_reads_the_zoom_it_is_painted_at() {
     };
     let (left_px, right_px) = (geo.px_of(10.0), geo.px_of(30.0));
     assert_eq!(
-        geo.part_of(left_px + 3.0, &band),
+        geo.part_of_on(left_px + 3.0, &band, Surface::SelectionBand),
         Part::Start,
         "3 px inside the left end grabs it"
     );
     assert_eq!(
-        geo.part_of(right_px - 2.0, &band),
+        geo.part_of_on(right_px - 2.0, &band, Surface::SelectionBand),
         Part::End,
         "2 px inside the right end grabs it"
     );
     assert_eq!(
-        geo.part_of(geo.px_of(20.0), &band),
+        geo.part_of_on(geo.px_of(20.0), &band, Surface::SelectionBand),
         Part::Middle,
         "the middle moves the whole band"
     );
     assert_eq!(
-        geo.part_of(60.0, &band),
+        geo.part_of_on(60.0, &band, Surface::SelectionBand),
         Part::Outside,
         "clear of the band is a new selection"
     );
 }
 
-/// S1: a press on a lane names the recording stacked AT THAT Y, in the cut's own order — not one stand-in
-/// name for every lane, and never a camera invented for the ground.
-fn s1_a_lane_press_names_the_recording_stacked_there() {
+/// S1: a wave strip names its row's camera in §B's `cam<N>` spelling (rows follow the cut's footage cams: cam0,
+/// cam1), and a surface that is not a wave strip names nothing.
+fn s1_a_wave_strip_press_names_its_rows_camera() {
     let geo = geometry(2);
-    let cut_ = two_cam_cut();
-
-    // The lanes are stacked from y = 40 (`bands.fx.0` in this fixed box is where rows begin below the
-    // selection band) one row each: mic-left first, mic-right second.
     assert_eq!(
-        cut_select_press::sound_scope(&geo, Surface::Lane, &cut_, 45.0).as_deref(),
-        Some("mic-left"),
-        "the first lane row names the cut's first recording"
-    );
-    assert_eq!(
-        cut_select_press::sound_scope(&geo, Surface::Lane, &cut_, 85.0).as_deref(),
-        Some("mic-right"),
-        "the second lane row names the second -- a second lane must not report the first's sound"
-    );
-    // A y past the last lane still names a real recording rather than nothing: the press is on a lane.
-    assert_eq!(
-        cut_select_press::sound_scope(&geo, Surface::Lane, &cut_, 400.0).as_deref(),
-        Some("mic-right"),
-        "past the last row it clamps to the last recording"
-    );
-    // A wave strip names its row's camera in §B's `cam<N>` spelling (rows follow the cut's footage cams:
-    // cam0, cam1), and a surface that is neither names nothing.
-    assert_eq!(
-        cut_select_press::sound_scope(&geo, Surface::WaveStrip, &cut_, 110.0).as_deref(),
+        cut_select_press::sound_scope(&geo, Surface::WaveStrip, 110.0).as_deref(),
         Some("cam0"),
         "row 0's strip is cam0's sound"
     );
     assert_eq!(
-        cut_select_press::sound_scope(&geo, Surface::WaveStrip, &cut_, 150.0).as_deref(),
+        cut_select_press::sound_scope(&geo, Surface::WaveStrip, 150.0).as_deref(),
         Some("cam1"),
         "row 1's strip is cam1's"
     );
     assert_eq!(
-        cut_select_press::sound_scope(&geo, Surface::Ruler, &cut_, 8.0),
+        cut_select_press::sound_scope(&geo, Surface::Ruler, 8.0),
         None,
         "the ruler is footage, not a recording's sound"
     );
-    // No lanes: a lane press on a session that recorded nothing separate has no name to invent.
     assert_eq!(
-        cut_select_press::sound_scope(&geo, Surface::Lane, &one_cam_cut(), 45.0),
+        cut_select_press::sound_scope(&geo, Surface::BelowRows, 45.0),
         None,
-        "nothing laid down means nothing to name"
+        "below the rows there is no recording to name"
     );
 }
 
@@ -300,13 +251,8 @@ fn s1_and_s2_the_real_band_drag_draws_from_where_it_landed() {
                 .expect("the painted band carries a selection drag");
             let geo = Geometry::of();
             println!(
-                "BAND pps={} origin={} gutter={} first_picture={} row_height={} rows={}",
-                geo.pps,
-                geo.origin,
-                geo.gutter,
-                geo.bands.first_picture,
-                geo.bands.row_height,
-                geo.row_count
+                "BAND pps={} origin={} first_picture={} row_height={} rows={}",
+                geo.pps, geo.origin, geo.bands.first_picture, geo.bands.row_height, geo.row_count
             );
             assert!(geo.pps > 0.0, "the band is drawn at a real zoom");
             assert!(geo.row_count > 0, "the session has rows to press on");
@@ -459,7 +405,7 @@ fn s1_the_effects_lane_puts_the_held_effect_down_at_begin_only() {
 /// outside it stays where the hand left it. 8 px at the fixed 8 px/s is 1 s, so these numbers are exact.
 fn s2_an_end_snaps_within_8_px_and_only_within_it() {
     let cut_ = two_cam_cut();
-    let marks = cut_select::snap_marks(&cut_, &cut_.lanes, 33.0);
+    let marks = cut_select::snap_marks(&cut_, 33.0);
     let band = cut_select::Selection {
         start: 10.0,
         end: 30.0,
@@ -507,38 +453,29 @@ fn s4_a_sound_selection_reaches_the_buttons_through_the_drag() {
                 .expect("Cut tab")
                 .emit_clicked();
             settle();
-            // A cut with a separate recording laid down, so a lane press has a real name to report and the
-            // sound ground exists to be pressed on.
-            let mut cut_ = one_cam_cut();
-            cut_.lanes = vec![Lane {
-                name: "mic-main".to_string(),
-                src: "project:audio/mic-main.m4a".to_string(),
-                at: 5.0,
-                off: 0.0,
-                dur: 40.0,
-            }];
+            // A cut on one camera: the row's wave strip is the sound ground to press on.
+            let cut_ = one_cam_cut();
             ui::seed_review_cut(&cut_);
             // The band is scoped through the door the program itself uses -- `sound_scope`, the same call
-            // `update` makes on every drag -- with the name read off live state: no lane in the cut means no
-            // name and so no sound band at all, which is why the recording never appears as a literal. A y
-            // inside the first lane row answers that row (`lane_row_at` counts from `bands.fx.0`).
+            // `update` makes on every drag -- with the name read off live state: the row's camera.
             let geo = Geometry::of();
-            let named =
-                cut_select_press::sound_scope(&geo, Surface::Lane, &cut_, geo.bands.fx.0 + 1.0);
+            let wave_y =
+                geo.bands.first_picture + geo.bands.row_height + geo.bands.wave_height / 2.0;
+            let named = cut_select_press::sound_scope(&geo, Surface::WaveStrip, wave_y);
+            let camera =
+                cut_select_press::camera_for_row(geo.row_count, 0).expect("row 0 has a camera");
             assert_eq!(
                 named.as_deref(),
-                Some("mic-main"),
-                "the live scope door names the recording the cut carries"
+                Some(camera.as_str()),
+                "the live scope door names the row's camera"
             );
-            let band = ui::draw_selection(&window, Surface::Lane, named.as_deref(), 5.0, 45.0)
-                .expect("a lane band scoped to a recording the cut carries");
+            let band = ui::draw_selection(&window, Surface::WaveStrip, named.as_deref(), 5.0, 45.0)
+                .expect("a sound band scoped to the row's camera");
             println!("S4 band = {}..{} {:?}", band.start, band.end, band.scope);
             assert_eq!(
                 band.scope,
-                Scope::Sound {
-                    recording: "mic-main".to_string()
-                },
-                "the lane drag is scoped to the recording stacked there, named off the cut"
+                Scope::Sound { recording: camera },
+                "the wave-strip drag is scoped to the row's camera"
             );
             assert!(
                 band.length() >= 30.0,
@@ -666,7 +603,7 @@ fn f2_6_s1_s2_and_s3_the_painted_band_owns_the_selection_geometry() {
     common::pin_private_cwd();
     s1_the_band_geometry_reads_the_zoom_it_is_painted_at();
     RAN_GEOMETRY.store(true, Ordering::SeqCst);
-    s1_a_lane_press_names_the_recording_stacked_there();
+    s1_a_wave_strip_press_names_its_rows_camera();
     RAN_LANE_SCOPE.store(true, Ordering::SeqCst);
     s1_the_effects_lane_puts_the_held_effect_down_at_begin_only();
     RAN_FX_PUT_DOWN.store(true, Ordering::SeqCst);

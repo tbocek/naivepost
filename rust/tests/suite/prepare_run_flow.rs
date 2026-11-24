@@ -37,6 +37,7 @@ fn source(path: &str, footage: bool) -> Source {
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     }
 }
 
@@ -69,8 +70,7 @@ fn f1_1_s1_no_sources_refuses() {
 /// S1: two rows of one base name refuse the run, and the log names the folder they would share.
 #[test]
 fn f1_1_s1_a_name_clash_refuses_and_names_the_shared_folder() {
-    // `sources::clash` compares whole file names including the extension (that is what makes
-    // `project:sources/clip.mkv` clash with `/media/clip.mkv`), so the two rows must share one.
+    // Two rows of one name from two folders: both would be `inputs/clip`.
     let project = with_sources(&["project:sources/clip.mkv", "/media/clip.mkv"]);
     let (log, status) =
         prepare_run::refuse(&project).expect("one base name across two rows refuses");
@@ -88,15 +88,17 @@ fn f1_1_s1_a_name_clash_refuses_and_names_the_shared_folder() {
     );
 }
 
-/// Two rows that merely share a stem but differ in extension do NOT clash — different files land in
-// different lanes only if the comparison were on the stem, which it deliberately is not.
+/// Two rows that share a stem but differ in extension DO clash: every stage files a source under its name without
+/// the extension, so `clip.mkv` and `clip.wav` would both write into `inputs/clip` (review Prepare #5; the first
+/// rewrite compared whole names and let them through).
 #[test]
-fn f1_1_s1_different_extensions_are_not_a_clash() {
+fn f1_1_s1_different_extensions_of_one_name_clash() {
     let project = with_sources(&["project:sources/clip.mkv", "project:sources/clip.wav"]);
+    let (log, status) = prepare_run::refuse(&project).expect("one folder for two rows refuses");
+    assert!(log.contains("both inputs/clip"), "{log:?}");
     assert_eq!(
-        prepare_run::refuse(&project),
-        None,
-        "`sources::clash` compares the whole name, so these two are separate files"
+        status, "clip.mkv and clip.wav have the same name \u{2014} rename one",
+        "{status:?}"
     );
 }
 
@@ -221,8 +223,10 @@ fn f1_1_s3_a_run_that_did_not_stop_in_describe_says_nothing() {
     let (_keep, tree) = scratch("quiet");
     let project = with_sources(&["project:sources/lecture.mkv"]);
     let cleared = prepare_run::clear_stopped_describe(&tree, &project);
-    assert!(cleared.quiet(), "no files, no story: {cleared:?}");
-    assert!(prepare_run::clear_lines(&cleared).is_empty());
+    assert!(
+        prepare_run::clear_lines(&cleared).is_empty(),
+        "no files, no story: {cleared:?}"
+    );
 }
 
 /// S3: only `state.txt` is enough to mean the same thing — the description was under way.
@@ -342,7 +346,11 @@ fn f1_1_s4_an_empty_context_sends_no_line() {
         !lines.iter().any(|line| line.contains("session context")),
         "no context, no claim that one was sent: {lines:?}"
     );
-    assert_eq!(lines.len(), 3, "count + file + summary: {lines:?}");
+    assert_eq!(
+        lines.len(),
+        2,
+        "count + file; nothing on disk, so no summary: {lines:?}"
+    );
 }
 
 /// S4: the count is characters, not bytes — a multi-byte context must not inflate it.
@@ -548,7 +556,7 @@ fn f0_3_s5_a_stop_inside_describe_arms_the_next_prepare_run() {
     match prepare_run::begin(&project, &tree) {
         Start::Started { cleared, .. } => {
             assert!(
-                cleared.quiet(),
+                prepare_run::clear_lines(&cleared).is_empty(),
                 "one stop arms one run, no further: {cleared:?}"
             );
         }

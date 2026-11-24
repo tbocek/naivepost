@@ -379,6 +379,7 @@ fn source(path: &str, sepvoice: bool) -> Source {
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     }
 }
 
@@ -613,5 +614,63 @@ fn sec_02_services_1_the_four_servers_s4_a_missing_separation_model_reaches_the_
     assert!(
         error.contains("the weights install with:") && error.contains(services::SEP_MODEL),
         "the reason carries §1's install hint and names the model: {error}"
+    );
+}
+
+/// §04 F1.2: a split row is found by the recording it names, as the list stands when it runs: a split before it puts
+/// its halves into the list and moves every row after it. First rewrite: the planned index alone, so the second split
+/// of a run cut the wrong row, or a half just split.
+#[test]
+fn f1_2_a_split_finds_its_row_by_the_recording_after_the_list_moved() {
+    let _guard = ENV.lock().expect("the env lock");
+    let scene = Scene::new(
+        "{\"voice\":\"/uploads/lecture/voice.wav\",\"rest\":\"/uploads/lecture/rest.wav\"}",
+        200,
+    );
+    for name in ["NAIVEPOST_TTS_URL", "AUDIOCPP_SERVER"] {
+        std::env::remove_var(name);
+    }
+    enter(&scene);
+    scene.project(vec![source("sources/lecture.mkv", true)]);
+    let stages = only_separation(run_stages::plan(
+        run::Step::Prepare,
+        &naivepost::project::load(&session_folder()).expect("the project"),
+    ));
+    // An earlier split's halves now stand before the row the plan named at index 0.
+    scene.project(vec![
+        source("sources/talk.split-voice.wav", false),
+        source("sources/talk.split-novoice.wav", false),
+        source("sources/lecture.mkv", true),
+    ]);
+    let mut queue = naivepost::runqueue::Queue::new();
+    let mut procs = Subprocesses::default();
+    let mut log: Vec<String> = Vec::new();
+    let drive = run_stages::drive_walk(
+        &stages,
+        &mut queue,
+        || false,
+        || false,
+        |line| log.push(line.to_string()),
+        &mut procs,
+    );
+    leave();
+    drop(_guard);
+    assert!(
+        matches!(drive, run_stages::Drive::Done { .. }),
+        "the split ran on lecture.mkv, not on the row now at its old index: {drive:?} / {log:?}"
+    );
+    let after = naivepost::project::load(&naivepost::startup::session_dir(&scene.root))
+        .expect("the project");
+    assert!(
+        after
+            .sources
+            .iter()
+            .any(|row| row.path.contains("lecture.split-voice")),
+        "lecture.mkv was split: {:?}",
+        after
+            .sources
+            .iter()
+            .map(|row| row.path.clone())
+            .collect::<Vec<_>>()
     );
 }

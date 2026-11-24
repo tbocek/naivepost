@@ -1,8 +1,8 @@
-// §06-effects#2, 06-lane's gutter and plates. §05-cut §1 puts "per-lane and per-row sound switches" in the
-// gutter, and the lane picture shows the tape row's round 🔊 at its lower left. A camera row's own sound is the
-// scene's `mute` property (F2.5 S2), so the row's switch moves `mute` on every kept scene shown from that row; a
-// lane's switch moves the scene's `quiet` list and stays its own. And a row's name plate reads on its own light
-// backing, one line under the other: dark ink straight on the pictures read as clipped letters.
+// §06-effects#2, 06-lane's gutter and plates. §05-cut §1 puts the per-row sound switches in the gutter, and the
+// lane picture shows the tape row's round 🔊 at its lower left. A camera row's own sound is the scene's `mute`
+// property (F2.5 S2), so the row's switch moves `mute` on every kept scene shown from that row. And a row's name
+// plate reads on its own light backing, one line under the other: dark ink straight on the pictures read as
+// clipped letters.
 //
 // One `#[test]` drives the widget half: the checks share this window's cut slot and status line, so they run
 // in sequence inside one application round (tests/suite/cam_hearing_widgets.rs has the same shape).
@@ -10,7 +10,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
-use naivepost::cut::{self, Cut, Seg};
+use naivepost::cut::{Cut, Seg};
 use naivepost::cut_hear as hear;
 use naivepost::shell::Page;
 use naivepost::timeline::Recording;
@@ -83,7 +83,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s22_the_row_switch_speaks_for_the_r
     );
 }
 
-/// A Cut-page window over the fixture, with one camera row of two kept scenes and one lane.
+/// A Cut-page window over the fixture, with one camera row of two kept scenes.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -92,17 +92,10 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
         .expect("the shell has a Cut tab")
         .emit_clicked();
     common::wait_for_stable_layout(&window);
-    let mut seeded = Cut {
+    let seeded = Cut {
         segs: vec![film(0.0, 10.0, 0), film(20.0, 30.0, 0)],
         ..Default::default()
     };
-    seeded.lanes = vec![cut::Lane {
-        name: "mic".to_string(),
-        src: "mic".to_string(),
-        at: 0.0,
-        off: 0.0,
-        dur: 30.0,
-    }];
     ui::seed_review_cut(&seeded);
     ui::refresh_camera_rows(&window);
     settle();
@@ -110,7 +103,7 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
 }
 
 /// The row's sound switch (§1 badge 29): drawn in the gutter at row 1's sound strip, ON at first, and a real
-/// press on the band there mutes both scenes, leaves the lane's `quiet` alone and says so on the status line.
+/// press on the band there mutes both scenes and says so on the status line.
 fn check_the_row_switch_is_pressed_in_the_gutter(app: &adw::Application) {
     let window = cut_window(app);
     let switch = || {
@@ -147,10 +140,6 @@ fn check_the_row_switch_is_pressed_in_the_gutter(app: &adw::Application) {
         "every scene from the row is muted: {segs:?}"
     );
     assert!(
-        segs.iter().all(|seg| seg.quiet.is_empty()),
-        "the lane's hearing is not the row's: {segs:?}"
-    );
-    assert!(
         status_text(&window).contains("sound off for the whole cut"),
         "{}",
         status_text(&window)
@@ -178,10 +167,10 @@ fn sec_06_effects_2_the_lane_and_the_preview_s22_the_row_switch_is_pressed_on_th
     );
 }
 
-/// The plate of a row with a cut lane windowing its file and a hand correction has three lines (`take-a`,
-/// `from 01:15`, `+1.23 s`), each on a dark backing of its own: down the column just right of the gutter, where
-/// every line starts, the two lines a one-line plate does not have sit one under the other. With the three lines
-/// inked at one y and no backing, that column was the row's ground all the way down.
+/// The plate of a row with a hand correction has two lines (`take-a`, `+1.23 s`), each on a dark backing of its
+/// own: down the column just right of the gutter, where every line starts, the line a one-line plate does not
+/// have sits under the name. With the lines inked at one y and no backing, that column was the row's ground all
+/// the way down.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s23_a_name_plate_reads_on_its_own_backing() {
     common::pin_private_cwd();
@@ -202,18 +191,10 @@ fn sec_06_effects_2_the_lane_and_the_preview_s23_a_name_plate_reads_on_its_own_b
         watched_row: None,
         row_count: 1,
         shift: [("take-a".to_string(), 1.234)].into_iter().collect(),
-        lanes: vec![cut::Lane {
-            name: "take-a".into(),
-            src: "project:take-a.mp4".into(),
-            at: 75.0,
-            off: 0.0,
-            dur: 10.0,
-        }],
-        lane_plates: Vec::new(),
         thumbs: Vec::new(),
         line: 0.0,
     };
-    assert_eq!(tracks::plates(&scene, &scene.recordings[0]).len(), 3);
+    assert_eq!(tracks::plates(&scene, &scene.recordings[0]).len(), 2);
     let (wide, high) = (
         300,
         tracks::band_height_px(&scene, tracks::THUMB_DEFAULT_PX).ceil() as i32,
@@ -235,19 +216,18 @@ fn sec_06_effects_2_the_lane_and_the_preview_s23_a_name_plate_reads_on_its_own_b
         let data = surface.data().expect("the pixels").to_vec();
         (data, stride)
     };
-    // The same row with a one-line plate (no lane windowing it, no correction): what the second and third lines
-    // add, each on its own backing, is the difference between the two down the column where every line begins.
+    // The same row with a one-line plate (no correction): what the second line adds, on its own backing, is the
+    // difference between the two down the column where every line begins.
     let mut one_line = scene.clone();
-    one_line.lanes[0].name = "elsewhere".into();
     one_line.shift.clear();
     assert_eq!(tracks::plates(&one_line, &one_line.recordings[0]).len(), 1);
-    let ((three, stride), (one, _)) = (paint(&scene), paint(&one_line));
+    let ((two, stride), (one, _)) = (paint(&scene), paint(&one_line));
     let pixel = |data: &[u8], x: i32, y: i32| {
         let at = y as usize * stride + x as usize * 4;
         (data[at], data[at + 1], data[at + 2])
     };
     let column = naivepost::cut_screen::GUTTER_PX as i32 + 1;
-    // The picture row only: the lane's own row below it is named differently in the two scenes.
+    // The picture row only.
     let pictures = naivepost::ui::cut_band_rows::pictures_top_px(
         naivepost::ui::cut_band_rows::lane_top_px(
             naivepost::cut_trim::RULER_H,
@@ -258,7 +238,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s23_a_name_plate_reads_on_its_own_b
     let row_end =
         pictures + (tracks::THUMB_DEFAULT_PX as f64 + tracks::PICTURE_ROW_EXTRA_PX) as i32;
     let differs: Vec<i32> = (pictures..row_end)
-        .filter(|y| pixel(&three, column, *y) != pixel(&one, column, *y))
+        .filter(|y| pixel(&two, column, *y) != pixel(&one, column, *y))
         .collect();
     // The longest run of rows that differ, and where it starts.
     let (mut run, mut start, mut now, mut from) = (0, 0, 0, 0);
@@ -273,13 +253,12 @@ fn sec_06_effects_2_the_lane_and_the_preview_s23_a_name_plate_reads_on_its_own_b
         }
     }
     assert!(
-        run >= 20,
-        "the second and third plate lines, on their backing, one under the other, add a run of about 22 px; \
-         the longest is {run} px"
+        run >= 9,
+        "the second plate line, on its backing, adds a run of about 11 px; the longest is {run} px"
     );
-    // Just under them the column is the row's own ink again: the run is the two lines' backing.
+    // Just under it the column is the row's own ink again: the run is the line's backing.
     assert_eq!(
-        pixel(&three, column, start + run + 2),
+        pixel(&two, column, start + run + 2),
         pixel(&one, column, start + run + 2),
         "under the plate the row is as it was"
     );

@@ -6,7 +6,8 @@
 //! what `params::cut()` claims. Clock-free throughout: each door takes its elapsed time as an argument, so no
 //! test waits on anything.
 
-use naivepost::{cut, cut_play, cut_play_back, params, suggest, ui::cut_tracks};
+use crate::common::params;
+use naivepost::{cut, cut_play, suggest, ui::cut_tracks};
 
 fn row(id: &str) -> String {
     params::cut()
@@ -29,42 +30,6 @@ fn seg(s: f64, e: f64) -> cut::Seg {
         e,
         ..Default::default()
     }
-}
-
-/// `preview.rateSeekGapMs` — one flushing re-cue per gap, and none before it. The prototype holds its rate
-/// seeks to `rateSeekGap` (`go/player.go`'s `SetRateNow`); this is that rule as a function of the elapsed
-/// time, so both sides of the boundary and the "unchanged rate asks nothing" case are checkable at once.
-#[test]
-fn sec_05_cut_6_parameters_used_s1_the_rate_door_holds_one_recue_per_gap() {
-    let gap = naivepost::cut_play_back::RATE_SEEK_GAP_MS;
-    assert_eq!(row("preview.rateSeekGapMs"), format!("{gap} ms"));
-    assert_eq!(gap, 250);
-    // First change ever: nothing was re-cued, so nothing is too soon.
-    assert_eq!(
-        cut_play_back::rate_seek_action(true, None),
-        cut_play_back::RateSeek::Seek,
-        "the first rate change is never too soon"
-    );
-    assert_eq!(
-        cut_play_back::rate_seek_action(true, Some(gap - 1)),
-        cut_play_back::RateSeek::Hold,
-        "one millisecond inside the gap the rate goes back"
-    );
-    assert_eq!(
-        cut_play_back::rate_seek_action(true, Some(gap)),
-        cut_play_back::RateSeek::Seek,
-        "at the gap the re-cue may happen — the bound is inclusive"
-    );
-    assert_eq!(
-        cut_play_back::rate_seek_action(true, Some(gap * 4)),
-        cut_play_back::RateSeek::Seek
-    );
-    // A rate the cut did not change asks the player for nothing at all, however long it has been.
-    assert_eq!(
-        cut_play_back::rate_seek_action(false, Some(gap * 10)),
-        cut_play_back::RateSeek::Hold,
-        "nothing changed, so nothing stumbles"
-    );
 }
 
 /// `P.eng.talkPadSeconds` — "how close to a word still counts as inside it". The walk-back asks this of every
@@ -113,25 +78,11 @@ fn sec_05_cut_6_parameters_used_s4_the_band_decodes_six_frames_a_batch() {
 #[test]
 fn sec_05_cut_6_parameters_used_s5_the_spare_arms_at_the_leads_cadence() {
     assert_eq!(row("P.eng.preloadLeadSeconds"), "3");
-    assert_eq!(
-        cut_play::PRELOAD_ARM_GAP_MS,
-        (naivepost::preview::PRELOAD_LEAD_SECONDS * 1000.0) as u64
-    );
-    let lead = cut_play::PRELOAD_ARM_GAP_MS;
-    // Never armed: the first arm is free. After the lead, and inside it: a new second is always worth it.
-    assert!(cut_play::worth_arming(None, None, Some(12.0)));
-    assert!(cut_play::worth_arming(Some(lead), None, Some(12.0)));
-    assert!(cut_play::worth_arming(Some(lead - 1), None, Some(12.0)));
-    assert!(cut_play::worth_arming(Some(1), Some(14.0), Some(22.0)));
-    // The second already held is never worth a process, however long it has been.
-    assert!(!cut_play::worth_arming(
-        Some(lead * 10),
-        Some(12.0),
-        Some(12.0)
-    ));
-    // A new jump is, and no jump asked means nothing to arm.
-    assert!(cut_play::worth_arming(Some(lead), Some(12.0), Some(30.0)));
-    assert!(!cut_play::worth_arming(None, None, None));
+    // A new second is always worth an arm; the second already held never is, and no jump asked means nothing.
+    assert!(cut_play::worth_arming(None, Some(12.0)));
+    assert!(cut_play::worth_arming(Some(14.0), Some(22.0)));
+    assert!(!cut_play::worth_arming(Some(12.0), Some(12.0)));
+    assert!(!cut_play::worth_arming(None, None));
     // The door that reads it is the one the running tick calls every 100 ms: with no cut and no jump it asks
     // for nothing, which is what keeps a plain preview from spawning processes.
     let quiet = cut_with(vec![seg(0.0, 60.0)]);
@@ -227,7 +178,6 @@ fn sec_05_cut_6_parameters_used_s7_every_id_6_names_has_a_row_with_6s_number() {
     }
     // The rows §6 names without a number of their own.
     assert_eq!(row("P.policy.targetLengthSeconds"), "0 (none)");
-    assert_eq!(row("preview.rateSeekGapMs"), "250 ms");
     assert_eq!(row("preview.thumbBatch"), "6");
     assert_eq!(row("layout.undoDepth"), "50");
     assert_eq!(row("layout.waveCacheMagic"), "AWV4");
@@ -303,7 +253,6 @@ fn sec_05_cut_6_parameters_used_s8_the_catalogued_tints_are_the_ones_painted() {
         None,
         1,
         &Default::default(),
-        &[],
         pps,
         0.0,
         0.0,

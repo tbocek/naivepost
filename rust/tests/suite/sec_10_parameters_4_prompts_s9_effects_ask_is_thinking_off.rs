@@ -6,11 +6,7 @@
 //! the EFFECTS request reaches the address the settings hold carrying the caption and rate notes, and the
 //! decoration it named comes back as an `add_effect` call.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 
@@ -75,7 +71,16 @@ fn sec_10_parameters_4_prompts_s9_effects_ask_is_thinking_off() {
     let addr = point_at(&llm.url());
 
     let batch = batch();
-    let asked = effects_ask::ask(&fixture.tree, CTX, &batch, &rates(&batch), 1, &|| false);
+    let asked = effects_ask::ask_noted(
+        &fixture.tree,
+        CTX,
+        &batch,
+        &rates(&batch),
+        &[],
+        &[],
+        1,
+        &|| false,
+    );
     assert!(
         !asked.failed,
         "the ask went out and was answered: {:?}",
@@ -216,7 +221,10 @@ fn sec_10_parameters_4_prompts_s9_effects_ask_is_thinking_off() {
     // And the reply the fake printed is placeable: the app's own defaults, not the model's numbers, decide how
     // it lands — which is what makes the call above worth placing at all.
     let reply = cut_effects_pass::place(&batch, &asked.calls);
-    assert!(reply.usable(), "a clip in the list keeps the reply usable");
+    assert!(
+        reply.fault.is_none(),
+        "a clip in the list keeps the reply usable"
+    );
     assert_eq!(reply.effects.len(), 1, "the decoration landed");
     assert_eq!(reply.effects[0].kind, "zoom", "as a zoom on the lane");
 }

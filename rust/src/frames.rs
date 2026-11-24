@@ -26,8 +26,6 @@ pub const WORKERS_MAX: usize = 8;
 /// A job this small is one worker's: each worker is a fresh ffmpeg process (and its own seek into the
 /// file), so splitting twenty frames across four of them spends more on start-up than it saves.
 pub const TINY_JOB_FRAMES: usize = 20;
-/// Frames per worker below which extraction is one ffmpeg however many cores there are.
-pub const WORKER_MIN_FRAMES: usize = 4;
 /// The width the frames actually sent to the describe model are scaled to for `.llmframes/`: measured
 /// on the models Prepare uses, 896 px sits inside what they take.
 pub const LLM_FRAME_WIDTH: u32 = 896;
@@ -185,17 +183,6 @@ pub fn extract_plan(input: &str, seconds: &[f64], dir: &Path, start: f64) -> Vec
             ]
         })
         .collect()
-}
-
-/// S3: how far along an extraction is, out of one line of ffmpeg's `-progress` output.
-pub fn progress(line: &str) -> Option<f64> {
-    let line = line.trim();
-    let (key, value) = line.split_once('=')?;
-    let value = value.trim().parse::<f64>().ok()?;
-    match key {
-        "out_time_us" | "out_time_ms" => Some(value / 1_000_000.0),
-        _ => None,
-    }
 }
 
 /// What one pass produced.

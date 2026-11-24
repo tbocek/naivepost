@@ -11,8 +11,6 @@
 //! One scenario per binary (cwd and XDG are process-wide), one application, one `connect_activate`,
 //! exactly one `#[test]`, in the shape `tests/suite/speak_tts_wire_widgets.rs` uses.
 
-#![allow(dead_code)]
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
@@ -30,9 +28,7 @@ use common::{
     hold_last_window, narrate_button as button, release_last_window, settle, status_text, widget_in,
 };
 
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 use harness::{wav_bytes, FakeAudio, Script};
 
 static RAN_SAMPLE_WIRE: AtomicBool = AtomicBool::new(false);
@@ -133,6 +129,7 @@ fn run_round(app: &adw::Application) {
         playing: false,
         started: false,
         busy: false,
+        sample_busy: false,
         covered_spans: vec![],
         language: "en".to_string(),
     };
@@ -247,7 +244,7 @@ fn run_round(app: &adw::Application) {
 
     // ---- press 3: busy is refused before anything is dialed ---------------------------------
     ui::set_state(ui::NarrateState {
-        busy: true,
+        sample_busy: true,
         ..state
     });
     ui::refresh(&window);
@@ -265,6 +262,17 @@ fn run_round(app: &adw::Application) {
         0,
         "a busy press puts nothing on the wire"
     );
+
+    // ---- the sample's ⏹ is the sample's: a line's synthesis in flight keeps its own flag (2026-11-21: one flag
+    // for both, so stopping the sample gave up the line's take as well) -----------------------------------------
+    ui::set_state(ui::NarrateState {
+        busy: true,
+        sample_busy: false,
+        ..ui::read_state()
+    });
+    button(&window, "sample-stop").emit_by_name::<()>("clicked", &[]);
+    settle();
+    assert!(ui::read_state().busy, "the line's take is still out");
 
     RAN_SAMPLE_WIRE.store(true, Ordering::SeqCst);
     window.close();

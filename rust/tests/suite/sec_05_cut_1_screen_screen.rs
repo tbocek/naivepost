@@ -1,6 +1,6 @@
 //! §05-cut#1-screen — the three things the completion check found the program NOT doing, measured
-//! off a real window: badge **1** holds a real picture, §B's recorders' lanes sit directly under
-//! the picture rows (not detached at the bottom of the page), and badge **31** shows when the tape
+//! off a real window: badge **1** holds a real picture, §B's tape sits directly under the toolbar
+//! (not detached at the bottom of the page), and badge **31** shows when the tape
 //! is wider than the view and hides when everything fits. §1's red line (2 px, own layer, across
 //! both bands) is pinned here too because it is the same two drawing areas.
 //!
@@ -20,18 +20,17 @@ use gtk4 as gtk;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static RAN_PICTURE: AtomicBool = AtomicBool::new(false);
-static RAN_LANES: AtomicBool = AtomicBool::new(false);
+static RAN_TAPE: AtomicBool = AtomicBool::new(false);
 static RAN_BAR: AtomicBool = AtomicBool::new(false);
 static RAN_LINE: AtomicBool = AtomicBool::new(false);
 
-/// How far below the last picture row the recorders' band may start. §B packs the lanes straight
-/// after the picture rows; the bug left ~750 px of empty plate between them, so anything past this
-/// fails. Chosen from the numbers: a row is thumbnail + wave strip (~90 px), so a couple of rows'
-/// worth of slack still catches a wall of emptiness.
-const MAX_ROWS_TO_LANES_PX: i32 = 260;
+/// How far below the toolbar the tape may start. §A packs the tracks straight under it; the bug left
+/// ~750 px of empty plate between them, so anything past this fails. Chosen from the numbers: a row is
+/// thumbnail + wave strip (~90 px), so a couple of rows' worth of slack still catches a wall of emptiness.
+const MAX_TOOLBAR_TO_TAPE_PX: i32 = 260;
 
 /// A widget's top and bottom edge relative to ITS OWN WINDOW's top-left — the frame two widgets on
-/// the same page must be compared in (see [`cut_page_with_a_lane`]'s note on stacked windows).
+/// the same page must be compared in (see [`cut_page_with_a_cut`]'s note on stacked windows).
 #[allow(deprecated)] // 4.12's replacement needs a surface node this tree does not have
 fn edges_in(window: &gtk::Widget, widget: &gtk::Widget) -> (i32, i32) {
     let (x, y) = widget
@@ -42,14 +41,13 @@ fn edges_in(window: &gtk::Widget, widget: &gtk::Widget) -> (i32, i32) {
     (top, top + widget.height())
 }
 
-/// A Cut-page window over a session with ONE recording and ONE separate lane, sized like a real
-/// window (the layout collapses to one column without an explicit size before `present()`). The
-/// lane is what makes §B's order testable: with no lane there is no recorders' band to place.
+/// A Cut-page window over a session with ONE recording and one scene, sized like a real window (the
+/// layout collapses to one column without an explicit size before `present()`).
 ///
 /// Each check CLOSES its window when it finishes. That matters for the coordinate work below: alive
 /// windows stack in one native surface, so `translate_coordinates(&native)` reports negative offsets
 /// for anything behind the frontmost one, and edges are only comparable inside a single window.
-fn cut_page_with_a_lane(app: &adw::Application) -> adw::ApplicationWindow {
+fn cut_page_with_a_cut(app: &adw::Application) -> adw::ApplicationWindow {
     release_last_window();
     let root = std::env::temp_dir().join(format!("cut-screen-w-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -84,21 +82,14 @@ fn cut_page_with_a_lane(app: &adw::Application) -> adw::ApplicationWindow {
             e: 60.0,
             ..Default::default()
         }],
-        lanes: vec![naivepost::cut::Lane {
-            name: "mic-lav".into(),
-            src: "project:sources/mic-lav.wav".into(),
-            at: 10.0,
-            off: 0.0,
-            dur: 45.0,
-        }],
         ..Default::default()
     };
     naivepost::ui::seed_review_cut(&seeded);
     naivepost::ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 20.0 });
     settle();
     // …and the page redraws once more now that it HAS a cut: `cut_view::repaint_page` is what grows the band's
-    // size request to the scene (`fit_band_height_for_window`), and a seeded lane only reaches the band through
-    // that door. Without this the band keeps the height it was sized to when the page had no cut.
+    // size request to the scene (`fit_band_height_for_window`). Without this the band keeps the height it was
+    // sized to when the page had no cut.
     naivepost::ui::cut_view::repaint_page(&window);
     settle();
     window
@@ -110,7 +101,7 @@ fn cut_page_with_a_lane(app: &adw::Application) -> adw::ApplicationWindow {
 /// puts a `gdk::Texture` on the widget named `preview-picture`). Asserted off the WIDGET: a paintable
 /// whose intrinsic size is non-zero, i.e. bytes gdk-pixbuf read, not a plate waiting for one.
 fn check_the_preview_holds_a_real_picture(app: &adw::Application) {
-    let window = cut_page_with_a_lane(app);
+    let window = cut_page_with_a_cut(app);
     // Write one real JPEG where the page lists frames, through the app's own naming rule, so the
     // frame `refresh` chooses is a file that exists. The page reads frames from its session tree's
     // `prepare/inputs/frames/<base>` (`layout::Tree::frames_dir`), which is what the snapshot bench
@@ -178,131 +169,54 @@ fn check_the_preview_holds_a_real_picture(app: &adw::Application) {
     window.close();
 }
 
-/// §B's order: "... picture rows ..., then the separate recordings' lanes, then the scrollbar".
-/// Two halves: the LIVE gap (band top vs the bottom of the camera-row plates — the bug left ~750 px
-/// of nothing), and the ARITHMETIC the painter indexes with (`band_height_px` grows by exactly one
-/// row per lane, which is why a lane can never be painted outside the surface).
-fn check_the_lanes_sit_under_the_picture_rows(app: &adw::Application) {
-    let window = cut_page_with_a_lane(app);
+/// §A/§B: the tape sits directly under the toolbar, and the painted band is as tall as its scene costs.
+/// The bug left ~750 px of nothing between the toolbar and the tape.
+fn check_the_tape_sits_under_the_toolbar(app: &adw::Application) {
+    let window = cut_page_with_a_cut(app);
     // The windows stack across the checks in this binary (each is closed at the end of its check, but
     // GTK keeps them unrealized-but-alive), so coordinates are only comparable WITHIN one window: take
     // every edge relative to that window's own top-left rather than to the shared native surface.
-    let origin = {
-        let native = window.native().expect("realized");
-        #[allow(deprecated)] // 4.12's replacement needs a surface node this tree does not have
-        let at = window
-            .translate_coordinates(&native, 0.0, 0.0)
-            .expect("laid out");
-        at
-    };
     let local = |widget: &gtk::Widget| -> (i32, i32) {
-        let _ = origin;
         edges_in(&window.clone().upcast::<gtk::Widget>(), widget)
     };
     let scene = naivepost::ui::cut_view::band_scene_for();
-    assert!(
-        !scene.lanes.is_empty(),
-        "the seeded lane reached the band's scene"
-    );
 
-    // The live measurement: the band's own surface starts within a row or two of the picture rows.
-    //
     // What is measured is the PAINTED band (`track-band` — the drawing area §B lays ruler, selection
-    // band, effects lane, camera rows and lanes out in one column) rather than the `camera-rows`
-    // widget: that box is §A's clickable plate stack (name plates, speaker badges, gutter switches),
-    // which `cut_page_layout::arrange` seats AFTER `track-strip` by design, so it is not the row whose
-    // bottom the lanes have to follow. Inside the band, the arithmetic and the ink must agree:
-    // `Rows::lane_top` says where lane 0 begins, and every painted pixel has to lie inside the band's
-    // allocation — a lane drawn below it would be clipped away, which is what "detached at the bottom
-    // of the page" looked like.
+    // band, effects lane and camera rows out in one column) rather than the `camera-rows` widget: that
+    // box is §A's clickable plate stack (name plates, speaker badges, gutter switches), which
+    // `cut_page_layout::arrange` seats AFTER `track-strip` by design.
     let layers =
         common::find_named(&window, "track-layers").expect("the band's layer stack is on the page");
     let band =
         common::find_named(&window, "track-band").expect("the band's drawing area is on the page");
     let (band_top, band_bottom) = local(&layers);
     // The size request, not the allocation: `fit_band_height` grows the request and the allocation only
-    // catches up on the next layout pass, so reading the allocation here races it — the same lane that
-    // grew correctly read 132 px in one suite run and 200 px in another.
+    // catches up on the next layout pass, so reading the allocation here races it.
     let requested = f64::from(band.size_request().1);
     let needed = naivepost::ui::cut_tracks::band_height_px(
         &scene,
         naivepost::ui::cut_tracks::THUMB_DEFAULT_PX,
     );
     println!(
-        "LANES band y={band_top}..{band_bottom} ({} px), size request {requested} px, scene needs \
-         {needed} px, {} lane(s)",
+        "TAPE band y={band_top}..{band_bottom} ({} px), size request {requested} px, scene needs {needed} px",
         band_bottom - band_top,
-        scene.lanes.len()
     );
+    assert!(needed > 0.0, "the band reports a height for this scene");
     assert!(
         requested + 2.0 >= needed,
-        "the band's size request covers the height its scene costs, so the recorders' lanes are \
-         inside the tape rather than below it: requested {requested} px vs needed {needed} px"
+        "the band's size request covers the height its scene costs, so every row is inside the tape \
+         rather than clipped below it: requested {requested} px vs needed {needed} px"
     );
-    // And the gap from the toolbar to the tape is still small — §A packs the tracks directly under it,
-    // and the failure mode was ~750 px of empty plate between the two.
+    // And the gap from the toolbar to the tape is small — §A packs the tracks directly under it.
     let toolbar = common::find_named(&window, "cut-toolbar").expect("§A's toolbar is on the page");
     let (_, toolbar_bottom) = local(&toolbar);
     let gap = band_top - toolbar_bottom;
     println!("GAP toolbar-bottom {toolbar_bottom} -> band-top {band_top} = {gap} px");
     assert!(
-        (0..=MAX_ROWS_TO_LANES_PX).contains(&gap),
+        (0..=MAX_TOOLBAR_TO_TAPE_PX).contains(&gap),
         "the tape starts {gap} px below the toolbar; \u{a7}A packs it directly under it"
     );
-    // And the lanes are INSIDE the painted band, not a detached plate below it: the lane row lies
-    // within the height the band was grown to (`band_height_px` counts it), so the painter's own
-    // arithmetic puts it inside the allocation rather than under it.
-    let thumb = naivepost::ui::cut_tracks::THUMB_DEFAULT_PX;
-    let lane_top = {
-        // `Rows::lane_top` is the painter's own door for "where does lane N begin"; the band must be
-        // at least that tall plus one row, or the lane would be clipped away.
-        let rows_height = naivepost::ui::cut_tracks::band_height_px(&scene, thumb);
-        assert!(
-            requested + 2.0 >= rows_height,
-            "the band's size request covers the height its scene costs: {requested} px vs needed \
-             {rows_height} px"
-        );
-        rows_height
-    };
-    assert!(lane_top > 0.0, "the band reports a height for this scene");
-
-    // The arithmetic, on its own: a lane costs the band exactly one row, so a lane can never be
-    // drawn outside the surface the band allocated.
-    let thumb = naivepost::ui::cut_tracks::THUMB_DEFAULT_PX;
-    let without = naivepost::cut::Cut {
-        segs: vec![naivepost::cut::Seg {
-            s: 0.0,
-            e: 60.0,
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    let with = naivepost::cut::Cut {
-        lanes: vec![naivepost::cut::Lane {
-            name: "mic-lav".into(),
-            src: "project:sources/mic-lav.wav".into(),
-            at: 10.0,
-            off: 0.0,
-            dur: 45.0,
-        }],
-        ..without.clone()
-    };
-    let recordings = naivepost::ui::page_recordings();
-    let bare = naivepost::ui::cut_tracks::scene_from(&without, &recordings, None, None, 0.0);
-    let lane = naivepost::ui::cut_tracks::scene_from(&with, &recordings, None, None, 0.0);
-    let bare_px = naivepost::ui::cut_tracks::band_height_px(&bare, thumb);
-    let lane_px = naivepost::ui::cut_tracks::band_height_px(&lane, thumb);
-    println!("HEIGHT band {bare_px} px without a lane, {lane_px} px with one");
-    assert!(
-        lane_px > bare_px,
-        "a lane costs the band a row: {bare_px} -> {lane_px}"
-    );
-    assert_eq!(
-        naivepost::ui::cut_tracks::lane_rows(&lane),
-        1,
-        "one row per lane, which is what the height counts"
-    );
-    RAN_LANES.store(true, Ordering::SeqCst);
+    RAN_TAPE.store(true, Ordering::SeqCst);
     window.close();
 }
 
@@ -310,7 +224,7 @@ fn check_the_lanes_sit_under_the_picture_rows(app: &adw::Application) {
 /// (§B: "thumb geared at high zoom so one screenful is always 40 px of drag"). Driven through the
 /// page's own zoom door `press_zoom`, which ends in `cut_view::refresh_page_scrollbar` → `cut_view::refresh_page_scrollbar`.
 fn check_the_scrollbar_shows_and_hides(app: &adw::Application) {
-    let window = cut_page_with_a_lane(app);
+    let window = cut_page_with_a_cut(app);
     let bar = common::find_named(&window, "track-scrollbar")
         .expect("badge 31 is on the page")
         .downcast::<gtk::Scrollbar>()
@@ -381,7 +295,7 @@ fn check_the_scrollbar_shows_and_hides(app: &adw::Application) {
 /// 2 px wide (the constant the painter strokes with), and ACROSS BOTH BANDS (the layer is grown to
 /// the same height the band needs, so the line reaches the trim strip's rows too).
 fn check_the_red_line_is_two_pixels_on_its_own_layer(app: &adw::Application) {
-    let window = cut_page_with_a_lane(app);
+    let window = cut_page_with_a_cut(app);
     naivepost::ui::set_playhead(&window, 24.0);
     naivepost::ui::cut_view::repaint_page(&window);
     settle();
@@ -465,8 +379,8 @@ fn round() {
     common::one_app_round(|app| {
         println!("CHECK 1 badge 1 holds a real picture");
         check_the_preview_holds_a_real_picture(app);
-        println!("CHECK 2 the lanes sit under the picture rows");
-        check_the_lanes_sit_under_the_picture_rows(app);
+        println!("CHECK 2 the tape sits under the toolbar");
+        check_the_tape_sits_under_the_toolbar(app);
         println!("CHECK 3 the scrollbar shows when it must and hides when everything fits");
         check_the_scrollbar_shows_and_hides(app);
         println!("CHECK 4 the red line is 2 px on its own layer across both bands");
@@ -485,12 +399,12 @@ fn sec_05_cut_1_screen_s1_the_preview_panel_holds_a_real_picture() {
 }
 
 #[test]
-fn sec_05_cut_1_screen_s2_the_lanes_sit_directly_under_the_picture_rows() {
+fn sec_05_cut_1_screen_s2_the_tape_sits_directly_under_the_toolbar() {
     common::pin_private_cwd();
     round();
     assert!(
-        RAN_LANES.load(Ordering::SeqCst),
-        "the lanes-under-the-rows check never ran"
+        RAN_TAPE.load(Ordering::SeqCst),
+        "the tape-under-the-toolbar check never ran"
     );
 }
 

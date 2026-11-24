@@ -36,10 +36,6 @@ pub const SEP_PACKAGE: &str = "bs_roformer_q8_0";
 /// seconds says as much.
 pub const UNLOAD_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// `unload_all_models` is called quietly at the end of every run, even one that used no audio,
-/// and its failure never fails a run (§1).
-pub const UNLOAD_IS_BEST_EFFORT: bool = true;
-
 /// The loopback default for each server. `http`, not `https`: this is the machine talking to
 /// itself, which is why [server_url] hands `https` to a bare host and these do not — a server
 /// named by host is out on the network.

@@ -3,11 +3,8 @@
 //! a known weighted tag as `emotion_vector` with alpha 1, anything else as words for the judge at
 //! alpha 0.85. One scenario per binary; see the harness.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::common::TakeWav;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use crate::common;
 

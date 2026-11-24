@@ -4,11 +4,8 @@
 //! user text. This proves the other half §3.11's result column asks for and directive B insists on:
 //! the app validates inside the tool, so the second request carries a `tool` message whose content is
 //! the error itself — naming the invented field — not only a paraphrase of it in prose.
-#![allow(dead_code)]
 
-#[allow(clippy::duplicate_mod)]
-#[path = "policy_live_harness.rs"]
-mod harness;
+use crate::suite::policy_live_harness as harness;
 
 use harness::*;
 use naivepost::project::MarkingPass;

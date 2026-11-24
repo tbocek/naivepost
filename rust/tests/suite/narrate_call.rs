@@ -249,24 +249,23 @@ fn f4_2_s5_every_effect_kind_is_read_and_a_label_or_caption_keeps_its_word() {
 
 /// F4.2 (`+ the speech addendum, when the clips play what people said out loud`): the premise, not a guess.
 #[test]
-fn f4_2_s6_speech_is_heard_only_when_a_scene_that_has_a_say_over_it_keeps_its_lane() {
+fn f4_2_s6_speech_is_heard_only_when_a_scene_that_has_a_say_over_it_keeps_its_sound() {
     let spoken = [row(10.0, 12.0, "game.wav", "Ada", "said out loud")];
     let scene = seg(0.0, 20.0);
 
     assert!(
         pass::speech_heard(std::slice::from_ref(&scene), &spoken, ""),
-        "a scene that keeps the lane plays it"
+        "a scene that keeps its sound plays it"
     );
 
-    // A `quiet` entry is a lane name — the recording's basename, which is what `session.tsv` writes in its
-    // source column too — so silencing it is what stops the line being heard.
+    // A muted scene plays none of its camera's sound, so the line under it is not heard.
     let hushed = Seg {
-        quiet: vec!["game.wav".into()],
+        mute: true,
         ..scene.clone()
     };
     assert!(
         !pass::speech_heard(&[hushed], &spoken, ""),
-        "a scene that silences the lane plays nothing"
+        "a muted scene plays nothing"
     );
 
     // An insert hears nothing: it replaces the footage that carried the line.
@@ -585,7 +584,7 @@ fn f4_2_s12_the_call_runs_three_times_with_thinking_that_stops_and_a_bar_that_on
     );
 
     // The bar counts clips as they close, out of the clips asked about — and a retry never moves it back.
-    assert_eq!(pass::progress(3, 9), "writing 3/9 clips");
+    assert_eq!(naivepost::narrate_run::writing(3, 9), "writing 3/9 clips");
     assert_eq!(
         pass::progress_forward(7, 1),
         7,

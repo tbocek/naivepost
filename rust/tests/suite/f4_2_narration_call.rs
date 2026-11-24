@@ -79,8 +79,8 @@ fn f4_2_progress_reports_one_step_per_closed_clip() {
     );
     // And each step is worded by the module that owns the stage, so the bar shows a sentence and not
     // a bare count.
-    assert_eq!(pass::progress(1, 2), "writing 1/2 clips");
-    assert_eq!(pass::progress(2, 2), "writing 2/2 clips");
+    assert_eq!(naivepost::narrate_run::writing(1, 2), "writing 1/2 clips");
+    assert_eq!(naivepost::narrate_run::writing(2, 2), "writing 2/2 clips");
 }
 
 #[test]
@@ -178,13 +178,13 @@ fn f4_2_the_fit_gate_names_the_clip_whose_lines_will_not_fit() {
     };
     // Short lines: nothing for the gate to complain about.
     assert_eq!(
-        unfitted_clips(&clips, &written(SHORT_LINE)),
+        unfitted_clips(&clips, &[], &written(SHORT_LINE)),
         Vec::<u32>::new(),
         "a line that fits is not named"
     );
     // The long line sits on clip 2, so the gate answers [2] and nothing else.
     assert_eq!(
-        unfitted_clips(&clips, &written(TOO_LONG_LINE)),
+        unfitted_clips(&clips, &[], &written(TOO_LONG_LINE)),
         vec![2u32],
         "the gate names the clip whose lines overrun it"
     );
@@ -198,7 +198,7 @@ fn f4_2_the_fit_gate_names_the_clip_whose_lines_will_not_fit() {
         &clips,
         |_, _| Ok(answer.clone()),
         |_, _| {},
-        |lines| unfitted_clips(&clips, lines),
+        |lines| unfitted_clips(&clips, &[], lines),
         |_| {},
     )
     .expect_err("an overrunning line is refused, not accepted");
@@ -216,7 +216,7 @@ fn f4_2_the_fit_gate_names_the_clip_whose_lines_will_not_fit() {
         &clips,
         |_, _| Ok(fine_answer.clone()),
         |_, _| {},
-        |lines| unfitted_clips(&clips, lines),
+        |lines| unfitted_clips(&clips, &[], lines),
         |_| {},
     )
     .expect("a fitting answer passes the same gate");
@@ -296,12 +296,13 @@ fn f4_2_the_writer_really_dials_the_configured_address() {
         ..Default::default()
     };
 
-    let request = naivepost::narrate_call::request_from_tree(
+    let request = naivepost::narrate_call::request_for_clips(
         &tree,
         &project,
         &naivepost::narrate_data::read_voice(&tree),
         "",
         "",
+        &two_clips(),
     );
     let round = naivepost::narrate_live::ask_round(
         &tree,

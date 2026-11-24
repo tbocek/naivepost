@@ -182,6 +182,7 @@ fn check_the_button(app: &adw::Application) {
             sound_off: false,
             sound_from: Vec::new(),
             group: String::new(),
+            clip: false,
         }],
         ..Default::default()
     };
@@ -221,6 +222,18 @@ fn check_the_button(app: &adw::Application) {
     ui::window_reset::open_question()
         .expect("it asks again")
         .response("reset");
+    // While the removal runs on its worker, ▶ starts nothing (no turn of the loop has landed its answer yet).
+    assert!(ui::window_reset::removing(), "the removal is under way");
+    ui::play_button(&window)
+        .expect("the run bar's ▶")
+        .emit_clicked();
+    assert_eq!(
+        ui::find_status(window.upcast_ref())
+            .expect("the status")
+            .text(),
+        ui::window_reset::REMOVING,
+        "▶ waits for the reset"
+    );
     assert!(ui::background::settle_for_test(
         std::time::Duration::from_secs(20)
     ));

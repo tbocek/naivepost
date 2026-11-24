@@ -52,15 +52,6 @@ pub const SELF_SPLIT_PREVIEW_PX: i32 = 660;
 /// §A's opening height for the TOP/BOTTOM divider (the other half of `paned 660/380`).
 pub const SELF_SPLIT_TOP_PX: i32 = 380;
 
-/// UNUSED: what the pane below the top/bottom divider would have asked for; see [`UPPER_PANE_MIN_H`] on why neither pane carries a request.
-#[allow(dead_code)]
-pub const LOWER_PANE_MIN_H: i32 = 196;
-
-/// UNUSED, kept as the record of why the openings are positions, not requests: this 410 px plus [`LOWER_PANE_MIN_H`] sums past
-/// §1's minimum page band (~700 px) and the Cut page scrolled as a whole.
-#[allow(dead_code)]
-pub const UPPER_PANE_MIN_H: i32 = SELF_SPLIT_TOP_PX + 30;
-
 /// The FLOOR the picture gets in the upper pane: §A's "GtkPicture contain-fit, min height 160". The panel is built at
 /// `PREVIEW_PANEL_H` (135) and grows at the footage's own shape once the pane offers more.
 pub const PREVIEW_FLOOR_H: f64 = 160.0;
@@ -122,7 +113,7 @@ pub fn arrange(page_box: &gtk::Box, window: &adw::ApplicationWindow) {
     );
 }
 
-/// `arrange` with the tape's height ask supplied: §1's band costs a row per camera AND per cut lane, so a caller with a cut must
+/// `arrange` with the tape's height ask supplied: §1's band costs a row per camera, so a caller with a cut must
 /// charge the bottom pane for the rows THAT scene paints.
 pub fn arrange_priced(page_box: &gtk::Box, band_ask: i32, window: Option<&adw::ApplicationWindow>) {
     let pane_floor_px = cut_bottom_floor_px(band_ask);

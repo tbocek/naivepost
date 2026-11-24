@@ -44,7 +44,7 @@ pub fn press_label_item(window: &adw::ApplicationWindow) -> String {
              ..
          }| *cell.borrow(),
     ) == Some(true);
-    let line = known.then(crate::ui::cut_lane::paste_line);
+    let line = known.then(crate::ui::cut_paste_line::paste_line);
     match fx_label::press(band, line) {
         fx_label::Pressed::Refused => {
             close_label_form(window);

@@ -117,25 +117,17 @@ fn a_still_opens_on_overlay_when_see_through_and_full_frame_when_not() {
     assert!(!solid.sound_shown, "a full frame replaces no sound");
     // A still's choices: BETWEEN, the full frame, the box — OVER is not offered to it any more.
     assert_eq!(
-        (
-            solid.full_shown,
-            solid.overlay_shown,
-            solid.over_shown,
-            solid.lane_shown
-        ),
-        (true, true, false, false)
+        (solid.full_shown, solid.overlay_shown, solid.over_shown),
+        (true, true, false)
     );
-    // A drawing keeps OVER and the box, and has no full frame; a video keeps OVER and its lane.
+    // A drawing keeps OVER and the box, and has no full frame; a video keeps OVER.
     let card = ins::form_plan_with("card.svg", None, None, false, false, None);
     assert_eq!(
         (card.full_shown, card.over_shown, card.overlay_shown),
         (false, true, true)
     );
     let clip = ins::form_plan_with("clip.mp4", None, None, true, false, None);
-    assert_eq!(
-        (clip.full_shown, clip.over_shown, clip.lane_shown),
-        (false, true, true)
-    );
+    assert_eq!((clip.full_shown, clip.over_shown), (false, true));
     // A still that would not decode is read as opaque.
     let unknown = ins::form_plan_with("shot.webp", None, None, false, false, None);
     assert_eq!(unknown.mode, ins::Mode::Full);
@@ -195,9 +187,7 @@ fn an_opaque_still_fills_the_frame_as_an_image_effect_and_cuts_no_scene() {
         // It spans the scene boundary at 13:42.2: the effect does not care where a scene ends.
         assert!(fx.t < 822.2 && fx.t + fx.dur > 822.2);
         // The camera's sound plays on under it: an effect mutes nothing.
-        assert!(
-            !naivepost::cut_hear::mix_at(&cut.segs, &cut.lanes, &cut.fx, 825.0, 1.0).footage_muted
-        );
+        assert!(!naivepost::cut_hear::mix_at(&cut.segs, &cut.fx, 825.0, 1.0).footage_muted);
     }
     // Where the cut keeps no footage, the frame it would fill is never seen: refused, nothing written.
     let mut bare = footage(&[(0.0, 5.0, 0)]);

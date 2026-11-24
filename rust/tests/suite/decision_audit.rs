@@ -6,9 +6,9 @@
 //! rather than from the prose. A label that stops matching the behaviour fails here instead of
 //! drifting away from it unnoticed.
 
+use crate::common::params;
 use naivepost::decision_audit::{self as audit, Home};
 use naivepost::edges::{self as edge, AlignedWord};
-use naivepost::params;
 use naivepost::textfmt::Retake;
 use naivepost::tools::cutpass::{self, Plan};
 use naivepost::tools::retakes::{Line, Marks, Trim};
@@ -79,17 +79,7 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s2_only_two_homes_let_the_mod
         .collect();
     assert_eq!(acting, vec![Home::ToolResult, Home::FinishAnswer]);
 
-    // Three of the five are seen. The walk-back is unseen by design; policy/prompt is unseen because it
-    // is fixed before the conversation starts, not withheld from it.
-    let unseen: Vec<Home> = Home::all()
-        .into_iter()
-        .filter(|h| !h.model_sees_it())
-        .collect();
-    assert_eq!(unseen, vec![Home::WalkBack, Home::PolicyOrPrompt]);
-
-    // Seen and actionable are different questions: a tool argument is seen but is the model's own
-    // statement, so there is nothing in it for the model to react to.
-    assert!(Home::ToolArgument.model_sees_it());
+    // A tool argument is the model's own statement, so there is nothing in it for the model to react to.
     assert!(!Home::ToolArgument.may_act_in_same_conversation());
 }
 
@@ -151,22 +141,25 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s6_tool_argument_example_line
                 n: 1,
                 start: 0.0,
                 end: 2.0,
+                ..Default::default()
             },
             Line {
                 n: 2,
                 start: 180.0,
                 end: 182.0,
+                ..Default::default()
             },
             Line {
                 n: 3,
                 start: 400.0,
                 end: 402.0,
+                ..Default::default()
             },
         ],
         6.0,
     );
 
-    let replied = json(&marks.mark_abandoned(2, 2, None, Trim::none()));
+    let replied = json(&marks.mark_abandoned_at(2, 2, None, Trim::none(), 0.0));
     assert!(replied["error"].is_null(), "{replied}");
     // What was stated comes back as the range it names; what it costs comes back as seconds, plus the
     // running share against the ceiling — both reported, neither asked for.
@@ -174,7 +167,7 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s6_tool_argument_example_line
     assert!((num(&replied, "seconds") - 2.0).abs() < 1e-9);
     assert!((num(&replied, "ceiling") - 0.4).abs() < 1e-9);
 
-    let more = json(&marks.mark_abandoned(3, 3, None, Trim::none()));
+    let more = json(&marks.mark_abandoned_at(3, 3, None, Trim::none(), 0.0));
     assert_eq!(more["lines"], serde_json::json!([3, 3]));
     assert!(
         num(&more, "speech_marked") > num(&replied, "speech_marked"),
@@ -182,7 +175,7 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s6_tool_argument_example_line
     );
 
     // A line that does not exist is refused outright: the model may state only what is there.
-    let bad = error(&marks.mark_abandoned(9, 9, None, Trim::none()));
+    let bad = error(&marks.mark_abandoned_at(9, 9, None, Trim::none(), 0.0));
     assert!(bad.contains("line"), "{bad}");
 }
 

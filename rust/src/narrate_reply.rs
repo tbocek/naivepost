@@ -69,10 +69,3 @@ pub fn clip_without_entry(clip: u32, segs: &[crate::cut::Seg]) -> String {
         None => format!("clip {} got no entry", clip + 1),
     }
 }
-
-pub fn entry_at(entry: &crate::narration::Entry, _seg: &crate::cut::Seg) -> f64 {
-    if entry.at > 0.0 {
-        return entry.at;
-    }
-    0.0
-}

@@ -100,21 +100,43 @@ pub fn group_row(rows: &Rows, group: &str, files: usize) -> gtk::ListBoxRow {
         sound.set_active(sources::group_all(&session.borrow(), group, |source| {
             sources::is_video_row(source).then_some(!source.sound_off)
         }));
+        {
+            let (rows, group) = (rows.clone(), group.to_string());
+            sound.connect_clicked(move |button| {
+                let on = button.is_active();
+                let set = sources::group_set_own_sound(&mut rows.session.borrow_mut(), &group, on);
+                repaint(&rows);
+                rows.status.set_text(&format!(
+                    "group {group}: {set} video(s), {}",
+                    if on {
+                        "their own sound is used"
+                    } else {
+                        "their own sound is off \u{2014} they hear the separate recording"
+                    }
+                ));
+            });
+        }
+        box_.append(&sound);
+
+        let clip = icon_toggle(CLIP_ICON, &format!("group-clip-{group}"), sources::CLIP_TIP);
+        clip.set_active(sources::group_all(&session.borrow(), group, |source| {
+            sources::is_video_row(source).then_some(source.clip)
+        }));
         let (rows, group) = (rows.clone(), group.to_string());
-        sound.connect_clicked(move |button| {
+        clip.connect_clicked(move |button| {
             let on = button.is_active();
-            let set = sources::group_set_own_sound(&mut rows.session.borrow_mut(), &group, on);
+            let set = sources::group_set_clip(&mut rows.session.borrow_mut(), &group, on);
             repaint(&rows);
             rows.status.set_text(&format!(
                 "group {group}: {set} video(s), {}",
                 if on {
-                    "their own sound is used"
+                    "clips from elsewhere \u{2014} \u{25b6} Prepare takes only their frames"
                 } else {
-                    "their own sound is off \u{2014} they hear the separate recording"
+                    "recordings of the session again"
                 }
             ));
         });
-        box_.append(&sound);
+        box_.append(&clip);
     }
 
     let voice = icon_button(
@@ -211,6 +233,9 @@ pub const FOOTAGE_ICON: &str = "camera-video-symbolic";
 pub const SEPARATE_ICON: &str = "audio-speakers-symbolic";
 /// §4 (new): the sound button's face, a loudspeaker; pressed in while the video's own sound is used.
 pub const SOUND_ICON: &str = "audio-volume-high-symbolic";
+/// §4's 🎞: something brought in (a box with an arrow into it): a video from elsewhere. Adwaita draws its video and
+/// videos-folder icons as the footage camera.
+pub const CLIP_ICON: &str = "insert-object-symbolic";
 
 /// A symbol control: an icon, flat so a row of them reads as one band rather than a row of boxes,
 /// and carrying §4's key to the four symbols at the end of its tooltip.
@@ -367,7 +392,30 @@ pub fn row_at(rows: &Rows, index: usize) -> gtk::ListBoxRow {
         box_.append(&from);
     }
 
-    let narrator = icon_button("", &format!("narrator-{index}"), sources::NARRATOR_TIP);
+    if controls.contains(&Control::Clip) {
+        let clip = icon_toggle(CLIP_ICON, &format!("clip-{index}"), sources::CLIP_TIP);
+        clip.set_active(source.clip);
+        let (session, status, name) = (session.clone(), rows.status.clone(), name.clone());
+        let rows_ = rows.clone();
+        clip.connect_clicked(move |button| {
+            let on = button.is_active();
+            if !sources::set_clip(&mut session.borrow_mut(), index, on) {
+                button.set_active(!on);
+                return;
+            }
+            // The row's other controls follow (footage on, the stamp warning gone).
+            repaint(&rows_);
+            status.set_text(&clip_said(&name, on));
+        });
+        box_.append(&clip);
+    }
+
+    // The row's own slot from the first paint, the tip a press leaves (first rewrite: the generic tip until a press).
+    let narrator = icon_button(
+        "",
+        &format!("narrator-{index}"),
+        &sources::slot_tip(source.narrator),
+    );
     // §4's face is the mic AND the slot: the mic says what the button is for, the number says which
     // slot it holds.
     let face = gtk::Box::new(gtk::Orientation::Horizontal, 3);
@@ -628,6 +676,17 @@ fn sound_from_chooser(
     popover.set_child(Some(&list));
     chooser.set_popover(Some(&popover));
     chooser
+}
+
+/// The status line after 🎞 on a row.
+pub fn clip_said(name: &str, on: bool) -> String {
+    if on {
+        format!(
+            "{name}: a clip from elsewhere \u{2014} \u{25b6} Prepare takes only its frames; place it on its row on the Cut page"
+        )
+    } else {
+        format!("{name}: a recording of the session again")
+    }
 }
 
 fn wire_sound(

@@ -14,7 +14,9 @@ pub const PLAY_TOOLTIP: &str = "Run this step \u{2014} or resume what is paused"
 /// ▶'s tooltip while something is busy — the same button, so no second one goes dead.
 pub const PAUSE_TOOLTIP: &str = "Pause";
 
-pub const PLAY_ICON: &str = "media-playback-start-symbolic";
+/// The run bar's ▶ at rest: a play with a cog ([`crate::icons::RUN_ICON_SVG`]), because it runs the step and plays no
+/// video -- the transport ▶ beside the picture wears the plain one, and the two read as one button.
+pub const PLAY_ICON: &str = crate::icons::RUN_ICON;
 pub const PAUSE_ICON: &str = "media-playback-pause-symbolic";
 
 /// F0.3 S1's sentence once the page's preview has been stopped.
@@ -156,16 +158,6 @@ impl Subprocesses {
         self.pids.push(pid);
     }
 
-    /// How many children are outstanding.
-    pub fn len(&self) -> usize {
-        self.pids.len()
-    }
-
-    /// Whether anything is registered. Required beside `len`.
-    pub fn is_empty(&self) -> bool {
-        self.pids.is_empty()
-    }
-
     pub fn kill_all(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.pids)
     }
@@ -204,16 +196,6 @@ pub struct Run {
     pub sources: Snapshot,
 }
 
-/// How a step ended, which decides what the bar and the log say afterwards.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Finish {
-    Done,
-    /// The step's own refusal (F1.1/F2.14/F4.1/F5.1 refuse at their own start) — not the bar's.
-    Refused {
-        reason: String,
-    },
-}
-
 /// What one press of ▶ did. The UI draws from this and forwards it; it decides nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pressed {
@@ -234,8 +216,6 @@ pub struct RunBar {
     /// that was stopped clears it when it has finished unwinding, so a later run cannot inherit it.
     pub stop_flag: bool,
     pub cancelled: bool,
-    /// F0.3 S5: a stop landed inside Describe, so the next Prepare run describes from the start.
-    pub describe_from_start: bool,
     pub run_epoch: u64,
 }
 
@@ -245,7 +225,6 @@ impl RunBar {
         &mut self,
         page: Page,
         transport: Transport,
-        in_describe: bool,
         procs: &mut Subprocesses,
     ) -> Stopped {
         let stopped_playback =
@@ -272,14 +251,7 @@ impl RunBar {
         let killed = procs.kill_all();
         self.status = STOPPING.to_string();
 
-        if in_describe {
-            self.describe_from_start = true;
-        }
         Stopped::RunStopped { killed }
-    }
-
-    pub fn describe_restarts(&mut self) -> bool {
-        std::mem::replace(&mut self.describe_from_start, false)
     }
 
     /// S1 → S2 → S3+S4, in that precedence and no other.
@@ -310,22 +282,6 @@ impl RunBar {
         });
         self.status = String::new();
         Pressed::Started { step, sources }
-    }
-
-    /// The run is over. `Done` logs the step's own line and nothing else. A refusal
-    /// reaches the status line too — it is why ▶ did not do what it was pressed for.
-    pub fn finish(&mut self, reason: Finish) -> Vec<String> {
-        let step = self.running.take().map(|run| run.step);
-        match reason {
-            Finish::Done => {
-                let name = step.map_or_else(String::new, |step| step.label().to_string());
-                vec![format!("{name} done")]
-            }
-            Finish::Refused { reason } => {
-                self.status = reason.clone();
-                vec![reason]
-            }
-        }
     }
 }
 

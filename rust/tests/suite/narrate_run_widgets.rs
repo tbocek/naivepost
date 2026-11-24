@@ -152,6 +152,7 @@ fn narrate_window(
         playing: false,
         started: false,
         busy: false,
+        sample_busy: false,
         // F4.4's inputs, left at "nothing checked": this file drives the F4.1 run, not the speak flow.
         language: String::new(),
         // F4.5's coverage spans: unpublished, read as full coverage of the cut.
@@ -182,10 +183,6 @@ fn click_play_with_reply(
     reply: &[(u32, f64, &str, &str)],
 ) -> String {
     ui::set_narrate_script(reply);
-    assert!(
-        ui::narrate_script_loaded(),
-        "the script must be loaded or ▶ silently takes its no-model path"
-    );
     click_play(window)
 }
 
@@ -288,19 +285,14 @@ fn run_round(app: &adw::Application) {
         narration::save(&old, &tree).expect("an old record exists");
         let old_bytes = std::fs::read(tree.narration_json()).unwrap();
 
-        // Toggle rewriting on so the run covers BOTH clips: off, only clip 2 would be asked about and
-        // the reply's clip 1 would land on it (§F4.1 S4's "every clip when P.policy.narrationRewrite").
+        // Toggle rewriting on, so the run covers every clip (§F4.1 S4's "every clip when P.policy.narrationRewrite")
+        // but clip 2, which the person left silent on purpose (12 §3.24, 2026-11-22: "Both A"): the model is asked
+        // about clip 1 alone, and the reply's clip 1 is clip 1.
         let mut project = project;
         project.policy.narration_rewrite.value = true;
         naivepost::project::save(&project, tree.dir()).expect("toggle saved");
         let window = narrate_window(app, &project, old_entry());
-        let said = click_play_with_reply(
-            &window,
-            &[
-                (1, 0.0, "hello there", "calm"),
-                (2, 1.5, "second line", "happy"),
-            ],
-        );
+        let said = click_play_with_reply(&window, &[(1, 0.0, "hello there", "calm")]);
         assert_eq!(
             said,
             narrate_run::DONE_SPOKEN,
@@ -315,29 +307,25 @@ fn run_round(app: &adw::Application) {
             "narration.prev.json == the OLD narration.json"
         );
 
-        // S4: both lines landed, and the user's silence marker survived the rewrite.
+        // S4: clip 1's line landed, and clip 2 stayed as the person left it: no line, still silent.
         let after = narration::load(&tree).expect("the record reloads");
         let text: Vec<&str> = after.entries.iter().map(|e| e.text.as_str()).collect();
         assert!(
             text.contains(&"hello there"),
             "clip 1's line landed: {text:?}"
         );
-        assert!(
-            text.contains(&"second line"),
-            "clip 2's line landed: {text:?}"
-        );
         assert_eq!(
             after.entries.len(),
-            2,
-            "one entry per clip, no leftovers: {text:?}"
+            1,
+            "clip 1's line and nothing in clip 2: {text:?}"
         );
         assert!(
             !text.contains(&"the OLD first line"),
             "rewriting replaced clip 1's old line: {text:?}"
         );
         assert!(
-            !after.is_silent(10.0, 20.0),
-            "clip 2 got a spoken line from this run, so the marker on THAT clip goes with the replacement (§6: silent list cleared with the replacement)"
+            after.left_silent(10.0, 20.0),
+            "clip 2 was not asked about, so it keeps its silence (12 §3.24)"
         );
 
         // S3/S4: the log carries the reason line and the written count.
@@ -347,7 +335,7 @@ fn run_round(app: &adw::Application) {
             "the reason line was logged:\n{logs}"
         );
         assert!(
-            logs.contains(">>> narration written for 2 clips"),
+            logs.contains(&narrate_run::written_log(1)),
             "the written log line:\n{logs}"
         );
         RAN_WRITTEN_AND_SPOKEN.store(true, Ordering::SeqCst);
@@ -456,22 +444,7 @@ fn run_round(app: &adw::Application) {
             narrate_run::DONE_SPOKEN,
             "the run still finished: {said}"
         );
-        // The door stood the shell's own timer rather than inventing a second one: `arm_pulse` is
-        // `shell_beats`' single 150 ms beat (`runqueue::PROGRESS_PULSE`), the call the ▶ handler makes.
-        assert!(
-            ui::narrate_pulsed(),
-            "the thinking stage stood the pulse instead of setting a 0.0 fraction"
-        );
-        // The stages this run painted, in order: thinking first, the count second — the bar streamed
-        // rather than jumping in one step.
-        assert_eq!(
-            ui::narrate_stages(),
-            vec![
-                narrate_run::STAGE_THINKING.to_string(),
-                narrate_run::writing(2, 2),
-            ],
-            "S3's two stages, thinking then the count"
-        );
+
         // And the timer is gone once there was a countable reading: `should_pulse` answers false at
         // the fraction the writing stage carries, so `arm_pulse`'s beat breaks itself.
         // The run closes its bar when its worker answers (§03-shell §1), and a close resets the queue; the

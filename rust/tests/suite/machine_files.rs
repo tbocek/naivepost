@@ -15,7 +15,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use naivepost::settings::{self, Conf, Paths, ProjectRef};
+use naivepost::settings::{self, Conf, Paths};
 
 /// A throwaway config/data pair standing in for `$XDG_CONFIG_HOME` and `$XDG_DATA_HOME`.
 struct Dirs {
@@ -212,18 +212,18 @@ fn sec_01_project_and_files_7_machine_files_s1_project_pairs_sorted_so_save_is_i
 
     // Read back through the pairs: same list, same order.
     let back = settings::read(&d.paths).unwrap();
-    assert_eq!(back.projects(), conf.projects());
+    assert_eq!(back.projects, conf.projects);
     assert_eq!(
-        back.projects(),
-        vec![
-            ProjectRef {
-                root: "/home/bocek/Videos".into(),
-                file: "/home/bocek/Videos/a.naivepost/project.json".into(),
-            },
-            ProjectRef {
-                root: "/mnt/media/NP".into(),
-                file: "/mnt/media/NP/b.naivepost/project.json".into(),
-            },
+        back.projects
+            .iter()
+            .map(|(root, file)| (root.as_str(), file.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "/home/bocek/Videos",
+                "/home/bocek/Videos/a.naivepost/project.json"
+            ),
+            ("/mnt/media/NP", "/mnt/media/NP/b.naivepost/project.json"),
         ]
     );
 
@@ -245,12 +245,14 @@ fn sec_01_project_and_files_7_machine_files_s1_a_half_pair_is_no_project() {
 
     let conf = settings::read(&d.paths).unwrap();
     assert_eq!(conf.model, "qwen3-6");
+    // The open at start asks the pair by its root (`startup::last_project`): half a pair opens nothing.
     assert_eq!(
-        conf.projects(),
-        vec![ProjectRef {
-            root: "/mnt/media/NP".into(),
-            file: "/mnt/media/NP/b.naivepost/project.json".into(),
-        }]
+        naivepost::startup::last_project(&conf, std::path::Path::new("/home/bocek/Videos")),
+        None
+    );
+    assert_eq!(
+        conf.projects.get("/mnt/media/NP").map(String::as_str),
+        Some("/mnt/media/NP/b.naivepost/project.json")
     );
 
     fs::remove_dir_all(&d.root).unwrap();
@@ -288,7 +290,7 @@ fn sec_01_project_and_files_7_machine_files_s2_legacy_settings_read_once_never_w
     // The conf says nothing about projects, so the legacy file answers once.
     let mut conf = settings::read(&d.paths).unwrap();
     assert!(settings::recover_projects(&mut conf, &d.paths).unwrap());
-    assert_eq!(conf.projects().len(), 1);
+    assert_eq!(conf.projects.len(), 1);
 
     // "Never written": saving leaves the legacy file byte-for-byte as it was, and the new
     // file is plain KEY=value, not JSON.
@@ -300,14 +302,17 @@ fn sec_01_project_and_files_7_machine_files_s2_legacy_settings_read_once_never_w
 
     // Once the conf has its own pairs, the legacy file is not consulted again.
     let mut conf = settings::read(&d.paths).unwrap();
-    assert!(!conf.projects().is_empty());
+    assert!(!conf.projects.is_empty());
     fs::write(
         d.paths.settings_path(),
         r#"{"projects":{"/x":"/x/y.naivepost/project.json"}}"#,
     )
     .unwrap();
     assert!(!settings::recover_projects(&mut conf, &d.paths).unwrap());
-    assert_eq!(conf.projects()[0].root, "/mnt/media/NP");
+    assert_eq!(
+        conf.projects.keys().next().map(String::as_str),
+        Some("/mnt/media/NP")
+    );
 
     // No legacy file is the normal case, not an error. The path stands beside the one just
     // used, so the folder exists and only the file is missing.
@@ -373,7 +378,7 @@ fn sec_01_project_and_files_7_machine_files_s4_prompt_saved_only_when_it_differs
 
     // Nothing on disk: the shipped text runs.
     assert_eq!(
-        settings::read_prompt(&d.paths, "narrate.rephrase").unwrap(),
+        settings::stored_prompt(&d.paths, "narrate.rephrase").unwrap(),
         None
     );
     assert_eq!(
@@ -407,7 +412,7 @@ fn sec_01_project_and_files_7_machine_files_s4_prompt_saved_only_when_it_differs
     // behind that would shadow a future change to the shipped text.
     assert!(settings::clear_prompt(&d.paths, "narrate.rephrase").unwrap());
     assert_eq!(
-        settings::read_prompt(&d.paths, "narrate.rephrase").unwrap(),
+        settings::stored_prompt(&d.paths, "narrate.rephrase").unwrap(),
         None
     );
     assert!(!settings::clear_prompt(&d.paths, "narrate.rephrase").unwrap());
@@ -473,66 +478,28 @@ fn sec_01_project_and_files_7_machine_files_s5_hang_dump_names_the_stalled_compo
 }
 
 #[test]
-fn sec_01_project_and_files_7_machine_files_s6_precedence_dialog_then_file_then_default() {
-    // 03-shell.md §6: "Precedence: dialog box → this file → (legacy `<root>/llm.conf`,
-    // migrated once) → built-in default." An empty answer is not an answer.
-    let dialog = Some("http://dialog:1");
-    let file = Some("http://file:2");
-    let legacy = Some("http://legacy:3");
-
-    assert_eq!(
-        settings::resolve(dialog, file, legacy, "default"),
-        "http://dialog:1"
-    );
-    assert_eq!(
-        settings::resolve(None, file, legacy, "default"),
-        "http://file:2"
-    );
-    assert_eq!(
-        settings::resolve(None, None, legacy, "default"),
-        "http://legacy:3"
-    );
-    assert_eq!(settings::resolve(None, None, None, "default"), "default");
-    // A cleared box means "back to the default", so it must not shadow anything below it.
-    assert_eq!(
-        settings::resolve(Some(""), file, legacy, "default"),
-        "http://file:2"
-    );
-    assert_eq!(
-        settings::resolve(Some(""), Some(""), Some(""), "default"),
-        "default"
-    );
-}
-
-#[test]
 fn sec_01_project_and_files_7_machine_files_s6_audio_url_honours_the_environment() {
-    // "The audio URL also honours `NAIVEPOST_TTS_URL` and `AUDIOCPP_SERVER` below the dialog;
-    // sd `SD_SERVER`." So: dialog, then the variable, then the file's key, then the default.
+    // "The audio URL also honours `NAIVEPOST_TTS_URL` and `AUDIOCPP_SERVER` below the dialog": the box, then
+    // `NAIVEPOST_TTS_URL`, then `AUDIOCPP_SERVER`, then the loopback.
+    let env = |tts: Option<&'static str>, server: Option<&'static str>| {
+        move |name: &str| match name {
+            "NAIVEPOST_TTS_URL" => tts.map(str::to_string),
+            "AUDIOCPP_SERVER" => server.map(str::to_string),
+            _ => None,
+        }
+    };
+    let url =
+        |conf: &Conf, tts, server| naivepost::services::audio_endpoint(conf, env(tts, server)).url;
+    let mut boxed = Conf::default();
+    boxed.audio_server = "http://box:1".into();
+    let empty = Conf::default();
+    let (tts, server) = (Some("http://tts:2"), Some("http://server:3"));
+    assert_eq!(url(&boxed, tts, server), "http://box:1");
+    assert_eq!(url(&empty, tts, server), "http://tts:2");
+    assert_eq!(url(&empty, None, server), "http://server:3");
     assert_eq!(
-        settings::audio_url(
-            Some("http://dialog:1"),
-            Some("http://env:2"),
-            Some("http://conf:3"),
-            "http://default:4",
-        ),
-        "http://dialog:1"
-    );
-    assert_eq!(
-        settings::audio_url(
-            None,
-            Some("http://env:2"),
-            Some("http://conf:3"),
-            "http://default:4"
-        ),
-        "http://env:2"
-    );
-    assert_eq!(
-        settings::audio_url(None, None, Some("http://conf:3"), "http://default:4"),
-        "http://conf:3"
-    );
-    assert_eq!(
-        settings::audio_url(None, None, None, "http://default:4"),
-        "http://default:4"
+        url(&empty, None, None),
+        naivepost::services::audio_default()
     );
 }
 

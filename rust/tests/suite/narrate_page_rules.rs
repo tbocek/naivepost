@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use crate::common;
 use common::seg;
-use naivepost::cut::{Cut, Fx, Seg};
+use naivepost::cut::Fx;
 use naivepost::cut_hear;
 use naivepost::narrate_preview as view;
 use naivepost::narrate_rules as rules;
@@ -156,9 +156,14 @@ fn sec_07_narrate_5_rules_s3_a_line_never_starts_in_the_last_second() {
     let (at, clamped) = page::tag_moves_line(10.0, 20.0, 40.0, 2.0);
     assert_eq!((at, clamped), (2.0, true));
 
-    // ＋ on a row: half a second after the line above, unless that lands in the clip's last second.
-    assert_eq!(page::add_below(12.0, 20.0), Ok(12.5));
-    let refused = page::add_below(19.0, 20.0);
+    // ＋ on a row with words (`narrate_edit::add_below`): half a second after the line above, unless that lands in
+    // the clip's last second.
+    use naivepost::narrate_edit as edit;
+    assert_eq!(
+        edit::add_below(12.0, 20.0, edit::BELOW_WORDED_SECONDS),
+        Ok(12.5)
+    );
+    let refused = edit::add_below(19.0, 20.0, edit::BELOW_WORDED_SECONDS);
     assert!(
         refused
             .as_ref()
@@ -174,15 +179,15 @@ fn sec_07_narrate_5_rules_s3_a_line_never_starts_in_the_last_second() {
 #[test]
 fn sec_07_narrate_5_rules_s4_empty_text_is_an_answer_not_a_blank() {
     let blank = line(10.0, 20.0, 0.0, "");
-    assert_eq!(page::status(&blank, false), page::RowStatus::Silent);
+    assert_eq!(page::status(&blank, false, 0.0), page::RowStatus::Silent);
     // A take under a silent line does not unsay it: the row still reads as silence.
-    assert_eq!(page::status(&blank, true), page::RowStatus::Silent);
+    assert_eq!(page::status(&blank, true, 1.0), page::RowStatus::Silent);
 
     let caption = Entry {
         pos: "top".into(),
         ..line(10.0, 20.0, 0.0, "read this")
     };
-    assert_eq!(page::status(&caption, false), page::RowStatus::Caption);
+    assert_eq!(page::status(&caption, false, 1.0), page::RowStatus::Caption);
 
     // En dash U+2013 as the inventory writes it.
     assert_eq!(
@@ -206,35 +211,10 @@ fn sec_07_narrate_5_rules_s4_empty_text_is_an_answer_not_a_blank() {
 // --- clause 5: preview plays the cut, sound equals the render's ---------------------------------------------------
 
 /// §07-narrate#5-rules (`preview plays the cut, sound equals the render's`): the preview asks [`cut_hear`] the same
-/// two questions the render asks — which lanes are hushed here, what rate runs under this second.
+/// question the render asks — what rate runs under this second.
 #[test]
 fn sec_07_narrate_5_rules_s5_the_preview_hears_what_the_render_will_hear() {
-    let quiet = Seg {
-        s: 10.0,
-        e: 20.0,
-        quiet: vec!["mic.mkv".into()],
-        ..Default::default()
-    };
-    let plain = seg(30.0, 40.0);
-    let cut = Cut {
-        segs: vec![quiet.clone(), plain.clone()],
-        ..Default::default()
-    };
-
-    // Same scene, same answer as the owner gives it — and nothing outside every clip.
-    for t in [12.0, 19.9, 35.0, 45.0] {
-        let heard = view::lanes_heard(&cut, t);
-        let want: Vec<String> =
-            match cut_hear::scene_at(&cut.segs, t).and_then(|scene| cut.segs.get(scene)) {
-                Some(scene) => cut_hear::hush(scene).to_vec(),
-                None => Vec::new(),
-            };
-        assert_eq!(heard, want, "the preview hushed differently at {t}");
-    }
-    assert_eq!(view::lanes_heard(&cut, 12.0), vec!["mic.mkv".to_string()]);
-    assert!(view::lanes_heard(&cut, 45.0).is_empty());
-
-    // And the rate: one question, one owner, so a hurried clip is hurried in both.
+    // One question, one owner, so a hurried clip is hurried in both.
     let fast = vec![Fx {
         kind: "speed".into(),
         t: 10.0,
@@ -255,7 +235,7 @@ fn sec_07_narrate_5_rules_s5_the_preview_hears_what_the_render_will_hear() {
 #[test]
 fn sec_07_narrate_5_rules_s6_a_boundary_is_held_while_a_line_speaks() {
     // The row's bound and the render's ceiling are one number, or the preview runs on early.
-    let row: f64 = naivepost::params_narrate::rows()
+    let row: f64 = crate::common::params_narrate::rows()
         .into_iter()
         .find(|param| param.id == "P.eng.narrationMaxExtendSeconds")
         .expect("the hold has a catalogue row")
@@ -369,7 +349,7 @@ fn sec_07_narrate_5_rules_s9_a_captions_only_voice_speaks_nothing() {
 fn sec_07_narrate_5_rules_s10_the_run_bar_belongs_to_the_preview_once_it_started() {
     // Nothing started: ▶ is the step, and ⏹ has nothing to end.
     let idle = Transport::default();
-    assert!(!rules::bar_serves_the_preview(idle));
+    assert!(!(idle).started);
     assert!(!run::controls(&None, Some(idle)).stop_sensitive);
 
     // Playing: the transport's, and paused mid-preview it still is — ⏸ has to be able to resume what is parked.
@@ -381,8 +361,8 @@ fn sec_07_narrate_5_rules_s10_the_run_bar_belongs_to_the_preview_once_it_started
         playing: false,
         started: true,
     };
-    assert!(rules::bar_serves_the_preview(playing));
-    assert!(rules::bar_serves_the_preview(cued));
+    assert!((playing).started);
+    assert!((cued).started);
     assert!(cued.cued(), "started and paused is what ⏹ still has to end");
     assert!(run::controls(&None, Some(cued)).stop_sensitive);
 

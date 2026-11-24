@@ -1,4 +1,4 @@
-//! §08-produce#4-parameters-used — `spec/08-produce.md` §4, checked against `naivepost::params::produce()`
+//! §08-produce#4-parameters-used — `spec/08-produce.md` §4, checked against `crate::common::params::produce()`
 //! and the owners of every value it names.
 //!
 //! §4 is a list of ids rather than of steps, so what these tests pin is that the list and the code cannot
@@ -17,10 +17,10 @@
 //! and the poster).
 
 use crate::common;
+use crate::common::params;
 use adw::prelude::*;
 use gtk4 as gtk;
 use naivepost::cut::Seg;
-use naivepost::params;
 use naivepost::produce_embed as embed;
 use naivepost::produce_render as render;
 use naivepost::produce_runs as runs;
@@ -50,7 +50,7 @@ fn anywhere(id: &str) -> Option<params::Param> {
         .into_iter()
         .chain(params::cut())
         .chain(params::effects())
-        .chain(naivepost::params_narrate::rows())
+        .chain(crate::common::params_narrate::rows())
         .chain(params::produce())
         .find(|param| param.id == id)
 }
@@ -90,7 +90,6 @@ fn sec_08_produce_4_parameters_used_s1_the_shortest_clip_and_the_bed_under_the_n
         "16:9",
         |_| true,
         &[],
-        &[],
         (1920, 1080),
         true,
         render::unknown_footage,
@@ -121,7 +120,7 @@ fn sec_08_produce_4_parameters_used_s1_the_shortest_clip_and_the_bed_under_the_n
         }],
         ..Default::default()
     };
-    let chain = render::audio_chain(&clip, &settings(), 0, &[]).join(",");
+    let chain = render::audio_chain(&clip, &settings()).join(",");
     assert!(chain.contains("volume=0.22"), "{chain}");
 }
 
@@ -240,7 +239,7 @@ fn sec_08_produce_4_parameters_used_s4_the_loudness_target_and_the_ceiling() {
         }],
         ..Default::default()
     };
-    let chain = render::audio_chain(&clip, &settings(), 0, &[]);
+    let chain = render::audio_chain(&clip, &settings());
     let bed = chain
         .iter()
         .position(|f| f == "volume=0.22")
@@ -302,16 +301,9 @@ fn sec_08_produce_4_parameters_used_s5_three_frames_to_start_and_eight_at_most()
     assert_eq!(ITEM, "§08-produce#4-parameters-used");
     // P.policy.publishFrames — the first run hands the model three frames, the earliest being the base.
     assert_eq!(row("P.policy.publishFrames").spelled, "3");
-    assert_eq!(screen::FIRST_IMAGES, 3);
-    let available: Vec<String> = (0..6).map(|n| format!("project:frame{n}.jpg")).collect();
-    let seeded = screen::seed_frames(&available);
-    assert_eq!(seeded.len(), 3);
-    assert_eq!(seeded, available[..3], "in the order offered");
-    assert!(screen::seed_frames(&[]).is_empty());
-    // Fewer frames available than three is not a shortage: all of them are taken.
-    let two = vec![available[0].clone(), available[1].clone()];
-    assert_eq!(screen::seed_frames(&two), two);
-    // The first of them is the base the image model edits.
+    assert_eq!(naivepost::produce_upload_frames::SPREAD_COUNT, 3);
+    let seeded: Vec<String> = (0..3).map(|n| format!("project:frame{n}.jpg")).collect();
+    // The first of the frames is the base the image model edits.
     let record = project::Publish {
         frames: seeded,
         ..Default::default()
@@ -328,7 +320,7 @@ fn sec_08_produce_4_parameters_used_s5_three_frames_to_start_and_eight_at_most()
     assert!(!screen::add_image(&mut frames, "f8"));
     assert_eq!(frames.len(), 8);
     // The cap and the first-run count are one rule, not two numbers: seeding never overfills the row.
-    const { assert!(screen::FIRST_IMAGES <= screen::MAX_IMAGES) };
+    const { assert!(naivepost::produce_upload_frames::SPREAD_COUNT <= screen::MAX_IMAGES) };
 }
 
 // ---- S6: the settings are the project's own -------------------------------------------
@@ -369,8 +361,10 @@ fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
         aspect: &aspect,
         voice: &voice,
         fx: &[],
-        lanes: &[],
         shape: (1920, 1080),
+        rows: &crate::common::NO_ROWS,
+        shift: &crate::common::NO_SHIFT,
+        placed: &crate::common::NO_SHIFT,
     };
     let mut slower = settings.clone();
     slower.crf = 23;
@@ -382,8 +376,10 @@ fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
         aspect: &aspect,
         voice: &voice,
         fx: &[],
-        lanes: &[],
         shape: (1920, 1080),
+        rows: &crate::common::NO_ROWS,
+        shift: &crate::common::NO_SHIFT,
+        placed: &crate::common::NO_SHIFT,
     };
     fn facts(_: &std::path::Path) -> (u64, u64) {
         (10, 20)
@@ -397,7 +393,8 @@ fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
         first.stamp_of(wav_fn, facts_fn),
         second.stamp_of(wav_fn, facts_fn)
     );
-    let named = stamp::parts(&first, wav_fn, facts_fn)
+    let named = (first)
+        .parts_named(wav_fn, facts_fn)
         .into_iter()
         .map(|(name, _)| name)
         .collect::<Vec<_>>();
@@ -418,12 +415,14 @@ fn sec_08_produce_4_parameters_used_s7_input_order_and_the_faststart_flags() {
         rate: 1.0,
         ..Default::default()
     };
-    let argv = render::encode_command(
+    let argv = render::encode_command_with(
         &clip,
         &settings(),
         &[("picture", Some("media/talk.mkv"))],
         None,
         std::path::Path::new("produce/final.mp4"),
+        false,
+        (clip).seg_s,
     );
     let ss = argv.iter().position(|a| a == "-ss").expect("-ss");
     let input = argv.iter().position(|a| a == "-i").expect("-i");
@@ -463,7 +462,7 @@ fn sec_08_produce_4_parameters_used_s7_the_servers_deadlines_the_poster_and_the_
         params::prepare(),
         params::cut(),
         params::effects(),
-        naivepost::params_narrate::rows(),
+        crate::common::params_narrate::rows(),
         params::produce(),
     ] {
         for param in section {
@@ -541,7 +540,7 @@ fn sec_08_produce_4_parameters_used_s8_the_brief_bound_and_the_one_row_per_param
         .count();
     assert_eq!(in_produce, 0, "its home is narrate()");
     assert_eq!(
-        naivepost::params_narrate::rows()
+        crate::common::params_narrate::rows()
             .into_iter()
             .filter(|p| p.id == "P.eng.narrationTailSeconds")
             .count(),
@@ -553,7 +552,7 @@ fn sec_08_produce_4_parameters_used_s8_the_brief_bound_and_the_one_row_per_param
         .count();
     assert_eq!(in_produce, 0);
     assert_eq!(
-        naivepost::params_narrate::rows()
+        crate::common::params_narrate::rows()
             .into_iter()
             .filter(|p| p.id == "P.eng.narrationMaxExtendSeconds")
             .count(),
@@ -681,8 +680,10 @@ fn stamp_input<'a>(
         aspect: "",
         voice: "",
         fx: &[],
-        lanes: &[],
         shape: (1920, 1080),
+        rows: &crate::common::NO_ROWS,
+        shift: &crate::common::NO_SHIFT,
+        placed: &crate::common::NO_SHIFT,
     }
 }
 
@@ -792,12 +793,14 @@ fn sec_08_produce_4_parameters_used_s11_the_sd_wait_and_the_command_rules_have_r
         rate: 1.0,
         ..Default::default()
     };
-    let argv = render::encode_command(
+    let argv = render::encode_command_with(
         &clip,
         &settings(),
         &[("picture", Some("media/take.mkv"))],
         None,
         std::path::Path::new("produce/final.mp4"),
+        false,
+        (clip).seg_s,
     );
     let ss = argv
         .iter()
@@ -957,7 +960,7 @@ fn check_settings_wire(root: &std::path::Path) {
     for (name, value) in screen::defaults() {
         match name {
             "Quality (CRF)" => state.crf = value.parse().expect("crf parses"),
-            "Game audio" => state.game_volume = value.parse().expect("volume parses"),
+            "Original audio" => state.game_volume = value.parse().expect("volume parses"),
             _ => (),
         }
     }

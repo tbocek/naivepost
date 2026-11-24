@@ -19,6 +19,8 @@ pub use crate::ui::produce_page_wire::*;
 #[derive(Debug, Clone, Default)]
 pub struct ProduceState {
     pub frames: Vec<String>,
+    /// The person emptied the image row ([`crate::project::Publish::images_cleared`]).
+    pub images_cleared: bool,
     pub own: bool,
     pub texts: Vec<crate::project::TextMark>,
     pub title: String,
@@ -41,7 +43,6 @@ pub struct ProduceState {
     pub mono: bool,
     pub blurred_edges: bool,
     pub clips: usize,
-    pub seconds: f64,
     pub to_speak: usize,
     pub publish_written: bool,
     pub session_language: String,
@@ -51,8 +52,6 @@ pub struct ProduceState {
     /// Separate recordings mixed into each clip's own sound, by base name (the Inputs tooltip).
     pub mixed_recordings: Vec<String>,
     pub voice: String,
-    pub out_files: usize,
-    pub out_bytes: u64,
     pub base_shape: Option<(u32, u32)>,
     /// The finished video's shape; `(0, 0)` means none known yet: no guessed shape, which would draw a needless crop box.
     pub video_shape: (u32, u32),
@@ -447,8 +446,12 @@ pub fn session_counts(tree: &crate::layout::Tree) -> SessionCounts {
         .map(|n| n.entries)
         .unwrap_or_default();
     let voice = Some(read_state().voice).filter(|voice| !voice.is_empty());
+    // A captions-only voice speaks nothing, so nothing is owed (first rewrite: the row said "N to speak" for lines
+    // the render shows as captions and never speaks).
+    let captions_only = voice.as_deref() == Some(crate::narrate_screen::CAPTIONS);
     let owed = crate::narration::lines_to_speak(&lines)
         .iter()
+        .filter(|_| !captions_only)
         .filter(|line| {
             crate::produce_stamp::wav_of(tree, line, voice.as_deref(), line.roll)
                 .is_none_or(|wav| !wav.exists())
@@ -531,7 +534,7 @@ pub fn load_page(tree: &crate::layout::Tree) -> ProduceState {
         fill(&mut publish.prompt, &written.prompt);
         fill(&mut publish.negative, &written.negative);
         fill(&mut publish.description, &written.description);
-        if publish.frames.is_empty() {
+        if publish.frames.is_empty() && !publish.images_cleared {
             publish.frames = written.frames;
         }
         if publish.texts.is_empty() {
@@ -549,6 +552,7 @@ pub fn load_page(tree: &crate::layout::Tree) -> ProduceState {
     let narration = crate::narration::load(tree).unwrap_or_default();
     ProduceState {
         frames: publish.frames.clone(),
+        images_cleared: publish.images_cleared,
         own: publish.own,
         texts: publish.texts.clone(),
         title: publish.title.clone(),
@@ -576,7 +580,6 @@ pub fn load_page(tree: &crate::layout::Tree) -> ProduceState {
         mono: p.mono,
         blurred_edges: p.blurred_edges,
         clips: clips.len(),
-        seconds: crate::cut_screen::cut_seconds(&cut),
         session_language: language_name(&project.policy.language.value),
         cut_line: match (clips.first(), clips.last()) {
             (Some(first), Some(last)) => format!(

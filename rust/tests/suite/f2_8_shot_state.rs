@@ -306,11 +306,10 @@ fn check_real_drag(app: &adw::Application) {
     );
     let asked = naivepost::ui::cut_picture::preview_asked_for_test()
         .expect("the page asks for a frame of the session it watches");
-    // S1's "the picture lands on the edge" is a claim about a PLAYING preview: `scrub_picture` refuses when the
-    // transport is not running and no child player exists (`cut_trim_press::scrub_picture`'s two guards), which
-    // is why a headless snapshot cannot show it. What this can prove is the door the scrub aims at — the panel's
-    // own ask, converted to the file's seconds by `timeline::local_at` — so the check reads that instead of
-    // pretending a seek happened with nothing playing.
+    // S1's "the picture lands on the edge": paused, the line goes with the edge and the panel asks for that second's
+    // still (`f2_8_a_paused_trim_moves_the_picture` measures it through a real drag); playing, the player is re-sought,
+    // which a headless snapshot cannot show. What this proves is the door the scrub aims at — the panel's own ask,
+    // converted to the file's seconds by `timeline::local_at`.
     assert_eq!(
         asked.0, "session-tape",
         "the panel is watching the session the trim trimmed"

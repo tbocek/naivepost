@@ -206,21 +206,21 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s6_tran
         "only the line that was asked for and not answered"
     );
 
-    // Answers are read back by number — tab, space, dot or colon after it — an unreadable line is skipped
-    // rather than shifted up, and the first answer per number wins.
-    assert_eq!(details::answer_number("1\teins"), Some((1, "eins")));
-    assert_eq!(details::answer_number("2 zwei"), Some((2, "zwei")));
-    assert_eq!(details::answer_number("3. drei"), Some((3, "drei")));
-    assert_eq!(details::answer_number("4: vier"), Some((4, "vier")));
-    assert_eq!(
-        details::answer_number("this line has no number"),
-        None,
-        "skipped, never shifted"
+    // Answers are read back by number (`produce_translate_ask::parse_numbered`, the render's reader): the number,
+    // an optional dot, then a tab or a space; an unreadable or unasked line is skipped rather than shifted up, and
+    // the last answer per number wins.
+    let answers = naivepost::produce_translate_ask::parse_numbered(
+        "1\teins\n2 zwei\n3. drei\nthis line has no number\n9 not asked\n2 zwei later",
+        &[1, 2, 3],
     );
-    let answers =
-        details::read_answers("1 eins\nzwei without a number\n2 zwei later\n1 first wins");
     assert_eq!(answers.get(&1).map(String::as_str), Some("eins"));
     assert_eq!(answers.get(&2).map(String::as_str), Some("zwei later"));
+    assert_eq!(answers.get(&3).map(String::as_str), Some("drei"));
+    assert_eq!(
+        answers.len(),
+        3,
+        "skipped, never shifted, and nothing unasked: {answers:?}"
+    );
 
     // Missing lines are named by number, and a track is never dropped for one bad line.
     let mut got = BTreeMap::new();
@@ -285,13 +285,12 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s6_tran
 
 // ---- this round: the three §6 rules that were only in a test before ---------------------
 
-/// A `produce_exec::Materials` with nothing behind it: no lanes, no wav, no words, no translation reply.
+/// A `produce_exec::Materials` with nothing behind it: no wav, no words, no translation reply.
 /// Built the way `tests/suite/produce_render_flow.rs` builds its one door — the closures and the list they read are
 /// leaked, because a per-test local cannot outlive the borrow `Materials` holds.
 fn bare_materials(
     cues: naivepost::produce_exec::Cues,
 ) -> naivepost::produce_exec::Materials<'static> {
-    static LANES: &[naivepost::cut::Lane] = &[];
     let exists: &'static dyn Fn(&str) -> bool = Box::leak(Box::new(|_file: &str| true));
     let fx_for: &'static dyn Fn(&naivepost::cut::Seg) -> Vec<naivepost::cut::Fx> =
         Box::leak(Box::new(|_seg: &naivepost::cut::Seg| Vec::new()));
@@ -323,13 +322,12 @@ fn bare_materials(
     naivepost::produce_exec::Materials {
         exists,
         fx_for,
-        lanes: LANES,
         src_shape: (1920, 1080),
         wav_of,
         source_file,
         on_recording: true,
         footage_left: &naivepost::produce_render::unknown_footage,
-        filmed_runs: naivepost::produce_plan_logs::NO_TAPE,
+        filmed_runs: &[],
         base_of,
         wav_seconds,
         cues,
@@ -347,7 +345,7 @@ fn plan_run(
     settings: Produce,
     lines: Vec<naivepost::narration::Entry>,
 ) -> naivepost::produce_flow::Run {
-    naivepost::produce_flow::snapshot(
+    crate::common::produce_run(
         Some(naivepost::cut::Cut {
             segs: vec![naivepost::cut::Seg {
                 s: 0.0,

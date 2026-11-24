@@ -1,7 +1,7 @@
 //! F5.4 §S4/S5 — what the render WRITES for the subtitles, kept out of `produce_exec` so that
 //! module stays about the order of subprocesses. Three decisions live here and nowhere else:
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::produce_subtitles as subs;
 use crate::project::{Produce, Subtitles};
@@ -42,47 +42,66 @@ pub fn burns(settings: &Produce) -> bool {
     settings.subtitles == Subtitles::BurnedIn
 }
 
-pub fn burn_file_name(index: usize, _stamp: &str, settings: &Produce) -> Option<String> {
+pub fn burn_file_name(index: usize, settings: &Produce) -> Option<String> {
     burns(settings).then(|| format!("c{index:03}.srt"))
 }
 
-/// Write one clip's burned sheet from its OWN cues, on its OWN seconds: the encode cuts that span
-/// out of the recording and never sees the video's clock, so a cue list already lifted onto it
-/// would letter every caption at the wrong moment.
-pub fn write_burn_file(name: &str, cues: &[subs::Cue], scratch: &Path) -> Option<PathBuf> {
-    if cues.is_empty() {
-        return None;
-    }
-    let path = scratch.join(name);
-    if let Err(why) = std::fs::write(&path, subs::srt_text(cues)) {
-        eprintln!("produce: {}: {why}", path.display());
-        return None;
-    }
-    Some(path)
-}
-
-/// §S5: the burned sheets, one entry per clip in plan order, written beside the plan from the
-/// render's per-clip cue lists.
-pub fn write_burn_files(
+/// The burned sheets a run writes, one entry per clip in plan order: the path and the text of a clip with cues, `None`
+/// for one without (it burns nothing). Written by the walk after the scratch folder is cleared.
+pub fn planned_burns(
     per_clip: &[Vec<subs::Cue>],
-    stamp: &str,
     settings: &Produce,
     scratch: &Path,
-) -> Vec<Option<PathBuf>> {
+) -> Vec<Option<(std::path::PathBuf, String)>> {
     per_clip
         .iter()
         .enumerate()
-        .map(
-            |(index, cues)| match burn_file_name(index, stamp, settings) {
-                Some(name) => write_burn_file(&name, cues, scratch),
-                None => None,
-            },
-        )
+        .map(|(index, cues)| {
+            let name = burn_file_name(index, settings)?;
+            (!cues.is_empty()).then(|| (scratch.join(name), subs::srt_text(cues)))
+        })
         .collect()
+}
+
+/// A path as ffmpeg's `subtitles=` filter reads it from inside a filter graph: the option level's `\`, `:`, `'` and
+/// `,` escaped, then the whole wrapped in the graph level's single quotes (a quote in the path closed and reopened), so
+/// a project folder with spaces, colons or quotes in its name still names its sheet.
+pub fn filter_path(path: &Path) -> String {
+    let mut option = String::new();
+    for c in path.display().to_string().chars() {
+        if matches!(c, '\\' | ':' | '\'' | ',') {
+            option.push('\\');
+        }
+        option.push(c);
+    }
+    format!("'{}'", option.replace('\'', "'\\''"))
 }
 
 /// §S4 (`stale sidecars beside the video deleted by exact name`): delete every file this run could
 /// leave behind from an earlier one, before anything of this run is written.
+/// §S4: the sidecars of a known language this run does not carry (`final.<code>.srt` / `.vtt` beside the video,
+/// `<code>` among `known` and not among `ticked`) go, as ▶ on the languages alone takes them out; the session's own
+/// `final.srt` is never one, and a sheet no known language names is left alone. First rewrite: a full render left an
+/// unticked language's sheets standing beside a video that no longer had it, and the page listed its track.
+pub fn clear_unticked_sidecars(video: &Path, known: &[String], ticked: &[String]) -> usize {
+    let Some(dir) = video.parent() else {
+        return 0;
+    };
+    let stem = crate::produce_render::final_srt_name()
+        .trim_end_matches(".srt")
+        .to_string();
+    let mut gone = 0;
+    for code in known.iter().filter(|code| !ticked.contains(code)) {
+        for ext in ["srt", "vtt"] {
+            let sheet = dir.join(format!("{stem}.{code}.{ext}"));
+            if sheet.is_file() && std::fs::remove_file(&sheet).is_ok() {
+                gone += 1;
+            }
+        }
+    }
+    gone
+}
+
 pub fn clear_stale_sidecars(video: &Path, keep: &Path, stems: &[String]) -> usize {
     // The folder beside the finished video is the one §3's sidecars live in.
     let produce_dir = video.parent().map(Path::to_path_buf).unwrap_or_default();

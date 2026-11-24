@@ -25,9 +25,7 @@ use press_fixture::{point_llm_at, retake, tool_turn, Fixture};
 use crate::common;
 use common::settle;
 
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use naivepost::cut_suggest_passes;
 

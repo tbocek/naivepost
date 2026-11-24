@@ -284,25 +284,41 @@ fn sec_11_flow_index_2_tab_states_s6_produce_renders_and_exactly_one_preview_mod
         reviewing: true,
     };
     assert!(
-        tab_states::exactly_one_preview_lit(&recording),
+        tab_states::preview_lits(&recording)
+            .iter()
+            .filter(|lit| **lit)
+            .count()
+            == 1,
         "recording ▶ alone"
     );
     assert!(
-        tab_states::exactly_one_preview_lit(&cut_mode),
+        tab_states::preview_lits(&cut_mode)
+            .iter()
+            .filter(|lit| **lit)
+            .count()
+            == 1,
         "cut ▶✂ alone"
     );
     assert!(
-        tab_states::exactly_one_preview_lit(&review),
+        tab_states::preview_lits(&review)
+            .iter()
+            .filter(|lit| **lit)
+            .count()
+            == 1,
         "review ▶✂✂ alone"
     );
     // Both ✂ flags set is not a state the page reaches: `play_cut_lit` deliberately goes dark under
     // a review (▶✂ and ▶✂✂ skip the same stretches, so only the tour lights a button), which is
     // what keeps §2's "one lit" true even there.
     assert!(
-        tab_states::exactly_one_preview_lit(&Preview {
+        tab_states::preview_lits(&Preview {
             cut_only: true,
             reviewing: true
-        }),
+        })
+        .iter()
+        .filter(|lit| **lit)
+        .count()
+            == 1,
         "a review lights ▶✂✂ alone even with cut_only left set"
     );
     assert!(!cut_screen::play_cut_lit(&Preview {

@@ -1,11 +1,7 @@
 //! F3.10 S2 over a socket: a fast rate the model asked for over a captioned clip is REFUSED, per call,
 //! and the refusal is said. One scenario per binary -- see `captions_wire_harness.rs`.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use crate::common;
 use common::three_clips;
@@ -18,17 +14,6 @@ use serde_json::json;
 /// §F3.10 spells it.
 fn captioned() -> Vec<(u32, usize)> {
     vec![(3, 1)]
-}
-
-/// The fake answers every ask with an OpenAI envelope, so that is the shape this helper builds — not the bare
-/// document (§1: `choices[0].message.content` is the answer, and the ask reads it that way off the wire).
-fn speeds_json(speeds: &[(u32, f64)]) -> String {
-    envelope_of(
-        &json!({
-            "speeds": speeds.iter().map(|(clip, rate)| json!({ "clip": clip, "rate": rate })).collect::<Vec<_>>()
-        })
-        .to_string(),
-    )
 }
 
 /// The batch the Cut page hands the pass: three 20 s clips at their session seconds, one caption on clip 3.
@@ -63,11 +48,12 @@ fn f3_10_s2_live_speeds_reply_refused_on_a_captioned_clip_is_said() {
     let llm = FakeLlm::start(vec![tool_answer(3, 2.0)]);
     point_at(&llm.url());
 
-    let asked = speeds_ask::ask(
+    let asked = speeds_ask::ask_named(
         &fixture.tree,
         "Run the dull stretches fast.",
         &three_clips(),
         &captioned(),
+        &[],
         1,
         &|| false,
     );
@@ -85,7 +71,7 @@ fn f3_10_s2_live_speeds_reply_refused_on_a_captioned_clip_is_said() {
     let batch = captioned_batch();
     let reply = naivepost::cut_speed_pass::place(&batch, &asked.calls);
     assert!(
-        reply.usable(),
+        reply.fault.is_none(),
         "a per-call refusal does not cost the round: {:?}",
         reply.fault
     );

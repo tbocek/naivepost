@@ -5,6 +5,7 @@ pub mod bench_paint;
 /// F5.4 §S3/§S7/§S9 — the Produce page's Translate row (its ticks, the state they write) and the
 /// render's spawner seam.
 pub mod chooser_hold;
+pub mod cut_clip_place;
 /// §05-cut#1-screen — the Cut page's two drawing areas: the track band that paints every §1 mark,
 /// and the playhead's own layer.
 pub mod cut_colours;
@@ -264,13 +265,13 @@ pub mod cut_cut_play;
 pub mod cut_effects_pass;
 mod cut_folds;
 mod cut_label_hand;
-/// §05-cut#2 §B — ⇲ Lane with nothing in hand: a footage file on a row of its own, probed.
-pub mod cut_lane;
 /// F2.4 S1/S1b — one press on the painted band, read where it actually landed (row, gutter, zoom,
 /// scroll).
 pub mod cut_line_press;
 /// §F3.9/§F3.10/§F3.11 — the ✐ Captions, ⏩ Speeds and ✨ Decorations run-bar jobs and their gates.
 mod cut_pass_gates;
+/// The red line a paste, an insert or an effect lands on, and the session's footage file.
+pub mod cut_paste_line;
 /// F2.10: the session's recordings — stamped names, hand shifts and probed lengths.
 pub mod cut_rebuild;
 /// F2.1 ▶'s page half: the filmed runs and footage files a press hands the media leg, and the
@@ -319,7 +320,7 @@ pub mod window_doors;
 mod window_effect_item;
 pub mod window_log;
 pub(crate) mod window_logs;
-mod window_narrate;
+pub(crate) mod window_narrate;
 /// §F0.1–§F0.12 / §05-cut#1-screen / §06-effects#2.
 mod window_page_box;
 /// §F2.1–§F2.3 / §F2.5 S6 / §F2.8–§F2.9 — the preview player and the review cut: the named widget
@@ -348,13 +349,13 @@ pub use settings::badge;
 pub use cut_svg::{
     land_svg_form, press_svg_esc, raster_of, release_svg_arm_only, svg_armed,
     svg_chooser_asks_for_test, svg_chosen, svg_chosen_file, svg_drag_ended,
-    svg_drag_ended_with_source, svg_form_open, svg_raster_state, swap_svg_file,
+    svg_drag_ended_with_source, svg_form_open, svg_raster_state,
 };
 // §07-narrate#1-screen — the page's seams: the state it renders, the refresh that paints it, and
 // one function per press so a widget test can compare what the click printed with what the rule
 // answered.
 pub use narrate_page::{
-    press_line_speak, press_pitch, press_take_add, press_take_remove, press_voice, read_state,
+    apply_pitch, press_line_speak, press_take_add, press_take_remove, press_voice, read_state,
     refresh, set_state, NarrateState,
 };
 // F4.7 (**Text**): the box's parse-and-write seam, reached from the row's `changed` handler and
@@ -390,7 +391,6 @@ pub use window::line_step_button;
 pub use window::log_expander;
 pub use window::main_window;
 pub use window::new_button;
-pub use window::new_project_confirm;
 pub use window::new_tooltip;
 pub use window::open_button;
 pub use window::open_folder;
@@ -398,14 +398,12 @@ pub use window::open_from;
 pub use window::place_line_press;
 pub use window::play_button;
 pub use window::play_tooltip;
-pub use window::policy_is_current;
 pub use window::press_play_cut;
 pub use window::press_review_cuts;
 pub use window::progress_bar;
 pub use window::progress_tooltip;
 pub use window::rescan_button;
 pub use window::rescan_tooltip;
-pub use window::reset_add_chooser_shown;
 pub use window::running_step;
 pub use window::save_button;
 pub use window::save_tooltip;
@@ -421,9 +419,11 @@ pub use window::state;
 pub use window::step_frames_of;
 pub use window::stop_button;
 pub use window::Step;
+pub use window::{new_project_confirm, new_question};
 /// §1's tab row / page stack, and the §1 badges 6/15 doors that read the ⓘ's tooltip, the Outputs
 /// folder button's tooltip, and this window's shell.
 pub use window::{switch_latch, tab_info_parts, view_stack};
+pub use window_policy::derive_owed;
 pub use window_policy::live_session_policy;
 // F3.12: the clamp seam, so a test can run "effects held to the cut as applied" by name and read
 // the same cut state `tests/suite/cut_clamped_to_cut.rs` checks.
@@ -447,7 +447,6 @@ pub use window::play_cut_button;
 pub use window::play_recording_button;
 pub use window::press_copy;
 pub use window::press_fx_lane;
-pub use window::press_lane;
 pub use window::press_paste;
 pub use window::press_play_recording;
 pub use window::pressed_surface;
@@ -456,7 +455,6 @@ pub use window::preview_volume_scale;
 pub use window::review_cut_segs;
 pub use window::review_cut_segs_count;
 pub use window::review_cuts_button;
-pub use window::review_lanes;
 pub use window::seed_review_cut;
 pub use window::selection;
 pub use window::selection_gesture;
@@ -465,11 +463,10 @@ pub use window::selection_surface;
 pub use window::selection_verbs;
 pub use window::set_preview_volume;
 pub use window::TRACK_REC_END;
-pub use window::TRACK_STRIP_PPS;
 // F2.7: the three verb buttons, the ⌦ key and the two "what is in hand" seams.
 pub use cut_cameras::{
-    camera_rows_box, camera_watch, hand_preview_back, press_gutter_switch, press_watch_row,
-    preview_row, refresh_camera_rows, toggle_button,
+    camera_rows_box, camera_watch, hand_preview_back, press_watch_row, preview_row,
+    refresh_camera_rows,
 };
 pub use window::apply_pick;
 pub use window::find_status;
@@ -482,6 +479,7 @@ pub use window::watched_row;
 /// F2.12 S7: the card preview pass, called from `cut_picture::refresh` (the panel's one frame
 /// door).
 pub use cut_card_preview::card_tick;
+pub(crate) use cut_folds::hold_on_this_thread;
 pub use cut_folds::{
     fold_badges_box, fold_gaps, fold_overlay, folded_gap_at, page_recordings, press_fold_gap,
     refresh_fold_badges, set_session_recordings,
@@ -508,7 +506,6 @@ pub use window::press_zoom_item;
 pub use window_insert::{
     answer_logos, close_insert_form, insert_asks_for_test, insert_chosen_with_length, insert_open,
     land_insert_form, logo_asks_for_test, press_insert, press_insert_esc, refresh_insert_button,
-    visible_insert_form,
 };
 // F3.9 Captions proposed by the model: the pass's seams.
 pub use window::run_captions_pass;
@@ -524,15 +521,12 @@ pub use cut_effects_pass::run_effects_pass_with_reply;
 /// F3.4 Text (caption) by hand, and F3.2's aspect door — the same seams, so a test presses them by
 /// name.
 pub use cut_text_hand::{
-    drag_text_edge, land_text_form, nudge_text_box, press_aspect, press_text_esc, press_text_item,
-    text_armed, text_drag_ended, text_drag_ended_with_source, text_form_open, text_type_words,
+    land_text_form, press_aspect, press_text_esc, press_text_item, text_armed, text_drag_ended,
+    text_drag_ended_with_source, text_form_open, text_type_words,
 };
 pub use window::close_zoom_form;
 pub use window::land_zoom_form;
-pub use window::narrate_pulsed;
-pub use window::narrate_script_loaded;
 pub use window::narrate_stage;
-pub use window::narrate_stages;
 pub use window::narrate_wrote;
 pub use window::note_zoom_place;
 pub use window::press_narrate_run;
@@ -552,13 +546,13 @@ pub use window::PREVIEW_PANEL_W;
 // F3.1's module-level seams: the press on the paused preview, and the plate beside the rect.
 pub use cut_verb_press::{press_add, press_delete_key, press_remove, press_split};
 pub use window::history_key_controller;
-pub use window::note_edit;
 pub use window::press_clear_cut;
 pub use window::press_revert;
 pub use window::press_undo;
 pub use window::reopen_history_on;
 pub use window::set_held_clip;
 pub use window::set_held_effect;
+pub use window_history_zoom::record_edit;
 // F2.8: the trim strip and its gesture.
 pub use window::inputs_readout;
 pub use window::mark_narration_owed;
@@ -570,7 +564,6 @@ pub use window::press_trim_border;
 pub use window::preview_player;
 pub use window::publish_preview_transport;
 pub use window::register_preview_player_slot;
-pub use window::review_cut_shift;
 pub use window::select_surface;
 pub use window::set_playhead;
 pub use window::set_preview_state;
@@ -588,7 +581,6 @@ pub use window::SELECT_SURFACE_PPS;
 pub use window::cut_bar_width_px;
 pub use window::drag_held_band;
 pub use window::live_form_answer_is_undo;
-pub use window::live_form_refused;
 pub use window::nudge_held_effect;
 pub use window::press_band_esc;
 pub use window::press_edit_effect;

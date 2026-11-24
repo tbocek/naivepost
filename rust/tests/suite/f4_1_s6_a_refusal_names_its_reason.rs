@@ -2,11 +2,7 @@
 //! writes no take, and the lines after it still run (§Failure-is-specific: name the model and the
 //! reason where it failed, carry on elsewhere). One scenario per binary — see the harness's note.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "speak_tts_wire_harness.rs"]
-mod harness;
+use crate::suite::speak_tts_wire_harness as harness;
 
 use harness::*;
 use naivepost::narrate_run::{self, Speak};

@@ -483,25 +483,39 @@ fn f2_7_s4_delete_refuses_with_nothing_in_hand() {
 // --- the ✕ badges -----------------------------------------------------------------------------------
 
 #[test]
-fn f2_7_s5_the_five_badge_places() {
-    use cut_verbs::{badge_action, Badge, BADGE_TARGETS};
-    assert_eq!(BADGE_TARGETS.len(), 5);
-    assert_eq!(
-        BADGE_TARGETS,
-        [
-            Badge::GreenBar,
-            Badge::Selection,
-            Badge::CutLane,
-            Badge::EmptyRow,
-            Badge::Effect
-        ]
-    );
+fn f2_7_s5_the_four_badge_places() {
+    use cut_verbs::{badge_action, Badge};
     assert_eq!(badge_action(Badge::GreenBar), "drop that scene");
     assert_eq!(
         badge_action(Badge::Selection),
         "clear the selection \u{2014} nothing is removed"
     );
-    assert_eq!(badge_action(Badge::CutLane), "take this lane away");
     assert_eq!(badge_action(Badge::EmptyRow), "drop this row");
-    assert_eq!(badge_action(Badge::Effect), "put this effect down");
+}
+
+/// Review Cut logic #10: two ends within reach of one snap point both walk onto it. The band keeps one end snapped, or
+/// stands as drawn, rather than collapsing (first rewrite: a 1.5 s band was refused as "1.5 s selected, a scene is
+/// 1 s or more").
+#[test]
+fn f2_7_s1_add_never_snaps_both_ends_onto_one_point() {
+    let segs = vec![footage(0.0, 100.0, 0)];
+    let sel = band(Scope::Footage { row: 0 }, 10.0, 11.5);
+    // One point between the two ends, within the reach of both.
+    let (_, out, _, _) = applied(cut_verbs::add(Some(&sel), &segs, &[10.6]));
+    let kept: Vec<(f64, f64)> = out
+        .iter()
+        .filter(|seg| seg.s >= 9.9 && seg.e <= 11.6)
+        .map(|seg| (seg.s, seg.e))
+        .collect();
+    assert_eq!(
+        kept,
+        vec![(10.0, 11.5)],
+        "the band as drawn: neither snap leaves a scene: {out:?}"
+    );
+    // Two points, one near each end: both ends snap.
+    let (_, out, _, _) = applied(cut_verbs::add(Some(&sel), &segs, &[9.8, 11.7]));
+    assert!(
+        out.iter().any(|seg| seg.s == 9.8 && seg.e == 11.7),
+        "both ends snapped when that is still a scene: {out:?}"
+    );
 }

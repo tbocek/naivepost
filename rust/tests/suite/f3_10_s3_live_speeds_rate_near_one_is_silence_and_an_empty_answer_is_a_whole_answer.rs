@@ -6,11 +6,7 @@
 //! while `{}`-with-no-clips is the model saying this cut has nothing dull in it — which §F3.10's prompt calls a
 //! complete reply and therefore must not be reported as a failure.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use crate::common;
 use common::three_clips;
@@ -43,11 +39,12 @@ fn f3_10_s3_live_speeds_rate_near_one_is_silence_and_an_empty_answer_is_a_whole_
     let llm = FakeLlm::start(vec![speeds_json(&[(1, 1.0), (2, 1.005)])]);
     point_at(&llm.url());
 
-    let asked = speeds_ask::ask(
+    let asked = speeds_ask::ask_named(
         &fixture.tree,
         "Speed what drags.",
         &three_clips(),
         &captioned(),
+        &[],
         1,
         &|| false,
     );
@@ -67,7 +64,7 @@ fn f3_10_s3_live_speeds_rate_near_one_is_silence_and_an_empty_answer_is_a_whole_
 
     let reply = cut_speed_pass::place(&batch(), &asked.calls);
     assert!(
-        reply.usable(),
+        reply.fault.is_none(),
         "a rate of about 1 is not an unusable reply: {:?}",
         reply.fault
     );

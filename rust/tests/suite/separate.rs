@@ -14,6 +14,73 @@ use naivepost::layout::Tree;
 use naivepost::project::{Project, Source};
 use naivepost::separate::{self, CHUNK_MAX_SECONDS};
 
+/// One row's split the way ▶ runs it (`separate_run::split`), with the server's part done by `join` writing each
+/// half where the app names it: the already-there answer, the start line, the halves, then the app's own ending
+/// (`separate::finish`). `rest` and `voice` are the stored paths of the two rows the split leaves.
+struct Split {
+    logs: Vec<String>,
+    rest: String,
+    voice: String,
+}
+
+#[allow(clippy::too_many_arguments)] // the inputs `separate_run::split` reads, handed over
+fn split(
+    project: &mut Project,
+    tree: &Tree,
+    root: &Path,
+    index: usize,
+    seconds: f64,
+    silences: &[f64],
+    model: &str,
+    mut join: impl FnMut(&Path) -> Result<(), String>,
+    mut loudness: impl FnMut(&Path) -> String,
+) -> Result<Split, String> {
+    let source = project.sources[index].clone();
+    let base = source
+        .path
+        .rsplit('/')
+        .next()
+        .unwrap_or(&source.path)
+        .to_string();
+    let stem = base
+        .rsplit_once('.')
+        .map_or(base.as_str(), |(stem, _)| stem)
+        .to_string();
+    let container = if naivepost::add_sources::is_video(Path::new(&base)) {
+        "mkv"
+    } else {
+        "wav"
+    };
+    let (rest_path, voice_path) = (
+        tree.split_novoice(&stem, container),
+        tree.split_voice(&stem),
+    );
+    let stored = |path: &Path| naivepost::layout::write_path(root, tree.dir(), path);
+    if let Some(done) = separate::already_split(project, tree, index) {
+        return Ok(Split {
+            logs: done.logs,
+            rest: stored(&rest_path),
+            voice: stored(&voice_path),
+        });
+    }
+    let logs = vec![separate::start_log(
+        &base,
+        seconds,
+        separate::chunk_plan(seconds, silences).len(),
+        model,
+    )];
+    fs::create_dir_all(rest_path.parent().unwrap()).map_err(|why| why.to_string())?;
+    join(&voice_path)?;
+    join(&rest_path)?;
+    let mix = loudness(&naivepost::layout::resolve(root, tree.dir(), &source.path));
+    let done = separate::finish(project, tree, root, index, &logs, &mix, loudness);
+    Ok(Split {
+        logs: done.logs,
+        rest: project.sources[index].path.clone(),
+        voice: project.sources[index + 1].path.clone(),
+    })
+}
+
 /// A project folder holding the two recordings a session might split: one video with a timestamp in
 /// its name (the shape S5 cares about) and one plain audio file.
 fn project_folder(tag: &str) -> (PathBuf, Tree) {
@@ -37,6 +104,7 @@ fn source(path: &str, footage: bool, narrator: u32) -> Source {
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     }
 }
 
@@ -172,7 +240,7 @@ fn f1_2_s4_a_videos_rest_is_muxed_as_mkv_and_an_audio_keeps_wav() {
     let (root, tree) = project_folder("container");
     let mut project = project_with(vec![source("project:sources/lecture.mkv", true, 0)]);
 
-    let outcome = separate::separate(
+    let outcome = split(
         &mut project,
         &tree,
         &root,
@@ -191,7 +259,7 @@ fn f1_2_s4_a_videos_rest_is_muxed_as_mkv_and_an_audio_keeps_wav() {
     );
 
     let mut project = project_with(vec![source("project:sources/mic.wav", false, 1)]);
-    let outcome = separate::separate(
+    let outcome = split(
         &mut project,
         &tree,
         &root,
@@ -225,7 +293,7 @@ fn f1_2_s5_both_halves_land_in_stems_with_the_timestamp_kept() {
     fs::write(tree.dir().join("sources").join(name), b"audio").unwrap();
     let mut project = project_with(vec![source(&format!("project:sources/{name}"), true, 0)]);
 
-    let outcome = separate::separate(
+    let outcome = split(
         &mut project,
         &tree,
         &root,
@@ -257,7 +325,7 @@ fn f1_2_s6_the_log_says_what_is_about_to_happen_and_what_came_back() {
     let (root, tree) = project_folder("log");
     let mut project = project_with(vec![source("project:sources/lecture.mkv", true, 0)]);
 
-    let outcome = separate::separate(
+    let outcome = split(
         &mut project,
         &tree,
         &root,
@@ -341,7 +409,7 @@ fn f1_2_s6_both_halves_there_is_a_line_and_no_work() {
     fs::write(tree.split_novoice("lecture", "mkv"), b"rest").unwrap();
     let mut project = project_with(vec![source("project:sources/lecture.mkv", true, 1)]);
 
-    let outcome = separate::separate(
+    let outcome = split(
         &mut project,
         &tree,
         &root,
@@ -374,7 +442,7 @@ fn f1_2_s7_one_row_becomes_two_and_the_wish_is_cleared() {
     let (root, tree) = project_folder("rows");
     let mut project = project_with(vec![source("project:sources/lecture.mkv", true, 2)]);
 
-    separate::separate(
+    split(
         &mut project,
         &tree,
         &root,
@@ -403,19 +471,16 @@ fn f1_2_s7_one_row_becomes_two_and_the_wish_is_cleared() {
     );
     assert!(rest.tracks.is_empty() && voice.tracks.is_empty());
 
-    // A second ▶ over the two new rows splits neither: their names are already split products.
-    let again = separate::separate(
-        &mut project,
-        &tree,
-        &root,
-        1,
-        40.0,
-        &[],
-        "bs-roformer",
-        joined(b"pcm"),
-        levels(vec![]),
+    // A second ▶ over the two new rows splits neither: their names are already split products, so even with
+    // the wish ticked again the separation stage plans no task for them.
+    let mut ticked = project.clone();
+    for row in &mut ticked.sources {
+        row.sepvoice = true;
+    }
+    assert!(
+        naivepost::separate_run::stage(&ticked).tasks.is_empty(),
+        "a voice has no voice left to split off"
     );
-    assert!(again.is_err(), "a voice has no voice left to split off");
     assert_eq!(project.sources.len(), 2, "and nothing was nested");
 }
 
@@ -426,7 +491,7 @@ fn f1_2_s7_the_stored_paths_stay_inside_the_project() {
     let (root, tree) = project_folder("stored");
     let mut project = project_with(vec![source("project:sources/mic.wav", false, 1)]);
 
-    let outcome = separate::separate(
+    let outcome = split(
         &mut project,
         &tree,
         &root,

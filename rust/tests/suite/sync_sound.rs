@@ -378,14 +378,35 @@ fn f1_14_s1_takes_one_after_another_are_left_alone() {
         &talk(20.0, 2),
     );
     let project = project_of(&["2026-11-08 10-00-00.flac", "2026-11-08 10-05-00.flac"]);
+    // An ffmpeg that writes down each call before it runs the real one: nothing is decoded for takes that share no
+    // seconds (first rewrite: every recording was decoded at 8 kHz before the pass found nothing to line up).
+    let calls = dir.join("ffmpeg-calls.txt");
+    let wrapper = dir.join("ffmpeg-wrapper.sh");
+    common::write_script(
+        &wrapper,
+        format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\nexec ffmpeg \"$@\"\n",
+            calls.display()
+        ),
+    )
+    .expect("the wrapper");
+    let counting = sync_sound::Tools {
+        ffmpeg: wrapper.display().to_string(),
+        ffprobe: "ffprobe".to_string(),
+    };
     let mut said = Vec::new();
-    sync_sound::pass(&tree, &project, &tools(), &mut |line: &str| {
+    sync_sound::pass(&tree, &project, &counting, &mut |line: &str| {
         said.push(line.to_string())
     })
     .expect("the pass runs");
     assert!(
         said.iter().all(|line| !line.contains("sync:")),
         "nothing to line up, nothing said: {said:#?}"
+    );
+    assert!(
+        !calls.exists(),
+        "nothing decoded: {}",
+        fs::read_to_string(&calls).unwrap_or_default()
     );
 }
 

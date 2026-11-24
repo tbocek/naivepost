@@ -105,13 +105,26 @@ pub fn swap_spare() -> bool {
 /// S5 "stops show their still": freeze the running player's frame, or release it.
 pub fn freeze(hold: bool) -> bool {
     if crate::play_built_in::file().is_none() {
+        HELD.with(|held| held.set(false));
         return false;
     }
-    if hold {
-        crate::play_built_in::pause()
-    } else {
-        crate::play_built_in::resume()
+    let (step, released) = crate::cut_play_leg::still_step(HELD.with(std::cell::Cell::get), hold);
+    match step {
+        crate::cut_play_leg::StillStep::Hold => {
+            crate::play_built_in::pause();
+        }
+        crate::cut_play_leg::StillStep::Release => {
+            crate::play_built_in::resume();
+        }
+        crate::cut_play_leg::StillStep::Nothing => {}
     }
+    HELD.with(|held| held.set(hold));
+    released
+}
+
+thread_local! {
+    /// Whether ▶✂'s player is held on a stop's frame right now ([`freeze`]).
+    static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// S4's pause, from the ▶✂ press: stop the cut's player AND release its spare. A paused preview that keeps
@@ -129,12 +142,25 @@ pub fn hand_rate(rate: f64) -> bool {
 }
 
 pub fn hand_gain(gain: f64, at_secs: f64) {
+    // F2.5: the scene under the line is heard as the render hears it, so one its badge silences plays at 0, asked of
+    // the rule ▶'s tick asks (`apply_mix`, which says each change of the mute once). First rewrite: ▶✂ played it.
+    let cut = crate::ui::window::newest_review_cut();
+    let gain = if crate::ui::apply_mix(&cut.segs, &cut.fx, at_secs).footage_muted {
+        0.0
+    } else {
+        gain
+    };
     // F2.5 S6a: the recording's own level, here as in the recording preview's mix: every gain the cut preview
     // hands its player comes through this door (the tick's route, a paused second, the slider), so the level
     // holds from the first second on. (First version: only the mix carried it, so ▶✂ started raised and the
     // next tick put the plain gain back.)
     let sources = crate::ui::window::session_handle().borrow().sources.clone();
-    let gain = crate::preview_level::levelled(&sources, gain, at_secs);
+    let gain = crate::preview_level::levelled(
+        &sources,
+        &crate::ui::window::newest_review_cut().placed,
+        gain,
+        at_secs,
+    );
     if let Some(player) = live_player() {
         player.borrow_mut().volume = Some(gain);
     }

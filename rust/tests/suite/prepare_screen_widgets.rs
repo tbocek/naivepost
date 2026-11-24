@@ -508,7 +508,7 @@ fn check_the_bench_and_frame_controls(app: &adw::Application) {
     // **4** Reset restores the shipped wording and forgets this machine's file.
     reset.emit_clicked();
     assert!(
-        naivepost::settings::read_prompt(&settings_paths(), key)
+        naivepost::settings::stored_prompt(&settings_paths(), key)
             .expect("the prompts folder is readable")
             .is_none(),
         "Reset leaves nothing behind"
@@ -535,7 +535,7 @@ fn check_the_bench_and_frame_controls(app: &adw::Application) {
         "row 0 is the User Context, which has no file"
     );
     assert!(
-        naivepost::settings::read_prompt(&settings_paths(), key)
+        naivepost::settings::stored_prompt(&settings_paths(), key)
             .expect("the prompts folder is readable")
             .is_none(),
         "the User Context belongs to the project, not to this machine"
@@ -648,7 +648,7 @@ fn check_shipped_wording_and_reset(app: &adw::Application) {
         "and cleared the override"
     );
     assert!(
-        naivepost::settings::read_prompt(&paths, row.key)
+        naivepost::settings::stored_prompt(&paths, row.key)
             .expect("the prompts folder is readable")
             .is_none(),
         "nothing of this row's is left on the machine"

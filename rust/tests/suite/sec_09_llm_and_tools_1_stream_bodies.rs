@@ -14,19 +14,27 @@ fn stream_of(body: &str) -> serde_json::Value {
 #[test]
 fn sec_09_llm_and_tools_1_request_contract_s4_every_live_chat_ask_asks_for_a_stream() {
     const MODEL: &str = "stream-model";
+    // The clip passes build theirs through `clip_pass_ask::conversation_body`; the upload text builds its body
+    // inside its dial, checked over the fake in `tool_protocol_f6_1_wire.rs`.
+    use naivepost::clip_pass_ask::{conversation_body, offered_with, two_messages};
+    use naivepost::tools::Tool;
+    let clip_pass = |step: &str, tool: Tool| {
+        conversation_body(
+            step,
+            MODEL,
+            &two_messages("system", "user"),
+            Some(&offered_with(tool)),
+        )
+        .expect("a clip pass body")
+    };
     let doors: Vec<(&str, String)> = vec![
         (
             "effects",
-            naivepost::effects_ask::chat_body(MODEL, "system", "user").expect("an effects body"),
-        ),
-        (
-            "upload text",
-            naivepost::produce_upload_call::body(MODEL, "system", "the brief")
-                .expect("an upload body"),
+            clip_pass(naivepost::effects_ask::STEP, Tool::AddEffect),
         ),
         (
             "speeds",
-            naivepost::speeds_ask::chat_body(MODEL, "system", "user").expect("a speeds body"),
+            clip_pass(naivepost::speeds_ask::STEP, Tool::SetClipSpeed),
         ),
         (
             "translate",

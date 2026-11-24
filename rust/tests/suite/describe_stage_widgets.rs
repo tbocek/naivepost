@@ -125,6 +125,7 @@ fn check_plan_lands_through_the_button(app: &adw::Application) {
                 sound_off: false,
                 sound_from: Vec::new(),
                 group: String::new(),
+                clip: false,
             },
         ],
         ..Default::default()

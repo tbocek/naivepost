@@ -274,14 +274,8 @@ fn sec_06_effects_2_the_lane_and_the_preview_s5_paused_preview() {
 /// layer on the smoothed live clock, and a stop's still borrowed from the scene's own camera.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s6_playing_preview() {
-    // Only the mask over what the finished frame hides, plus titles.
-    assert!(lane::mask_only_while_playing(EffectKind::Zoom));
+    // Only the mask over what the finished frame hides (a zoom's, from its camera: `playing_mask_px`), plus titles.
     for kind in KINDS {
-        assert_eq!(
-            lane::mask_only_while_playing(kind),
-            matches!(kind, EffectKind::Zoom),
-            "{kind:?}"
-        );
         assert_eq!(
             lane::drawn_while_playing(kind),
             matches!(kind, EffectKind::Text | EffectKind::Svg),
@@ -324,9 +318,8 @@ fn sec_06_effects_2_the_lane_and_the_preview_s6_playing_preview() {
 /// §06-effects#2-the-lane-and-the-preview — `the two 1× sound answers cannot be previewed`, and `mute` can.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s8_two_one_x_answers_cannot_be_previewed() {
-    // fx_record's own list of answers, so this cannot drift from §06#1.
-    assert_eq!(fx_record::SND_ANSWERS, ["pitch", "own", "scene", "mute"]);
-    for answer in fx_record::SND_ANSWERS {
+    // §06#1's answers.
+    for answer in ["pitch", "own", "scene", "mute"] {
         let can = lane::previewable_sound(answer);
         assert_eq!(can, !matches!(answer, "own" | "scene"), "{answer}");
     }

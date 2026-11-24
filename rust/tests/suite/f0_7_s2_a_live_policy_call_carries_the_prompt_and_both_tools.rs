@@ -2,11 +2,8 @@
 //!
 //! One binary per scenario because `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working directory are
 //! process-wide (see `policy_live_harness.rs`). The reply comes from a socket; nothing is injected.
-#![allow(dead_code)]
 
-#[allow(clippy::duplicate_mod)]
-#[path = "policy_live_harness.rs"]
-mod harness;
+use crate::suite::policy_live_harness as harness;
 
 use harness::*;
 use serde_json::Value;

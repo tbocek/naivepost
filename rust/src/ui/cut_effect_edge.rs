@@ -115,6 +115,12 @@ pub(crate) fn drag_to(window: &adw::ApplicationWindow, dx: f64, last: bool) {
     let mut next = drag.base.clone();
     next.fx[drag.index].t = t;
     next.fx[drag.index].dur = dur;
+    // The fades fit inside the new length, shared as a form shares them (§A.2), and come back as the end is
+    // dragged out again: they are taken from the record as the drag found it (first rewrite: a bar shortened
+    // under its fades kept fades longer than itself).
+    let (trans, tout) = crate::cut_speed::clamp_fades(fx.trans, fx.tout, dur);
+    next.fx[drag.index].trans = trans;
+    next.fx[drag.index].tout = tout;
     if next != window::newest_review_cut() {
         if drag.pushed {
             crate::ui::window_history_zoom::amend_edit(window, &next);

@@ -250,7 +250,11 @@ fn check_s5_exactly_one_preview_mode_is_lit(app: &adw::Application) {
         "▶✂ is not lit at the same time: {preview:?}"
     );
     assert!(
-        tab_states::exactly_one_preview_lit(&preview),
+        tab_states::preview_lits(&preview)
+            .iter()
+            .filter(|lit| **lit)
+            .count()
+            == 1,
         "§2: one lit — {preview:?}"
     );
     assert!(
@@ -286,7 +290,11 @@ fn check_s5_exactly_one_preview_mode_is_lit(app: &adw::Application) {
         "a switch-over carries the preview on without stopping"
     );
     assert!(
-        tab_states::exactly_one_preview_lit(&preview),
+        tab_states::preview_lits(&preview)
+            .iter()
+            .filter(|lit| **lit)
+            .count()
+            == 1,
         "and exactly one is lit through the switch: {preview:?}"
     );
     assert_eq!(

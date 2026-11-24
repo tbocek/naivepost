@@ -47,17 +47,23 @@ pub struct Input<'a> {
     /// The selected voice: switching voices keeps every line and every setting and changes only the sound.
     pub voice: &'a str,
     pub fx: &'a [crate::cut::Fx],
-    /// The bed lanes the render mixes into its clips (§F5.2 S3), files included: a replaced bed file changes
-    /// what is heard without touching a single segment.
-    pub lanes: &'a [crate::cut::Lane],
     /// The footage frame the encoder is given (`Materials::src_shape`), which decides the frame box of every
     /// clip when the cut names no aspect. A different camera shape is a different picture.
     pub shape: (i32, i32),
+    /// Which picture row each recording is on, and the cut's hand shift for it: the render cuts a scene from the
+    /// recording on its camera's row and seeks by that shift (2026-11-20), so both change the video.
+    pub rows: &'a std::collections::BTreeMap<String, i32>,
+    pub shift: &'a std::collections::BTreeMap<String, f64>,
+    /// Where each clip from elsewhere starts (`Cut::placed`, 05 F2.10 S5): a clip moved under a scene is another picture.
+    pub placed: &'a std::collections::BTreeMap<String, f64>,
 }
 
 impl<'a> Input<'a> {
-    pub fn stamp_with(&self, tree: &Tree, voice: Option<&str>, roll: i32) -> String {
-        self.stamp_of(|line| wav_of(tree, line, voice, roll), disk_facts)
+    /// The stamp with every line's own take, the one the render speaks ([`wav_of`] at `line.roll`): what the plan
+    /// writes and the gate reads alike. The plan stamped every line at roll 0 while the gate read each line's own,
+    /// so a project with one re-rolled line was never up to date.
+    pub fn stamp_rolled(&self, tree: &Tree, voice: Option<&str>) -> String {
+        self.stamp_of(|line| wav_of(tree, line, voice, line.roll), disk_facts)
     }
 
     pub fn stamp_of(
@@ -81,13 +87,13 @@ impl<'a> Input<'a> {
             .collect()
     }
 
-    /// The same seven groups with their names kept — [`changed_parts`] needs the names.
+    /// The same seven groups with their names kept.
     pub fn parts_named(
         &self,
         wav: impl Fn(&Entry) -> Option<PathBuf>,
         file_facts: impl Fn(&Path) -> (u64, u64),
     ) -> Vec<(&'static str, String)> {
-        vec![
+        let mut parts = vec![
             ("settings", hash_text(&settings_text(self.settings))),
             ("segments", hash_text(&segments_text(self.segs))),
             (
@@ -105,35 +111,24 @@ impl<'a> Input<'a> {
             // wording folds into "the segments" — the effects drawn over them, the beds mixed under them and
             // the frame they are drawn onto. Order is fixed here, like the seven above.
             ("effects", hash_text(&effects_text(self.fx))),
-            ("beds", hash_text(&beds_text(self.lanes, &file_facts))),
-            // Only the shape, not `cut.shift`: a row shift says which camera a segment is SHOWN on, and
-            // `segments_text` already leaves `cam` out for the same reason — moving a recording between rows
-            // must not force the whole video to re-encode.
+            // The bed lanes are gone (2026-11-22); their part stays as the hash of none, so a video made before is
+            // still up to date.
+            ("beds", hash_text("")),
             (
                 "frame",
                 hash_text(&format!("{}x{}", self.shape.0, self.shape.1)),
             ),
-        ]
+        ];
+        // Which recording a scene is cut from and where in it: said only when there is anything to say, so a
+        // one-camera project's stamp is what it was and its video is not encoded again for nothing.
+        if !self.rows.is_empty() || !self.shift.is_empty() || !self.placed.is_empty() {
+            parts.push((
+                "cameras",
+                hash_text(&cameras_text(self.rows, self.shift, self.placed)),
+            ));
+        }
+        parts
     }
-}
-
-/// The seven groups in the flowchart's order plus the render's own three, hashed one by one. `stamp` is the hash of these joined, so a
-/// group that changes alone still moves it and still names itself.
-pub fn parts(
-    input: &Input,
-    wav: impl Fn(&Entry) -> Option<PathBuf>,
-    file_facts: impl Fn(&Path) -> (u64, u64),
-) -> Vec<(&'static str, String)> {
-    input.parts_named(wav, file_facts)
-}
-
-/// The stamp of one state: 16 hex characters.
-pub fn stamp(
-    input: &Input,
-    wav: impl Fn(&Entry) -> Option<PathBuf>,
-    file_facts: impl Fn(&Path) -> (u64, u64),
-) -> String {
-    input.stamp_of(wav, file_facts)
 }
 
 // ---- what goes into each group ---------------------------------------------------
@@ -171,9 +166,33 @@ fn segments_text(segs: &[Seg]) -> String {
     let mut text = String::new();
     for seg in segs {
         text.push_str(&format!(
-            "{}\t{}\t{}\t{:.6}\t{:.6}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{:.6}\t{:.6}\t{}\t{}\t{}",
             seg.s, seg.e, seg.ins, seg.dur, seg.rate, seg.mute, seg.lane, seg.ss
         ));
+        // The camera a scene is shown from is the recording it is cut from (2026-11-20). Said only off the first
+        // row, so a one-camera project hashes as it did.
+        if seg.cam != 0 {
+            text.push_str(&format!("\tcam={}", seg.cam));
+        }
+        text.push('\n');
+    }
+    text
+}
+
+fn cameras_text(
+    rows: &std::collections::BTreeMap<String, i32>,
+    shift: &std::collections::BTreeMap<String, f64>,
+    placed: &std::collections::BTreeMap<String, f64>,
+) -> String {
+    let mut text = String::new();
+    for (base, row) in rows {
+        text.push_str(&format!("row\t{base}\t{row}\n"));
+    }
+    for (base, by) in shift {
+        text.push_str(&format!("shift\t{base}\t{by:.6}\n"));
+    }
+    for (base, at) in placed {
+        text.push_str(&format!("placed\t{base}\t{at:.6}\n"));
     }
     text
 }
@@ -207,21 +226,8 @@ fn effects_text(fx: &[crate::cut::Fx]) -> String {
             "{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}\t{:?}\t{:?}\t{:?}\t{:?}\t{:.6}\t{}\t{:.6}\t{}\t{}\t{}\t{}\n",
             effect.kind, effect.t, effect.dur, effect.trans, effect.tout, effect.ease, effect.stay,
             effect.cx, effect.cy, effect.hf, effect.wf, effect.rate, effect.snd, effect.gain,
-            effect.text, effect.src, effect.cam, effect.lane
-        ));
-    }
-    text
-}
-
-/// The bed lanes: name, the file it plays plus that file's `(size, mtime)`, where it starts, where in the
-/// file it starts and how long it runs. A bed is read by the render, so its bytes weigh here as a source's do.
-fn beds_text(lanes: &[crate::cut::Lane], file_facts: &impl Fn(&Path) -> (u64, u64)) -> String {
-    let mut text = String::new();
-    for lane in lanes {
-        let (size, mtime) = file_facts(Path::new(&lane.src));
-        text.push_str(&format!(
-            "{}\t{}\t{}+{}\t{:.6}\t{:.6}\t{:.6}\n",
-            lane.name, lane.src, size, mtime, lane.at, lane.off, lane.dur
+            // The empty field where a volume's lane was (gone 2026-11-22), so a stamp made before still matches.
+            effect.text, effect.src, effect.cam, ""
         ));
     }
     text
@@ -275,10 +281,12 @@ pub fn gate_stamp(
         aspect: &cut.aspect,
         voice: voice.unwrap_or(""),
         fx: &cut.fx,
-        lanes: &cut.lanes,
         shape,
+        rows: &cut.rows,
+        shift: &cut.shift,
+        placed: &cut.placed,
     };
-    input.stamp_of(|line| wav_of(tree, line, voice, line.roll), disk_facts)
+    input.stamp_rolled(tree, voice)
 }
 
 pub fn read_stamp(tree: &Tree) -> Option<String> {
@@ -300,18 +308,6 @@ pub fn write_stamp(tree: &Tree, hash: &str) -> Result<(), String> {
 //  then write the new stamp. `None` on the left is a project that has never been produced.
 pub fn skip_encode(stored: Option<&str>, current: &str) -> bool {
     stored == Some(current)
-}
-
-pub fn changed_parts<'a>(
-    stored: &[(&'a str, String)],
-    current: &[(&'a str, String)],
-) -> Vec<&'a str> {
-    stored
-        .iter()
-        .zip(current.iter())
-        .filter(|(before, after)| before.1 != after.1)
-        .map(|(_, after)| after.0)
-        .collect()
 }
 
 // ---- what the log says -----------------------------------------------------------

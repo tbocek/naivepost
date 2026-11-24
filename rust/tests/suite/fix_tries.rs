@@ -8,8 +8,8 @@
 
 use std::cell::Cell;
 
+use crate::common::params::{self, Family};
 use naivepost::fix_transcripts as fix;
-use naivepost::params::{self, Family};
 use naivepost::textfmt::Line;
 
 /// One ASR row, ten seconds long, so a block of N reads as N distinct rows.
@@ -82,7 +82,6 @@ fn p_machine_fixtries_s3_the_second_try_can_repair_what_the_first_lost() {
                 n: 2,
                 text: "cleaned second line".into(),
             },
-            fix::Reply::Done,
         ])
     })
     .unwrap();

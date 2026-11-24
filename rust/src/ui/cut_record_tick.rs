@@ -21,63 +21,12 @@ pub trait RecordingPreviewPage {
     fn cut(&self) -> Cut;
     fn unfold_at(&self, at: f64) -> Option<String>;
     fn say(&self, line: &str);
-    /// F2.5: ask what this second hears, drive the lane pipelines to match, hand back the answer. The default does nothing.
-    fn mix_now(&self, _at: f64) -> Option<crate::cut_hear::Mix> {
-        None
-    }
-    fn root(&self) -> Option<std::path::PathBuf> {
-        None
-    }
+    /// F2.5: the second reached is heard as the render hears it: its scene's mute and the effects' gain. The
+    /// default hears nothing.
+    fn hear(&self, _at: f64) {}
     /// Where the player stands as a session second, when it can say (S4). `None` advances the line by the tick.
     fn player_second(&self) -> Option<f64> {
         None
-    }
-}
-
-/// A page of plain data for driving `step` in a test; `folds` is written back as folds open.
-#[derive(Debug, Default)]
-pub struct TablePage {
-    pub playing: bool,
-    pub head: RefCell<Option<f64>>,
-    pub cut: RefCell<Cut>,
-    pub said: RefCell<Vec<String>>,
-    /// F2.5: the mix `mix_now` hands back; `None` means the tick asks nothing.
-    pub mix: RefCell<Option<crate::cut_hear::Mix>>,
-    pub root: Option<std::path::PathBuf>,
-}
-
-impl RecordingPreviewPage for TablePage {
-    fn is_recording_playing(&self) -> bool {
-        self.playing
-    }
-    fn mix_now(&self, _at: f64) -> Option<crate::cut_hear::Mix> {
-        self.mix.borrow().clone()
-    }
-    fn root(&self) -> Option<std::path::PathBuf> {
-        self.root.clone()
-    }
-    fn playhead(&self) -> Option<f64> {
-        *self.head.borrow()
-    }
-    fn set_playhead(&self, at: f64) {
-        *self.head.borrow_mut() = Some(at);
-    }
-    fn cut(&self) -> Cut {
-        self.cut.borrow().clone()
-    }
-    /// The table opens its own fold, as a window page's door does.
-    fn unfold_at(&self, at: f64) -> Option<String> {
-        let index = self
-            .cut
-            .borrow()
-            .folds
-            .iter()
-            .position(|[start, end]| at >= *start && at < *end)?;
-        self.cut.borrow_mut().folds.remove(index);
-        Some(preview::unfolded_status(at))
-    }
-    fn say(&self, line: &str) {
-        self.said.borrow_mut().push(line.to_string());
     }
 }
 
@@ -101,12 +50,8 @@ pub fn step(
     // S3: at a recording's end the line walks on; a camera still rolling keeps the line and the player re-cues.
     at = preview::walk_on(runs, at).unwrap_or(at);
     page.set_playhead(at);
-    // F2.5 S1-S6: the mix follows the line, once per tick, after the advance so it is for the second reached.
-    if let Some(mix) = page.mix_now(at) {
-        if let Some(root) = page.root() {
-            crate::lane_hear::tick(&mix, &page.cut().lanes, &root, at, &|line| log_line(line));
-        }
-    }
+    // F2.5: the sound follows the line, once per tick, after the advance so it is the second reached that is heard.
+    page.hear(at);
     let player = preview::Player {
         transport: crate::run::Transport {
             playing: true,
@@ -132,6 +77,10 @@ pub fn start(window: Rc<adw::ApplicationWindow>) {
     let page = Rc::new(WindowPage(window));
     let last = Rc::new(RefCell::new(Instant::now()));
     glib::timeout_add_local(Duration::from_millis(TICK_MS), move || {
+        // A closed window's tick ends: Open and New build a new window with a tick of its own.
+        if !crate::ui::window::window_alive(&page.0) {
+            return glib::ControlFlow::Break;
+        }
         // ▶ plays everything, cuts and all: no stretch end ▶✂ set may silence it, also when ▶ took over mid-play
         // without a new cue (F2.1 S1). First rewrite: the dropped stretches played silent after a ▶✂.
         if !ui::preview_player().cut_only {
@@ -211,12 +160,11 @@ impl RecordingPreviewPage for WindowPage {
             status.set_text(line);
         }
     }
-    fn mix_now(&self, at: f64) -> Option<crate::cut_hear::Mix> {
+    fn hear(&self, at: f64) {
+        // Muted by property, never by stopping the stream (F2.5): a silenced scene is the player at 0.
         let cut = self.cut();
-        Some(ui::apply_mix(&cut.segs, &cut.lanes, &cut.fx, at))
-    }
-    fn root(&self) -> Option<std::path::PathBuf> {
-        ui::line_root()
+        let mix = ui::apply_mix(&cut.segs, &cut.fx, at);
+        play_back::set_volume(if mix.footage_muted { 0.0 } else { mix.gain });
     }
     fn player_second(&self) -> Option<f64> {
         cut_record_play::playing_second()

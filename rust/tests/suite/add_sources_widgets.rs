@@ -61,12 +61,12 @@ fn check_offers_the_chooser(app: &adw::Application) {
     );
 
     // "The press opened the chooser" is all a headless test can ever check, and the chooser is never
-    // answered, so nothing may have been added. The count is this thread's own, zeroed here so the
-    // delta belongs to this click alone.
-    ui::reset_add_chooser_shown();
+    // answered, so nothing may have been added. The count is this thread's own, so the delta belongs to
+    // this click alone.
+    let before = ui::add_chooser_shown_count();
     button.emit_clicked();
     assert_eq!(
-        ui::add_chooser_shown_count(),
+        ui::add_chooser_shown_count() - before,
         1,
         "§F0.12 S1: the press raises the chooser — the bug was that it was built but never shown"
     );
@@ -78,7 +78,8 @@ fn check_offers_the_chooser(app: &adw::Application) {
     // A modal chooser with no parent can sit behind the window it blocks, which then takes no click and
     // cannot be closed (10-htlc, 2026-11-13: the window "froze" on close).
     assert!(
-        naivepost::ui::chooser_hold::every_held_has_a_parent(),
+        naivepost::ui::chooser_hold::newest_for_test()
+            .is_some_and(|chooser| chooser.transient_for().is_some()),
         "the chooser is tied to the window it was opened from"
     );
 }

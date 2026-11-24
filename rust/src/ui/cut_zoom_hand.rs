@@ -82,7 +82,7 @@ pub fn press_on_release(
     fit: (f64, f64),
 ) -> String {
     let cut_ = crate::ui::window_preview::newest_review_cut();
-    let at = crate::ui::cut_lane::paste_line();
+    let at = crate::ui::cut_paste_line::paste_line();
     let drawn = fx_zoom::free_rectangle(from, to);
     match preview_press(win, at, box_under_pointer(&cut_, at, fit, from), drawn, fit) {
         Pressed::Silent => String::new(),
@@ -91,18 +91,16 @@ pub fn press_on_release(
 }
 
 /// F3.1: the zoom's box in panel px, whose interior counts as "on the zoom"; same two doors as the painter (fitted footage, [`crate::ui::window::PREVIEW_PANEL_W`] x [`crate::ui::window::PREVIEW_PANEL_H`]).
+/// Only a zoom the picture at `at` shows is offered (§9: one framed on another camera than the scene's is not drawn).
 pub fn framed_boxes(cut_: &Cut, at: f64, fit: (f64, f64)) -> Vec<(usize, (f64, f64, f64, f64))> {
+    let camera = crate::effect_overlap::camera_shown(cut_, at);
     cut_.fx
         .iter()
         .enumerate()
         .filter(|(_, effect)| effect.effect_kind() == Some(crate::cut::EffectKind::Zoom))
         .filter(|(_, effect)| effect.t <= at && at < effect.t + effect.dur)
-        .map(|(index, _)| {
-            (
-                index,
-                cut_preview_frame::camera_rect_px(&fx_zoom::camera_at(&cut_.fx, at), fit),
-            )
-        })
+        .filter(|(_, effect)| crate::effect_overlap::acts_at(cut_, effect, at))
+        .map(|(index, _)| (index, cut_preview_frame::camera_rect_px(&camera, fit)))
         .collect()
 }
 
@@ -233,12 +231,12 @@ pub const PLATE_NAME: &str = "preview-zoom-plate";
 /// F3.1 §2 (`rect stroked white WITH A PLATE`): the zoom's plate beside the box, worded by `fx_zoom::zoom_plate`. Built once into the panel's overlay stack and reused (a plate per refresh trips `gtk_box_append`'s parent assertion). Returns whether a plate is showing.
 pub fn settle_plate(win: &adw::ApplicationWindow, at: f64) -> bool {
     let cut_ = crate::ui::window_preview::newest_review_cut();
-    let Some(effect) = cut_
-        .fx
-        .iter()
-        .find(|effect| effect.effect_kind() == Some(crate::cut::EffectKind::Zoom))
-        .filter(|effect| effect.t <= at && at < effect.t + effect.dur)
-    else {
+    let Some(effect) = cut_.fx.iter().find(|effect| {
+        effect.effect_kind() == Some(crate::cut::EffectKind::Zoom)
+            && effect.t <= at
+            && at < effect.t + effect.dur
+            && crate::effect_overlap::acts_at(&cut_, effect, at)
+    }) else {
         hide_plate(win);
         return false;
     };
@@ -258,7 +256,8 @@ pub fn settle_plate(win: &adw::ApplicationWindow, at: f64) -> bool {
         crate::ui::window::PREVIEW_PANEL_W,
         crate::ui::window::PREVIEW_PANEL_H,
     );
-    let (_x, _y, w, _h) = cut_preview_frame::camera_rect_px(&fx_zoom::camera_at(&cut_.fx, at), fit);
+    let (_x, _y, w, _h) =
+        cut_preview_frame::camera_rect_px(&crate::effect_overlap::camera_shown(&cut_, at), fit);
     plate.set_margin_start(w.clamp(0.0, PREVIEW_PANEL_W - 8.0) as i32);
     plate.set_visible(true);
     true
@@ -349,7 +348,7 @@ pub fn press_zoom_item(window: &adw::ApplicationWindow) -> String {
              }| *cell.borrow(),
         ) == Some(true);
     let line = if known {
-        Some(crate::ui::cut_lane::paste_line())
+        Some(crate::ui::cut_paste_line::paste_line())
     } else {
         None
     };
@@ -426,13 +425,15 @@ pub fn zoom_drag_ended_with_source(
     source: (f64, f64),
 ) -> String {
     if !zoom_armed() {
-        if crate::ui::cut_hand::held_effect().is_some() {
-            return "no zoom armed \u{2014} pick \u{2295} Zoom first".to_string();
-        }
         let threshold = f64::from(window.settings().gtk_dnd_drag_threshold());
         let travelled = (to.0 - from.0).abs() > threshold || (to.1 - from.1).abs() > threshold;
+        // A click plays and pauses with an effect in hand too: holding one is not arming a box (first rewrite: the
+        // click was refused, "no zoom armed").
         if !travelled {
             return cut_preview_press::play_toggle_on_click(window).unwrap_or_default();
+        }
+        if crate::ui::cut_hand::held_effect().is_some() {
+            return "no zoom armed \u{2014} pick \u{2295} Zoom first".to_string();
         }
         let said = press_on_release(window, from, to, source);
         if !said.is_empty() {
@@ -446,16 +447,14 @@ pub fn zoom_drag_ended_with_source(
         // Under the floor this was a click, not a framing; the arm goes too (§S1 makes the second press a disarm).
         set_zoom_armed(false);
         set_camera_layer_down(window, false);
-        return format!(
-            "too small to zoom \u{2014} a box has to be at least {:.0} px",
-            fx_zoom::DRAG_MIN_PX
-        );
+        return fx_zoom::too_small();
     }
-    let at = crate::ui::cut_lane::paste_line();
+    let at = crate::ui::cut_paste_line::paste_line();
     let cut_ = crate::ui::window_preview::newest_review_cut();
     let box_ = match fx_zoom::free_rectangle(from, to) {
         Some(box_) => box_,
-        None => return "too small to zoom \u{2014} a box has to be at least {:.0} px".to_string(),
+        // First rewrite: this arm said the format string itself, "at least {:.0} px".
+        None => return fx_zoom::too_small(),
     };
     let form = fx_zoom::form_from_drag(
         box_,
@@ -578,6 +577,14 @@ pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
         "zoom-field-fade-in",
         &trim_seconds(form.trans),
     );
+    if let Some(entry) = find_named(fade_in.upcast_ref(), "zoom-field-fade-in")
+        .and_then(|w| w.downcast::<gtk::Entry>().ok())
+    {
+        entry.set_sensitive(!form.stay);
+        if form.stay {
+            entry.set_tooltip_text(Some(fx_zoom::NO_GLIDE_IN));
+        }
+    }
     // Fade out is greyed when staying, with the reason swapped into its tooltip (§A.1).
     let fade_out = zoom_field_row(
         fx_zoom::FORM_FIELDS[3],
@@ -758,6 +765,12 @@ fn store_zoom_stay(stay: bool) {
         entry.set_text(&trim_seconds(tout));
     }
     if let Some(entry) = zoom_entry("zoom-field-fade-in") {
+        entry.set_sensitive(!stay);
+        entry.set_tooltip_text(Some(if stay {
+            fx_zoom::NO_GLIDE_IN
+        } else {
+            fx_zoom::FADE_IN_HELP
+        }));
         entry.set_text(&trim_seconds(trans));
     }
 }

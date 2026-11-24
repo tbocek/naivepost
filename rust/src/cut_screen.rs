@@ -49,7 +49,6 @@ pub fn tool_icon(name: &str) -> Option<&'static str> {
         "remove-button" => "list-remove-symbolic",
         "copy-button" => "edit-copy-symbolic",
         "paste-button" => "edit-paste-symbolic",
-        // ⇲ Lane keeps its words: a down chevron beside Insert read as Insert's dropdown (10-interview 2026-11-19).
         "undo-button" => "edit-undo-symbolic",
         "redo-button" => "edit-redo-symbolic",
         "revert-button" => "document-revert-symbolic",
@@ -59,10 +58,6 @@ pub fn tool_icon(name: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
-
-/// The toolbar's groups, left to right (§1); the window builds one box per entry in this order.
-pub const TOOLBAR_GROUPS: [&str; 6] =
-    ["transport", "volume", "verbs", "effects", "history", "zoom"];
 
 // --- Thumbnail size (§1 badge 2: the grip at the bottom of the picture rows, clamp 40..160) --------
 
@@ -250,12 +245,12 @@ stretches are skipped as under ▶✂. Changes nothing that is saved.";
 /// ‹‹f/‹f/f›/f››: §A elides this, so the four share one sentence.
 pub const FRAME_TIP: &str = "step the red line by a frame (pauses) — Shift holds five";
 
-pub const ZOOM_OUT_TIP: &str = "zoom the timeline out — it stops where the whole session is on \
-screen (the scroll wheel does the same, around the cursor)";
+pub const ZOOM_OUT_TIP: &str = "zoom the timeline out around the red line, which stays where it \
+stands (one off screen comes to the middle); it stops where the whole session is on screen";
 
 /// + — §A elides this one, so it matches its own sentence.
-pub const ZOOM_IN_TIP: &str = "zoom the timeline in — around the middle of what is on screen, and \
-it stops at 240 px a second";
+pub const ZOOM_IN_TIP: &str = "zoom the timeline in around the red line, which stays where it \
+stands (one off screen comes to the middle); it stops at 240 px a second";
 
 // --- What each toolbar group holds (§1 items 5-22, §A groups 1-7) -------------------------------
 
@@ -315,11 +310,12 @@ pub const TRANSPORT_BUTTONS: [Tool; 7] = [
     },
 ];
 
-/// Verbs, §1 items 10 → 15 in one row: ＋ Add, | Split, － Remove, ⧉ Copy, ⧉ Paste, Insert, ⇲ Lane.
+/// Verbs, §1 items 10 → 15 in one row: ＋ Add, | Split, － Remove, ⧉ Copy, ⧉ Paste, Insert. (⇲ Lane is gone, 2026-11-22: a
+/// picture from elsewhere is a clip on a row of its own from Prepare, 05 F2.10 S5.)
 ///
 /// This table only ORDERS the controls; names, labels and tooltips stay in `cut_verbs::BUTTONS` and `cut_copy::BUTTONS`,
 /// and `verb_tools()` builds this list from them plus [`INSERT_TOOL`].
-pub const VERB_BUTTONS: [Tool; 7] = [
+pub const VERB_BUTTONS: [Tool; 6] = [
     Tool {
         name: "add-button",
         label: "\u{ff0b} Add",
@@ -343,14 +339,14 @@ pub const VERB_BUTTONS: [Tool; 7] = [
         tip: "put what is in hand where the red line is \u{2014} footage splices in, sound lays over kept footage",
     },
     INSERT_TOOL,
-    Tool { name: "lane-button", label: "\u{21f2} Lane", tip: "give the copy a row of its own \u{2014} nothing is cut to it yet" },
 ];
 
 /// Insert/Edit, §1 item 15. `cut_insert.rs` owns the form; this is only the button that opens it.
 pub const INSERT_TOOL: Tool = Tool {
     name: "insert-button",
     label: "Insert",
-    tip: "put a clip, image, animation or sound into the cut \u{2014} between the footage, over it, or on a lane",
+    tip:
+        "put a clip, image, animation or sound into the cut \u{2014} between the footage or over it",
 };
 
 pub const EFFECT_MENU_TITLE: &str = "\u{271a} Effect \u{2713}";
@@ -421,6 +417,21 @@ suggestion, or to the cut this page opened with if you have not suggested yet",
 as they were loaded (\u{21b6} Undo brings them back)",
     },
 ];
+
+/// The ✚ Effect menu's tooltip for one kind, in words (first rewrite: the kind's id read into a sentence, so ▨ Image
+/// said "add a svg effect").
+pub fn effect_item_tip(kind: &str) -> String {
+    match kind {
+        "zoom" => "add a zoom \u{2014} drag a box on the video".to_string(),
+        "text" => "add a caption \u{2014} words in a box on the picture".to_string(),
+        "svg" => "add an image \u{2014} a drawing or a picture over the video".to_string(),
+        "speed" => "add a speed change or a stop".to_string(),
+        "volume" => "add a volume change".to_string(),
+        "label" => "add a label \u{2014} a name for a moment".to_string(),
+        "audioshift" => "add an audio shift".to_string(),
+        other => format!("add {other}"),
+    }
+}
 
 pub const ZOOM_BUTTONS: [Tool; 2] = [
     Tool {
@@ -595,17 +606,6 @@ pub const EFFECT_ROW_PX: f64 = 26.0;
 pub const WAVE_LANE_PX: f64 = 30.0;
 
 pub const ROW_GAP_PX: f64 = 3.0;
-
-/// The red playhead: "2 px line on its own layer across both bands" (§1).
-pub const RED_LINE_PX: f64 = 2.0;
-
-/// One screenful of drag, geared so the thumb stays 40 px at any zoom (§A).
-pub const SCROLLBAR_DRAG_PX: f64 = 40.0;
-
-/// Whether there is a scrollbar at all (§1: "hidden when everything fits").
-pub fn scrollbar_shown(total_px: f64, view_px: f64) -> bool {
-    total_px > view_px
-}
 
 /// ✚ Effect ▾ — §1 item 17's dropdown; the tooltip says what the six entries are for.
 pub const EFFECT_MENU_TIP: &str =

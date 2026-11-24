@@ -495,9 +495,6 @@ fn f1_3_s6_a_long_word_end_is_clamped_to_two_seconds() {
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].start, 0.0);
     assert_eq!(lines[0].end, 2.0, "clamped to start + 2 s");
-
-    let (start, end) = transcribe::word_span(&words_at(&[("stretched", 1.0, 30.0)])[0]);
-    assert_eq!((start, end), (1.0, 3.0));
 }
 
 /// S6: who said a word — the turn it overlaps most, else the nearest turn within 1 s, else one voice

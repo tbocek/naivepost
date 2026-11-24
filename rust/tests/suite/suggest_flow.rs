@@ -259,11 +259,12 @@ fn f2_14_s2b_the_message_orders_context_length_target_timeline() {
     // §S2b's order is now assembled in two doors: `prompt_assembly::user_message` writes the person's
     // context (and the cut's speech rule), and `suggest::message` writes everything after it. The wire
     // message is what this pins, because that is what the model reads.
-    let msg = naivepost::ui::cut_suggest_model_run::user_turn(
+    let msg = naivepost::ui::cut_suggest_model_run::user_turn_named(
         "a lecture about routers",
         1200.0,
         300.0,
         "[0.0s-5.0s] A: hi",
+        &[],
     );
     let ctx = msg
         .find("a lecture about routers")
@@ -299,7 +300,9 @@ fn f2_14_s2b_a_context_ruling_out_all_three_passes_asks_for_none() {
     // model is spent and nothing the policy ruled out can come back.
     assert!(suggest::passes_switched_on(&off).is_empty());
 
-    let on = Policy::default();
+    // Captions are off by default (P.policy.captionsPass: on only when the User Context asks); switched on here.
+    let mut on = Policy::default();
+    on.captions_pass.value = true;
     assert_eq!(
         suggest::passes_switched_on(&on),
         vec![
@@ -336,8 +339,9 @@ fn f2_14_s2b_the_whole_cut_answer_lists_every_fault_worst_first() {
         problems.len() >= 2,
         "footage under the low bound AND segments under the floor: {problems:?}"
     );
+    // Said to the model the way the loop says it (`cut_suggest_watch::faults`): every fault at once.
     assert!(
-        suggest::answer(&problems).contains("; "),
+        naivepost::ui::cut_suggest_watch::faults(&problems, None).contains("; "),
         "every fault at once: {:?}",
         problems
     );
@@ -350,7 +354,6 @@ fn f2_14_s2b_the_whole_cut_answer_lists_every_fault_worst_first() {
         300.0,
     );
     assert_eq!(fine, Vec::<String>::new(), "{fine:?}");
-    assert_eq!(suggest::answer(&fine), "ok");
 }
 
 // --- S3: apply, the walk-back ------------------------------------------------------------------------------
@@ -390,46 +393,49 @@ fn f2_14_s3_edge_snap_prefers_the_highest_weight_inside_five_seconds() {
 
     // Nothing within tolerance: the edge stays exactly where it was stamped.
     assert_eq!(
-        suggest::snap_edge(&[(26.0, Candidate::VisualCut)], stamp, false),
+        suggest::snap_edge_among(&[(26.0, Candidate::VisualCut)], stamp, false, &[]),
         stamp,
         "26.0 is outside the 5 s reach"
     );
     // Exactly the tolerance is already outside (half-open reach).
     assert_eq!(
-        suggest::snap_edge(&[(25.0, Candidate::VisualCut)], stamp, false),
+        suggest::snap_edge_among(&[(25.0, Candidate::VisualCut)], stamp, false, &[]),
         stamp
     );
 
     // A candidate inside the reach IS taken.
     assert_eq!(
-        suggest::snap_edge(&[(20.3, Candidate::VisualCut)], stamp, false),
+        suggest::snap_edge_among(&[(20.3, Candidate::VisualCut)], stamp, false, &[]),
         20.3
     );
 
     // Weight wins over nearness when the gap in weight outweighs the distance penalty: a VisualCut
     // (1.0) 0.6 s away beats a SilenceMidpoint (0.8) 0.1 s away.
-    let chosen = suggest::snap_edge(
+    let chosen = suggest::snap_edge_among(
         &[
             (20.1, Candidate::SilenceMidpoint),
             (20.6, Candidate::VisualCut),
         ],
         stamp,
         false,
+        &[],
     );
     assert_eq!(chosen, 20.6, "the heavier candidate wins the contest");
 
     // And outward is preferred: for an END edge, the later point moves outward, so an equally-weighted
     // candidate ahead of the stamp beats one behind it.
-    let end_edge = suggest::snap_edge(
+    let end_edge = suggest::snap_edge_among(
         &[(19.9, Candidate::WordEdge), (20.1, Candidate::WordEdge)],
         stamp,
         false,
+        &[],
     );
     assert_eq!(end_edge, 20.1, "an end edge prefers to move later");
-    let start_edge = suggest::snap_edge(
+    let start_edge = suggest::snap_edge_among(
         &[(19.9, Candidate::WordEdge), (20.1, Candidate::WordEdge)],
         stamp,
         true,
+        &[],
     );
     assert_eq!(start_edge, 19.9, "a start edge prefers to move earlier");
 }
@@ -533,7 +539,7 @@ fn f2_14_s3_a_snap_never_crosses_a_spoken_word() {
     ];
     // Without the words the edge is taken back to the pause; with them it stays where the mark put it.
     assert_eq!(
-        suggest::snap_edge(&[pause_before_ihrer], 891.66, false),
+        suggest::snap_edge_among(&[pause_before_ihrer], 891.66, false, &[]),
         889.73
     );
     assert_eq!(

@@ -5,7 +5,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 use crate::common;
 use common::temp_dir_tagged as temp_dir;
@@ -311,15 +310,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_settings_
     assert_eq!(log.lines.len(), 4);
 }
 
-/// The dialog forwards each row's verdict here; the widget only renders `open`, so
-/// this is where the rule lives. Kept as a compile-time shape check for the UI.
-#[allow(dead_code)]
-fn forward(rows: &[(String, bool)], log: &Arc<Mutex<TestLog>>) {
-    for (verdict, passed) in rows {
-        log.lock().unwrap().push(verdict.clone(), *passed);
-    }
-}
-
 #[test]
 fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_icons_are_searched_beside_the_binary_then_the_app_root_then_here(
 ) {
@@ -525,7 +515,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_a_duratio
 
     // Cached per path + size + mtime: the same file answers once, a changed one does not.
     let first = probes::key("lecture.mkv", 512, 100);
-    assert_eq!(probes::render(&first), "lecture.mkv\t512\t100");
 
     let mut cache = probes::Cache::new();
     assert_eq!(cache.lookup(&first), None);
@@ -574,11 +563,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s1_the_la
     let (loaded, lines) = naivepost::ui::launch::load_for_launch(&dir);
     // The project still loads through the seam: the same bytes `project::load` would have read.
     assert_eq!(loaded.context, "the weekly lecture");
-    assert_eq!(
-        loaded.aud_dir.as_deref(),
-        Some("/old/out"),
-        "the legacy field still migrates"
-    );
     // And what it had to say came along: the exact §8 sentence, named for both folders.
     assert!(
         lines

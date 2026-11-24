@@ -15,6 +15,15 @@ use crate::shell::Page;
 use crate::ui::window::{depth, has_label, tab_buttons, UiState};
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
+/// Whether the Cut page is the one showing. The Cut page's keys (⌦, Space, the line steps, Ctrl+Z) sit on the window,
+/// so they ask this first: from Prepare, BackSpace on a focused button removed the scene under the red line.
+pub fn cut_page_shown(window: &adw::ApplicationWindow) -> bool {
+    find_switcher(window.upcast_ref())
+        .and_then(|switcher| switcher.stack())
+        .and_then(|stack| stack.visible_child_name())
+        .is_some_and(|name| name == Page::Cut.label())
+}
+
 /// The switching state as the window currently shows it — for the tests that drive a real click.
 pub fn state(window: &adw::ApplicationWindow) -> UiState {
     let (Some(switcher), Some(status)) = (
@@ -102,7 +111,9 @@ pub fn mark_narration_owed() {
         shell
             .borrow_mut()
             .narration_pending
-            .touched(std::time::Duration::from_secs(0));
+            // On the window's clock, so each keystroke pushes the deadline back (first rewrite: every key stamped
+            // 0 + 400 ms, already past, and the write came on the timer's first tick mid-sentence).
+            .touched(crate::ui::shell_beats::elapsed());
     }
 }
 
@@ -286,19 +297,6 @@ pub fn running_step() -> Option<crate::run::Step> {
             .last()
             .and_then(|bar| bar.borrow().running.as_ref().map(|run| run.step))
     })
-}
-/// The marking pass the LIVE session runs under — the same field `▶` reads when it decides whether
-/// F1.9's retake pass or F1.10's joins pass speaks.
-pub fn marking_pass(_window: &adw::ApplicationWindow) -> MarkingPass {
-    WINDOW_PAGE
-        .with(
-            |WindowPage {
-                 play_session: slots,
-                 ..
-             }| slots.borrow().last().cloned(),
-        )
-        .map(|session| session.borrow().policy.marking_pass.value)
-        .unwrap_or(MarkingPass::Retakes)
 }
 /// Move the live session's marking pass, as saving a project that names Joins would.
 pub fn set_marking_pass(pass: MarkingPass) {

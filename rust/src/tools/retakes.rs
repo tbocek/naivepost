@@ -22,11 +22,15 @@ pub const RETAKE_FRAGMENT_SECONDS: f64 = 6.0;
 /// How much of the later take is read for the repeat. P.machine.againReachSeconds
 pub const AGAIN_REACH_SECONDS: f64 = 25.0;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Line {
     pub n: u32,
     pub start: f64,
     pub end: f64,
+    /// Who said it, as the transcript labels the line (`SPEAKER_00`).
+    pub who: String,
+    /// What was said: the fixed transcript's words where the fix wrote them, else the recogniser's.
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -63,11 +67,6 @@ impl Marks {
 
     pub fn marks(&self) -> &[Mark] {
         &self.marks
-    }
-
-    /// `mark_abandoned(from, to, again)`: ok with what will actually be removed and the running share, or a refusal. `again` `None` (model sends 0) is always legal.
-    pub fn mark_abandoned(&mut self, from: u32, to: u32, again: Option<u32>, trim: Trim) -> String {
-        self.mark_abandoned_at(from, to, again, trim, 0.0)
     }
 
     /// `mark_abandoned` with the attempt's onset handed in (§12 §2): seconds up to the retake's first word go with the abandoned take. `0.0` leaves the trim's own end as the end of the cut.
@@ -334,6 +333,14 @@ pub fn run_set_aside_log(run: usize, reason: &str, count: usize) -> Vec<String> 
         ),
         format!(">>> retakes: going on with {count}"),
     ]
+}
+
+/// A draw whose server went after it had marked something: its marks stand, and no further draw is asked (§09 §2 S8).
+pub fn run_unreached_log(run: usize, reason: &str, marked: usize) -> String {
+    format!(
+        "!!! retakes: run {}: {reason} -- the {marked} stretch(es) it marked stand, no further run is asked",
+        run + 1
+    )
 }
 
 pub fn cached_runs_log(cached: usize, total: usize) -> String {

@@ -22,10 +22,12 @@ fn stamp_of(tree: &naivepost::layout::Tree, settings: &Produce) -> String {
         aspect: "",
         voice: "",
         fx: &[],
-        lanes: &[],
         shape: (1920, 1080),
+        rows: &crate::common::NO_ROWS,
+        shift: &crate::common::NO_SHIFT,
+        placed: &crate::common::NO_SHIFT,
     }
-    .stamp_with(tree, None, 0)
+    .stamp_rolled(tree, None)
 }
 
 /// The produce settings as the project file holds them right now.
@@ -49,6 +51,15 @@ fn sec_08_produce_1_screen_every_setting_reaches_the_project_and_the_render() {
         let window = ui::window::build_window_at(app, &project, "Produce", &session);
         window.present();
         common::settle_workers();
+
+        // §A: the Quality slider marks its default (GTK puts a mark below the trough as `marks-after`).
+        let quality = common::widget_in(&window, &ui::produce_page::row_widget("Quality (CRF)"))
+            .expect("the page drew the Quality slider");
+        assert!(
+            quality.has_css_class("marks-after"),
+            "the Quality slider carries its mark at {}",
+            naivepost::produce_screen::CRF_MARK
+        );
 
         for row in [
             "Codec",
@@ -97,12 +108,14 @@ fn sec_08_produce_1_screen_every_setting_reaches_the_project_and_the_render() {
                     // The whole encode: a rate reaches ffmpeg as the `fps` filter in the graph plus
                     // `-fps_mode cfr`, never `-fpsmax` (the VFR tick is gone, 08 §1).
                     let rate = |p: &Produce| {
-                        naivepost::produce_render::encode_command(
+                        naivepost::produce_render::encode_command_with(
                             &naivepost::produce_render::Clip::default(),
                             p,
                             &[],
                             None,
                             std::path::Path::new("out.mp4"),
+                            false,
+                            (naivepost::produce_render::Clip::default()).seg_s,
                         )
                     };
                     assert_ne!(rate(&after), rate(&before), "{row}: ffmpeg's rate changed");

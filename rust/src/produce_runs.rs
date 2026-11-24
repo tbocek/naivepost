@@ -1,7 +1,7 @@
 //! F5.7 Page runs — `spec/08-produce.md` §F5.7, wording in `spec/inventory/produce.md`. Eight buttons, one rule each: what a press asks the models for and leaves alone.
 //!
 //! A picture is the only expensive thing (one sd.cpp call; the other runs are at most an LLM call), so a redraw keeps the words and a re-word keeps the picture.
-//! [`transcode_args`] needs no model and reuses [`crate::produce_render`]'s argv builders. No GTK here and nothing is spawned; the dialog's drag geometry lives in [`crate::fx_text`].
+//! [`transcode_args`] needs no model: it is `tool:ffmpeg.encode`, built from [`crate::produce_render`]'s argv builders. No GTK here and nothing is spawned; the dialog's drag geometry lives in [`crate::fx_text`].
 
 use crate::project::{Container, Produce, TitleBox};
 
@@ -130,15 +130,6 @@ pub fn reword() -> Reword {
 
 // ---- S3: Set from image ----------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Chosen {
-    /// Where the copy lives — the app's own images folder ([`images_dir`]), named from the chosen file's stem.
-    pub stored: String,
-    /// The box it is drawn into: the picture's own aspect, scaled to fit [`WIDTH`] wide.
-    pub box_: (u32, u32),
-    pub log: String,
-}
-
 /// The width every thumbnail is drawn at (§08's thumbnail row; see [`crate::render_fx::TIER_SHORT_SIDE`]).
 pub const WIDTH: u32 = 1920;
 
@@ -150,35 +141,6 @@ pub(crate) fn even(side: u32) -> u32 {
 // ---- S4: Re-ask ------------------------------------------------------------------
 
 // ---- S5: Words on the thumbnail ---------------------------------------------------
-
-pub const WORDS_DIALOG: &str = "Words on the thumbnail";
-
-/// Its hint: one line, resized to fill the box, so a longer line comes out smaller.
-pub const WORDS_DIALOG_TIP: &str =
-    "Printed to fill the box you marked — a longer line comes out smaller.";
-
-/// Why the box stops on a line: words that run off the picture are words a player crops or its controls cover.
-pub const WORDS_SNAP_TIP: &str =
-    "The box snaps to a grid, and back inside the picture when it would leave it.";
-
-/// The preview is drawn with the export's text, width and position, not sd.cpp's; the model writes no letters.
-pub const WORDS_PREVIEW_TIP: &str =
-    "The same text, width and position as the exported picture — this is what \
-will be printed, over the drawn image.";
-
-pub const WORDS_PLACEMENT: &str =
-    "Printed over the drawn one — the machine never re-asks the model to write them";
-
-/// The box a press starts with when the project has none: the lower third ([`crate::fx_text::LOWER_THIRD`]).
-pub const fn words_box() -> TitleBox {
-    let lower = crate::fx_text::LOWER_THIRD;
-    TitleBox {
-        cx: lower.cx,
-        cy: lower.cy,
-        wf: lower.wf,
-        hf: lower.hf,
-    }
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reprint {
@@ -192,7 +154,7 @@ pub struct Reprint {
 }
 
 /// S5: change the words or move their box. No model call: the text is printed over the existing picture. The box is stored as a fraction of
-/// the picture ([`words_box`]) and comes out in pixels here, since preview and export are the same draw at different scales.
+/// the picture ([`crate::project::TitleBox`]) and comes out in pixels here, since preview and export are the same draw at different scales.
 pub fn reprint(words: &str, box_: TitleBox) -> Reprint {
     let band = crate::fx_text::Box_ {
         cx: box_.cx,
@@ -210,14 +172,6 @@ pub fn reprint(words: &str, box_: TitleBox) -> Reprint {
         sd_calls: 0,
     }
 }
-
-/// The grid a dragged box stops on, in pixels of the drawn picture: [`crate::fx_text::SNAP_PX`] scaled up (10 px on a 1920-wide picture would not be felt).
-pub fn words_snap_px() -> u32 {
-    (crate::fx_text::SNAP_PX * SNAP_SCALE) as u32
-}
-
-/// How much larger the drawn thumbnail is than the preview [`crate::fx_text::SNAP_PX`] was measured on: 1920 over 640.
-pub const SNAP_SCALE: f64 = 3.0;
 
 pub const HEIGHT: u32 = 1080;
 
@@ -247,11 +201,6 @@ pub fn jpeg_target(bytes: u64) -> Result<(), String> {
     Err(format!(
         "JPEG exceeds {mib} MiB after {tried} — check the sd.cpp encoder"
     ))
-}
-
-/// S6's default name: `<stem>.jpg` beside the video, a sibling of the `.html` and `.vtt` files.
-pub fn export_name(video_stem: &str) -> String {
-    format!("{video_stem}.jpg")
 }
 
 /// What ⤓ says when there is no picture to export; names both ways out.
@@ -340,13 +289,13 @@ pub fn transcode_finished(file: &str) -> String {
     format!("transcode finished — {file}")
 }
 
-/// `tool:ffmpeg.encode` at its two ends: starts at 5%, reports nothing until 95%, since ffmpeg's percentage is against a duration unknown for an arbitrary file.
-pub const TRANSCODE_START: f64 = 0.05;
-
-pub const TRANSCODE_END: f64 = 0.95;
-
 /// S8: ↻ Transcode is refused while a render runs (two encodes at once halve both and progress lines would mix). `args` is what [`transcode_args`] built;
 /// an empty list means there was no file to read settings from, also refused.
+/// ↻ Transcode with no file to read: refused before ffmpeg is asked (first rewrite: ffmpeg ran and failed on it,
+/// "the transcode failed — see log").
+pub const TRANSCODE_NO_VIDEO: &str =
+    "no video to transcode yet \u{2014} \u{25b6} produces one first";
+
 pub fn transcode_plan(video: &str, args: &[String], running: bool) -> Result<(), String> {
     if running {
         return Err("wait for the current render to finish — ⊘ Cancel first".to_string());
@@ -358,7 +307,7 @@ pub fn transcode_plan(video: &str, args: &[String], running: bool) -> Result<(),
 }
 
 /// The command for a standalone file: [`crate::produce_render`]'s codec, frame-rate and container arguments with `-i <source>`, and **no subtitle track**:
-/// a file picked from disk has no transcript to mux. Shared with [`crate::produce_render::encode_command`] so codec-table changes land on both.
+/// a file picked from disk has no transcript to mux. Shared with [`crate::produce_render::encode_command_with`] so codec-table changes land on both.
 pub fn transcode_args(source: &str, out: &str, settings: &Produce) -> Vec<String> {
     // `-y`: the file it writes is the one an earlier transcode wrote, and ffmpeg asks before overwriting.
     let mut argv = vec![
@@ -367,6 +316,20 @@ pub fn transcode_args(source: &str, out: &str, settings: &Produce) -> Vec<String
         "-i".into(),
         source.to_string(),
     ];
+    // Every track the video carries, not ffmpeg's pick of one per kind: the picture, each sound and each language's
+    // subtitles, which keep their language tags (first rewrite: no `-map`, so only the first subtitle stream
+    // survived). WebM carries no srt track (the render gives it none), so there the subtitles stay out.
+    argv.extend(["-map".into(), "0:v:0".into(), "-map".into(), "0:a?".into()]);
+    if settings.container == Container::Webm {
+        argv.push("-sn".into());
+    } else {
+        argv.extend([
+            "-map".into(),
+            "0:s?".into(),
+            "-c:s".into(),
+            crate::produce_render::subtitle_codec(settings.container).into(),
+        ]);
+    }
     // No -ss: this file is the whole thing, seeked or not.
     argv.extend(crate::produce_render::codec_args(settings));
     argv.extend(crate::produce_render::frame_rate_args(

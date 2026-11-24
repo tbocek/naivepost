@@ -22,12 +22,10 @@ pub struct Call {
     /// change worth announcing rather than a fact the model never had a chance to notice.
     asked_thinking_before: bool,
     announced: bool,
-    /// Where the progress line last stood, in session seconds. §8: it never moves backwards.
-    shown: f64,
 }
 
 impl Call {
-    /// A first attempt: thinking per the role table, web tools offered, progress nowhere yet.
+    /// A first attempt: thinking per the role table, web tools offered.
     pub fn new() -> Self {
         Self {
             rejections: 0,
@@ -36,7 +34,6 @@ impl Call {
             withdrawn: false,
             announced: false,
             asked_thinking_before: cut_suggest::thinking_after_empty_reply(false, 1),
-            shown: 0.0,
         }
     }
 
@@ -109,29 +106,55 @@ impl Call {
         self.announced = true;
         Some(notes.join("; "))
     }
-
-    /// The progress the reply allows, placed exactly as §8 requires.
-    pub fn report(&mut self, text: &str, total: f64) -> Progress {
-        let (closed, last_end) = cut_suggest::streamed(text, "segments").unwrap_or((0, None));
-        let at = last_end.unwrap_or(self.shown);
-        let line = if closed > 0 {
-            cut_suggest::progress(closed, at, total)
-        } else {
-            cut_suggest::THINKING_STATUS.to_string()
-        };
-        self.shown = cut_suggest::place_progress(at, self.shown);
-        let fraction = cut_suggest::progress_fraction(closed, self.shown, total);
-        Progress {
-            line,
-            fraction,
-            pulsing: cut_suggest::pulses(self.shown, closed),
-        }
-    }
 }
 
 impl Default for Call {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// §8's progress line over one run: the session length it is measured against, the segments earlier chunks of the
+/// answer kept (S2b), and where it last stood.
+#[derive(Debug, Clone, Default)]
+pub struct Live {
+    total: f64,
+    kept: usize,
+    /// In session seconds. §8: it never moves backwards.
+    shown: f64,
+}
+
+impl Live {
+    /// A run over a session `total` seconds long, nothing counted yet.
+    pub fn new(total: f64) -> Self {
+        Self {
+            total,
+            ..Self::default()
+        }
+    }
+
+    /// The list being written now follows `kept` segments earlier chunks kept; 0 for a new answer.
+    pub fn after(&mut self, kept: usize) {
+        self.kept = kept;
+    }
+
+    /// The progress the answer written so far allows, placed exactly as §8 requires.
+    pub fn report(&mut self, text: &str) -> Progress {
+        let (closed, last_end) = cut_suggest::streamed(text, "segments").unwrap_or((0, None));
+        let counted = self.kept + closed;
+        let at = last_end.unwrap_or(self.shown);
+        let line = if counted > 0 {
+            cut_suggest::progress(counted, at, self.total)
+        } else {
+            cut_suggest::THINKING_STATUS.to_string()
+        };
+        self.shown = cut_suggest::place_progress(at, self.shown);
+        let fraction = cut_suggest::progress_fraction(counted, self.shown, self.total);
+        Progress {
+            line,
+            fraction,
+            pulsing: cut_suggest::pulses(self.shown, counted),
+        }
     }
 }
 

@@ -406,10 +406,8 @@ fn sec_10_parameters_4_prompts_s8_no_live_ask_module_names_a_mode_of_its_own() {
             .filter(|line| !line.trim_start().starts_with("//"))
             .collect();
         assert!(
-            code.contains("prompts::mode_of")
-                || (code.contains("clip_pass_ask::conversation_body")
-                    && !code.contains("llm_request::body")),
-            "{file} ({key}) must read §4's flag through `prompts::mode_of`",
+            code.contains("prompts::mode_of") || !code.contains("llm_request::body"),
+            "{file} ({key}) builds a body, so it must read §4's flag through `prompts::mode_of`",
         );
     }
 }

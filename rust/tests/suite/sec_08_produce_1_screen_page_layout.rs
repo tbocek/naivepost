@@ -490,7 +490,7 @@ fn check_encoder_pairs_share_lines(window: &adw::ApplicationWindow) {
 /// passes "several" but is not this page.
 ///
 /// shot shows five lines; this fixture has narration ON, which
-/// adds the Game audio slider (§F4.8 hides it, never the value), making six. So the Game-audio line is
+/// adds the Original audio slider (§F4.8 hides it, never the value), making six. So the Game-audio line is
 /// checked by POSITION (after Subtitles, before Quality) rather than by pinning who shares its row.
 fn check_encoder_lines_match_the_picture(window: &adw::ApplicationWindow) {
     let lines = encoder_lines(window);
@@ -550,16 +550,16 @@ fn check_encoder_lines_match_the_picture(window: &adw::ApplicationWindow) {
         "{ITEM}: the dropped VFR tick is not drawn; lines read {names:?}"
     );
     // The Game-audio line sits where §A's order puts it — after Subtitles, before Quality — without
-    // claiming a grouping the picture cannot show (it has no Game audio at all).
+    // claiming a grouping the picture cannot show (it has no Original audio at all).
     let line_of = |name: &str| names.iter().position(|line| line.contains(&name));
     let subtitles = line_of("setting-subtitles").expect("{ITEM}: Subtitles drew a line");
     let quality = line_of("setting-quality--crf").expect("{ITEM}: Quality drew a line");
-    if naivepost::produce_screen::settings_rows_shown().contains(&"Game audio") {
-        let game =
-            line_of("setting-game-audio").expect("{ITEM}: narration on means a Game audio line");
+    if naivepost::produce_screen::settings_rows_shown().contains(&"Original audio") {
+        let game = line_of("setting-game-audio")
+            .expect("{ITEM}: narration on means a Original audio line");
         assert!(
             game > subtitles && game < quality,
-            "{ITEM}: the Game audio row belongs between Subtitles and Quality, got line {game} against \
+            "{ITEM}: the Original audio row belongs between Subtitles and Quality, got line {game} against \
              subtitles {subtitles} and quality {quality}: {names:?}"
         );
     }

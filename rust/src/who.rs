@@ -237,7 +237,8 @@ pub fn cameras(project: &Project) -> Vec<(String, String)> {
     project
         .sources
         .iter()
-        .filter(|source| source.footage)
+        // A clip from elsewhere shows nobody of the session.
+        .filter(|source| source.footage && !source.clip)
         .map(|source| {
             (
                 crate::audio_task::source_lane(&source.path),
@@ -250,13 +251,11 @@ pub fn cameras(project: &Project) -> Vec<(String, String)> {
 /// S1: one row, as Prepare's last stage before smoothing, when the session has two cameras or more.
 pub fn stage(project: &Project) -> run_stages::Stage {
     let tasks = if cameras(project).len() >= 2 {
-        vec![run_stages::Task {
-            label: "working out who is who".to_string(),
-            program: WHO_TASK.to_string(),
-            args: Vec::new(),
-            already_done: false,
-            session: None,
-        }]
+        vec![run_stages::Task::run_it(
+            "working out who is who",
+            WHO_TASK,
+            Vec::new(),
+        )]
     } else {
         Vec::new()
     };
@@ -322,8 +321,12 @@ pub fn pass(
         .iter()
         .map(|source| crate::audio_task::source_lane(&source.path))
         .collect();
-    let borrowed: Vec<&str> = names.iter().map(String::as_str).collect();
-    let clock = crate::clock::clock(&borrowed);
+    let clocked: Vec<&str> = project
+        .sources
+        .iter()
+        .map(|source| source.clock_name())
+        .collect();
+    let clock = crate::clock::clock(&clocked);
     let mut frames = Vec::new();
     for (name, stored) in &rows {
         let index = names.iter().position(|other| other == name).unwrap_or(0);

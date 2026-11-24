@@ -9,7 +9,7 @@ pub fn opened_status(base: &str) -> String {
     format!("opened \u{2014} {base}")
 }
 
-#[allow(dead_code)] // called by tests only; production opens a project through `finish`
+/// A test's door: production opens a project through [`finish`].
 pub fn move_row_for_test(dir: &std::path::Path, project: &Project) {
     crate::startup::set_open_dir(dir);
     let window = crate::ui::window::main_window();

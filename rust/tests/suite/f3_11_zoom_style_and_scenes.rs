@@ -62,7 +62,13 @@ fn f3_11_a_zoom_takes_its_style_from_the_answer() {
         }
     );
     // Left out: the app's own default, as before.
-    let plain = pass::defaults("zoom", 100.0, (5.0, 11.0), None);
+    let plain = pass::defaults_styled(
+        "zoom",
+        100.0,
+        (5.0, 11.0),
+        None,
+        &naivepost::cut_effects_pass::ZoomStyle::default(),
+    );
     assert_eq!(
         (plain.cx, plain.cy, plain.hf),
         (Some(0.5), Some(0.5), Some(pass::ZOOM_HEIGHT))
@@ -191,13 +197,8 @@ fn f3_11_each_clip_says_whose_shot_it_is_and_what_is_said() {
     );
     assert_eq!(of(2)[0], "  SHOWN: camera 2 (cam2) \u{2014} Thomas Bocek");
     assert_eq!(of(2)[1], "  [+1.0s] Thomas Bocek: Cool, thanks.");
-    let user = naivepost::effects_ask::user_message_with(
-        &batch,
-        &[],
-        &["1".into(), "2".into()],
-        &[],
-        &notes,
-    );
+    let user =
+        naivepost::effects_ask::user_message_with(&batch, &[], &["1".into(), "2".into()], &notes);
     assert!(
         user.contains("CLIP 1: 30.0 s long\n  SHOWN: camera 1"),
         "the notes stand under their clip: {user}"

@@ -29,6 +29,27 @@ pub fn parse_ids(body: &Value) -> Vec<String> {
         .collect()
 }
 
+/// §9: what one `/v1/models` reply means before its body is read for ids. A refusal (401 without the key, 404 on a
+/// server that lists nothing there) is said with its status and the server's own words, not as an empty list
+/// (first rewrite: every non-2xx body parsed as no models, "answered with no models -- nothing to pick").
+pub fn reply_answer(status: u16, body: &str) -> Result<String, String> {
+    if (200..300).contains(&status) {
+        return Ok(body.to_string());
+    }
+    let said: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let said: String = said.chars().take(160).collect();
+    let why = match status {
+        401 | 403 => " -- check the API key",
+        404 => " -- this server lists no models there",
+        _ => "",
+    };
+    if said.is_empty() {
+        Err(format!("{ENDPOINT} answered {status}{why}"))
+    } else {
+        Err(format!("{ENDPOINT} answered {status}{why}: {said}"))
+    }
+}
+
 /// Whether the list is worth showing.
 pub fn list_verdict(ids: &[String]) -> Result<String, String> {
     if ids.is_empty() {

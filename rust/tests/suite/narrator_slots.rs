@@ -8,9 +8,9 @@
 //! then has none to give · S6 a slot past the bound is stripped on load.
 
 use crate::common;
+use crate::common::params::{self, Family};
 use common::source_row as row;
 use naivepost::narrate_rules as rules;
-use naivepost::params::{self, Family};
 use naivepost::project::Project;
 use naivepost::run::{self, NARRATOR_SLOTS};
 use naivepost::sources;
@@ -41,7 +41,7 @@ fn p_policy_narratorslots_s1_four_slots_and_the_policy_family() {
         "unrowed by design; see NARRATOR_SLOTS' doc comment"
     );
     // A sibling policy value IS rowed, so the omission reads as deliberate rather than missing.
-    let caption_floor = naivepost::params_narrate::rows()
+    let caption_floor = crate::common::params_narrate::rows()
         .into_iter()
         .chain(params::cut())
         .find(|param| param.id == "P.policy.captionMinSeconds");

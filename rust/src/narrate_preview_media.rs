@@ -157,7 +157,7 @@ pub fn bed_gain(cut: &Cut, at: f64, line_speaking: bool, game_volume: f64, volum
             * cut_hear::mix_gain(volume, cut_hear::gain_under(&cut.fx, at));
     };
     // Hushed by property, never by stopping the stream: `--volume=0.000` is the mute (§05-cut#8).
-    if !cut_hear::hush(scene).is_empty() || !cut_hear::footage_sound_heard(scene) {
+    if !cut_hear::footage_sound_heard(scene) {
         return 0.0;
     }
     let duck = narrate_preview::duck(line_speaking, game_volume);

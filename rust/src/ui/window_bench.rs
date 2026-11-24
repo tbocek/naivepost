@@ -327,6 +327,36 @@ pub(crate) fn refresh_cut_readouts(window: &adw::ApplicationWindow) {
             }
         }
     }
+    refresh_cut_inputs(window, &cut_);
+}
+
+/// The run bar's Inputs line on the Cut page, from the cut the page holds: it counts the same clips as the panel's
+/// readings, so every edit repaints it with them. It was painted only at a page switch, an Open or a run's end, from
+/// the file, and an edit left "Segments: 4" in the panel beside "Inputs: 0 clip(s)" under it (2026-11-20).
+fn refresh_cut_inputs(window: &adw::ApplicationWindow, cut_: &Cut) {
+    let (shell, project) = WINDOW_PAGE.with(
+        |WindowPage {
+             window_shells,
+             session,
+             ..
+         }| {
+            (
+                window_shells.borrow().last().cloned(),
+                session.borrow().last().cloned(),
+            )
+        },
+    );
+    let (Some(shell), Some(project), Some(label)) = (shell, project, ui::inputs_readout(window))
+    else {
+        return;
+    };
+    let shell = shell.borrow();
+    if shell.page != Page::Cut {
+        return;
+    }
+    // The Cut page's line reads only the project's footage and the cut; the tree and narration are other pages'.
+    let inputs = shell.inputs(None, &project.borrow(), cut_, &Narration::default());
+    label.set_text(&format!("{INPUTS_PREFIX}{inputs}"));
 }
 
 pub fn paint_readouts_for(window: &adw::ApplicationWindow, project: &Project, dir: &Path) {

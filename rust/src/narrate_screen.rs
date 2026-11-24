@@ -8,10 +8,6 @@ use crate::cut::Seg;
 use crate::narration::Entry;
 use crate::{cut_hear, preview, tools};
 
-/// The toolbar's groups in order (§1's 3–8): the order is a fact a test can hold. The shot lays them out as rows (3–6 under the
-/// picture, 7–8 in the voice column, sample row below), which reads transport → volume → voice → takes → sample → pitch.
-pub const TOOLBAR_GROUPS: [&str; 6] = ["transport", "volume", "voice", "takes", "sample", "pitch"];
-
 /// §1's Prototype note: the prototype's full-width ＋ (U+FF0B) is CJK-only and draws as a missing-glyph box, so use the named icon.
 pub const ADD_LINE_ICON: &str = "list-add";
 
@@ -20,9 +16,6 @@ pub const TAKE_REMOVE_ICON: &str = "list-remove-symbolic";
 
 pub const BACK_SECONDS: f64 = 3.0;
 
-/// Where a line added below another starts: half a second after the one above ends (inventory C.5).
-pub const ADD_BELOW_SECONDS: f64 = 0.5;
-
 /// §1 (`audition from 3 s ahead where those seconds are its own`): the row's ▶ reach, the same as ‹‹.
 pub const AUDITION_LEAD_SECONDS: f64 = 3.0;
 
@@ -30,10 +23,6 @@ pub const TAKE_LABEL_MIN_PX: f64 = 34.0;
 
 /// P.eng.takeMinSeconds: the shortest hand-picked take; shorter is a breath, not a voice to clone.
 pub const TAKE_MIN_SECONDS: f64 = 0.4;
-
-pub fn take_min() -> f64 {
-    TAKE_MIN_SECONDS
-}
 
 /// §1 (`pitch −6..+6 semitones`): the slider's ends.
 pub const PITCH_MIN_SEMITONES: f64 = -6.0;
@@ -233,67 +222,6 @@ pub fn clock_line(session: f64, cut_at: f64, length: f64) -> String {
     )
 }
 
-/// What a leading tag means. A placement is a caption (the viewer reads it) and not an emotion; an enum because both cannot be true.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BoxRole {
-    None,
-    Caption,
-    Emotion,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct BoxText {
-    pub body: String,
-    pub tag: String,
-    pub at: Option<f64>,
-    pub role: BoxRole,
-}
-
-/// §1 (`[emotion] words`, `[top|center|bottom] words`; the tag may carry `@N`). The five placement spellings are inventory §B.4's, `centre` and `middle` included.
-pub fn parse_box(text: &str) -> BoxText {
-    let trimmed = text.trim_start();
-    let mut parsed = BoxText {
-        body: text.to_string(),
-        tag: String::new(),
-        at: None,
-        role: BoxRole::None,
-    };
-    if !trimmed.starts_with('[') {
-        return parsed;
-    }
-    let Some(end) = trimmed.find(']') else {
-        return parsed;
-    };
-    let raw = &trimmed[1..end];
-    parsed.body = trimmed[end + 1..].trim_start().to_string();
-
-    let (tag, at) = match raw.rfind('@') {
-        Some(at_sign) => {
-            let seconds = raw[at_sign + 1..].trim().parse::<f64>().ok();
-            match seconds {
-                Some(seconds) => (raw[..at_sign].trim(), Some(seconds)),
-                None => (raw, None),
-            }
-        }
-        None => (raw, None),
-    };
-    parsed.tag = tag.to_string();
-    parsed.at = at;
-
-    let first = tag.split('=').next().unwrap_or("").trim().to_lowercase();
-    let placement = matches!(
-        first.as_str(),
-        "top" | "center" | "centre" | "middle" | "bottom"
-    );
-    if placement {
-        parsed.role = BoxRole::Caption;
-        parsed.tag = String::new();
-    } else if !tag.is_empty() {
-        parsed.role = BoxRole::Emotion;
-    }
-    parsed
-}
-
 /// The box as the page writes it back (§1: `write-only: the time field owns the number`); `@N` is dropped though [`parse_box`] reads it.
 pub fn write_box(entry: &Entry) -> String {
     let tag = if !entry.pos.is_empty() {
@@ -352,9 +280,11 @@ pub enum RowStatus {
     Known(f64),
 }
 
-/// §1: which of the four. Estimated means the take does not exist yet (`wav_exists`, asked by the caller); a caption never has one, so it answers first.
-pub fn status(entry: &Entry, wav_exists: bool) -> RowStatus {
-    let end = entry.s + entry.at;
+/// §1: which of the four. `speech` is how long the line speaks: its take's own length when `wav_exists` (asked by the
+/// caller), else the page's estimate (§F4.3), and the end is the line's start plus that. A caption never has a take, so it
+/// answers first. First rewrite: the end was the line's own start, "00:03.5 – 00:03.5 (~)", take or no take.
+pub fn status(entry: &Entry, wav_exists: bool, speech: f64) -> RowStatus {
+    let end = entry.s + entry.at + speech.max(0.0);
     if entry.text.is_empty() {
         return RowStatus::Silent;
     }
@@ -498,6 +428,57 @@ pub fn mirror_fit(clip_len: f64, lines: &[(usize, f64, f64)]) -> Fit {
 
 /// What is left over the clip's end after the ladder's last rung (speed to [`crate::produce_render::MAX_TEMPO`], slide to the
 /// lead), re-derived from `fit`'s placements so it cannot drift from what the render did.
+/// F4.3 through the speeds (§07 §1 fit warning, F4.2's refusal): the clip `seg` split where its speed effects
+/// change the rate, as the render splits it ([`crate::cut_speed_split::sped_segs`]), each piece's lines fitted into
+/// that piece's on-screen seconds at its rate. `lines` are `(entry index, clip-relative at in footage seconds,
+/// speech)`. The worst answer stands: an overrun anywhere, else the first tight piece. First rewrite: the clip's
+/// footage length at 1×, so a sped-up clip's warning said a line fitted that the render then squeezed.
+pub fn fit_through_speeds(
+    seg: &crate::cut::Seg,
+    fx: &[crate::cut::Fx],
+    lines: &[(usize, f64, f64)],
+) -> Fit {
+    let pieces = crate::cut_speed_split::sped_segs(std::slice::from_ref(seg), fx);
+    if pieces.len() <= 1
+        && pieces
+            .first()
+            .is_none_or(|piece| piece.rate <= 0.0 || piece.rate == 1.0)
+    {
+        return mirror_fit(crate::narrate_pass::on_screen(seg).max(0.0), lines);
+    }
+    let mut worst = Fit::Fits;
+    for (index, piece) in pieces.iter().enumerate() {
+        let last = index + 1 == pieces.len();
+        let mine: Vec<(usize, f64, f64)> = lines
+            .iter()
+            .filter(|(_, at, _)| {
+                let second = seg.s + at;
+                piece.s <= second && (second < piece.e || last)
+            })
+            .map(|(entry, at, speech)| {
+                (
+                    *entry,
+                    crate::narration::output_seconds(seg.s + at - piece.s, piece.rate),
+                    *speech,
+                )
+            })
+            .collect();
+        if mine.is_empty() {
+            continue;
+        }
+        match mirror_fit(crate::narrate_pass::on_screen(piece).max(0.0), &mine) {
+            over @ Fit::Overruns { .. } => return over,
+            Fit::Fits => {}
+            tight => {
+                if worst == Fit::Fits {
+                    worst = tight;
+                }
+            }
+        }
+    }
+    worst
+}
+
 fn overrun_after<'a>(
     placed: impl Iterator<Item = &'a crate::produce_render::Placed>,
     clip_len: f64,
@@ -520,6 +501,18 @@ pub enum Audition {
 
 /// §1 (`▶ speak this line — audition from 3 s ahead where those seconds are its own …`): the lead-in is "its own" only when the
 /// line above has finished by then, so `prev_speaks_at` sets the floor.
+/// §1: the earliest second a row's ▶ may start its lead-in from: the clip's own start, or the line before it in the
+/// same clip if that speaks later, so the preview never begins in another clip or over another line (first rewrite:
+/// the floor was 0, so a line near its clip's start was led in from the clip before and could be heard twice).
+pub fn audition_floor(entries: &[crate::narration::Entry], entry: &crate::narration::Entry) -> f64 {
+    entries
+        .iter()
+        .filter(|other| other.s == entry.s)
+        .map(|other| other.s + other.at)
+        .filter(|other| *other < entry.s + entry.at)
+        .fold(entry.s, f64::max)
+}
+
 pub fn audition(
     row_live: bool,
     blank: bool,
@@ -683,16 +676,6 @@ pub fn near_line_start(at: f64, entries: &[Entry]) -> Option<f64> {
         })
         .find(|(_, entry)| (entry.s + entry.at - at).abs() < ADD_NEAR_SECONDS)
         .map(|(_, entry)| entry.s + entry.at)
-}
-
-/// §1's row ＋ (`starting where its audio ends`): [`ADD_BELOW_SECONDS`] after the line above, refused when the clip ends first;
-/// same last-second rule as [`tag_moves_line`], so `audio_end + 0.5` must land at least a second short of the clip's end.
-pub fn add_below(audio_end: f64, clip_end: f64) -> Result<f64, String> {
-    let at = audio_end + ADD_BELOW_SECONDS;
-    if at > clip_end - 1.0 {
-        return Err("no room after this line \u{2014} the clip ends first".to_string());
-    }
-    Ok(at)
 }
 
 /// §1's 🗑 (`remove this line — the video plays its own audio here instead`): the longer sentence is owed only when this was the clip's last line.

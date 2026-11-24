@@ -11,8 +11,8 @@
 // the filter carries no rate work because the sibling constant pins the rate; and the neighbouring
 // controls in the render, told apart by home.
 
+use crate::common::params;
 use naivepost::narrate_data;
-use naivepost::params;
 use naivepost::produce_render;
 use naivepost::transcribe;
 

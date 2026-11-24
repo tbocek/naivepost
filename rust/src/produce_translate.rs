@@ -45,10 +45,17 @@ pub fn track(
     ask: &Ask,
     mut log: impl FnMut(&str),
 ) -> Vec<Tracked> {
+    // §09 §2 S8: the first ask no answer reached ends the asking for every language after it too.
+    let mut gone = false;
     subs::track_languages(session_language, ticked)
         .iter()
-        .map(|language| one_track(cues, language, ask, &mut log))
+        .map(|language| one_track(cues, language, ask, &mut log, &mut gone))
         .collect()
+}
+
+/// The one line for a translation no answer reached: the lines left keep their original text, asked on the next run.
+pub fn no_answer_log(language: &str, reason: &str) -> String {
+    format!("!!! translate: {language}: {reason} -- the lines not yet translated keep their original text, asked on the next run")
 }
 
 /// §3.10's sentence PLUS the numbered lines: `subs::message` is only the heading.
@@ -84,7 +91,13 @@ pub fn first_asks(
 }
 
 /// One language: numbered originals, batches, one re-ask, then the merge onto the original cues. Everything said goes through `log`.
-fn one_track(cues: &[subs::Cue], language: &str, ask: &Ask, log: &mut impl FnMut(&str)) -> Tracked {
+fn one_track(
+    cues: &[subs::Cue],
+    language: &str,
+    ask: &Ask,
+    log: &mut impl FnMut(&str),
+    gone: &mut bool,
+) -> Tracked {
     let said = crate::roles::language_name(language);
     // Numbers are 1-based; `sent_text` strips the placement tag so `{\an8}` never travels as a word (§3.10 first must-fix).
     let original: Vec<(usize, String)> = (1..=cues.len())
@@ -97,11 +110,29 @@ fn one_track(cues: &[subs::Cue], language: &str, ask: &Ask, log: &mut impl FnMut
         let part: Vec<(usize, String)> = original[range.0..range.1].to_vec();
         let numbers: Vec<usize> = part.iter().map(|(number, _)| *number).collect();
         let mut batch = subs::Batch::new(range);
+        if *gone {
+            // The server gave an earlier ask no answer: these lines keep their original text, asked on the next run.
+            got.extend(batch.answers().clone());
+            complete = false;
+            continue;
+        }
         let request = batch_request(&part, language);
-        if let Ok(answers) = ask(&request, &numbers) {
-            for (number, text) in answers {
-                // A rejected line (unasked number, empty text) stays missing; `missing` decides the re-ask.
-                let _ = batch.translate_line(number, &text);
+        match ask(&request, &numbers) {
+            Ok(answers) => {
+                for (number, text) in answers {
+                    // A rejected line (unasked number, empty text) stays missing; `missing` decides the re-ask.
+                    let _ = batch.translate_line(number, &text);
+                }
+            }
+            // No answer reached it (server down, refusing after §3's patience, ⏹): said once, with its reason, and not
+            // asked again as "missing lines" (first rewrite: the reason was dropped, the batch re-asked as missing,
+            // and every later batch and language dialled the same dead server).
+            Err(reason) => {
+                log(&no_answer_log(&said, &reason));
+                *gone = true;
+                got.extend(batch.answers().clone());
+                complete = false;
+                continue;
             }
         }
         if !batch.complete() {

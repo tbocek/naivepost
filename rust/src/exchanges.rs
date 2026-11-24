@@ -18,9 +18,10 @@ pub const REPLY_PENDING: &str = "reply pending";
 
 const CUT_OFF_PLAIN: &str = "cut off at the model's token limit";
 
-/// The stamp and first step name the page: `MMDD-HHMMSS-<first step>.html`.
+/// The stamp and first step name the page: `MMDD-HHMMSS-<first step>.html`, a space in the name written `-` so the
+/// link the log opens holds none.
 pub fn page_name(stamp: &str, first_step: &str) -> String {
-    format!("{stamp}-{first_step}.html")
+    format!("{stamp}-{}.html", first_step.replace(' ', "-"))
 }
 
 /// Which of the model's two jobs a call belongs to (spec/05-cut.md and
@@ -184,6 +185,35 @@ fn came_back(call: &Call) -> String {
     line
 }
 
+/// The steps that ask the LLM once per piece of a stage — a fix block, a described stretch, a judged line, a join, a
+/// translated batch — hundreds of requests in one ▶ Prepare or Produce.
+pub const BATCH_STEPS: &[&str] = &[
+    crate::fix_transcripts::FIX_STEP,
+    crate::describe::STEP,
+    crate::text_gate::STEP,
+    crate::joins::STEP,
+    crate::produce_translate_ask::STEP,
+];
+
+/// A batch step's routine line about one call: what went out, what came back, what it called. The log pane leaves
+/// these out ([`crate::log_shown`]); a failed call ("the call failed after …") and an empty answer ("answered nothing
+/// at all") are not routine and stay. The record and the log file keep every line, and every call is on the
+/// exchange page (review LLM #9, 2026-11-22; first rewrite: three lines a request in the pane, hundreds in one
+/// lecture's fix pass).
+pub fn is_batch_call_line(line: &str) -> bool {
+    BATCH_STEPS.iter().any(|step| {
+        let Some(said) = line.strip_prefix(&format!(">>> {step}: ")) else {
+            return false;
+        };
+        said.contains(" went to the LLM")
+            || said.contains(" came back in ")
+            || said.starts_with("the model called ")
+    })
+}
+
+/// The preview line that follows a call's "came back" line.
+pub const REPLY_BEGINS: &str = ">>>   the reply begins: ";
+
 /// The two lines one call puts in the app log, plus the reply preview.
 pub fn log_lines(call: &Call) -> Vec<String> {
     let (text, images) = call.sent();
@@ -204,13 +234,21 @@ pub fn log_lines(call: &Call) -> Vec<String> {
 
     lines.push(came_back(call));
 
-    if call.reply.trim().is_empty() && !call.tool_calls.is_empty() {
+    // Only what the model called counts: with no call in the reply the record carries the request's own tool results,
+    // which have no name, and the line read "the model called  ×10" over an empty answer (11-news, 2026-11-21).
+    let made: Vec<ToolCall> = call
+        .tool_calls
+        .iter()
+        .filter(|asked| !asked.name.trim().is_empty())
+        .cloned()
+        .collect();
+    if call.reply.trim().is_empty() && !made.is_empty() {
         // A reply made of tool calls alone has no text, and is an answer: "nothing at all" sent people looking for
         // a fault in a run that was working (09-admin's cut, 2026-11-07).
         lines.push(format!(
             ">>> {}: the model called {}",
             call.step,
-            called_tools(&call.tool_calls)
+            called_tools(&made)
         ));
     } else if call.reply.trim().is_empty() {
         lines.push(format!(
@@ -218,7 +256,7 @@ pub fn log_lines(call: &Call) -> Vec<String> {
             call.step
         ));
     } else {
-        lines.push(format!(">>>   the reply begins: {}", preview(&call.reply)));
+        lines.push(format!("{REPLY_BEGINS}{}", preview(&call.reply)));
     }
     lines
 }
@@ -401,8 +439,10 @@ fn section_in_state(seq: usize, call: &Call, answered: bool) -> String {
     } else if !call.reply.trim().is_empty() {
         html.push_str(&format!("<pre>{}</pre>\n", esc(&call.reply)));
     }
-    // §7's wording for the page: each tool call is noted on the reply as `[tool call name(args)]`.
-    for tool in &call.tool_calls {
+    // §7's wording for the page: each tool call is noted on the reply as `[tool call name(args)]`. Only the model's
+    // own calls: a nameless entry is the previous round's result, read off the request and numbered in its block
+    // (first rewrite: each was noted here too, "[tool call ()]", under a reply that called nothing).
+    for tool in call.tool_calls.iter().filter(|tool| !tool.name.is_empty()) {
         // [tool name(args) → outcome] — the same verdict the block itself carries, so the two can never disagree.
         let line = crate::exchange_leg::call_line(tool);
         html.push_str(&format!("<p>{}</p>\n", esc(&line)));
@@ -436,14 +476,6 @@ impl Page {
             open: None,
             streamed_raw: None,
         }
-    }
-
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    pub fn path(&self) -> PathBuf {
-        self.dir.join(&self.name)
     }
 
     /// The page as the log names it.
@@ -511,20 +543,20 @@ impl Page {
     /// The call is over: rewrite its section whole from the finished call — the
     /// streamed fragment is replaced, not repeated — and return the verdict lines.
     pub fn complete(&mut self, call: &Call) -> Vec<String> {
+        let began = self.open.is_some();
         if let Some(open) = self.open.take() {
             self.streamed_raw = None;
             self.sections[open] = section_html(open + 1, call);
             self.write();
         }
-        log_lines(call)
-    }
-
-    /// Write the page.
-    pub fn flush(&mut self) -> Option<String> {
-        if self.sections.is_empty() {
-            return None;
+        // The size that went out was said when the request opened ([`Page::begin`]); said again here, every request
+        // put it in the log twice.
+        let lines = log_lines(call);
+        if began {
+            lines.into_iter().skip(1).collect()
+        } else {
+            lines
         }
-        write_page(&self.dir, &self.name, &self.sections).err()
     }
 
     /// Rewrite the page.
@@ -543,11 +575,6 @@ impl RunLog {
     /// No run open yet: nothing recorded, nothing on disk.
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Whether a page is currently open for this run.
-    pub fn is_open(&self) -> bool {
-        self.page.is_some()
     }
 
     /// The open page's project-relative name — what the log line points at.

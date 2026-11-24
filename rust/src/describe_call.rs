@@ -27,17 +27,21 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
     let tasks = project
         .sources
         .iter()
-        .filter(|source| source.footage)
+        // The row's place among ALL the project's rows, as the frames stage numbers it: the clock helpers
+        // (`describe_scale::clock_start`, `alongside`) read it so (first rewrite: counted among footage rows only, so a
+        // microphone listed before a camera put the camera on the microphone's clock).
         .enumerate()
-        .map(|(index, source)| crate::run_stages::Task {
-            label: format!(
-                "describing {}",
-                crate::audio_task::source_lane(&source.path)
-            ),
-            program: crate::run_stages::VISION_TASK.to_string(),
-            args: vec![source.path.clone(), index.to_string()],
-            already_done: false,
-            session: None,
+        // A clip from elsewhere is not the session's picture: it is not read or described.
+        .filter(|(_, source)| source.footage && !source.clip)
+        .map(|(index, source)| {
+            crate::run_stages::Task::run_it(
+                &format!(
+                    "describing {}",
+                    crate::audio_task::source_lane(&source.path)
+                ),
+                crate::run_stages::VISION_TASK,
+                vec![source.path.clone(), index.to_string()],
+            )
         })
         .collect();
     crate::run_stages::Stage {
@@ -48,19 +52,6 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
         kind: "chunk",
         tasks,
     }
-}
-
-/// The stage's work for one footage source: choose the frames F1.6 extracted, chunk them at four, ask once per chunk.
-/// [`run_task`] resolves the tree and settings folder from the environment and hands them here, so tests avoid the process cwd.
-pub fn stage_chunk(
-    tree: &Tree,
-    paths: &Paths,
-    conf: &settings::Conf,
-    lane: &str,
-    source_index: Option<usize>,
-    log: &mut impl FnMut(&str),
-) -> Result<usize, String> {
-    stage_chunk_reached(tree, paths, conf, lane, source_index, log, &mut |_, _| {})
 }
 
 /// How many requests describing the row `task` takes; the walk counts the stage's total from it.
@@ -256,10 +247,8 @@ fn replayed_chunk(
     let cached = describe::cached_reply(tree, stored.key)?;
     crate::request_timing::record_cached(tree, cache_row(stored.model));
     Some(
-        apply_and_write(tree, lane, batch, interval, history, &cached).map(|missing| ChunkAnswer {
-            cached: true,
-            missing,
-        }),
+        apply_and_write(tree, lane, batch, interval, history, &cached)
+            .map(|_| ChunkAnswer { cached: true }),
     )
 }
 
@@ -284,10 +273,7 @@ fn resume_answer(
         match replayed_chunk(tree, stored, lane, batch, interval, history) {
             Some(answered) => answered,
             // Nothing is re-asked: the work is on disk.
-            None => Ok(ChunkAnswer {
-                cached: true,
-                missing: 0,
-            }),
+            None => Ok(ChunkAnswer { cached: true }),
         },
     )
 }
@@ -296,8 +282,6 @@ fn resume_answer(
 pub struct ChunkAnswer {
     /// The reply came from `cache/llm/describe/` and cost no wire.
     pub cached: bool,
-    /// Frames still without an EVENT after every attempt: empty is the normal answer.
-    pub missing: usize,
 }
 
 /// One chunk of frames through the vision job: message, cache, dial, tool answers, and the two files written.
@@ -373,11 +357,8 @@ fn run_chunk(
     while attempt < crate::fix_transcripts::attempts() {
         if let Some(cached) = describe::cached_reply(tree, &key) {
             crate::request_timing::record_cached(tree, cache_row(&conf.model));
-            let answered = apply_and_write(tree, lane, batch, interval, &history, &cached)?;
-            return Ok(ChunkAnswer {
-                cached: true,
-                missing: answered,
-            });
+            apply_and_write(tree, lane, batch, interval, &history, &cached)?;
+            return Ok(ChunkAnswer { cached: true });
         }
         let text = match ask(
             tree,
@@ -409,12 +390,9 @@ fn run_chunk(
             .iter()
             .any(|(name, _)| name == "record_event" || name == "set_state");
         if reply.tool_calls.is_empty() || (!records && !reply.content.trim().is_empty()) {
-            let answered = apply_and_write(tree, lane, batch, interval, &history, &reply.content)?;
+            apply_and_write(tree, lane, batch, interval, &history, &reply.content)?;
             describe::store_reply(tree, &key, &reply.content)?;
-            return Ok(ChunkAnswer {
-                cached: false,
-                missing: answered,
-            });
+            return Ok(ChunkAnswer { cached: false });
         }
         let calls: Vec<(String, serde_json::Value)> = describe::prose_calls(&reply.content, batch)
             .into_iter()
@@ -483,12 +461,9 @@ fn run_chunk(
         let (calls, answered) = (&kept, &kept_answers);
         let text = serde_json::to_string(&with_results(calls, answered))
             .map_err(|why| format!("tool answer: {why}"))?;
-        let answered = write_batch(tree, lane, batch, interval, &history, &held);
+        write_batch(tree, lane, batch, interval, &history, &held)?;
         describe::store_reply(tree, &key, &text)?;
-        return Ok(ChunkAnswer {
-            cached: false,
-            missing: answered,
-        });
+        return Ok(ChunkAnswer { cached: false });
     }
     // Out of attempts: the chunk is written with what was recorded and the rest stands in ("same", the cold first frame's
     // own line), said once, and Prepare goes on. One chunk of three frames failed a two-hour Prepare (11-scaling,
@@ -502,12 +477,9 @@ fn run_chunk(
         .iter()
         .filter(|gap| gap.reason != MissingReason::FirstFrameWithNoHistory)
         .count();
-    write_batch(tree, lane, batch, interval, &history, &held);
+    write_batch(tree, lane, batch, interval, &history, &held)?;
     log(&stood_in_log(lane, missing, batch.len(), start));
-    Ok(ChunkAnswer {
-        cached: false,
-        missing,
-    })
+    Ok(ChunkAnswer { cached: false })
 }
 
 /// What a chunk the model never answered whole says: how many of its frames stand in, and where.
@@ -618,25 +590,40 @@ fn ask(
     ];
     let offered: Vec<Tool> = crate::tools::offered(Job::Describe);
     // §4: thinking OFF, read from [`crate::prompts::mode_of`] so it cannot drift from the catalogue.
-    let body = llm_request::body(
-        STEP,
-        model,
-        &messages,
-        crate::prompts::mode_of(STEP),
-        Some(&offered),
-        true,
-    )?
-    .to_string();
+    let build = |tools: Option<&[Tool]>| {
+        llm_request::body(
+            STEP,
+            model,
+            &messages,
+            crate::prompts::mode_of(STEP),
+            tools,
+            true,
+        )
+        .map(|body| body.to_string())
+    };
+    build(Some(&offered))?;
     let endpoint = services::llm_endpoint(&settings::read(paths).unwrap_or_default());
     let base = crate::server_leg::base_row(Server::Llm, model, "POST", "", STEP, "describe");
+    let cancelled = crate::cancel_leg::cancel_check_now();
     // §03-shell §7 wants the exchange page even when §F1.7 S4 later finds the reply in its cache; `chat` takes the tree by value.
-    let reply = crate::llm_retry_leg::chat(
+    // §2 S5: a server that refused the `tools` field is asked without it, and the prose floor reads the answer
+    // (first rewrite: the field went out on every chunk, and every chunk failed the same way).
+    let reply = crate::llm_tool_refusal_leg::dial_honouring_refusal(
         STEP,
-        tree,
-        &base,
-        &endpoint,
-        &body,
-        &crate::cancel_leg::cancel_check_now(),
+        &endpoint.url,
+        Some(&offered),
+        &build,
+        &|body: &str| {
+            crate::llm_retry_leg::chat(
+                STEP,
+                tree,
+                &base,
+                &endpoint,
+                body,
+                &cancelled,
+                &crate::ui::window::log_line,
+            )
+        },
         &crate::ui::window::log_line,
     )?;
     Ok((reply.content_type, reply.body))
@@ -686,15 +673,30 @@ pub fn timed_words(tree: &Tree, lane: &str) -> Vec<crate::requests::Word> {
         .unwrap_or_default()
 }
 
+/// How far `other`'s own seconds sit from `lane`'s: a word at `t` in `other` is heard at `t + shift` over `lane`'s
+/// frames, both placed on the session clock as every stage places them ([`describe_scale::lane_clock`]).
+fn clock_shift(project: Option<&crate::project::Project>, lane: &str, other: &str) -> f64 {
+    if other == lane {
+        return 0.0;
+    }
+    describe_scale::lane_clock(project, other) - describe_scale::lane_clock(project, lane)
+}
+
 fn speech_in(tree: &Tree, lane: &str, from: f64, to: f64) -> Speech {
     let words = timed_words(tree, lane);
     let rate = crate::transcribe::SAMPLE_RATE as f64;
+    // A video that hears another row's sound hears it on that row's clock: its words move by the two recordings'
+    // distance on the session (first rewrite: taken on the video's own clock, so a camera started a minute after the
+    // recorder was told the words of a minute before).
+    let heard = crate::sync_sound::same_as(tree, lane).unwrap_or_else(|| lane.to_string());
+    let project = crate::project::load(tree.dir()).ok();
+    let shift = clock_shift(project.as_ref(), lane, &heard);
     let lines: Vec<crate::tools::describe::Spoken> = words
         .iter()
         .map(|word| crate::tools::describe::Spoken {
             source: lane.to_string(),
-            start: word.start_sample as f64 / rate,
-            end: word.end_sample as f64 / rate,
+            start: word.start_sample as f64 / rate + shift,
+            end: word.end_sample as f64 / rate + shift,
             text: word.word.clone(),
         })
         .collect();
@@ -848,10 +850,12 @@ fn speech_answer(tree: &Tree, lane: &str, args: &serde_json::Value) -> String {
         if crate::sync_sound::same_as(tree, &other).is_some() {
             continue;
         }
+        // Each recording's words on the asking video's clock, as the frames are.
+        let shift = clock_shift(Some(&project), lane, &other);
         for word in timed_words(tree, &other) {
             let (start, end) = (
-                word.start_sample as f64 / rate,
-                word.end_sample as f64 / rate,
+                word.start_sample as f64 / rate + shift,
+                word.end_sample as f64 / rate + shift,
             );
             if start < to && end > from {
                 hits.push((start, end, other.clone(), word.word.clone()));
@@ -897,7 +901,7 @@ fn apply_and_write(
     for (name, args) in &calls {
         describe::apply_tool(&mut held, name, args);
     }
-    Ok(write_batch(tree, lane, batch, interval, history, &held))
+    write_batch(tree, lane, batch, interval, history, &held)
 }
 
 /// One call of a stored reply: `{"0": name, "1": args, "result": …}` as [`with_results`] files it, or a bare `[name, args]` pair.
@@ -921,7 +925,7 @@ fn write_batch(
     interval: f64,
     history: &[String],
     held: &Batch,
-) -> usize {
+) -> Result<usize, String> {
     let rows = describe::events_rows(
         batch,
         held.events(),
@@ -931,13 +935,12 @@ fn write_batch(
     let missing = batch.len().saturating_sub(rows.len());
     if missing > 0 {
         // An incomplete answer leaves both files alone: a half-written `events.tsv` would read as a resumed chunk.
-        return missing;
+        return Ok(missing);
     }
-    // The STATE goes with the rows: a cleared state is itself an answer (§S6).
-    if let Err(why) = describe::write_chunk(tree, lane, &rows, held.state()) {
-        crate::ui::window::log_line(&format!(
-            "!!! [{lane}] describe: could not write this chunk's rows -- {why}"
-        ));
-    }
-    0
+    // The STATE goes with the rows: a cleared state is itself an answer (§S6). Rows that cannot be written stop the
+    // stage (first rewrite: the failure was logged and the chunk counted as described, so a full disk ended in
+    // "prepared" with holes in `events.tsv`).
+    describe::write_chunk(tree, lane, &rows, held.state())
+        .map_err(|why| format!("[{lane}] describe: could not write this chunk's rows -- {why}"))?;
+    Ok(0)
 }

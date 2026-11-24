@@ -4,11 +4,7 @@
 //! and the working directory are process-wide, so a second fixture in the same target would read whichever
 //! environment the other set last. Same fake, same door; only the script differs.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 

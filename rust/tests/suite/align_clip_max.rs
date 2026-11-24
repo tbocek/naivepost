@@ -14,8 +14,8 @@
 // time-reading helper `align::time()` is private, so each spelling is asserted through the parse that
 // uses it and converted back with `transcribe::seconds`.
 
+use crate::common::params;
 use naivepost::align;
-use naivepost::params;
 use naivepost::transcribe::{self, SAMPLE_RATE};
 use serde_json::json;
 

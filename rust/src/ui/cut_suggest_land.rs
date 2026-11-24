@@ -69,15 +69,29 @@ fn press_model(window: &adw::ApplicationWindow) -> String {
     };
     open_run();
     let held = window.clone();
+    // The breaths at the joins are read off the whole voice tracks, so on the worker too (first rewrite: on the
+    // window thread as the cut landed, which froze the page for as long as the recordings took to read).
+    let inserts = inserts_of(&parts.cut);
+    let project = parts.project.clone();
+    let breath_tree = tree.clone();
     crate::ui::background::run(
         "suggest",
-        move || crate::ui::cut_suggest_model_run::ask_on_worker(tree, parts),
-        move |made| land_model(&held, made),
+        move || {
+            let mut made = crate::ui::cut_suggest_model_run::ask_on_worker(tree, parts);
+            let mut lines = Vec::new();
+            if made.wrote {
+                let (applied, logs) = breathed(&breath_tree, &project, &made.applied, &inserts);
+                made.applied = applied;
+                lines = logs;
+            }
+            (made, lines)
+        },
+        move |(made, lines)| land_model(&held, made, &lines),
     );
     String::new()
 }
 
-fn open_run() {
+pub(crate) fn open_run() {
     let Some(bar) = WINDOW_PAGE.with(
         |WindowPage {
              window_bar: bars, ..
@@ -106,25 +120,46 @@ fn open_run() {
 }
 
 /// The model answered: land what it proposed, then hand the passes after the cut to a worker.
-fn land_model(window: &adw::ApplicationWindow, made: crate::ui::cut_suggest_model_run::Landed) {
+fn land_model(
+    window: &adw::ApplicationWindow,
+    made: crate::ui::cut_suggest_model_run::Landed,
+    breath_lines: &[String],
+) {
+    // ⏹ outranks whatever the call came back with: the run was stopped, nothing failed.
+    if crate::cancel_leg::cancelled() {
+        end_run(window, crate::ui::cut_suggest_model_run::STOPPED);
+        return;
+    }
     if !made.wrote {
-        // Nothing landed: §S2 S6's "no valid cut after 3 attempts", or a refusal. The cut on screen
-        // stands exactly as it was, because a failed suggestion has no claim on it.
+        // Nothing landed: §S2 S6's "no valid cut after 3 attempts", a server that gave no answer, or a refusal. The
+        // cut on screen stands exactly as it was, because a failed suggestion has no claim on it.
         end_run(window, &made.said);
         return;
     }
-    if crate::cancel_leg::cancelled() {
-        end_run(window, "stopped \u{2014} the cut stands as it was");
-        return;
+    for line in breath_lines {
+        crate::ui::window::log_line(line);
     }
-    land(window, &made.applied);
+    land_as_is(window, &made.applied);
     // §S2b's `M2` node: the cut landed, so now the passes that work over a cut are asked.
     let inputs = crate::ui::window::pass_inputs();
     if nothing_after(&inputs) || crate::cancel_leg::cancelled() {
         end_run(window, &made.said);
         return;
     }
+    walk_passes(window, inputs, made.said);
+}
+
+/// 05 F2.14 "Where it runs": the passes asked on a worker over the cut on screen, which a suggestion just landed as;
+/// each lands as what it did onto the cut on screen then, so an edit made while they ran stands, and nothing lands
+/// once that suggestion was taken back. The run closes with `said`, or with why something was not placed.
+fn walk_passes(
+    window: &adw::ApplicationWindow,
+    inputs: crate::ui::window::PassInputs,
+    said: String,
+) {
     let cut_ = crate::ui::window::newest_review_cut();
+    let over = cut_.clone();
+    let mark = crate::ui::window::cut_history(window).borrow().mark();
     let held = window.clone();
     crate::ui::background::run(
         "suggest passes",
@@ -132,37 +167,30 @@ fn land_model(window: &adw::ApplicationWindow, made: crate::ui::cut_suggest_mode
             crate::cut_suggest_passes::walk_after_cut(&inputs, &cut_, crate::ui::window::log_line)
         },
         move |outs| {
-            for line in crate::cut_suggest_passes::land_after_cut(&held, &outs) {
-                crate::ui::window::log_line(&line);
+            let landed = crate::cut_suggest_passes::land_after_cut(&held, &over, mark, &outs);
+            for line in &landed.lines {
+                crate::ui::window::log_line(line);
             }
-            end_run(&held, &made.said);
+            end_run(&held, landed.refused.as_deref().unwrap_or(&said));
         },
     );
 }
 
 /// F2.14 S2a (2026-11-20): the words cut landed; the passes the policy switches on are asked over it, on a worker, as
 /// after the model's cut ([`land_model`]). None on: nothing is asked and no run opens.
+/// The words press opened its run before it read the recordings, so this closes it when nothing follows.
 pub(crate) fn passes_after_words(window: &adw::ApplicationWindow, said: &str) {
     let inputs = crate::ui::window::pass_inputs();
     if nothing_after(&inputs) || crate::cancel_leg::cancelled() {
+        end_run(window, said);
         return;
     }
-    open_run();
-    let cut_ = crate::ui::window::newest_review_cut();
-    let held = window.clone();
-    let said = said.to_string();
-    crate::ui::background::run(
-        "suggest passes",
-        move || {
-            crate::cut_suggest_passes::walk_after_cut(&inputs, &cut_, crate::ui::window::log_line)
-        },
-        move |outs| {
-            for line in crate::cut_suggest_passes::land_after_cut(&held, &outs) {
-                crate::ui::window::log_line(&line);
-            }
-            end_run(&held, &said);
-        },
-    );
+    walk_passes(window, inputs, said.to_string());
+}
+
+/// The words press's run closes with `said` (a cut that came out empty, ⏹ while the recordings were read).
+pub(crate) fn end_words_run(window: &adw::ApplicationWindow, said: &str) {
+    end_run(window, said);
 }
 
 /// Nothing to do after the cut: no pass switched on and no camera to check for sync (05 F2.16).
@@ -280,32 +308,47 @@ fn screen_cut() -> Cut {
         .unwrap_or_default()
 }
 
-/// The cut a suggestion lands as: the walk-back's segments, the inserts it kept (hand-placed cards
-/// are nobody's to trim — §7: "Suggest replaces the footage half and the effects, keeps inserts"),
-/// and the effects as clamped against that cut.
+/// The cut a suggestion lands as: the walk-back's segments, every insert of the cut it lands onto
+/// (hand-placed cards are nobody's to trim — §7: "Suggest replaces the footage half and the effects,
+/// keeps inserts"), and the effects as clamped against that cut.
+///
+/// The inserts come from `before` alone, once each and as they stand, their row with them. The
+/// answer's `kept_inserts` are the same cards as the press read them, which `before` already holds
+/// (first rewrite: both were landed, so a re-suggest in the model's arm played every spliced card
+/// twice, and twice more with each later ▶; and §9's row was asked of the cards too, so a pasted
+/// copy of camera 2 replayed camera 1).
 pub fn suggested_cut(before: &Cut, answer: &Applied) -> Cut {
     let mut landed = before.clone();
-    // The footage half is the walk-back's own seconds.
+    // The footage half is the walk-back's own seconds, each placed on §9's row: the reply named none.
+    let rows: Vec<i32> = crate::cut_suggest_words::depended_cam_slots(before);
     let footage: Vec<Seg> = answer
         .segs
         .iter()
-        .map(|(s, e)| Seg {
-            s: *s,
-            e: *e,
-            ..Default::default()
+        .map(|(s, e)| {
+            let scene = Seg {
+                s: *s,
+                e: *e,
+                ..Default::default()
+            };
+            Seg {
+                cam: crate::effect_overlap::suggested_scene_cam_of(&scene, &rows),
+                ..scene
+            }
         })
-        .chain(answer.kept_inserts.iter().cloned())
         .collect();
     landed.segs = cut::keep_inserts(&footage, &before.segs);
-    // §9's row, asked of every landed scene — the ones this reply proposed and the hand-placed
-    // cards carried over.
-    let rows: Vec<i32> = crate::cut_suggest_words::depended_cam_slots(before);
-    for scene in landed.segs.iter_mut() {
-        scene.cam = crate::effect_overlap::suggested_scene_cam_of(scene, &rows);
-    }
     landed.fx = answer.effects.clone();
     follow_the_speaker(&mut landed);
     landed
+}
+
+/// The cards of `cut` (spliced or laid over): what a suggestion landing onto it keeps.
+pub(crate) fn inserts_of(cut: &Cut) -> Vec<Seg> {
+    cut.segs
+        .iter()
+        .filter(|seg| !seg.ins.is_empty())
+        .cloned()
+        .collect()
 }
 
 /// §F2.15: with two camera rows and Prepare's who.json, every landed scene is shown from the camera of
@@ -337,52 +380,70 @@ fn follow_the_speaker(landed: &mut Cut) {
 }
 
 /// At most one breath at each join of a suggestion (§ suggestions, [`crate::cut_breaths`]): read off the recordings
-/// the joins fall in; with no session folder the suggestion lands as it came.
-fn with_one_breath(answer: &Applied) -> Applied {
+/// the joins fall in. A join with a card in it is asked of `inserts`, the cards of the cut the suggestion lands onto.
+/// Reads whole voice tracks, so a press runs it on a worker; the lines say what moved.
+pub(crate) fn breathed(
+    tree: &crate::layout::Tree,
+    project: &crate::project::Project,
+    answer: &Applied,
+    inserts: &[Seg],
+) -> (Applied, Vec<String>) {
+    let (segs, logs) = crate::cut_breaths::apply(tree, project, &answer.segs, inserts);
+    (
+        Applied {
+            segs,
+            ..answer.clone()
+        },
+        logs,
+    )
+}
+
+/// [`breathed`] here and now, for the doors that land at once; with no session folder the suggestion lands as it came.
+fn with_one_breath(answer: &Applied, before: &Cut) -> Applied {
     let Some(Some(tree)) = session_tree() else {
         return answer.clone();
     };
     let project = crate::ui::window::session_handle().borrow().clone();
-    let (segs, logs) =
-        crate::cut_breaths::apply(&tree, &project, &answer.segs, &answer.kept_inserts);
+    let (answer, logs) = breathed(&tree, &project, answer, &inserts_of(before));
     for line in &logs {
         crate::ui::window::log_line(line);
     }
-    Applied {
-        segs,
-        ..answer.clone()
-    }
+    answer
 }
 
 /// Land the WORDS cut (§S2a): the same door as [`land`], from the plain segments a no-model cut
 /// produced.
 pub fn land_spans(window: &adw::ApplicationWindow, spans: &[(f64, f64)]) -> Cut {
-    let answer = with_one_breath(&Applied {
+    let answer = with_one_breath(&spans_answer(spans), &screen_cut());
+    land_as_is(window, &answer)
+}
+
+/// The words cut whose breaths were already taken on the worker: landed as it is.
+pub(crate) fn land_spans_as_is(window: &adw::ApplicationWindow, spans: &[(f64, f64)]) -> Cut {
+    land_as_is(window, &spans_answer(spans))
+}
+
+fn spans_answer(spans: &[(f64, f64)]) -> Applied {
+    Applied {
         segs: spans.to_vec(),
         kept_inserts: Vec::new(),
         effects: Vec::new(),
         log: Vec::new(),
-    });
-    let landed = suggested_cut(&screen_cut(), &answer);
-    // The same order `land` keeps for the model path, for the same reason: one undo step for the
-    // cut, then the base moves so Revert keeps the words cut and drops only hand edits after it.
-    if let Some(recorder) = CUT_PAGE.with(|CutPage { recorder: slot, .. }| slot.get()) {
-        recorder(window, &landed);
     }
-    if let Some(Some(tree)) = session_tree() {
-        if let Err(why) = crate::cut_save::write_cut_at(&landed, &tree) {
-            crate::ui::window_logs::say_failure(&format!("!!! could not save the cut -- {why}"));
-        }
-    }
-    landed
 }
 
 /// Land a suggestion on `window`: the cut is published through the page's own edit door, and the
 /// base moves to it in the same write, because §2 says the base IS the last suggestion. `answer` is
 /// what [`crate::suggest::apply`] produced from the model's segments.
 pub fn land(window: &adw::ApplicationWindow, answer: &Applied) -> Cut {
-    let answer = &with_one_breath(answer);
-    let landed = suggested_cut(&screen_cut(), answer);
+    let answer = with_one_breath(answer, &screen_cut());
+    land_as_is(window, &answer)
+}
+
+/// [`land`] for an answer whose breaths were already taken (on the worker that asked for it).
+fn land_as_is(window: &adw::ApplicationWindow, answer: &Applied) -> Cut {
+    let before = screen_cut();
+    let landed = suggested_cut(&before, answer);
     // The recorder first: one undo step for the suggestion, so ↶ can take the suggestion back the
     // way it takes any other edit.
     if let Some(recorder) = CUT_PAGE.with(|CutPage { recorder: slot, .. }| slot.get()) {

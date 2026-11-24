@@ -3,7 +3,7 @@
 // with ends that snap, a middle that moves and a ✕ (S2), the marks and readout that follow it (S3), and
 // what a sound selection does to the verbs (S4). Every rule is a plain function in naivepost::cut_select.
 
-use naivepost::cut::{Cut, Fx, Lane, Seg};
+use naivepost::cut::{Cut, Fx, Seg};
 use naivepost::cut_screen;
 use naivepost::cut_select as sel;
 
@@ -72,7 +72,7 @@ fn f2_6_s1_only_the_effects_lane_refuses_a_selection_and_puts_a_held_effect_down
         sel::Surface::SelectionBand,
         sel::Surface::PictureRow(0),
         sel::Surface::WaveStrip,
-        sel::Surface::Lane,
+        sel::Surface::BelowRows,
     ] {
         let band = sel::draw(surface, Some("mic"), 1.0, 4.0);
         assert!(
@@ -103,8 +103,8 @@ fn f2_6_s1_a_drag_keeps_the_surface_it_started_on() {
         "same the other way: a row drag stays on its row"
     );
     assert_eq!(
-        sel::keep_started_surface(None, sel::Surface::Lane),
-        sel::Surface::Lane,
+        sel::keep_started_surface(None, sel::Surface::BelowRows),
+        sel::Surface::BelowRows,
         "with nothing remembered yet the current surface is used"
     );
     // The kept surface keeps its scope too, which is the point of remembering it.
@@ -180,44 +180,44 @@ fn f2_6_s2_a_press_on_the_band_knows_which_part_it_lands_on() {
     );
     // A band from 100 px to 200 px at the zoom in hand.
     assert_eq!(
-        sel::part_at(94.0, 100.0, 200.0),
+        sel::part_at_reach(94.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::Start,
         "the grip's outer edge"
     );
     assert_eq!(
-        sel::part_at(106.0, 100.0, 200.0),
+        sel::part_at_reach(106.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::Start,
         "its inner edge"
     );
     assert_eq!(
-        sel::part_at(194.0, 100.0, 200.0),
+        sel::part_at_reach(194.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::End,
         "the far grip's inner edge"
     );
     assert_eq!(
-        sel::part_at(206.0, 100.0, 200.0),
+        sel::part_at_reach(206.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::End,
         "and its outer"
     );
     assert_eq!(
-        sel::part_at(150.0, 100.0, 200.0),
+        sel::part_at_reach(150.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::Middle,
         "the middle moves the band"
     );
     assert_eq!(
-        sel::part_at(93.0, 100.0, 200.0),
+        sel::part_at_reach(93.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::Outside,
         "clear left starts a new selection"
     );
     assert_eq!(
-        sel::part_at(207.0, 100.0, 200.0),
+        sel::part_at_reach(207.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::Outside,
         "and clear right does too"
     );
 
     // A band narrower than two grips: the press can only mean one thing, and it is not "move".
     assert_eq!(
-        sel::part_at(103.0, 100.0, 104.0),
+        sel::part_at_reach(103.0, 100.0, 104.0, sel::GRIP_PX),
         sel::Part::Start,
         "an end wins over the middle"
     );
@@ -248,16 +248,9 @@ fn f2_6_s2_the_marks_are_every_border_the_hand_is_aiming_at() {
         }],
         ..Default::default()
     };
-    let lanes = [Lane {
-        name: REC.into(),
-        src: "project:audio/rec.wav".into(),
-        at: 74.0,
-        off: 0.0,
-        dur: 45.0,
-    }];
-    let marks = sel::snap_marks(&cut, &lanes, 65.0);
+    let marks = sel::snap_marks(&cut, 65.0);
 
-    for wanted in [0.0, 30.0, 40.0, 70.0, 74.0, 119.0, 20.0, 65.0] {
+    for wanted in [0.0, 30.0, 40.0, 70.0, 20.0, 65.0] {
         assert!(
             marks.contains(&wanted),
             "{wanted} is a border the hand aims at: {marks:?}"
@@ -270,21 +263,6 @@ fn f2_6_s2_the_marks_are_every_border_the_hand_is_aiming_at() {
         marks.iter().filter(|m| **m == 30.0).count(),
         1,
         "a clip's end and an effect's end are one landmark"
-    );
-
-    // A separate recording writes no length: it runs for its whole file, so it has no end to snap to.
-    let open = [Lane {
-        name: REC.into(),
-        src: "project:audio/rec.wav".into(),
-        at: 74.0,
-        off: 0.0,
-        dur: 0.0,
-    }];
-    let marks = sel::snap_marks(&Cut::default(), &open, 74.0);
-    assert_eq!(
-        marks,
-        [74.0],
-        "its start is the one landmark — a file with no written length has no end"
     );
 }
 
@@ -496,12 +474,13 @@ fn f2_6_s4_the_two_floors_are_the_ones_the_catalogue_names() {
     // P.policy.minSceneSeconds — shortest stretch worth suggesting, keeping or copying.
     assert_eq!(sel::MIN_SCENE_SECONDS, 1.0);
     let scene =
-        naivepost::params::find("P.policy.minSceneSeconds").expect("the floor is catalogued");
+        crate::common::params::find("P.policy.minSceneSeconds").expect("the floor is catalogued");
     assert_eq!(scene.spelled, "1", "§10 spells it as a whole number");
     assert_eq!(scene.from, "cut_select::MIN_SCENE_SECONDS");
 
     // P.eng.minPieceSeconds — the shortest band a resize may leave.
-    let piece = naivepost::params::find("P.eng.minPieceSeconds").expect("the other floor is too");
+    let piece =
+        crate::common::params::find("P.eng.minPieceSeconds").expect("the other floor is too");
     assert_eq!(piece.spelled, "0.04");
     assert_eq!(piece.from, "cut_select::MIN_SECONDS");
 }

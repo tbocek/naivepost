@@ -43,9 +43,9 @@ pub(crate) fn visible_clips(cut_: &Cut) -> Clips {
     batch
 }
 
-/// §9 (`the caption, speed and decoration briefs name no camera or lane`): the camera rows and heard lanes the brief
-/// names once there is more than one of either to tell apart.
-pub(crate) fn rows_and_lanes(cut_: &Cut) -> (Vec<String>, Vec<String>) {
+/// §9 (`the caption, speed and decoration briefs name no camera`): the camera rows the brief names once there is
+/// more than one to tell apart.
+pub(crate) fn rows_of(cut_: &Cut) -> Vec<String> {
     let mut rows: Vec<String> = cut_
         .segs
         .iter()
@@ -54,8 +54,7 @@ pub(crate) fn rows_and_lanes(cut_: &Cut) -> (Vec<String>, Vec<String>) {
         .collect();
     rows.sort_unstable();
     rows.dedup();
-    let lanes = cut_.lanes.iter().map(|lane| lane.name.clone()).collect();
-    (rows, lanes)
+    rows
 }
 
 /// Two rounds at most, as F3.9: one rejection owes one retry, a third ask never happens. A fault, or what `over_limit`

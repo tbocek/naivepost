@@ -20,6 +20,7 @@ fn project_round_trip() {
             sound_off: false,
             sound_from: Vec::new(),
             group: String::new(),
+            clip: false,
         }],
         policy: naivepost::project::Policy {
             language: naivepost::project::Field {
@@ -129,7 +130,11 @@ fn check_four_pages(app: &adw::Application) {
 
     let names = page_names(&window);
     let text = context_label(&window);
-    assert_eq!(names, naivepost::PAGES, "page labels on screen");
+    assert_eq!(
+        names,
+        ["Prepare", "Cut", "Narrate", "Produce"],
+        "page labels on screen"
+    );
     assert!(
         text.contains("blockchain lecture"),
         "user context missing from the window: {text}"
@@ -225,7 +230,8 @@ fn labels(window: &adw::ApplicationWindow) -> Vec<String> {
 
 fn page_names(window: &adw::ApplicationWindow) -> Vec<&'static str> {
     let shown = labels(window);
-    naivepost::PAGES
+    Page::all()
+        .map(|page| page.label())
         .into_iter()
         .filter(|page| shown.iter().any(|t| t == page))
         .collect()

@@ -36,14 +36,6 @@ impl Home {
         }
     }
 
-    /// Whether the model has this decision in front of it at all.
-    pub fn model_sees_it(self) -> bool {
-        match self {
-            Self::ToolArgument | Self::ToolResult | Self::FinishAnswer => true,
-            Self::WalkBack | Self::PolicyOrPrompt => false,
-        }
-    }
-
     /// Whether the model may react to this in the same conversation.
     pub fn may_act_in_same_conversation(self) -> bool {
         matches!(self, Self::ToolResult | Self::FinishAnswer)

@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
 use gtk4 as gtk;
-use naivepost::cut::{self, Lane, Seg};
+use naivepost::cut;
 use naivepost::cut_fold;
 use naivepost::shell::Page;
 use naivepost::timeline::{self, Recording, Span};
@@ -29,10 +29,9 @@ static RAN_ALL: AtomicBool = AtomicBool::new(false);
 static RAN_SAVED: AtomicBool = AtomicBool::new(false);
 static RAN_NO_ROOM: AtomicBool = AtomicBool::new(false);
 static RAN_ROW_CROSS: AtomicBool = AtomicBool::new(false);
-static RAN_LANE_CROSS: AtomicBool = AtomicBool::new(false);
 
 /// Pixels-per-second the placeholder strip (and therefore the badges) is drawn at.
-const PPS: f64 = ui::TRACK_STRIP_PPS;
+const PPS: f64 = naivepost::cut_screen::ZOOM_AT_OPEN;
 
 /// Kept footage on camera 0.
 /// A window on the Cut tab with `seeded` as its cut and `tape` as the session's filmed recordings.
@@ -306,8 +305,11 @@ fn f2_11_s1_a_fold_is_saved_and_never_undone(app: &adw::Application) {
         "the fold survived the round trip"
     );
 
-    // An edit that DOES belong to the undo stack, then Undo: the segments go back, the fold stays.
-    ui::note_edit(&window);
+    // An edit that DOES belong to the undo stack (a trim of the second scene), then Undo: the segments go back,
+    // the fold stays.
+    let mut trimmed = ui::window::newest_review_cut();
+    trimmed.segs[1].e -= 1.0;
+    ui::record_edit(&window, &trimmed);
     let before_segs = ui::window::newest_review_cut().segs.clone();
     assert_eq!(before_segs.len(), 2);
     button(&window, "undo-button").emit_by_name::<()>("clicked", &[]);
@@ -397,99 +399,6 @@ fn f2_11_s2_the_row_cross_removes_an_emptied_bottom_row(app: &adw::Application) 
     window.close();
 }
 
-/// S2: a lane's ✕ removes ALL FOUR things the spec names in one press — the lane entry, its pin, its
-/// shift, and its pictures and sound — leaving another lane's business untouched.
-fn f2_11_s2_the_lane_cross_takes_pin_shift_pictures_and_sound(app: &adw::Application) {
-    const LANE: &str = "Second pass";
-    let mut seeded = dropped();
-    seeded.lanes = vec![
-        Lane {
-            name: LANE.to_string(),
-            src: "project:media/pass.mp4".into(),
-            at: 0.0,
-            off: 0.0,
-            dur: 30.0,
-        },
-        Lane {
-            name: "Desk mic".to_string(),
-            src: "project:media/mic.wav".into(),
-            at: 0.0,
-            off: 0.0,
-            dur: 30.0,
-        },
-    ];
-    seeded.rows.insert(LANE.to_string(), 1);
-    seeded.shift.insert(LANE.to_string(), -19.0);
-    // Its picture, its sound laid over footage, and another lane's scene.
-    seeded.segs.push(Seg {
-        s: 5.0,
-        e: 15.0,
-        ins: "project:media/pass.mp4".into(),
-        dur: 10.0,
-        ..Default::default()
-    });
-    seeded.segs.push(Seg {
-        s: 70.0,
-        e: 80.0,
-        lane: LANE.to_string(),
-        ..Default::default()
-    });
-    seeded.segs.push(Seg {
-        s: 85.0,
-        e: 95.0,
-        lane: "Desk mic".to_string(),
-        ..Default::default()
-    });
-    let window = cut_page(app, &seeded);
-
-    button(&window, &format!("lane-cross-{LANE}")).emit_by_name::<()>("clicked", &[]);
-    settle();
-    let after = ui::window::newest_review_cut();
-
-    // 1. the lane entry
-    assert!(
-        after.lanes.iter().all(|lane| lane.name != LANE),
-        "the lane is gone: {:?}",
-        after.lanes
-    );
-    // 2. its pin
-    assert!(
-        !after.rows.contains_key(LANE),
-        "its pin went with it: {:?}",
-        after.rows
-    );
-    // 3. its shift
-    assert!(
-        !after.shift.contains_key(LANE),
-        "and its shift: {:?}",
-        after.shift
-    );
-    // 4. its pictures AND its sound
-    assert!(
-        after
-            .segs
-            .iter()
-            .all(|seg| seg.ins != "project:media/pass.mp4"),
-        "its picture is off the cut"
-    );
-    assert!(
-        after.segs.iter().all(|seg| seg.lane != LANE),
-        "and its laid-over sound too"
-    );
-    // Another lane's scene survives untouched.
-    assert!(
-        after.segs.iter().any(|seg| seg.lane == "Desk mic"),
-        "the other lane keeps its scene"
-    );
-    assert_eq!(after.lanes.len(), 1, "and the other lane itself");
-    assert!(
-        status_text(&window).contains("removed the Second pass lane"),
-        "{}",
-        status_text(&window)
-    );
-    window.close();
-}
-
 fn window_round() {
     common::one_app_round(|app| {
         f2_11_s1_a_click_on_the_minus_folds_the_hole(app);
@@ -504,8 +413,6 @@ fn window_round() {
         RAN_NO_ROOM.store(true, Ordering::SeqCst);
         f2_11_s2_the_row_cross_removes_an_emptied_bottom_row(app);
         RAN_ROW_CROSS.store(true, Ordering::SeqCst);
-        f2_11_s2_the_lane_cross_takes_pin_shift_pictures_and_sound(app);
-        RAN_LANE_CROSS.store(true, Ordering::SeqCst);
     });
 }
 
@@ -542,9 +449,5 @@ fn f2_11_wire_the_fold_and_row_widgets_reach_the_rules_through_real_clicks() {
     assert!(
         RAN_ROW_CROSS.load(Ordering::SeqCst),
         "the row-cross check never ran"
-    );
-    assert!(
-        RAN_LANE_CROSS.load(Ordering::SeqCst),
-        "the lane-cross check never ran"
     );
 }

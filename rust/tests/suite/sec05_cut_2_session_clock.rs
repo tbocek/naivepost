@@ -104,34 +104,23 @@ fn check_a_shift_moves_the_coordinates() {
         "the raw box rule knows nothing about shifts \u{2014} that is the point"
     );
 
-    // The page's own answer: the same list with the corrections applied, as `cut_tracks` paints it.
-    let moved = ui::cut_tracks::clip_boxes_shifted(
-        &cut_with(Some(-19.0)).segs,
-        &cut_with(Some(-19.0)).shift,
-        PPS,
-    );
-    let want = cut_with(Some(-19.0))
-        .segs
-        .iter()
-        .map(|seg| {
-            timeline::session_at(
-                seg.s,
-                0.0,
-                0.0,
-                timeline::shift_of(&cut_with(Some(-19.0)), "cam0"),
-            ) * PPS
-        })
-        .collect::<Vec<_>>();
-    let got = moved.iter().map(|b| b.x).collect::<Vec<_>>();
-    assert_eq!(got, want, "each clip sits where session_at put it");
+    // The page's own answer: the boxes as `cut_tracks` paints them (`band_boxes`), the corrections applied.
+    let painted = |cut: &cut::Cut| {
+        ui::cut_tracks::band_boxes(&crate::common::band_scene(
+            cut.segs.clone(),
+            cut.shift.clone(),
+            PPS,
+        ))
+    };
+    let (plain, moved) = (painted(&cut_with(None)), painted(&cut_with(Some(-19.0))));
     assert!(
-        (moved[0].x - flat[0].x - 19.0 * PPS).abs() < 1e-9,
+        (moved[0].0 - plain[0].0 - 19.0 * PPS).abs() < 1e-9,
         "a shift of -19 s puts the material 19 s later on the session clock, so the clip moves 76 px right: {} -> {}",
-        flat[0].x,
-        moved[0].x
+        plain[0].0,
+        moved[0].0
     );
     // Widths survive a slide: the clip is the same length wherever it sits.
-    assert_eq!(flat[0].w, moved[0].w, "a slide changes place, not length");
+    assert_eq!(plain[0].1, moved[0].1, "a slide changes place, not length");
     RAN_SHIFTED.store(true, Ordering::SeqCst);
 }
 

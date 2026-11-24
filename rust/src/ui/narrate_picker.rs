@@ -111,10 +111,15 @@ pub(crate) fn follow(
     // position to the model's rows, so a dropdown with rows cannot hold "nothing chosen" — the only thing
     // that spells it is an empty list, which also means nothing can be picked while the stored voice is
     // missing (row 0 would read "no audio" while the page still speaks the vanished voice).
-    let offered: Vec<String> = match chosen {
-        Some(_) => options.iter().map(|option| option.label.clone()).collect(),
-        None => vec![],
-    };
+    // A stored voice that is gone is shown as its own first row, chosen, with every voice on offer under it, so one
+    // can be picked (first rewrite: the list was emptied, a dead end until the file came back).
+    let missing = missing_row(voice, chosen);
+    let mut offered: Vec<String> = Vec::new();
+    if let Some(row) = &missing {
+        offered.push(row.clone());
+    }
+    offered.extend(options.iter().map(|option| option.label.clone()));
+    let chosen = if missing.is_some() { Some(0) } else { chosen };
     // The rows are only replaced when they actually differ: `set_model` resets the dropdown's own
     // selection, and a refresh that changes nothing must not silently move the shown row.
     let same = picker.model().is_some_and(|model| {
@@ -155,7 +160,12 @@ pub(crate) fn follow(
     } else if let Some(row) = chosen {
         seed(&picker, row as u32);
     }
-    say_why_missing(window, voice, chosen);
+    say_why_missing(window, voice, missing.is_none().then_some(0));
+}
+
+/// The row a stored voice that is not on offer is shown as (`None` when it is on offer, or none is stored).
+pub fn missing_row(voice: &str, chosen: Option<usize>) -> Option<String> {
+    (chosen.is_none() && !voice.is_empty()).then(|| format!("{voice} \u{2014} missing"))
 }
 
 fn say_why_missing(window: &adw::ApplicationWindow, voice: &str, chosen: Option<usize>) {
@@ -213,16 +223,34 @@ pub(crate) fn wire(window: &adw::ApplicationWindow) {
         if picker.selected() == gtk::INVALID_LIST_POSITION {
             return;
         }
-        let row = picker.selected() as usize;
+        let mut row = picker.selected() as usize;
         let offered = options(s.narrators, &s.voice_files);
+        // With the stored voice missing its row stands first: that row is no pick, and the voices follow it.
+        if missing_row(
+            &s.voice,
+            crate::narrate_rules::picker_row(&offered, &s.voice),
+        )
+        .is_some()
+        {
+            if row == 0 {
+                return;
+            }
+            row -= 1;
+        }
         // Compared as ROWS, not ids: the stored "own" voice is narrator 1's row, so a row GTK settles on by
         // itself after the page loaded "own" is the same voice and no pick (an id compare pressed the seam
         // and said "voice: narrator 1's" over a page nobody had touched).
         if crate::narrate_rules::picker_row(&offered, &s.voice) == Some(row) {
             return;
         }
+        // After the dropdown's own signal, as the profile pickers do: the press repaints the page, and a repaint
+        // that swaps this picker's rows (a missing voice's row going away) frees the selection GTK is still
+        // notifying -- a GLib critical every time, and now and then a crash (2026-11-23).
         if let Some(option) = offered.get(row) {
-            crate::ui::narrate_page::press_voice(&win, &option.id.clone());
+            let (win, id) = (win.clone(), option.id.clone());
+            gtk::glib::idle_add_local_once(move || {
+                crate::ui::narrate_page::press_voice(&win, &id);
+            });
         }
     });
 }

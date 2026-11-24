@@ -2,7 +2,7 @@
 
 use crate::{
     cut::{Cut, Seg},
-    cut_fold, cut_review, cut_screen,
+    cut_review, cut_screen,
     preview::{self, Player},
 };
 
@@ -197,21 +197,13 @@ pub fn preload_ahead(segs: &[Seg], t: f64) -> Option<f64> {
     preview::preload_target(&kept_runs(segs), t)
 }
 
-pub const PRELOAD_ARM_GAP_MS: u64 = (preview::PRELOAD_LEAD_SECONDS * 1000.0) as u64;
-
 /// Whether an arm is worth a process at all: there is a jump to arm for, and its second is not the one the
 /// slot already holds. A plain function so the rule is testable without a player.
 ///
-/// `since_last_arm_ms` is accepted for the record and not consulted. First rewrite refused a NEW second for
-/// `PRELOAD_ARM_GAP_MS` after the last arm — meant to stop one jump being rebuilt every tick, which the held-second
-/// test already stops — and with clips shorter than the lead the next jump was armed milliseconds before it came, or
-/// never: the join reloaded, which is the stall the spare exists to remove.
-pub fn worth_arming(
-    since_last_arm_ms: Option<u64>,
-    armed_held: Option<f64>,
-    wants: Option<f64>,
-) -> bool {
-    let _ = since_last_arm_ms;
+/// First rewrite also refused a NEW second for a gap after the last arm — meant to stop one jump being rebuilt every
+/// tick, which the held-second test already stops — and with clips shorter than the lead the next jump was armed
+/// milliseconds before it came, or never: the join reloaded, which is the stall the spare exists to remove.
+pub fn worth_arming(armed_held: Option<f64>, wants: Option<f64>) -> bool {
     let Some(at) = wants else { return false };
     armed_held != Some(at)
 }
@@ -229,6 +221,22 @@ pub fn cut_time(segs: &[Seg], session_t: f64) -> Option<f64> {
     None
 }
 
+/// [`cut_time`] the other way: the session second at the cut's own second `cut_t`, inside the clip that holds it;
+/// before the cut its first second, past it its last.
+pub fn session_time(segs: &[Seg], cut_t: f64) -> f64 {
+    let mut out = 0.0;
+    let mut last = None;
+    for seg in segs.iter().filter(|seg| visible(seg)) {
+        let length = seg.e - seg.s;
+        if cut_t < out + length {
+            return seg.s + (cut_t - out).max(0.0);
+        }
+        out += length;
+        last = Some(seg.e);
+    }
+    last.unwrap_or(cut_t.max(0.0))
+}
+
 /// §D: the tooltip that explains the clock while ▶✂ runs — the number is not the session's.
 pub fn cut_clock_note() -> &'static str {
     "the clock reads the cut's own time, not the session's \u{2014} the removed stretches are not counted"
@@ -238,12 +246,11 @@ pub fn cut_clock_note() -> &'static str {
 /// because this is the module whose rule reads it; [`crate::cut_speed`] owns the rates themselves.
 pub const FLAT_RATE: f64 = 1.0;
 
+/// §06 F3.3: a stop holds the frame for its own length, the seconds the render holds it for (first rewrite: at least
+/// [`crate::cut_speed::STOP_SECONDS`], so a 0.5 s stop stood 2 s in ▶✂ and half a second in the video).
 pub fn shows_a_still(cut: &Cut, session_t: f64) -> bool {
     cut.fx.iter().any(|fx| {
-        fx.kind == "speed"
-            && fx.rate == 0.0
-            && session_t >= fx.t
-            && session_t < fx.t + fx.dur.max(crate::cut_speed::STOP_SECONDS)
+        fx.kind == "speed" && fx.rate == 0.0 && session_t >= fx.t && session_t < fx.t + fx.dur
     })
 }
 
@@ -260,10 +267,4 @@ pub fn played_rate(seg: &Seg) -> f64 {
 /// so the page reads a decision instead of hard-coding one, and so a later change of mind has a home.
 pub fn volume_applies(_seg: &Seg) -> bool {
     true
-}
-
-/// S6: the spans to draw dimmed while ▶✂ runs — the removed stretches, computed once in
-/// [`crate::cut_fold::dropped_gaps`] rather than re-derived here.
-pub fn dimmed_spans(runs: &[(f64, f64)], cut: &Cut) -> Vec<(f64, f64)> {
-    cut_fold::dropped_gaps(runs, &cut.segs)
 }

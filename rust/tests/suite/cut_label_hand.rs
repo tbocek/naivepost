@@ -117,7 +117,6 @@ fn f3_7_s2_the_first_mark_is_unnamed_and_two_seconds_wide() {
         (at.stay, at.rate, at.snd.as_str(), at.gain),
         (false, 0.0, "", 0.0)
     );
-    assert_eq!(at.lane, "", "an unnamed mark owns no lane either");
 
     // The refusal marks nothing.
     assert_eq!(fx_label::initial(Pressed::Refused), None);
@@ -200,7 +199,6 @@ fn f3_7_s4_the_name_floor_and_the_length_floor() {
         (None, None, None, None),
         "and draws no box"
     );
-    assert_eq!(ok.lane, "");
 }
 
 // --- S5: marked, drawn on the lane, never rendered ---------------------------------------------------------------------

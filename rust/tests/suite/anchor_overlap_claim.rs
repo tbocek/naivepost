@@ -14,8 +14,8 @@
 // `anchor(&[(0, 0.0, 12.0), (1, 0.0, 12.0)])` puts voice 0's block at [0,12) and voice 1's at
 // [12,24). Overlap of a claim (from,to) against a block is their intersection length, clamped at zero.
 
+use crate::common::params;
 use naivepost::diarize::{self, Anchor, Slot};
-use naivepost::params;
 
 use crate::common;
 use common::all_rows;

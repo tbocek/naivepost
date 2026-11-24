@@ -43,7 +43,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_copy_ref
     assert_eq!(
         cp::copy(None),
         cp::Take::NothingSelected(
-            "select a stretch of the pictures or of a lane first \u{2014} \u{29c9} Copy takes the selection in hand",
+            "select a stretch of the pictures or of their sound first \u{2014} \u{29c9} Copy takes the selection in hand",
         )
     );
 
@@ -89,55 +89,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_sound_co
     assert_eq!(
         cp::copied_status(&pictures),
         format!("copied {from} \u{2013} {to} (16.0 s) \u{2014} click where it goes, then \u{29c9} Paste")
-    );
-}
-
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `Lane refuses with its three sentences`: no
-/// line yet, a line nothing is running at, and a copy too short for a row. Each names the missing thing rather
-/// than failing quietly, and each is ⇲ Lane's own wording, not ⧉ Paste's.
-#[test]
-fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_lane_refusals() {
-    let filmed = [(0.0, 30.0), (40.0, 90.0)];
-    let cp::Take::Taken(hand) = cp::copy(Some(&footage(10.0, 20.0))) else {
-        panic!("ten seconds are copyable")
-    };
-
-    // No red line: the page has never been clicked, so "where the lane starts" has no answer.
-    assert_eq!(
-        cp::lane_start(None, &hand, &filmed),
-        cp::LaneStart::Refusal("click the timeline where the new lane starts first".to_string())
-    );
-    // The line stands in a hole between two recordings — nothing was filmed there.
-    assert_eq!(
-        cp::lane_start(Some(35.0), &hand, &filmed),
-        cp::LaneStart::Refusal(format!(
-            "nothing is rolling at {} any more",
-            naivepost::tools::mm_ss(35.0)
-        ))
-    );
-    // A copy barely over the floor makes a row, one under it does not.
-    // P.policy.minSceneSeconds
-    let short = cp::Hand {
-        length: 0.5,
-        ..hand.clone()
-    };
-    assert_eq!(
-        cp::lane_start(Some(45.0), &short, &filmed),
-        cp::LaneStart::Refusal("that copy is too short to be a lane of its own".to_string())
-    );
-    // Where all three are answered, the line is the start.
-    assert_eq!(
-        cp::lane_start(Some(45.0), &hand, &filmed),
-        cp::LaneStart::Start(45.0)
-    );
-    // A recording's first second is rolling; its last one is not — the run's end is exclusive.
-    assert_eq!(
-        cp::lane_start(Some(90.0), &hand, &filmed),
-        cp::LaneStart::Refusal(cp::not_rolling(90.0))
-    );
-    assert_eq!(
-        cp::lane_start(Some(40.0), &hand, &filmed),
-        cp::LaneStart::Start(40.0)
     );
 }
 
@@ -245,33 +196,31 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_a_copy_b
 /// selection drawn on a lane's sound, and a red line standing where the cut keeps nothing.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_delete_refusals() {
+    // Asked of ⌦ itself (`cut_verbs::delete_verb`), the door the key and the button press.
+    use naivepost::cut_verbs::{delete_verb, Outcome};
+    let segs = [clip(0.0, 30.0)];
     // A lane's seconds are not the pictures' seconds.
-    let audio = Scope::Sound {
-        recording: REC.into(),
-    };
     assert_eq!(
-        del::refuses(Some(&audio), Some(&clip(0.0, 30.0))),
-        Some(format!(
+        delete_verb(None, None, Some(&sound(5.0, 9.0)), Some(&segs[0]), &segs),
+        Outcome::Refused(format!(
             "\u{2326} drops footage \u{2014} the selection is {REC}'s sound"
         ))
     );
     // Nothing under the line — a removed stretch answers None through scene_at, so nothing is re-derived here.
-    let segs = [clip(0.0, 30.0)];
     assert!(del::scene_under(&segs, 45.0).is_none());
     assert_eq!(
-        del::refuses(None, del::scene_under(&segs, 45.0)),
-        Some(
-            "the playhead is not on a kept scene \u{2014} click a green one, or drag a region"
-                .to_string()
+        delete_verb(None, None, None, del::scene_under(&segs, 45.0), &segs),
+        Outcome::Refused(
+            "nothing selected \u{2014} click a kept scene, or drag a region on a track".to_string()
         )
     );
-    // A sound selection outranks a scene under the line: it was touched last and cannot be honoured.
-    assert!(del::refuses(Some(&audio), del::scene_under(&segs, 10.0)).is_some());
-
-    // Footage held, or a scene under the line: ⌦ may go ahead and says nothing.
-    let pictures = Scope::Footage { row: 0 };
-    assert_eq!(
-        del::refuses(Some(&pictures), del::scene_under(&segs, 10.0)),
-        None
-    );
+    // Footage selected, or a scene under the line: ⌦ goes ahead.
+    assert!(matches!(
+        delete_verb(None, None, Some(&footage(5.0, 9.0)), None, &segs),
+        Outcome::Applied { .. }
+    ));
+    assert!(matches!(
+        delete_verb(None, None, None, del::scene_under(&segs, 10.0), &segs),
+        Outcome::Applied { .. }
+    ));
 }

@@ -260,10 +260,10 @@ fn window_round() {
 /// scale from, so the row, the guide and the scaling cannot drift apart.
 #[test]
 fn sec_06_effects_6_parameters_used_s10_the_density_row_points_at_the_prompt_clause() {
-    let rows: Vec<naivepost::params::Param> = naivepost::params::prepare()
+    let rows: Vec<crate::common::params::Param> = crate::common::params::prepare()
         .into_iter()
-        .chain(naivepost::params::cut())
-        .chain(naivepost::params::effects())
+        .chain(crate::common::params::cut())
+        .chain(crate::common::params::effects())
         .filter(|row| row.id == "P.policy.decorationDensity")
         .collect();
     assert_eq!(

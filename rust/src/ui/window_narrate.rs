@@ -15,7 +15,6 @@ use crate::narrate_details;
 use crate::narrate_run::{
     self, JOBS, JOB_NARRATION, JOB_SPEAKING, SPEAKING_STATUS, STAGE_THINKING,
 };
-use crate::narrate_screen;
 use crate::narration::{self, Narration};
 use crate::project::Project;
 use crate::run;
@@ -202,21 +201,6 @@ pub fn set_narrate_script(reply: &[(u32, f64, &str, &str)]) {
     );
 }
 
-/// Whether a scripted narration reply is loaded, so a test can assert ▶ reads the script.
-pub fn narrate_script_loaded() -> bool {
-    !WINDOW_PAGE.with(
-        |WindowPage {
-             narrate_script: cell,
-             ..
-         }| cell.borrow().is_empty(),
-    ) || WINDOW_PAGE.with(
-        |WindowPage {
-             slow_narrate_script: cell,
-             ..
-         }| cell.borrow().is_some(),
-    )
-}
-
 /// F4.1's body for THIS window and the live session's project; both doors come through here. The run's
 /// ending is applied when its worker answers ([`run_narrate_with`]); this returns a refusal's sentence, or empty.
 pub(crate) fn run_narrate_on(window: &adw::ApplicationWindow, reply: NarrateReply) -> String {
@@ -380,19 +364,6 @@ pub(crate) fn run_narrate_with(
         return said;
     }
     ui::log_line(&plan.log);
-    // The flag belongs to this run, not the last.
-    WINDOW_PAGE.with(
-        |WindowPage {
-             narrate_pulsed: cell,
-             ..
-         }| cell.set(false),
-    );
-    WINDOW_PAGE.with(
-        |WindowPage {
-             narrate_stages: stages,
-             ..
-         }| stages.borrow_mut().clear(),
-    );
     // A fresh run has written nothing yet, so a stop during thinking names `narration`.
     WINDOW_PAGE.with(|page| page.narrate_wrote.set(false));
     // The shell's ▶ stood a pulse for the run it opened; the thinking stage overwrites that face, so stop it.
@@ -421,11 +392,25 @@ pub(crate) fn run_narrate_with(
     let captions_only = plan.captions_only;
     let on_note = {
         let window = window.clone();
+        let asked = clips.clone();
         move |note: NarrateNote| match note {
             NarrateNote::Streaming(written, of) => show_narrate_progress(&window, written, of),
             NarrateNote::Written(record, written, of) => {
                 // Whether this run's first job closed, i.e. whether lines were written before a stop (§F4.1 S7).
                 WINDOW_PAGE.with(|page| page.narrate_wrote.set(written > 0));
+                // The run writes the clips it was asked for; every other clip keeps what the page holds NOW, so a
+                // line typed while the model answered stands (first rewrite: the worker's record from the press
+                // replaced the whole narration, typing included).
+                let record = narrate_run::landed_over(
+                    &record,
+                    &crate::ui::narrate_page::read_state().entries,
+                    &asked,
+                );
+                if let Some(tree) = narrate_session_tree() {
+                    if let Err(error) = narration::save(&record, &tree) {
+                        ui::log_line(&format!("!!! could not write narration.json -- {error}"));
+                    }
+                }
                 crate::ui::narrate_page::publish_lines(record.entries.clone());
                 if let Some(held) = WINDOW_PAGE.with(
                     |WindowPage {
@@ -508,18 +493,24 @@ fn narrate_on_worker(
     voice: &str,
     note: &dyn Fn(NarrateNote),
 ) -> NarrateEnd {
+    // Nothing to write (every clip has a line, or the rest were left silent on purpose): no call, the lines there
+    // are spoken (12 §3.24; first rewrite: the model was asked about zero clips and the run ended "no usable answer").
+    if clips.is_empty() {
+        note(NarrateNote::Written(record.clone(), 0, 0));
+        return speak_record(tree, &record, &[], captions_only, voice, note);
+    }
     let written = match reply(tree, clips, &|written, of| {
         note(NarrateNote::Streaming(written, of))
     }) {
         Ok(lines) => lines,
         Err(error) => {
-            ui::log_line(&format!("!!! narrate: the call failed -- {error}"));
-            // ⏹ caught the call in flight: the ending names the stage, not a generic failure (§S7).
-            return NarrateEnd::said(if crate::cancel_leg::cancelled() {
-                narrate_run::stopped_status(JOB_NARRATION)
-            } else {
-                narrate_run::failed_status("narration")
-            });
+            // ⏹ caught the call in flight: the ending names the stage, not a generic failure (§S7), and a stop is not
+            // logged as a failed call.
+            if crate::cancel_leg::cancelled() || crate::llm_retry::stopped_call(&error) {
+                return NarrateEnd::said(narrate_run::stopped_status(JOB_NARRATION));
+            }
+            ui::log_line(&crate::tool_loop::failed_log("narrate", &error));
+            return NarrateEnd::said(narrate_run::failed_status("narration"));
         }
     };
     // ⏹ landed while the model was answering: nothing saved or spoken (§S7).
@@ -556,10 +547,24 @@ fn narrate_on_worker(
         clips.len(),
     ));
 
+    speak_record(tree, &record, &written, captions_only, voice, note)
+}
+
+/// S5 to S7 after the write: a captions-only voice ends here, else the record's lines are spoken. `written` is what
+/// this run wrote (none when nothing was asked).
+fn speak_record(
+    tree: &layout::Tree,
+    record: &Narration,
+    written: &[narrate_run::Written],
+    captions_only: bool,
+    voice: &str,
+    note: &dyn Fn(NarrateNote),
+) -> NarrateEnd {
+    let written = written.len();
     // S5: a captions-only voice stops here, but the speaking job (opened with the run) is still closed (§6).
     if captions_only {
         return NarrateEnd {
-            said: narrate_run::captions_only_done(written.len()),
+            said: narrate_run::captions_only_done(written),
             close_speaking: true,
         };
     }
@@ -586,6 +591,14 @@ fn narrate_on_worker(
     {
         ui::log_line(&format!("!!! narrate: {line}"));
     }
+    if run.not_asked > 0 {
+        ui::log_line(&match run.halted {
+            Some(narrate_speak::Halt::VoiceChanged) => {
+                narrate_speak::voice_changed_log(run.not_asked)
+            }
+            _ => narrate_speak::not_asked_log(run.not_asked),
+        });
+    }
     // ⏹ cut the pass short: the ending names the stage that stopped (§S7).
     if run.stopped {
         ui::log_line(&narrate_speak::stopped_speaking_log(&run));
@@ -597,7 +610,7 @@ fn narrate_on_worker(
     ui::log_line(&narrate_run::spoken_log(run.spoken, run.cached));
     NarrateEnd {
         said: narrate_run::Outcome::Spoken {
-            written: written.len(),
+            written,
             spoken: run.spoken,
         }
         .status(),
@@ -624,22 +637,14 @@ pub fn pull_half_typed(window: &adw::ApplicationWindow, existing: &Narration) ->
         if typed.trim().is_empty() {
             continue;
         }
-        let parsed = narrate_screen::parse_box(&typed);
+        // The one parse typing goes through (`narrate_text::apply_quietly`), so ▶ reads a box as the autosave did
+        // (first rewrite: a parser of its own here filed every caption at the bottom, a `[top]` too, and read an
+        // unknown tag such as `[Applause]` as an emotion where typing kept it as words).
         let entry = &mut record.entries[index];
-        match parsed.role {
-            narrate_screen::BoxRole::Caption => {
-                entry.pos = if parsed.tag.is_empty() {
-                    "bottom".to_string()
-                } else {
-                    parsed.tag
-                };
-                entry.emotion = String::new();
-            }
-            _ => {
-                entry.emotion = parsed.tag;
-            }
-        }
-        entry.text = parsed.body;
+        let parsed = crate::narrate_edit::parsed_text(&typed, &entry.emotion);
+        entry.text = parsed.words;
+        entry.emotion = parsed.emotion;
+        entry.pos = parsed.pos;
     }
     record.sort();
     record
@@ -659,46 +664,31 @@ pub(crate) fn set_narrate_stage(window: &adw::ApplicationWindow, stage: &str, pu
              ..
          }| cell.replace(stage.to_string()),
     );
-    WINDOW_PAGE.with(
-        |WindowPage {
-             narrate_stages: stages,
-             ..
-         }| stages.borrow_mut().push(stage.to_string()),
-    );
     let stage_queue = live_stage_queue(window);
     let fraction = stage_queue.borrow().fraction();
     let tip = stage_queue.borrow().text_and_tip().1;
     if let Some(bar) = ui::find_widget_by_name(window.upcast_ref(), "run-progress")
         .and_then(|w| w.downcast::<gtk::ProgressBar>().ok())
     {
-        let pulsed = match (pulse, live_run_handles()) {
+        match (pulse, live_run_handles()) {
             (true, Some((run_bar, _))) => {
                 // A run that painted a stage owns the needle: stop any pulse the ▶ handler left (one timer at a time, F0.1).
                 crate::ui::shell_beats::stop_pulse();
                 // `arm_pulse`'s beat must watch the SAME fraction, so hand it [`live_stage_queue`]'s (the window's).
                 let queue = live_stage_queue(window);
                 crate::ui::shell_beats::arm_pulse(&bar, &run_bar, &queue);
-                true
             }
             // No window handles or the run already closed: the fraction still goes on the bar.
             (true, None) => {
                 crate::ui::shell_beats::stop_pulse();
                 bar.set_fraction(fraction.clamp(0.0, 1.0));
-                false
             }
             (false, _) => {
                 // Take the beat down here so the bar cannot pulse once more after the count landed.
                 crate::ui::shell_beats::stop_pulse();
                 bar.set_fraction(fraction.clamp(0.0, 1.0));
-                false
             }
-        };
-        WINDOW_PAGE.with(
-            |WindowPage {
-                 narrate_pulsed: cell,
-                 ..
-             }| cell.set(pulsed || cell.get()),
-        );
+        }
         bar.set_text(Some(stage));
         bar.set_show_text(true);
         if !tip.is_empty() {
@@ -707,15 +697,30 @@ pub(crate) fn set_narrate_stage(window: &adw::ApplicationWindow, stage: &str, pu
     }
 }
 
-/// Whether the run's bar pulsed at any point, the fact §F4.1 S3 asks for and GTK cannot read back.
-/// Set by [`set_narrate_stage`] when it stands the pulse timer.
-pub fn narrate_pulsed() -> bool {
-    WINDOW_PAGE.with(
+/// The narration call's live reading ([`crate::llm_live`]) on the bar, in place of "thinking about it" while that is
+/// still the stage; the pulse is left as it is. From a worker it is carried to the window's thread first.
+pub fn live_reading(reading: crate::llm_live::Reading) {
+    if crate::ui::background::on_worker() {
+        crate::ui::background::on_window_thread(move || live_reading(reading));
+        return;
+    }
+    let Some(window) = crate::ui::window::built_window() else {
+        return;
+    };
+    let thinking = WINDOW_PAGE.with(
         |WindowPage {
-             narrate_pulsed: cell,
+             narrate_stage: cell,
              ..
-         }| cell.get(),
-    )
+         }| *cell.borrow() == STAGE_THINKING,
+    );
+    if !thinking {
+        return;
+    }
+    if let Some(bar) = ui::find_widget_by_name(window.upcast_ref(), "run-progress")
+        .and_then(|w| w.downcast::<gtk::ProgressBar>().ok())
+    {
+        bar.set_text(Some(&crate::llm_live::line(STAGE_THINKING, &reading)));
+    }
 }
 
 /// The queue this run drives the bar through: the window's own (`ui::run_queue`) when a shell is open,
@@ -752,17 +757,6 @@ pub fn narrate_stage() -> String {
              narrate_stage: cell,
              ..
          }| cell.borrow().clone(),
-    )
-}
-
-/// The stages this run put on the bar, in order, including ones a later stage painted over (so a check can
-/// see "thinking about it" came FIRST). Cleared when a run opens.
-pub fn narrate_stages() -> Vec<String> {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             narrate_stages: stages,
-             ..
-         }| stages.borrow().clone(),
     )
 }
 

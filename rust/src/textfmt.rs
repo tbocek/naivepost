@@ -194,15 +194,6 @@ pub fn event_row(start: f64, end: f64, text: &str) -> String {
     format!("{}\t{}\t{}", secs(start), secs(end), text)
 }
 
-pub fn write_events(events: &[FrameEvent], path: &Path) -> Result<(), String> {
-    let mut out = String::new();
-    for event in events {
-        out.push_str(&event_row(event.start, event.end, &event.text));
-        out.push('\n');
-    }
-    write_rows(path, &out)
-}
-
 pub fn read_events(path: &Path) -> Result<Vec<FrameEvent>, String> {
     let Some(text) = read_to_string(path)? else {
         return Ok(Vec::new());
@@ -241,8 +232,6 @@ pub fn read_events(path: &Path) -> Result<Vec<FrameEvent>, String> {
     }
     Ok(out)
 }
-
-pub const NO_MARKS: &str = "";
 
 pub fn write_retakes(marks: &[Retake], path: &Path) -> Result<(), String> {
     let mut out = String::new();

@@ -9,7 +9,7 @@ use crate::tools;
 
 // --- S1: arming -----------------------------------------------------------------------------------------------
 
-/// F3.1 S1 (`a line?` → no): ✚ Zoom's own refusal, worded apart from [`crate::cut_copy::NO_LINE_YET`], [`crate::cut_insert::NO_LINE_YET`] and [`crate::cut_copy::NO_LANE_LINE_YET`].
+/// F3.1 S1 (`a line?` → no): ✚ Zoom's own refusal, worded apart from [`crate::cut_copy::NO_LINE_YET`] and [`crate::cut_insert::NO_LINE_YET`].
 pub const NO_LINE: &str = "click a track first \u{2014} the effect needs a moment to happen at";
 
 /// F3.1 S1: what pressing ⊕ Zoom did.
@@ -57,11 +57,6 @@ pub fn arm_tail(marked: Option<(f64, f64)>) -> String {
             to - from
         ),
     }
-}
-
-/// F3.1 S1 (`same entry again disarms`; Esc too — spec/inventory/cut.md §E): whether the arm was there to lose.
-pub fn disarm(armed: bool) -> bool {
-    armed
 }
 
 // --- S2: the drag ---------------------------------------------------------------------------------------------
@@ -167,6 +162,11 @@ pub fn stays_by_default(aspect_set: bool, staying_exists: bool) -> bool {
 }
 
 /// F3.1 S3 (`then no glides`): a staying camera has nowhere to glide back to; the form greys the fade-out for that reason.
+/// S2: the sentence a box under the floor gets, one wording for both of the doors that refuse it.
+pub fn too_small() -> String {
+    format!("too small to zoom \u{2014} a box has to be at least {DRAG_MIN_PX:.0} px")
+}
+
 pub fn fades(stay: bool) -> (f64, f64) {
     if stay {
         return (0.0, 0.0);
@@ -247,6 +247,10 @@ pub fn fade_out_greyed(stay: bool) -> bool {
 /// F3.1 S4: that sentence, verbatim (spec/inventory/effects.md §A.1).
 pub const NO_WAY_BACK: &str = "A camera that stays has no way back, so no fade out.";
 
+/// F3.1 S3/S4: a staying zoom has no glide in either (S3's "then no glides"), so its Fade in is greyed too, with
+/// this reason (first rewrite: the box took an answer and the record kept 0 whatever was typed).
+pub const NO_GLIDE_IN: &str = "A camera that stays is on its frame at once, so no fade in.";
+
 /// F3.1 S4 (`Curve (Linear)`): the shapes the OTHER effects' fades travel in — one, because one is implemented there.
 pub const CURVE_CHOICES: [&str; 1] = ["Linear"];
 
@@ -307,9 +311,6 @@ pub const FADE_OUT_HELP: &str =
     "how long it takes to come back off the region again: 0 cuts straight back";
 pub const CURVE_HELP: &str =
     "the shape both fades travel in. Ease in-out starts gently, is quickest in the middle and settles; Linear goes at one speed";
-
-/// F3.1 S4: the form's footer, read off `spec/img/06-zoom.png` (§A.1 does not spell it).
-pub const FORM_FOOTER: &str = "Kept as you type \u{2014} \u{21b6} Undo takes the whole edit back.";
 
 /// F3.1 S2 → S3: the form a finished drag opens, carrying every default §S3 gives rather than a blank sheet.
 ///

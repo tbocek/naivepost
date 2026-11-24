@@ -24,7 +24,7 @@ fn tape() -> Vec<Recording> {
     }]
 }
 
-/// The starting cut: two clips with a hole at 30–40, so spliced and over cards land differently and the lane has footage to overlap.
+/// The starting cut: two clips with a hole at 30–40, so spliced and over cards land differently.
 fn seeded() -> cut::Cut {
     cut::Cut {
         segs: vec![
@@ -61,47 +61,6 @@ fn seeded_cards(dir: &Path) {
 
 fn card_path(dir: &Path, name: &str) -> std::path::PathBuf {
     dir.join("assets").join(name)
-}
-
-/// Click a radio under this window's own `insert-form` holder, as `tests/suite/insert_form_widgets.rs` does; a tree-wide name lookup can hit another window's form.
-fn pick_mode(window: &adw::ApplicationWindow, name: &str) {
-    fn find(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-        if root.widget_name() == name {
-            return Some(root.clone());
-        }
-        for child in root.observe_children().iter::<glib::Object>() {
-            let Ok(child) = child else { continue };
-            let Ok(widget) = child.downcast::<gtk::Widget>() else {
-                continue;
-            };
-            if let Some(found) = find(&widget, name) {
-                return Some(found);
-            }
-        }
-        None
-    }
-    let form = ui::window::find_widget_by_name(window.upcast_ref(), "insert-form")
-        .expect("the form holder exists");
-    let radio = find(&form, name).unwrap_or_else(|| panic!("the insert form drew no {name}"));
-    let radio = radio
-        .downcast::<gtk::CheckButton>()
-        .expect("the mode radios are radio buttons");
-    radio.set_active(true);
-}
-
-/// The card a LANE insert needs: LANE is offered only to a VIDEO-shaped file (`cut_insert::lane_offered`), so a video is written next to the SVG badges; its seconds come from the `file_seconds` the seam is handed (a snapshot must not need ffprobe).
-fn video_card(dir: &Path) -> std::path::PathBuf {
-    let assets = dir.join("assets");
-    let _ = std::fs::create_dir_all(&assets);
-    let path = assets.join("sting.mp4");
-    if !path.is_file() {
-        std::fs::write(
-            &path,
-            b"staged for the snapshot: an insert is a FILE, its bytes are never read here",
-        )
-        .expect("a card file the chooser could have returned");
-    }
-    path
 }
 
 /// A card with a sound of its own: a video with an audio stream (§S4's tick is drawn only when there is sound; `cut_insert::sound_open` refuses bare audio or a LANE). `window_insert::file_has_sound` asks ffprobe, so a stub of bytes answers "no sound".
@@ -204,20 +163,7 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
     ));
     said.push(close_form(window));
 
-    // 3. LANE: a video placed at the line, then its LANE radio — the same insert re-placed as a row of its own.
-    ui::clear_selection(window);
-    ui::set_line_position(window, LinePos { t: 34.0 });
-    said.push(ui::insert_chosen_with_length(
-        window,
-        &video_card(dir),
-        34.0,
-        Some(8.0),
-    ));
-    pick_mode(window, "insert-mode-lane");
-    said.push(status(window));
-    said.push(close_form(window));
-
-    // 4. §5's own length: a card asked with no length opens at its last moving moment (1.6 s), and one ↶ takes the
+    // 3. §5's own length: a card asked with no length opens at its last moving moment (1.6 s), and one ↶ takes the
     // whole visit back, placement included.
     ui::set_line_position(window, LinePos { t: 15.0 });
     let timed = ui::insert_chosen_with_length(window, &timed_card(dir), 15.0, None);
@@ -230,7 +176,7 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
     said.push(close_form(window));
     said.push(ui::press_undo(window));
 
-    // 5. §S4's sound tick: a video that brings a sound, placed in the second clip; its form stays open for the shot.
+    // 4. §S4's sound tick: a video that brings a sound, placed in the second clip; its form stays open for the shot.
     ui::set_line_position(window, LinePos { t: 60.0 });
     let stung = ui::insert_chosen_with_length(window, &sound_card(dir), 60.0, Some(3.0));
     let tick_drawn =
@@ -243,7 +189,7 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
     said.push(format!("{stung}; sound tick drawn"));
     let status_after = status(window);
 
-    // 6. The last word in the log: S1's refusal with no line and no selection (the form stays as it is).
+    // 5. The last word in the log: S1's refusal with no line and no selection (the form stays as it is).
     ui::note_place(false);
     ui::clear_selection(window);
     said.push(ui::press_insert(window));
@@ -274,19 +220,15 @@ fn find_form_entry(window: &adw::ApplicationWindow, name: &str) -> gtk::Entry {
         .expect("the seconds entry is an entry")
 }
 
-/// The band's arithmetic behind the shot, for the log line: lanes after the LANE insert and the video's new length.
+/// The band's arithmetic behind the shot, for the log line: the segments and the video's new length.
 pub fn describe() -> String {
     let held = cut::Cut {
         segs: ui::review_cut_segs(),
-        lanes: ui::review_lanes(),
         ..Default::default()
     };
-    let lane_names: Vec<&str> = held.lanes.iter().map(|lane| lane.name.as_str()).collect();
     format!(
-        "{} segs, {} lane(s) [{}], {} s of video",
+        "{} segs, {} s of video",
         held.segs.len(),
-        held.lanes.len(),
-        lane_names.join(", "),
         cut_screen::cut_seconds(&held).round(),
     )
 }

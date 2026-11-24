@@ -77,32 +77,27 @@ fn f2_8_s1_a_start_stops_at_a_seconds_worth_the_previous_clip_and_the_recordings
 /// F2.8 (Trim and move) S1: a drag that lands back on the border is not an edit, so it costs no Undo step.
 #[test]
 fn f2_8_s1_a_drag_back_to_the_border_is_not_an_edit() {
+    // An edit is a border the clamp moves (`cut_trim::clamp_edge`, the press's own); one left where it stood
+    // changes no cut, and the history takes no step for an unchanged cut.
+    let moves = |segs: &[Seg], t: f64| {
+        trim::clamp_edge(segs, 1, trim::Border::End, t, 0.0, 100.0) != segs[1].e
+    };
     let segs = neighbours();
-    assert!(
-        !trim::trims(&segs, 1, trim::Border::End, 30.0, 0.0, 100.0),
-        "the value it already has"
-    );
+    assert!(!moves(&segs, 30.0), "the value it already has");
     // Past the next clip's start the wall holds at 40, which is a different second from this clip's own end —
     // an edit that costs an Undo step even though the pointer went further than the cut allowed.
     assert!(
-        trim::trims(&segs, 1, trim::Border::End, 42.0, 0.0, 100.0),
+        moves(&segs, 42.0),
         "a drag stopped by the wall still moved the border"
     );
     // The floor is start + 1 s = 11, and a border already sitting on its own floor cannot be trimmed down:
     // the clamp answers the value it holds, so nothing is written and nothing is undone.
     let on_the_floor = vec![clip(0.0, 9.5), clip(10.0, 11.0), clip(40.0, 70.0)];
     assert!(
-        !trim::trims(&on_the_floor, 1, trim::Border::End, 5.0, 0.0, 100.0),
+        !moves(&on_the_floor, 5.0),
         "a drag onto the floor that is already there"
     );
-    assert!(
-        trim::trims(&segs, 1, trim::Border::End, 32.0, 0.0, 100.0),
-        "one that moves is an edit"
-    );
-    assert!(
-        !trim::trims(&[], 4, trim::Border::Start, 12.0, 0.0, 100.0),
-        "and a clip that is not there trims nothing"
-    );
+    assert!(moves(&segs, 32.0), "one that moves is an edit");
 }
 
 /// F2.8 (Trim and move) S1: the picture scrubs live, throttled — a flushing seek per mouse-move event is a
@@ -139,16 +134,11 @@ fn f2_8_s1_a_neighbour_within_004_s_joins_and_clears_the_split_border() {
             ..clip(20.02, 30.0)
         },
     ];
+    // Joined on release by the border that was dragged (`cut_trim::merge_at_border`, the press's own).
+    let joined = trim::merge_at_border(&mut segs, 0, trim::Border::End)
+        .expect("a fifth of a frame apart is touching, so the pair joins");
     assert_eq!(
-        trim::merge_pair(&segs, 0),
-        Some(1),
-        "a fifth of a frame apart is touching"
-    );
-
-    let joined = trim::merge(&mut segs, 0).expect("the pair joins");
-    assert_eq!(
-        joined,
-        (0, 1),
+        joined, 0,
         "one clip left the list, and the earlier one is still clip 1"
     );
     assert_eq!(segs.len(), 1);
@@ -170,7 +160,10 @@ fn f2_8_s1_a_neighbour_within_004_s_joins_and_clears_the_split_border() {
 
     // And joining from the later clip's side works too, keeping the earlier piece's seconds.
     let mut backwards = vec![clip(10.0, 20.0), clip(20.01, 30.0)];
-    assert_eq!(trim::merge(&mut backwards, 1), Some((1, 1)));
+    assert_eq!(
+        trim::merge_at_border(&mut backwards, 1, trim::Border::Start),
+        Some(0)
+    );
     assert_eq!((backwards[0].s, backwards[0].e), (10.0, 30.0));
 }
 
@@ -186,7 +179,7 @@ fn f2_8_s1_a_join_never_crosses_a_camera_or_takes_an_insert() {
         },
     ];
     assert_eq!(
-        trim::merge_pair(&other_cam, 0),
+        trim::merge_at_border(&mut other_cam.clone(), 0, trim::Border::End),
         None,
         "two cameras never become one clip"
     );
@@ -199,7 +192,7 @@ fn f2_8_s1_a_join_never_crosses_a_camera_or_takes_an_insert() {
         },
     ];
     assert_eq!(
-        trim::merge_pair(&card, 0),
+        trim::merge_at_border(&mut card.clone(), 0, trim::Border::End),
         None,
         "a card brings its own edges"
     );
@@ -215,14 +208,19 @@ fn f2_8_s1_a_join_never_crosses_a_camera_or_takes_an_insert() {
         clip(30.02, 40.0),
     ];
     assert_eq!(
-        trim::merge_pair(&held_card, 1),
+        trim::merge_at_border(&mut held_card.clone(), 1, trim::Border::End),
         None,
         "and none merges a card away"
+    );
+    assert_eq!(
+        trim::merge_at_border(&mut held_card.clone(), 1, trim::Border::Start),
+        None,
+        "from either of its borders"
     );
 
     let gap = vec![clip(10.0, 20.0), clip(20.05, 30.0)];
     assert_eq!(
-        trim::merge_pair(&gap, 0),
+        trim::merge_at_border(&mut gap.clone(), 0, trim::Border::End),
         None,
         "0.05 s apart is a hole somebody left on purpose"
     );
@@ -284,23 +282,6 @@ fn f2_4_a_held_clip_slides_along_its_recording_keeping_its_length_and_flushes() 
     assert_eq!(
         before_next, 20.0,
         "flush against the next clip as against the previous"
-    );
-}
-
-/// §7 ("one Undo per drag"): the first real move of a hold opens the step, nothing after it does.
-#[test]
-fn sec_05_cut_7_one_undo_per_drag() {
-    assert!(
-        trim::pushes_undo(true, false),
-        "the first real move opens the step"
-    );
-    assert!(
-        !trim::pushes_undo(true, true),
-        "every update after it is the same act of the hand"
-    );
-    assert!(
-        !trim::pushes_undo(false, false),
-        "and a press that has not moved pushes nothing"
     );
 }
 

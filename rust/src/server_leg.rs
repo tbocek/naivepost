@@ -1,13 +1,162 @@
 //! The wire. §02-services#1 names four servers and the API each one serves.
 
 use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use ureq::unversioned::transport::{
+    time::Duration as WireDuration, Buffers, ConnectionDetails, Connector, DefaultConnector,
+    NextTimeout, Transport,
+};
 
 use crate::request_timing::{self, Timer};
 use crate::requests::{self, Outcome, Request, Service};
 use crate::services::{self, Endpoint, Kind, Server};
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How often a request on the wire asks whether it has been let go (F0.3 S3: ⏹ reaches the call in flight). A
+/// few looks a second keep the press felt at once without spinning a core, and they cost nothing against a reply.
+pub const LET_GO_POLL: Duration = Duration::from_millis(100);
+
+/// The words a request stopped by ⏹ ends with, before or on the wire. `llm_retry` reads them as a stop rather than a
+/// server fault, and `call_dialed` files the row as `cancelled`.
+pub fn stopped_before_sending(path: &str) -> String {
+    format!("{path}: cancelled before sending")
+}
+
+/// [`stopped_before_sending`]'s twin for a request already out: waiting for its first byte or reading its reply.
+pub fn stopped_on_the_wire(path: &str) -> String {
+    format!("{path}: cancelled mid-reply")
+}
+
+/// The switch a request on the wire obeys: set it and the socket is closed within [`LET_GO_POLL`], whatever the
+/// read was waiting for, so the server sees the client go and gives its slot to the next request (§02 §1).
+#[derive(Debug, Clone, Default)]
+pub struct LetGo(Arc<AtomicBool>);
+
+impl LetGo {
+    pub fn new() -> LetGo {
+        LetGo::default()
+    }
+
+    /// Let go of the request: its next look (within [`LET_GO_POLL`]) drops the connection.
+    pub fn now(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_set(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// What a transport asks before each wait: true = drop the connection now.
+pub type Check = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// An HTTP client whose every connection asks `check` at least every [`LET_GO_POLL`] — while it waits for the reply's
+/// first byte, between the reply's reads, and before each piece of the body it sends — and closes itself the moment
+/// `check` says so. Every leg dials through one (`ureq`'s own wait blocks until the server speaks, which for an hour
+/// of audio or a thinking model is minutes).
+pub fn agent_letting_go(check: Check) -> ureq::Agent {
+    ureq::Agent::with_parts(
+        ureq::Agent::config_builder().build(),
+        DefaultConnector::new().chain(LetGoConnector(check)),
+        ureq::unversioned::resolver::DefaultResolver::default(),
+    )
+}
+
+/// The last link of the connector chain: wraps whatever transport the chain made (plain TCP, or TLS over it).
+struct LetGoConnector(Check);
+
+impl std::fmt::Debug for LetGoConnector {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("LetGoConnector")
+    }
+}
+
+impl Connector<Box<dyn Transport>> for LetGoConnector {
+    type Out = LetGoTransport;
+
+    fn connect(
+        &self,
+        _details: &ConnectionDetails,
+        chained: Option<Box<dyn Transport>>,
+    ) -> Result<Option<Self::Out>, ureq::Error> {
+        if (self.0)() {
+            return Err(let_go_error());
+        }
+        Ok(chained.map(|inner| LetGoTransport {
+            inner,
+            check: self.0.clone(),
+        }))
+    }
+}
+
+struct LetGoTransport {
+    inner: Box<dyn Transport>,
+    check: Check,
+}
+
+impl std::fmt::Debug for LetGoTransport {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("LetGoTransport")
+            .field("inner", &self.inner)
+            .finish()
+    }
+}
+
+fn let_go_error() -> ureq::Error {
+    ureq::Error::Io(std::io::Error::new(
+        std::io::ErrorKind::Interrupted,
+        "let go: the run was stopped",
+    ))
+}
+
+impl Transport for LetGoTransport {
+    fn buffers(&mut self) -> &mut dyn Buffers {
+        self.inner.buffers()
+    }
+
+    fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
+        if (self.check)() {
+            return Err(let_go_error());
+        }
+        self.inner.transmit_output(amount, timeout)
+    }
+
+    fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
+        // The wait ureq asked for, cut into looks: each slice that passes quietly is a chance to see ⏹, and only the
+        // wait's own end (when it has one) is reported as its timeout.
+        let started = Instant::now();
+        loop {
+            if (self.check)() {
+                return Err(let_go_error());
+            }
+            let left = match timeout.after {
+                WireDuration::NotHappening => None,
+                WireDuration::Exact(after) => Some(after.saturating_sub(started.elapsed())),
+            };
+            let slice = left.map_or(LET_GO_POLL, |left| left.min(LET_GO_POLL));
+            let look = NextTimeout {
+                after: WireDuration::Exact(slice.max(Duration::from_millis(1))),
+                reason: timeout.reason,
+            };
+            match self.inner.await_input(look) {
+                Err(ureq::Error::Timeout(_)) if left.is_none_or(|left| left > slice) => continue,
+                other => return other,
+            }
+        }
+    }
+
+    fn is_open(&mut self) -> bool {
+        self.inner.is_open()
+    }
+
+    fn is_tls(&self) -> bool {
+        self.inner.is_tls()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sent {
@@ -37,6 +186,12 @@ impl Sent {
 /// The error text for a leg that never got an answer.
 fn down(server: Server, url: &str, why: &str) -> String {
     format!("{} ({}) is not answering: {why}", server_label(server), url)
+}
+
+/// §09 §2 S8: whether a failure is [`down`]'s, a server no request reached, so a pass stops asking it rather than
+/// dialling the same dead address once per line.
+pub fn is_down(why: &str) -> bool {
+    why.contains(") is not answering: ")
 }
 
 fn server_label(server: Server) -> &'static str {
@@ -128,6 +283,12 @@ pub fn send_named(
 /// [`send_named`] with the §4 probe: every byte this read comes off the wire is a heartbeat's
 /// evidence, so the reader pings here rather than anywhere the event parser would have to be
 /// involved.
+///
+/// ⏹ reaches the request on the wire (F0.3 S3): the send runs on a worker of this call's own while this thread
+/// reads `cancelled` every [`LET_GO_POLL`] — while the request waits for its first byte and while its reply arrives —
+/// and on a stop lets go of the connection and answers at once, as stopped. The worker is scoped, so the body is
+/// lent rather than copied (an upload is a whole recording); it ends within one [`LET_GO_POLL`] of being let go,
+/// because its connection asks the same switch before every wait ([`agent_letting_go`]).
 fn send_pinged(
     server: Server,
     endpoint: &Endpoint,
@@ -142,11 +303,77 @@ fn send_pinged(
 ) -> Result<Sent, String> {
     // The eighth argument is §4's byte ping, which only a watched leg has.
     #![allow(clippy::too_many_arguments)]
-    if services::rides_cancel_context(kind) && cancelled() {
-        return Err(format!("{}: cancelled before sending", kind.path(job)));
+    let rides = services::rides_cancel_context(kind);
+    if rides && cancelled() {
+        return Err(stopped_before_sending(&kind.path(job)));
     }
+    let let_go = LetGo::new();
+    std::thread::scope(|scope| {
+        let (sender, answer) = std::sync::mpsc::channel();
+        let worker_let_go = let_go.clone();
+        scope.spawn(move || {
+            let sent = send_wire(
+                server,
+                endpoint,
+                kind,
+                job,
+                body,
+                filename,
+                &worker_let_go,
+                probe,
+                delta,
+                budget,
+            );
+            let _ = sender.send(sent);
+        });
+        loop {
+            match answer.recv_timeout(LET_GO_POLL) {
+                // A reply that finished in the same moment ⏹ landed still belongs to a stopped run.
+                Ok(Ok(_)) if rides && cancelled() => {
+                    return Err(stopped_on_the_wire(&kind.path(job)))
+                }
+                Ok(sent) => return sent,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(down(
+                        server,
+                        &endpoint.url,
+                        "the call ended without an answer",
+                    ))
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            if rides && cancelled() {
+                // The scope waits for the worker, which its connection lets go of within one look.
+                let_go.now();
+                return Err(stopped_on_the_wire(&kind.path(job)));
+            }
+        }
+    })
+}
 
+/// One request on the wire, start to end, obeying `let_go` at every wait. The calling thread decides WHEN to let
+/// go ([`send_pinged`], [`crate::llm_watch_leg::guarded`]); this only reads the switch.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn send_wire(
+    server: Server,
+    endpoint: &Endpoint,
+    kind: Kind,
+    job: Option<&str>,
+    body: Option<&[u8]>,
+    filename: Option<&str>,
+    let_go: &LetGo,
+    probe: Option<&crate::llm_watch_leg::Probe>,
+    delta: Option<&Delta>,
+    budget: Option<std::time::Duration>,
+) -> Result<Sent, String> {
+    if let_go.is_set() {
+        return Err(stopped_before_sending(&kind.path(job)));
+    }
     let url = format!("{}{}", endpoint.url.trim_end_matches('/'), kind.path(job));
+    let agent = {
+        let switch = let_go.clone();
+        agent_letting_go(Arc::new(move || switch.is_set()))
+    };
 
     // The timeouts come straight out of §1's table. A caller with a bound of its own (a Settings
     // row a person is watching) supplies one through [`send_budget`].
@@ -154,8 +381,8 @@ fn send_pinged(
     // Timeouts straight out of §1's table, and deliberately nothing about silence: a chat ask has
     // no whole-call ceiling (§1), and §4's silence rule is NOT the socket's business.
     let builder = match kind.method() {
-        "POST" => ureq::post(&url),
-        _ => ureq::get(&url).force_send_body(),
+        "POST" => agent.post(&url),
+        _ => agent.get(&url).force_send_body(),
     };
     let builder = builder
         .config()
@@ -195,6 +422,8 @@ fn send_pinged(
 
     let response = match response {
         Ok(response) => response,
+        // Let go of while it waited for its first byte: a stop, not a server that is not answering.
+        Err(_) if let_go.is_set() => return Err(stopped_on_the_wire(&kind.path(job))),
         Err(err) => return Err(down(server, &url, &err.to_string())),
     };
     let status = response.status().as_u16();
@@ -218,6 +447,8 @@ fn send_pinged(
     // brings answer text after reasoning text is the moment the model stopped thinking.
     let mut saw_reasoning = false;
     let mut thinking: Option<i64> = None;
+    // How far into `buf` the event lines have been read for the heartbeat's counts (§4): up to the last full line.
+    let mut counted_to = 0usize;
     let total_reads = loop {
         let mut chunk = [0u8; 8192];
         match reader.read(&mut chunk) {
@@ -232,6 +463,17 @@ fn send_pinged(
                     }
                 }
                 buf.extend_from_slice(&chunk[..n]);
+                if let Some(probe) = probe {
+                    if let Some(end) = buf[counted_to..].iter().rposition(|b| *b == b'\n') {
+                        let lines = String::from_utf8_lossy(&buf[counted_to..counted_to + end]);
+                        for line in lines.lines() {
+                            for (text, reasoning) in crate::llm_request::delta_text(line) {
+                                probe.wrote(&text, reasoning);
+                            }
+                        }
+                        counted_to += end + 1;
+                    }
+                }
                 if thinking.is_none() {
                     let fresh = String::from_utf8_lossy(&chunk[..n]);
                     if fresh.contains("reasoning_content") {
@@ -252,6 +494,9 @@ fn send_pinged(
             Err(why) => {
                 drop(reader);
                 let _ = why;
+                if let_go.is_set() {
+                    return Err(stopped_on_the_wire(&kind.path(job)));
+                }
                 return Err(down(server, &url, "the connection died mid-reply"));
             }
         }
@@ -262,8 +507,9 @@ fn send_pinged(
     // routing rule.
     let content_type = header.to_ascii_lowercase();
 
-    if cancelled() {
-        return Err(format!("{}: cancelled mid-reply", kind.path(job)));
+    // A reply that finished in the same moment ⏹ landed still belongs to a stopped run.
+    if let_go.is_set() {
+        return Err(stopped_on_the_wire(&kind.path(job)));
     }
 
     Ok(Sent {
@@ -390,20 +636,41 @@ pub fn call_dialed(
             // A watched send runs detached, so the live-reply sink crosses into it by clone,
             // exactly as the two owned strings above do.
             let delta = dial.delta.clone();
-            crate::llm_watch_leg::guarded(liveness, &probe, move || {
-                send_pinged(
-                    server,
-                    &endpoint,
-                    kind,
-                    job.as_deref(),
-                    body.as_deref(),
-                    filename.as_deref(),
-                    &cancelled_now,
-                    ping.as_deref(),
-                    delta.as_ref(),
-                    None,
-                )
-            })
+            // ⏹ and §4's give-up both end the call from the watching thread; the switch is how the detached
+            // read hears it and closes its socket rather than reading on for a client that has gone.
+            let let_go = LetGo::new();
+            let worker_let_go = let_go.clone();
+            let rides = services::rides_cancel_context(kind);
+            crate::llm_watch_leg::guarded(
+                liveness,
+                &probe,
+                &|| rides && (dial.cancelled)(),
+                &let_go,
+                move || {
+                    if rides && cancelled_now() {
+                        return Err(stopped_before_sending(&kind.path(job.as_deref())));
+                    }
+                    let sent = send_wire(
+                        server,
+                        &endpoint,
+                        kind,
+                        job.as_deref(),
+                        body.as_deref(),
+                        filename.as_deref(),
+                        &worker_let_go,
+                        ping.as_deref(),
+                        delta.as_ref(),
+                        None,
+                    );
+                    // A reply that finished in the same moment ⏹ landed still belongs to a stopped run.
+                    match sent {
+                        Ok(_) if rides && cancelled_now() => {
+                            Err(stopped_on_the_wire(&kind.path(job.as_deref())))
+                        }
+                        other => other,
+                    }
+                },
+            )
         }
         None => send_pinged(
             dial.server,
@@ -465,6 +732,9 @@ pub fn call_dialed(
     // §10's run column: the run's `llm/` page name, empty outside a run. Every call site leaves it
     // blank because only the exchange recorder knows the page, so it is stamped here instead.
     request_timing::stamp_run(&mut row);
+    // This dial's own moment: a retry rides the first try's base row, and every try said the first one's time
+    // (first rewrite).
+    row.started = requests::format_started(timer_start, local_offset_secs());
     // Written first, used after.
     let _ = requests::record(tree, &row);
     (row, result)

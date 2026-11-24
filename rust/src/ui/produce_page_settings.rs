@@ -41,9 +41,9 @@ pub(crate) fn store_setting_on(s: &mut ProduceState, row: &str, value: &str) -> 
             s.subtitles = subtitles_name(parse_subtitles(value)).to_string();
             format!("subtitles {}", s.subtitles)
         }
-        "Game audio" => {
+        "Original audio" => {
             s.game_volume = value.parse().unwrap_or(s.game_volume);
-            format!("game audio {:.2}", s.game_volume)
+            format!("original audio {:.2}", s.game_volume)
         }
         "Quality (CRF)" => {
             s.crf = value.parse().unwrap_or(s.crf);
@@ -118,10 +118,17 @@ pub fn apply_rows(
     produce_settings(&s)
 }
 
-/// The narration's game audio level, set on the Narrate page (§07 §1) and kept with the encoder settings.
+/// The narration's original-audio level, set on the Narrate page (§07 §1) and kept with the encoder settings.
 pub fn set_game_volume(value: f64) {
     mutate(|s| s.game_volume = value.clamp(0.0, 1.0));
     keep_settings();
+}
+
+/// The voice picked on the Narrate page, on the Produce page's state as Original audio is: ▶'s gate, stamp and speaking
+/// pass read it from there (first rewrite: read once when the page was wired, so the render spoke every line with the
+/// voice the project had opened with, and looked for takes that voice never made).
+pub fn set_voice(voice: &str) {
+    mutate(|s| s.voice = voice.to_string());
 }
 
 pub(crate) fn encoder_state(produce: &crate::project::Produce) -> ProduceState {
@@ -139,7 +146,7 @@ pub(crate) fn encoder_profile() -> Option<String> {
     template
         .produce
         .iter()
-        .any(|(row, _)| row != "Game audio")
+        .any(|(row, _)| row != "Original audio")
         .then_some(used.name)
 }
 
@@ -235,6 +242,21 @@ pub(crate) fn keep_record() {
     let mut merged = crate::ui::produce_snapshot::merge_publish(Some(page), &held);
     merged.own = own;
     session.borrow_mut().publish = Some(merged);
+}
+
+/// The publish record the window's session holds: what [`keep_record`] last kept.
+pub fn kept_publish() -> Option<crate::project::Publish> {
+    WINDOW_PAGE.with(
+        |WindowPage {
+             play_session: slots,
+             ..
+         }| {
+            slots
+                .borrow()
+                .last()
+                .and_then(|session| session.borrow().publish.clone())
+        },
+    )
 }
 
 /// The encoder settings kept in both places: the window's session (written whole by autosave and close) and the file.

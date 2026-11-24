@@ -8,31 +8,14 @@ use crate::tools::clips::Clips;
 
 pub use crate::cut_speed_pass::{Answer, Reply};
 
-/// F3.11 S1 (`one call over every clip · told the captions and speeds`): the whole request. Each clip's line carries
-/// what has already been decided about it — a caption means it runs at 1, a rate means the picture is already moving —
-/// because both change what a decoration should be ("never zoom past captions").
-pub fn brief(clips: &Clips, speeds: &[(u32, f64)]) -> String {
-    brief_over(clips, speeds, &[], &[])
-}
-
-pub fn brief_over(
-    clips: &Clips,
-    speeds: &[(u32, f64)],
-    rows: &[String],
-    lanes: &[String],
-) -> String {
-    brief_with(clips, speeds, rows, lanes, &[])
-}
-
 /// [`brief_over`] with each clip's notes ([`clip_notes`]) under its line: who is on screen and what is said.
 pub fn brief_with(
     clips: &Clips,
     speeds: &[(u32, f64)],
     rows: &[String],
-    lanes: &[String],
     notes: &[(u32, Vec<String>)],
 ) -> String {
-    let mut lines = crate::effect_overlap::brief_lines(rows, lanes)
+    let mut lines = crate::effect_overlap::brief_lines(rows)
         .into_iter()
         .collect::<Vec<_>>();
     lines.push(cut_captions::CLIPS_HEADER.to_string());
@@ -256,10 +239,6 @@ pub fn stop_fade(dur: f64) -> f64 {
 /// quarter rather than the speed pass's (both §F3 texts say `d/4`).
 pub fn ramp(dur: f64) -> f64 {
     cut_speed_pass::PROPOSED_RAMP_SECONDS.min(dur / 4.0)
-}
-
-pub fn defaults(kind: &str, at: f64, span: (f64, f64), gain: Option<f64>) -> Fx {
-    defaults_styled(kind, at, span, gain, &ZoomStyle::default())
 }
 
 /// [`defaults`] with a zoom's [`ZoomStyle`] applied: `closer` sets the height (1/closer, in [`CLOSER_RANGE`]),

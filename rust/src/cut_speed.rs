@@ -73,6 +73,14 @@ pub fn initial(pressed: Pressed) -> Option<Fx> {
     }
 }
 
+/// S1: the stop a press with only the line opens its form on: at the line, as a volume or a label at the line is
+/// (first rewrite: at 0:00, whatever second the line stood on).
+pub fn initial_at_line(line: f64) -> Fx {
+    let mut fx = initial(Pressed::StopAtLine).expect("a line is never refused");
+    fx.t = line.max(0.0);
+    fx
+}
+
 pub fn form_title(t: f64, dur: f64) -> String {
     format!(
         "Speed {} \u{2013} {}",
@@ -85,7 +93,7 @@ pub const RATES: [f64; 11] = [0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 4.0, 8.0, 20.
 
 pub const CUSTOM: &str = "Custom\u{2026}";
 
-pub(crate) fn short_number(value: f64) -> String {
+pub fn short_number(value: f64) -> String {
     if value == value.trunc() {
         return format!("{}", value as i64);
     }

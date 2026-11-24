@@ -18,11 +18,11 @@ Step entry: name `narrate`, label "Narrate", icon `audio-input-microphone-symbol
 
 ### A.1 Page layout
 
-Horizontal paned: left = vertical paned (top: Game audio row + preview + transport; bottom: voice picker), right = the lines column (list of per-clip rows). Split 560 px; inner split 404 px; the window's extra width goes to the lines.
+Horizontal paned: left = vertical paned (top: Original audio row + preview + transport; bottom: voice picker), right = the lines column (list of per-clip rows). Split 560 px; inner split 404 px; the window's extra width goes to the lines.
 
 ### A.2 The "Narration" tick
 
-Prototype only; the app has no such tick and ignores `no_narration`. In its place the column's top row is "Game audio:", a 0..1 slider (step 0.02). In the prototype: check button "Narration", initially on unless the project says no narration.
+Prototype only; the app has no such tick and ignores `no_narration`. In its place the column's top row is "Original audio:", a 0..1 slider (step 0.02). In the prototype: check button "Narration", initially on unless the project says no narration.
 Tooltip: "Whether this video has a narration. Unticked, ▶ writes none, the lines already written are left alone, and Produce drops the game-volume slider and the subtitle choices -- all three exist to carry a voice-over."
 Off → lines list, preview column and voice picker are greyed (not removed). Produce hides only the game-volume slider (the tooltip's mention of subtitle choices is stale). Produce treats the narration as absent (no lines laid over clips). Persisted as project field `no_narration`.
 

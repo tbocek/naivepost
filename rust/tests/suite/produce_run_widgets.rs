@@ -199,7 +199,6 @@ fn produce_window(app: &adw::Application, project: &Project, cut: &Cut) -> adw::
     // Publish the page's own state the way a flow does, so `clips` and the readouts match the cut.
     let mut state = ui::produce_page::read_state();
     state.clips = cut.segs.len();
-    state.seconds = 20.0;
     ui::produce_page::set_state(state);
     ui::produce_page::refresh(&window);
     settle();
@@ -260,11 +259,12 @@ fn stale_stamp(tree: &Tree) {
         aspect: "",
         voice: "",
         fx: &[],
-        lanes: &[],
         shape: (1920, 1080),
+        rows: &crate::common::NO_ROWS,
+        shift: &crate::common::NO_SHIFT,
+        placed: &crate::common::NO_SHIFT,
     };
-    produce_stamp::write_stamp(tree, &input.stamp_with(tree, None, 0))
-        .expect("stale stamp written");
+    produce_stamp::write_stamp(tree, &input.stamp_rolled(tree, None)).expect("stale stamp written");
 }
 
 /// The video the overwrite question is about, on disk with known bytes so a later check can see whether it
@@ -390,10 +390,12 @@ fn run_round(app: &adw::Application) {
             // The page's own gate hashes the cut's effects and beds too; a seed that left them out would
             // never match and the press would ask to overwrite instead of skipping.
             fx: &cut.fx,
-            lanes: &cut.lanes,
             shape: (1920, 1080),
+            rows: &crate::common::NO_ROWS,
+            shift: &crate::common::NO_SHIFT,
+            placed: &crate::common::NO_SHIFT,
         };
-        let hash = input.stamp_with(&tree, None, 0);
+        let hash = input.stamp_rolled(&tree, None);
         produce_stamp::write_stamp(&tree, &hash).expect("stamp written");
         // The page must hold the same settings the stamp was computed from, or the gate sees a change.
         let window = produce_window(app, &project, &cut);
@@ -433,8 +435,13 @@ fn run_round(app: &adw::Application) {
             .iter()
             .position(|l| l == flow::SKIP_LOG)
             .expect("the skip line");
+        // The refusal is said once, by the words half (§09 §2 S8: the tool loop no longer repeats an ask's failure as
+        // a `>>> upload text: …` line of its own).
         assert!(
-            logs[first..].iter().any(|l| l.starts_with(">>> youtube:")),
+            logs[first..]
+                .iter()
+                .any(|l| l
+                    .starts_with("!!! the upload text and thumbnail failed: upload text call to")),
             "a skipped encode still runs the words half: {:?}",
             &logs[first..]
         );

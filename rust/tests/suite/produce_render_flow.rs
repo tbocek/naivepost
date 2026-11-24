@@ -4,13 +4,13 @@
 //! one encode command looks like, how the clips join, when translation runs, what the mux carries, which
 //! sidecars exist per language, and when the stamp may be written.
 //!
-//! Ids cited: `P.eng.minClipSeconds` (0.5), `P.policy.gameVolume` (0.22), `P.eng.laneMinMixSeconds` (0.1),
+//! Ids cited: `P.eng.minClipSeconds` (0.5), `P.policy.gameVolume` (0.22),
 //! `P.eng.narrationMaxExtendSeconds` (4) and `tool:ffmpeg.encode` — the codec, preset and CRF arguments are
 //! ffmpeg's own numbers, which is why they are asserted as strings rather than measured.
 
 use crate::common;
 use common::entry_at as entry;
-use naivepost::cut::{Fx, Lane, Seg};
+use naivepost::cut::{Fx, Seg};
 use naivepost::produce_render as r;
 use naivepost::project::{self, Container, Produce, Subtitles};
 use naivepost::render_fx;
@@ -29,16 +29,6 @@ fn seg(s: f64, e: f64) -> Seg {
         s,
         e,
         ins: String::new(),
-        ..Default::default()
-    }
-}
-
-fn lane(name: &str, at: f64, dur: f64) -> Lane {
-    Lane {
-        name: name.to_string(),
-        src: "media/game.wav".to_string(),
-        at,
-        dur,
         ..Default::default()
     }
 }
@@ -106,9 +96,8 @@ fn f5_2_s2_captions_speak_nothing_otherwise_every_missing_line() {
         r::Speak::Missing(Vec::new())
     );
 
-    // The job line and its fraction: speaking is 1/2 of the run.
+    // The job line.
     assert_eq!(r::speaking_job_line(1, 2), "speaking 1/2");
-    assert_eq!(r::SPEAKING_FRACTION, 0.5);
     assert_eq!(
         r::synthesis_failure_log(3.4, "server down"),
         "synthesis for 3.4s: server down"
@@ -131,7 +120,7 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
     // P.eng.minClipSeconds: the shortest clip the render makes. Its row lives in §10's effects section, so it
     // is read from params::effects() — params::find only searches Prepare's rows.
     assert_eq!(cutpass::MIN_CLIP_SECONDS, 0.5);
-    let row = naivepost::params::effects()
+    let row = crate::common::params::effects()
         .into_iter()
         .find(|row| row.id == "P.eng.minClipSeconds")
         .expect("P.eng.minClipSeconds is catalogued");
@@ -155,7 +144,6 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         no_fx,
         "16:9",
         |_| true,
-        &[],
         &[],
         (1920, 1080),
         true,
@@ -181,7 +169,6 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         "source",
         |file| !file.contains("gone"),
         &[],
-        &[],
         (1920, 1080),
         true,
         naivepost::produce_render::unknown_footage,
@@ -204,7 +191,6 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         "source",
         |_| false,
         &[],
-        &[],
         (1920, 1080),
         true,
         naivepost::produce_render::unknown_footage,
@@ -220,7 +206,6 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         no_fx,
         "source",
         |_| true,
-        &[],
         &lost,
         (1920, 1080),
         true,
@@ -240,7 +225,6 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         "source",
         |_| true,
         &[],
-        &[],
         (1920, 1080),
         true,
         naivepost::produce_render::unknown_footage,
@@ -257,29 +241,11 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         "source",
         |_| true,
         &[],
-        &[],
         (1920, 1080),
         true,
         naivepost::produce_render::unknown_footage,
     );
     assert_eq!(clips[0].rate, 1.0);
-
-    // A lane the scene hears is on the clip; one it hushes is not.
-    let lanes = vec![lane("Music", 0.0, 30.0), lane("Game", 0.0, 30.0)];
-    let mut quiet = seg(0.0, 10.0);
-    quiet.quiet = vec!["Game".to_string()];
-    let (clips, _) = r::plan_clips(
-        &[quiet],
-        no_fx,
-        "source",
-        |_| true,
-        &lanes,
-        &[],
-        (1920, 1080),
-        true,
-        naivepost::produce_render::unknown_footage,
-    );
-    assert_eq!(clips[0].lanes, vec!["Music".to_string()]);
 
     assert_eq!(r::no_clip_log(), "no clip could be placed on a recording");
 }
@@ -443,17 +409,8 @@ fn f5_2_s4_subtitles_on_the_produced_clock() {
 #[test]
 fn f5_2_s7_translation_comes_after_the_encodes() {
     assert_eq!(ITEM, "f5_2");
-    // The order is written down rather than implied by a callback's position: translate sits between the
-    // join and the mux, so an encoder never idles behind the LLM gate.
-    let stages = r::stages();
-    let at = |name: &str| stages.iter().position(|(stage, _)| *stage == name).unwrap();
-    assert_eq!(at("translating"), at("joining") + 1);
-    assert_eq!(at("muxing"), at("translating") + 1);
-    assert_eq!(stages.len(), 10);
-
-    // The bar holds its fraction while the model works: after every encode, before the mux that needs it.
-    assert!((r::TRANSLATE_FRACTION - 0.94).abs() < 1e-9);
-
+    // The walk's order (the translation asked after every encode, so an encoder never idles behind the LLM
+    // gate) is read off the run's own steps and log in `produce_render_exec.rs`.
     // The log names the language and how many cues went into the request.
     assert_eq!(
         r::translate_log(7, "de"),
@@ -577,14 +534,6 @@ fn f5_2_s10_checkpoints_and_the_stamp() {
         "a failed run writes no promise"
     );
 
-    // Five checkpoints, each between subprocesses so a stop never leaves half an ffmpeg command running;
-    // the last sits before the model call because that is the one step that costs something unrecoverable.
-    let points = r::checkpoints();
-    assert_eq!(points.len(), 5);
-    assert_eq!(points[0], "after each line spoken");
-    assert_eq!(points[1], "after each clip encoded");
-    assert_eq!(*points.last().unwrap(), "before the publish model call");
-
     // How a run ends: the file with its length and weight, or one of the two lines that are not "done".
     assert_eq!(r::STAGE_DONE, "done");
     assert_eq!(
@@ -593,13 +542,6 @@ fn f5_2_s10_checkpoints_and_the_stamp() {
     );
     assert_eq!(r::failure_log(), "production failed \u{2014} see log");
     assert_eq!(r::stopped_log(), "production stopped");
-
-    // The ten steps and the five checkpoints are two different lists: the run walks one, the stop asks at
-    // the other, and a test that pinned only their lengths could not tell them apart.
-    let stages = r::stages();
-    assert_eq!(stages.len(), 10);
-    assert_eq!(stages[0].0, "scratch");
-    assert_eq!(stages[9].0, "stamp");
 }
 
 #[test]

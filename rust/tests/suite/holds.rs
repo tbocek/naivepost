@@ -123,12 +123,12 @@ fn f1_6_s7_a_recording_stutters_from_three_visible_freezes_a_minute() {
 
     assert_eq!(
         holds::stutter_log("cam1", &late, 60.0),
-        "!!! [cam1] stutters: 6 visible freeze(s), 6 a minute, up to 200 ms (the longest at 00:00) -- the frames come \
+        ">>> [cam1] stutters: 6 visible freeze(s), 6 a minute, up to 200 ms (the longest at 00:00) -- the frames come \
          late or stand too long to be filled in: record at a steady frame rate"
     );
     assert_eq!(
         holds::stutter_log("13-57-03", &three, 60.0),
-        "!!! [13-57-03] stutters: 3 visible freeze(s), 3 a minute, up to 200 ms (the longest at 00:00)"
+        ">>> [13-57-03] stutters: 3 visible freeze(s), 3 a minute, up to 200 ms (the longest at 00:00)"
     );
 }
 

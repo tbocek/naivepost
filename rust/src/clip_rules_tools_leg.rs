@@ -29,17 +29,15 @@ pub fn run_over_batch_from(
             run: tool_loop::Run {
                 messages,
                 logs: vec![crate::tools::exhausted_log(step)],
+                notes: Vec::new(),
                 outcome: tool_loop::Outcome::Finished {
                     asked_finish: false,
                 },
                 announced: Vec::new(),
             },
-            calls: Vec::new(),
             rounds: Vec::new(),
         };
     }
-    // Every call the model made, in the order it made them.
-    let mut asked: Vec<ToolCall> = Vec::new();
     // Every round as it ran: the conversation at that moment plus the answered calls.
     let mut rounds: Vec<Round> = Vec::new();
     // Whether the round now being asked is the one whose answer the caller already dialled.
@@ -51,7 +49,6 @@ pub fn run_over_batch_from(
         } else {
             ask(conversation, tools)?
         };
-        asked.extend(turn.calls.iter().cloned());
         // Remember what this round was SHOWN and what it ANSWERED.
         rounds.push(Round {
             messages: conversation.to_vec(),
@@ -67,9 +64,21 @@ pub fn run_over_batch_from(
                 .any(|call| call.name == Tool::Finish.name());
         Ok(turn)
     };
-    let run = tool_loop::run(step, messages, offered, &mut probe, |call| {
-        answer(call, batch)
-    });
+    // The round lines go to the log as each round goes. The loop's own out-of-rounds lines are left to the pass: what
+    // it placed before then stands, and "the step gets no answer from this call" would be false.
+    let exhausted = tool_loop::exhausted(step);
+    let run = tool_loop::run_saying(
+        step,
+        messages,
+        offered,
+        &mut probe,
+        |call| answer(call, batch),
+        &mut |line| {
+            if line != exhausted && !line.contains("call(s) not run") {
+                crate::ui::window::log_line(line);
+            }
+        },
+    );
     // Write each round's ANSWERED calls back into the round that made them.
     let assistants: Vec<usize> = run
         .messages
@@ -120,70 +129,41 @@ pub fn run_over_batch_from(
             .any(|call| call.name == Tool::Finish.name())
             || (round.turn.calls.is_empty() && index + 1 == last);
     }
-    Run {
-        run,
-        calls: asked,
-        rounds,
-    }
+    Run { run, rounds }
 }
 
-/// Answer a whole round's calls against the batch and return the §7 notes for them, in order — the lines a step
-/// logs so a refusal (a rate over a captioned clip, §F3.10 S2) is SAID rather than quietly dropped.
-pub fn answer_calls(calls: &[ToolCall], batch: &mut Clips) -> Vec<String> {
-    calls.iter().map(|call| call_note_of(call, batch)).collect()
+/// [`answer_calls`] for the log: every call answered against the batch, and a line only for the ones it refused, with
+/// the tool's reason. First rewrite: every call was logged as its `[tool call …]` note, the exchange page's, which the
+/// log only repeated.
+pub fn refused_calls(step: &str, calls: &[ToolCall], batch: &mut Clips) -> Vec<String> {
+    calls
+        .iter()
+        .filter_map(|call| {
+            let result = answer(call, batch);
+            let reason = serde_json::from_str::<serde_json::Value>(&result)
+                .ok()?
+                .get("error")?
+                .as_str()?
+                .to_string();
+            Some(format!(">>> {step}: {} refused -- {reason}", call.name))
+        })
+        .collect()
 }
 
-/// One answered call as §7 shows it.
-fn call_note_of(call: &ToolCall, batch: &mut Clips) -> String {
-    let mut done = call.clone();
-    done.result = answer(call, batch);
-    tool_loop::call_note(&done)
+/// The line for a pass that ran out of rounds after placing some of its work: it stands.
+pub fn out_of_rounds_log(step: &str, placed: usize) -> String {
+    format!(">>> {step}: ran out of rounds after {placed} placed -- they stand")
 }
 
 /// A finished §3.7 conversation: the loop's own record, plus the calls it saw and the rounds it ran.
 pub struct Run {
     pub run: tool_loop::Run,
-    /// Every call the model made, reads included, in the order it made them.
-    pub calls: Vec<ToolCall>,
     /// One entry per request the loop made, each holding the conversation that round was shown and its ANSWERED
     /// calls.
     pub rounds: Vec<Round>,
 }
 
-impl Run {
-    /// The model's last spoken text — the prose answer of a round that made no calls, the shape F3.9, F3.10 and
-    /// F3.11 were written against.
-    pub fn prose(&self) -> Option<String> {
-        self.run
-            .messages
-            .iter()
-            .filter(|message| message.role == "assistant")
-            .filter_map(|message| {
-                message.parts.iter().find_map(|part| match part {
-                    crate::exchanges::Part::Text(text) if !text.trim().is_empty() => {
-                        Some(text.clone())
-                    }
-                    _ => None,
-                })
-            })
-            .next_back()
-    }
-
-    /// This job's own calls only, in the order asked: a `get_frames` read is not an answer, and the passes count
-    /// what was asked for, not what was looked at.
-    pub fn job_calls(&self, job: &[Tool]) -> Vec<ToolCall> {
-        self.calls
-            .iter()
-            .filter(|call| job.iter().any(|tool| tool.name() == call.name))
-            .cloned()
-            .collect()
-    }
-
-    /// Whether the loop ended by running out of rounds (§2 S4) rather than by an answer.
-    pub fn exhausted(&self) -> bool {
-        self.run.outcome == tool_loop::Outcome::Exhausted
-    }
-}
+impl Run {}
 
 /// Answer one §3.7 call against the batch: the read first, then this job's three tools, then `finish`.
 pub fn answer(call: &ToolCall, batch: &mut Clips) -> String {
@@ -332,25 +312,6 @@ pub fn asks_for_anything(reply: &crate::llm_request::Reply) -> bool {
         .tool_calls
         .iter()
         .any(|call| call.name != Tool::Finish.name() && call.name != Tool::GetFrames.name())
-}
-
-/// The one timed row `llm_retry_leg::chat` would have written for a request an ask sent WITHOUT riding that
-/// door -- which is exactly the ask-again round: the repair leg owns how the retry is built and dialled, so it
-/// cannot also go through the patience ladder, and §09 §10 still wants the request on the record ("every request
-/// to any of them is timed and written to the project's `requests.tsv`"; a refused answer is still a request the
-/// run paid for).
-pub fn record_repair_row(
-    tree: &crate::layout::Tree,
-    mut base: crate::requests::Request,
-    went_out: std::time::Instant,
-) {
-    let sent_ms = crate::server_leg::epoch_ms();
-    let mut timer =
-        crate::request_timing::Timer::sent(sent_ms - went_out.elapsed().as_millis() as i64);
-    timer.finished(sent_ms);
-    crate::request_timing::stamp_run(&mut base);
-    let row = crate::request_timing::finish_row(&base, &timer, crate::requests::Outcome::Ok, 1);
-    let _ = crate::requests::record(tree, &row);
 }
 
 /// The batch a §3.7 ask was built about, in the shape [`Clips`] wants.

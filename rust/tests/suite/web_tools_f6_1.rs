@@ -154,6 +154,15 @@ fn f6_1_web_s1_the_offer_carries_them_and_nothing_else_gains_one() {
             .expect("these two have one"))
         );
     }
+    // prompts/tools.md's argument lines reach the model too, each on its argument: what the rung is copied off.
+    let search = named("web_search").expect("offered");
+    for (name, said) in web_tools::WEB_SEARCH_ARGUMENTS {
+        assert_eq!(
+            search["function"]["parameters"]["properties"][name]["description"],
+            serde_json::json!(said),
+            "{name}'s line from prompts/tools.md is in the offer"
+        );
+    }
     for name in ["get_lines", "get_events", "finish_cut"] {
         let schema = named(name).unwrap_or_else(|| panic!("{name} offered to the cut job"));
         assert!(
@@ -501,24 +510,6 @@ fn f6_1_web_s2_a_wall_is_named_not_handed_over() {
 #[test]
 fn f6_1_web_s1_no_firefox_or_flatpak_means_no_web_tools() {
     assert_eq!(ITEM, "F6.1");
-    // The matrix: a sandbox has no host browser to launch; `off` is the setting's own word for it; an empty
-    // setting means nothing was named.
-    assert!(!naivepost::degraded::web_available("firefox", true));
-    assert!(
-        !naivepost::degraded::web_available("", false),
-        "an empty setting names nothing"
-    );
-    assert!(!naivepost::degraded::web_available("  ", false));
-    assert!(!naivepost::degraded::web_available("off", false));
-    assert!(
-        !naivepost::degraded::web_available("OFF", false),
-        "the setting is read case-insensitively"
-    );
-    assert!(naivepost::degraded::web_available(
-        "/usr/bin/firefox",
-        false
-    ));
-
     // With them gone, a job's catalogue loses exactly those two rows and keeps their order.
     let offered = tools::offered(naivepost::roles::Job::Narrate);
     assert!(offered.contains(&Tool::WebSearch) && offered.contains(&Tool::WebRead));

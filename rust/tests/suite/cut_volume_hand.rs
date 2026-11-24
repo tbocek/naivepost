@@ -41,7 +41,6 @@ fn form(percent: f64, dur: f64, trans: f64, tout: f64) -> fx_volume::Form {
         trans,
         tout,
         curve: fx_zoom::CURVE_CHOICES[0].to_string(),
-        lane: String::new(),
     }
 }
 
@@ -136,9 +135,8 @@ fn f3_6_s2_the_first_record_is_twice_as_loud_with_quarter_second_ramps() {
     assert_close("ramps", at.trans, 0.25);
     assert_close("both ways", at.tout, 0.25);
 
-    // No box and no lane: §A.6's "No box, no drag", and an unnamed lane is what makes it ride the whole bed.
+    // No box: §A.6's "No box, no drag"; a volume rides the whole bed.
     assert_eq!((at.cx, at.cy, at.hf, at.wf), (None, None, None, None));
-    assert_eq!(at.lane, "");
     assert!(fx_record::rides_whole_bed(&at));
     // No curve chosen, so no `ease` key is written (§06#1: old files stay byte-identical).
     assert_eq!(at.ease, fx_record::LINEAR_EASE);
@@ -192,13 +190,8 @@ fn f3_6_s3_the_form() {
         fx_volume::max_percent(),
         fx_record::gain_ceiling() * 100.0,
     );
-    assert_eq!(
-        fx_volume::VOLUME_HELP,
-        "up to 1000 for a passage recorded too quietly to hear \u{2014} though a passage lifted that far brings its \
-         hiss up with it"
-    );
     assert!(
-        fx_volume::VOLUME_HELP.contains("1000"),
+        fx_volume::VOLUME_HELP_FULL.contains("up to 1000"),
         "the ceiling is stated where the field is filled in"
     );
 
@@ -208,10 +201,6 @@ fn f3_6_s3_the_form() {
         "how loud these seconds are played, against how they were recorded. 100 is untouched, 50 half as loud, 0 \
          silent, and up to 1000 for a passage recorded too quietly to hear \u{2014} though a passage lifted that far \
          brings its hiss up with it"
-    );
-    assert!(
-        fx_volume::VOLUME_HELP_FULL.ends_with(fx_volume::VOLUME_HELP),
-        "one tooltip, the longer one"
     );
 
     // Fade in: nought is explained rather than forbidden, because the ramp exists precisely because a step is a click.
@@ -349,12 +338,9 @@ fn f3_6_s4_the_floor_and_the_ceiling() {
     assert_eq!(fx_volume::apply(&glide).unwrap().ease, "Glide");
 
     // A volume writes nothing else on the record: no words (§1's table marks `text` "–" for it), no file, no camera
-    // row, and no lane so that it rides the whole bed.
+    // row.
     let fx = fx_volume::apply(&form(200.0, 4.0, 0.25, 0.25)).unwrap();
-    assert_eq!(
-        (fx.text.as_str(), fx.src.as_str(), fx.lane.as_str()),
-        ("", "", "")
-    );
+    assert_eq!((fx.text.as_str(), fx.src.as_str()), ("", ""));
     assert_eq!((fx.cx, fx.cy, fx.hf, fx.wf), (None, None, None, None));
     assert_eq!(fx.snd, "");
     assert_eq!(fx.cam, 0);

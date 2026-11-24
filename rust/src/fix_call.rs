@@ -19,6 +19,7 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
     let tasks: Vec<crate::run_stages::Task> = project
         .sources
         .iter()
+        .filter(|source| !source.clip)
         .map(|source| crate::run_stages::Task {
             label: format!("fixing {}", crate::audio_task::source_lane(&source.path)),
             program: crate::run_stages::TEXT_TASK.to_string(),
@@ -37,8 +38,6 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
                     "0".to_string()
                 },
             ],
-            already_done: false,
-            session: None,
         })
         .collect();
     crate::run_stages::Stage {
@@ -114,6 +113,7 @@ pub fn stage_chunk(
     let mut fixed: Vec<Line> = Vec::with_capacity(lines.len());
     let mut asked = 0usize;
     let mut from_cache = 0usize;
+    let mut unreached = false;
     for (index, block) in blocks.into_iter().enumerate() {
         log(&fix_transcripts::checkpoint(index + 1, total, lane));
         let (from, to) = fix_transcripts::context_window(
@@ -124,28 +124,30 @@ pub fn stage_chunk(
         // §F1.8 S3: a block is stored under its own rows so a re-run costs nothing, a block that failed every try as its ASR lines.
         let cached = fix_transcripts::cached_block(tree, &prompt, &block);
         let hit = cached.is_some();
-        WIRE_FAILED.with(|failed| failed.set(false));
         let outcome = match cached {
             Some(reply) => {
                 from_cache += 1;
                 fix_transcripts::stored_block(&block, &context, reply)?
             }
+            // The server gave this recording no answer: its later blocks are not asked of it again.
+            None if unreached => fix_transcripts::heard_block(&block),
             None => {
                 asked += 1;
                 fix_transcripts::fix_block(&block, &context, ask_for(tree, paths, conf))?
             }
         };
-        if !outcome.valid {
+        if let (Some(why), false) = (&outcome.unreached, unreached) {
+            log(&fix_transcripts::unreached_log(lane, why));
+        }
+        unreached = unreached || outcome.unreached.is_some();
+        if !outcome.valid && outcome.unreached.is_none() {
             log(&fix_transcripts::give_up_log(lane, index, total));
         }
         // Filed under the block's input whatever the outcome (including ASR text kept after all tries). An answer just read back is not rewritten; a block no answer reached (⏹, server gone) is not filed, or its raw text would replay as the answer.
-        if !hit && !WIRE_FAILED.with(std::cell::Cell::get) {
+        if !hit && outcome.unreached.is_none() {
             if let Err(err) = fix_transcripts::store_block(tree, &prompt, &block, &outcome.lines) {
                 log(&format!("!!! could not keep the fix: {err}"));
             }
-        }
-        for (n, why) in &outcome.flags {
-            log(&format!(">>> {lane} line {n}: {why}"));
         }
         fixed.extend(outcome.lines);
     }
@@ -154,10 +156,6 @@ pub fn stage_chunk(
     // the log of a 95-recording Prepare); `requests.tsv` files every cache hit.
     let _ = (asked, from_cache);
     Ok(total)
-}
-
-thread_local! {
-    static WIRE_FAILED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub fn ask_for<'a>(
@@ -197,15 +195,16 @@ pub fn ask_once(
     let endpoint = services::llm_endpoint(conf);
     let base = crate::server_leg::base_row(Server::Llm, &conf.model, "POST", "", STEP, "fix");
     // §2's row says thinking OFF: `mode_of` reads it from the prompt table so this cannot drift.
-    let body = llm_request::body(
+    let mut body = llm_request::body(
         STEP,
         &conf.model,
         &messages,
         crate::prompts::mode_of(STEP),
         None,
         true,
-    )?
-    .to_string();
+    )?;
+    body["temperature"] = serde_json::json!(fix_transcripts::FIX_TEMPERATURE);
+    let body = body.to_string();
     // A server that does not answer costs this block its fix, not the run; it is not filed, so the next run asks again.
     let sent = match crate::llm_retry_leg::chat(
         STEP,
@@ -217,10 +216,11 @@ pub fn ask_once(
         &crate::ui::window::log_line,
     ) {
         Ok(sent) => sent,
+        // §09 §2 S8: not the model's answer, so it is not refused back to it; the sentence names the model.
         Err(why) => {
-            WIRE_FAILED.with(|failed| failed.set(true));
-            return Ok(vec![Reply::Unreadable(format!(
-                "the fixer could not be asked: {why}"
+            return Ok(vec![Reply::Unreached(format!(
+                "{STEP} call to {}: {why}",
+                conf.model
             ))]);
         }
     };
@@ -242,9 +242,10 @@ pub fn ask_once(
 /// What a block is asked under besides its rows, as its cache key holds it: the fix system wording and the project's User Context. A change to either asks every block again.
 pub fn cache_prompt(paths: &Paths, context: &str) -> String {
     format!(
-        "{}\n\n{}",
+        "{}\n\n{}\ntemperature {}",
         fix_system(paths),
-        crate::prompt_assembly::without_script(context)
+        crate::prompt_assembly::without_script(context),
+        fix_transcripts::FIX_TEMPERATURE
     )
 }
 

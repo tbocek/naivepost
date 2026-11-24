@@ -14,8 +14,10 @@ use crate::settings::{self, Conf, Paths};
 use crate::tool_loop;
 use crate::tools::Tool;
 
-/// The step name on this call's rows in `requests.tsv` (§09 §10: one line per request).
-pub const STEP: &str = "youtube";
+/// The step name on this call's rows in `requests.tsv` (§09 §10: one line per request), in its log lines and on its
+/// exchange page: what Produce calls the job everywhere else ("writing the upload text and the thumbnail"), not the
+/// prompt key `youtube` (§09 §2; first rewrite: the key).
+pub const STEP: &str = "upload text";
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Collected {
@@ -138,25 +140,6 @@ pub fn messages(system: &str, brief: &str) -> Vec<Message> {
     ]
 }
 
-/// The body of one round: thinking ON (§F5.6 S2, and `prompts::THINKING_ON` lists `youtube`) and
-/// the job's tools offered.
-pub fn body(model: &str, system: &str, brief: &str) -> Result<String, String> {
-    let tools = crate::tools::offered(Job::UploadText);
-    let body = llm_request::body(
-        STEP,
-        model,
-        &messages(system, brief),
-        // §4 gives the upload text thinking ON; read from the prompt table so this and the retry
-        // path below cannot drift apart (§10 §4).
-        crate::prompts::mode_of(STEP),
-        Some(&tools),
-        // §4: every chat call is streamed; the reply is read by response content type
-        // (`llm_request::reply_from`), so a plain-JSON fake still answers correctly.
-        true,
-    )?;
-    Ok(body.to_string())
-}
-
 /// The frames this call may choose from, as produced-clock moments, plus where each clip begins.
 pub struct Frames<'a> {
     /// Every extracted frame on the produced clock, sorted.
@@ -232,7 +215,7 @@ where
             None => Conf::default(),
         };
         let model = conf.model.clone();
-        let mode = crate::prompts::mode_of(STEP);
+        let mode = crate::prompts::mode_of("youtube");
         rounds += 1;
         // S5: this server has already refused the field -> ask without it and say nothing more.
         let offered = crate::llm_tools_offer::tools_for(&services::llm_endpoint(&conf).url, tools);
@@ -340,26 +323,26 @@ where
             answer
         }
     };
-    let run = tool_loop::run(
+    // The round lines are said as each round goes, between that round's exchange lines and the next's.
+    let run = tool_loop::run_saying(
         STEP,
         std::mem::take(&mut conversation),
         &offered,
         &mut ask,
         &mut run_tool,
+        &mut |line| log(line),
     );
-    for line in run.joined().lines() {
-        log(line);
-    }
     // A round that could not be made is the call's own failure, named: §Failure is specific says
     // which server and why, and the caller writes nothing (S5 keeps the thinking only for a FAILED
     // DRAW).
-    if let tool_loop::Outcome::Exhausted = run.outcome {
-        // `take` rather than `is_some()` + `expect`: the loop only logs a failure when its ask
-        // returned one.
+    // §09 §2 S8: the loop ends a failed ask as `Failed`, with the ask's own sentence (it once ended it as
+    // `Exhausted`, and only this side channel told the two apart). What was written before it stands.
+    if let tool_loop::Outcome::Failed(why) = &run.outcome {
         if !state.wrote {
-            if let Some(why) = dial_error.borrow_mut().take() {
-                return Err(why);
-            }
+            return Err(dial_error
+                .borrow_mut()
+                .take()
+                .unwrap_or_else(|| why.clone()));
         }
     }
     let text = if spoken_ref.borrow().trim().is_empty() {
@@ -505,7 +488,9 @@ impl State {
             }
             // S1's escape hatch: a folded brief tells the model to read the rest with `get_lines`,
             // so this arm is what makes that sentence a promise rather than a dead end.
-            n if n == Tool::GetLines.name() => {
+            // `get_events` reads the same clip blocks: what was on screen is their SEEN lines, on the produced clock this brief speaks
+            // (first rewrite: offered, and answered "no such tool for this job").
+            n if n == Tool::GetLines.name() || n == Tool::GetEvents.name() => {
                 let from = number_of(&args, "from").unwrap_or(0.0);
                 let to = number_of(&args, "to").unwrap_or(f64::MAX);
                 let answer = upload::read_back(&self.clips, &self.narration, from, to);

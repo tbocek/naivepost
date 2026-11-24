@@ -1,5 +1,5 @@
-//! F6.2 §3's last bullet — "Content repair in degraded (JSON) mode: `noAnswer`, `cutOff`, `thinkAgain`,
-//! `retryTurn`. With tools these become tool results."
+//! F6.2 §3's last bullet — "Content repair in degraded (JSON) mode: `noAnswer`, `thinkAgain`, `retryTurn`. With tools
+//! these become tool results." (`cutOff` became chunking where a list is long, 05 F2.14 S2b.)
 //!
 //! The patience half of §3 already had a wire test (`tests/suite/llm_retry_f6_2_wire.rs`): a call that died in
 //! transit walks the ladder. What nothing proved was the OTHER branch — an answer that arrived whole and was
@@ -10,72 +10,31 @@
 //! One scenario per binary again (`XDG_CONFIG_HOME` and cwd are process-wide), hence the harness include and
 //! the single live check; the pure decisions need no fixture.
 
-#![allow(dead_code)]
-
 // §3's short retry is a real 2 s wait and this file's live checks sit through it. The scale seam
 // (`llm_retry_leg::nap_duration`) divides every wait; the log still names the seconds §3 spells.
-fn init() {
-    unsafe { std::env::set_var("NAIVEPOST_RETRY_SCALE", "1000") };
-}
 
 // The harness is NOT included here: this target pins §3's decisions and the repair door against closures, never a
 // socket, so it sets no process-wide environment (unlike the live scenarios, which are one fixture per binary).
 use naivepost::exchanges::{Message, Part};
 use naivepost::llm_repair_leg;
 use naivepost::llm_request;
-use naivepost::llm_retry::{self, Repair};
+use naivepost::llm_retry;
 
 // ---- S3: which repair applies -------------------------------------------------------------------
 
-/// `noAnswer` and `cutOff` name the two failures a JSON parser cannot tell apart on its own — both read as
-/// "unexpected end of JSON input" — and they want opposite fixes: an empty answer wants the whole JSON
-/// written, a truncated one wants LESS. A good document gets no repair at all.
+/// `noAnswer`: empty and reasoning-only are the same failure, there is nothing to parse, and the model is told to write
+/// the answer. (A list cut off at the output limit is asked for in chunks where it arises, 05 F2.14 S2b.)
 #[test]
-fn f6_2_s3_a_an_unusable_answer_names_its_repair_and_a_good_one_names_none() {
-    // Empty, and reasoning-only, are the SAME failure: there is nothing to parse.
-    let empty = llm_retry::repair("", "expected value at line 1 column 1");
+fn f6_2_s3_a_an_answer_with_nothing_after_the_reasoning_is_no_answer() {
+    assert_eq!(llm_retry::no_answer(""), Some(llm_retry::NO_ANSWER));
     assert_eq!(
-        empty.map(|(kind, _)| kind),
-        Some(Repair::NoAnswer),
-        "an empty reply is no answer, not a truncated one"
-    );
-    let reasoning = llm_retry::repair(
-        "I will now write the JSON.</think>",
-        "unexpected end of JSON input",
-    );
-    assert_eq!(
-        reasoning.as_ref().map(|(_, problem)| problem.as_str()),
+        llm_retry::no_answer("I will now write the JSON.</think>"),
         Some(llm_retry::NO_ANSWER),
-        "the whole reply was reasoning: the model must be told to write the JSON, not to shorten it"
+        "the whole reply was reasoning: the model must be told to write the JSON"
     );
     assert!(
         llm_retry::no_answer("Here is the cut:\n").is_none(),
         "words after the reasoning ARE an answer, however wrong their shape"
-    );
-
-    // Truncated: text survived but ran out. That is `cutOff`, and its sentence asks for fewer items.
-    let truncated = llm_retry::repair(
-        "{\"clips\":[{\"i\":1,\"fx\"",
-        "unexpected end of JSON input",
-    );
-    assert_eq!(truncated.map(|(kind, _)| kind), Some(Repair::CutOff));
-    assert_eq!(
-        llm_retry::cut_off_problem("{\"clips\":[", "unexpected end of JSON input"),
-        Some(naivepost::degraded::CUTOFF_RETRY),
-        "and the wording is the prototype's, reused from `degraded` rather than retyped"
-    );
-
-    // Valid JSON in the wrong shape is neither: it is the pass's own complaint and gets no repair round.
-    assert_eq!(
-        llm_retry::repair("{\"not\":\"the captions shape\"}", "").map(|(kind, _)| kind),
-        None,
-        "a parsed answer is usable as far as §3's repairs go"
-    );
-    let malformed = llm_retry::repair("{\"clips\":[oops]}", "expected value at line 1 column 10");
-    assert_eq!(
-        malformed.map(|(kind, _)| kind),
-        Some(Repair::Other),
-        "malformed JSON is neither empty nor truncated: it wants care, not brevity"
     );
 }
 
@@ -116,7 +75,7 @@ fn f6_2_s3_c_the_correction_goes_back_into_the_conversation_as_a_turn_or_a_tool_
     let grown = llm_retry::retry_turn(
         start.clone(),
         "{\"clips\":[",
-        naivepost::degraded::CUTOFF_RETRY,
+        "the clips list is not closed",
         false,
     );
     assert_eq!(
@@ -137,10 +96,7 @@ fn f6_2_s3_c_the_correction_goes_back_into_the_conversation_as_a_turn_or_a_tool_
         other => panic!("expected a text part, got {other:?}"),
     };
     assert!(
-        said.contains(&format!(
-            "Your answer failed validation: {}",
-            naivepost::degraded::CUTOFF_RETRY
-        )),
+        said.contains("Your answer failed validation: the clips list is not closed"),
         "the correction quotes the repair sentence: {said}"
     );
     assert!(
@@ -215,10 +171,6 @@ fn f6_2_s3_c_the_repair_door_asks_once_more_and_never_a_third_time() {
         &build,
     )
     .expect("the repair went out");
-    assert!(
-        out.retried,
-        "the first answer was unusable, so a second went out"
-    );
     assert_eq!(
         dials.borrow().len(),
         2,

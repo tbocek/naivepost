@@ -12,7 +12,7 @@
 //! render's own settings and no model call.
 
 use crate::common;
-use naivepost::params;
+use crate::common::params;
 use naivepost::produce_render as render;
 use naivepost::produce_runs as runs;
 use naivepost::project::{Codec, Container, Produce, Publish, Resolution, Subtitles, TitleBox};
@@ -314,64 +314,43 @@ fn f5_7_s3_the_copy_is_recorded_and_reopening_finds_it() {
 #[test]
 fn f5_7_s5_the_dialog_says_what_it_prints_and_where() {
     assert_eq!(ITEM, "F5.7");
-    assert_eq!(runs::WORDS_DIALOG, "Words on the thumbnail");
+    assert_eq!(
+        naivepost::ui::produce_words::DIALOG_TITLE,
+        "Words on the thumbnail"
+    );
     // One line resized to fill the box: a longer line comes out smaller, and that is the only lever there is.
     assert!(
-        runs::WORDS_DIALOG_TIP.contains("longer line comes out smaller"),
+        naivepost::produce_details::TEXT_CHIP_HINT.contains("longer line comes out smaller"),
         "{}",
-        runs::WORDS_DIALOG_TIP
-    );
-    // The snap keeps the box on a grid and inside the picture.
-    assert!(
-        runs::WORDS_SNAP_TIP.contains("snaps"),
-        "{}",
-        runs::WORDS_SNAP_TIP
-    );
-    // The preview is the export, not the sd.cpp picture — the model writes no letters, so there is nothing for
-    // the two to disagree about.
-    let preview = runs::WORDS_PREVIEW_TIP;
-    assert!(
-        preview.contains("same text, width and position"),
-        "{preview}"
-    );
-    // And where they land relative to the drawn picture.
-    assert_eq!(
-        runs::WORDS_PLACEMENT,
-        "Printed over the drawn one — the machine never re-asks the model to write them"
+        naivepost::produce_details::TEXT_CHIP_HINT
     );
 }
 
 #[test]
 fn f5_7_s5_printing_the_words_costs_no_model_at_all() {
     assert_eq!(ITEM, "F5.7");
-    let printed = runs::reprint("Nine Quick Years", runs::words_box());
+    let printed = runs::reprint("Nine Quick Years", TitleBox::default());
     // Zero sd.cpp calls: the letters are drawn over the picture that already exists, so moving the box never
     // redraws it and a dialog full of edits costs nothing.
     assert_eq!(printed.sd_calls, 0);
 
-    // The default box is the lower third, read from the module that owns captions rather than copied here.
-    let lower = naivepost::fx_text::LOWER_THIRD;
-    let band = runs::words_box();
-    assert_eq!(
-        (band.cx, band.cy, band.wf, band.hf),
-        (lower.cx, lower.cy, lower.wf, lower.hf)
-    );
-
-    // And its size in pixels of the drawn picture: 80% of 1920 by 16% of 1080, centred.
+    // The default box (the title band across the top) in pixels of the drawn picture: the full width by 40% of
+    // 1080, centred.
+    let band = TitleBox::default();
     let (x, y, wide, high) = printed.box_px;
-    assert_eq!((wide, high), (1536, 172));
+    assert_eq!((wide, high), (1920, 432));
     assert_eq!(x, (runs::WIDTH - wide) / 2);
     assert_eq!(
         y,
         (band.cy * f64::from(runs::HEIGHT) - f64::from(high) / 2.0) as u32
     );
 
-    // P.policy.publishWordsSnapPx is the grid the drag stops on — §10's row and this rule read one number.
+    // P.policy.publishWordsSnapPx is how near a dragged box comes to an edge or a middle before it snaps there —
+    // §10's row and the drag read one number.
     assert_eq!(
         row("P.policy.publishWordsSnapPx"),
-        runs::words_snap_px().to_string()
+        naivepost::produce_screen::OVERLAY_SNAP_PX.to_string()
     );
-    assert_eq!(runs::words_snap_px(), 30);
 }
 
 #[test]
@@ -379,10 +358,10 @@ fn f5_7_s6_a_longer_line_comes_out_smaller() {
     assert_eq!(ITEM, "F5.7");
     // The tooltip's promise, measured: the size is what `fx_text::fit` answers for the box, so a line that needs
     // more room gets smaller letters rather than running off the picture.
-    let short = runs::reprint("Nine", runs::words_box());
+    let short = runs::reprint("Nine", TitleBox::default());
     let long = runs::reprint(
         "Nine Quick Years Of Recording The Same Terminal Wrong",
-        runs::words_box(),
+        TitleBox::default(),
     );
     assert!(
         long.size < short.size,
@@ -391,14 +370,14 @@ fn f5_7_s6_a_longer_line_comes_out_smaller() {
         short.size
     );
     assert!(!short.lines.is_empty());
-    // A wider box lets the same words come out bigger — the box is what sets the size, not the text alone.
-    let wide = TitleBox {
+    // A smaller box makes the same words come out smaller — the box is what sets the size, not the text alone.
+    let small = TitleBox {
         cx: 0.5,
         cy: 0.78,
-        wf: 1.0,
-        hf: 0.4,
+        wf: 0.5,
+        hf: 0.16,
     };
-    assert!(runs::reprint("Nine", wide).size > short.size);
+    assert!(runs::reprint("Nine", small).size < short.size);
 }
 
 // ---- S6: export a JPEG ------------------------------------------------------------
@@ -469,9 +448,7 @@ fn f5_7_s6_the_default_name_is_the_projects_and_the_extension_is_forced() {
         "a save dialog that typed .png still gets a JPEG"
     );
 
-    // Beside the video it is `<stem>.jpg`, so the exported file is a sibling of the `.html` and `.vtt` files.
-    let stem = render::final_srt_name().replace(".srt", "");
-    assert_eq!(runs::export_name(&stem), "final.jpg");
+    // Beside the video it is `final.jpg`, a sibling of the `.html` and `.vtt` files.
     assert_eq!(tree.final_jpg().file_name().unwrap(), "final.jpg");
 }
 
@@ -602,7 +579,14 @@ fn f5_7_s8_a_transcode_reads_the_whole_file_and_carries_no_captions() {
         Subtitles::TrackInFile,
         "the setting is what S8 must ignore"
     );
-    for forbidden in ["-c:s", "-map_metadata", "mov_text", "final.srt"] {
+    // The file's OWN subtitle tracks ride along (`-map 0:s?`, 2026-11-21: only the first survived ffmpeg's default
+    // pick); nothing else is read in: one input, no sidecar.
+    assert_eq!(
+        argv.iter().filter(|arg| *arg == "-i").count(),
+        1,
+        "{argv:?}"
+    );
+    for forbidden in ["-map_metadata", "final.srt"] {
         assert!(
             !argv.iter().any(|arg| arg.contains(forbidden)),
             "{forbidden} in {:?}",
@@ -637,10 +621,6 @@ fn f5_7_s8_a_transcode_is_refused_while_the_render_runs() {
     assert_eq!(runs::transcode_plan("file.mov", &argv, false), Ok(()));
     // And a run with nothing in it is refused rather than started: an empty argv means there was no file.
     assert!(runs::transcode_plan("file.mov", &[], false).is_err());
-
-    // The bar is honest about what it cannot know: ffmpeg's percentage is against a duration this app has never
-    // read for an arbitrary file, so the run sits between 5% and 95%.
-    assert_eq!((runs::TRANSCODE_START, runs::TRANSCODE_END), (0.05, 0.95));
 }
 
 #[test]
@@ -692,7 +672,7 @@ fn f5_7_s8_both_pages_numbers_are_catalogued_where_they_are_used() {
         "find answers Prepare's rows"
     );
     assert_eq!(row("P.eng.thumbnailJPEGMax"), "2097152");
-    assert_eq!(row("P.policy.publishWordsSnapPx"), "30");
+    assert_eq!(row("P.policy.publishWordsSnapPx"), "10");
     // Every row's value is read from the module that uses it, never retyped here.
     assert_eq!(runs::JPEG_MAX_BYTES, 2 * 1024 * 1024);
 }
@@ -701,7 +681,7 @@ fn f5_7_s8_both_pages_numbers_are_catalogued_where_they_are_used() {
 fn f5_7_s8_the_produce_rows_stay_few_and_all_named() {
     assert_eq!(ITEM, "F5.7");
     let rows = params::produce();
-    // Five cue numbers and one batch size are §F5.4's; the JPEG cap and the words box's snap grid are this
+    // Five cue numbers and one batch size are §F5.4's; the JPEG cap and the words box's snap reach are this
     // item's (§F5.7); the eight after them are §08 §4's — the mix's two targets, the bed under the narration,
     // the fitting ceiling, and the thumbnail's size, band and frame counts. A row past these would mean a
     // number was added somewhere in §08 without being written into §10 first.

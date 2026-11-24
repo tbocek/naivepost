@@ -39,7 +39,7 @@ fn f0_3_s1_stops_the_page_transport_and_still_stops_the_run() {
         playing: true,
         started: true,
     };
-    let stopped = bar.press_stop(Page::Cut, playing, false, &mut procs);
+    let stopped = bar.press_stop(Page::Cut, playing, &mut procs);
 
     assert_eq!(
         stopped.status(),
@@ -60,7 +60,7 @@ fn f0_3_s1_stops_the_page_transport_and_still_stops_the_run() {
         "and its context cancelled, so model/audio calls abort"
     );
     assert_eq!(stopped, run::Stopped::RunStopped { killed: vec![4101] });
-    assert!(procs.is_empty(), "the registry was drained");
+    assert_eq!(procs, Subprocesses::default(), "the registry was drained");
 }
 
 /// S1 also covers a preview that was started and parked rather than playing: `Transport::cued`.
@@ -76,7 +76,7 @@ fn f0_3_s1_a_cued_preview_counts_as_playback_too() {
         started: true,
     };
     assert!(cued.cued(), "the fixture really is the cued case");
-    let stopped = bar.press_stop(Page::Narrate, cued, false, &mut procs);
+    let stopped = bar.press_stop(Page::Narrate, cued, &mut procs);
 
     assert_eq!(
         stopped.status(),
@@ -114,7 +114,6 @@ fn f0_3_s1_prepare_page_has_no_transport() {
                 playing: true,
                 started: true,
             },
-            false,
             &mut procs,
         );
 
@@ -140,7 +139,6 @@ fn f0_3_s1_prepare_page_has_no_transport() {
                 playing: true,
                 started: true
             },
-            false,
             &mut procs
         ),
         run::Stopped::NothingToDo,
@@ -162,14 +160,14 @@ fn f0_3_s2_no_run_is_nothing_more() {
     let mut procs = Subprocesses::default();
     procs.register(7);
 
-    let stopped = bar.press_stop(Page::Cut, Transport::default(), false, &mut procs);
+    let stopped = bar.press_stop(Page::Cut, Transport::default(), &mut procs);
 
     assert_eq!(stopped, run::Stopped::NothingToDo);
     assert_eq!(stopped.status(), "", "S2 says nothing");
     assert!(!bar.stop_flag, "no run, so no stop flag");
     assert!(!bar.cancelled, "nothing to cancel");
     assert_eq!(
-        procs.len(),
+        procs.clone().kill_all().len(),
         1,
         "the registry was not touched by an idle press"
     );
@@ -188,9 +186,8 @@ fn f0_3_s3_flag_cancel_and_kill_all() {
     let mut procs = Subprocesses::default();
     procs.register(9001);
     procs.register(9002);
-    assert_eq!(procs.len(), 2);
 
-    let stopped = bar.press_stop(Page::Prepare, Transport::default(), false, &mut procs);
+    let stopped = bar.press_stop(Page::Prepare, Transport::default(), &mut procs);
 
     assert!(bar.stop_flag, "S3 sets the stop flag");
     assert!(bar.cancelled, "S3 cancels the run context");
@@ -209,8 +206,9 @@ fn f0_3_s3_flag_cancel_and_kill_all() {
         },
         "both children are handed to the caller to signal"
     );
-    assert!(
-        procs.is_empty(),
+    assert_eq!(
+        procs,
+        Subprocesses::default(),
         "drained, so the next ⏹ cannot kill a recycled pid twice"
     );
     assert_eq!(
@@ -223,35 +221,6 @@ fn f0_3_s3_flag_cancel_and_kill_all() {
     assert!(
         naivepost::cancel_leg::cancelled_at(bar.run_epoch),
         "S3 cancels THIS run's generation on the thread-shared switch"
-    );
-}
-
-/// S5: a stop that reached Describe arms exactly one restart-from-the-start; reading it clears it.
-#[test]
-fn f0_3_s5_a_stop_inside_describe_arms_a_restart_from_the_start() {
-    let _turn = crate::common::describe_flags_turn();
-    let mut bar = bar_with_run(run::Step::Prepare, false);
-    let mut procs = Subprocesses::default();
-
-    let stopped = bar.press_stop(Page::Prepare, Transport::default(), true, &mut procs);
-    assert_eq!(
-        stopped.status(),
-        run::STOPPING,
-        "the stop itself behaves the same"
-    );
-    assert!(bar.describe_restarts(), "armed by the stop inside Describe");
-    assert!(
-        !bar.describe_restarts(),
-        "cleared on read, so one stop affects exactly one Prepare run"
-    );
-
-    // A stop outside Describe never arms it.
-    let mut elsewhere = bar_with_run(run::Step::Narrate, false);
-    let mut idle = Subprocesses::default();
-    let _ = elsewhere.press_stop(Page::Narrate, Transport::default(), false, &mut idle);
-    assert!(
-        !elsewhere.describe_restarts(),
-        "no Describe involved, no restart armed"
     );
 }
 
@@ -274,15 +243,16 @@ fn f0_3_s3_stop_terminates_a_registered_child_for_real() {
     procs.register(pid);
 
     // The press drains the registry and hands the pids over; the leg signals them.
-    let stopped = bar.press_stop(Page::Prepare, Transport::default(), false, &mut procs);
+    let stopped = bar.press_stop(Page::Prepare, Transport::default(), &mut procs);
     let killed = match &stopped {
         run::Stopped::RunStopped { killed } => killed.clone(),
         other => panic!("expected the run to stop, got {other:?}"),
     };
     let signalled = naivepost::stop_legs::signal(&killed);
     assert_eq!(signalled, vec![pid], "the pid was actually signalled");
-    assert!(
-        procs.is_empty(),
+    assert_eq!(
+        procs,
+        Subprocesses::default(),
         "and the registry was drained by the press"
     );
 
@@ -340,8 +310,9 @@ fn f0_3_s3_the_button_leg_terminates_every_registered_child() {
 
     let killed = naivepost::stop_legs::stop_registered(&mut procs);
     assert_eq!(killed.len(), 2, "both were signalled: {killed:?}");
-    assert!(
-        procs.is_empty(),
+    assert_eq!(
+        procs,
+        Subprocesses::default(),
         "drained, so a second press cannot kill a recycled pid"
     );
 
@@ -354,7 +325,7 @@ fn f0_3_s3_the_button_leg_terminates_every_registered_child() {
     }
 }
 
-/// S5: the arming comes from the stage seam, not from a literal the caller remembers to pass.
+/// S5: the stage seam opens and closes around Describe.
 #[test]
 fn f0_3_s3_describe_stage_is_what_the_press_reads() {
     let _turn = crate::common::describe_flags_turn();
@@ -362,35 +333,11 @@ fn f0_3_s3_describe_stage_is_what_the_press_reads() {
     naivepost::stop_legs::enter_describe();
     assert!(naivepost::stop_legs::describe_stage(), "inside the stage");
 
-    // A press while inside arms the restart, reading the seam rather than being told.
-    let mut bar = bar_with_run(run::Step::Prepare, false);
-    let mut procs = Subprocesses::default();
-    let _ = bar.press_stop(
-        Page::Prepare,
-        Transport::default(),
-        naivepost::stop_legs::describe_stage(),
-        &mut procs,
-    );
-    assert!(bar.describe_restarts(), "armed through the stage seam");
-
     naivepost::stop_legs::leave_describe();
     assert!(!naivepost::stop_legs::describe_stage(), "closed again");
-    // After leaving, the same press does not arm: a stale flag would arm every later stop.
-    let mut later = bar_with_run(run::Step::Prepare, false);
-    let _ = later.press_stop(
-        Page::Prepare,
-        Transport::default(),
-        naivepost::stop_legs::describe_stage(),
-        &mut procs,
-    );
-    assert!(
-        !later.describe_restarts(),
-        "leaving the stage really closed it"
-    );
 }
 
-/// S5: the arming is consumed on read, so one stop affects exactly one Prepare run — the same
-/// contract `RunBar::describe_restarts` holds for the bar's own flag.
+/// S5: the arming is consumed on read, so one stop affects exactly one Prepare run.
 #[test]
 fn f0_3_s5_one_armed_stop_arms_exactly_one_run() {
     let _turn = crate::common::describe_flags_turn();

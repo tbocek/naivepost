@@ -7,7 +7,7 @@
 //! thread that initialises them, so every check is a stage of the same activate — the shape
 //! tests/suite/sec_07_narrate_1_screen_widgets.rs uses.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -22,6 +22,8 @@ static RAN_UNTAGGED: AtomicBool = AtomicBool::new(false);
 static RAN_VANISHED: AtomicBool = AtomicBool::new(false);
 static RAN_OWN: AtomicBool = AtomicBool::new(false);
 static RAN_ONCE: AtomicBool = AtomicBool::new(false);
+/// GLib-GObject criticals this process has seen: one is GObject saying it was handed an object already freed.
+static CRITICALS: AtomicUsize = AtomicUsize::new(0);
 
 /// A session folder of our own, so nothing these checks write lands in a real project.
 fn scratch_root(tag: &str) -> std::path::PathBuf {
@@ -148,10 +150,22 @@ fn check_untagged_narrator(app: &adw::Application) {
     // BOTH halves of §1's rule at the widget: the sentence on the row AND no row to pick. The status line
     // alone would pass with a dropdown still offering voices, and an empty dropdown alone would pass with
     // the page silent, so this check is the two of them together.
+    // The missing voice is its own first row, shown chosen, and the voices on offer follow it, so one can be picked
+    // (2026-11-21: the list was emptied, a dead end until the voice came back).
+    let shown = labels_of(&picker(&window));
     assert_eq!(
-        labels_of(&picker(&window)),
-        Vec::<String>::new(),
-        "a voice that is not on offer leaves the picker with NO row (§1: \"leaves the picker empty\")"
+        shown.first().map(String::as_str),
+        Some("narrator3 \u{2014} missing"),
+        "{shown:?}"
+    );
+    assert!(
+        shown.len() > 1,
+        "and the voices on offer follow it: {shown:?}"
+    );
+    assert_eq!(
+        picker(&window).selected(),
+        0,
+        "the missing voice is the row shown"
     );
     assert_eq!(
         status_text(&window),
@@ -161,6 +175,22 @@ fn check_untagged_narrator(app: &adw::Application) {
     assert!(
         refusals_in_log(mark) >= 1,
         "and it reached the log as well as the row"
+    );
+    // Not a dead end: a voice under it can be picked. The pick takes the missing row away, so the picker's rows
+    // are swapped; done inside the dropdown's own signal that freed the selection GTK was still notifying, a GLib
+    // critical every time and now and then a crash (2026-11-23).
+    let criticals = CRITICALS.load(Ordering::SeqCst);
+    picker(&window).set_selected(2);
+    common::settle();
+    assert_eq!(
+        CRITICALS.load(Ordering::SeqCst),
+        criticals,
+        "the pick handed GObject no freed object"
+    );
+    assert_ne!(
+        naivepost::ui::narrate_page::read_state().voice,
+        "narrator3",
+        "another voice was picked"
     );
     RAN_UNTAGGED.store(true, Ordering::SeqCst);
 }
@@ -172,10 +202,15 @@ fn check_vanished_voice_file(app: &adw::Application) {
     state.voice = "aria".into();
     state.voice_files = vec![];
     let (window, _) = narrate_page(app, state);
+    let shown = labels_of(&picker(&window));
     assert_eq!(
-        labels_of(&picker(&window)),
-        Vec::<String>::new(),
-        "a file that left the voices folder leaves the picker with NO row (§1: \"leaves the picker empty\")"
+        shown.first().map(String::as_str),
+        Some("aria \u{2014} missing"),
+        "{shown:?}"
+    );
+    assert!(
+        shown.len() > 1,
+        "and the voices on offer follow it: {shown:?}"
     );
     let said = status_text(&window);
     assert!(
@@ -264,6 +299,16 @@ fn round(app: &adw::Application) {
 #[test]
 fn sec_07_narrate_1_screen_s1_a_stored_voice_that_is_not_on_offer_is_said() {
     let _ = gtk::init();
+    gtk4::glib::log_set_handler(
+        Some("GLib-GObject"),
+        gtk4::glib::LogLevels::LEVEL_CRITICAL,
+        false,
+        false,
+        |_domain, _level, message| {
+            eprintln!("GLib-GObject critical: {message}");
+            CRITICALS.fetch_add(1, Ordering::SeqCst);
+        },
+    );
     let app = adw::Application::builder()
         .application_id(ui::APP_ID)
         .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)

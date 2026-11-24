@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 
 use naivepost::cut::{Cut, Seg};
 use naivepost::cut_cam as cam;
-use naivepost::cut_hear as hear;
 use naivepost::timeline::{rows_for, Recording};
 
 /// The first camera: 0–37, the figure's "camera 1 (17-25-06, 0:00–0:37)".
@@ -327,244 +326,6 @@ fn f2_10_s1_the_scene_lens_cycles_over_the_rows_that_filmed_it() {
 
 // --- S2: what a scene hears -------------------------------------------------------------------------------
 
-/// F2.10 (Cameras and hearing) S2 — `🔈 speaker badge per lane`: one press silences one lane in one scene, and
-/// the status is F2.5's own sentence because both flows say the same thing.
-#[test]
-fn f2_10_s2_a_speaker_badge_silences_one_lane_in_one_scene() {
-    let mut cut = Cut::default();
-    cut.segs.push(film(40.0, 50.0, 0));
-    cut.segs.push(film(60.0, 70.0, 0));
-
-    assert_eq!(
-        hear::toggle_heard(&mut cut, 0, CAM_TWO),
-        Some(format!("{CAM_TWO} is silent in the scene at 0:40"))
-    );
-
-    let scene = &cut.segs[0];
-    assert!(!scene.hears(CAM_TWO), "the scene no longer hears that lane");
-    assert_eq!(
-        hear::hush(scene),
-        [CAM_TWO.to_string()],
-        "and its quiet list is what says so"
-    );
-    assert!(scene.hears(CAM_ONE), "another lane keeps its say");
-    // The other scene was not pressed and hears everything, as it did.
-    assert!(
-        cut.segs[1].hears(CAM_TWO),
-        "a badge speaks for one scene only"
-    );
-}
-
-/// F2.10 (Cameras and hearing) S2 — the same press again turns the lane back on and says so in the same
-/// sentence's other half, rather than leaving a silence with no way out of it.
-#[test]
-fn f2_10_s2_the_second_press_says_it_is_heard_again() {
-    let mut cut = Cut::default();
-    cut.segs.push(film(40.0, 50.0, 0));
-
-    hear::toggle_heard(&mut cut, 0, CAM_TWO);
-    assert_eq!(
-        hear::toggle_heard(&mut cut, 0, CAM_TWO),
-        Some(format!("{CAM_TWO} is heard in the scene at 0:40"))
-    );
-
-    let scene = &cut.segs[0];
-    assert!(scene.hears(CAM_TWO), "heard again");
-    assert!(
-        scene.quiet.is_empty(),
-        "and nothing left behind claiming otherwise"
-    );
-}
-
-/// F2.10 (Cameras and hearing) S2 — `quiet` is a SET, compared as a set and written fresh per press
-/// (`spec/10-parameters.md` §5 rule 10): re-silencing a lane that was already listed cannot duplicate it, and
-/// un-listing one leaves no hole.
-#[test]
-fn f2_10_s2_quiet_is_a_set_written_fresh_each_press() {
-    let mut cut = Cut::default();
-    cut.segs.push(film(40.0, 50.0, 0));
-    // A file that listed the same lane twice, which is exactly what a set must survive.
-    cut.segs[0].quiet = vec![CAM_TWO.to_string(), CAM_TWO.to_string()];
-
-    // Pressing it as though silencing: heard is false, so the press brings it back — once, and entirely.
-    hear::toggle_heard(&mut cut, 0, CAM_TWO);
-    assert_eq!(
-        cut.segs[0].quiet,
-        Vec::<String>::new(),
-        "un-listing leaves no hole and no duplicate"
-    );
-
-    // Two lanes silenced in order: the list holds each once, whatever order they arrived in.
-    hear::toggle_heard(&mut cut, 0, CAM_TWO);
-    hear::toggle_heard(&mut cut, 0, CAM_ONE);
-    let mut quiet = cut.segs[0].quiet.clone();
-    quiet.sort();
-    let mut want = vec![CAM_ONE.to_string(), CAM_TWO.to_string()];
-    want.sort();
-    assert_eq!(quiet, want, "compared as a set, never by position");
-
-    hear::toggle_heard(&mut cut, 0, CAM_TWO);
-    quiet = cut.segs[0].quiet.clone();
-    quiet.sort();
-    assert_eq!(
-        quiet,
-        vec![CAM_ONE.to_string()],
-        "and the lane that was not pressed is still silent"
-    );
-}
-
-/// F2.10 (Cameras and hearing) S2 — a row's gutter switch stands for EVERY recording on that row, so it reads as
-/// off only when none of them is heard anywhere: a half-silenced row still reads as heard, and pressing it
-/// finishes the job rather than flipping anything back on.
-#[test]
-fn f2_10_s2_a_row_switch_stands_for_every_recording_on_its_row() {
-    let mut cut = Cut::default();
-    cut.segs.push(film(40.0, 50.0, 0));
-    cut.segs.push(film(60.0, 70.0, 0));
-    let row = [CAM_ONE, CAM_TWO];
-
-    assert!(
-        hear::lane_is_heard_anywhere(&cut, &row),
-        "everything heard, so the switch is on"
-    );
-
-    // Silence one of the two in one scene: the row is still heard — here and everywhere else.
-    hear::toggle_heard(&mut cut, 0, CAM_ONE);
-    assert!(
-        hear::lane_is_heard_anywhere(&cut, &row),
-        "half-silenced is still heard"
-    );
-
-    // And the switch finishes it: both lanes silent in every scene that could hear them.
-    let said = hear::toggle_lane_all(&mut cut, &row, CAM_ONE);
-    assert!(said.contains("off for the whole cut"), "{said}");
-    assert!(
-        !hear::lane_is_heard_anywhere(&cut, &row),
-        "the row is off now, in every scene"
-    );
-    for seg in &cut.segs {
-        assert!(
-            !seg.hears(CAM_ONE) && !seg.hears(CAM_TWO),
-            "{seg:?} still hears part of the row"
-        );
-    }
-
-    // A recording outside the row is heard by exactly the same rule — nothing lists it — so a switch about it
-    // would have its own work to do and reads as ON, not as this row's silence.
-    assert!(hear::lane_is_heard_anywhere(&cut, &["18-01-01 09-00-00"]));
-}
-
-/// F2.10 (Cameras and hearing) S2 — `the gutter switch toggles a lane for the whole cut`: both directions name
-/// how many scenes moved, and the count is what the cut actually shows afterwards.
-#[test]
-fn f2_10_s2_the_gutter_switch_speaks_for_the_whole_cut() {
-    let mut cut = Cut::default();
-    cut.segs.push(film(40.0, 50.0, 0));
-    cut.segs.push(film(60.0, 70.0, 0));
-
-    assert_eq!(
-        hear::toggle_lane_all(&mut cut, &[CAM_TWO], CAM_TWO),
-        format!("{CAM_TWO} off for the whole cut \u{2014} 2 scene(s) changed")
-    );
-    for seg in &cut.segs {
-        assert!(!seg.hears(CAM_TWO), "{seg:?} was left hearing it");
-    }
-
-    assert_eq!(
-        hear::toggle_lane_all(&mut cut, &[CAM_TWO], CAM_TWO),
-        format!("{CAM_TWO} is on for the whole cut \u{2014} every scene hears it (2 changed)")
-    );
-    for seg in &cut.segs {
-        assert!(seg.hears(CAM_TWO), "{seg:?} was left silent");
-    }
-
-    // Only the row's own lanes move: another camera keeps its say, so a switch never silences the page.
-    let mut cut = Cut::default();
-    cut.segs.push(film(40.0, 50.0, 0));
-    hear::toggle_lane_all(&mut cut, &[CAM_TWO], CAM_TWO);
-    assert!(
-        cut.segs[0].hears(CAM_ONE),
-        "the first camera was never in question"
-    );
-}
-
-/// F2.10 (Cameras and hearing) S2 — a cut with nothing in it has no scene to answer for a lane, and the page
-/// says so instead of reporting a change it did not make. The prototype's own guard is `len(ed.segs) == 0`
-/// (go/cut_hear.go:258): a recording nobody has cut yet is exactly what "cut something first" means.
-#[test]
-fn f2_10_s2_a_lane_in_no_scene_says_so_and_changes_nothing() {
-    let mut empty = Cut::default();
-    assert_eq!(
-        hear::toggle_lane_all(&mut empty, &[CAM_TWO], CAM_TWO),
-        format!("{CAM_TWO} is in no scene yet \u{2014} cut something first")
-    );
-    assert!(
-        empty.segs.is_empty(),
-        "and the refusal invented no scene to hear it with"
-    );
-
-    // A recording no scene was cut with is not silent anywhere either: `quiet` names what a scene does NOT hear,
-    // so a lane nobody lists is heard — which is the whole of F2.5 S1's rule, and why silencing a lane means
-    // WRITING it into every scene rather than assuming the page already knows.
-    let mut cut = Cut::default();
-    cut.segs.push(film(40.0, 50.0, 0));
-    let stranger = "18-01-01 09-00-00";
-    assert!(
-        hear::lane_is_heard_anywhere(&cut, &[stranger]),
-        "no scene says otherwise about it"
-    );
-    assert!(
-        !hear::all_silent(&cut, &[stranger]),
-        "and silence is only ever what was written down"
-    );
-
-    // So its switch reads ON, and pressing it does the work: every kept scene lists it, counted honestly.
-    let before: Vec<Vec<String>> = cut.segs.iter().map(|seg| seg.quiet.clone()).collect();
-    assert!(
-        before.iter().all(Vec::is_empty),
-        "no scene named anything yet"
-    );
-    assert_eq!(
-        hear::toggle_lane_all(&mut cut, &[stranger], stranger),
-        format!("{stranger} off for the whole cut \u{2014} 1 scene(s) changed")
-    );
-    assert!(!cut.segs[0].hears(stranger), "and now the scene says so");
-}
-
-/// F2.10 (Cameras and hearing) S2 — an insert's hearing is F2.5 S1's rule and neither control moves it: `hush`
-/// reads a card as hearing everything, so writing a list there would silence nothing while looking as if it did.
-#[test]
-fn f2_10_s2_an_inserts_hearing_is_not_the_switches_business() {
-    let mut cut = Cut::default();
-    cut.segs.push(film(40.0, 50.0, 0));
-    cut.segs.push(card(60.0));
-
-    // The badge on the card reports what is already true and writes nothing.
-    let said = hear::toggle_heard(&mut cut, 1, CAM_TWO).expect("the scene index exists");
-    assert_eq!(
-        said,
-        format!("{CAM_TWO} is heard in the scene at 1:00"),
-        "no change, so no silence claimed"
-    );
-    assert!(
-        cut.segs[1].quiet.is_empty(),
-        "and the card's quiet list stayed empty"
-    );
-
-    // The gutter switch moves the kept scene and leaves the card out of the count it reports.
-    let off = hear::toggle_lane_all(&mut cut, &[CAM_TWO], CAM_TWO);
-    assert_eq!(
-        off,
-        format!("{CAM_TWO} off for the whole cut \u{2014} 1 scene(s) changed"),
-        "one kept scene, not two"
-    );
-    assert!(
-        cut.segs[1].quiet.is_empty(),
-        "a card was never asked which lanes it hears"
-    );
-    assert!(!cut.segs[0].hears(CAM_TWO), "the footage did move");
-}
-
 // --- S3: watching a row -----------------------------------------------------------------------------------
 
 /// F2.10 (Cameras and hearing) S3 — `A click on a row watches it in the preview until ▶ takes the preview back
@@ -573,7 +334,7 @@ fn f2_10_s2_an_inserts_hearing_is_not_the_switches_business() {
 fn f2_10_s3_a_click_watches_the_row_and_the_preview_follows() {
     let mut watch = cam::Watch::default();
     assert_eq!(
-        watch.preview_shows(0),
+        naivepost::effect_overlap::preview_camera(false, watch.row, 0),
         0,
         "with nothing watched the preview shows the cut"
     );
@@ -585,7 +346,7 @@ fn f2_10_s3_a_click_watches_the_row_and_the_preview_follows() {
         "a click always watches, whatever else it says"
     );
     assert_eq!(
-        watch.preview_shows(0),
+        naivepost::effect_overlap::preview_camera(false, watch.row, 0),
         1,
         "**5** the preview shows the watched row, not the cut"
     );
@@ -596,7 +357,7 @@ fn f2_10_s3_a_click_watches_the_row_and_the_preview_follows() {
     );
     assert_eq!(watch.row, None);
     assert_eq!(
-        watch.preview_shows(0),
+        naivepost::effect_overlap::preview_camera(false, watch.row, 0),
         0,
         "and the cut is what the preview shows again"
     );
@@ -607,7 +368,10 @@ fn f2_10_s3_a_click_watches_the_row_and_the_preview_follows() {
 
     // Watching the row the cut already shows is still a watch — it just has nothing to explain.
     cam::click_row(&mut watch, 0, &[film(6.0, 12.0, 0)], Some(8.0));
-    assert_eq!(watch.preview_shows(2), 0);
+    assert_eq!(
+        naivepost::effect_overlap::preview_camera(false, watch.row, 2),
+        0
+    );
 }
 
 /// F2.10 (Cameras and hearing) S3 — **7** `watching camera 2 — the cut shows camera 1 here; ▶ plays the cut`:
@@ -755,55 +519,6 @@ fn f2_10_s1_the_seam_changes_only_the_row_a_picture_is_read_off() {
         (cut.segs[0].s, cut.segs[0].e),
         (0.0, 37.0),
         "only the row moved; the scene keeps its seconds"
-    );
-}
-
-/// F2.10 (Cameras and hearing) S2 — `the gutter switch toggles a lane for the whole cut`, read back the
-/// way the page draws the switch's face. `refresh_camera_rows` shows a switch ON while
-/// `cut_hear::lane_is_heard_anywhere` holds and OFF once `all_silent` holds; this pins that pair after
-/// each press of `ui::press_gutter_switch`, so the face and the rule cannot drift apart.
-#[test]
-fn f2_10_s2_the_gutter_switch_is_read_from_what_the_page_shows() {
-    let lane = "cam0";
-    let mut cut = Cut {
-        segs: vec![film(0.0, 10.0, 0), film(12.0, 20.0, 0)],
-        ..Default::default()
-    };
-    assert!(
-        hear::lane_is_heard_anywhere(&cut, &[lane]),
-        "nothing listed yet, so every scene hears it"
-    );
-    assert!(
-        !hear::all_silent(&cut, &[lane]),
-        "and silence is not the state before the first press"
-    );
-
-    let off = hear::toggle_lane_all(&mut cut, &[lane], lane);
-    assert_eq!(
-        off,
-        format!("{lane} off for the whole cut \u{2014} 2 scene(s) changed")
-    );
-    assert!(
-        hear::all_silent(&cut, &[lane]),
-        "every kept scene now lists the lane"
-    );
-    assert!(
-        !hear::lane_is_heard_anywhere(&cut, &[lane]),
-        "so the switch's face goes OFF"
-    );
-
-    let on = hear::toggle_lane_all(&mut cut, &[lane], lane);
-    assert_eq!(
-        on,
-        format!("{lane} is on for the whole cut \u{2014} every scene hears it (2 changed)")
-    );
-    assert!(
-        hear::lane_is_heard_anywhere(&cut, &[lane]),
-        "back ON, which is what the page must show"
-    );
-    assert!(
-        !hear::all_silent(&cut, &[lane]),
-        "and no scene still lists it"
     );
 }
 

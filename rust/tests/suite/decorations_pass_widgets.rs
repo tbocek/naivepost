@@ -24,7 +24,6 @@ use naivepost::ui;
 use crate::common;
 use common::{cut_page, settle, status_text};
 
-static RAN_DOOR_JOBS: AtomicBool = AtomicBool::new(false);
 static RAN_CLICK: AtomicBool = AtomicBool::new(false);
 static RAN_PLACED: AtomicBool = AtomicBool::new(false);
 static RAN_LANE: AtomicBool = AtomicBool::new(false);
@@ -56,35 +55,6 @@ fn kinds<'a>(cut_: &'a Cut, kind: &str) -> Vec<&'a Fx> {
 // --- the round ----------------------------------------------------------------------------------------
 
 fn decorations_round(app: &adw::Application) {
-    // --- (1) the trigger: the pass runs as a job of the run after the cut, in §S2b's order ---------
-    // No control starts it: F3.11's trigger is the run after the cut, so
-    // what is proven here is the door `cut_suggest_land` walks: `run_after_cut` over the policy's switches.
-    // Decorations is asked LAST — captions, then speeds, then decorations — and with no endpoint wired each
-    // pass gets no calls, so nothing is invented into the cut while all three are still reached.
-    let window = cut_page(app, &common::three_clips_cut());
-    assert!(
-        ui::window_preview::newest_review_cut().fx.is_empty(),
-        "the seeded cut holds nothing to confuse the count"
-    );
-    let lines = naivepost::cut_suggest_passes::run_after_cut(
-        &window,
-        &ui::window_policy::live_session_policy(),
-        |_| {},
-    );
-    assert!(
-        lines.is_empty(),
-        "with no model dialled no pass claims to have placed anything -- got {lines:?}"
-    );
-    assert_eq!(
-        status_text(&window),
-        "nothing proposed \u{2014} the cut stands as it is",
-        "the last pass asked (decorations) is the one whose line the run ends on"
-    );
-    RAN_DOOR_JOBS.store(true, Ordering::SeqCst);
-    eprintln!("DECO block 1 (row) done");
-    window.close();
-    settle();
-
     // --- (2) the pass answers, and invents nothing when no model was dialled ----------------------
     // A page with no endpoint wired makes NO calls, and "nothing was proposed" is a USABLE reply
     // (`Reply::usable()` true, no fault), so the honest line is the empty-result one; `pass::no_answer()`
@@ -96,7 +66,8 @@ fn decorations_round(app: &adw::Application) {
     eprintln!("DECO block 2 (no model) done: {said}");
     assert_eq!(
         status_text(&window),
-        "nothing proposed \u{2014} the cut stands as it is",
+        // No address: nothing could be asked, said as that rather than as an answer of nothing (§09 §2 S8).
+        "effects: no answer came back (no LLM address is set \u{2014} nothing was asked) \u{2014} the cut stands as it was",
         "the pass run with no model dialled never ran"
     );
     assert_eq!(
@@ -326,10 +297,6 @@ fn f3_11_widget_the_decorations_pass_door_places_what_it_is_answered() {
         app.run_with_args::<&str>(&[]);
     });
 
-    assert!(
-        RAN_DOOR_JOBS.load(Ordering::SeqCst),
-        "the post-cut job block never ran"
-    );
     assert!(
         RAN_CLICK.load(Ordering::SeqCst),
         "the run-through-the-door check never ran"

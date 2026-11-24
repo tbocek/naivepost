@@ -4,11 +4,7 @@
 //! placed once, and what the loop gathered is cached so the next identical ask opens no socket. One scenario per
 //! binary (`XDG_CONFIG_HOME`/cwd are process-wide) — see `captions_wire_harness.rs`.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 use naivepost::effects_ask;
@@ -32,7 +28,7 @@ fn f3_11_s2_a_model_that_looks_first_is_asked_on_and_its_zoom_lands_once() {
     ]);
     point_at(&llm.url());
     let batch = Clips::new(&[(1, 0.0, 20.0), (2, 20.0, 20.0)]);
-    let first = effects_ask::ask(&fixture.tree, CTX, &batch, &[], 1, &|| false);
+    let first = effects_ask::ask_noted(&fixture.tree, CTX, &batch, &[], &[], &[], 1, &|| false);
     assert!(!first.failed, "answered: {}", first.reason);
     assert_eq!(
         first.calls.len(),
@@ -65,6 +61,6 @@ fn f3_11_s2_a_model_that_looks_first_is_asked_on_and_its_zoom_lands_once() {
         "the look was answered before asking on: {roles:?}"
     );
     // Cached: the same ask again opens no socket and reads the same zoom.
-    let again = effects_ask::ask(&fixture.tree, CTX, &batch, &[], 1, &|| false);
+    let again = effects_ask::ask_noted(&fixture.tree, CTX, &batch, &[], &[], &[], 1, &|| false);
     assert_eq!(again.calls, first.calls, "the loop's answer was kept");
 }

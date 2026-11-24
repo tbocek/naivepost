@@ -438,6 +438,9 @@ pub(crate) fn cut_tool_group(
         }
         button.set_widget_name(tool.name);
         button.set_tooltip_text(Some(tool.tip));
+        // A click leaves the focus where it was: a toolbar button that kept it took the next Space or Enter as its own
+        // press (↶ then Space undid twice and played nothing).
+        button.set_focus_on_click(false);
         button.set_sensitive(!rests_insensitive);
         row.append(&button);
     }
@@ -473,12 +476,7 @@ pub(crate) fn cut_effect_menu(window: &adw::ApplicationWindow) -> gtk::Popover {
     for item in cut_screen::EFFECT_ITEMS {
         let row = gtk::Button::with_label(item.label);
         row.set_widget_name(item.name);
-        // "audioshift" is the kind's id, not a word: its tooltip reads the menu's own words (F3.13).
-        let tip = if item.tip == "audioshift" {
-            "add an audio shift effect".to_string()
-        } else {
-            format!("add a {} effect", item.tip)
-        };
+        let tip = cut_screen::effect_item_tip(item.tip);
         row.set_tooltip_text(Some(&tip));
         let owner = window.clone();
         let kind_id = item.tip.to_string();

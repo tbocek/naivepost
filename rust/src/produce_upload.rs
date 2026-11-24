@@ -414,7 +414,7 @@ pub type PrintWords = dyn Fn(&str, &[String]) -> Result<(), String>;
 
 /// The legs the walk drives; mirrors `produce_exec::Materials`.
 pub struct Materials<'a> {
-    pub save_publish: &'a dyn Fn(&Publish) -> Result<(), String>,
+    pub save_publish: &'a SavePublish,
     pub ask_model: &'a AskModel,
     /// False when the CALLER already dialled this brief and hands the answers in (one LLM call per press).
     pub model_asked: bool,
@@ -539,7 +539,7 @@ pub fn walk(
         }
     }
 
-    if next.frames.is_empty() && !out.own {
+    if next.frames.is_empty() && !out.own && !next.images_cleared {
         let spread = (mats.spread_frames)();
         if spread.is_empty() {
             log(crate::produce_details::NO_FRAMES_LOG);
@@ -568,11 +568,8 @@ pub fn walk(
     let current = thumbnail_stamp(&next.frames, &next.prompt, &next.negative, aspect, next.own);
     let printed_title = next.thumb_title.clone();
     // S5: one answer for both doors (`set_title` and this walk), so they cannot disagree on what got printed.
-    let mut reprint = crate::audit_gaps::reprint_title_on_change(
-        &publish.thumb_title,
-        &printed_title,
-        mats.edited_by_hand,
-    );
+    let mut reprint =
+        reprint_title_on_change(&publish.thumb_title, &printed_title, mats.edited_by_hand);
     if next.own {
         // S3: the picked frame must land on disk; later steps read a file, not the row.
         match (mats.own_picture)(&next) {
@@ -728,12 +725,6 @@ fn title_box(publish: &Publish) -> TitleBox {
     publish.title_box.unwrap_or_default()
 }
 
-pub fn base_of(publish: &Publish) -> String {
-    crate::publish::base(publish)
-        .unwrap_or_default()
-        .to_string()
-}
-
 fn body_refs(body: &serde_json::Value) -> usize {
     body.get("ref_images")
         .and_then(|v| v.as_array())
@@ -772,7 +763,7 @@ pub fn set_title(
     let full_height =
         band_px > 0.0 && printed.size >= band_px / crate::fx_text::LINE_HEIGHT_EM - f64::EPSILON;
     let shrunk = printed.size > 0.0 && !full_height;
-    let changed = crate::audit_gaps::reprint_title_on_change(&publish.title, text, edited_by_hand);
+    let changed = reprint_title_on_change(&publish.title, text, edited_by_hand);
     let answer = match (overflows, shrunk) {
         (true, _) => format!(
             "{words} words at {:.0}px \u{2014} that overflows the band (over {OVERFLOW_WORDS})",
@@ -946,4 +937,10 @@ pub fn peel(reply: &str) -> (Option<String>, Option<String>, Option<String>) {
         thumbnail,
         (!description.trim().is_empty()).then_some(description),
     )
+}
+
+/// F5.6: the picture's title is printed again whenever its text changes, unless the picture was edited by hand (12 §5:
+/// the prototype printed it once, ever).
+pub fn reprint_title_on_change(previous: &str, now: &str, picture_edited_by_hand: bool) -> bool {
+    !picture_edited_by_hand && previous != now
 }

@@ -35,13 +35,13 @@ pub fn stage(project: &crate::project::Project) -> Stage {
         project
             .sources
             .iter()
-            .filter(|source| source.footage)
-            .map(|source| Task {
-                label: format!("smoothing {}", crate::audio_task::source_lane(&source.path)),
-                program: SMOOTH_TASK.to_string(),
-                args: vec![source.path.clone()],
-                already_done: false,
-                session: None,
+            .filter(|source| source.footage && !source.clip)
+            .map(|source| {
+                Task::run_it(
+                    &format!("smoothing {}", crate::audio_task::source_lane(&source.path)),
+                    SMOOTH_TASK,
+                    vec![source.path.clone()],
+                )
             })
             .collect()
     } else {
@@ -447,10 +447,19 @@ pub fn smooth_source(
     let upload = path.with_extension("smooth.upload.part.mp4");
     let plan = picture_only_args(&path, &upload);
     let owned: Vec<&str> = plan.iter().map(String::as_str).collect();
-    subprocess::run(&ffmpeg, &owned, |_| {})?;
-    let size = std::fs::metadata(&upload)
-        .map_err(|why| format!("{}: {why}", upload.display()))?
-        .len();
+    // Every way out after this leaves no `.part` behind and no job on the service (first rewrite: a failed encode,
+    // poll, download or mux left its part file, and the job stood on the server).
+    if let Err(why) = subprocess::run(&ffmpeg, &owned, |_| {}) {
+        let _ = std::fs::remove_file(&upload);
+        return Err(why);
+    }
+    let size = match std::fs::metadata(&upload) {
+        Ok(meta) => meta.len(),
+        Err(why) => {
+            let _ = std::fs::remove_file(&upload);
+            return Err(format!("{}: {why}", upload.display()));
+        }
+    };
     let opened = service.job(
         "POST",
         "api/jobs",
@@ -506,7 +515,13 @@ pub fn smooth_source(
     }
 
     loop {
-        job = service.job("GET", &format!("api/jobs/{id}"), None)?;
+        job = match service.job("GET", &format!("api/jobs/{id}"), None) {
+            Ok(job) => job,
+            Err(why) => {
+                abandon(&service);
+                return Err(why);
+            }
+        };
         match job.state.as_str() {
             "done" => break,
             "failed" | "cancelled" => {
@@ -538,29 +553,46 @@ pub fn smooth_source(
             .map(|e| e.to_string_lossy().into_owned())
             .unwrap_or_else(|| "mkv".into())
     ));
-    service.download(&id, &result)?;
+    let fetched = service.download(&id, &result);
     let _ = service.call("DELETE", &format!("api/jobs/{id}"), None);
+    if let Err(why) = fetched {
+        let _ = std::fs::remove_file(&result);
+        return Err(why);
+    }
     let plan = mux_args(&result, &path, &muxed, seconds);
     let owned: Vec<&str> = plan.iter().map(String::as_str).collect();
     let made = subprocess::run(&ffmpeg, &owned, |_| {});
     let _ = std::fs::remove_file(&result);
-    made?;
+    if let Err(why) = made {
+        let _ = std::fs::remove_file(&muxed);
+        return Err(why);
+    }
 
     // The recording as it was is kept, once; the smoothed one takes its name and its time.
     let before_dir = path
         .parent()
         .map(|dir| dir.join(BEFORE_DIR))
         .unwrap_or_else(|| PathBuf::from(BEFORE_DIR));
-    std::fs::create_dir_all(&before_dir)
-        .map_err(|why| format!("{}: {why}", before_dir.display()))?;
     let kept = before_dir.join(&name);
     let stamped = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-    if kept.exists() {
-        std::fs::remove_file(&path).map_err(|why| format!("{}: {why}", path.display()))?;
-    } else {
-        std::fs::rename(&path, &kept).map_err(|why| format!("{}: {why}", kept.display()))?;
+    let swapped = (|| -> Result<(), String> {
+        std::fs::create_dir_all(&before_dir)
+            .map_err(|why| format!("{}: {why}", before_dir.display()))?;
+        if kept.exists() {
+            std::fs::remove_file(&path).map_err(|why| format!("{}: {why}", path.display()))?;
+        } else {
+            std::fs::rename(&path, &kept).map_err(|why| format!("{}: {why}", kept.display()))?;
+        }
+        std::fs::rename(&muxed, &path).map_err(|why| format!("{}: {why}", path.display()))
+    })();
+    if let Err(why) = swapped {
+        // The recording is never left missing: the copy kept aside comes back under its name.
+        if !path.exists() && kept.exists() {
+            let _ = std::fs::copy(&kept, &path);
+        }
+        let _ = std::fs::remove_file(&muxed);
+        return Err(why);
     }
-    std::fs::rename(&muxed, &path).map_err(|why| format!("{}: {why}", path.display()))?;
     if let Some(time) = stamped {
         if let Ok(file) = std::fs::File::options().write(true).open(&path) {
             let _ = file.set_modified(time);

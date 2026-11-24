@@ -53,7 +53,7 @@ pub fn halve(base: &str, limit: f64) -> Halved {
     Halved {
         limit: next,
         log: Some(format!(
-            "!!! [{base}] ASR: no room for that much audio -- trying {next:.0} s at a time"
+            ">>> [{base}] ASR: no room for that much audio -- trying {next:.0} s at a time"
         )),
     }
 }
@@ -192,7 +192,6 @@ pub struct Piece {
 pub struct Outcome {
     pub logs: Vec<String>,
     pub steps: Vec<String>,
-    pub chunks: Vec<Chunk>,
     pub text: String,
     pub words: Vec<Word>,
 }
@@ -301,7 +300,6 @@ where
     Ok(Outcome {
         logs,
         steps,
-        chunks: rows,
         text,
         words,
     })

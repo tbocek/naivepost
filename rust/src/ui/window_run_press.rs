@@ -19,6 +19,11 @@ use crate::ui::window as ui;
 use crate::ui::window::{paint_progress, paint_run_bar};
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
+thread_local! {
+    /// Cut's ▶ pressed again by its own derivation's landing (F0.7's second door): that press derives nothing.
+    static FORWARDED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The transport every run-bar paint and the ▶ press read: this window's live preview, never a default, or `run::RunBar::press`'s S2
 /// ("playback beats the page's action") could not fire while a preview plays or waits parked (§11 §2).
 pub(crate) fn live_transport() -> run::Transport {
@@ -53,6 +58,12 @@ pub(crate) fn wire_play(
     let queue = queue.clone();
     let exchange_log = exchange_log.clone();
     play.connect_clicked(move |play| {
+        // ↺ Reset is deleting what a step made: nothing starts on files going away under it (F0.15; first rewrite:
+        // ▶ ran while the removal was still under way).
+        if crate::ui::window_reset::removing() {
+            status.set_text(crate::ui::window_reset::REMOVING);
+            return;
+        }
         // The press's last words: repaint the bar, close an opened run, paint progress, put a refusal on the status line, forward Narrate's or Produce's ▶.
         let tail = {
             let play = play.clone();
@@ -238,6 +249,55 @@ pub(crate) fn wire_play(
                 return;
             }
         }
+        // F0.7's second door on Cut (Shell #7): Suggest answers ▶ below and returns, so the derivation every other step
+        // runs after `press` is asked here first. A context nobody has derived from is derived on a worker with the bar
+        // open (⏹ reaches it), and this same ▶ is pressed again once the answer has landed on the session; a ⏹ that
+        // came first leaves the policy derived and starts no suggestion (first rewrite: Cut's ▶ never derived, and the
+        // suggestion ran on the policy of a context since rewritten).
+        // The ▶ forwarded after a derivation is not asked again: one the model failed leaves the context underived,
+        // and the suggestion runs on the policy the session has, as Narrate's and Produce's steps do.
+        let forwarded = FORWARDED.with(|cell| cell.replace(false));
+        if suggest_asked && !forwarded && !transport.started && bar.borrow().running.is_none() {
+            let context = ui::user_context();
+            if super::window_policy::derive_owed(&context) {
+                if super::window_policy::answerer_installed() || crate::policy::is_empty(&context) {
+                    let derived = ui::derive_policy();
+                    if !derived.used_defaults {
+                        ui::log_line(&format!("policy: {}", derived.status()));
+                    }
+                } else {
+                    let live = crate::ui::window_policy::live_session_policy();
+                    let _ = bar
+                        .borrow_mut()
+                        .press(shell.borrow().page, transport, &project);
+                    paint_run_bar(play, &stop_, &bar.borrow(), shell.borrow().page, transport);
+                    status.set_text(crate::policy::DERIVING_FIRST);
+                    let (bar, play) = (bar.clone(), play.clone());
+                    super::background::run(
+                        "policy",
+                        move || {
+                            crate::policy_call::set_live_policy(&live);
+                            let mut policy = live.clone();
+                            let derived = crate::policy::derive(
+                                &mut policy,
+                                &context,
+                                &mut crate::policy_call::answer,
+                            );
+                            (policy, derived, context)
+                        },
+                        move |(policy, derived, context)| {
+                            super::window_policy::apply_derivation(policy, derived, &context);
+                            if bar.borrow_mut().running.take().is_none() {
+                                return;
+                            }
+                            FORWARDED.with(|cell| cell.set(true));
+                            play.emit_clicked();
+                        },
+                    );
+                    return;
+                }
+            }
+        }
         // Read before the call: a borrow taken inside the condition lives through it, and Suggest's model mode opens the bar's run itself.
         let suggest_busy = bar.borrow().running.is_some();
         if suggest_asked
@@ -317,11 +377,7 @@ pub(crate) fn wire_play(
             if run::step(shell.borrow().page) == run::Step::Suggest {
                 let dir = crate::startup::open_dir();
                 if let Ok(tree) = layout::Tree::new(&dir) {
-                    let sources: Vec<String> = project
-                        .sources
-                        .iter()
-                        .map(|source| source.path.clone())
-                        .collect();
+                    let sources: Vec<String> = project.talk_paths();
                     if let Some(outcome) = hand_edit::before_cut(&tree, &sources) {
                         for line in &outcome.logs {
                             ui::log_line(line);
@@ -473,14 +529,14 @@ pub(crate) fn wire_play(
                             tail(false, None);
                             return;
                         }
-                        let drive = crate::run_stages::Drive::Done { ran: 0, skipped: 0 };
+                        let drive = crate::run_stages::Drive::Done { ran: 0 };
                         crate::run_stages::say_outcome(&drive, ui::log_line);
                         tail(true, refusal);
                     },
                 );
                 return;
             }
-            let drive = crate::run_stages::Drive::Done { ran: 0, skipped: 0 };
+            let drive = crate::run_stages::Drive::Done { ran: 0 };
             crate::run_stages::say_outcome(&drive, ui::log_line);
         }
         tail(matches!(pressed, run::Pressed::Started { .. }), refusal);
@@ -532,12 +588,9 @@ pub(crate) fn wire_stop(
         let window = crate::ui::window::main_window();
         let transport = ui::preview_player().transport;
         let in_describe = crate::stop_legs::describe_stage();
-        let stopped = bar.borrow_mut().press_stop(
-            shell.borrow().page,
-            transport,
-            in_describe,
-            &mut procs.borrow_mut(),
-        );
+        let stopped =
+            bar.borrow_mut()
+                .press_stop(shell.borrow().page, transport, &mut procs.borrow_mut());
         // The walk on Prepare's worker reads the stop between two tasks (§03-shell §1).
         crate::run_stages::mirror_switches(&bar.borrow());
         // S1: stop the player itself, not only the sentence (the leg decides if this page owns one).
@@ -549,7 +602,6 @@ pub(crate) fn wire_stop(
                 crate::ui::cut_review_play::clear();
             }
             crate::ui::cut_cut_play::pause_media();
-            crate::lane_hear::halt_all();
             crate::ui::cut_record_play::paint_transport(&window);
         }
         // S5: a stop inside Describe arms the next Prepare run to start over.

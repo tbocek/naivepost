@@ -1,11 +1,7 @@
 //! F3.9 §3's repair over a socket: what a repaired captions ask sends. One scenario per binary
 //! (`XDG_CONFIG_HOME`/cwd are process-wide), so this lives beside — not inside — the plain ask check.
 
-#![allow(dead_code)]
-
-#[allow(clippy::duplicate_mod)]
-#[path = "captions_wire_harness.rs"]
-mod harness;
+use crate::suite::captions_wire_harness as harness;
 
 use harness::*;
 

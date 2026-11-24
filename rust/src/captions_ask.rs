@@ -136,7 +136,7 @@ pub fn ask_at(
         Ok(sent) => sent,
         // The ask itself failed. `cut_captions::retries` counts refusals of ANSWERS, so a wire failure spends
         // none of them: a server that is not there answers the same way however often it is called.
-        Err(reason) => return failed(reason),
+        Err(reason) => return failed(crate::clip_pass_ask::asked_of(STEP, &model, &reason)),
     };
     let reply = match llm_request::reply_from(&sent.content_type, &sent.body) {
         Ok(reply) => reply,
@@ -153,7 +153,6 @@ pub fn ask_at(
                 Err(problem) => failed(problem),
             };
         }
-        let went_out = std::time::Instant::now();
         let dial = |body: &str| {
             crate::llm_retry_leg::chat(
                 STEP,
@@ -182,13 +181,8 @@ pub fn ask_at(
             Ok(second) => second,
             Err(reason) => return failed(reason),
         };
-        // That retry was a request too, and §09 §10 wants every request on the record: this ask cannot route it
-        // through `llm_retry_leg::chat` itself (the repair leg owns the dial), so the row is written here.
-        crate::clip_rules_tools_leg::record_repair_row(
-            tree,
-            crate::clip_pass_ask::base_row(STEP, &model),
-            went_out,
-        );
+        // That retry is on the record already: `dial` goes through `llm_retry_leg::chat`, which writes one timed row
+        // per request (first rewrite: a second, empty row was written here by hand for the same request).
         // The retry answered by calling: its `add_caption` calls ARE the answer.
         let calls: Vec<Call> = second
             .tool_calls
@@ -264,7 +258,8 @@ pub fn ask_at(
                 &body,
                 cancelled,
                 &crate::ui::window::log_line,
-            )?;
+            )
+            .map_err(|why| crate::clip_pass_ask::asked_of(STEP, &model, &why))?;
             let round = llm_request::reply_from(&sent.content_type, &sent.body)
                 .map_err(|reason| format!("{STEP}: {reason}"))?;
             // A round's own calls are part of the answer, not only of the conversation: F3.9 places every caption
@@ -283,9 +278,6 @@ pub fn ask_at(
             })
         },
     );
-    for line in &looped.run.logs {
-        crate::ui::window::log_line(line);
-    }
     // §7's live half for a tool flow: ONE section per request this ask made, each showing what the model was shown,
     // what it asked for, and what each tool answered. `call_of` could not do this — it reads a reply's calls blind
     // to their answers — so the loop files its own rounds, already answered by the one door that ran them.
@@ -300,10 +292,30 @@ pub fn ask_at(
             crate::exchange_leg::record(tree, STEP, &filed, &crate::ui::window::log_line);
         }
     }
+    // §09 §2 S8: a round that got no answer is the server's failure, named, not a model still calling tools. As for a
+    // first ask that fails at the wire (§06 F3.9), the batch places nothing and nothing is cached.
+    if let crate::tool_loop::Outcome::Failed(why) = &looped.run.outcome {
+        return failed(why.clone());
+    }
     if looped.run.outcome == crate::tool_loop::Outcome::Exhausted {
-        // §2 S4: the step gets no answer from this call. The wording is §2's own, not a paraphrase.
-        crate::ui::window::log_line(&crate::tools::exhausted_log(STEP));
-        return failed(crate::tools::exhausted_log(STEP));
+        // Out of rounds after placing captions: they stand, as every pass's do (first rewrite: the batch was thrown
+        // away, so on 11-news a model that wrote one caption a round lost its whole second batch). With none placed
+        // it is §2 S4's no answer, said once by the pass's caller, without a second "!!! captions:" in front.
+        if !calls_out.is_empty() {
+            crate::ui::window::log_line(&crate::clip_rules_tools_leg::out_of_rounds_log(
+                STEP,
+                calls_out.len(),
+            ));
+            return Asked {
+                calls: calls_out,
+                failed: false,
+                reason: String::new(),
+            };
+        }
+        return failed(format!(
+            "still calling tools after {} rounds -- no answer from it",
+            crate::roles::TOOL_ROUNDS
+        ));
     }
     // The answer is the call list. Prose beside it is the model talking, not asking: a round with calls is not an
     // answer (§2), and an empty list after the rounds simply means the model asked for nothing.

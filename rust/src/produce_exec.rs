@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::cut::{Fx, Lane, Seg};
+use crate::cut::{Fx, Seg};
 use crate::layout::Tree;
 use crate::narration::Entry;
 use crate::produce_details as details;
@@ -86,7 +86,6 @@ pub struct Materials<'a> {
     /// S3: whether an insert's asset is still on disk; the caller resolves the cut-relative spelling.
     pub exists: &'a dyn Fn(&str) -> bool,
     pub fx_for: &'a dyn Fn(&Seg) -> Vec<Fx>,
-    pub lanes: &'a [Lane],
     pub src_shape: (i32, i32),
     pub wav_of: &'a dyn Fn(&Entry) -> Option<PathBuf>,
     /// F4.3: how long a line's synthesis IS, in seconds (`None` without a wav). The only source of the render's speech length.
@@ -158,11 +157,16 @@ pub struct Plan {
     pub commands: Vec<Command>,
 }
 
-impl Plan {
-    /// The step names in command order; a test pins the walk's order with this.
-    pub fn steps(&self) -> Vec<&'static str> {
-        self.commands.iter().map(|c| c.step).collect()
-    }
+impl Plan {}
+
+/// The file the mux writes before it is moved over `video`: `final.muxing.<ext>`, the same ending so ffmpeg picks the
+/// same container.
+pub fn muxing_beside(video: &std::path::Path) -> std::path::PathBuf {
+    let ending = video
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_string())
+        .unwrap_or_default();
+    video.with_extension(format!("muxing.{ending}"))
 }
 
 /// Where one translated track's sheet is written for the mux: the scratch folder beside `final.srt`, as soon as the
@@ -207,26 +211,6 @@ pub fn container_ext(settings: &Produce) -> &'static str {
 
 fn is_card_source(source: &str) -> bool {
     crate::cut_insert::kind(source) == crate::cut_insert::Kind::Svg
-}
-
-/// S1: the scratch folder is cleared first (`render::clear_scratch`); a missing folder is made, not an error.
-pub fn clear_scratch(scratch: &Path) -> Result<usize, String> {
-    if !scratch.exists() {
-        std::fs::create_dir_all(scratch).map_err(|why| format!("{}: {why}", scratch.display()))?;
-        return Ok(0);
-    }
-    render::clear_scratch(scratch)
-}
-
-/// Move one sheet cue onto the video's timeline like [`subs::on_clock`]: the clip's start plus each second shrunk by the
-/// clip's rate. The sheet's cues arrive relative to the clip and this walk already holds the offset `produced_clocks` answered.
-fn cue_on_clock(cue: &subs::Cue, produced_start: f64, rate: f64) -> subs::Cue {
-    subs::Cue {
-        s: crate::narration::output_seconds(cue.s, rate) + produced_start,
-        e: crate::narration::output_seconds(cue.e, rate) + produced_start,
-        text: cue.text.clone(),
-        pos: cue.pos.clone(),
-    }
 }
 
 /// S2: what still has to be spoken. Which lines a run may speak comes through `crate::narrate_off::lines_to_speak`
@@ -337,7 +321,6 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         mats.fx_for,
         &run.aspect,
         mats.exists,
-        mats.lanes,
         &run.lines,
         mats.src_shape,
         mats.on_recording,
@@ -350,7 +333,6 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         mats.fx_for,
         &run.lines,
         &crate::produce_plan_logs::Doors {
-            lanes: mats.lanes,
             runs: mats.filmed_runs,
             base_of: mats.base_of,
             wav_of: mats.wav_of,
@@ -411,10 +393,25 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         .into_iter()
         .chain(bare_stem.iter().cloned())
         .collect::<Vec<String>>();
+    // From here this run replaces the outputs, so the old stamp no longer vouches for them: gone now, written again only
+    // when this run has finished (S10). First rewrite: it stayed, so after a stop or a failure the next ▶ called a video
+    // whose sidecars were already deleted, or whose file the mux had cut short, "already what this page describes".
+    let _ = std::fs::remove_file(tree.final_stamp());
     crate::produce_subtitles_run::clear_stale_sidecars(
         &tree.final_video(container_ext(settings)),
         &scratch,
         &sheet_sides,
+    );
+    crate::produce_subtitles_run::clear_unticked_sidecars(
+        &tree.final_video(container_ext(settings)),
+        &crate::roles::known_languages()
+            .into_iter()
+            .map(|language| language.code)
+            .collect::<Vec<String>>(),
+        &crate::produce_subtitles::track_languages(
+            &mats.cues.session_language,
+            &mats.cues.languages,
+        ),
     );
 
     let mut cues = Cues {
@@ -438,14 +435,18 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         let mine =
             crate::produce_clip_cues::build(clip, &clip.lines, &run.lines, &(mats.words)(clip));
         if mine.is_empty() {
+            // One entry a clip, an empty one too: the burned sheets are numbered by clip, as the encodes are.
+            cues.per_clip.push(Vec::new());
             continue;
         }
         // S1's last clause runs here so a clip's own words and its written lines get it alike: an empty cue lengthens the caption already up.
         let mut mine = mine;
         subs::extend_previous(&mut mine);
         crate::produce_subtitles_run::count_cue_source(&mut cues.counts, &mine, clip.lines.len());
-        cues.all
-            .extend(mine.iter().map(|c| cue_on_clock(c, *start, clip.rate)));
+        cues.all.extend(
+            mine.iter()
+                .map(|c| subs::cue_on_clock(c, *start, clip.rate)),
+        );
         cues.per_clip.push(mine);
     }
     cues.all = subs::tidy(&cues.all);
@@ -461,13 +462,20 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         voice: &run.voice,
         // Taken from the hands that feed the encoder; a stamp that missed them could skip a render that had never seen them.
         fx: &run.cut.fx,
-        lanes: &run.cut.lanes,
         shape: mats.src_shape,
+        rows: &run.cut.rows,
+        shift: &run.cut.shift,
+        placed: &run.cut.placed,
     };
-    let stamp = stamp_input.stamp_with(tree, Some(&run.voice), 0);
+    let stamp = stamp_input.stamp_rolled(tree, Some(&run.voice));
 
     // S5: no burned-in sheet is passed; `Subtitles::BurnedIn`'s overlay is F5.4's own round. The walk writes these after emptying the folder.
     let mut scratch_files: Vec<(PathBuf, String)> = Vec::new();
+    // §F5.2 S5: the burned sheets go with the run's other scratch files, written by the walk after S1 has cleared the
+    // folder, each a clip's own cues on its own seconds, named by its clip (first rewrite: written here, and S1 then
+    // deleted them before the first encode).
+    let burns = crate::produce_subtitles_run::planned_burns(&cues.per_clip, settings, &scratch);
+    scratch_files.extend(burns.iter().flatten().cloned());
     let mut effect_logs: Vec<String> = Vec::new();
     let encodes: Vec<ClipEncode> = clips
         .iter()
@@ -476,26 +484,6 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
             let stem = render::clip_stem(index, &stamp);
             let file = scratch.join(format!("{stem}.{}", render::CLIP_EXT));
             let mut clip = clip.clone();
-            clip.lane_files = mats
-                .lanes
-                .iter()
-                .filter(|lane| {
-                    clip.lanes.contains(&lane.name)
-                        && crate::cut_hear::lane_covers(
-                            lane,
-                            crate::cut_hear::lane_seconds(lane, clip.seg_s),
-                            clip.seg_s,
-                        )
-                })
-                .map(|lane| render::LaneFile {
-                    name: lane.name.clone(),
-                    path: crate::layout::resolve(tree.dir(), tree.dir(), &lane.src)
-                        .display()
-                        .to_string(),
-                    seek: crate::cut_hear::lane_seconds(lane, clip.seg_s),
-                    delay: 0.0,
-                })
-                .collect();
             clip.voice_files = clip
                 .lines
                 .iter()
@@ -602,7 +590,12 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
             effect_logs.extend(built.logs.iter().cloned());
             // §F5.2 S5/§B: the burned sheet (`c%03d_<stamp>.srt`) letters the CLIP's own cues on the clip's own seconds; the encode
             // never sees the video clock. `plan_burns` writes the file from the same name.
-            let burn = crate::produce_subtitles_run::burn_file_name(index, &stamp, settings);
+            // The sheet by its whole path, escaped for the filter: ffmpeg runs in no folder of the project, and a bare
+            // name was looked for wherever it was started (first rewrite: "c000.srt", found nowhere).
+            let burn = burns
+                .get(index)
+                .and_then(|sheet| sheet.as_ref())
+                .map(|(path, _)| crate::produce_subtitles_run::filter_path(path));
             let argv = render::encode_command_with(
                 clip,
                 settings,
@@ -676,7 +669,7 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
             &joined,
             &track_refs,
             settings,
-            &tree.final_video(container_ext(settings)),
+            &muxing_beside(&tree.final_video(container_ext(settings))),
             &known_languages,
         ),
     );
@@ -722,12 +715,10 @@ pub fn plan(run: &Run, tree: &Tree, mats: &Materials) -> Plan {
         clips,
         plan_logs,
         cues: cues.clone(),
-        burns: crate::produce_subtitles_run::write_burn_files(
-            &cues.per_clip,
-            &stamp,
-            settings,
-            &scratch,
-        ),
+        burns: burns
+            .iter()
+            .map(|sheet| sheet.as_ref().map(|(path, _)| path.clone()))
+            .collect(),
         encodes,
         join,
         mux,
@@ -880,7 +871,12 @@ where
             Ok(()) => ran.encoded.push(encode.stem.clone()),
             Err(why) => {
                 crate::run_stages::encoding_done();
-                ran.failed = Some(format!("clip {}: {why}", encode.stem));
+                ended_early(
+                    &mut ran,
+                    &mut ask,
+                    "while encoding",
+                    format!("clip {}: {why}", encode.stem),
+                );
                 return ran;
             }
         }
@@ -907,7 +903,12 @@ where
         }
         log(&join.log);
         if let Err(why) = spawn(join) {
-            ran.failed = Some(format!("{}: {why}", render::JOINING));
+            ended_early(
+                &mut ran,
+                &mut ask,
+                render::JOINING,
+                format!("{}: {why}", render::JOINING),
+            );
             return ran;
         }
         ran.joined = true;
@@ -1000,10 +1001,22 @@ where
         }
     }
     log(&plan.mux.log);
+    // The mux writes a sibling, moved over `final.<ext>` only when it finished: a mux cut short (⏹, a full disk)
+    // leaves the last finished video where it was, never a broken one under its name.
+    let muxing = muxing_beside(&plan.video);
     match spawn(&plan.mux) {
-        Ok(()) => ran.muxed = true,
+        Ok(()) => match std::fs::rename(&muxing, &plan.video) {
+            Ok(()) => ran.muxed = true,
+            // A spawn a test stands in for writes no file: the mux is what it answered.
+            Err(_) if !muxing.exists() => ran.muxed = true,
+            Err(why) => {
+                ran.failed = Some(format!("{}: {why}", plan.video.display()));
+                return ran;
+            }
+        },
         Err(why) => {
-            ran.failed = Some(format!("mux: {why}"));
+            let _ = std::fs::remove_file(&muxing);
+            ended_early(&mut ran, &mut ask, "while muxing", format!("mux: {why}"));
             return ran;
         }
     }
@@ -1078,6 +1091,20 @@ fn human_size(bytes: u64) -> String {
         return format!("{} KB", bytes.div_ceil(1024));
     }
     format!("{} MB", (bytes + MIB / 2) / MIB)
+}
+
+/// F5.2 S6: a tool step that ended without finishing. A ⏹ ends the encoder it runs under, and that is a stop, said
+/// as one ("production stopped"), not the encoder's failure; anything else is the failure `why`. First rewrite: a
+/// stop during an encode, the join or the mux read "production failed".
+fn ended_early<FAsk>(ran: &mut Ran, ask: &mut FAsk, during: &'static str, why: String)
+where
+    FAsk: FnMut(At, &'static str) -> bool,
+{
+    if ask(At::BeforeTools, during) {
+        ran.failed = Some(why);
+    } else {
+        ran.stopped_at = Some(during);
+    }
 }
 
 /// The program every tool step runs, via PATH. §10 gives no `P.machine.*` row for a path, so this is the one place the name is written.

@@ -191,21 +191,6 @@ fn rung_count(log: &Path) -> usize {
         .unwrap_or(0)
 }
 
-/// Pull the byte count out of `>>> exported <path> (X.Y MiB)`, rounding the printed MiB back into bytes.
-#[allow(dead_code)]
-fn quoted_bytes(line: &str) -> u64 {
-    let inside = line.rsplit('(').next().expect("the line carries a weight");
-    let inside = inside
-        .strip_suffix(')')
-        .expect("the weight closes its bracket");
-    let mib: f64 = inside
-        .trim_end_matches(" MiB")
-        .trim()
-        .parse()
-        .unwrap_or_else(|why| panic!("`{inside}` is a MiB count: {why}"));
-    (mib * 1024.0 * 1024.0) as u64
-}
-
 // ---- S6: the ladder, on disk ------------------------------------------------------
 
 /// The rung rule on its own terms: `force_suffix` replaces whatever extension a dialog was typed with, and

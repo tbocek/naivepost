@@ -9,6 +9,18 @@ use crate::reset;
 use crate::ui::window;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
+thread_local! {
+    static IN_FLIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What ▶ says while a reset's removal runs.
+pub const REMOVING: &str = "a reset is removing files \u{2014} \u{25b6} waits until it is done";
+
+/// Is a reset's removal running on its worker?
+pub fn removing() -> bool {
+    IN_FLIGHT.with(std::cell::Cell::get)
+}
+
 /// The question open now, if any.
 pub fn open_question() -> Option<adw::MessageDialog> {
     WINDOW_PAGE.with(
@@ -93,10 +105,12 @@ fn remove(
     page: crate::shell::Page,
 ) {
     let main = window.clone();
+    IN_FLIGHT.with(|cell| cell.set(true));
     crate::ui::background::run(
         "reset",
         move || reset::remove(&tree, &paths),
         move |removed| {
+            IN_FLIGHT.with(|cell| cell.set(false));
             window::log_line(&format!(
                 ">>> reset {}: removed {}",
                 page.label(),

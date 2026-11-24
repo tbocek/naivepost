@@ -81,16 +81,6 @@ fn check_the_groups_are_linked_and_spaced(window: &adw::ApplicationWindow) {
         named(window, "toolbar-rule").is::<gtk::Separator>(),
         "a real separator"
     );
-    // ⇲ Lane keeps its words: a down chevron beside Insert read as Insert's dropdown (10-interview 2026-11-19).
-    let lane = named(window, "lane-button")
-        .downcast::<gtk::Button>()
-        .expect("a button");
-    assert_eq!(cut_screen::tool_icon("lane-button"), None);
-    assert_eq!(
-        lane.label().as_deref(),
-        Some("\u{21f2} Lane"),
-        "Lane says what it is"
-    );
     // The prototype's icons on the verbs, the history and the zoom.
     for name in [
         "add-button",
@@ -174,11 +164,13 @@ fn check_play_and_pause_faces_are_one_size(window: &adw::ApplicationWindow) {
             .unwrap_or_default()
             .to_string()
     };
+    // No turn of the loop between the paint and the reading: "playing" is set by hand with nothing to play, and
+    // ▶✂'s 100 ms tick, given a turn, pauses a cut that has nothing to play and puts ▶ back, as it should (a
+    // settle here failed half the runs on a busy machine). A measure needs no turn: it asks the label as it is.
     let paint = || {
         ui::cut_record_play::paint_button(window);
         ui::cut_cut_play::paint(window);
         ui::cut_review_play::paint(window);
-        settle();
     };
     for (cut_only, reviewing, name) in [
         (false, false, "play-recording-button"),

@@ -27,6 +27,12 @@ fn text_at(at: f64) -> &'static str {
     }
 }
 
+/// The pixel pass's changes with no scores, judged with the back-off off (its longest wait set to the first,
+/// [`text_gate::PROBE_GAP_S`], the spec's "set to 20 s there is no back-off").
+fn unscored(rough: &[f64]) -> Vec<(f64, f64)> {
+    rough.iter().map(|at| (*at, 0.0)).collect()
+}
+
 #[test]
 fn f1_6_s6_the_gate_keeps_real_changes_drops_false_ones_and_finds_quiet_ones() {
     // The pixel pass saw the slide switch at 12 and the scroll's start, missed the quiet change at 47.3, and
@@ -37,7 +43,15 @@ fn f1_6_s6_the_gate_keeps_real_changes_drops_false_ones_and_finds_quiet_ones() {
         asked += 1;
         Ok(text_at(a) != text_at(b))
     };
-    let gate = text_gate::run(&rough, 90.0, 0.25, &mut judge, &mut |_| {}).expect("the gate runs");
+    let gate = text_gate::run_backed(
+        &unscored(&rough),
+        90.0,
+        0.25,
+        text_gate::PROBE_GAP_S,
+        &mut judge,
+        &mut |_| {},
+    )
+    .expect("the gate runs");
     let at: Vec<f64> = gate.changes.iter().map(|(at, _)| *at).collect();
     assert_eq!(
         (gate.kept, gate.dropped),
@@ -88,9 +102,14 @@ fn f1_6_s6_the_gate_says_how_far_it_has_got_after_every_judge() {
         Ok(text_at(a) != text_at(b))
     };
     let mut reports: Vec<text_gate::Reached> = Vec::new();
-    let gate = text_gate::run(&[12.0, 30.0, 70.0], 90.0, 0.25, &mut judge, &mut |at| {
-        reports.push(at)
-    })
+    let gate = text_gate::run_backed(
+        &unscored(&[12.0, 30.0, 70.0]),
+        90.0,
+        0.25,
+        text_gate::PROBE_GAP_S,
+        &mut judge,
+        &mut |at| reports.push(at),
+    )
     .expect("the gate runs");
     let fractions: Vec<f64> = reports.iter().map(|at| at.fraction()).collect();
     assert!(
@@ -123,7 +142,14 @@ fn f1_6_s6_the_gate_says_how_far_it_has_got_after_every_judge() {
 #[test]
 fn f1_6_s6_a_judge_that_never_answers_leaves_the_pixel_pass() {
     let mut judge = |_: f64, _: f64| -> Result<bool, String> { Err("connection refused".into()) };
-    let gave_up = text_gate::run(&[12.0, 30.0], 90.0, 0.25, &mut judge, &mut |_| {});
+    let gave_up = text_gate::run_backed(
+        &unscored(&[12.0, 30.0]),
+        90.0,
+        0.25,
+        text_gate::PROBE_GAP_S,
+        &mut judge,
+        &mut |_| {},
+    );
     assert_eq!(
         gave_up,
         Err("connection refused".to_string()),
@@ -732,4 +758,33 @@ fn f1_6_s6_a_quiet_change_inside_a_long_wait_is_found_by_halving() {
         "{at:?}"
     );
     assert!(gate.calls < 60, "found with few judges: {}", gate.calls);
+}
+
+/// §04 F1.6 S6 / §09 §2 S8: three failed judges in a row end the gate, even after some answered. First rewrite: the
+/// gate gave up only when every judge had failed, so a server that went away part-way was asked for every judge left.
+#[test]
+fn f1_6_s6_a_server_that_goes_away_part_way_is_given_up_on() {
+    // A long recording with many pixel-pass changes: dozens of judges if nothing stops them.
+    let rough: Vec<(f64, f64)> = (1..60).map(|n| (f64::from(n) * 10.0, 50.0)).collect();
+    let mut asked = 0usize;
+    let outcome = text_gate::run_backed(
+        &rough,
+        600.0,
+        0.25,
+        text_gate::UNSEEN_S,
+        &mut |_a, _b| {
+            asked += 1;
+            if asked <= 2 {
+                Ok(false)
+            } else {
+                Err("llm (http://127.0.0.1:9) is not answering".to_string())
+            }
+        },
+        &mut |_| {},
+    );
+    assert!(outcome.is_err(), "the gate gave up: {outcome:?}");
+    assert_eq!(
+        asked, 5,
+        "two answers, then three failures in a row, and no more"
+    );
 }

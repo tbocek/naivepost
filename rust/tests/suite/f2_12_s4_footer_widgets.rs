@@ -111,7 +111,6 @@ fn open_form(window: &adw::ApplicationWindow) {
 fn cut_of() -> cut::Cut {
     cut::Cut {
         segs: ui::review_cut_segs(),
-        lanes: ui::review_lanes(),
         ..Default::default()
     }
 }

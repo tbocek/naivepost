@@ -647,7 +647,7 @@ fn session_frames(tree: &crate::layout::Tree) -> Option<SessionFrames> {
     let names: Vec<&str> = project
         .sources
         .iter()
-        .map(|source| source.path.rsplit('/').next().unwrap_or(&source.path))
+        .map(|source| source.clock_name())
         .collect();
     let zero = crate::clock::clock(&names).zero;
     let mut cameras: Vec<(String, Vec<(f64, std::path::PathBuf)>)> = Vec::new();

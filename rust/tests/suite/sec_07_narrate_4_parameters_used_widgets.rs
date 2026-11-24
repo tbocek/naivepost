@@ -61,6 +61,7 @@ fn state_at(session: f64) -> ui::NarrateState {
         playing: false,
         started: false,
         busy: false,
+        sample_busy: false,
         language: String::new(),
         covered_spans: vec![],
     }
@@ -137,19 +138,19 @@ fn run_debounce(app: &adw::Application) {
         5.0,
         "a drag does not seek per pixel -- the clock stays where it was until the bar goes quiet"
     );
+    // The bar is the finished video: its 22 s is 7 s into the second clip, the recordings' 32 s (2026-11-22).
     assert_eq!(
         ui::narrate_page_seek::pending_scrub_for_test(),
-        Some(22.0),
+        Some(32.0),
         "the drag that is owed is the second the bar ended on, not the first it passed"
     );
-    // Now let the bar be quiet: past SEEK_DEBOUNCE_MS the single owed seek is issued, and it lands on the cut
-    // exactly as the forward button's does (22.0 sits in the removed stretch, so the next clip's start).
+    // Now let the bar be quiet: past SEEK_DEBOUNCE_MS the single owed seek is issued, at that second.
     wait_until(|| ui::narrate_page_seek::pending_scrub_for_test().is_none());
     settle();
     assert_eq!(
         ui::read_state().session,
-        25.0,
-        "the one seek the drag owes is the snapped second of the LAST value"
+        32.0,
+        "the one seek the drag owes is the second of the LAST value"
     );
     RAN_DEBOUNCE.store(true, Ordering::SeqCst);
     window.close();

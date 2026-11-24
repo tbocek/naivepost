@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! F3.9's live half over a socket: the harness the one-scenario-per-binary tests share.
 //!
 //! `tests/suite/cut_captions_proposed.rs` proves the rules with answers handed in as text. This proves the
@@ -11,8 +9,8 @@
 //! `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working directory are process-wide, so each scenario
 //! gets its own test BINARY (the sibling files) sharing this one harness by `#[path]` include.
 //!
-//! Included by `#[path]` into each test file that uses it (hence `#[allow(clippy::duplicate_mod)]` there): every
-//! copy keeps its own statics, so the one-fixture-per-scenario guard counts per file, also under one `cargo test`.
+//! Declared once in `suite/mod.rs` and `use`d by each test file; `just test` runs every file in a process of its own,
+//! so the one-fixture guard holds one scenario per process.
 
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -179,10 +177,6 @@ pub fn add_captions_json(captions: &[(u32, f64, f64, &str)]) -> String {
     calls.push(("finish", json!({})));
     calls_json(&calls)
 }
-
-/// The same four-tuple spelling, named so a caller of another pass reads its own argument list rather than a
-/// bare tuple. (Also keeps clippy's `type_complexity` off a second copy of the signature.)
-pub type CaptionArgs = (u32, f64, f64, &'static str);
 
 /// `set_clip_speed` calls for `(clip, rate)` pairs, closed by `finish` -- §F3.10's `tools: set_clip_speed ·
 /// finish` as one round. A model that asks for rates and says it is done has answered; the pass must not dial

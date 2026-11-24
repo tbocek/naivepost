@@ -133,7 +133,7 @@ fn file_answer(
     let system = join_system(user_context);
     let first = joins::request(user_context, k, n, wide, before, after, None);
     let parts = seam_parts(&system, &first, &model, 0);
-    llm_cache::store(tree, joins::STEP, &parts, &joins::marked_second_look(reply));
+    llm_cache::store(tree, joins::KEY, &parts, &joins::marked_second_look(reply));
 }
 
 /// A join refused on every try keeps its words, and that outcome is filed under the join's input like an answer, so the next run asks nothing about an unchanged join.
@@ -158,7 +158,7 @@ pub fn keep_for_good(
     let parts = seam_parts(&system, &first, &model, 0);
     llm_cache::store(
         tree,
-        joins::STEP,
+        joins::KEY,
         &parts,
         r#"{"drop_before":"","drop_after":""}"#,
     );
@@ -209,7 +209,7 @@ fn ask_with(
     let system = join_system(user_context);
     let user = joins::request(user_context, k, n, wide, before, after, refused);
     let parts = seam_parts(&system, &user, &model, attempt);
-    if let Some(cached) = llm_cache::read(tree, joins::STEP, &parts) {
+    if let Some(cached) = llm_cache::read(tree, joins::KEY, &parts) {
         // §09 §10: the cached answer writes its own `cache` line with no wire time: the record that this ask cost nothing.
         let outcome = judge(&cached, before, after);
         crate::request_timing::record_cached(tree, base_row(&model));
@@ -277,7 +277,7 @@ fn ask_with(
     if outcome.usable() {
         let first = joins::request(user_context, k, n, wide, before, after, None);
         let first = seam_parts(&system, &first, &model, 0);
-        llm_cache::store(tree, joins::STEP, &first, reply.as_str());
+        llm_cache::store(tree, joins::KEY, &first, reply.as_str());
     }
     Answered {
         outcome,
@@ -312,8 +312,8 @@ fn join_system(context: &str) -> String {
     let paths = settings::from_environment();
     crate::prompt_assembly::system_message(
         &wording(paths.as_ref(), "system"),
-        "textedit",
-        &wording(paths.as_ref(), "textedit"),
+        joins::KEY,
+        &wording(paths.as_ref(), joins::KEY),
         context,
         false,
         false,
@@ -329,7 +329,7 @@ fn chat_body_with(model: &str, conversation: &[Message]) -> Result<serde_json::V
         joins::STEP,
         model,
         conversation,
-        crate::prompts::mode_of("textedit"),
+        crate::prompts::mode_of(joins::KEY),
         None,
         true,
     )?;
@@ -375,7 +375,7 @@ fn base_row(model: &str) -> Request {
         started: String::new(),
         run: String::new(),
         step: "prepare".to_string(),
-        job: "textedit".to_string(),
+        job: joins::KEY.to_string(),
         service: Service::Llm,
         model: model.to_string(),
         kind: "chat".to_string(),
@@ -399,17 +399,44 @@ pub struct Pass {
     pub whole: Vec<String>,
 }
 
-/// The whole join pass with the wire in it: every seam asked in order, each answer matched back,
-/// then S4's dedupe, S5's marks and S6's two files written together.
-///
-/// The BEFORE and AFTER windows are taken off the words still standing, so a later seam sees a clean join: showing what an earlier seam removed made
-/// the one-stretch check count that stretch and refuse a right answer.
-pub fn run_seams(
+/// The whole join pass with the wire in it, each line also said to `say` as the pass goes: a join's lines before the next join is asked, so they
+/// stand after that join's own exchange lines rather than all at the end (first rewrite: the pass's brief and every
+/// join's verdict came out after the last ask).
+pub fn run_seams_saying(
     tree: &Tree,
     project: &Project,
     words: &[Word],
     times: &[(f64, f64)],
     reached: &mut dyn FnMut(f64, &str),
+    say: &mut dyn FnMut(&str),
+) -> Pass {
+    let mut said = 0usize;
+    let pass = seams_pass(
+        tree,
+        project,
+        words,
+        times,
+        reached,
+        &mut |logs: &[String]| {
+            for line in &logs[said.min(logs.len())..] {
+                say(line);
+            }
+            said = logs.len();
+        },
+    );
+    for line in &pass.logs[said.min(pass.logs.len())..] {
+        say(line);
+    }
+    pass
+}
+
+fn seams_pass(
+    tree: &Tree,
+    project: &Project,
+    words: &[Word],
+    times: &[(f64, f64)],
+    reached: &mut dyn FnMut(f64, &str),
+    flush: &mut dyn FnMut(&[String]),
 ) -> Pass {
     let total = words.len();
     let mut kept = vec![true; total];
@@ -449,8 +476,18 @@ pub fn run_seams(
     let mut from_cache = 0usize;
     // Joins whose every ask ended without a usable answer: kept as recorded and said loudly at the end, since quietly keeping every stumble reads like finding none.
     let mut unanswered = 0usize;
+    // §09 §2 S8: the first join no answer reached (server down, refusing after §3's patience, ⏹) ends the asking; the
+    // joins left stay as recorded and are asked on the next run. First rewrite: every join after it dialled the same
+    // dead server again, each through §3's patience.
+    let mut gone: Option<usize> = None;
     for (index, seam) in seams.iter().enumerate() {
         let k = index + 1;
+        // What the joins before this one said goes out now, before this one is asked.
+        flush(&pass.logs);
+        if gone.is_some() {
+            unanswered += 1;
+            continue;
+        }
         // Each join is a thinking ask that can take minutes: say which one, so the bar moves and the status names it.
         reached(
             index as f64 / n as f64,
@@ -560,6 +597,7 @@ pub fn run_seams(
                         pass.logs
                             .push(joins::refusal_line(k, &reason, "nothing removed there"));
                         unanswered += 1;
+                        gone = Some(k);
                         break;
                     }
                     let tail = asking.refused();
@@ -581,13 +619,16 @@ pub fn run_seams(
             }
         }
     }
+    if let Some(k) = gone.filter(|k| *k < n) {
+        pass.logs.push(server_gone_log(k, n));
+    }
     if unanswered > 0 {
         pass.logs.push(unanswered_log(unanswered, n));
     }
     pass.by_seams = kept.iter().filter(|keep| !**keep).count();
     // The seconds actually spoken, for F1.11's check that a retake's onset is clear of speech; read off the list the marks came from.
     let spoken: Vec<(f64, f64)> = words.iter().map(|word| (word.start, word.end)).collect();
-    let written: Vec<String> = words.iter().map(|word| word.written.clone()).collect();
+    let written = crate::word_list::written(words);
     let sources: Vec<String> = words.iter().map(|word| word.source.clone()).collect();
     for note in crate::tools::textedit::dedupe_joins(&written, times, &mut kept) {
         pass.logs
@@ -668,6 +709,11 @@ pub const JOIN_PREFIX: &str = ">>> text edit:";
 pub const WIDE_WORDS: usize = 60;
 
 /// The pass's loud line when joins ended with no usable answer: they are kept as recorded, stumbles and all.
+/// The line for the joins a dead server left unasked: kept as recorded, asked on the next run.
+pub fn server_gone_log(k: usize, n: usize) -> String {
+    format!("!!! text edit: no answer reached join {k} -- joins {} to {n} are kept as recorded and asked on the next run", k + 1)
+}
+
 pub fn unanswered_log(unanswered: usize, n: usize) -> String {
     format!("!!! text edit: {unanswered} of {n} join(s) got no usable answer -- kept as recorded")
 }
@@ -713,19 +759,8 @@ pub fn window_after(words: &[Word], kept: &[bool], seam: usize, until: usize) ->
     out
 }
 
-/// Take `count` surviving words off the end of the run before `seam`; only survivors count, so a second join on the seam cannot charge a word twice.
-pub fn take_off_end(kept: &mut [bool], seam: usize, count: usize) {
-    let edge = seam.min(kept.len());
-    for _ in 0..count {
-        match kept[..edge].iter().rposition(|keep| *keep) {
-            Some(index) => kept[index] = false,
-            None => break,
-        }
-    }
-}
-
 /// Take `count` surviving words off the run before `seam`, past the last `leave` survivors, which stand: a stretch
-/// taken from inside BEFORE ([`Outcome::Applied`]'s `leave`). `leave` 0 is [`take_off_end`].
+/// taken from inside BEFORE ([`Outcome::Applied`]'s `leave`).
 pub fn take_off_end_leaving(kept: &mut [bool], seam: usize, count: usize, leave: usize) {
     let edge = seam.min(kept.len());
     let mut skipped = 0usize;

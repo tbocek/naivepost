@@ -25,12 +25,6 @@ pub fn key(path: &str, size: i64, mtime: i64) -> Key {
     }
 }
 
-/// One probe line, tab-separated and complete, as §6's other sidecars are written. Whole seconds: a float
-/// would print differently on each side of the round-trip.
-pub fn render(key: &Key) -> String {
-    format!("{}\t{}\t{}", key.path, key.size, key.mtime)
-}
-
 /// How a duration was arrived at: the two costs are not comparable and a 40-minute decode should say so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {

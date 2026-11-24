@@ -55,6 +55,7 @@ fn one_source(footage: bool) -> Vec<Source> {
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     }]
 }
 
@@ -371,6 +372,7 @@ fn check_the_lock_is_asked_of_the_live_session(app: &adw::Application) {
         sound_off: false,
         sound_from: Vec::new(),
         group: String::new(),
+        clip: false,
     });
     click_tab(&window, Page::Cut);
     assert_eq!(

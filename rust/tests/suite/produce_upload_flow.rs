@@ -572,17 +572,17 @@ fn f5_6_s5_publish_lands_before_any_draw_and_a_failed_draw_keeps_the_thinking() 
 fn f5_6_s5_a_changed_title_reprints_and_a_hand_edited_picture_does_not() {
     // Untouched picture, new title → reprint.
     assert!(
-        naivepost::audit_gaps::reprint_title_on_change("old title", "a new title", false),
+        naivepost::produce_upload::reprint_title_on_change("old title", "a new title", false),
         "a changed title over an untouched picture prints"
     );
     // Same title → nothing to print.
     assert!(
-        !naivepost::audit_gaps::reprint_title_on_change("same", "same", false),
+        !naivepost::produce_upload::reprint_title_on_change("same", "same", false),
         "equal text changes nothing"
     );
     // Hand-edited picture: even a changed title leaves it alone (decision 34).
     assert!(
-        !naivepost::audit_gaps::reprint_title_on_change("old", "brand new", true),
+        !naivepost::produce_upload::reprint_title_on_change("old", "brand new", true),
         "once the picture is the user's own, the title is not reprinted"
     );
     // The walk reports the same answer it hands the model, so the two cannot disagree.
@@ -1123,7 +1123,7 @@ fn check_press_writes_the_upload_text(root: &Path) {
     std::fs::write(&file, serde_json::to_string_pretty(&cut).unwrap()).expect("the cut is written");
     // One event and one transcript line inside the first segment, so the brief has something to say. The
     // per-source folder is named for the recording in `session.tsv`, which is what `source_stem` reads.
-    tree.create_dirs().expect("the project's own folders exist");
+    crate::common::project_dirs(&tree);
     std::fs::create_dir_all(tree.describe_dir("room")).expect("the describe folder exists");
     std::fs::write(
         tree.events_tsv("room"),
@@ -1275,6 +1275,32 @@ fn f5_6_s1_pressing_produce_runs_the_upload_half_through_the_real_button() {
     let failed = WIRE_FAIL.lock().unwrap().take();
     std::fs::remove_dir_all(&root).ok();
     assert!(failed.is_none(), "{}", failed.unwrap_or_default());
+}
+
+/// Review Produce #7: a row the person emptied stays empty through a run: the thumbnail is drawn from the
+/// instruction alone (first rewrite: S4's three spread frames filled it again on every run).
+#[test]
+fn f5_6_s4_a_row_emptied_on_purpose_takes_no_frames() {
+    let rec = Recorder::new();
+    let answers = up::Answers {
+        title: Some("A win nobody expected".into()),
+        instruction: Some("brighten the last frame".into()),
+        negative: None,
+        description: Some("the body".into()),
+        picked_frame: None,
+    };
+    let mut emptied = publish_with(&[], "old", "draw me");
+    emptied.images_cleared = true;
+    let out = walk_with(&rec, &emptied, &answers, None, false, false);
+    assert!(
+        !out.took_three,
+        "S4 takes no frames into a row emptied on purpose"
+    );
+    assert!(
+        published().frames.is_empty(),
+        "the row stays empty: {:?}",
+        published().frames
+    );
 }
 
 #[test]

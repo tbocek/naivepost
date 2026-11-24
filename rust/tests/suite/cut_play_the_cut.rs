@@ -411,6 +411,26 @@ fn f2_2_s5_speed_plays_flat_stops_show_their_still_volume_applies() {
         ),
         "a clip with no speed effect never shows a still"
     );
+    // §06 F3.3: a short stop holds for its own length, as the render holds it (first rewrite: two seconds at least).
+    let short = Cut {
+        segs: vec![plain.clone()],
+        fx: vec![naivepost::cut::Fx {
+            kind: "speed".into(),
+            t: 4.0,
+            dur: 0.5,
+            rate: 0.0,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    assert!(
+        cut_play::shows_a_still(&short, 4.4),
+        "inside the half second"
+    );
+    assert!(
+        !cut_play::shows_a_still(&short, 4.7),
+        "past it the picture moves again, where the video's does"
+    );
 
     assert!(
         cut_play::volume_applies(&sped) && cut_play::volume_applies(&plain),
@@ -424,7 +444,7 @@ fn f2_2_s5_speed_plays_flat_stops_show_their_still_volume_applies() {
 fn f2_2_s6_dropped_stretches_come_back_dimmed_and_kept_material_never_does() {
     let cut = two_clips_with_a_hole();
     let filmed = vec![(0.0, 30.0)];
-    let dimmed = cut_play::dimmed_spans(&filmed, &cut);
+    let dimmed = naivepost::cut_fold::dropped_gaps(&filmed, &cut.segs);
     assert_eq!(
         dimmed,
         vec![(10.0, 20.0)],
@@ -449,7 +469,7 @@ fn f2_2_s6_dropped_stretches_come_back_dimmed_and_kept_material_never_does() {
         ..Default::default()
     };
     assert!(
-        cut_play::dimmed_spans(&filmed, &full).is_empty(),
+        naivepost::cut_fold::dropped_gaps(&filmed, &full.segs).is_empty(),
         "nothing removed -> nothing dimmed"
     );
 }

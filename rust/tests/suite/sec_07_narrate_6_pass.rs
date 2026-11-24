@@ -23,8 +23,7 @@ use naivepost::narrate_pass as pass;
 use naivepost::narrate_reply as reply;
 use naivepost::narrate_rules as rules;
 use naivepost::narrate_run::{
-    captions_only_done, fold_written, plan_run, run_with, Outcome, JOBS, JOB_NARRATION,
-    JOB_SPEAKING,
+    captions_only_done, fold_written, plan_run, JOBS, JOB_NARRATION, JOB_SPEAKING,
 };
 use naivepost::narrate_screen::{self as screen, CAPTIONS};
 use naivepost::narration::{Entry, Narration, Silent};
@@ -104,10 +103,24 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s1_prev
         "the kept file is the record the run replaced, not the one it wrote"
     );
 
-    // "silent list cleared with the replacement": the marker a user left goes with the narration it
-    // was written against as soon as a line lands on those same bounds.
-    let replaced = fold_written(
+    // A clip left silent on purpose takes no line from a run (12 §3.24, 2026-11-22): the marker stands.
+    let kept = fold_written(
         &before,
+        &[naivepost::narrate_run::Written {
+            start: 24.0,
+            end: 31.0,
+            at: 0.0,
+            text: "a line over the clip left to its own audio".to_string(),
+            emotion: String::new(),
+        }],
+    );
+    assert!(kept.left_silent(24.0, 31.0), "the person's silence stands");
+    // "silent list cleared with the replacement": a marker on a clip that got a line by hand since goes with the
+    // narration it was written against as soon as a line lands on those same bounds.
+    let mut typed = before.clone();
+    typed.entries.push(entry(24.0, 31.0, 0.0, "typed by hand"));
+    let replaced = fold_written(
+        &typed,
         &[naivepost::narrate_run::Written {
             start: 24.0,
             end: 31.0,
@@ -144,27 +157,15 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s1_prev
     assert_eq!(JOB_NARRATION, "narration");
     assert_eq!(JOB_SPEAKING, "speaking");
     assert!(rules::voice_is_captions(CAPTIONS));
-    assert_eq!(pass::progress(2, 2), "writing 2/2 clips");
+    assert_eq!(naivepost::narrate_run::writing(2, 2), "writing 2/2 clips");
 
-    // The run itself stops at the write, so the speaking half never synthesizes — but the outcome it
-    // reports is the captions one, which is what lets the bar close rather than hang.
+    // The plan stops at the write, so the speaking half never runs, and the run ends on the captions line.
     let narration = Narration {
         entries: vec![entry(0.0, 10.0, 0.0, "already written")],
         silent: vec![],
     };
     let plan = plan_run(true, &CLIPS, &narration, CAPTIONS);
     assert!(plan.captions_only);
-    let mut spoken = 0usize;
-    let outcome = run_with(
-        &plan,
-        |_| Ok(2),
-        |_, _, _| {
-            spoken += 1;
-            Ok(true)
-        },
-    );
-    assert_eq!(outcome, Ok(Outcome::CaptionsOnly { written: 2 }));
-    assert_eq!(spoken, 0, "captions only means NOTHING is spoken");
     assert_eq!(
         captions_only_done(3),
         "narrate: captions only \u{2014} 3 line(s) written, none spoken"
@@ -299,7 +300,6 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s3_inpu
     assert_eq!(det::stale_mark(0, 0), "");
 
     // The transcript row: the file, its line count, and the ± rule quoted with its §10 id.
-    assert_eq!(det::CONTEXT_WINDOW_ID, "P.machine.narrationContextSeconds");
     assert_eq!(pass::CONTEXT_SECONDS, 4.0);
     assert!(
         rows[2].contains("prepare/transcript/session.tsv"),

@@ -12,22 +12,13 @@ use crate::cut_cam;
 use crate::cut_fold;
 use crate::cut_hear;
 use crate::cut_verbs::{self, Badge};
-#[allow(unused_imports)]
-use crate::ui::cut_folds::{press_lane_cross, press_row_cross, CROSS_GLYPH};
+use crate::ui::cut_folds::CROSS_GLYPH;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::cut_verb_press::press_badge;
 use crate::ui::window::{
     find_status, find_widget_by_name, line_position, newest_review_cut, record_edit,
     set_watched_row, watched_row,
 };
-
-/// F2.10: a named `gtk::ToggleButton` in this window — the lens badge, a speaker badge or a gutter
-/// switch.
-pub fn toggle_button(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::ToggleButton> {
-    find_widget_by_name(window.upcast_ref(), name)?
-        .downcast()
-        .ok()
-}
 
 /// F2.10 S3: this window's [`cut_cam::Watch`], created on first ask so a page that was never
 /// clicked still has an empty one to hand to ▶.
@@ -110,17 +101,6 @@ pub fn press_watch_row(window: &adw::ApplicationWindow, row: i32) -> Option<Stri
 pub const LENS_GLYPH: &str = "\u{1f50d}";
 pub const SPEAKER_GLYPH: &str = "\u{1f508}";
 
-fn lane_heard_in_line_scene(cut_: &Cut, lane: &str, scene: Option<usize>) -> bool {
-    match scene {
-        Some(index) => cut_
-            .segs
-            .get(index)
-            .map(|seg| seg.hears(lane))
-            .unwrap_or(true),
-        None => true,
-    }
-}
-
 /// Rebuild `camera-rows` from this window's own cut. Rebuilding rather than patching keeps the
 /// watched row's dashed outline STATE: it is added when the watch says so, never painted on luck.
 pub(crate) fn session_recordings(cut_: &Cut) -> Vec<crate::timeline::Recording> {
@@ -146,7 +126,6 @@ pub fn row_spans(cut_: &Cut) -> Vec<crate::timeline::Recording> {
     let rows_now: Vec<String> = crate::timeline::kept_footage_recordings(cut_)
         .iter()
         .map(|span| span.base.clone())
-        .chain(cut_.lanes.iter().map(|lane| lane.name.clone()))
         .chain((0..cut_.nrows.max(0)).map(|row| format!("held-row-{row}")))
         .collect();
     // A recording that is one of the session's own files is always kept: the name test below is for the cut's
@@ -194,10 +173,6 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
     let placed_recordings = recordings.clone();
     let placed_rows = placed.clone();
     let total = crate::timeline::row_count(&recordings, &cut_);
-    let lanes: Vec<String> = cut_.lanes.iter().map(|lane| lane.name.clone()).collect();
-    // F2.10 S2: the badges answer about a CHOSEN scene.
-    let scene = badge_scene();
-    let at = line_second();
     let watched = watched_row();
 
     let drawn = rows_box.observe_children().n_items() as usize;
@@ -301,72 +276,7 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
         // shown from <cam> now" for a scene the row button never named, which is what this move
         // fixes.
 
-        for lane in lanes.iter() {
-            let lane = lane.clone();
-            let heard = lane_heard_in_line_scene(&cut_, &lane, scene);
-            let badge = gtk::ToggleButton::new();
-            badge.set_widget_name(&format!("speaker-badge-{lane}"));
-            badge.set_label(SPEAKER_GLYPH);
-            badge.set_active(!heard);
-            badge.set_sensitive(scene.is_some());
-            badge.set_tooltip_text(Some(&cut_hear::hush_status(
-                lane.as_str(),
-                heard,
-                scene.map(|i| cut_.segs[i].s).unwrap_or(at),
-            )));
-            let win = window.clone();
-            let badge_lane = lane.clone();
-            badge.connect_toggled(move |toggled| {
-                if refreshing() {
-                    return;
-                }
-                if press_speaker_badge(&win, &badge_lane).is_none() {
-                    restate_face(toggled, false);
-                }
-            });
-            holder.append(&badge);
-
-            let gutter = gtk::ToggleButton::new();
-            gutter.set_widget_name(&format!("gutter-switch-{lane}"));
-            gutter.set_label(SPEAKER_GLYPH);
-            gutter.add_css_class("round");
-            let heard_whole_cut = cut_hear::lane_is_heard_anywhere(&cut_, &[lane.as_str()]);
-            gutter.set_active(heard_whole_cut);
-            gutter.set_tooltip_text(Some(&format!("{lane} for the whole cut")));
-            let win = window.clone();
-            let lane_switch = lane.clone();
-            let switch_name = format!("gutter-switch-{lane_switch}");
-            gutter.connect_toggled(move |switch| {
-                if refreshing() {
-                    return;
-                }
-                press_gutter_switch(&win, lane_switch.as_str());
-                let fresh = newest_review_cut();
-                restate_face(
-                    switch,
-                    cut_hear::lane_is_heard_anywhere(&fresh, &[lane.as_str()]),
-                );
-            });
-            // §B's gutter: the whole-cut switch lives in the band's 30 px rail, not in the row
-            // list, and it is found rail-locally rather than by a name search.
-            gutter.set_margin_top(gutter_row_top(index));
-            gutter.set_halign(gtk::Align::Start);
-            let rail = crate::ui::cut_tracks::gutter_switches_box(window);
-            // Build once, re-state after: a switch already on the rail keeps its one identity,
-            // exactly as `watch-row-N` does in the row list.
-            let kept = rail
-                .as_ref()
-                .and_then(|rail| rail_child(rail, &switch_name))
-                .and_then(|found| found.downcast::<gtk::ToggleButton>().ok());
-            match (kept, rail.as_ref()) {
-                (Some(existing), _) => existing.set_active(heard_whole_cut),
-                (None, Some(rail)) => rail.append(&gutter),
-                // A page built without a band keeps the switch beside its plate.
-                (None, None) => holder.append(&gutter),
-            }
-        }
-        // §05-cut §1's per-row sound switch: the gutter holds "per-lane and per-row sound
-        // switches", and a camera row's own sound (the scene's `mute`, S2) had none, so the row's
+        // §05-cut §1's per-row sound switch: the gutter holds the per-row sound switches, and a camera row's own sound (the scene's `mute`, S2) had none, so the row's
         // sound could only be switched scene by scene.
         if let Some(layer) = crate::ui::cut_tracks::gutter_row_switches(window) {
             let switch_name = format!("row-switch-{}", index + 1);
@@ -448,33 +358,6 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
             "this row still has footage \u{2014} nothing to remove here"
         }));
 
-        for lane in &lanes {
-            let cross =
-                match find_widget_by_name(rows_box.upcast_ref(), &format!("lane-cross-{lane}"))
-                    .and_then(|found| found.downcast::<gtk::Button>().ok())
-                {
-                    Some(existing) => existing,
-                    None => {
-                        let fresh = gtk::Button::new();
-                        fresh.set_widget_name(&format!("lane-cross-{lane}"));
-                        fresh.set_label(CROSS_GLYPH);
-                        // F2.7 ✕ badges: a cut lane's cross is the `cut lane` badge.
-                        let lane_index = cut_
-                            .lanes
-                            .iter()
-                            .position(|kept| kept.name == *lane)
-                            .unwrap_or(usize::MAX);
-                        fresh.set_tooltip_text(Some(cut_verbs::badge_action(Badge::CutLane)));
-                        let win = window.clone();
-                        fresh.connect_clicked(move |_| {
-                            press_badge(&win, Badge::CutLane, lane_index);
-                        });
-                        holder.append(&fresh);
-                        fresh
-                    }
-                };
-            cross.set_sensitive(cut_.lanes.iter().any(|kept| &kept.name == lane));
-        }
         // NOT re-appended: `holder` is already inside `rows_box` — it was put there when first built.
         // Appending it again is the `gtk_box_append: assertion 'gtk_widget_get_parent (child) == NULL'
         // failed` that shows up on every refresh after the first.
@@ -628,20 +511,6 @@ pub fn press_lens_scene(window: &adw::ApplicationWindow, scene: usize) -> Option
     Some(said)
 }
 
-/// F2.10 S2 (`🔈 speaker badge per lane: does this scene hear that lane`): the seam a badge forwards
-/// to.
-pub fn press_speaker_badge(window: &adw::ApplicationWindow, lane: &str) -> Option<String> {
-    let scene = badge_scene()?;
-    let mut cut_ = newest_review_cut();
-    let said = cut_hear::toggle_heard(&mut cut_, scene, lane)?;
-    record_edit(window, &cut_);
-    if let Some(status) = find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
-    refresh_camera_rows(window);
-    Some(said)
-}
-
 /// F2.10 S2 for the scene's OWN sound: the speaker badge on the badge scene's wave strip, off or on
 /// for that scene (its `mute`, the property F2.5 S2 hushes the footage by).
 pub fn press_scene_sound(window: &adw::ApplicationWindow) -> Option<String> {
@@ -682,7 +551,7 @@ pub fn press_lens_row(window: &adw::ApplicationWindow, row: usize) -> Option<Str
     Some(said)
 }
 
-/// F2.10 S2 (`the gutter switch toggles a lane for the whole cut`): the seam the gutter forwards
+/// F2.10 S2 (`the gutter switch toggles a row's sound for the whole cut`): the seam the gutter forwards
 /// to.
 pub fn press_row_switch(window: &adw::ApplicationWindow, row: i32, name: &str) -> String {
     let mut cut_ = newest_review_cut();
@@ -697,17 +566,6 @@ pub fn press_row_switch(window: &adw::ApplicationWindow, row: i32, name: &str) -
 
 /// A round gutter switch's height (`cut-gutter-col button.round`: 22 px).
 const ROW_SWITCH_PX: f64 = 22.0;
-
-pub fn press_gutter_switch(window: &adw::ApplicationWindow, lane: &str) -> String {
-    let mut cut_ = newest_review_cut();
-    let said = cut_hear::toggle_lane_all(&mut cut_, &[lane], lane);
-    record_edit(window, &cut_);
-    if let Some(status) = find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
-    refresh_camera_rows(window);
-    said
-}
 
 /// F2.10 S3: ▶ hands the preview back — the seam [`hand_preview_back`] is reached through, kept
 /// separate so a test can count how many times the watch was released without a real ▶.

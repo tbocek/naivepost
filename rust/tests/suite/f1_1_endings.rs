@@ -51,6 +51,7 @@ fn project() -> Project {
             sound_off: false,
             sound_from: Vec::new(),
             group: String::new(),
+            clip: false,
         }],
         ..Project::default()
     }
@@ -71,7 +72,7 @@ fn f1_1_s7_a_finished_run_says_prepared_with_the_file_count() {
             "prepare/transcript/lecture.words",
         ],
     );
-    let drive = Drive::Done { ran: 3, skipped: 1 };
+    let drive = Drive::Done { ran: 3 };
     let ending = prepare_run::ending_of(&drive, &tree);
     assert_eq!(
         ending,
@@ -111,7 +112,7 @@ fn f1_1_s7_a_finished_run_says_prepared_with_the_file_count() {
 fn f1_1_s7_a_finished_run_with_nothing_on_disk_says_zero() {
     common::pin_private_cwd();
     let (_root, tree) = planted("empty", &[]);
-    let ending = prepare_run::ending_of(&Drive::Done { ran: 0, skipped: 0 }, &tree);
+    let ending = prepare_run::ending_of(&Drive::Done { ran: 0 }, &tree);
     assert_eq!(ending, Ending::Prepared { files: 0 });
     assert_eq!(
         prepare_run::ending_status(&ending),
@@ -223,7 +224,7 @@ fn check_finished_run_on_screen(app: &adw::Application) {
     // The window's own folder for this ending: the door takes the tree it counts from, so the number
     // below and the readout are about ONE folder.
     naivepost::ui::prepare_guard::say_ending_in_for_test(
-        &Drive::Done { ran: 4, skipped: 0 },
+        &Drive::Done { ran: 4 },
         &window,
         &project(),
         tree.dir(),

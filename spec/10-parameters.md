@@ -31,13 +31,13 @@ How the servers are driven and how the passes are sized: request sizes, windows,
 | P.machine.seamReachWords | 140 | words shown each side of a join (measured: failures at 63 and 71 abandoned words with 70) | seamReach |
 | P.machine.seamMaxWords | 40 | most words a join may remove (words said: an entry the fixed transcript left empty is not counted, here or in seamCeil; 09-dao: a 34-word first take with 12 empty entries counted 46 and was refused) | seamMaxWords |
 | P.machine.seamCeil | 0.6 | most of the shown words a join may remove | seamCeil |
-| P.machine.seamSnapWords | 3 | at-the-join tolerance (measured: refusals 4→2) | seamSnap |
+| P.machine.seamSaidAgain | 0.55 | how much of a removal from BEFORE past seamMaxWords the take after the join must say again, in order (its content words, three letters or more, as a common subsequence of AFTER's opening): a first take abandoned whole goes however long it is; measured 2026-11-22 over every join of the lecture projects, the eight answers the 40-word maximum refused were restarts said again at 0.58–0.75 (one 0.31) and the 164 joins kept whole scored at most 0.48 | seamSaidAgain |
 | P.machine.seamRetries | 1 | a refused join is asked again this many times (new 2026-09-18) | seamRetries |
 | P.machine.strayWordRatio | 10 | a word whose loudest moment is under 1/N of its recording's median word is "on no sound" (F1.13; measured: 1 of 18 155 words in three lectures) | strayRatio |
 | P.machine.strayWordGapSeconds | 1.0 | …and it must start this long after the word before it | strayGapSeconds |
-| P.machine.seamNoiseWords | 2 | stretches this short elsewhere are respellings (measured: 5→2) | seamNoise |
 | P.machine.textEditThinking | on | thinking for the join pass (measured: 15/29 → 20/29 joins right, ~2 min a join) |  |
 | P.machine.joinTemperature | 0.6 | the join pass's temperature, under the 1.0 of the other thinking jobs: a join has one right answer, and at 1.0 the same join came back differently from run to run (09-account, 2026-11-05); it is part of the join's cache key |  |
+| P.machine.fixTemperature | 0 | the transcript fixer's temperature, under the 0.6 of the other execute jobs: repairing a heard line has one right answer, and sampling lost it now and then (10-api, 2026-11-22: "und mit warrants" came back as "Varints" in 6 of 8 asks at 0.6 and in 8 of 8 at 0; the run had kept "warnts", and the join then cut the words as a stumble); it is part of the block's cache key |  |
 | P.machine.describeFramesPerReq | 4 | frames per vision request | framesPerReq |
 | P.machine.describeRecentEvents | 3 | previous EVENT lines carried along | recentEvents |
 | P.machine.describeCtxSegs | 2 | speech context: segments per side per source | ctxSegs |
@@ -78,7 +78,7 @@ What the finished video is like: lengths, silences, budgets, what runs. One row 
 | P.policy.shortTargetSeconds | 60 | a target up to this is a format (footage window narrows to ×[0.6, 1.2]); above it a wish | shortTarget |
 | P.policy.minTakeSeconds | 2.0 | a shorter recording is a start/stop: written up as silence, no server asked | shortTake |
 | P.policy.minSceneSeconds | 1.0 | shortest stretch worth suggesting, keeping or copying | minSegLn |
-| P.policy.snapToleranceSeconds | 5.0 | how far a suggested edge may move to a word edge / silence / visual cut | snapTol |
+| P.policy.snapToleranceSeconds | 5.0 | how far a suggested edge may move to a word edge / silence / picture change inside a silence | snapTol |
 | P.policy.deadAirMaxSeconds | 8.0 | a longer silence inside a clip is cut out | deadAirMax |
 | P.policy.deadAirKeepSeconds | 0.5 | the beat left where dead air was cut, and the most the cut waits after a full stop ([05 F2.14](05-cut.md) S2b) | deadAirKeep |
 | P.policy.maxSpeedRate | 4.0 | fastest dull footage may play to meet a target | maxSpeedRate |
@@ -102,7 +102,7 @@ What the finished video is like: lengths, silences, budgets, what runs. One row 
 | P.policy.subtitleHoldSeconds | 1.2 | cue building: hold | subHold |
 | P.policy.subtitleMinSeconds | 0.8 | cue building: shortest cue | subMin |
 | P.policy.publishFrames | 3 | first-run frames | defPubFrames |
-| P.policy.publishWordsSnapPx | 30 | the grid a dragged box on the thumbnail stops on, pixels of the drawn picture | |
+| P.policy.publishWordsSnapPx | 10 | how near a dragged box on the thumbnail comes to the picture's or another box's edge or middle before it snaps there, pixels of the drawn picture (first rewrite: a 30 px grid was listed here that no drag used) | |
 | P.policy.keepSwearing | true | caption cleaning rule; the rule itself is in the prompt, and nothing in code reads this field | captionSystem |
 | P.policy.decorationDensity | "three or four across five minutes of finished video" | from the effects prompt | fxRules |
 | P.policy.markingPass | retakes | which Prepare marking pass runs: joins ([F1.10](04-prepare.md#f110-repair-the-joins)), retakes ([F1.9](04-prepare.md#f19-mark-retakes)) or none — from the User Context | styleRead/styleMoments |
@@ -110,7 +110,7 @@ What the finished video is like: lengths, silences, budgets, what runs. One row 
 | P.policy.cameraLeadSeconds | 0.3 | the camera changes this long before the new speaker's first word ([05 F2.15](05-cut.md#f215-the-camera-follows-the-speaker-new)); new, a constant for now |  |
 | P.policy.interjectionSeconds | 1.5 | a shorter stretch of talk inside the other's does not take the picture ([05 F2.15](05-cut.md#f215-the-camera-follows-the-speaker-new)); new, a constant for now |  |
 | P.policy.minShotSeconds | 2.5 | no shot shorter than this is made by the camera rule ([05 F2.15](05-cut.md#f215-the-camera-follows-the-speaker-new)); new, a constant for now |  |
-| P.policy.captionsPass | on | whether [F3.9](06-effects.md#f39-captions-proposed-by-the-model-after-the-cut) is called at all | new |
+| P.policy.captionsPass | off (on when the User Context asks for captions; first rewrite: on, so a context-less project got captions burned over its clips) | whether [F3.9](06-effects.md#f39-captions-proposed-by-the-model-after-the-cut) is called at all | new |
 | P.policy.speedPass | on | whether [F3.10](06-effects.md#f310-speeds-proposed-by-the-model) is called at all | new |
 | P.policy.decorationsPass | on | whether [F3.11](06-effects.md#f311-decorations-proposed-by-the-model) is called at all | new |
 
@@ -128,6 +128,7 @@ Those the chapters cite by name:
 
 | constant | value | meaning |
 |---|---|---|
+| P.eng.catalogReuseSeconds | 300 | how long one audio.cpp model list answers the recordings of a Prepare (the aligner's choice): asked once a stretch, not once a recording (10-api, 2026-11-22: 132 requests in one Prepare) |
 | P.eng.llmToolRounds | 8 | tool rounds per call (`09` [F6.1](09-llm-and-tools.md#2-tool-protocol-f61)) |
 | P.eng.llmAttempts | 3 | validation attempts per job (cut, narrate, upload text) |
 | P.eng.llmStallMinutes | 5 | a streamed call with no byte for this long is given up |
@@ -145,7 +146,7 @@ Those the chapters cite by name:
 | P.eng.freezeChange | 3 of 255, at 480 wide | the largest change at which a frame shows nothing new; a jump is 2 × the median of the 10 new frames before (F1.6 S7) |
 
 The rest, by area:
-Window minimum 1240×900 (opens at it, never smaller; everything fits at it); log heights 220 open, the body kept at 60 at least (TODO(spec): the 110 collapsed figure has no constant in the code; collapsed is the run bar row plus the log header, [03 §1](03-shell.md#1-the-window)); autosave 2 s; settings debounce 600 ms; typing debounce 400 ms; hang watchdog 200 ms / 3 s; tabGap 6, headSlack 90, name 28 chars (TODO(spec): not found as constants; the header title is sized by `header_title`'s natural 14 characters at about 8 px each); progress pulse 150 ms; checkpoint poll 200 ms; error tail 400 chars; log dir listing cap 12; frame extraction workers clamp(CPU/4, 2, 8), frame count round(length/interval), a lone last frame folded into the chunk before it, quality -q:v 2; ffprobe cache by path+size+mtime, fps window 1..240; timeline: ruler 16, selection band 22, effects row 26, lane gap 3, wave lane 30, gutter 30, thumb height 40..160 (64 at open, steps ×4/3 and ÷3/4), zoom 4 → 240 px/s (4 at open), zoom step 1.25, fold gutter 30 px with fold/kill/hear/selection minimum widths derived from the grab reaches, selection band ground 0.16 and floor 0.04 s, tick steps, pan viewW/8, grab reaches 6/8/9/10/12 px, drag slop 4, scrub throttle 90 ms, tick 100 ms, preload lead 3 s, preload tolerance 0.01 s, rate seek gap 250 ms, thumb batch 6, card preview 8 fps / 960 px / 48 textures, svg preview 512 px, waveform 200 buckets/s from the 16 kHz voice decode, line save 1 s, scrollbar gear 40 px, undo depth 50, colours; effect bars: label sizing 10 word / 5 number chars, text height 62, ends become handles from 30 px, row packing gives width from 0.4 s, hold slack 1/24 s; Narrate take band: ruler 12, lane 56, max 200 px/s, click slop 3 px; publish page: icon 22 px, box min 28, mono line 20; tier card: 6 slots, top 180, row 140, box 124, chips 338/244/230/108, pad 14; dual-mono: envelope average ≤ 1.0 and max ≤ 8 bytes also read as one lane; progress shares: Prepare inputs 0.3 (separation 0.1 of it), Suggest choose 0.7, Narrate write 0.5; text metrics 0.58 / 1.25 / 0.95 / 7 pt / 12 lines, edge dilation 0.08 / 0.85 / 16; card canvas 1920×1080 and timings, bake 25 fps; sd.cpp timeouts 15/60/30/1/10 s; web search 8 hits / 6000 chars / 15 s render / 45 s call / 15 s boot; LLM tokens 65536/8192, tool rounds 8, backoff 5 s–4 min, stall 5 min, whole 10 min, heartbeat 1 min, tail 90 chars, preview 110 chars; cache and log formats; TTS cache key format (frozen: changing it re-speaks every project).
+Window minimum 1240×900 (opens at it, never smaller; everything fits at it); log heights 220 open, the body kept at 60 at least (TODO(spec): the 110 collapsed figure has no constant in the code; collapsed is the run bar row plus the log header, [03 §1](03-shell.md#1-the-window)); autosave 2 s; settings debounce 600 ms; typing debounce 400 ms; hang watchdog 200 ms / 3 s; tabGap 6, headSlack 90, name 28 chars (TODO(spec): not found as constants; the header title is sized by `header_title`'s natural 14 characters at about 8 px each); progress pulse 150 ms; checkpoint poll 200 ms; error tail 400 chars; log dir listing cap 12; frame extraction workers clamp(CPU/4, 2, 8), frame count round(length/interval), a lone last frame folded into the chunk before it, quality -q:v 2; ffprobe cache by path+size+mtime, fps window 1..240; timeline: ruler 16, selection band 22, effects row 26, lane gap 3, wave lane 30, gutter 30, thumb height 40..160 (64 at open, steps ×4/3 and ÷3/4), zoom 4 → 240 px/s (4 at open), zoom step 1.25, fold gutter 30 px with fold/kill/hear/selection minimum widths derived from the grab reaches, selection band ground 0.16 and floor 0.04 s, tick steps, pan viewW/8, grab reaches 6/8/9/10/12 px, drag slop 4, scrub throttle 90 ms, tick 100 ms, preload lead 3 s, preload tolerance 0.01 s, thumb batch 6, card preview 8 fps / 960 px / 48 textures, svg preview 512 px, waveform 200 buckets/s from the 16 kHz voice decode, line save 1 s, scrollbar gear 40 px, undo depth 50, colours; effect bars: label sizing 10 word / 5 number chars, text height 62, ends become handles from 30 px, row packing gives width from 0.4 s, hold slack 1/24 s; Narrate take band: ruler 12, lane 56, max 200 px/s, click slop 3 px; publish page: icon 22 px, box min 28, mono line 20; tier card: 6 slots, top 180, row 140, box 124, chips 338/244/230/108, pad 14; dual-mono: envelope average ≤ 1.0 and max ≤ 8 bytes also read as one lane; progress shares: Prepare inputs 0.3 (separation 0.1 of it), Suggest choose 0.7, Narrate write 0.5; text metrics 0.58 / 1.25 / 0.95 / 7 pt / 12 lines, edge dilation 0.08 / 0.85 / 16; card canvas 1920×1080 and timings, bake 25 fps; sd.cpp timeouts 15/60/30/1/10 s; web search 8 hits / 6000 chars / 15 s render / 45 s call / 15 s boot; LLM tokens 65536/8192, tool rounds 8, backoff 5 s–4 min, stall 5 min, whole 10 min, heartbeat 1 min, tail 90 chars, preview 110 chars; cache and log formats; TTS cache key format (frozen: changing it re-speaks every project).
 
 ### 5.1 Fixed in code, formerly listed as policy
 
@@ -201,7 +202,6 @@ Consequences of a format, a server, a standard or a measurement: nothing a user 
 | P.eng.alignClipMaxSeconds | 120 | sanity ceiling on a returned second: past it, the number was not seconds | alignClipMax |
 | P.eng.alignBareWarnSeconds | 10 | voiced audio under no word before a warning | alignBareWarn |
 | P.eng.alignBareShare | 0.08 | share of voiced audio under no word before a warning | alignBareShare |
-| P.eng.frameWorkersMinFrames | 4 | frames per worker below which extraction is one ffmpeg | pipeline.go workers*4 |
 | P.eng.frameWorkersMin | 2 | fewest frame extraction workers | |
 | P.eng.frameWorkersMax | 8 | most frame extraction workers | |
 | P.eng.sepCutSeekSeconds | 20 | how far a separation cut slides to a silence | sepCutSeek |
@@ -223,7 +223,6 @@ Consequences of a format, a server, a standard or a measurement: nothing a user 
 | P.eng.refLoudness | I −16, TP −1.5, LRA 7 | reference levelling | refLoud |
 | P.eng.loudness | I −14, TP −1.5, LRA 11 | final mix | loudFlt |
 | P.eng.clipLimiter | −1 dBFS (0.891) | per-clip ceiling | clipCeil |
-| P.eng.laneMinMixSeconds | 0.1 | shortest lane overlap worth an ffmpeg input | produce.go 0.1 |
 | P.eng.publishMaxFrames | 8 | row cap | maxPubFrames |
 | P.eng.titleBand | {0.5, 0.25, 1, 0.4} |  | pubTitleBox |
 | P.eng.thumbnailJPEGMax | 2 MiB |  | pubJPEGMax |

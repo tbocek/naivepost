@@ -2,7 +2,7 @@
 //!
 //! Every flow logs what it does, and the record keeps all of it (tests and diagnosis read it). The pane is for
 //! a person: a change of stage, a failure, a refusal, something to act on. What repeats per frame or per
-//! recording is never read and buries those, so it is left out here, by three rules and no list of sentences.
+//! recording is never read and buries those, so it is left out here, by four rules and no list of sentences.
 
 /// The lines of `record` the pane shows, in order. A longer record only ever adds lines to the end of what a
 /// shorter one showed, so the pane can be painted by appending.
@@ -10,10 +10,20 @@ pub fn shown(record: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     // The shapes of the per-recording lines already shown since the last line of another kind.
     let mut seen: Vec<String> = Vec::new();
+    // Whether the last line left out was a batch call's: its reply preview goes with it.
+    let mut after_batch_call = false;
     for line in record {
         if is_command(line) || is_progress(line) {
             continue;
         }
+        // A batch step's routine lines about one call (`exchanges::is_batch_call_line`), and the preview after them.
+        if crate::exchanges::is_batch_call_line(line)
+            || (after_batch_call && line.starts_with(crate::exchanges::REPLY_BEGINS))
+        {
+            after_batch_call = true;
+            continue;
+        }
+        after_batch_call = false;
         match recording_shape(line) {
             Some(shape) => {
                 if seen.contains(&shape) {

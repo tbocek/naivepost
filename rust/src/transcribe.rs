@@ -386,21 +386,12 @@ pub fn turns_are_unlinked(tree: &Tree, source: &str, turns: &[Turn]) -> bool {
 }
 
 fn write_turns(tree: &Tree, source: &str, turns: &[Turn]) -> Result<(), String> {
-    let path = tree.turns_json(source);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| format!("{}: {err}", parent.display()))?;
-    }
-    let body = serde_json::to_string(turns).map_err(|err| err.to_string())?;
-    std::fs::write(&path, body).map_err(|err| format!("{}: {err}", path.display()))?;
-    Ok(())
+    // `turns.json` is the resume marker (S5): written whole through a part file and a rename, so a crash mid-write
+    // leaves the old file or none, never half an answer read as done (review Prepare #14; first rewrite: written in
+    // place).
+    requests::write_turns(tree, source, turns)
 }
 
 pub fn is_short_take(duration: f64) -> bool {
     requests::is_short(duration, requests::MIN_TAKE_SECONDS)
-}
-
-/// A word's span as segments use it: end clamped to [`MERGE_MAX_WORD`] past its start. Public so anything showing words shows the span Cut reads.
-pub fn word_span(word: &Word) -> (f64, f64) {
-    let start = seconds(word.start_sample);
-    (start, seconds(word.end_sample).min(start + MERGE_MAX_WORD))
 }

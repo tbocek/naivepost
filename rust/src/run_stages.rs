@@ -18,10 +18,6 @@ pub struct Task {
     pub program: String,
     /// Its arguments, exactly as a shell would take them.
     pub args: Vec<String>,
-    /// Already on disk from an earlier run: still taken, never run (§S2's resume rule).
-    pub already_done: bool,
-    /// The session folder this row belongs to, for a dial that has to read and write project files.
-    pub session: Option<String>,
 }
 
 impl Task {
@@ -31,19 +27,6 @@ impl Task {
             label: label.to_string(),
             program: program.to_string(),
             args,
-            already_done: false,
-            session: None,
-        }
-    }
-
-    /// A task whose output already exists: counted, taken, and left alone.
-    pub fn already_there(label: &str) -> Self {
-        Task {
-            label: label.to_string(),
-            program: String::new(),
-            args: Vec::new(),
-            already_done: true,
-            session: None,
         }
     }
 }
@@ -64,7 +47,7 @@ pub struct Stage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Drive {
     /// Every stage finished. `lines` are what the walk logged, newest last.
-    Done { ran: usize, skipped: usize },
+    Done { ran: usize },
     /// §S3: ⏹ was up at a checkpoint, so the walk stopped between tasks. Not a failure.
     Stopped { ran: usize, left: usize },
     /// A task failed. The error names the program, because "a step failed" three stages in says
@@ -157,18 +140,20 @@ pub const TEXT_TASK: &str = "naivepost:text";
 pub const AUDIO_TASK: &str = "naivepost:audio";
 
 fn speech_stage(project: &Project) -> Stage {
+    // A clip from elsewhere is not the talk: its sound is not transcribed.
     let tasks = project
         .sources
         .iter()
-        .map(|source| Task {
-            label: format!(
-                "transcribing {}",
-                crate::audio_task::source_lane(&source.path)
-            ),
-            program: AUDIO_TASK.to_string(),
-            args: vec![source.path.clone(), project.policy.language.value.clone()],
-            already_done: false,
-            session: None,
+        .filter(|source| !source.clip)
+        .map(|source| {
+            Task::run_it(
+                &format!(
+                    "transcribing {}",
+                    crate::audio_task::source_lane(&source.path)
+                ),
+                AUDIO_TASK,
+                vec![source.path.clone(), project.policy.language.value.clone()],
+            )
         })
         .collect();
     Stage {
@@ -364,7 +349,7 @@ pub fn drive_worker(
     use std::sync::atomic::Ordering;
     let stages = plan(step, project);
     if stages.is_empty() {
-        return Drive::Done { ran: 0, skipped: 0 };
+        return Drive::Done { ran: 0 };
     }
     // §S6: hand the walk the bar's slices, so a Prepare run moves 0–10 / 10–30 / 30–100 instead of
     // reporting each stage as a whole bar. Empty for every other step, which is what they do today.
@@ -486,7 +471,6 @@ where
         stages.iter().map(|stage| (stage, None)).collect()
     };
     let mut ran = 0usize;
-    let mut skipped = 0usize;
     for (stage, slice) in walked {
         if let Some((base, share)) = slice {
             queue.phase(base, share);
@@ -544,12 +528,8 @@ where
                         &mut log,
                         on_queue,
                     ) {
-                        crate::rows_at_once::Walked::Done {
-                            ran: walked,
-                            skipped: passed,
-                        } => {
+                        crate::rows_at_once::Walked::Done { ran: walked } => {
                             ran += walked;
-                            skipped += passed;
                             for _ in 0..rows {
                                 progress = progress.advanced();
                             }
@@ -584,19 +564,13 @@ where
                     left: progress.left,
                 };
             }
-            // §S2: taken whatever happens next — including a task already on disk.
+            // §S2: taken whatever happens next.
             queue.take(stage.track);
             // The status names the task that is running, from its first moment: before, the line kept the label
             // of the task that had just ENDED (Prepare said "building the word list" for the minutes the joins
             // repair after it took).
             queue.prog(stage.track, stage_at(stage, progress.done), &label);
             on_queue(queue, stage.name);
-            if task.already_done {
-                skipped += 1;
-                progress = progress.advanced();
-                queue.prog(stage.track, stage_at(stage, progress.done), &label);
-                continue;
-            }
             if task.program == AUDIO_TASK {
                 let worked = if task.args.first().map(String::as_str)
                     == Some(crate::separate_run::SEPARATE_MARK)
@@ -759,7 +733,7 @@ where
         queue.done(stage.track, 1.0);
         on_queue(queue, stage.name);
     }
-    Drive::Done { ran, skipped }
+    Drive::Done { ran }
 }
 
 /// A row that came back with an error. Under ⏹ the error is the stop's own doing (the dial was cancelled), so the run was stopped, not failed.

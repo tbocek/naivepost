@@ -191,19 +191,40 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_every_fa
         "905 is not a second: a stamp [9:05] is mm*60+ss, 545"
     );
 
-    let faults = vec![
-        suggest::Fault::Short(0.5),
-        suggest::Fault::PastEnd(2804),
-        suggest::Fault::TooMany(60),
-    ];
+    // The check's own sentences, as the loop hands them over (`Fault::Quoted` of `cut_problems`): too many
+    // segments and one too short, worst first already; the number past the end goes in front of them.
+    use naivepost::tools::cutpass;
+    let problems = cutpass::cut_problems(&cutpass::Status {
+        footage: 600.0,
+        window: cutpass::footage_window(600.0),
+        segments: 60,
+        min_segments: 60,
+        max_segments: 59,
+        marks_pending: 0.0,
+        dead_air_pending: 0.0,
+        short_scenes: vec![(12.0, 0.5)],
+    });
+    let mut faults: Vec<suggest::Fault> = problems
+        .iter()
+        .cloned()
+        .map(suggest::Fault::Quoted)
+        .collect();
+    faults.push(suggest::Fault::PastEnd(2804));
     let ordered = suggest::worst_first(faults.clone());
     assert_eq!(
         ordered[0],
         suggest::Fault::PastEnd(2804),
         "out of range leads"
     );
-    assert_eq!(ordered[1], suggest::Fault::TooMany(60), "then a count");
-    assert_eq!(ordered[2], suggest::Fault::Short(0.5), "then a length");
+    assert_eq!(
+        ordered[1..],
+        problems
+            .iter()
+            .cloned()
+            .map(suggest::Fault::Quoted)
+            .collect::<Vec<_>>(),
+        "then the check's own, in its order: a count, then a length"
+    );
 
     let said = suggest::answer(&faults);
     // Every fault at once — nothing held back for another round trip.

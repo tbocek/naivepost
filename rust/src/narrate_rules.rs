@@ -7,22 +7,13 @@
 
 use crate::narrate_data::OWN_VOICE;
 use crate::narrate_screen::{VoiceOption, CAPTIONS};
-use crate::run::{Transport, NARRATOR_SLOTS};
+use crate::run::NARRATOR_SLOTS;
 
 /// §5 (`captions-only short-circuits everything that speaks`): is the chosen voice the one that speaks nothing?
 /// `captions` is the picker's first row and an **id**, so every step checks it rather than matching words. It
 /// joins a run and never shortens it (F4.6 S1: the speaking job still opens and closes so the bar finishes).
 pub fn voice_is_captions(voice: &str) -> bool {
     voice == CAPTIONS
-}
-
-/// §5 (`the run bar is the preview's transport only once the preview started`): ▶ belongs to the step until
-/// the preview has actually started, and stays its transport until ⏹. Not started and not playing → the step;
-/// playing → the transport; started and paused ([`Transport::cued`]) → still the transport (⏸ must resume,
-/// ⏹ end). A clip merely cued by clicking a line is not playback (prototype `pageTransport`). Which *pages*
-/// have a transport is [`crate::run::transport_for`]'s.
-pub fn bar_serves_the_preview(transport: Transport) -> bool {
-    transport.started
 }
 
 /// §5 (`a voice not on offer leaves the picker empty`): which narrator slot does this id name? `own` is slot 1

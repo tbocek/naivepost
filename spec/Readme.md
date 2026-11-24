@@ -208,13 +208,13 @@ one.
 
 ### Cut
 
-The session on a timeline: thumbnails per camera row, a waveform lane per sound
+The session on a timeline: thumbnails per camera row, each with its waveform strip
 below, everything the cut keeps tinted green. Time nobody filmed takes no width
 at all, so two recordings meet with a striped amber border each.
 
 One toolbar runs across the page in six groups, left to right: transport (▶ the
 recording, ▶✂ the cut, ▶✂✂ every cut, and the frame steps), the preview volume,
-the verbs (＋ Add, | Split, － Remove, ⧉ Copy, ⧉ Paste, Insert, ⇲ Lane), the
+the verbs (＋ Add, | Split, － Remove, ⧉ Copy, ⧉ Paste, Insert), the
 **✚ Effect** dropdown, history (↶ Undo `Ctrl+Z`, ↷ Redo `Ctrl+Shift+Z` or
 `Ctrl+Y`, Revert, ✗ Clear) and zoom (**− +**). Each press scales by a quarter-step
 and stops at both ends — in at 240 px a second, out where the whole session
@@ -224,8 +224,8 @@ thumbnails bigger or smaller, between 40 and 160 px; the page opens at 64 px. Th
 line above a row's sound strip sizes the strip the same way.
 
 Picking an entry under **✚ Effect** adds that kind of effect at the red line with its kind's own
-default: a bare caption lands in the lower third, a drawing in the middle, a volume on the whole bed
-until you point it at one lane. It starts two seconds wide — drag it to the length you want — and
+default: a bare caption lands in the lower third, a drawing in the middle, a volume on the whole bed.
+It starts two seconds wide — drag it to the length you want — and
 **↶ Undo** takes it back.
 
 **🔊 Volume** opens a form instead — "Volume a – b", named for the seconds it is about: your marked
@@ -352,7 +352,7 @@ back to the last suggestion — or, if nothing has been suggested this session, 
 page opened with — and your own edits come back with Undo afterwards. When there is
 nothing to go back to, both of them say so plainly instead of pretending to move: "nothing
 to undo", "nothing to revert". **✗ Clear** takes every kept stretch and every effect off
-in one step, and leaves your recordings, rows, shifts and lanes exactly where you put
+in one step, and leaves your recordings, rows and shifts exactly where you put
 them; it refuses when there is nothing on the page to clear. The walk holds its last 50
 states, so a long session loses its earliest steps first, never the whole history.
 
@@ -400,9 +400,9 @@ stopping it, and exactly one is lit at a time.
 Under them sits the **preview volume** slider, labelled and 0–100. It is one setting for the whole app: every place
 it is shown mirrors the same number, and it changes nothing that gets rendered — the render mixes what
 each scene hears at recorded levels, so how loud your preview was is never in the file. What you hear
-per second follows the scene under the red line: every overlapping sound (a camera's own, a separate
-recording, an extra track) plays unless that scene silences it, a silenced lane is never started rather
-than played quietly, and a muted picture goes quiet by mute, not by stopping anything. Volume effects
+per second follows the scene under the red line: the sound of the camera it is shown from — its own, or the
+separate recording ▶ Prepare put into it — unless that scene silences it, and a muted picture goes quiet by
+mute, not by stopping anything. Music or a sound from elsewhere goes in through Insert. Volume effects
 and speed over the line raise the gain and set the rate as you play over them.
 
 Below that is where you **select**: a left-drag draws a band scoped to whatever ground it was drawn on —
@@ -414,7 +414,7 @@ the pointer wanders across another band, so the readout never changes its mind a
 ends resize, its middle moves, and **✕ Clear selection** takes the selection away and nothing else; the cut
 keeps every clip. Ends snap to clip borders, recording ends, effect ends and the red line when released
 near one. A selection of *sound* rather than pictures greys ＋ Add, | Split and － Remove and points ⧉ Copy
-at the sound instead, which comes back as a laid-over lane rather than a cut.
+at the sound instead, which comes back as laid-over sound rather than a cut.
 
 Under the readout sit those three verbs. **＋ Add** keeps the selected stretch as scenes — one per filmed
 run, both ends snapped to a word edge, a silence or a visual cut within five seconds — and takes that span
@@ -437,9 +437,7 @@ screen, because copying is reading, not editing. **⧉ Paste** puts what is in h
 naming both totals: what the cut is now and what it was. Copied *sound* is laid over the kept footage as
 one piece per kept stretch, and refused outright when the cut keeps no picture under it rather than being
 hung in silence. Either way the paste consumes the copy, so the same seconds cannot be pasted twice.
-**⇲ Lane** gives the copy a row of its own — `Copied`, then `Copied-2`, `Copied-3` past every name already
-taken — starting at the red line with nothing cut to it; ＋ Add is what lays scenes on that row later. It
-refuses a line no recording is still rolling at. **Esc** drops whatever is in hand, and only that key, so
+**Esc** drops whatever is in hand, and only that key, so
 typing anywhere else is untouched.
 
 The toolbar has three ▶s of its own: plain ▶ plays
@@ -471,7 +469,7 @@ The right button drags nothing on the Cut page: a recording is placed by the tim
 lined up against the others by ▶ Prepare's sound sync, and a right click never moves the red line.
 
 You can also splice in cards, stills and sounds, switch which camera a scene is
-shown from, silence a lane for one scene, and add effects — zoom, hold, speed,
+shown from, silence a scene's sound, and add effects — zoom, hold, speed,
 volume, captions, drawings — each proposed by its own model pass after the cut
 and each editable by hand.
 
@@ -481,8 +479,8 @@ the picture comes from there until you press ▶, which hands playback back to t
 its clock and the cut's (so `cam1 -19.00 s` reads as "camera 2 sits 19 seconds earlier"), and while a
 row is watched the status line says so once when the red line reaches a scene kept from another camera.
 On each row, the 🔍 badge picks which camera shows the scene under the red line; the 🔈 badge silences
-that microphone for this scene only, and the gutter switch beside it silences the same lane for the whole
-cut. Silencing a lane takes it out of what you hear but never out of the cut.
+that camera's sound for this scene only, and the row's gutter switch silences it for every scene shown from
+that row. Silencing a sound takes it out of what you hear and the video, but never a scene out of the cut.
 
 Time the cut throws away can be folded out of the way too. Press **−** over a stretch the cut drops — a hole
 between two kept clips, or the head or tail of what was filmed — and it collapses to a seam, the clips either
@@ -491,27 +489,26 @@ gap at once: one press folds them all, the next unfolds them all. A gap too narr
 so you are never offered a control wider than the thing it folds. Folding changes nothing about the cut — it is
 a view, not an edit, so undo leaves it alone and nothing measured with it moves — but the page remembers it:
 reopen the project and the same stretches are still folded. An emptied bottom row stays on screen until you press
-its ✕, and a cut lane's ✕ takes the lane, its pin, its shift, its pictures and its sound with it.
+its ✕.
 
 **Insert** puts something the session never recorded into the cut — a sting, a still, a tier board, a song.
 Click where it goes (a red line or a marked band answers "where"; with neither, Insert says so rather than
 guessing) and the chooser opens in `assets/`, where the built-in cards are written the first time you ask.
-Three ways to place it: **BETWEEN** the footage cuts the clip open for the card, so the video grows by the
+Two ways to place it: **BETWEEN** the footage cuts the clip open for the card, so the video grows by the
 card's own seconds while costing no session time; **OVER** takes exactly the seconds it runs, the same as
-－ Remove, and only the picture changes if you leave the sound running under it; **LANE** is for video only
-and cuts nothing — it adds a row you can later cut to. A sound has no third way: it is laid over the kept
+－ Remove, and only the picture changes if you leave the sound running under it. A sound is laid over the kept
 footage, one piece per stretch, each resuming where that piece stands, and it refuses where there is no
 picture under it. A card's own holes come out of the file, so the form asks for each declared field by name
 (with a Logo… picker where the card wants a mark), and what you type rides on the end of the path, which
 makes one file a different card every time. A **still picture** is placed by what it is made of: a logo
-with see-through pixels opens on a fourth way, **ON the picture** — an ▨ Image overlay in the top-right corner,
+with see-through pixels opens on a third way, **ON the picture** — an ▨ Image overlay in the top-right corner,
 a bar with its start and stop on the effects lane, its box movable on the preview — and an opaque picture (a
 screenshot) opens on **OVER** the selection or the next 4 s, the camera's sound playing on under it in the
 preview and in the finished video; BETWEEN is still there to pick. Every insert carries a name plate on the
 band: click it to re-open that card's form (Apply puts the new answer in its place, one ↶), right-click it to
 take the insert out — one laid over gives its seconds back to the camera. If the card left the cut while the
 form was open, it says so plainly instead of editing a ghost. The same goes for every item on the band: point
-at an effect's bar or badge, an insert's plate or a lane's file and it is outlined white and named; a
+at an effect's bar or badge or an insert's plate and it is outlined white and named; a
 right-click removes it, and ↶ Undo brings it back.
 
 ### Narrate
@@ -537,7 +534,7 @@ this page, and when it does not you leave it alone. A video is narrated exactly 
 its narration has lines with words; Produce speaks those, and with none it renders
 without a voice and its Inputs say "no narration".
 
-The page itself splits into a working column and the lines. Top left: the **Game audio** slider, the preview
+The page itself splits into a working column and the lines. Top left: the **Original audio** slider, the preview
 with its transport (back 3 s · ▶ · forward 3 s) and ＋ to start a line at this second, a slider on the
 cut's own clock with the readout `session · cut/length`, and the shared volume. Below it: the voice
 picker — *No audio — captions only*, then Narrator 1..4 (up to the highest voice a
@@ -586,7 +583,7 @@ text changes, until you edit the picture by hand.
 beside the video, a hash of what it reads — the encoder settings (not where the
 file goes), the segments, each narration line with its take's size and mtime, each
 recording's path, size and mtime, the aspect, the voice,
-and the effects drawn over the segments, the extra sound lanes mixed under them and
+and the effects drawn over the segments and
 the frame size they are drawn onto.
 The same hash means the encode is skipped, and the skip is said out loud:
 ">>> the video is already what this page describes — not encoding it again
@@ -772,8 +769,8 @@ the qwen3 family and 300 s elsewhere, halved to 20 s on an out-of-memory answer;
 attempts, the web withdrawn after the first). Its `cut/cut.json` reader and
 writer follow [06-effects.md §1](06-effects.md): one effect record for all
 six kinds, and old files read forward on load — a `view` becomes a zoom, a
-per-effect `mute` becomes `snd: "mute"`, and a whole-cut `sound` is spread scene
-by scene into `quiet` — none of those legacy keys ever written again. Its
+per-effect `mute` becomes `snd: "mute"`, and a whole-cut `sound`, the cut lanes
+and the scenes' `quiet` lists are read past — none of those legacy keys ever written again. Its
 narration file keeps the spoken takes reusable across versions: the cache key
 `25e0.85|[roll#][voice|]text|emotion` names one take, its filename the first 8
 bytes of that key's SHA-1 and its seed the next three, so a line re-speaks
@@ -1173,7 +1170,7 @@ These are the decisions everything else follows from.
 - **Nothing is deleted, only marked.** A retake, a false start, a stretch the
   cut drops — the transcript keeps every word, and the marks are a file you can
   read and edit.
-- **A number lives in one constant.** Every tuning value Prepare reads — the retake and seam family, describe's context sizes, the chunk and silence and diarization bounds, the frame grid and worker counts — is declared once, in the module whose rule uses it, with its `P.*` id from the parameters table in its doc comment. `rust/src/params.rs` lists them all for reading; it holds no numbers itself, so a catalogue row cannot go stale against the code. The project's own tab settings are catalogued the same way by `params::project_settings()`: that page's controls read their defaults from the structs that store them, not from a copy. Directive A sorts those homes into four kinds — editing policy for what the video becomes, the prompts for how a job is worded, machine settings for which servers and binaries run, and engineering constants for how the app looks, waits and caches — and `rust/src/decision_homes.rs` keeps that split enforced. Around every model call there are five further places a decision can sit — the tool argument, the tool's answer, the `finish` answer, the walk-back after it, and the policy or prompt — separated by what the model is told rather than where the code runs; `rust/src/decision_audit.rs` holds that table, and its rule of thumb is that if the app changes what the model said, the model hears about it: per item in the tool's answer, for the whole cut at `finish`.
+- **A number lives in one constant.** Every tuning value Prepare reads — the retake and seam family, describe's context sizes, the chunk and silence and diarization bounds, the frame grid and worker counts — is declared once, in the module whose rule uses it, with its `P.*` id from the parameters table in its doc comment. `rust/src/params.rs` lists them all for reading; it holds no numbers itself, so a catalogue row cannot go stale against the code. The project's own tab settings are catalogued the same way by `params::project_settings()`: that page's controls read their defaults from the structs that store them, not from a copy. Directive A sorts those homes into four kinds — editing policy for what the video becomes, the prompts for how a job is worded, machine settings for which servers and binaries run, and engineering constants for how the app looks, waits and caches — and `rust/tests/suite/decision_homes.rs` keeps that split enforced. Around every model call there are five further places a decision can sit — the tool argument, the tool's answer, the `finish` answer, the walk-back after it, and the policy or prompt — separated by what the model is told rather than where the code runs; `rust/src/decision_audit.rs` holds that table, and its rule of thumb is that if the app changes what the model said, the model hears about it: per item in the tool's answer, for the whole cut at `finish`.
 - **A step's output is its resume marker.** Every stage checks whether its own
   file exists before doing the work, so a run that was stopped, failed or ran
   out of memory resumes from where it stopped.

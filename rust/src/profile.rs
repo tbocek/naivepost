@@ -57,9 +57,12 @@ profile ({{name}} works there too); a step without one sends the built-in prompt
   ## translate   subtitles in other languages (Produce)
   ## youtube     title, description and thumbnail (Produce)
   ## produce     encoder settings, below
+  ## options     the cut's switches, below
 
 The Produce settings are set in the form under the template (the same controls as the Produce page); they
-are kept in the file as a \"## produce\" section and set on a project when the profile is chosen.";
+are kept in the file as a \"## produce\" section and set on a project when the profile is chosen. The cut's
+switches are set with the checkboxes under it and kept as an \"## options\" section (\"Cut stutters: yes\": the
+cut takes out the sound of a word said twice in a row, or a filler, that the transcript fix wrote out of the text).";
 
 /// The template without its `## produce` section, and that section's rows (the Profiles window shows rows in the Produce form, never as text).
 pub fn split_produce(source: &str) -> (String, Vec<(String, String)>) {
@@ -70,7 +73,7 @@ pub fn split_produce(source: &str) -> (String, Vec<(String, String)>) {
                 inside = true;
                 continue;
             }
-            if crate::prompts::is_known(key) {
+            if crate::prompts::is_known(key) || key == OPTIONS {
                 inside = false;
             }
         }
@@ -198,6 +201,9 @@ pub struct Template {
     /// The `## produce` rows: the Produce page's encoder rows, `(row, value)` as the page spells them (§5b),
     /// set on the project when the profile is chosen.
     pub produce: Vec<(String, String)>,
+    /// The `## options` rows: the cut's switches, `(option, value)` ([`OPTION_CUT_STUTTERS`]), read from the profile the
+    /// project carries whenever the cut runs.
+    pub options: Vec<(String, String)>,
 }
 
 /// Read a template, or say every error with its line.
@@ -242,7 +248,7 @@ pub fn parse(source: &str) -> Result<Template, Vec<String>> {
             .trim()
             .strip_prefix("## ")
             .map(str::trim)
-            .filter(|key| crate::prompts::is_known(key) || *key == PRODUCE);
+            .filter(|key| crate::prompts::is_known(key) || *key == PRODUCE || *key == OPTIONS);
         match heading {
             Some(key) => {
                 if sections.iter().any(|(held, _)| held == key) {
@@ -260,29 +266,38 @@ pub fn parse(source: &str) -> Result<Template, Vec<String>> {
         }
     }
     let text = context.join("\n");
-    // `## produce` holds encoder rows, not prompt words: read and checked line by line.
+    // `## produce` holds encoder rows and `## options` the cut's switches, not prompt words: read and checked line by line.
     let mut produce: Vec<(String, String)> = Vec::new();
-    let mut in_produce = false;
+    let mut options: Vec<(String, String)> = Vec::new();
+    let mut in_rows: Option<&str> = None;
     for (offset, line) in lines[text_from.min(lines.len())..].iter().enumerate() {
         let number = text_from + offset + 1;
         if let Some(key) = line.trim().strip_prefix("## ").map(str::trim) {
-            if crate::prompts::is_known(key) || key == PRODUCE {
-                in_produce = key == PRODUCE;
+            if crate::prompts::is_known(key) || key == PRODUCE || key == OPTIONS {
+                in_rows = [PRODUCE, OPTIONS].into_iter().find(|rows| *rows == key);
                 continue;
             }
         }
-        if !in_produce || line.trim().is_empty() || line.trim().starts_with('#') {
+        let Some(rows) = in_rows else {
+            continue;
+        };
+        if line.trim().is_empty() || line.trim().starts_with('#') {
             continue;
         }
-        match produce_row(line.trim()) {
-            Ok(Some(row)) => produce.push(row),
+        let read = if rows == PRODUCE {
+            produce_row(line.trim()).map(|row| row.map(|row| (&mut produce, row)))
+        } else {
+            option_row(line.trim()).map(|row| Some((&mut options, row)))
+        };
+        match read {
+            Ok(Some((into, row))) => into.push(row),
             Ok(None) => {}
             Err(why) => errors.push(format!("line {number}: {why}")),
         }
     }
     let sections: Vec<(String, String)> = sections
         .into_iter()
-        .filter(|(key, _)| key != PRODUCE)
+        .filter(|(key, _)| key != PRODUCE && key != OPTIONS)
         .map(|(key, body)| (key, body.join("\n").trim().to_string()))
         .collect();
     // Every `{{name}}` in the text must be a field above.
@@ -313,6 +328,7 @@ pub fn parse(source: &str) -> Result<Template, Vec<String>> {
             text,
             sections,
             produce,
+            options,
         })
     } else {
         Err(errors)
@@ -322,8 +338,90 @@ pub fn parse(source: &str) -> Result<Template, Vec<String>> {
 /// The section that holds encoder rows rather than prompt words.
 pub const PRODUCE: &str = "produce";
 
+/// The section that holds the cut's switches rather than prompt words.
+pub const OPTIONS: &str = "options";
+
+/// `Cut stutters: yes`: the cut takes out the sound of a stutter the transcript fix wrote out of the text, a word said
+/// twice in a row ("der der") or a filler ("ähm"), as well as the text. Off unless the profile says yes.
+pub const OPTION_CUT_STUTTERS: &str = "Cut stutters";
+
+/// Every option a profile may set, as its `## options` line names it.
+pub const KNOWN_OPTIONS: [&str; 1] = [OPTION_CUT_STUTTERS];
+
+/// One `## options` line: `Option: yes` or `Option: no`.
+fn option_row(line: &str) -> Result<(String, String), String> {
+    let Some((name, value)) = line.split_once(':') else {
+        return Err(format!("`{line}` is not `Option: yes` or `Option: no`"));
+    };
+    let (name, value) = (name.trim(), value.trim().to_lowercase());
+    if !KNOWN_OPTIONS.contains(&name) {
+        return Err(format!(
+            "`{name}` is no option -- the options are: {}",
+            KNOWN_OPTIONS.join(", ")
+        ));
+    }
+    if value != "yes" && value != "no" {
+        return Err(format!("`{name}` is yes or no, not `{value}`"));
+    }
+    Ok((name.to_string(), value))
+}
+
+/// Whether a profile's text switches `option` on (`Option: yes` under `## options`); a profile that cannot be read, or
+/// says nothing, leaves it off.
+pub fn option_on(template: &str, option: &str) -> bool {
+    parse(template).is_ok_and(|parsed| {
+        parsed
+            .options
+            .iter()
+            .any(|(name, value)| name == option && value == "yes")
+    })
+}
+
+/// The template without its `## options` section, and that section's rows (the Profiles window shows them as
+/// switches, never as text).
+pub fn split_options(source: &str) -> (String, Vec<(String, String)>) {
+    let (mut text, mut rows, mut inside) = (Vec::new(), Vec::new(), false);
+    for line in source.lines() {
+        if let Some(key) = line.trim().strip_prefix("## ").map(str::trim) {
+            if key == OPTIONS {
+                inside = true;
+                continue;
+            }
+            if crate::prompts::is_known(key) || key == PRODUCE {
+                inside = false;
+            }
+        }
+        if inside {
+            if let Ok(row) = option_row(line.trim()) {
+                rows.push(row);
+            }
+            continue;
+        }
+        text.push(line);
+    }
+    (format!("{}\n", text.join("\n").trim_end()), rows)
+}
+
+/// The template with `rows` as its `## options` section, at the end: what the Profiles window saves. Only an option
+/// switched on is written.
+pub fn join_options(text: &str, rows: &[(String, String)]) -> String {
+    let on: Vec<String> = rows
+        .iter()
+        .filter(|(_, value)| value == "yes")
+        .map(|(name, value)| format!("{name}: {value}"))
+        .collect();
+    if on.is_empty() {
+        return text.to_string();
+    }
+    format!("{}\n\n## {OPTIONS}\n{}\n", text.trim_end(), on.join("\n"))
+}
+
 /// The row of the peak-rate (VFR) tick, gone (08 §1): an older profile's line for it is skipped, never an error.
 const DROPPED_ROW: &str = "Frame timing";
+
+/// Rows read under an older name (2026-11-22: "Game audio", the gaming videos' word, is "Original audio"): a profile
+/// or a project's carried template written before still reads, and is written back under the new name.
+const RENAMED_ROWS: &[(&str, &str)] = &[("Game audio", "Original audio")];
 
 /// One `## produce` line: `Row: value`, the row and the value as the Produce page spells them; `None` for a dropped row.
 fn produce_row(line: &str) -> Result<Option<(String, String)>, String> {
@@ -337,6 +435,10 @@ fn produce_row(line: &str) -> Result<Option<(String, String)>, String> {
     if row == DROPPED_ROW {
         return Ok(None);
     }
+    let row = RENAMED_ROWS
+        .iter()
+        .find(|(was, _)| *was == row)
+        .map_or(row, |(_, now)| *now);
     let rows: Vec<&str> = screen::defaults().iter().map(|(row, _)| *row).collect();
     if !rows.contains(&row) {
         return Err(format!(
@@ -354,7 +456,7 @@ fn produce_row(line: &str) -> Result<Option<(String, String)>, String> {
                     .map(str::trim)
                     .all(|language| screen::TRANSLATE_LANGUAGES.contains(&language))
         }
-        "Game audio" => value.parse::<f64>().is_ok_and(|v| (0.0..=1.0).contains(&v)),
+        "Original audio" => value.parse::<f64>().is_ok_and(|v| (0.0..=1.0).contains(&v)),
         "Quality (CRF)" => value
             .parse::<u32>()
             .is_ok_and(|v| (screen::CRF_MIN..=screen::CRF_MAX).contains(&v)),
@@ -367,7 +469,7 @@ fn produce_row(line: &str) -> Result<Option<(String, String)>, String> {
                 "none, or some of {}",
                 screen::TRANSLATE_LANGUAGES.join(", ")
             ),
-            "Game audio" => "a number from 0 to 1".to_string(),
+            "Original audio" => "a number from 0 to 1".to_string(),
             "Quality (CRF)" => format!("{} to {}", screen::CRF_MIN, screen::CRF_MAX),
             _ => screen::options(row)
                 .map(|options| options.join(", "))

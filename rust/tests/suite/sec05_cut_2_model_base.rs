@@ -173,8 +173,7 @@ fn check_revert_after_a_suggestion_keeps_the_suggestion(app: &adw::Application) 
 
     // A hand edit on top of it, through the same door every hand edit uses (a trim of the second clip).
     let hand = hand_trimmed();
-    ui::seed_review_cut(&hand);
-    ui::note_edit(&window);
+    ui::record_edit(&window, &hand);
     assert!(revert.is_sensitive(), "and live after one");
 
     revert.emit_by_name::<()>("clicked", &[]);

@@ -1,6 +1,6 @@
 //! F4.5 Preview the cut with narration — `spec/07-narrate.md` F4.5, steps S1–S6.
 
-use crate::cut::{Cut, Seg};
+use crate::cut::Seg;
 use crate::cut_hear;
 use crate::narrate_screen::AUDITION_LEAD_SECONDS;
 use crate::narration::Entry;
@@ -62,14 +62,6 @@ pub enum Pressed {
 }
 
 impl Pressed {
-    /// The refusal's sentence, `None` when the press started or paused playback.
-    pub fn refused(&self) -> Option<&str> {
-        match self {
-            Self::Refused(why) => Some(why),
-            _ => None,
-        }
-    }
-
     /// Whether this press leaves the preview running (the state the page stores).
     pub fn playing(&self) -> bool {
         matches!(self, Self::Playing { .. })
@@ -91,6 +83,26 @@ pub fn press_picture(
         Start::NoClips => Pressed::Refused(NOTHING_TO_PREVIEW.to_string()),
         Start::Uncovered { .. } => Pressed::Refused(NO_RECORDING_AT_START.to_string()),
     }
+}
+
+/// S1 (2026-11-22, the person chose it): where ▶ starts. Inside a narration line, at that line's start, so the whole
+/// line is heard; else at the red line when a clip holds it; else at the next clip after it, as Cut's ▶✂ plays on
+/// from the line. `None` past the last clip, which [`start_point`] reads as the cut's own start. First rewrite: any
+/// second outside a line started at the first clip, so a pause at 31:00 and a ▶ went back to 0:00.
+pub fn cue_from(playhead: f64, segs: &[Seg], entries: &[Entry]) -> Option<f64> {
+    if let Some(index) = line_at(playhead, entries) {
+        return Some(entries[index].s + entries[index].at);
+    }
+    let mut clips: Vec<(f64, f64)> = segs
+        .iter()
+        .filter(|seg| seg.e > seg.s)
+        .map(|seg| (seg.s, seg.e))
+        .collect();
+    clips.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if clips.iter().any(|(s, e)| playhead >= *s && playhead < *e) {
+        return Some(playhead);
+    }
+    clips.iter().find(|(s, _)| *s > playhead).map(|(s, _)| *s)
 }
 
 /// S1: the second to start from, and whether anything can be shown there.
@@ -250,14 +262,6 @@ pub fn duck(line_speaking: bool, game_volume: f64) -> f64 {
         game_volume
     } else {
         1.0
-    }
-}
-
-/// S3 (`lanes and hushes follow the cut`): which recordings this second hears.
-pub fn lanes_heard(cut: &Cut, t: f64) -> Vec<String> {
-    match cut_hear::scene_at(&cut.segs, t).and_then(|scene| cut.segs.get(scene)) {
-        Some(scene) => cut_hear::hush(scene).to_vec(),
-        None => Vec::new(),
     }
 }
 

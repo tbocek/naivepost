@@ -51,6 +51,31 @@ pub fn press_delete_key(window: &adw::ApplicationWindow) -> cut_verbs::Outcome {
     let segs = ui::newest_review_cut().segs;
     let band = ui::selection();
     let scene = held_scene_under_line();
+    // A piece of an insert laid OVER the footage, in hand or under the line with nothing else to take: it goes whole
+    // and gives the footage under it back, through the door right-click uses (F2.8 S3). First rewrite: ⌦ removed the
+    // one piece, the footage under it did not come back and the other pieces stayed.
+    if crate::ui::cut_hand::held_effect().is_none() {
+        let piece = match crate::ui::cut_hand::held_clip_or_edge() {
+            Some(held) => Some(held),
+            None if band.is_none() => scene.clone(),
+            None => None,
+        };
+        if let Some(index) = piece
+            .and_then(|piece| segs.iter().position(|seg| *seg == piece))
+            .filter(|index| crate::cut_over_span::span_of(&segs, *index).is_some())
+        {
+            let said = crate::ui::window_insert::remove_insert_at(window, index);
+            crate::ui::cut_hand::clear_all();
+            let outcome = cut_verbs::Outcome::Applied {
+                status: said,
+                segs: ui::newest_review_cut().segs,
+                keeps_selection: false,
+                into_hand: false,
+            };
+            report_verb(window, &outcome);
+            return outcome;
+        }
+    }
     let outcome = cut_verbs::delete_verb(
         crate::ui::cut_hand::held_effect().as_ref(),
         crate::ui::cut_hand::held_clip_or_edge().as_ref(),
@@ -168,23 +193,9 @@ pub fn press_badge(window: &adw::ApplicationWindow, badge: Badge, target: usize)
             ui::clear_selection(window);
             cut_verbs::badge_action(Badge::Selection).to_string()
         }
-        Badge::CutLane => {
-            let name = ui::newest_review_cut()
-                .lanes
-                .get(target)
-                .map(|lane| lane.name.clone())
-                .unwrap_or_default();
-            if name.is_empty() {
-                return format!("no lane at #{target} \u{2014} nothing to take away");
-            }
-            // An Insert form standing on this lane goes with it (F2.12, 2026-11-19).
-            crate::ui::window_insert::close_insert_form_on(window, None, Some(target));
-            cut_folds::press_lane_cross(window, &name)
-        }
         Badge::EmptyRow => cut_folds::press_row_cross(window, target).unwrap_or_else(|| {
             "this row still has footage \u{2014} nothing to remove here".to_string()
         }),
-        Badge::Effect => ui::remove_effect_at(window, target),
         Badge::GreenBar => remove_scene_at(window, target),
     }
 }

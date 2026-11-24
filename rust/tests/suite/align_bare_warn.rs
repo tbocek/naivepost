@@ -11,8 +11,8 @@
 //
 // Everything here is pure arithmetic on `bare_warns` / `bare_warning` -- no UI, no files.
 
+use crate::common::params;
 use naivepost::align;
-use naivepost::params;
 
 use crate::common;
 use common::all_rows;

@@ -6,7 +6,7 @@
 //! refusal · S3 the two log tails · S4 the counter stops at the bound · S5 a refused join keeps the
 //! stumble · S6 where the id sits in the catalogue.
 
-use naivepost::params::{self, Family};
+use crate::common::params::{self, Family};
 use naivepost::seam_retries::{self as sr, SEAM_RETRIES};
 use naivepost::tools::textedit::{Join, Side};
 use serde_json::json;
@@ -74,7 +74,7 @@ fn p_machine_seamretries_s3_log_tail_says_whether_it_will_ask_again() {
 fn p_machine_seamretries_s4_the_join_cannot_be_asked_past_the_bound() {
     let mut asking = sr::Asking::start(SEAM_RETRIES);
     assert_eq!(asking.attempt, 0);
-    assert!(!asking.spent(), "the first ask has not been made yet");
+    assert!(more_coming(&asking), "the first ask has not been made yet");
 
     // Refused the first time: one retry owed, said in the log tail.
     assert_eq!(asking.refused(), Some("asking once more"));
@@ -84,7 +84,7 @@ fn p_machine_seamretries_s4_the_join_cannot_be_asked_past_the_bound() {
     // Refused again: this was the last allowed ask, so the tail switches to what it means.
     assert_eq!(asking.refused(), Some("nothing removed there"));
     assert_eq!(asking.attempt, 2);
-    assert!(asking.spent());
+    assert!(!more_coming(&asking));
 
     // A third refusal grants nothing: two asks were all this join could get.
     assert_eq!(asking.refused(), None);
@@ -93,9 +93,9 @@ fn p_machine_seamretries_s4_the_join_cannot_be_asked_past_the_bound() {
 
     // Each ask of the sequence used its own slot, including the retry.
     let mut fresh = sr::Asking::start(SEAM_RETRIES);
-    let a = fresh.slot("base");
+    let a = sr::ask_slot("base", fresh.attempt);
     fresh.refused();
-    let b = fresh.slot("base");
+    let b = sr::ask_slot("base", fresh.attempt);
     assert_eq!(a, "base");
     assert_eq!(b, "base|try 2");
 }
@@ -123,7 +123,6 @@ fn p_machine_seamretries_s5_a_refusal_removes_nothing() {
         "{answer}"
     );
     assert!(answer.contains("removed"), "{answer}");
-    assert!(kept.kept());
     assert_eq!(kept.dropped_count(Side::Before), 0);
     assert_eq!(kept.dropped_count(Side::After), 0);
 
@@ -133,10 +132,6 @@ fn p_machine_seamretries_s5_a_refusal_removes_nothing() {
     let err = refused.drop_words(Side::After, 0);
     assert!(err.contains("keep_join"), "{err}");
     assert_eq!(refused.dropped_count(Side::After), 0);
-    assert!(
-        !refused.kept(),
-        "a refusal is not the whole answer the pass wanted"
-    );
     // So after the last refusal of S4 the join is exactly as it arrived: nothing dropped either side.
     assert_eq!(refused.words_taken(Side::After).len(), 0);
 }
@@ -161,8 +156,6 @@ fn p_machine_seamretries_s6_family_is_machine_and_the_row_is_deliberately_unrowe
         "P.machine.seamReachWords",
         "P.machine.seamMaxWords",
         "P.machine.seamCeil",
-        "P.machine.seamSnapWords",
-        "P.machine.seamNoiseWords",
     ] {
         assert!(
             params::find(sibling).is_some(),

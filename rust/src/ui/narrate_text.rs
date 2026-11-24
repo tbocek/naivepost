@@ -74,16 +74,18 @@ pub fn apply_box(window: &adw::ApplicationWindow, index: usize, typed: &str) -> 
         }
     });
     carry_into_held_record();
-    if said.is_empty() {
-        said = match parsed.moves_to {
-            Some(_) => format!(
-                "line updated and moved to {}",
-                narrate_screen::time_field(entry.s + moved_to.unwrap_or(entry.at))
-            ),
-            None => "line updated".to_string(),
-        };
+    if !said.is_empty() {
+        // A refused move is news: the line did not go where the box asked.
+        return narrate_page::say(window, &said);
     }
-    narrate_page::say(window, &said)
+    said = match parsed.moves_to {
+        Some(_) => format!(
+            "line updated and moved to {}",
+            narrate_screen::time_field(entry.s + moved_to.unwrap_or(entry.at))
+        ),
+        None => "line updated".to_string(),
+    };
+    narrate_page::show(window, &said)
 }
 
 pub fn note_typing(window: &adw::ApplicationWindow, index: usize, typed: &str) -> String {
@@ -105,16 +107,22 @@ pub fn note_typing(window: &adw::ApplicationWindow, index: usize, typed: &str) -
     said
 }
 
-pub fn note_structure_change(window: &adw::ApplicationWindow) {
+/// A line added, removed or moved: the record is written as the page holds it. The text boxes are NOT read back here:
+/// they still carry the numbers of the rows before the change, and copying box N onto line N put each line's words
+/// on its neighbour (🗑 on A of A, B, C left "A" at B's second and "B" at C's). [`pull_boxes`] reads them first, while
+/// they still line up.
+pub fn note_structure_change(_window: &adw::ApplicationWindow) {
     carry_into_held_record();
     crate::ui::window::mark_narration_owed();
-    let _ = flush_owed(window);
+    if write_owed() {
+        clear_owed();
+        let _ = write_record();
+    }
 }
 
-pub fn flush_owed(window: &adw::ApplicationWindow) -> Option<String> {
-    if !write_owed() {
-        return None;
-    }
+/// Every row's text box onto its line, while the rows and the lines still share their numbers: before a change of
+/// structure, and on the autosave beat.
+pub fn pull_boxes(window: &adw::ApplicationWindow) {
     let s = narrate_page::read_state();
     for index in 0..s.entries.len() {
         let Some(found) = narrate_page::widget_in(window, &format!("line-text-{index}"))
@@ -124,7 +132,19 @@ pub fn flush_owed(window: &adw::ApplicationWindow) -> Option<String> {
         };
         apply_quietly(index, &crate::ui::narrate_row::box_text(&found));
     }
+}
+
+pub fn flush_owed(window: &adw::ApplicationWindow) -> Option<String> {
+    if !write_owed() {
+        return None;
+    }
+    pull_boxes(window);
     clear_owed();
+    write_record()
+}
+
+/// `narration.json` written from the page's lines, the file's `silent` list kept.
+fn write_record() -> Option<String> {
     let tree = crate::ui::window::narrate_session_tree()?;
     let record = crate::narration::Narration {
         entries: narrate_page::read_state().entries,

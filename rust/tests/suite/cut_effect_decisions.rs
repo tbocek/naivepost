@@ -1,8 +1,7 @@
 //! §12-decisions#cut-and-effects — where each of the eleven behind-the-model behaviours of the Cut
 //! and effects section lives now, checked against the live code path that makes it.
 //!
-//! The three pieces this round added (`cut_effect_decisions::choose_edge`, `dead_air_is_cut`,
-//! `withdrawal_notice`) are asserted directly; every other row takes its evidence from an existing
+//! `dead_air_is_cut` is asserted directly; every other row takes its evidence from an existing
 //! function — a real `add_segment` reply, a real `set_clip_speed` refusal, a real `clamp_to_cut`
 //! count — so a row cannot claim a behaviour this build does not have.
 //!
@@ -13,7 +12,6 @@
 use naivepost::cut::Cut;
 use naivepost::cut_clamp;
 use naivepost::cut_effect_decisions as ced;
-use naivepost::cut_trim;
 use naivepost::roles;
 use naivepost::tools::clips::Clips;
 use naivepost::tools::cutpass::{self, Plan};
@@ -23,11 +21,11 @@ use common::{fx, seg};
 
 /// Look a parameter up across the homes this round's ids live in: `params::find` answers Prepare's list
 /// only, and these rows are spread over §6 (`params::cut`) and §06#6 (`params::effects`).
-fn row(id: &str) -> naivepost::params::Param {
-    let mut found = naivepost::params::prepare()
+fn row(id: &str) -> crate::common::params::Param {
+    let mut found = crate::common::params::prepare()
         .into_iter()
-        .chain(naivepost::params::cut())
-        .chain(naivepost::params::effects())
+        .chain(crate::common::params::cut())
+        .chain(crate::common::params::effects())
         .filter(|row| row.id == id)
         .collect::<Vec<_>>();
     assert_eq!(found.len(), 1, "{id} catalogued {} times", found.len());
@@ -47,12 +45,124 @@ fn error_of(reply: &str) -> String {
 /// An effect record of one kind at one span.
 // --- row 11: the weighted edge contest -----------------------------------------------------------------------------------
 
+// --- the audit table: where each §12 row lives now, read against the code by the checks below -----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Ruled {
+    /// The behaviour as §12 words it.
+    what: &'static str,
+    /// Whose decision it is, in §1's homes.
+    home: &'static str,
+    /// Where it happens in this tree.
+    lives_in: &'static str,
+}
+
+/// The eleven rows of §12 "Cut and effects" (11–21), in order.
+fn audit() -> [Ruled; 11] {
+    [
+        Ruled {
+            // Every segment edge is moved up to five seconds by a weighted contest the model never
+            // sees. P.policy.snapToleranceSeconds
+            what: "every segment edge is moved up to five seconds by a weighted contest",
+            home: "add_segment's result: the snapped edges and how far each moved",
+            lives_in: "cut_effect_decisions::edge_score scores the contest, suggest::snap_edge_among picks the winner; tools::cutpass::Plan::add_segment \
+                      reports `span` + `moved`",
+        },
+        Ruled {
+            what: "a segment with no footage under an edge is refused, and the running total stays honest",
+            home: "tool argument refused when added; tool result keeps the count",
+            lives_in: "tools::cutpass::Plan::add_segment's gap refusal (placed_in_gap); Plan::status and \
+                      cut_problems for the running total at finish_cut",
+        },
+        Ruled {
+            what: "silences over eight seconds are cut out of kept clips",
+            home: "after finish — a policy number, not a silent rule",
+            lives_in: "cut_effect_decisions::dead_air_is_cut (P.policy.deadAirMaxSeconds, stated in the \
+                      cut brief so the model can keep a beat by asking)",
+        },
+        Ruled {
+            what: "a zoom is no longer forced to a centred punch-in: the tool takes a box and the pass \
+                  can look before aiming",
+            home: "tool argument (box) + tool result (the box used)",
+            lives_in: "tools::clips::Clips::add_effect's `box_used` (else DEFAULT_ZOOM_BOX); \
+                      get_frames via Clips::clip_frames; cut_effects_pass::ZOOM_HEIGHT is the pass's own \
+                      default when no box is sent",
+        },
+        Ruled {
+            what: "a rate over 1 on a captioned clip errors, naming the clip that carries the caption",
+            home: "tool argument refused, with the clip number in the reason",
+            lives_in: "tools::clips::Clips::set_clip_speed, whose sentence names the clip whose \
+                      captions list is non-empty",
+        },
+        Ruled {
+            what: "kinds outside zoom/stop/volume, volume gains of exactly 1, captions under 0.3 s and \
+                  empty texts are each an error, not a silent drop",
+            home: "tool result: each is that item's error sentence",
+            lives_in: "tools::clips::Clips::add_effect (unknown kind, gain Some(1.0), empty-after-clamp \
+                      span); Clips::add_caption (empty text, CAPTION_MIN_SECONDS)",
+        },
+        Ruled {
+            what: "a speed with no rate becomes 0.5, a stop with no span 2 s, a caption with no span \
+                  3 s; fades and ramps are invented — and the tool result states what was applied",
+            home: "app defaults, reported back in the tool result",
+            lives_in: "cut_speed::DEFAULT_RATE, cut_speed::STOP_SECONDS, fx_zoom::DEFAULT_SECONDS; \
+                      cut_effects_pass::{glide, stop_fade, ramp}; reported by add_effect/set_speed's \
+                      `applied`/`fade`/`reason`",
+        },
+        Ruled {
+            what: "the whole effect list is replaced, discarding hand-placed labels and zooms",
+            home: "stays: the page's contract with the user (one Undo), not a model decision",
+            lives_in: "05-cut F2.14 S3 (effects replaced as a list); cut_trim::pushes_undo for the one Undo",
+        },
+        Ruled {
+            what: "effects are clamped to the cut as applied, dropped under a second of survivor, and \
+                  only the count reaches the log",
+            home: "after finish (the cut moved under them), but the count is a line the user can act on",
+            lives_in: "cut_clamp::clamp_to_cut, cut_clamp::MIN_SURVIVING_SECONDS, cut_clamp::log_line",
+        },
+        Ruled {
+            what: "web tools are withdrawn after the first rejection and thinking switched off after an \
+                  all-reasoning reply — and the model is told both",
+            home: "the app's, logged, and now announced in the next request",
+            lives_in: "roles::CutAttempt.web_tools, roles::cut_retry_thinking; \
+                      ui::cut_suggest_watch::Call::note_to_model for what the model is told",
+        },
+        Ruled {
+            what: "the target length is a derived policy number said in the log, not a regex \
+                  over free text with no fallback",
+            home: "policy — F0.7's `set_policy`, seen by the model as wording it cannot mis-set",
+            lives_in: "P.policy.targetLengthSeconds, catalogued by params::cut and read by \
+                      tools::cutpass::NO_TARGET and footage_window for both count gates and the \
+                      footage_window read it for both count gates and the length gate",
+        },
+    ]
+}
+
+/// The ids this round's rows turn on, so a test can assert the catalogue still answers for them.
+const CITED_PARAMS: [&str; 5] = [
+    "P.policy.snapToleranceSeconds",
+    "P.policy.targetLengthSeconds",
+    "P.policy.captionMinSeconds",
+    "P.policy.effectDefaultSeconds",
+    "P.policy.effectDefaultFades",
+];
+
+/// The tools this round's rows route through.
+const CITED_TOOLS: [&str; 7] = [
+    "add_segment",
+    "cut_status",
+    "finish_cut",
+    "set_clip_speed",
+    "add_effect",
+    "add_caption",
+    "get_frames",
+];
+
 #[test]
 fn sec_12_decisions_cut_and_effects_s11_weights_are_the_ones_the_contest_is_scored_with() {
-    // Silence midpoint 0.8, word edge 0.9, line edge 0.95, visual cut up to 1.0 (§05 F2.14 S3).
+    // Silence midpoint 0.8, word edge 0.9, a picture change inside a silence 1.0 (§05 F2.14 S3a).
     assert_eq!(ced::Candidate::SilenceMidpoint.weight(), 0.8);
     assert_eq!(ced::Candidate::WordEdge.weight(), 0.9);
-    assert_eq!(ced::Candidate::LineEdge.weight(), 0.95);
     assert_eq!(ced::Candidate::VisualCut.weight(), 1.0);
     // Every weight step is finer than the distance penalty over one frame's worth of travel, so a
     // nearer point of a weaker kind can beat a farther point of a stronger one.
@@ -98,36 +208,33 @@ fn sec_12_decisions_cut_and_effects_s11_distance_penalises_and_outward_bonus_bre
     let outward = ced::edge_score(ced::Candidate::WordEdge, 10.5, 10.0, tol, true).unwrap();
     assert!((outward - inward - ced::OUTWARD_BONUS).abs() < 1e-9);
 
-    // But the bonus never lifts a silence midpoint over a line edge at the same distance.
+    // But the bonus never lifts a silence midpoint over a word edge at the same distance.
     let quiet = ced::edge_score(ced::Candidate::SilenceMidpoint, 10.5, 10.0, tol, true).unwrap();
-    let line = ced::edge_score(ced::Candidate::LineEdge, 10.5, 10.0, tol, false).unwrap();
+    let word = ced::edge_score(ced::Candidate::WordEdge, 10.5, 10.0, tol, false).unwrap();
     assert!(
-        line > quiet,
-        "kind still beats direction: {line} vs {quiet}"
+        word > quiet,
+        "kind still beats direction: {word} vs {quiet}"
     );
 }
 
 #[test]
-fn sec_12_decisions_cut_and_effects_s11_choose_edge_picks_the_winner_and_reports_how_far_it_moved()
-{
-    let tol = ced::SNAP_TOLERANCE_SECONDS;
+fn sec_12_decisions_cut_and_effects_s11_the_edge_goes_to_the_winning_candidate() {
+    // Asked of the walk-back's own snap (`suggest::snap_edge_among`), an end edge at 10 s.
+    use naivepost::suggest::snap_edge_among;
     let candidates = [
         (10.4, ced::Candidate::WordEdge),
         (10.9, ced::Candidate::VisualCut),
-        (7.0, ced::Candidate::LineEdge),
+        (7.0, ced::Candidate::SilenceMidpoint),
     ];
-    let (point, score, moved) = ced::choose_edge(&candidates, 10.0, tol, false).unwrap();
     // The visual cut at 10.9 outweighs the nearer word edge: 1.0 − 0.9·penalty vs 0.9 − 0.4·penalty.
-    assert_eq!(point, 10.9);
-    assert!(
-        (moved - 0.9).abs() < 1e-9,
-        "seconds moved is the travel, signed"
-    );
-    assert!(score > 0.0 && score <= 1.0 + ced::OUTWARD_BONUS);
+    assert_eq!(snap_edge_among(&candidates, 10.0, false, &[]), 10.9);
 
-    // Nothing inside the tolerance: no move at all.
-    assert!(ced::choose_edge(&[(20.0, ced::Candidate::WordEdge)], 10.0, tol, false).is_none());
-    assert!(ced::choose_edge(&[], 10.0, tol, false).is_none());
+    // Nothing inside the tolerance: the edge stays where it was stamped.
+    assert_eq!(
+        snap_edge_among(&[(20.0, ced::Candidate::WordEdge)], 10.0, false, &[]),
+        10.0
+    );
+    assert_eq!(snap_edge_among(&[], 10.0, false, &[]), 10.0);
 }
 
 #[test]
@@ -425,13 +532,6 @@ fn sec_12_decisions_cut_and_effects_s17_a_clamped_rate_says_why_it_is_not_the_on
 #[test]
 fn sec_12_decisions_cut_and_effects_s18_replacing_the_list_is_the_pages_contract_not_a_model_call()
 {
-    // One Undo per gesture: the first move pushes, a second in the same gesture does not.
-    assert!(cut_trim::pushes_undo(true, false));
-    assert!(
-        !cut_trim::pushes_undo(true, true),
-        "one Undo only, as F2.14 S3 promises"
-    );
-    assert!(!cut_trim::pushes_undo(false, false));
     // The replacement itself is a whole-list write: replacing N effects with M leaves M and nothing else.
     let mut cut = Cut {
         segs: vec![seg(0.0, 100.0)],
@@ -491,22 +591,26 @@ fn sec_12_decisions_cut_and_effects_s20_thinking_off_after_an_all_reasoning_repl
 
 #[test]
 fn sec_12_decisions_cut_and_effects_s20_the_withdrawal_is_told_rather_than_left_unannounced() {
+    // Asked of the cut's own attempt state (`cut_suggest_watch::Call`), which writes the note the model gets.
+    use naivepost::ui::cut_suggest_watch::Call;
     // Nothing taken away: no notice.
-    assert_eq!(ced::withdrawal_notice(false, false), None);
-    let web = ced::withdrawal_notice(true, false).unwrap();
-    assert!(
-        web.contains("web_search") && web.contains("web_read"),
-        "{web}"
-    );
+    let mut call = Call::new();
+    let _ = call.offer();
+    assert_eq!(call.note_to_model(), None);
+    // A rejection takes the web tools away, and the next attempt is told so, once.
+    call.note_rejected();
+    let _ = call.offer();
+    let web = call.note_to_model().expect("the withdrawal is told");
+    assert!(web.contains("web browsing tools"), "{web}");
     assert!(!web.contains("thinking"), "{web}");
-    let think = ced::withdrawal_notice(false, true).unwrap();
-    assert!(think.contains("thinking"), "{think}");
-    assert!(!think.contains("web_search"), "{think}");
-    let both = ced::withdrawal_notice(true, true).unwrap();
-    assert!(
-        both.contains("web_search") && both.contains("thinking"),
-        "{both}"
-    );
+    assert_eq!(call.note_to_model(), None, "and told once");
+    // A reply that was all reasoning turns thinking off for the next attempt, and that is told too.
+    let mut thought = Call::new();
+    let _ = thought.offer();
+    thought.note_reply_text("");
+    let think = thought.note_to_model().expect("the switch is told");
+    assert!(think.contains("no thinking"), "{think}");
+    assert!(!think.contains("web browsing"), "{think}");
 }
 
 // --- row 21: the target is a policy number ------------------------------------------------------------------------------
@@ -556,7 +660,7 @@ fn sec_12_decisions_cut_and_effects_s21_the_same_number_drives_both_count_gates(
 
 #[test]
 fn sec_12_decisions_cut_and_effects_audit_covers_every_row_in_order() {
-    let table = ced::audit();
+    let table = audit();
     assert_eq!(table.len(), 11, "rows 11–21 of §12's Cut and effects");
     for row in &table {
         assert!(!row.what.is_empty(), "{row:?}");
@@ -580,10 +684,10 @@ fn sec_12_decisions_cut_and_effects_audit_covers_every_row_in_order() {
 #[test]
 fn sec_12_decisions_cut_and_effects_cited_ids_answer_from_the_catalogue() {
     // Every parameter this round names is catalogued, and every tool is one the crate knows.
-    for id in ced::CITED_PARAMS {
+    for id in CITED_PARAMS {
         let _ = row(id);
     }
-    for tool in ced::CITED_TOOLS {
+    for tool in CITED_TOOLS {
         let known = [
             naivepost::tools::Tool::AddSegment,
             naivepost::tools::Tool::CutStatus,

@@ -53,14 +53,6 @@ impl Asking {
         }
     }
 
-    pub fn slot(&self, base: &str) -> String {
-        ask_slot(base, self.attempt)
-    }
-
-    pub fn spent(&self) -> bool {
-        !more_coming(self.attempt, self.retries)
-    }
-
     /// Every ask is used up: nothing more may be asked at this join.
     pub fn spent_all(&self) -> bool {
         self.attempt >= attempts(self.retries)

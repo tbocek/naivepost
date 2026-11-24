@@ -57,24 +57,19 @@ fn sec_01_project_and_files_2_naivepostjson_legacy_videos_and_audios_become_sour
 }
 
 #[test]
-fn sec_01_project_and_files_2_naivepostjson_legacy_in_dir_out_dir_fill_the_chooser_folders_once() {
-    let (root, t) = with_file("dirs", r#"{"in_dir":"/old/in","out_dir":"/old/out"}"#);
-    let p = project::load(t.dir()).unwrap();
-    assert_eq!(p.vid_dir(&root), PathBuf::from("/old/in"));
-    assert_eq!(p.aud_dir(&root), PathBuf::from("/old/out"));
-
-    project::save(&p, t.dir()).unwrap();
-    let text = read(&t);
-    assert!(!text.contains("in_dir"), "{text}");
-    assert!(!text.contains("out_dir"), "{text}");
-
-    // The new key wins: a migration must not overwrite what the file already says.
+fn sec_01_project_and_files_2_naivepostjson_old_chooser_folders_are_read_past_and_never_written() {
+    // The one Add chooser starts where New project last chose (F0.12 S1), so no folder per kind is kept: the old
+    // keys and the later `vid_dir`/`aud_dir` load as nothing and a save writes none of them.
     let (_root, t) = with_file(
-        "dirs-new-wins",
-        r#"{"vid_dir":"new/in","in_dir":"/old/in"}"#,
+        "dirs",
+        r#"{"in_dir":"/old/in","out_dir":"/old/out","vid_dir":"new/in","aud_dir":"new/au"}"#,
     );
     let p = project::load(t.dir()).unwrap();
-    assert_eq!(p.vid_dir.as_deref(), Some("new/in"));
+    project::save(&p, t.dir()).unwrap();
+    let text = read(&t);
+    for key in ["in_dir", "out_dir", "vid_dir", "aud_dir"] {
+        assert!(!text.contains(key), "{key} came back: {text}");
+    }
 }
 
 #[test]
@@ -311,11 +306,10 @@ fn sec_01_project_and_files_2_naivepostjson_autosave_writes_only_when_the_bytes_
     assert!(read_in(&file).contains("written on close"));
     assert!(!autosave.save_if_changed(&model, &dir).unwrap());
 
-    // Seeded from what a load just read, so the first tick after opening a project
-    // writes nothing even though this Autosave never saw a write of its own.
+    // A project just opened has had no write yet, so its first tick writes it: an older file is on disk in
+    // today's format from then on.
     let loaded = project::load(&dir).unwrap();
-    let mut seeded = Autosave::from_project(&loaded).unwrap();
-    assert!(!seeded.save_if_changed(&loaded, &dir).unwrap());
+    assert!(Autosave::new().save_if_changed(&loaded, &dir).unwrap());
 }
 
 fn read_in(file: &Path) -> String {
@@ -349,11 +343,11 @@ fn sec_01_project_and_files_2_naivepostjson_a_legacy_file_loads_and_its_report_i
 
     let (p, report) = project::load_report(t.dir()).unwrap();
 
-    // Every migration is in the report — nothing was folded in silently.
+    // Every migration is in the report — nothing was folded in silently. The chooser folders are read past with
+    // nothing to say, except an `out_dir` that wrote outside the project, which is said by its folder (§2).
     for word in [
         "videos",
-        "in_dir",
-        "out_dir",
+        "/old/out",
         "style",
         "describe_hints",
         "prompts",
