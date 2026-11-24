@@ -719,9 +719,7 @@ pub(crate) fn say(window: &adw::ApplicationWindow, said: &str) -> String {
     said.to_string()
 }
 
-pub use crate::ui::narrate_page_seek::{
-    note_scrub_drag, pending_scrub_for_test, press_back, press_forward, seek_preview,
-};
+pub use crate::ui::narrate_page_seek::{note_scrub_drag, press_back, press_forward, seek_preview};
 
 pub use crate::ui::narrate_page_transport::{
     narrate_preview_playing, press_preview_picture, press_preview_stop,

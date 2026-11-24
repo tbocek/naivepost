@@ -355,8 +355,8 @@ pub use cut_svg::{
 // one function per press so a widget test can compare what the click printed with what the rule
 // answered.
 pub use narrate_page::{
-    apply_pitch, press_line_speak, press_take_add, press_take_remove, press_voice, read_state,
-    refresh, set_state, NarrateState,
+    press_line_speak, press_take_add, press_take_remove, press_voice, read_state, refresh,
+    set_state, NarrateState,
 };
 // F4.7 (**Text**): the box's parse-and-write seam, reached from the row's `changed` handler and
 // from the two flush doors (window close, Produce's read).
@@ -381,7 +381,6 @@ pub use window::add_files;
 pub use window::add_sources_button;
 pub use window::arrow_steps;
 pub use window::build_window;
-pub use window::derive_policy;
 pub use window::find_source_widget;
 pub use window::flush_line_on_close;
 pub use window::line_key_controller;
@@ -389,7 +388,6 @@ pub use window::line_position;
 pub use window::line_root;
 pub use window::line_step_button;
 pub use window::log_expander;
-pub use window::main_window;
 pub use window::new_button;
 pub use window::new_tooltip;
 pub use window::open_button;
@@ -422,7 +420,7 @@ pub use window::Step;
 pub use window::{new_project_confirm, new_question};
 /// §1's tab row / page stack, and the §1 badges 6/15 doors that read the ⓘ's tooltip, the Outputs
 /// folder button's tooltip, and this window's shell.
-pub use window::{switch_latch, tab_info_parts, view_stack};
+pub use window::{tab_info_parts, view_stack};
 pub use window_policy::derive_owed;
 pub use window_policy::live_session_policy;
 // F3.12: the clamp seam, so a test can run "effects held to the cut as applied" by name and read
@@ -459,9 +457,7 @@ pub use window::seed_review_cut;
 pub use window::selection;
 pub use window::selection_gesture;
 pub use window::selection_readout;
-pub use window::selection_surface;
 pub use window::selection_verbs;
-pub use window::set_preview_volume;
 pub use window::TRACK_REC_END;
 // F2.7: the three verb buttons, the ⌦ key and the two "what is in hand" seams.
 pub use cut_cameras::{
@@ -490,14 +486,14 @@ pub use window::delete_key_controller;
 pub use window::line_click_gesture;
 // F2.12: the insert button's wire, the form's seams and its read-back for tests.
 /// F3.7 Label by hand — the form's doors, so a test can press them the way the dropdown row does.
-pub use cut_label_hand::{label_form_open, land_label_form, press_label_esc, press_label_item};
+pub use cut_label_hand::{label_form_open, press_label_item};
 pub use cut_speed_hand::{
     band_esc_controller, land_speed_form, press_speed_esc, press_speed_item,
     speed_custom_rate_visible, speed_form_open,
 };
 /// F3.6 Volume by hand — the form's doors, so a test can press them the way the dropdown row does.
 pub use cut_volume_hand::{
-    land_volume_form, paused_preview_gain, press_volume_esc, press_volume_item, volume_form_open,
+    paused_preview_gain, press_volume_esc, press_volume_item, volume_form_open,
 };
 pub use window::note_place;
 pub use window::press_effect_item;
@@ -527,12 +523,9 @@ pub use cut_text_hand::{
 pub use window::close_zoom_form;
 pub use window::land_zoom_form;
 pub use window::narrate_stage;
-pub use window::narrate_wrote;
 pub use window::note_zoom_place;
-pub use window::press_narrate_run;
 pub use window::press_zoom_esc;
 pub use window::refresh_effects_lane;
-pub use window::refuse_narrate_run;
 pub use window::set_decorations_pass_for_test;
 pub use window::set_narrate_script;
 pub use window::set_narrate_script_slow;
@@ -563,7 +556,6 @@ pub use window::outputs_sentence;
 pub use window::press_trim_border;
 pub use window::preview_player;
 pub use window::publish_preview_transport;
-pub use window::register_preview_player_slot;
 pub use window::select_surface;
 pub use window::set_playhead;
 pub use window::set_preview_state;
@@ -586,7 +578,6 @@ pub use window::press_band_esc;
 pub use window::press_edit_effect;
 pub use window::press_effect_bar;
 pub use window::remove_effect_at;
-pub use window::remove_held_effect;
 /// §1 badge **15**: the Outputs folder button's own module (its press, its opener seam).
 pub use window_outputs::{
     folder_now, last_dialog_for_test as outputs_dialog_for_test,

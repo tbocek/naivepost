@@ -20,9 +20,6 @@ use crate::settings::{self, Conf};
 use crate::tools::textedit::{Join, SEAM_REACH_WORDS};
 use crate::word_list::Word;
 
-/// Re-exported [`crate::prompts::fenced_block`] under the name callers learned first.
-pub use crate::prompts::fenced_block;
-
 /// What one seam's ask came to, and whether it is finished asking.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Answered {

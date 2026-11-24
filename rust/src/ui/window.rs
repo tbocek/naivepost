@@ -46,7 +46,7 @@ pub use crate::ui::window_effect_item::press_effect_item;
 
 pub use crate::ui::cut_zoom_hand::{
     note_zoom_place, press_zoom_item, preview_picture_px, set_zoom_armed, zoom_armed,
-    zoom_form_box, zoom_form_open, PREVIEW_PANEL_H, PREVIEW_PANEL_W,
+    zoom_form_open, PREVIEW_PANEL_H, PREVIEW_PANEL_W,
 };
 pub(crate) use crate::ui::cut_zoom_hand::{show_zoom_form, trim_seconds, zoom_field_row};
 
@@ -900,8 +900,7 @@ fn save_held_narration(held: &narration::Narration, tree: &crate::layout::Tree) 
 }
 
 pub use crate::ui::window_policy::{
-    built_window, derive_policy, live_session_policy, main_window, set_policy_sender_for_tests,
-    set_session_context,
+    built_window, derive_policy, main_window, set_policy_sender_for_tests, set_session_context,
 };
 pub(crate) use crate::ui::window_policy::{user_context, wire_settings};
 
@@ -946,10 +945,6 @@ pub use crate::ui::window_holds::{
 
 pub use crate::ui::cut_view::{band_clip_boxes_for_test, strip_clip_boxes_for_test, strip_pps};
 
-pub use crate::ui::window_insert::{
-    close_insert_form, insert_chosen_with_length, insert_open, land_insert_form, press_insert,
-    press_insert_esc,
-};
 pub(crate) use crate::ui::window_insert::{
     press_insert_from_button, refresh_insert_button, save_insert_cut,
 };
