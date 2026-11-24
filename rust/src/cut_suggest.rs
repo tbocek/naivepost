@@ -131,9 +131,15 @@ pub fn is_speed_effect(kind: EffectKind) -> bool {
 }
 
 pub fn streamed(text: &str, key: &str) -> Option<(usize, Option<f64>)> {
-    let marker = format!("\"{key}\": [");
-    let open = text.rfind(&marker)? + marker.len();
-    let body = &text[open..];
+    // The last `"key": [`, spaced or not: a model writing compact JSON (`"segments":[`) is counted as well.
+    let quoted = format!("\"{key}\"");
+    let body = text
+        .match_indices(&quoted)
+        .filter_map(|(at, _)| {
+            let after = text[at + quoted.len()..].trim_start().strip_prefix(':')?;
+            after.trim_start().strip_prefix('[')
+        })
+        .last()?;
 
     let mut closed = 0;
     let mut last_end: Option<f64> = None;

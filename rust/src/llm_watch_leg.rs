@@ -37,6 +37,8 @@ pub struct Probe {
     /// ([`crate::llm_live`]); never drained.
     thought_bytes: AtomicU64,
     answered_bytes: AtomicU64,
+    /// The answer written so far, never drained: what the cut's live reading counts its segments in (05 S2b).
+    answer: std::sync::Mutex<String>,
 }
 
 impl Probe {
@@ -65,6 +67,11 @@ impl Probe {
             &self.answered_bytes
         };
         counter.fetch_add(text.len() as u64, Ordering::Relaxed);
+        if !reasoning {
+            if let Ok(mut answer) = self.answer.lock() {
+                answer.push_str(text);
+            }
+        }
         if let Ok(mut written) = self.written.lock() {
             written.push((text.to_string(), reasoning));
         }
@@ -84,6 +91,14 @@ impl Probe {
             self.thought_bytes.load(Ordering::Relaxed) as usize,
             self.answered_bytes.load(Ordering::Relaxed) as usize,
         )
+    }
+
+    /// The answer the stream carried so far, thinking left out.
+    pub fn answer(&self) -> String {
+        self.answer
+            .lock()
+            .map(|answer| answer.clone())
+            .unwrap_or_default()
     }
 
     /// When the most recent byte arrived; `None` when none has.
@@ -221,6 +236,7 @@ pub fn guarded<T: Send + 'static>(
                     answered,
                     seconds: clock.origin.elapsed().as_secs(),
                 },
+                probe,
             );
         }
         if looked.elapsed() < look {

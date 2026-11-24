@@ -35,17 +35,19 @@ pub fn line(head: &str, reading: &Reading) -> String {
 }
 
 /// Hand the reading to the run that waits on `step`'s call: the Cut page's suggestion, and Narrate's ▶ Write-and-speak
-/// while it is still thinking. Other steps show none.
-pub fn publish(step: &str, reading: &Reading) {
+/// while it is still thinking. Other steps show none. The cut's line leads with the segments its answer has closed so
+/// far, read from what `probe` carried (05 S2b; first rewrite: they were counted only once the reply was complete, so a
+/// model writing out a long list for minutes still read "thinking over the whole session").
+pub fn publish(step: &str, reading: &Reading, probe: &crate::llm_watch_leg::Probe) {
     if step == crate::narrate_live::STEP {
         crate::ui::window_narrate::live_reading(*reading);
         return;
     }
     if step == crate::ui::cut_suggest_model_run::STEP {
+        let progress = crate::ui::cut_suggest_model_run::live_progress(&probe.answer());
         crate::ui::cut_suggest_progress::watch(&crate::ui::cut_suggest_watch::Progress {
-            line: line(crate::cut_suggest::THINKING_STATUS, reading),
-            fraction: 0.0,
-            pulsing: true,
+            line: line(&progress.line, reading),
+            ..progress
         });
     }
 }

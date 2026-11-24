@@ -1,5 +1,5 @@
 //! §F2.14 S2b: "Streaming progress counts segments", painted on the run bar.
-//! Everything comes from [`Call::report`]; [`install`] runs from `build_window`, and [`watch`] answers the same `paint` for a test window.
+//! Everything comes from [`crate::ui::cut_suggest_watch::Live::report`]; [`install`] runs from `build_window`, and [`watch`] answers the same `paint` for a test window.
 
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::cut_suggest_watch::Progress;

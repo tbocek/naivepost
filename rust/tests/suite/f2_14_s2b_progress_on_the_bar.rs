@@ -1,6 +1,6 @@
 // F2.14 §S2b — "Streaming progress counts segments", from the ▶ press to the run bar.
 //
-// `cut_suggest_watch::Call::report` answered the progress; nothing painted it, so the Cut page's ▶ went from
+// `cut_suggest_watch::Live::report` answered the progress; nothing painted it, so the Cut page's ▶ went from
 // press to answer with a bar that never moved and a status row that never said it was thinking. These two
 // checks are the wire: the click, and the bar the click put on screen.
 
@@ -38,7 +38,7 @@ fn s2b_the_press_paints_progress_on_the_bar(app: &adw::Application) {
             ("next", 25.0),
             ("end", 38.0),
         ]);
-    // One ask, one accepted cut: the reply's own `segments` list is what `Call::report` counts, read from the
+    // One ask, one accepted cut: the reply's own `segments` list is what `Live::report` counts, read from the
     // real tool calls the tool loop answered with — no scripted position anywhere.
     let llm = harness::FakeLlm::start(vec![tool_turn(&[
         (
@@ -96,7 +96,7 @@ fn s2b_the_press_paints_progress_on_the_bar(app: &adw::Application) {
         "the press's own replies reached the progress door at all: {painted:?}"
     );
     // Every reading is one of §S2b's two states and says which: a counted line, or the pulse under the thinking
-    // sentence (`Call::report` gives a place only when the reply said where a segment ENDED; `cut_status` and
+    // sentence (`Live::report` gives a place only when the reply said where a segment ENDED; `cut_status` and
     // `finish_cut` answer with `"segments": <count>`, a number, not the array `cut_suggest::streamed` reads).
     // So this press pulsed — and the counted shape it did NOT have is `cut_suggest::progress`'s own spelling,
     // which is what a reply closing a segment with an `end` writes instead.
@@ -133,7 +133,7 @@ fn s2b_the_bar_pulses_while_nothing_has_closed(app: &adw::Application) {
         .with_timeline()
         .with_marks(&[retake(50.0, 51.0)])
         .with_words(&[("point", 4.0), ("mid", 10.0), ("here", 17.0)]);
-    // A reply that is ALL reasoning: no tool call, only the content field. `Call::report` sees zero closed
+    // A reply that is ALL reasoning: no tool call, only the content field. `Live::report` sees zero closed
     // segments, so the progress is the thinking line and the bar stays pulsed, and the loop then asks again
     // without thinking (that switch is §8's rule and `f2_14_press_model.rs` pins it).
     let thinking = serde_json::json!({

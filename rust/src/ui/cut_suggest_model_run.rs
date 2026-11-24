@@ -393,6 +393,7 @@ where
         messages,
         offered,
         |conversation, offered| {
+            progress_after(0);
             let mut turn = ask(conversation, offered)?;
             // A list too long for one reply comes in chunks (the user, 2026-11-23: "if its too large, chunk it"): what
             // was written out in full is kept and the model is asked for the segments after it, in the same
@@ -417,6 +418,7 @@ where
                     role: "user".to_string(),
                     parts: vec![Part::Text(rest_of_the_list(kept.len(), end))],
                 });
+                progress_after(kept.len());
                 turn = ask(&asked, offered)?;
             }
             if !kept.is_empty() {
@@ -582,12 +584,11 @@ where
     if !crate::llm_web_offer::availability(&firefox).0 {
         call.with_web(false);
     }
-    // The replies this attempt received, refreshed by [`watch_reply`] on every dial. §8's progress and thinking
-    // rules are both about the reply that just arrived, so they read this and nothing else.
+    // The replies this attempt received, refreshed by [`watch_reply`] on every dial. §8's thinking rule is about
+    // the reply that just arrived, so it reads this and nothing else.
     let last_reply = std::cell::RefCell::new(Vec::new());
-    // §S2b's "streaming progress counts segments": the replies are collected by the dial (below), and the
-    // progress each one earns is reported after the round, where this loop still owns `call` — the same `Call`
-    // answers §8's thinking rule there, and a closure borrowing it for the whole attempt would not allow it.
+    // §S2b's "streaming progress counts segments", measured against this session from nothing counted.
+    start_progress(end);
     let mut watch = watch_reply(&mut ask, &last_reply);
     // What every second of this session was filmed by: §8 drops a segment with no recording at either end
     // BEFORE its length is judged, because a stretch nobody filmed has no length to argue about.
@@ -632,10 +633,6 @@ where
             &mut watch,
         );
         let (finished, ok) = (attempt.finished, attempt.ok);
-        for reply in last_reply.borrow().iter() {
-            let progress = call.report(reply, end);
-            crate::ui::cut_suggest_progress::watch(&progress);
-        }
         logs.extend(attempt.logs);
         // §09 §2 S8: an ask that got no answer is the server's failure (or ⏹), not the model's answer. It ends the cut
         // here, said once: no "finish_cut was never called" for the model, and no second and third attempt dialling the
@@ -718,10 +715,11 @@ where
 {
     move |conversation, offered| {
         let turn = ask(conversation, offered)?;
-        // Record the reply for §8's thinking and web-tool rules, and for the progress report the loop makes
-        // from it once it owns `call` again (§S2b's "streaming progress counts segments").
-        seen.borrow_mut()
-            .push(crate::ui::cut_suggest_watch::reply_text(&turn));
+        // Record the reply for §8's thinking and web-tool rules, and paint the progress it earns, whole, where the
+        // live reading saw it only up to its last 2 s (§S2b's "streaming progress counts segments").
+        let text = crate::ui::cut_suggest_watch::reply_text(&turn);
+        crate::ui::cut_suggest_progress::watch(&live_progress(&text));
+        seen.borrow_mut().push(text);
         Ok(turn)
     }
 }
@@ -780,6 +778,27 @@ thread_local! {
 /// Whether the attempt being asked thinks (§8).
 pub fn thinking_now() -> bool {
     THINKING.with(std::cell::Cell::get)
+}
+
+thread_local! {
+    /// §8's progress line for the run on this worker: set by [`run_model`], moved by every reading of the answer, the
+    /// live one while it streams ([`crate::llm_live::publish`]) and the whole reply when it is in ([`watch_reply`]).
+    static LIVE: std::cell::RefCell<crate::ui::cut_suggest_watch::Live> = std::cell::RefCell::default();
+}
+
+/// The progress the answer written so far allows, for the cut running on this worker (§8, S2b).
+pub fn live_progress(answer: &str) -> crate::ui::cut_suggest_watch::Progress {
+    LIVE.with(|live| live.borrow_mut().report(answer))
+}
+
+/// A run over a session `total` seconds long starts its progress line, nothing counted yet.
+pub fn start_progress(total: f64) {
+    LIVE.with(|live| *live.borrow_mut() = crate::ui::cut_suggest_watch::Live::new(total));
+}
+
+/// The list being written now follows `kept` segments that earlier chunks of the answer kept (S2b).
+fn progress_after(kept: usize) {
+    LIVE.with(|live| live.borrow_mut().after(kept));
 }
 
 pub fn live_ask<'a>(
