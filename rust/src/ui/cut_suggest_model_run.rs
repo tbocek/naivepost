@@ -14,9 +14,10 @@ use crate::timeline;
 use crate::tool_loop;
 use crate::tools::{self, cutpass, Tool};
 
-/// The step name this call's `requests.tsv` row and its log lines carry: the word the §S2 order gives
-/// this stage, so the log and the request table name one thing.
-pub const STEP: &str = "cut";
+/// The step name this call's `requests.tsv` row, its log lines and its exchange page carry, the one §8's own lines
+/// say (">>> suggest: asking again without the web tools"), not the prompt key `cut` (§09 §2; first rewrite: the key,
+/// so one run's lines said "cut" and "suggest" by turns).
+pub const STEP: &str = "suggest";
 /// The shipped prompt this request is built from (`spec/prompts/cut.md`, through the settings copy).
 pub const PROMPT_KEY: &str = "cut";
 /// §S2b's first pass, counted from 1. The bound itself is `P.eng.llmAttempts` and is asked through
@@ -822,7 +823,7 @@ pub fn live_ask<'a>(
                     &model,
                     conversation,
                     if thinking_now() {
-                        crate::prompts::mode_of(STEP)
+                        crate::prompts::mode_of("cut")
                     } else {
                         crate::exchanges::Mode::Execute
                     },

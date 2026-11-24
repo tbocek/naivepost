@@ -431,11 +431,12 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_files_its_answer_and_replays_it_with
         "at least one request went out: {asked_first_time}"
     );
     let rows_after_first = requests::read(&scene.tree).expect("requests.tsv").len();
-    assert_one_hex_slot(&scene.cached_names(naivepost::joins::STEP), "textedit");
+    // The folder the sessions on disk already hold: the step is "text edit" in the log, the cache stays keyed.
+    assert_one_hex_slot(&scene.cached_names("textedit"), "textedit");
     // What is filed is the ANSWER this door reads back, the quoted words, which is what makes the replay
     // below cost no socket.
-    let slot_name = scene.cached_names(naivepost::joins::STEP).remove(0);
-    let kept = std::fs::read_to_string(scene.tree.cache_llm(naivepost::joins::STEP, &slot_name))
+    let slot_name = scene.cached_names("textedit").remove(0);
+    let kept = std::fs::read_to_string(scene.tree.cache_llm("textedit", &slot_name))
         .expect("the slot is readable");
     assert!(
         naivepost::joins::parse_quotes(&kept).is_some(),

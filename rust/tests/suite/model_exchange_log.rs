@@ -63,6 +63,26 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s1_one_page_per_run_named_after_the
     assert_eq!(page.rel(), "llm/0307-142201-Describe.html");
 }
 
+/// §09 §2: the log and the page name a call by its step, never its prompt key (review LLM #13, 2026-11-24). The text
+/// edit's calls say "text edit" as the pass's own lines do, the model's cut "suggest" as §8's lines do, the upload
+/// text "upload text" as Produce does; a space in a page's name is written `-`, so the link the log opens has none.
+#[test]
+fn sec_09_llm_2_the_log_and_the_page_carry_the_step_name_not_the_prompt_key() {
+    assert_eq!(naivepost::joins::STEP, "text edit");
+    assert_eq!(naivepost::ui::cut_suggest_model_run::STEP, "suggest");
+    assert_eq!(naivepost::produce_upload_call::STEP, "upload text");
+    let tree = tree("s1-step-names");
+    let mut page = Page::start(&tree, "1124-101500", naivepost::joins::STEP);
+    let lines = page.record(&call(naivepost::joins::STEP, 3000, "{}"));
+    assert_eq!(page.rel(), "llm/1124-101500-text-edit.html");
+    assert!(
+        lines[0].starts_with(">>> text edit: 2.9 kB of text"),
+        "{lines:?}"
+    );
+    // The pane still leaves the text edit's routine call lines out, as it does every batch step's.
+    assert!(exchanges::is_batch_call_line(&lines[0]), "{lines:?}");
+}
+
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s2_two_log_lines_per_call_with_sizes_and_duration() {
     // The spec's own numbers: 451.4 kB out, 28.6 kB back after 2m39s.

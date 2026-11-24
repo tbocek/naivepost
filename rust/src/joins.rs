@@ -12,9 +12,13 @@ use crate::textfmt::{self, Retake};
 use crate::tools::textedit::{Join, Side, SEAM_REACH_WORDS};
 use crate::word_list::{self, Word};
 
-/// The step name under `cache/llm/<step>/` and in the progress line. Same page F1.7's Describe writes
-/// to, because §F1.10 says the join calls land on the run's `…-describe.html`.
-pub const STEP: &str = "textedit";
+/// The step name in the log and on the exchange page, the one the pass's own lines carry (§09 §2: step names, not
+/// prompt keys; first rewrite: its calls said "textedit" between lines that said "text edit"). Same page F1.7's
+/// Describe writes to, because §F1.10 says the join calls land on the run's `…-describe.html`.
+pub const STEP: &str = "text edit";
+
+/// The prompt key, which also names the pass's folder under `cache/llm/`.
+pub const KEY: &str = "textedit";
 
 /// Fewer joinable words than this and there is no seam worth asking about: the session is one short
 /// take, or less. S1 states the count rather than a ratio for the same reason F1.9 does — with three
@@ -112,7 +116,7 @@ pub fn request(
             "\n\nYour previous answer at this join was refused: {reason}. Answer again."
         ));
     }
-    prompt_assembly::user_message(context, "textedit", &material)
+    prompt_assembly::user_message(context, KEY, &material)
 }
 
 /// The wide view of one join: up to `reach` standing words either side of `seam`, with [`CUT`] at it and
@@ -155,7 +159,7 @@ pub fn wide_view(
 pub const JOIN_TEMPERATURE: f64 = 0.6;
 
 pub fn thinking_on() -> bool {
-    prompts::thinking("textedit")
+    prompts::thinking(KEY)
 }
 
 /// What one join's answer came to.

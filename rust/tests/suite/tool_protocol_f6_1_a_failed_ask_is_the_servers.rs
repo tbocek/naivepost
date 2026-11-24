@@ -298,7 +298,7 @@ fn f2_14_s2b_a_down_server_is_one_failure_not_three_attempts() {
     assert!(
         made.log
             .iter()
-            .any(|line| line.starts_with("!!! cut:") && line.contains("is not answering")),
+            .any(|line| line.starts_with("!!! suggest:") && line.contains("is not answering")),
         "the log says it, once: {:?}",
         made.log
     );

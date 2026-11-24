@@ -14,8 +14,10 @@ use crate::settings::{self, Conf, Paths};
 use crate::tool_loop;
 use crate::tools::Tool;
 
-/// The step name on this call's rows in `requests.tsv` (§09 §10: one line per request).
-pub const STEP: &str = "youtube";
+/// The step name on this call's rows in `requests.tsv` (§09 §10: one line per request), in its log lines and on its
+/// exchange page: what Produce calls the job everywhere else ("writing the upload text and the thumbnail"), not the
+/// prompt key `youtube` (§09 §2; first rewrite: the key).
+pub const STEP: &str = "upload text";
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Collected {
@@ -213,7 +215,7 @@ where
             None => Conf::default(),
         };
         let model = conf.model.clone();
-        let mode = crate::prompts::mode_of(STEP);
+        let mode = crate::prompts::mode_of("youtube");
         rounds += 1;
         // S5: this server has already refused the field -> ask without it and say nothing more.
         let offered = crate::llm_tools_offer::tools_for(&services::llm_endpoint(&conf).url, tools);

@@ -156,12 +156,8 @@ impl Scene {
     /// costs no wire and answers from disk. Envelope and key both come from the pass's own public doors:
     /// a hand-made either would land where nothing looks.
     fn plant(&self, k: usize, kept: &[bool], reply: &str) {
-        let stored = naivepost::llm_cache::store(
-            &self.tree,
-            naivepost::joins::STEP,
-            &self.parts(k, kept),
-            reply,
-        );
+        let stored =
+            naivepost::llm_cache::store(&self.tree, "textedit", &self.parts(k, kept), reply);
         assert_eq!(
             stored,
             naivepost::llm_cache::Stored::Written,

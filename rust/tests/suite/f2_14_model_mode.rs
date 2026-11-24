@@ -350,7 +350,7 @@ fn f2_14_s2b_a_first_answer_that_is_not_a_cut_gets_one_correction() {
     assert_eq!(
         made.log
             .iter()
-            .filter(|line| line.starts_with(">>> cut: round "))
+            .filter(|line| line.starts_with(">>> suggest: round "))
             .count(),
         2,
         "two rounds, one per attempt: {:?}",

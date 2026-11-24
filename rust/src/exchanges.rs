@@ -18,9 +18,10 @@ pub const REPLY_PENDING: &str = "reply pending";
 
 const CUT_OFF_PLAIN: &str = "cut off at the model's token limit";
 
-/// The stamp and first step name the page: `MMDD-HHMMSS-<first step>.html`.
+/// The stamp and first step name the page: `MMDD-HHMMSS-<first step>.html`, a space in the name written `-` so the
+/// link the log opens holds none.
 pub fn page_name(stamp: &str, first_step: &str) -> String {
-    format!("{stamp}-{first_step}.html")
+    format!("{stamp}-{}.html", first_step.replace(' ', "-"))
 }
 
 /// Which of the model's two jobs a call belongs to (spec/05-cut.md and
@@ -186,7 +187,13 @@ fn came_back(call: &Call) -> String {
 
 /// The steps that ask the LLM once per piece of a stage — a fix block, a described stretch, a judged line, a join, a
 /// translated batch — hundreds of requests in one ▶ Prepare or Produce.
-pub const BATCH_STEPS: &[&str] = &["fix", "describe", "textgate", "textedit", "translate"];
+pub const BATCH_STEPS: &[&str] = &[
+    crate::fix_transcripts::FIX_STEP,
+    crate::describe::STEP,
+    crate::text_gate::STEP,
+    crate::joins::STEP,
+    crate::produce_translate_ask::STEP,
+];
 
 /// A batch step's routine line about one call: what went out, what came back, what it called. The log pane leaves
 /// these out ([`crate::log_shown`]); a failed call ("the call failed after …") and an empty answer ("answered nothing

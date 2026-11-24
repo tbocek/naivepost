@@ -133,7 +133,7 @@ fn file_answer(
     let system = join_system(user_context);
     let first = joins::request(user_context, k, n, wide, before, after, None);
     let parts = seam_parts(&system, &first, &model, 0);
-    llm_cache::store(tree, joins::STEP, &parts, &joins::marked_second_look(reply));
+    llm_cache::store(tree, joins::KEY, &parts, &joins::marked_second_look(reply));
 }
 
 /// A join refused on every try keeps its words, and that outcome is filed under the join's input like an answer, so the next run asks nothing about an unchanged join.
@@ -158,7 +158,7 @@ pub fn keep_for_good(
     let parts = seam_parts(&system, &first, &model, 0);
     llm_cache::store(
         tree,
-        joins::STEP,
+        joins::KEY,
         &parts,
         r#"{"drop_before":"","drop_after":""}"#,
     );
@@ -209,7 +209,7 @@ fn ask_with(
     let system = join_system(user_context);
     let user = joins::request(user_context, k, n, wide, before, after, refused);
     let parts = seam_parts(&system, &user, &model, attempt);
-    if let Some(cached) = llm_cache::read(tree, joins::STEP, &parts) {
+    if let Some(cached) = llm_cache::read(tree, joins::KEY, &parts) {
         // §09 §10: the cached answer writes its own `cache` line with no wire time: the record that this ask cost nothing.
         let outcome = judge(&cached, before, after);
         crate::request_timing::record_cached(tree, base_row(&model));
@@ -277,7 +277,7 @@ fn ask_with(
     if outcome.usable() {
         let first = joins::request(user_context, k, n, wide, before, after, None);
         let first = seam_parts(&system, &first, &model, 0);
-        llm_cache::store(tree, joins::STEP, &first, reply.as_str());
+        llm_cache::store(tree, joins::KEY, &first, reply.as_str());
     }
     Answered {
         outcome,
@@ -312,8 +312,8 @@ fn join_system(context: &str) -> String {
     let paths = settings::from_environment();
     crate::prompt_assembly::system_message(
         &wording(paths.as_ref(), "system"),
-        "textedit",
-        &wording(paths.as_ref(), "textedit"),
+        joins::KEY,
+        &wording(paths.as_ref(), joins::KEY),
         context,
         false,
         false,
@@ -329,7 +329,7 @@ fn chat_body_with(model: &str, conversation: &[Message]) -> Result<serde_json::V
         joins::STEP,
         model,
         conversation,
-        crate::prompts::mode_of("textedit"),
+        crate::prompts::mode_of(joins::KEY),
         None,
         true,
     )?;
@@ -375,7 +375,7 @@ fn base_row(model: &str) -> Request {
         started: String::new(),
         run: String::new(),
         step: "prepare".to_string(),
-        job: "textedit".to_string(),
+        job: joins::KEY.to_string(),
         service: Service::Llm,
         model: model.to_string(),
         kind: "chat".to_string(),
