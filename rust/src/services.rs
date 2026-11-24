@@ -399,13 +399,3 @@ pub fn ffprobe_for(configured_ffmpeg: &str, on_path: &str) -> String {
             .to_string(),
     }
 }
-
-/// Which audio job a request is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AudioTask {
-    Asr,
-    Diar,
-    Tts,
-    Sep,
-    Align,
-}

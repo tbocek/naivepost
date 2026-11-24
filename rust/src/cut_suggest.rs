@@ -1,7 +1,7 @@
 //! §05-cut#8 (`Suggest`, bullet 3) — `spec/05-cut.md` §8.
 
 use crate::cut::EffectKind;
-use crate::roles::{self, Job};
+use crate::roles;
 use crate::timeline;
 use crate::tools;
 
@@ -12,16 +12,15 @@ pub const THINKING_RETRY_LOG: &str =
 pub const WEB_TOOLS_WITHDRAWN_LOG: &str = ">>> suggest: asking again without the web tools";
 
 pub fn thinking_after_empty_reply(reply_was_all_reasoning: bool, attempt: u32) -> bool {
-    // The first attempt has nothing behind it yet — §2's table gives the cut model thinking, and
-    // roles::thinking is that row.
+    // The first attempt has nothing behind it yet: it thinks as the cut's prompt says.
     if attempt <= 1 {
-        return roles::thinking(Job::ModelCut);
+        return crate::prompts::thinking("cut");
     }
     roles::cut_retry_thinking(reply_was_all_reasoning, reply_was_all_reasoning)
 }
 
 pub fn offers_web(rejections: u32) -> bool {
-    roles::cut_attempt(rejections + 1).web_tools
+    roles::cut_attempt_web(rejections + 1)
 }
 
 pub const THINKING_STATUS: &str = "thinking over the whole session";

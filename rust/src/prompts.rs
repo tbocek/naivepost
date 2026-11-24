@@ -1,7 +1,5 @@
 //! The prompt keys and their thinking flags — `spec/10-parameters.md` §4.
 
-use crate::roles::Job;
-
 pub const KEYS: [&str; 14] = [
     "system",
     "describe",
@@ -36,22 +34,6 @@ pub fn mode_of(key: &str) -> crate::exchanges::Mode {
         crate::exchanges::Mode::Thinking
     } else {
         crate::exchanges::Mode::Execute
-    }
-}
-
-/// Which job this prompt belongs to, `None` for the two that have none (`system`, `policy`).
-pub fn job(key: &str) -> Option<Job> {
-    match key {
-        "describe" => Some(Job::Describe),
-        "fix" => Some(Job::CleanTranscript),
-        "retake" => Some(Job::Retakes),
-        "textedit" => Some(Job::Joins),
-        "cut" => Some(Job::ModelCut),
-        "captions" | "speed" | "effects" => Some(Job::ClipRules),
-        "narrate" => Some(Job::Narrate),
-        "translate" => Some(Job::Subtitles),
-        "youtube" => Some(Job::UploadText),
-        _ => None,
     }
 }
 

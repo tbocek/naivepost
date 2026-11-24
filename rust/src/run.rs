@@ -65,17 +65,6 @@ pub enum Step {
 }
 
 impl Step {
-    /// The flow this step is, named as the spec names it — for the log line and for a test to pin
-    /// the page-to-step mapping against.
-    pub fn flow(self) -> &'static str {
-        match self {
-            Self::Prepare => "F1.1 \u{b7} Prepare",
-            Self::Suggest => "F2.14 \u{b7} Suggest a cut",
-            Self::Narrate => "F4.1 \u{b7} Write and speak",
-            Self::Produce => "F5.1 \u{b7} Produce",
-        }
-    }
-
     /// What the step is called on screen, for the status line and the log.
     pub fn label(self) -> &'static str {
         match self {

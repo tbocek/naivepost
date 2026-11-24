@@ -1,9 +1,7 @@
 //! Which job asks which server, spec/02-services.md §2.
 //!
-//! The table of fourteen jobs: who answers each, whether the model thinks first, whether it gets the web, and what its answer may change. Lookups and small rules;
-//! no socket or file is read here (calls belong to §6's client, prompts to §3).
-
-use crate::services::{AudioTask, Server};
+//! The model jobs: whether each gets the web, and the cut's attempt rules. Lookups and small rules; no socket or file
+//! is read here (calls belong to §6's client, prompts to §3).
 
 /// The diarization window ladder, biggest first (measured: 90 passes, 150 fails).
 /// P.machine.diarWindowsSeconds
@@ -22,9 +20,6 @@ pub const ANCHOR_PER_SECONDS: f64 = 12.0;
 /// Identical retake calls pooled. P.machine.retakeRuns
 pub const RETAKE_RUNS_POOLED: u32 = 3;
 
-/// Thinking for the join pass (measured: 15/29 → 20/29 joins right). P.machine.textEditThinking
-pub const TEXT_EDIT_THINKING: bool = true;
-
 /// Validation attempts per job (cut, narrate, upload text). P.eng.llmAttempts
 pub const LLM_ATTEMPTS: u32 = 3;
 
@@ -35,14 +30,6 @@ pub const TOOL_ROUNDS: u32 = 8;
 /// One row of §2's table, in the order the spec lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Job {
-    /// ASR on audio.cpp: text per chunk.
-    Asr,
-    /// The aligner on audio.cpp: start/end per word, the chunk's own words in hand.
-    Align,
-    /// Diarization on audio.cpp: speaker turns per window.
-    Diarize,
-    /// Separation on audio.cpp: voice and rest stems.
-    Separate,
     /// What is on screen: one EVENT per frame plus a running STATE.
     Describe,
     /// The same lines respelled; times and speakers unchanged, enforced.
@@ -59,53 +46,8 @@ pub enum Job {
     Narrate,
     /// Title, thumbnail (frame or instruction), description.
     UploadText,
-    /// An image edited from real frames.
-    Thumbnail,
     /// Numbered lines translated, one call per language.
     Subtitles,
-}
-
-impl Job {
-    /// The fourteen jobs in the spec's order; a fifteenth row must be added here and described in the table test.
-    pub fn all() -> [Job; 14] {
-        [
-            Job::Asr,
-            Job::Align,
-            Job::Diarize,
-            Job::Separate,
-            Job::Describe,
-            Job::CleanTranscript,
-            Job::Joins,
-            Job::Retakes,
-            Job::ModelCut,
-            Job::ClipRules,
-            Job::Narrate,
-            Job::UploadText,
-            Job::Thumbnail,
-            Job::Subtitles,
-        ]
-    }
-}
-
-/// Which of the four servers answers this job (ffmpeg is a subprocess and asks nobody).
-pub fn server(job: Job) -> Server {
-    match job {
-        Job::Asr | Job::Align | Job::Diarize | Job::Separate => Server::Audio,
-        Job::Thumbnail => Server::Image,
-        _ => Server::Llm,
-    }
-}
-
-/// Whether this job asks the model to think first.
-///
-/// The four audio jobs and the thumbnail carry `–` in §2's thinking column: not applicable (no thinking token to set), so false.
-pub fn thinking(job: Job) -> bool {
-    match job {
-        // P.machine.textEditThinking: joins are the measured case where reasoning pays.
-        Job::Joins => TEXT_EDIT_THINKING,
-        Job::ModelCut | Job::Narrate | Job::UploadText => true,
-        _ => false,
-    }
 }
 
 /// Whether this job gets the web tools — the three rows §2 marks `(+ web tools)`.
@@ -113,31 +55,10 @@ pub fn web_tools(job: Job) -> bool {
     matches!(job, Job::ModelCut | Job::Narrate | Job::UploadText)
 }
 
-/// Which audio model answers, for the four jobs that ask for one.
-pub fn audio_task(job: Job) -> Option<AudioTask> {
-    match job {
-        Job::Asr => Some(AudioTask::Asr),
-        Job::Align => Some(AudioTask::Align),
-        Job::Diarize => Some(AudioTask::Diar),
-        Job::Separate => Some(AudioTask::Sep),
-        _ => None,
-    }
-}
-
 /// How many vision calls `frames` frames take: four a call.
 pub fn vision_batches(frames: usize) -> usize {
     let per_call = VISION_FRAMES_PER_CALL as usize;
     frames / per_call + usize::from(!frames.is_multiple_of(per_call))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CutAttempt {
-    /// 1, 2 or 3 — §2's "three attempts".
-    pub attempt: u32,
-    /// Web tools ride the first attempt only.
-    pub web_tools: bool,
-    /// Thinking, off for a retry that reasoned and wrote nothing.
-    pub thinking: bool,
 }
 
 /// Whether thinking stays on for the next cut attempt.
@@ -148,16 +69,11 @@ pub fn cut_retry_thinking(previous_reasoned: bool, previous_answer_empty: bool) 
     !(previous_reasoned && previous_answer_empty)
 }
 
-/// How the model-cut attempt number `attempt` (counting from 1) is sent.
+/// Whether the model-cut attempt number `attempt` (counting from 1) is offered the web tools.
 ///
 /// Web tools are withdrawn after the first rejected attempt: they cost a round each, and later attempts copy segments off the timeline already given.
-pub fn cut_attempt(attempt: u32) -> CutAttempt {
-    CutAttempt {
-        attempt,
-        web_tools: attempt == 1,
-        // Attempt 1 always thinks; a later one follows `cut_retry_thinking`, which callers set this from.
-        thinking: true,
-    }
+pub fn cut_attempt_web(attempt: u32) -> bool {
+    attempt == 1
 }
 
 /// Whether attempt `attempt` was the last one allowed.

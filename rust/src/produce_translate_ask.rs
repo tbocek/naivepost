@@ -50,9 +50,6 @@ pub fn body(model: &str, system: &str, user: &str) -> Result<String, String> {
 /// The two tools §3.10 lists, in the catalogue's order.
 pub fn translate_tools() -> Vec<Tool> {
     crate::tools::offered(crate::roles::Job::Subtitles)
-        .into_iter()
-        .filter(|tool| matches!(tool, Tool::TranslateLine | Tool::Finish))
-        .collect()
 }
 
 /// [`body`] with the tools a server still takes: `None` once it refused the field (§2 S5).

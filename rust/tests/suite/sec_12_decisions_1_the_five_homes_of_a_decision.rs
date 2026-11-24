@@ -100,12 +100,6 @@ fn loop_over(turns: Vec<Turn>) -> tool_loop::Run {
 /// back telling it what its statement meant, because a tool argument is not a home it may act in.
 #[test]
 fn sec_12_decisions_1_the_five_homes_of_a_decision_s1_tool_argument_home_states_it() {
-    assert!(
-        !Home::ToolArgument.may_act_in_same_conversation(),
-        "an argument is the model's own statement: there is nothing in it for the model to react to"
-    );
-    assert_eq!(Home::ToolArgument.scope(), "one item");
-
     // The arguments the program runs ARE the model's: `add_segment` receives the seconds it asked with,
     // unedited, and the segment it makes carries the model's reason verbatim.
     let mut plan = plan();
@@ -133,15 +127,6 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s1_tool_argument_home_states_
             && (kept.end - 20.0).abs() <= cutpass::SNAP_TOLERANCE_SECONDS,
         "the seconds it named are the seconds it got, within the bound: {:?}",
         (kept.start, kept.end)
-    );
-
-    // And a run whose only round was an argument carries no announcement of its own: the news arrives as
-    // the RESULT (row 2), never as a note about the argument.
-    let run = loop_over(vec![turn(vec![("cut_status", "{}")]), turn(vec![])]);
-    assert!(
-        !run.announced.contains(&Home::ToolArgument.label()),
-        "nothing announces a tool argument: {:?}",
-        run.announced
     );
 }
 

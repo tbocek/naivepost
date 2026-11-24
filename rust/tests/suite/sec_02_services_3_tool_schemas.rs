@@ -4,11 +4,26 @@
 //! schema), so every tool the first rewrite offered reached its executor with no arguments.
 
 use naivepost::exchanges::{Message, Mode, Part};
+use naivepost::roles::Job;
 use naivepost::tools::Tool;
 
 #[test]
 fn sec_02_services_3_every_tool_is_offered_with_its_arguments() {
-    for tool in Tool::all().into_iter().chain([Tool::JudgeText]) {
+    let jobs = [
+        Job::Describe,
+        Job::Retakes,
+        Job::ModelCut,
+        Job::ClipRules,
+        Job::Narrate,
+        Job::UploadText,
+        Job::Subtitles,
+    ];
+    let offered = jobs
+        .iter()
+        .flat_map(|job| naivepost::tools::offered(*job))
+        .chain(naivepost::tools::policy_tools())
+        .chain(naivepost::tools::text_gate_tools());
+    for tool in offered {
         let schema = tool.parameters();
         assert_eq!(
             schema["type"],

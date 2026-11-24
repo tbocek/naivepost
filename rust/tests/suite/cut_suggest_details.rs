@@ -55,10 +55,10 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_thinking
         "a wrong answer is not an empty one"
     );
     assert!(suggest::thinking_after_empty_reply(false, 3));
-    // Consistent with the request builder rather than re-decided: attempt 1 thinks whatever §2's row says.
+    // Attempt 1 thinks as the cut's prompt says.
     assert_eq!(
         suggest::thinking_after_empty_reply(false, 1),
-        roles::cut_attempt(1).thinking && roles::thinking(Job::ModelCut)
+        naivepost::prompts::thinking("cut")
     );
 }
 
@@ -78,11 +78,11 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_web_tool
     assert!(!suggest::offers_web(1), "one rejection is enough");
     assert!(!suggest::offers_web(2));
 
-    // The same rule as roles::cut_attempt's `web_tools`, read from rejections instead of attempt numbers.
+    // The same rule as roles::cut_attempt_web, read from rejections instead of attempt numbers.
     for rejections in 0..roles::LLM_ATTEMPTS {
         assert_eq!(
             suggest::offers_web(rejections),
-            roles::cut_attempt(rejections + 1).web_tools
+            roles::cut_attempt_web(rejections + 1)
         );
     }
     // And the cut model is one of the three jobs §2 marks `(+ web tools)` at all.

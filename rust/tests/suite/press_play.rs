@@ -306,26 +306,19 @@ fn f0_2_s4_each_page_runs_its_own_step_alone() {
     // its own test below), and one run under way with the log opened for it.
     let project = with_footage();
     let want = [
-        (Page::Prepare, Step::Prepare, "F1.1"),
-        (Page::Cut, Step::Suggest, "F2.14"),
-        (Page::Narrate, Step::Narrate, "F4.1"),
-        (Page::Produce, Step::Produce, "F5.1"),
+        (Page::Prepare, Step::Prepare),
+        (Page::Cut, Step::Suggest),
+        (Page::Narrate, Step::Narrate),
+        (Page::Produce, Step::Produce),
     ];
     assert_eq!(Page::all().len(), want.len());
 
-    for (page, step, flow) in want {
+    for (page, step) in want {
         assert_eq!(run::step(page), step, "{}'s step", page.label());
 
         let mut bar = RunBar::default();
         let pressed = bar.press(page, Transport::default(), &project);
         assert_eq!(step_of(&pressed), step);
-        // The flow each step belongs to, named the way the spec's links name it.
-        assert!(
-            step.flow().contains(flow),
-            "{} should be {flow}: {}",
-            step.label(),
-            step.flow()
-        );
 
         let run = bar.running.as_ref().expect("exactly one run");
         assert_eq!(run.step, step);

@@ -330,17 +330,7 @@ fn sec_09_llm_and_tools_6_cache_s5_which_jobs_cache_and_the_two_irregularities()
         Job::Retakes,
         Job::Subtitles,
     ];
-    let not_caching = [
-        Job::ModelCut,
-        Job::ClipRules,
-        Job::Narrate,
-        Job::UploadText,
-        Job::Thumbnail,
-        Job::Asr,
-        Job::Align,
-        Job::Diarize,
-        Job::Separate,
-    ];
+    let not_caching = [Job::ModelCut, Job::ClipRules, Job::Narrate, Job::UploadText];
     for job in caching {
         assert!(
             llm_cache::uses_cache(job),
@@ -353,8 +343,6 @@ fn sec_09_llm_and_tools_6_cache_s5_which_jobs_cache_and_the_two_irregularities()
             "{job:?} is not a user of the reply cache"
         );
     }
-    // All fourteen accounted for, so a fifteenth job cannot slip through unclassified.
-    assert_eq!(caching.len() + not_caching.len(), Job::all().len());
 
     // Narration agrees from its own side: it is never served from the reply cache.
     assert!(

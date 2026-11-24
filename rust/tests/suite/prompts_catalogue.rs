@@ -1,6 +1,6 @@
 //! §10-parameters.md §4 Prompts — the thirteen prompt keys and their thinking flags.
 
-use naivepost::{bench, prompts, roles, settings};
+use naivepost::{bench, prompts, settings};
 
 /// A config home that exists only for this test, so nothing here reads or writes `$HOME`.
 struct Dirs {
@@ -178,61 +178,6 @@ fn sec_10_parameters_4_prompts_s3_thinking_is_on_for_exactly_the_four_named() {
         !prompts::thinking("policy"),
         "F0.7 S2: the policy call runs with thinking off"
     );
-}
-
-// ---- S4: the two tables agree ------------------------------------------------------------
-
-#[test]
-fn sec_10_parameters_4_prompts_s4_thinking_agrees_with_the_job_table_where_both_apply() {
-    // Wherever a prompt has a job, its flag must be that job's flag: one rule, read two ways.
-    for key in prompts::KEYS {
-        if let Some(job) = prompts::job(key) {
-            assert_eq!(
-                prompts::thinking(key),
-                roles::thinking(job),
-                "{key} / {job:?}: the prompt's thinking flag and the job's disagree"
-            );
-        }
-    }
-    // And every job that thinks has a prompt key that says so, so a newly-thinking job cannot be
-    // catalogued at one level only.
-    let thinking_jobs: Vec<roles::Job> = roles::Job::all()
-        .into_iter()
-        .filter(|job| roles::thinking(*job))
-        .collect();
-    assert_eq!(thinking_jobs.len(), 4, "§2 gives four jobs thinking");
-    for job in thinking_jobs {
-        let keyed = prompts::KEYS
-            .iter()
-            .filter(|k| prompts::job(k) == Some(job))
-            .count();
-        assert!(keyed >= 1, "{job:?} thinks but no prompt key names it");
-        assert!(
-            prompts::KEYS
-                .iter()
-                .any(|k| prompts::job(k) == Some(job) && prompts::thinking(k)),
-            "{job:?} thinks but its prompt says off"
-        );
-    }
-    // The two keys with no job are the two §4 lists can only reach at this level.
-    assert_eq!(
-        prompts::job("system"),
-        None,
-        "the preamble is never a call of its own"
-    );
-    assert_eq!(
-        prompts::job("policy"),
-        None,
-        "the policy derivation has no §2 job row"
-    );
-    // Three prompts share the clip-rules job: captions, speed and effects are one shape asked thrice.
-    for key in ["captions", "speed", "effects"] {
-        assert_eq!(
-            prompts::job(key),
-            Some(roles::Job::ClipRules),
-            "{key} is a clip pass"
-        );
-    }
 }
 
 // ---- S5: the shipped wording exists for all thirteen --------------------------------------

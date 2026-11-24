@@ -70,12 +70,7 @@ fn job_name(job: Job) -> &'static str {
         Job::ClipRules => "captions, speed, effects",
         Job::Narrate => "narration",
         Job::UploadText => "upload text",
-        Job::Thumbnail => "thumbnail",
         Job::Subtitles => "subtitles in other languages",
-        Job::Asr => "speech to text",
-        Job::Align => "word times",
-        Job::Diarize => "who spoke when",
-        Job::Separate => "voice split",
     }
 }
 

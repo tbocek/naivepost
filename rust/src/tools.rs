@@ -22,15 +22,9 @@ pub enum Tool {
     // 3.2 Describe
     RecordEvent,
     SetState,
-    // 3.3 Fix
-    FixLine,
     // 3.4 Retake marking
     MarkAbandoned,
     Unmark,
-    // 3.5 Text edit
-    DropWords,
-    KeepJoin,
-    GetWords,
     // 3.6 Cut
     AddSegment,
     RemoveSegment,
@@ -60,47 +54,6 @@ pub enum Tool {
 }
 
 impl Tool {
-    /// Every tool §3 names, in table order.
-    pub fn all() -> Vec<Tool> {
-        [
-            Self::GetContext,
-            Self::GetLines,
-            Self::GetEvents,
-            Self::WebSearch,
-            Self::WebRead,
-            Self::GetFrames,
-            Self::Finish,
-            Self::RecordEvent,
-            Self::SetState,
-            Self::FixLine,
-            Self::MarkAbandoned,
-            Self::Unmark,
-            Self::DropWords,
-            Self::KeepJoin,
-            Self::GetWords,
-            Self::AddSegment,
-            Self::RemoveSegment,
-            Self::SetSpeed,
-            Self::CutStatus,
-            Self::FinishCut,
-            Self::AddCaption,
-            Self::SetClipSpeed,
-            Self::AddEffect,
-            Self::WriteLine,
-            Self::LeaveSilent,
-            Self::ListEmotions,
-            Self::DescribeInsert,
-            Self::SetTitle,
-            Self::SetDescription,
-            Self::PickFrame,
-            Self::SetThumbnailInstruction,
-            Self::TranslateLine,
-            Self::SetPolicy,
-            Self::JudgeText,
-        ]
-        .to_vec()
-    }
-
     pub fn name(self) -> &'static str {
         match self {
             Self::GetContext => "get_context",
@@ -112,12 +65,8 @@ impl Tool {
             Self::Finish => "finish",
             Self::RecordEvent => "record_event",
             Self::SetState => "set_state",
-            Self::FixLine => "fix_line",
             Self::MarkAbandoned => "mark_abandoned",
             Self::Unmark => "unmark",
-            Self::DropWords => "drop_words",
-            Self::KeepJoin => "keep_join",
-            Self::GetWords => "get_words",
             Self::AddSegment => "add_segment",
             Self::RemoveSegment => "remove_segment",
             Self::SetSpeed => "set_speed",
@@ -141,25 +90,9 @@ impl Tool {
     }
 }
 
-/// The five shared tools of §3.1 that start each tool-using job's list; `web_search`/`web_read` are separate, see [`roles::web_tools`].
-#[allow(
-    dead_code,
-    reason = "the per-job lists spell the five inline; kept as §3.1's own row"
-)]
-const SHARED: [Tool; 5] = [
-    Tool::GetContext,
-    Tool::GetLines,
-    Tool::GetEvents,
-    Tool::GetFrames,
-    Tool::Finish,
-];
-
-/// The tools this job is offered (§3: "Tools are offered per job"). The four audio jobs get none (one audio.cpp call). Every other job starts from [`SHARED`] plus its section's tools, except:
-/// * Describe gets no read tool, only `finish`, `record_event` and `set_state`.
-/// * The cut ends with `finish_cut` instead of `finish` (§3.6).
+/// The tools this job is offered (§3: "Tools are offered per job"), as its request carries them.
 pub fn offered(job: Job) -> Vec<Tool> {
     let mut out: Vec<Tool> = match job {
-        Job::Asr | Job::Align | Job::Diarize | Job::Separate => return Vec::new(),
         // No read tools: describe is one request per chunk and its message already carries the frames, the state, the
         // last events, the speech and the context. Offered a read (any of get_frames, get_events, get_context,
         // speech_around), the model opened nearly every chunk with it and the chunk cost two or three requests (10-interview).
@@ -188,29 +121,17 @@ pub fn offered(job: Job) -> Vec<Tool> {
             Tool::CutStatus,
             Tool::FinishCut,
         ],
+        // Each of the three passes takes its own write from this row (`clip_pass_ask::offered_with`).
         Job::ClipRules => vec![
-            Tool::GetContext,
-            Tool::GetLines,
-            Tool::GetEvents,
             Tool::GetFrames,
             Tool::Finish,
             Tool::AddCaption,
             Tool::SetClipSpeed,
             Tool::AddEffect,
         ],
-        Job::Narrate => vec![
-            Tool::GetContext,
-            Tool::GetLines,
-            Tool::GetEvents,
-            Tool::GetFrames,
-            Tool::Finish,
-            Tool::WriteLine,
-            Tool::LeaveSilent,
-            Tool::ListEmotions,
-            Tool::DescribeInsert,
-        ],
+        Job::Narrate => return crate::narrate_live::offered_tools(),
         // §3.9 is one table for two jobs sharing state: text and picture are decided in one conversation.
-        Job::UploadText | Job::Thumbnail => vec![
+        Job::UploadText => vec![
             Tool::GetContext,
             Tool::GetLines,
             Tool::GetEvents,
@@ -221,14 +142,7 @@ pub fn offered(job: Job) -> Vec<Tool> {
             Tool::PickFrame,
             Tool::SetThumbnailInstruction,
         ],
-        Job::Subtitles => vec![
-            Tool::GetContext,
-            Tool::GetLines,
-            Tool::GetEvents,
-            Tool::GetFrames,
-            Tool::Finish,
-            Tool::TranslateLine,
-        ],
+        Job::Subtitles => vec![Tool::Finish, Tool::TranslateLine],
     };
     if roles::web_tools(job) {
         out.push(Tool::WebSearch);
@@ -253,7 +167,6 @@ impl Tool {
         match self {
             Self::GetContext
             | Self::Finish
-            | Self::KeepJoin
             | Self::CutStatus
             | Self::FinishCut
             | Self::ListEmotions => schema(json!({}), &[]),
@@ -286,18 +199,12 @@ impl Tool {
             Self::SetState | Self::SetTitle | Self::SetDescription => {
                 schema(json!({"text": text()}), &["text"])
             }
-            Self::FixLine | Self::TranslateLine => {
-                schema(json!({"n": integer(), "text": text()}), &["n", "text"])
-            }
+            Self::TranslateLine => schema(json!({"n": integer(), "text": text()}), &["n", "text"]),
             Self::MarkAbandoned => schema(
                 json!({"from": integer(), "to": integer(), "again": integer()}),
                 &["from", "to", "again"],
             ),
             Self::Unmark => schema(json!({"from": integer(), "to": integer()}), &["from", "to"]),
-            Self::DropWords | Self::GetWords => schema(
-                json!({"side": {"type": "string", "enum": ["before", "after"]}, "count": integer()}),
-                &["side", "count"],
-            ),
             Self::AddSegment => schema(
                 json!({"start": number(), "end": number(), "why": text()}),
                 &["start", "end", "why"],

@@ -48,16 +48,11 @@ fn no_envelope(_: f64) -> Option<&'static edge::Edges> {
 #[test]
 fn sec_12_decisions_1_the_five_homes_of_a_decision_s1_there_are_exactly_five_and_each_is_named_as_spec_does(
 ) {
-    let labels: Vec<&str> = Home::all().iter().map(|h| h.label()).collect();
+    let homes = [Home::ToolResult, Home::FinishAnswer, Home::WalkBack];
+    let labels: Vec<&str> = homes.iter().map(|h| h.label()).collect();
     assert_eq!(
         labels,
-        [
-            "tool argument",
-            "tool result",
-            "`finish` answer",
-            "the walk-back",
-            "policy / prompt"
-        ],
+        ["tool result", "`finish` answer", "the walk-back"],
         "{labels:?}"
     );
 }
@@ -66,28 +61,20 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s1_there_are_exactly_five_and
 fn sec_12_decisions_1_the_five_homes_of_a_decision_s2_only_two_homes_let_the_model_act_in_the_same_conversation(
 ) {
     // §1 marks two cells with "may act on it" / "may fix it"; the other three cannot.
-    let acting: Vec<Home> = Home::all()
+    let acting: Vec<Home> = [Home::ToolResult, Home::FinishAnswer, Home::WalkBack]
         .into_iter()
         .filter(|h| h.may_act_in_same_conversation())
         .collect();
     assert_eq!(acting, vec![Home::ToolResult, Home::FinishAnswer]);
-
-    // A tool argument is the model's own statement, so there is nothing in it for the model to react to.
-    assert!(!Home::ToolArgument.may_act_in_same_conversation());
 }
 
 #[test]
 fn sec_12_decisions_1_the_five_homes_of_a_decision_s3_scope_splits_per_item_from_whole_answer() {
-    let scopes: Vec<&str> = Home::all().iter().map(|h| h.scope()).collect();
+    let homes = [Home::ToolResult, Home::FinishAnswer, Home::WalkBack];
+    let scopes: Vec<&str> = homes.iter().map(|h| h.scope()).collect();
     assert_eq!(
         scopes,
-        [
-            "one item",
-            "one item",
-            "the whole answer",
-            "after the answer",
-            "no judgement at all"
-        ],
+        ["one item", "the whole answer", "after the answer"],
         "{scopes:?}"
     );
 }
@@ -118,9 +105,7 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s5_announcement_follows_the_r
     // Per-item changes travel in the tool's answer; whole-cut changes at finish. Nothing else announces.
     assert!(audit::change_is_announced(Home::ToolResult));
     assert!(audit::change_is_announced(Home::FinishAnswer));
-    assert!(!audit::change_is_announced(Home::ToolArgument));
     assert!(!audit::change_is_announced(Home::WalkBack));
-    assert!(!audit::change_is_announced(Home::PolicyOrPrompt));
 }
 
 #[test]

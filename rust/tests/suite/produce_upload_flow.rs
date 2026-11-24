@@ -395,7 +395,6 @@ fn f5_6_s2_the_system_is_youtube_with_thinking_and_web_tools() {
         naivepost::prompts::thinking("youtube"),
         "the youtube prompt thinks"
     );
-    assert_eq!(naivepost::prompts::job("youtube"), Some(Job::UploadText));
     let offered: Vec<&str> = naivepost::tools::offered(Job::UploadText)
         .iter()
         .map(|t| t.name())

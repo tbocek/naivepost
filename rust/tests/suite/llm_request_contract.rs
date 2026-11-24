@@ -19,7 +19,7 @@ use naivepost::checks;
 use naivepost::degraded;
 use naivepost::exchanges::{Message, Mode, Part};
 use naivepost::llm_request as llm;
-use naivepost::roles::{self, Job};
+use naivepost::roles::Job;
 use naivepost::tools;
 
 fn message(role: &str, parts: Vec<Part>) -> Message {
@@ -89,25 +89,24 @@ fn sec_09_llm_and_tools_1_request_contract_s2_mode_and_sampling() {
         assert_eq!(kwargs["preserve_thinking"], json!(true), "{label}");
     }
 
-    // roles::thinking(job) is what picks the mode, and tools::offered(job) what fills `tools`.
-    assert!(roles::thinking(Job::ModelCut), "a job that reasons");
-    assert!(
-        !roles::thinking(Job::CleanTranscript),
+    // prompts::mode_of(key) is what picks the mode, and tools::offered(job) what fills `tools`.
+    assert_eq!(
+        naivepost::prompts::mode_of("cut"),
+        Mode::Thinking,
+        "a job that reasons"
+    );
+    assert_eq!(
+        naivepost::prompts::mode_of("fix"),
+        Mode::Execute,
         "a job that fills in arguments"
     );
-    let mode = if roles::thinking(Job::ModelCut) {
-        Mode::Thinking
-    } else {
-        Mode::Execute
-    };
-    assert_eq!(body(mode)["enable_thinking"], json!(true));
+    assert_eq!(
+        body(naivepost::prompts::mode_of("cut"))["enable_thinking"],
+        json!(true)
+    );
     assert!(
         !tools::offered(Job::ModelCut).is_empty(),
         "a web-tools job offers tools"
-    );
-    assert!(
-        tools::offered(Job::Asr).is_empty(),
-        "an audio.cpp task has nothing to offer"
     );
 }
 

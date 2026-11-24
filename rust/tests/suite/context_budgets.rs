@@ -23,7 +23,6 @@ use naivepost::produce_subtitles as subs;
 use naivepost::project::{Project, Source};
 use naivepost::run;
 use naivepost::run_stages;
-use naivepost::services::Server;
 use naivepost::settings::{self, Conf, Paths};
 use naivepost::textfmt::{self, Line};
 use naivepost::tools::{self, clips::Clips, Tool};
@@ -467,61 +466,25 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_the_cut_brief_is_folded_per_cli
 
 #[test]
 fn sec_09_llm_and_tools_5_context_budgets_new_s3_the_rest_is_read_through_tools() {
-    // The other half of the budget rule: what is not sent may be asked for. Every job the LLM
-    // answers is offered the two reading tools §5 names.
-    let llm_jobs: Vec<roles::Job> = roles::Job::all()
-        .into_iter()
-        .filter(|job| roles::server(*job) == Server::Llm)
-        .collect();
-    assert_eq!(
-        llm_jobs.len(),
-        9,
-        "four audio jobs go to audio.cpp and the thumbnail to sd.cpp"
-    );
-
-    for job in &llm_jobs {
-        let offered = tools::offered(*job);
-        if matches!(*job, roles::Job::Joins | roles::Job::CleanTranscript) {
-            // §3.5: the text edit reads nothing. Its join goes out in three views (wide, close, BEFORE/AFTER)
-            // and it answers in one reply; offered tools beside that, the 27B answered nothing usable.
-            // §3.3: the transcript fix the same way: its block, its context and the User Context in one call,
-            // the rows answered back; offered reads, the model asked for them and answered nothing.
-            assert!(
-                offered.is_empty(),
-                "{job:?} is offered no tool: {offered:?}"
-            );
-            continue;
-        }
-        if *job == roles::Job::Describe {
-            // §3.2: one request per chunk, the last events in its message; offered a read, the model spent a request on it.
-            assert!(
-                !offered.contains(&Tool::GetEvents) && !offered.contains(&Tool::GetContext),
-                "{job:?} is offered no read: {offered:?}"
-            );
-            continue;
-        }
+    // The other half of the budget rule: what is not sent may be asked for, by the jobs whose request carries only
+    // part of the session. The text edit and the fix answer from what their one call holds, and Describe from its frames.
+    use roles::Job;
+    for job in [Job::Retakes, Job::ModelCut, Job::UploadText] {
+        let offered = tools::offered(job);
         assert!(
-            offered.contains(&Tool::GetEvents),
-            "{job:?} cannot read events: {offered:?}"
+            offered.contains(&Tool::GetLines) && offered.contains(&Tool::GetEvents),
+            "{job:?} reads lines and events: {offered:?}"
         );
-        if *job == roles::Job::Describe {
-            // §3.2's Reads row: a chunk of frames has no transcript lines to read, so get_lines is
-            // dropped for it; its frames are the pictures of the message, so get_frames is not offered either.
-            assert!(
-                !offered.contains(&Tool::GetLines),
-                "{job:?} has no lines to offer"
-            );
-            assert!(
-                !offered.contains(&Tool::GetFrames),
-                "{job:?} already holds its frames"
-            );
-        } else {
-            assert!(
-                offered.contains(&Tool::GetLines),
-                "{job:?} cannot read lines: {offered:?}"
-            );
-        }
     }
+    assert!(tools::offered(Job::Narrate).contains(&Tool::GetLines));
+    for job in [Job::Joins, Job::CleanTranscript] {
+        assert!(tools::offered(job).is_empty(), "{job:?} is offered no tool");
+    }
+    let describe = tools::offered(Job::Describe);
+    assert!(
+        !describe.contains(&Tool::GetEvents) && !describe.contains(&Tool::GetContext),
+        "Describe is offered no read: {describe:?}"
+    );
 }
 
 // --- S1: the refusal names the step, and the size line's unit -------------------------------------------

@@ -594,10 +594,6 @@ fn sec_09_llm_and_tools_6_cache_s7_the_three_non_users_never_cache() {
         Job::Subtitles,
     ];
     let every = [
-        Job::Asr,
-        Job::Align,
-        Job::Diarize,
-        Job::Separate,
         Job::Describe,
         Job::CleanTranscript,
         Job::Joins,
@@ -606,7 +602,6 @@ fn sec_09_llm_and_tools_6_cache_s7_the_three_non_users_never_cache() {
         Job::ClipRules,
         Job::Narrate,
         Job::UploadText,
-        Job::Thumbnail,
         Job::Subtitles,
     ];
     for job in every {

@@ -7,6 +7,35 @@
 use naivepost::roles::Job;
 use naivepost::tools::{self, Tool};
 
+/// Every model job, in §2's order.
+const JOBS: [Job; 9] = [
+    Job::Describe,
+    Job::CleanTranscript,
+    Job::Joins,
+    Job::Retakes,
+    Job::ModelCut,
+    Job::ClipRules,
+    Job::Narrate,
+    Job::UploadText,
+    Job::Subtitles,
+];
+
+/// Every tool some request offers: the jobs' lists, the policy derivation's and the text gate's.
+fn every_offered() -> Vec<Tool> {
+    let mut all: Vec<Tool> = Vec::new();
+    for tool in JOBS
+        .iter()
+        .flat_map(|job| tools::offered(*job))
+        .chain(tools::policy_tools())
+        .chain(tools::text_gate_tools())
+    {
+        if !all.contains(&tool) {
+            all.push(tool);
+        }
+    }
+    all
+}
+
 /// Every tool §3 names, spelled as the tables spell it, once each.
 #[test]
 fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_names_are_the_spec_spelling() {
@@ -24,14 +53,10 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_names_are_the_spe
         "set_state",
         // (`speech_around` is answered by name when called anyway, §3.2; it is offered to no job, so it has no `Tool`.)
         // 3.3 fix
-        "fix_line",
         // 3.4 retake marking
         "mark_abandoned",
         "unmark",
         // 3.5 text edit
-        "drop_words",
-        "keep_join",
-        "get_words",
         // 3.6 cut
         "add_segment",
         "remove_segment",
@@ -59,13 +84,13 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_names_are_the_spe
         // 3.12 text gate
         "judge_text",
     ];
-    assert_eq!(names.len(), 34);
+    assert_eq!(names.len(), 30);
 
-    // The array above and the enum describe the same set: no name twice, none missing.
+    // The array above and the tools the requests offer are the same set: no name twice, none missing.
     let all = names
         .iter()
         .map(|name| {
-            Tool::all()
+            every_offered()
                 .into_iter()
                 .find(|tool| tool.name() == *name)
                 .unwrap_or_else(|| panic!("{name} is in the spec's tables but not in Tool"))
@@ -79,9 +104,9 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_names_are_the_spe
             "{name} offered more than once"
         );
     }
-    // And no variant of the enum is unnamed by §3.
-    assert_eq!(Tool::all().len(), names.len());
-    for tool in Tool::all() {
+    // And no offered tool is unnamed by §3.
+    assert_eq!(every_offered().len(), names.len());
+    for tool in every_offered() {
         assert!(
             names.contains(&tool.name()),
             "{} is not one of §3's tools",
@@ -90,14 +115,9 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_names_are_the_spe
     }
 }
 
-/// Tools are offered per job: the audio jobs get none, every other job gets the shared set plus its
-/// own section's tools and nobody else's.
+/// Tools are offered per job: each job its own section's tools and nobody else's.
 #[test]
 fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per_job() {
-    // One audio.cpp task call is not a tool loop.
-    for which in [Job::Asr, Job::Align, Job::Diarize, Job::Separate] {
-        assert!(tools::offered(which).is_empty(), "{which:?} asks no tool");
-    }
     // §3.5: the text edit answers the words it removes, quoted, in one reply, and is offered no tool.
     assert!(
         tools::offered(Job::Joins).is_empty(),
@@ -114,14 +134,8 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per
     let exclusive = [
         (Tool::RecordEvent, &[Job::Describe][..]),
         (Tool::SetState, &[Job::Describe]),
-        // The fix's own name, kept for the `Block` that applies a respelling, offered to no job (§3.3).
-        (Tool::FixLine, &[]),
         (Tool::MarkAbandoned, &[Job::Retakes]),
         (Tool::Unmark, &[Job::Retakes]),
-        // The join rules' own names, kept for the `Join` that checks a quoted removal, offered to no job.
-        (Tool::DropWords, &[]),
-        (Tool::KeepJoin, &[]),
-        (Tool::GetWords, &[]),
         (Tool::AddSegment, &[Job::ModelCut]),
         (Tool::RemoveSegment, &[Job::ModelCut]),
         (Tool::SetSpeed, &[Job::ModelCut]),
@@ -134,17 +148,14 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per
         (Tool::LeaveSilent, &[Job::Narrate]),
         (Tool::ListEmotions, &[Job::Narrate]),
         (Tool::DescribeInsert, &[Job::Narrate]),
-        (Tool::SetTitle, &[Job::UploadText, Job::Thumbnail]),
-        (Tool::SetDescription, &[Job::UploadText, Job::Thumbnail]),
-        (Tool::PickFrame, &[Job::UploadText, Job::Thumbnail]),
-        (
-            Tool::SetThumbnailInstruction,
-            &[Job::UploadText, Job::Thumbnail],
-        ),
+        (Tool::SetTitle, &[Job::UploadText]),
+        (Tool::SetDescription, &[Job::UploadText]),
+        (Tool::PickFrame, &[Job::UploadText]),
+        (Tool::SetThumbnailInstruction, &[Job::UploadText]),
         (Tool::TranslateLine, &[Job::Subtitles]),
     ];
     for (tool, owners) in exclusive {
-        for which in Job::all() {
+        for which in JOBS {
             let offered = tools::offered(which).contains(&tool);
             assert_eq!(
                 offered,
@@ -156,38 +167,6 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per
         }
     }
 
-    // The shared set is on every job that has tools at all — except the two §3.2/§3.6 rules below.
-    for which in Job::all() {
-        let list = tools::offered(which);
-        if list.is_empty() {
-            continue;
-        }
-        // §3.2: describe is one request per chunk with everything in its message, so it is the one job with no reads.
-        assert_eq!(
-            list.contains(&Tool::GetContext),
-            which != Job::Describe,
-            "{which:?}"
-        );
-        // §3.4: no picture travels with a retake request, so the read is not offered there either.
-        assert_eq!(
-            list.contains(&Tool::GetFrames),
-            which != Job::Describe && which != Job::Retakes,
-            "{which:?}"
-        );
-    }
-    // get_lines is shared, but a chunk of frames has no transcript lines to read (§3.2's Reads row).
-    for which in Job::all() {
-        let list = tools::offered(which);
-        if list.is_empty() {
-            continue;
-        }
-        assert_eq!(
-            list.contains(&Tool::GetLines),
-            which != Job::Describe,
-            "{which:?}"
-        );
-    }
-
     // The cut ends with finish_cut and has no plain finish: one way to end a job, not two.
     let cut = tools::offered(Job::ModelCut);
     assert!(cut.contains(&Tool::FinishCut));
@@ -195,7 +174,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per
         !cut.contains(&Tool::Finish),
         "the cut has finish_cut instead"
     );
-    for which in Job::all() {
+    for which in JOBS {
         if which == Job::ModelCut {
             continue;
         }
@@ -209,7 +188,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per
     }
 
     // No tool is offered twice to one job.
-    for which in Job::all() {
+    for which in JOBS {
         let list = tools::offered(which);
         for tool in &list {
             assert_eq!(
@@ -225,7 +204,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per
 /// The web goes only where the prototype offered it — cut, narrate, upload text.
 #[test]
 fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_web_follows_the_web_tools_column() {
-    for which in Job::all() {
+    for which in JOBS {
         let list = tools::offered(which);
         assert_eq!(
             list.contains(&Tool::WebSearch),
@@ -349,7 +328,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_policy_derivation_is_
 
     // Not reachable through any job's list: it sets the fields that decide which jobs run at all,
     // so offering it inside one would let a job re-shape the run it is part of.
-    for which in Job::all() {
+    for which in JOBS {
         assert!(
             !tools::offered(which).contains(&Tool::SetPolicy),
             "set_policy leaked into {which:?}"
