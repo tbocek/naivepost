@@ -128,7 +128,7 @@ pub fn for_clip(clip: &Clip, fx: &[Fx], src: (i32, i32), scratch: &Path) -> Buil
         built.audio.extend(sound_of(clip, speed));
     }
 
-    // Volume: §4's `before the narration` is the CALLER's seam (`produce_render::audio_chain`). Cues come in seconds
+    // Volume: §4's `before the narration` is the CALLER's seam (`produce_render`'s audio graph). Cues come in seconds
     // already divided by the clip's rate.
     let cues = render_fx::all_gain_cues(&drawn, clip.seg_s, clip.rate, clip.on_screen);
     built.audio.extend(render_fx::gain_filters(&cues));

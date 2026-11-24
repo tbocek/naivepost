@@ -115,9 +115,10 @@ fn sec_08_produce_4_parameters_used_s1_the_shortest_clip_and_the_bed_under_the_n
             text: String::new(),
             speech: 2.0,
         }],
+        voice_files: vec!["narrate/line1.wav".into()],
         ..Default::default()
     };
-    let chain = render::audio_chain(&clip, &settings()).join(",");
+    let chain = crate::common::audio_graph(&clip, &settings());
     assert!(chain.contains("volume=0.22"), "{chain}");
 }
 
@@ -231,22 +232,16 @@ fn sec_08_produce_4_parameters_used_s4_the_loudness_target_and_the_ceiling() {
             text: String::new(),
             speech: 2.0,
         }],
+        voice_files: vec!["narrate/line1.wav".into()],
         ..Default::default()
     };
-    let chain = render::audio_chain(&clip, &settings());
-    let bed = chain
-        .iter()
-        .position(|f| f == "volume=0.22")
-        .expect("the bed");
-    let limiter = chain
-        .iter()
-        .position(|f| f == render::LIMITER)
-        .expect("the limiter");
+    let chain = crate::common::audio_graph(&clip, &settings());
+    let bed = chain.find("volume=0.22").expect("the bed");
+    let limiter = chain.find(render::LIMITER).expect("the limiter");
     let format = chain
-        .iter()
-        .position(|f| f.starts_with("aformat=sample_fmts=fltp:sample_rates=48000"))
+        .find("aformat=sample_fmts=fltp:sample_rates=48000")
         .expect("the format");
-    assert!(bed < limiter && limiter < format, "{chain:?}");
+    assert!(bed < limiter && limiter < format, "{chain}");
 }
 
 // ---- S5: the thumbnail's size, band and frame row -------------------------------------

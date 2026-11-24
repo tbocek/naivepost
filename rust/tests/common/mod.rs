@@ -1563,3 +1563,24 @@ pub fn project_dirs(tree: &naivepost::layout::Tree) {
         std::fs::create_dir_all(tree.dir().join(rel)).expect("a project folder");
     }
 }
+
+/// The filter graph a clip's real encode sends (`-filter_complex` of [`naivepost::produce_render::encode_command_with`]):
+/// what a test of the render's sound reads, since the app builds no other.
+pub fn audio_graph(
+    clip: &naivepost::produce_render::Clip,
+    settings: &naivepost::project::Produce,
+) -> String {
+    let argv = naivepost::produce_render::encode_command_with(
+        clip,
+        settings,
+        &[("video", Some("/tmp/clip.mp4"))],
+        None,
+        std::path::Path::new("/tmp/out.mkv"),
+        false,
+        0.0,
+    );
+    argv.windows(2)
+        .filter(|pair| pair[0] == "-filter_complex")
+        .map(|pair| pair[1].clone())
+        .collect()
+}

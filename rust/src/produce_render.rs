@@ -654,21 +654,6 @@ fn frame_rate_filter(frame_rate: &str) -> Vec<String> {
     vec![format!("fps=fps={frame_rate}")]
 }
 
-/// S5's audio chain in §B/S5's order: speed → gain cues → seam dips → narration at `P.policy.gameVolume` →
-/// limiter → format. The `amix` is the narration's mix point and exists only when a line joins; [`audio_graph`] wires the
-/// same steps with labels, and [`voice_chain`] covers what happens before a line joins.
-pub fn audio_chain(clip: &Clip, settings: &Produce) -> Vec<String> {
-    let parts = audio_parts(clip, settings, spoken_lines(clip).len());
-    let mut chain = parts.head;
-    chain.extend(parts.middle);
-    if let Some((volume, mix)) = parts.voice_mix {
-        chain.push(volume);
-        chain.push(mix);
-    }
-    chain.extend(parts.tail);
-    chain
-}
-
 fn spoken_lines(clip: &Clip) -> Vec<&Placed> {
     clip.lines.iter().filter(|line| line.speech > 0.0).collect()
 }

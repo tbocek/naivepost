@@ -80,15 +80,15 @@ fn sec_08_produce_5_rules_s1_every_clip_comes_out_at_one_size_and_layout() {
 
     // Every branch ends at 48 kHz in a named layout — mono when the row says so, stereo otherwise.
     for (mono, layout) in [(false, "stereo"), (true, "mono")] {
-        let sound = render::audio_chain(&clip, &Produce { mono, ..settings() });
-        let last = sound.last().expect("a chain");
+        let sound = crate::common::audio_graph(&clip, &Produce { mono, ..settings() });
         assert!(
-            last.starts_with("aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts="),
-            "{last}"
+            sound.contains(&format!(
+                "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts={layout}"
+            )),
+            "{sound}"
         );
-        assert!(last.ends_with(layout), "{last}");
         // And the ceiling rides on every clip, not only on the ones that needed it.
-        assert!(sound.contains(&render::LIMITER.to_string()), "{sound:?}");
+        assert!(sound.contains(render::LIMITER), "{sound}");
     }
 }
 
@@ -251,7 +251,11 @@ fn sec_08_produce_5_rules_s1_delays_in_whole_milliseconds_and_inputs_append_only
         assert!(number.parse::<i64>().is_ok(), "{delay} is not an integer");
     }
     assert_eq!(value, "346ms|346ms", "rounded, not truncated: {delay}");
-    let bed = render::audio_chain(&clip, &settings()).join(",");
+    let voiced = render::Clip {
+        voice_files: vec!["narrate/line1.wav".into()],
+        ..clip.clone()
+    };
+    let bed = crate::common::audio_graph(&voiced, &settings());
     assert!(bed.contains("volume=0.22"), "{bed}");
 
     // Input indices append-only: one -i per pair, in the order given, and the `anullsrc` branch takes a slot
