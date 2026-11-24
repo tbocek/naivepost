@@ -93,7 +93,7 @@ pub fn param(id: &'static str, spelled: String, from: &'static str) -> Param {
 
 /// One of §6's colours as three components (`0.2 0.8 0.3`), as in `spec/inventory/cut.md` §D.
 pub fn colour(id: &'static str, rgb: naivepost::ui::cut_colours::Rgb, from: &'static str) -> Param {
-    param(id, naivepost::ui::cut_colours::spell(rgb), from)
+    param(id, spell_tint(rgb), from)
 }
 
 /// Every parameter Prepare reads, in §4's order.
@@ -736,11 +736,6 @@ pub fn cut() -> Vec<Param> {
             "render_fx::TIER_SHORT_SIDE",
         ),
         // §06-effects#5's card numbers: no `P.` ids, bare `card.` prefix.
-        param(
-            "card.stillnessSeconds",
-            num(cut_cards::STILLNESS_SECONDS),
-            "cut_cards::STILLNESS_SECONDS",
-        ),
         param("card.bakeFps", num(cut_cards::BAKE_FPS), "cut_cards::BAKE_FPS"),
         param(
             "card.canvas",
@@ -785,11 +780,9 @@ pub fn cut() -> Vec<Param> {
         param("layout.picGripPx", num(cut_select::PIC_GRIP_PX), "cut_select::PIC_GRIP_PX"),
         param("layout.snapPx", num(cut_select::SNAP_PX), "cut_select::SNAP_PX"),
         param("layout.lineReachPx", num(cut_line::EDGE_REACH_PX), "cut_line::EDGE_REACH_PX"),
-        param("layout.rulerPx", num(cut_screen::RULER_PX), "cut_screen::RULER_PX"),
-        param("layout.selBandPx", num(cut_screen::SELECTION_BAND_PX), "cut_screen::SELECTION_BAND_PX"),
+        param("layout.rulerPx", num(cut_trim::RULER_H), "cut_trim::RULER_H"),
+        param("layout.selBandPx", num(ui::cut_tracks::SELECTION_BAND_PX), "ui::cut_tracks::SELECTION_BAND_PX"),
         param("layout.effectRowPx", num(fx_lane::lane_height_px(1)), "fx_lane::lane_height_px"),
-        param("layout.waveLanePx", num(cut_screen::WAVE_LANE_PX), "cut_screen::WAVE_LANE_PX"),
-        param("layout.laneGapPx", num(cut_screen::ROW_GAP_PX), "cut_screen::ROW_GAP_PX"),
         param("layout.zoomAtOpen", num(cut_screen::ZOOM_AT_OPEN), "cut_screen::ZOOM_AT_OPEN"),
         param("layout.zoomMaxPps", num(cut_screen::ZOOM_MAX), "cut_screen::ZOOM_MAX"),
         param("layout.zoomStep", num(cut_screen::ZOOM_STEP), "cut_screen::ZOOM_STEP"),
@@ -814,11 +807,10 @@ pub fn cut() -> Vec<Param> {
             ui::cut_colours::INSERT_VIOLET,
             "ui::cut_colours::INSERT_VIOLET",
         ),
-        colour("cut.colour.scrim", ui::cut_colours::SCRIM, "ui::cut_colours::SCRIM"),
         colour(
             "cut.colour.speedTint",
-            ui::cut_colours::SPEED_TINT,
-            "ui::cut_colours::SPEED_TINT",
+            fx_lane::bar_colour(naivepost::cut::EffectKind::Speed, false),
+            "fx_lane::bar_colour",
         ),
         colour(
             "cut.colour.markInGreen",
@@ -1101,7 +1093,7 @@ pub fn produce() -> Vec<Param> {
         param(
             "produce.posterJPEGQuality",
             crate::common::params_produce::poster_quality(),
-            "produce_embed::POSTER_JPEG_QUALITY + POSTER_QSCALE",
+            "produce_embed::POSTER_QSCALE",
         ),
         param(
             "produce.sdWaitSeconds",
@@ -1185,4 +1177,16 @@ pub fn family(id: &str) -> Family {
     } else {
         Family::Other
     }
+}
+
+/// One tint spelled the way §10's engineering line spells a list of numbers: `0.2 0.8 0.3`.
+pub fn spell_tint(rgb: naivepost::ui::cut_colours::Rgb) -> String {
+    [rgb.0, rgb.1, rgb.2]
+        .into_iter()
+        .map(|part| {
+            let text = format!("{part}");
+            text.trim_end_matches('0').trim_end_matches('.').to_string()
+        })
+        .collect::<Vec<String>>()
+        .join(" ")
 }

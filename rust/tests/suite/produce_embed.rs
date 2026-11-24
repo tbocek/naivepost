@@ -266,7 +266,6 @@ fn f5_5_s4_tracks_come_from_the_files_on_disk() {
 fn f5_5_s5_the_poster_is_the_thumbnail_as_a_jpeg() {
     // §F5.5's "JPEG 90" is the requirement; ffmpeg's ladder rung is how it is met, because this app carries no
     // JPEG encoder of its own (tool:ffmpeg.encode).
-    assert_eq!(embed::POSTER_JPEG_QUALITY, 90);
     assert_eq!(embed::POSTER_QSCALE, "2");
 
     let argv = embed::poster_command(

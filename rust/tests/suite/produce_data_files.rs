@@ -82,35 +82,6 @@ fn sec_08_produce_3_data_s5_the_video_is_named_by_its_container() {
     }
 }
 
-#[test]
-fn sec_08_produce_3_data_s5_resolve_names_only_the_single_files() {
-    let (_root, tree) = tree_in("s5-resolve");
-    // The entries that name one file answer; the three families (`<encode>`, `<code>`, `<ext>`) are
-    // refused rather than guessed at, since guessing would write to a container nobody ticked.
-    assert_eq!(data::resolve(&tree, "final.<ext>"), None);
-    assert_eq!(data::resolve(&tree, "clips/<encode>"), None);
-    assert_eq!(data::resolve(&tree, "final[.<code>].srt"), None);
-    assert_eq!(
-        data::resolve(&tree, "clips/final.srt"),
-        Some(
-            tree.clips_dir()
-                .join(naivepost::produce_render::final_srt_name())
-        )
-    );
-    assert_eq!(
-        data::resolve(&tree, "clips/concat.txt"),
-        Some(tree.clips_dir().join("concat.txt"))
-    );
-    assert_eq!(
-        data::resolve(&tree, "final.stamp"),
-        Some(tree.final_stamp())
-    );
-    assert_eq!(
-        data::resolve(&tree, "publish/publish.json"),
-        Some(tree.publish_json())
-    );
-}
-
 // ---- S6: produce/final.stamp --------------------------------------------------------
 
 #[test]
@@ -184,15 +155,6 @@ fn sec_08_produce_3_data_s8_the_poster_and_the_tag_are_beside_the_video() {
     assert_eq!(html.parent(), video.parent());
     assert_eq!(jpg.file_name().unwrap(), "final.jpg");
     assert_eq!(html.file_name().unwrap(), "final.html");
-
-    // P.eng.posterQuality: §F5.5's "JPEG 90" and the rung ffmpeg takes for it — tool:ffmpeg.encode
-    // does the encoding, so both numbers name one requirement at its two levels.
-    let (quality, qscale) = data::poster_quality();
-    assert_eq!((quality, qscale), (embed::POSTER_JPEG_QUALITY, "2"));
-
-    // §3's two entries resolve to exactly these paths.
-    assert_eq!(data::resolve(&tree, "final.jpg"), Some(jpg));
-    assert_eq!(data::resolve(&tree, "final.html"), Some(html));
 }
 
 // ---- S9: produce/publish/publish.json ------------------------------------------------

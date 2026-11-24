@@ -1184,9 +1184,8 @@ pub const MP4_STREAM_FLAGS: [&str; 2] = ["-movflags", "+faststart+negative_cts_o
 // No edit list, so there is no start offset to read two ways (browsers and VLC disagree; the picture ran two frames behind the sound).
 pub const MP4_START_FLAGS: [&str; 2] = ["-use_editlist", "0"];
 
-/// The picture's seek flag, which must precede [`INPUT_FLAG`] (inventory §B "0 picture (-ss before -i)").
+/// The picture's seek flag, which must precede `-i` (inventory §B "0 picture (-ss before -i)").
 pub const SEEK_FLAG: &str = "-ss";
-pub const INPUT_FLAG: &str = "-i";
 
 /// `languages` is the app's `SUBTITLE_LANGUAGES`, read by the caller to keep this a pure argv builder; tracks are tagged via [`crate::produce_details::language_tag`].
 pub fn mux_command(

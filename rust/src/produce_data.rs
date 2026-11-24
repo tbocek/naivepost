@@ -1,12 +1,6 @@
 //! §08-produce#3-data — the files `produce/` holds.
 
-use std::path::PathBuf;
-
-use crate::layout::Tree;
-use crate::produce_embed;
 use crate::produce_render as render;
-use crate::produce_stamp;
-use crate::publish;
 
 /// §08 §3's line rendered as data: every file `produce/` holds, in the order the spec writes them.
 pub const DATA_FILES: [&str; 11] = [
@@ -91,64 +85,6 @@ pub fn scratch_clear_log(groups: usize, gone: usize) -> String {
     format!(
         "    produce: cleared {gone} file(s) from {} \u{2014} {groups} kinds of scratch file",
         SCRATCH
-    )
-}
-
-/// Which of §3's groups exist in this project right now, as entries of [`DATA_FILES`] — the empty
-/// string for none.
-pub fn written(tree: &Tree) -> Vec<&'static str> {
-    let mut found = Vec::new();
-    if tree.clips_dir().is_dir()
-        && tree
-            .clips_dir()
-            .read_dir()
-            .map(|mut d| d.next().is_some())
-            .unwrap_or(false)
-    {
-        found.push(DATA_FILES[0]);
-    }
-    // The video and its stamp are §3's pair: one is what plays, the other is what says it is
-    // current.
-    if produce_embed::paths(tree, crate::project::Container::Mp4)
-        .0
-        .is_file()
-    {
-        found.push(DATA_FILES[4]);
-    }
-    if tree.final_stamp().is_file() {
-        found.push(DATA_FILES[5]);
-    }
-    // The record's existence *is* the flag — §5: "an existing publish.json means the upload text is
-    // written".
-    if publish::is_written(tree) {
-        found.push(DATA_FILES[10]);
-    }
-    found
-}
-
-/// The path §3 spells as `rel` (one entry of [`DATA_FILES`]) inside this project's `produce/`.
-pub fn resolve(tree: &Tree, rel: &str) -> Option<PathBuf> {
-    match rel {
-        "clips/final.srt" => Some(
-            tree.clips_dir()
-                .join(crate::produce_render::final_srt_name()),
-        ),
-        "clips/concat.txt" => Some(tree.clips_dir().join("concat.txt")),
-        produce_stamp::STAMP_FILE => Some(tree.final_stamp()),
-        "final.jpg" => Some(tree.final_jpg()),
-        "final.html" => Some(tree.final_html()),
-        // The record is read through Tree because that is where the legacy spelling of the folder
-        // is still found (§1: read for ever, never migrated).
-        "publish/publish.json" => Some(tree.publish_json()),
-        _ => None,
-    }
-}
-
-/// The poster's quality as the spec asks for it (§F5.5's "JPEG 90") and as ffmpeg takes it.
-pub fn poster_quality() -> (u8, &'static str) {
-    (
-        produce_embed::POSTER_JPEG_QUALITY,
-        produce_embed::POSTER_QSCALE,
     )
 }
 

@@ -178,7 +178,10 @@ fn sec_07_narrate_4_parameters_used_s2_how_far_the_call_looks_and_what_language_
         "a real language is never overridden"
     );
     assert_eq!(row("P.policy.ttsLanguage").spelled, "project language");
-    assert_eq!(row("P.policy.ttsLanguage").from, tts::LANGUAGE_SOURCE);
+    assert_eq!(
+        row("P.policy.ttsLanguage").from,
+        "narrate_tts::LANGUAGE_FALLBACK"
+    );
 }
 
 // --- S3: the seconds the page and the preview wait with --------------------------------------------------------

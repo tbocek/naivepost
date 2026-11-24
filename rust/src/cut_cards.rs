@@ -241,10 +241,6 @@ pub const CANVAS: (i32, i32) = (1920, 1080);
 /// white text at maximum contrast without the flat dead look of pure black on a bright display.
 pub const BACKGROUND: &str = "#0d1117";
 
-/// S6 (`2.2 s stillness at the end`): `// card.stillnessSeconds`. The generator leaves this much time with nothing
-/// moving, so the last thing a viewer sees is the finished board rather than an animation's tail.
-pub const STILLNESS_SECONDS: f64 = 2.2;
-
 /// S4: the two cards that ship with the app, named as `data-naivepost` spells them.
 pub const BADGE: &str = "badge";
 pub const TIER: &str = "tier";

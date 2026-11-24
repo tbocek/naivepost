@@ -244,10 +244,6 @@ fn sec_06_effects_6_parameters_used_s5_the_drawing_numbers_are_here_and_the_unow
     );
 
     // §06-effects#5's card numbers, spelled as the spec writes them.
-    assert_eq!(
-        number_anywhere("card.stillnessSeconds"),
-        cut_cards::STILLNESS_SECONDS
-    );
     assert_eq!(number_anywhere("card.bakeFps"), 25.0);
     assert_eq!(
         anywhere("card.canvas").spelled,

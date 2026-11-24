@@ -469,14 +469,6 @@ pub fn rest_of_the_list(kept: usize, end: f64) -> String {
     )
 }
 
-/// The SEGMENTS answer in a reply's text, `{"segments":[{"start":…,"end":…}]}`, with or without its label, a fence
-/// or words around it; `None` when the text holds no such list, it is empty, or it never closed.
-pub fn answered_segments(content: &str) -> Option<Vec<(f64, f64)>> {
-    segments_list(content)
-        .filter(|(segments, closed)| *closed && !segments.is_empty())
-        .map(|(segments, _)| segments)
-}
-
 /// A reply's SEGMENTS list read item by item: the segments written out in full, and whether the list closed. A reply
 /// that ran out of room stops inside an item, and every item before it is whole. `None` when the text holds no list.
 pub fn segments_list(content: &str) -> Option<(Vec<(f64, f64)>, bool)> {

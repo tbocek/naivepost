@@ -263,15 +263,6 @@ fn check_press_writes_what_the_catalogue_lists(root: &Path) {
         "and it is a command's own output, not a hopeful path: {:#?}",
         *commands
     );
-    // The catalogue's `resolve` agrees with every one of those paths — the reason §3's spelling is load-bearing.
-    assert_eq!(data::resolve(&tree, "final.html"), Some(tree.final_html()));
-    assert_eq!(
-        data::resolve(&tree, "clips/final.srt"),
-        Some(
-            tree.clips_dir()
-                .join(naivepost::produce_render::final_srt_name())
-        )
-    );
     // And §6's sweep already ran: the log line names the scratch groups it cleared.
     let groups = data::scratch_groups();
     assert!(
@@ -497,15 +488,6 @@ fn sec_08_produce_3_data_s6_the_cue_sheet_lands_beside_the_video_when_there_are_
             .is_file(),
         "and the scratch sheet §3 lists is there too"
     );
-    // The catalogue's scratch entry resolves to the file the run wrote, not to a hand-typed name.
-    assert_eq!(
-        data::resolve(&tree, "clips/final.srt"),
-        Some(
-            tree.clips_dir()
-                .join(naivepost::produce_render::final_srt_name())
-        ),
-        "the catalogue's entry and the writer agree"
-    );
 
     // No cues at all: nothing beside the video, and the reason is said.
     let (_root2, tree2) = common::tree_in("sheet-no");
@@ -612,10 +594,10 @@ fn sec_08_produce_3_data_s7_the_poster_is_made_from_the_thumbnail_that_exists() 
         "and the output is §3's jpg"
     );
     assert!(tree.final_jpg().is_file(), "which is really on disk now");
-    let (quality, rung) = data::poster_quality();
     assert!(
-        argv.windows(2).any(|w| w[0] == "-q:v" && w[1] == rung),
-        "the ladder rung §F5.5 asks for ({quality}): {argv:?}"
+        argv.windows(2)
+            .any(|w| w[0] == "-q:v" && w[1] == naivepost::produce_embed::POSTER_QSCALE),
+        "the ladder rung §F5.5 asks for: {argv:?}"
     );
 
     // Only the plain frame: still a poster, photographed off the unlettered frame.
@@ -670,8 +652,8 @@ fn sec_08_produce_3_data_s8_publish_json_survives_a_render() {
     naivepost::publish::save(&record, &tree).expect("the record is written");
     let before = std::fs::read(tree.publish_json()).unwrap();
     assert!(
-        data::written(&tree).contains(&data::DATA_FILES[10]),
-        "and the catalogue reports it"
+        naivepost::publish::is_written(&tree),
+        "and it counts as written"
     );
 
     let (tree2, run) = run_over(

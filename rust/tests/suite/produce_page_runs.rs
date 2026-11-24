@@ -92,8 +92,6 @@ fn f5_7_s2_the_reword_end_names_both_answers() {
             runs::REWORD_DONE
         );
     }
-    // The two are the same two `reword()` counts as its answers: the sentence and the cost agree.
-    assert_eq!(runs::reword().answers.len(), 2);
 }
 
 #[test]
@@ -214,10 +212,6 @@ fn f5_7_s6_the_rung_picker_takes_the_first_that_fits_and_otherwise_the_last() {
 
 #[test]
 fn f5_7_s1_a_redraw_asks_for_the_picture_and_keeps_the_words() {
-    let redraw = runs::redraw();
-    assert_eq!(redraw.llm_calls, 1);
-    assert_eq!(redraw.sd_calls, 1);
-    assert_eq!(redraw.keeps, ["title", "description", "chapter times"]);
     assert_eq!(
         runs::DRAW_AGAIN_LOG,
         "publish: making the thumbnail again — one LLM call for the picture (a frame, or one sd.cpp call), title and description kept"
@@ -226,16 +220,6 @@ fn f5_7_s1_a_redraw_asks_for_the_picture_and_keeps_the_words() {
 }
 
 // ---- S2: Reword -------------------------------------------------------------------
-
-#[test]
-fn f5_7_s2_one_llm_call_answers_two_things_and_leaves_the_picture() {
-    let reword = runs::reword();
-    assert_eq!(reword.llm_calls, 1);
-    assert_eq!(reword.answers, ["title", "description"]);
-    // The picture is what this run must not touch — the mirror image of S1's keeps.
-    assert!(reword.keeps.contains(&"thumbnail"), "{:?}", reword.keeps);
-    assert!(reword.keeps.contains(&"publish record") && reword.keeps.contains(&"chapter times"));
-}
 
 #[test]
 fn f5_7_s2_the_log_line_is_the_specs_own_sentence() {
@@ -286,11 +270,6 @@ fn f5_7_s3_the_copy_is_recorded_and_reopening_finds_it() {
     // The instruction is what the next redraw would draw from — kept by a run that only changed the picture.
     assert_eq!(reopened.prompt, "the instruction that drew the last one");
     assert_eq!(reopened.title, "an old title", "S3 rewrites no text");
-
-    // S1's redraw keeps exactly that: nothing in its keeps list is a field this press touched.
-    for kept in runs::redraw().keeps {
-        assert!(!kept.is_empty(), "{kept} is a keep with no name");
-    }
 }
 
 // ---- S4: ask again --------------------------------------------------------------

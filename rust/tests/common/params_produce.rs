@@ -12,8 +12,8 @@
 //! No GTK, and nothing computed: like the rest of `params`, this only spells what lives elsewhere.
 
 use naivepost::bodies::{sd_waits, SdWait};
-use naivepost::produce_embed::{POSTER_JPEG_QUALITY, POSTER_QSCALE};
-use naivepost::produce_render::{INPUT_FLAG, MP4_START_FLAGS, MP4_STREAM_FLAGS, SEEK_FLAG};
+use naivepost::produce_embed::POSTER_QSCALE;
+use naivepost::produce_render::{MP4_START_FLAGS, MP4_STREAM_FLAGS, SEEK_FLAG};
 use naivepost::produce_runs::{JPEG_QUALITIES, JPEG_RETRY_LIMIT};
 use naivepost::services::Kind;
 
@@ -37,11 +37,9 @@ pub fn export_ladder() -> String {
         + &format!(" (* = beyond the {tried} reported)")
 }
 
-/// §4's "poster quality": the JPEG requirement §F5.5 states and the `-q:v` rung
-/// `tool:ffmpeg.encode` is sent to meet it, both from [`POSTER_JPEG_QUALITY`] and
-/// [`POSTER_QSCALE`].
+/// §4's "poster quality": the `-q:v` rung `tool:ffmpeg.encode` is sent to meet §F5.5's "JPEG 90".
 pub fn poster_quality() -> String {
-    format!("{POSTER_JPEG_QUALITY} (-q:v {POSTER_QSCALE})")
+    format!("-q:v {POSTER_QSCALE}")
 }
 
 /// The poll shows its interval too, since that gap is as much §5's number as the timeout is.
@@ -75,7 +73,7 @@ fn spell_wait(label: &str, wait: &SdWait) -> String {
 /// §4's "input ordering": the encoder puts the picture's seek before its input, so a clip starting
 /// forty minutes in does not decode forty minutes first.
 pub fn seek_rule() -> String {
-    format!("{SEEK_FLAG} before {INPUT_FLAG}")
+    format!("{SEEK_FLAG} before -i")
 }
 
 /// §4's "faststart flags": the mp4-only tail of the mux, taken from the two constants `mux_command`

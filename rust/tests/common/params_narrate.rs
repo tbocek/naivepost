@@ -132,7 +132,7 @@ pub fn rows() -> Vec<Param> {
         param(
             "P.policy.ttsLanguage",
             "project language".to_string(),
-            narrate_tts::LANGUAGE_SOURCE,
+            "narrate_tts::LANGUAGE_FALLBACK",
         ),
         // --- P.eng.emotionAlpha (§4, and the same alpha the frozen cache key spells) ------------------------
         // F4.4 sends it for every take that is not an exact emotion vector; it rides in the request's

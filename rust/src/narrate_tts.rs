@@ -19,8 +19,6 @@ pub const MIN_WAV_BYTES: usize = 1000;
 
 pub const LANGUAGE_FALLBACK: &str = "en";
 
-pub const LANGUAGE_SOURCE: &str = "narrate_tts::LANGUAGE_FALLBACK";
-
 const PROBLEM_CHARS: usize = 300;
 
 #[derive(Debug, Clone, Copy, PartialEq)]

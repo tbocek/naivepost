@@ -13,19 +13,6 @@ use crate::layout::Tree;
 use crate::narrate_screen::{clamp_pitch, TAKE_MIN_SECONDS};
 use crate::narration::Narration;
 
-/// §07-narrate#3-data's list of what lives in `narrate/`, as data so a test can pin every `crate::layout` accessor to the spec.
-pub const DATA_FILES: [&str; 9] = [
-    "narration.json",
-    "narration.prev.json",
-    "voice.txt",
-    "pitch.txt",
-    "takes.json",
-    "voice_ref_base.wav",
-    "voice_ref.wav",
-    "tts/*.wav",
-    "samples/*.wav",
-];
-
 // --- narration.prev.json ------------------------------------------------------
 
 /// `narration.prev.json`, one generation back, copied before a run overwrites the record (prototype `keepPrevNarration`). `Ok(false)` when there is no record yet. Never modifies `narration.json`.

@@ -169,26 +169,19 @@ fn sec_05_cut_6_parameters_used_s4_the_engineering_group_is_the_constants_the_pa
     assert_eq!(number("layout.snapPx"), 8.0);
     assert_eq!(number("layout.lineReachPx"), 12.0);
 
-    // Band heights, top to bottom of a row, plus the gap between rows.
-    let bands: Vec<(String, f64)> = [
-        "layout.rulerPx",
-        "layout.selBandPx",
-        "layout.effectRowPx",
-        "layout.waveLanePx",
-    ]
-    .iter()
-    .map(|id| (id.to_string(), number(id)))
-    .collect();
+    // Band heights, top to bottom.
+    let bands: Vec<(String, f64)> = ["layout.rulerPx", "layout.selBandPx", "layout.effectRowPx"]
+        .iter()
+        .map(|id| (id.to_string(), number(id)))
+        .collect();
     assert_eq!(
         bands,
         vec![
             ("layout.rulerPx".to_string(), 16.0),
             ("layout.selBandPx".to_string(), 22.0),
             ("layout.effectRowPx".to_string(), 26.0),
-            ("layout.waveLanePx".to_string(), 30.0),
         ]
     );
-    assert_eq!(number("layout.laneGapPx"), 3.0);
 
     // Zoom limits: where the page opens, how deep it goes, what one step of the wheel is.
     assert_eq!(number("layout.zoomAtOpen"), 4.0);
@@ -218,15 +211,17 @@ fn sec_05_cut_6_parameters_used_s4_the_engineering_group_is_the_constants_the_pa
         ("cut.colour.markInGreen", cut_colours::MARK_IN_GREEN),
         ("cut.colour.markOutRed", cut_colours::MARK_OUT_RED),
         ("cut.colour.edgeAmber", cut_colours::EDGE_AMBER),
-        ("cut.colour.scrim", cut_colours::SCRIM),
         ("cut.colour.gutterGround", cut_colours::GUTTER_GROUND),
         ("cut.colour.gutterEdge", cut_colours::GUTTER_EDGE),
-        ("cut.colour.speedTint", cut_colours::SPEED_TINT),
+        (
+            "cut.colour.speedTint",
+            naivepost::fx_lane::bar_colour(naivepost::cut::EffectKind::Speed, false),
+        ),
         ("cut.colour.playhead", cut_colours::PLAYHEAD_RGB),
     ] {
         assert_eq!(
             row(id).spelled,
-            cut_colours::spell(rgb),
+            crate::common::params::spell_tint(rgb),
             "{id} is not the tint being painted"
         );
     }
@@ -279,7 +274,7 @@ fn sec_05_cut_6_parameters_used_s5_what_is_deferred_is_absent_and_said_so() {
             continue;
         }
         assert!(
-            param.from.starts_with("ui::cut_colours::"),
+            param.from.starts_with("ui::cut_colours::") || param.from == "fx_lane::bar_colour",
             "{} does not name the colour constant the painter reads",
             param.id
         );

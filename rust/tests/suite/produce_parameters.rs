@@ -469,7 +469,6 @@ fn sec_08_produce_4_parameters_used_s7_the_servers_deadlines_the_poster_and_the_
     assert_eq!(naivepost::services::SD_PORT, 1234);
 
     // Poster quality: §F5.5's "JPEG 90" and the rung ffmpeg takes for it. tool:ffmpeg.encode does the job.
-    assert_eq!(embed::POSTER_JPEG_QUALITY, 90);
     assert_eq!(embed::POSTER_QSCALE, "2");
     let argv = embed::poster_command(
         std::path::Path::new("publish/thumbnail.png"),
@@ -644,20 +643,10 @@ fn sec_08_produce_4_parameters_used_s10_the_export_ladder_and_the_poster_quality
         ladder.from,
         "produce_runs::JPEG_QUALITIES + JPEG_RETRY_LIMIT"
     );
-    // And the poster: the requirement and the `-q:v` rung ffmpeg is sent, both named constants.
+    // And the poster: the `-q:v` rung ffmpeg is sent for §F5.5's "JPEG 90".
     let poster = row("produce.posterJPEGQuality");
-    assert_eq!(
-        poster.spelled,
-        format!(
-            "{} (-q:v {})",
-            embed::POSTER_JPEG_QUALITY,
-            embed::POSTER_QSCALE
-        )
-    );
-    assert_eq!(
-        poster.from,
-        "produce_embed::POSTER_JPEG_QUALITY + POSTER_QSCALE"
-    );
+    assert_eq!(poster.spelled, format!("-q:v {}", embed::POSTER_QSCALE));
+    assert_eq!(poster.from, "produce_embed::POSTER_QSCALE");
     // Exactly one row each: a second spelling would be a second opinion about one number.
     for id in ["produce.exportLadder", "produce.posterJPEGQuality"] {
         assert_eq!(

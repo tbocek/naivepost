@@ -596,16 +596,7 @@ pub fn idle_readouts(
 /// The gutter: fold-all badge, sound switches, empty-row ✕ (§A: "first 30 px of timeline space").
 pub const GUTTER_PX: f64 = 30.0;
 
-/// The ruler as drawn: the catalogue reports the band the page paints and presses resolve against.
-pub const RULER_PX: f64 = crate::cut_trim::RULER_H;
-
-pub const SELECTION_BAND_PX: f64 = 22.0;
-
 pub const EFFECT_ROW_PX: f64 = 26.0;
-
-pub const WAVE_LANE_PX: f64 = 30.0;
-
-pub const ROW_GAP_PX: f64 = 3.0;
 
 /// ✚ Effect ▾ — §1 item 17's dropdown; the tooltip says what the six entries are for.
 pub const EFFECT_MENU_TIP: &str =

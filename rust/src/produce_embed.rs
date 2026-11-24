@@ -150,10 +150,7 @@ pub fn list_vtt(dir: &Path) -> Vec<String> {
 
 // ---- the poster -------------------------------------------------------------------
 
-/// §F5.5's "JPEG 90" in the spec's units; ffmpeg gets it as [`POSTER_QSCALE`] ([`poster_command`]).
-pub const POSTER_JPEG_QUALITY: u8 = 90;
-
-/// `tool:ffmpeg.encode` — `-q:v` runs 2..31, lower is better, and 2 is the nearest step to the 90 §F5.5 asks of the poster; hence separate from [`POSTER_JPEG_QUALITY`].
+/// `tool:ffmpeg.encode` — `-q:v` runs 2..31, lower is better, and 2 is the nearest step to the "JPEG 90" §F5.5 asks of the poster.
 pub const POSTER_QSCALE: &str = "2";
 
 /// The poster: `<stem>.jpg` beside the video, made from `produce/publish/thumbnail.png`; a `.jpg` because 200 kB of PNG is not worth it for one frame of decoration.

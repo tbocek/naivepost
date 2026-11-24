@@ -152,24 +152,17 @@ fn sec_05_cut_1_screen_s11_the_cut_readout_says_there_is_nothing_to_cut_without_
 fn sec_05_cut_1_screen_s10_the_bands_and_the_red_line_are_the_heights_the_page_draws_with() {
     // §A's Tracks paragraph and §1's "Red playhead: 2 px line on its own layer across both bands".
     assert_eq!(cut_screen::GUTTER_PX, 30.0);
-    assert_eq!(
-        cut_screen::RULER_PX,
-        naivepost::cut_trim::RULER_H,
-        "the catalogue reports the ruler as drawn"
-    );
-    assert_eq!(cut_screen::SELECTION_BAND_PX, 22.0);
+    assert_eq!(naivepost::ui::cut_tracks::SELECTION_BAND_PX, 22.0);
     assert_eq!(
         cut_screen::EFFECT_ROW_PX,
         26.0,
         "one row per overlapping group"
     );
-    assert_eq!(cut_screen::WAVE_LANE_PX, 30.0);
-    assert_eq!(cut_screen::ROW_GAP_PX, 3.0);
     assert_eq!(naivepost::ui::cut_tracks::PLAYHEAD_PX, 2.0);
     assert_eq!(naivepost::ui::cut_view::DRAG_PER_SCREENFUL_PX, 40.0);
 
     // What you grab is taller than what you read.
-    const { assert!(cut_screen::SELECTION_BAND_PX > cut_screen::RULER_PX) };
+    const { assert!(naivepost::ui::cut_tracks::SELECTION_BAND_PX > naivepost::cut_trim::RULER_H) };
 
     // "scrollbar (hidden when everything fits…)" — and exactly at the fit it is hidden.
     assert!(!naivepost::ui::cut_view::fits(5000.0, 1200.0));

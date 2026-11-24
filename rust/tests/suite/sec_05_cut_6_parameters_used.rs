@@ -138,7 +138,7 @@ fn sec_05_cut_6_parameters_used_s7_every_id_6_names_has_a_row_with_6s_number() {
         .into_iter()
         .map(|p| p.id.to_string())
         .collect();
-    let number_rows: [(&str, f64); 20] = [
+    let number_rows: [(&str, f64); 19] = [
         ("P.policy.minSceneSeconds", 1.0),
         ("P.eng.minPieceSeconds", 0.04),
         ("P.policy.snapToleranceSeconds", 5.0),
@@ -158,7 +158,6 @@ fn sec_05_cut_6_parameters_used_s7_every_id_6_names_has_a_row_with_6s_number() {
         ("layout.rulerPx", 16.0),
         ("layout.selBandPx", 22.0),
         ("layout.effectRowPx", 26.0),
-        ("layout.waveLanePx", 30.0),
     ];
     for (id, want) in number_rows {
         assert!(
@@ -310,7 +309,7 @@ fn sec_05_cut_6_parameters_used_s8_the_catalogued_tints_are_the_ones_painted() {
     // whatever row they cross. Those are §D's `selection.in` green and `selection.out` red. Read BELOW the row's
     // pinned name plate, which is inked just under the row's top edge.
     let y_pictures = (naivepost::cut_trim::RULER_H
-        + naivepost::cut_screen::SELECTION_BAND_PX
+        + naivepost::ui::cut_tracks::SELECTION_BAND_PX
         + naivepost::fx_lane::lane_height_px(naivepost::fx_lane::row_count(&scene.fx))
         + 20.0) as i32;
     // The effect lane is its own band, `layout.effectRowPx` tall, between the selection band and the first

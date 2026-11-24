@@ -660,31 +660,27 @@ fn f2_14_s2b_a_segments_list_that_ran_out_of_room_is_asked_for_in_chunks() {
 
 #[test]
 fn f2_14_s2b_the_segments_answer_is_read_past_its_label_and_fence() {
-    use naivepost::ui::cut_suggest_model_run::answered_segments;
+    use naivepost::ui::cut_suggest_model_run::segments_list;
     assert_eq!(
-        answered_segments("{\"segments\":[{\"start\":60,\"end\":99}]}"),
-        Some(vec![(60.0, 99.0)])
+        segments_list("{\"segments\":[{\"start\":60,\"end\":99}]}"),
+        Some((vec![(60.0, 99.0)], true))
     );
     assert_eq!(
-        answered_segments("SEGMENTS\n```json\n{\"segments\":[{\"start\":61,\"end\":87.53}]}\n```"),
-        Some(vec![(61.0, 87.53)])
+        segments_list("SEGMENTS\n```json\n{\"segments\":[{\"start\":61,\"end\":87.53}]}\n```"),
+        Some((vec![(61.0, 87.53)], true))
     );
     assert_eq!(
-        answered_segments("Looking at the seams, lines 1-2 repeat."),
+        segments_list("Looking at the seams, lines 1-2 repeat."),
         None
     );
     assert_eq!(
-        answered_segments("{\"segments\":[]}"),
-        None,
-        "an empty list is no cut"
+        segments_list("{\"segments\":[]}"),
+        Some((vec![], true)),
+        "an empty list closes with nothing in it, which places nothing"
     );
-    // A list that ran out of room is no whole answer; its whole items are read, and it says it never closed.
+    // A list that ran out of room: its whole items are read, and it says it never closed.
     let broken = "{\"segments\":[{\"start\":1,\"end\":2},{\"start\":5,\"en";
-    assert_eq!(answered_segments(broken), None);
-    assert_eq!(
-        naivepost::ui::cut_suggest_model_run::segments_list(broken),
-        Some((vec![(1.0, 2.0)], false))
-    );
+    assert_eq!(segments_list(broken), Some((vec![(1.0, 2.0)], false)));
 }
 
 /// A SEGMENTS answer gets no refusal back to act on, so a segment over the second or two where one recording ends

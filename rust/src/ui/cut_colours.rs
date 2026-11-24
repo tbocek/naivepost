@@ -37,12 +37,6 @@ pub const JOIN_FRAME: Rgb = (0.96, 0.8, 0.05);
 /// In green, out red (§1's own words for the flags).
 pub const MARK_IN_GREEN: Rgb = (0.15, 0.7, 0.25);
 pub const MARK_OUT_RED: Rgb = (0.85, 0.2, 0.2);
-/// The scrim over a stretch the cut dropped (§F2.2 S6): a solid neutral grey, since any alpha strong enough
-/// to beat the 0.95 ground also muddies the kept fills. Held here so the band and the placeholder strip dim alike.
-pub const SCRIM: Rgb = (0.45, 0.45, 0.45);
-/// The rose wash under a speed effect (§1). It is `fx_lane::bar_colour(Speed)`'s own number: the lane's bar
-/// and the wash over the pictures are the same mark seen twice, so one place holds it.
-pub const SPEED_TINT: Rgb = (0.92, 0.42, 0.6);
 /// The dashed white outline around the row a click set the preview to watch.
 pub const WATCH_OUTLINE: Rgb = (1.0, 1.0, 1.0);
 /// §1's playhead: "2 px line on its own layer", RGB(0.9, 0.15, 0.15) per inventory/cut.md §A.
@@ -51,15 +45,3 @@ pub const PLAYHEAD_RGB: Rgb = (0.9, 0.15, 0.15);
 pub const GUTTER_GROUND: Rgb = (0.0, 0.0, 0.0);
 /// The 1 px divider between the gutter and the tape.
 pub const GUTTER_EDGE: Rgb = (0.29, 0.29, 0.33);
-
-/// One tint spelled the way §10's engineering line spells a list of numbers: `0.2 0.8 0.3`.
-pub fn spell(rgb: Rgb) -> String {
-    [rgb.0, rgb.1, rgb.2]
-        .into_iter()
-        .map(|part| {
-            let text = format!("{part}");
-            text.trim_end_matches('0').trim_end_matches('.').to_string()
-        })
-        .collect::<Vec<String>>()
-        .join(" ")
-}

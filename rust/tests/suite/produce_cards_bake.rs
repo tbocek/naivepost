@@ -262,10 +262,8 @@ fn sec_06_effects_5_cards_svg_inserts_s13_an_animated_card_bakes_one_static_svg_
     );
     let card = produce_cards::arrive("assets/titled.svg", &doc);
 
-    // The last moving moment is 2 s, and the shipped stillness is NOT added to it (§5: the generator leaves it
-    // inside its own timeline, so it is already part of the last moving moment).
+    // The card lasts to its last moving moment, 2 s.
     assert_eq!(card.length, Some(2.0), "{:?}", card.length);
-    assert_eq!(cards::STILLNESS_SECONDS, 2.2);
     let times = cards::bake_times(2.0);
     // `bake_times` is the frame grid; the bake adds the finished frame at the animation's own end, so a 2 s card
     // lands its frozen value on screen instead of stopping one frame short of it.

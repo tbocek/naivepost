@@ -88,45 +88,10 @@ pub fn jpeg_rung(sizes: &[u64]) -> Option<usize> {
     }
 }
 
-/// What one redraw press does; `keeps` is what a test pins as untouched.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Redraw {
-    /// LLM calls — one, asking for the picture only.
-    pub llm_calls: usize,
-    /// sd.cpp calls at most — one when the answer is an instruction, none when it is a frame.
-    pub sd_calls: usize,
-    pub keeps: &'static [&'static str],
-}
-
-/// S1: one LLM call for the picture, at most one sd.cpp call, and no rewritten text.
-pub fn redraw() -> Redraw {
-    Redraw {
-        llm_calls: 1,
-        sd_calls: 1,
-        keeps: &["title", "description", "chapter times"],
-    }
-}
-
 // ---- S2: Reword ------------------------------------------------------------------
 
 /// The one-LLM-call run's log line, naming both answers.
 pub const REWORD_LOG: &str = "publish: rewriting the title and description — one LLM call";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Reword {
-    pub llm_calls: usize,
-    pub answers: &'static [&'static str],
-    pub keeps: &'static [&'static str],
-}
-
-/// S2: ask again for the words: one LLM call, two answers; never an sd.cpp call (mirror of [`redraw`]).
-pub fn reword() -> Reword {
-    Reword {
-        llm_calls: 1,
-        answers: &["title", "description"],
-        keeps: &["thumbnail", "publish record", "chapter times"],
-    }
-}
 
 // ---- S3: Set from image ----------------------------------------------------------
 

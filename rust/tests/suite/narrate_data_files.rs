@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use naivepost::layout::Tree;
 use naivepost::narrate_data::{
     self, clean_takes, keep_previous, load_takes, previous, read_pitch, read_voice, sample_hex,
-    sample_path, save_takes, take_base, write_pitch, write_voice, Take, DATA_FILES, OWN_VOICE,
+    sample_path, save_takes, take_base, write_pitch, write_voice, Take, OWN_VOICE,
 };
 use naivepost::narrate_screen::{self, CAPTIONS};
 use naivepost::narration::{self, Entry, Narration};
@@ -43,21 +43,17 @@ fn sec_07_narrate_3_data_s1_the_folder_holds_exactly_the_files_the_spec_lists() 
     let (root, tree) = tree("s1");
 
     // §3's own list, in §3's order.
-    assert_eq!(DATA_FILES.len(), 9);
-    assert_eq!(
-        DATA_FILES,
-        [
-            "narration.json",
-            "narration.prev.json",
-            "voice.txt",
-            "pitch.txt",
-            "takes.json",
-            "voice_ref_base.wav",
-            "voice_ref.wav",
-            "tts/*.wav",
-            "samples/*.wav",
-        ]
-    );
+    let spec = [
+        "narration.json",
+        "narration.prev.json",
+        "voice.txt",
+        "pitch.txt",
+        "takes.json",
+        "voice_ref_base.wav",
+        "voice_ref.wav",
+        "tts/*.wav",
+        "samples/*.wav",
+    ];
 
     // Every one of them is spelled the same way by the app's accessors, so a rename in
     // crate::layout fails here rather than turning up as a missing file later.
@@ -70,20 +66,14 @@ fn sec_07_narrate_3_data_s1_the_folder_holds_exactly_the_files_the_spec_lists() 
         name(&tree.voice_ref_base_wav()),
         name(&tree.voice_ref_wav()),
     ];
-    assert_eq!(&files[..7], &DATA_FILES[..7]);
+    assert_eq!(&files[..7], &spec[..7]);
 
     // The two globs: the directory each one lives in, named by the same accessors. §3 spells
     // them `tts/*.wav`, so the pattern is rebuilt from the folder name plus that suffix.
     let tts = tree.tts_wav("0123456789abcdef");
     let sample = tree.sample_wav("aria", "a1b2c3d4e5f6");
-    assert_eq!(
-        format!("{}/*.wav", name(tts.parent().unwrap())),
-        DATA_FILES[7]
-    );
-    assert_eq!(
-        format!("{}/*.wav", name(sample.parent().unwrap())),
-        DATA_FILES[8]
-    );
+    assert_eq!(format!("{}/*.wav", name(tts.parent().unwrap())), spec[7]);
+    assert_eq!(format!("{}/*.wav", name(sample.parent().unwrap())), spec[8]);
 
     let _ = std::fs::remove_dir_all(&root);
 }

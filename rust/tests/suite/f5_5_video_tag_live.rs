@@ -376,7 +376,6 @@ fn f5_5_s4_the_page_is_the_bare_tag() {
 /// than assuming the conversion happens some other way.
 #[test]
 fn f5_5_s5_the_poster_argv_is_jpeg_quality_90() {
-    assert_eq!(embed::POSTER_JPEG_QUALITY, 90, "§F5.5 spells the quality");
     let (_root, tree) = tree_in("argv");
     write_png(&tree.thumbnail_png());
     let legs = Legs::default();

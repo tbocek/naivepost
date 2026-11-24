@@ -1587,11 +1587,6 @@ fn check_reword(root: &Path) {
         "the opening line names all three answers: {logged:?}"
     );
     assert_eq!(
-        naivepost::produce_runs::reword().llm_calls,
-        1,
-        "one LLM call answering three things — the cost this press pays"
-    );
-    assert_eq!(
         DRAWS.load(Ordering::SeqCst),
         0,
         "§F5.7: a re-word never redraws — the picture is what this press must not touch"
