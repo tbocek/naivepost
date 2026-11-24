@@ -71,22 +71,20 @@ fn press_model(window: &adw::ApplicationWindow) -> String {
     let held = window.clone();
     // The breaths at the joins are read off the whole voice tracks, so on the worker too (first rewrite: on the
     // window thread as the cut landed, which froze the page for as long as the recordings took to read).
-    let inserts = inserts_of(&parts.cut);
     let project = parts.project.clone();
     let breath_tree = tree.clone();
     crate::ui::background::run(
         "suggest",
         move || {
-            let mut made = crate::ui::cut_suggest_model_run::ask_on_worker(tree, parts);
-            let mut lines = Vec::new();
-            if made.wrote {
-                let (applied, logs) = breathed(&breath_tree, &project, &made.applied, &inserts);
-                made.applied = applied;
-                lines = logs;
-            }
-            (made, lines)
+            let made = crate::ui::cut_suggest_model_run::ask_on_worker(tree, parts);
+            let breathed = if made.wrote {
+                crate::cut_breaths::proposed(&breath_tree, &project, &made.applied.segs)
+            } else {
+                Vec::new()
+            };
+            (made, breathed)
         },
-        move |(made, lines)| land_model(&held, made, &lines),
+        move |(made, breathed)| land_model(&held, made, &breathed),
     );
     String::new()
 }
@@ -123,7 +121,7 @@ pub(crate) fn open_run() {
 fn land_model(
     window: &adw::ApplicationWindow,
     made: crate::ui::cut_suggest_model_run::Landed,
-    breath_lines: &[String],
+    breathed: &[(f64, f64)],
 ) {
     // ⏹ outranks whatever the call came back with: the run was stopped, nothing failed.
     if crate::cancel_leg::cancelled() {
@@ -136,10 +134,7 @@ fn land_model(
         end_run(window, &made.said);
         return;
     }
-    for line in breath_lines {
-        crate::ui::window::log_line(line);
-    }
-    land_as_is(window, &made.applied);
+    land_breathed(window, &made.applied, breathed);
     // §S2b's `M2` node: the cut landed, so now the passes that work over a cut are asked.
     let inputs = crate::ui::window::pass_inputs();
     if nothing_after(&inputs) || crate::cancel_leg::cancelled() {
@@ -379,51 +374,19 @@ fn follow_the_speaker(landed: &mut Cut) {
     }
 }
 
-/// At most one breath at each join of a suggestion (§ suggestions, [`crate::cut_breaths`]): read off the recordings
-/// the joins fall in. A join with a card in it is asked of `inserts`, the cards of the cut the suggestion lands onto.
-/// Reads whole voice tracks, so a press runs it on a worker; the lines say what moved.
-pub(crate) fn breathed(
-    tree: &crate::layout::Tree,
-    project: &crate::project::Project,
-    answer: &Applied,
-    inserts: &[Seg],
-) -> (Applied, Vec<String>) {
-    let (segs, logs) = crate::cut_breaths::apply(tree, project, &answer.segs, inserts);
-    (
-        Applied {
-            segs,
-            ..answer.clone()
-        },
-        logs,
-    )
-}
-
-/// [`breathed`] here and now, for the doors that land at once; with no session folder the suggestion lands as it came.
-fn with_one_breath(answer: &Applied, before: &Cut) -> Applied {
-    let Some(Some(tree)) = session_tree() else {
-        return answer.clone();
-    };
-    let project = crate::ui::window::session_handle().borrow().clone();
-    let (answer, logs) = breathed(&tree, &project, answer, &inserts_of(before));
-    for line in &logs {
-        crate::ui::window::log_line(line);
-    }
-    answer
-}
-
-/// Land the WORDS cut (§S2a): the same door as [`land`], from the plain segments a no-model cut
-/// produced.
+/// Land the WORDS cut (§S2a) here and now, its breaths read on this thread; with no session folder it lands as it came.
 pub fn land_spans(window: &adw::ApplicationWindow, spans: &[(f64, f64)]) -> Cut {
-    let answer = with_one_breath(&spans_answer(spans), &screen_cut());
-    land_as_is(window, &answer)
+    let breathed = match session_tree() {
+        Some(Some(tree)) => {
+            let project = crate::ui::window::session_handle().borrow().clone();
+            crate::cut_breaths::proposed(&tree, &project, spans)
+        }
+        _ => spans.to_vec(),
+    };
+    land_breathed(window, &spans_answer(spans), &breathed)
 }
 
-/// The words cut whose breaths were already taken on the worker: landed as it is.
-pub(crate) fn land_spans_as_is(window: &adw::ApplicationWindow, spans: &[(f64, f64)]) -> Cut {
-    land_as_is(window, &spans_answer(spans))
-}
-
-fn spans_answer(spans: &[(f64, f64)]) -> Applied {
+pub(crate) fn spans_answer(spans: &[(f64, f64)]) -> Applied {
     Applied {
         segs: spans.to_vec(),
         kept_inserts: Vec::new(),
@@ -432,15 +395,29 @@ fn spans_answer(spans: &[(f64, f64)]) -> Applied {
     }
 }
 
-/// Land a suggestion on `window`: the cut is published through the page's own edit door, and the
-/// base moves to it in the same write, because §2 says the base IS the last suggestion. `answer` is
-/// what [`crate::suggest::apply`] produced from the model's segments.
-pub fn land(window: &adw::ApplicationWindow, answer: &Applied) -> Cut {
-    let answer = with_one_breath(answer, &screen_cut());
-    land_as_is(window, &answer)
+/// Land a suggestion whose breaths a worker read (`breathed`, [`crate::cut_breaths::proposed`]), in both arms: a join
+/// with a card in it in the cut on screen NOW keeps its two breaths (S3b), so a card placed while the run worked counts.
+pub fn land_breathed(
+    window: &adw::ApplicationWindow,
+    answer: &Applied,
+    breathed: &[(f64, f64)],
+) -> Cut {
+    let (segs, lines) =
+        crate::cut_breaths::kept_at_cards(&answer.segs, breathed, &inserts_of(&screen_cut()));
+    for line in &lines {
+        crate::ui::window::log_line(line);
+    }
+    land_as_is(
+        window,
+        &Applied {
+            segs,
+            ..answer.clone()
+        },
+    )
 }
 
-/// [`land`] for an answer whose breaths were already taken (on the worker that asked for it).
+/// Land a suggestion on `window`: the cut is published through the page's own edit door, and the base moves to it in
+/// the same write, because §2 says the base IS the last suggestion.
 fn land_as_is(window: &adw::ApplicationWindow, answer: &Applied) -> Cut {
     let before = screen_cut();
     let landed = suggested_cut(&before, answer);

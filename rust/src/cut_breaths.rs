@@ -365,16 +365,25 @@ pub fn recordings_for(
         .collect()
 }
 
-/// [`one_breath`] over a suggestion's footage before it lands. A join with an insert in it (a card spliced or laid
-/// between the two clips) is left as it is: the two breaths do not meet there.
-pub fn apply(
+/// [`one_breath`] over a suggestion's footage, at every join: what each clip would end at. Reads the recordings, so
+/// a press runs it on a worker; [`kept_at_cards`] then decides, as the cut lands, which of these stand.
+pub fn proposed(
     tree: &crate::layout::Tree,
     project: &crate::project::Project,
     spans: &[(f64, f64)],
+) -> Vec<(f64, f64)> {
+    let recordings = recordings_for(tree, project, spans);
+    one_breath(spans, &recordings).0
+}
+
+/// The [`proposed`] ends that stand on the cut a suggestion lands onto, with the lines saying what moved. A join with
+/// an insert in it (a card spliced or laid between the two clips) is left as it is: the two breaths do not meet there.
+pub fn kept_at_cards(
+    spans: &[(f64, f64)],
+    proposed: &[(f64, f64)],
     inserts: &[crate::cut::Seg],
 ) -> (Vec<(f64, f64)>, Vec<String>) {
-    let recordings = recordings_for(tree, project, spans);
-    let (mut out, _) = one_breath(spans, &recordings);
+    let mut out = proposed.to_vec();
     let mut was = spans.to_vec();
     was.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut logs = Vec::new();

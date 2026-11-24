@@ -142,9 +142,9 @@ fn hand_trimmed() -> Cut {
 /// S2 wire: land a suggestion through the program's door, then press the page's Revert. The suggested
 /// scenes must still be on screen afterwards — that is the whole of §2's sentence, checked through a click.
 ///
-/// The landing goes through `ui::cut_suggest_land::land`, which is the seam `build_window` installs over
-/// the page's own read/write doors: the same path the §8 suggest press walks, driven here with the answer
-/// the walk-back rule produces, because a test cannot dial a model it is not pointed at.
+/// The landing goes through `ui::cut_suggest_land::land_breathed`, the door both arms of the §8 suggest press land
+/// through, driven here with the answer the walk-back rule produces, because a test cannot dial a model it is not
+/// pointed at.
 fn check_revert_after_a_suggestion_keeps_the_suggestion(app: &adw::Application) {
     let opened = Cut {
         segs: vec![Seg {
@@ -156,7 +156,7 @@ fn check_revert_after_a_suggestion_keeps_the_suggestion(app: &adw::Application) 
     };
     let window = cut_page(app, &opened);
 
-    ui::cut_suggest_land::land(&window, &answer());
+    ui::cut_suggest_land::land_breathed(&window, &answer(), &answer().segs);
     settle();
     assert_eq!(
         ui::review_cut_segs().len(),

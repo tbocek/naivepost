@@ -318,8 +318,8 @@ pub struct Computed {
     pub log: String,
     /// The spans to land, at most one breath at each join already; empty when nothing was kept.
     pub segs: Vec<(f64, f64)>,
-    /// What the one-breath rule moved, logged as the cut lands.
-    pub breath_lines: Vec<String>,
+    /// What the one-breath rule would end each clip at ([`crate::cut_breaths::proposed`]), decided as the cut lands.
+    pub breathed: Vec<(f64, f64)>,
 }
 
 /// §S2a: build the cut from the words and land it, here and now. No server is asked, so no cache is written and no
@@ -346,10 +346,11 @@ pub fn finish(window: &adw::ApplicationWindow, computed: Computed, cut: Cut) -> 
             cut,
         };
     }
-    for line in &computed.breath_lines {
-        crate::ui::window::log_line(line);
-    }
-    let landed = crate::ui::cut_suggest_land::land_spans_as_is(window, &computed.segs);
+    let landed = crate::ui::cut_suggest_land::land_breathed(
+        window,
+        &crate::ui::cut_suggest_land::spans_answer(&computed.segs),
+        &computed.breathed,
+    );
     Landed {
         status: computed.status,
         log: computed.log,
@@ -403,15 +404,10 @@ pub fn compute(tree: &Tree, project: &crate::project::Project, cut: &Cut) -> Com
             status: made.status,
             log: made.log,
             segs,
-            breath_lines: Vec::new(),
+            breathed: Vec::new(),
         };
     }
-    let (segs, breath_lines) = crate::cut_breaths::apply(
-        tree,
-        project,
-        &segs,
-        &crate::ui::cut_suggest_land::inserts_of(cut),
-    );
+    let breathed = crate::cut_breaths::proposed(tree, project, &segs);
     let mut log = made.log;
     if breaths > 0 {
         log.push_str(&format!(
@@ -433,6 +429,6 @@ pub fn compute(tree: &Tree, project: &crate::project::Project, cut: &Cut) -> Com
         status: made.status,
         log,
         segs,
-        breath_lines,
+        breathed,
     }
 }
