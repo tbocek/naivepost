@@ -22,8 +22,6 @@ use naivepost::llm_request as llm;
 use naivepost::roles::{self, Job};
 use naivepost::tools;
 
-const ITEM: &str = "§09-llm-and-tools#1-request-contract";
-
 fn message(role: &str, parts: Vec<Part>) -> Message {
     Message {
         role: role.to_string(),
@@ -42,7 +40,6 @@ fn body(mode: Mode) -> serde_json::Value {
 
 #[test]
 fn sec_09_llm_and_tools_1_request_contract_s2_mode_and_sampling() {
-    assert_eq!(ITEM, "§09-llm-and-tools#1-request-contract");
     let thinking = body(Mode::Thinking);
     let execute = body(Mode::Execute);
 
@@ -116,7 +113,6 @@ fn sec_09_llm_and_tools_1_request_contract_s2_mode_and_sampling() {
 
 #[test]
 fn sec_09_llm_and_tools_1_request_contract_s2_messages_tools_stream() {
-    assert_eq!(ITEM, "§09-llm-and-tools#1-request-contract");
     // A text part and a picture: the picture travels as an `image_url` data URL, so the exchange page shows
     // exactly what the model saw. checks::base64's spelling is the one used.
     let url = llm::data_url(&checks::red_square_png(), "image/png");
@@ -215,7 +211,6 @@ fn sec_09_llm_and_tools_1_request_contract_s2_messages_tools_stream() {
 
 #[test]
 fn sec_09_llm_and_tools_1_request_contract_s3_parse_reply() {
-    assert_eq!(ITEM, "§09-llm-and-tools#1-request-contract");
     let reply = json!({
         "choices": [{
             "message": {
@@ -272,7 +267,6 @@ fn sec_09_llm_and_tools_1_request_contract_s3_parse_reply() {
 
 #[test]
 fn sec_09_llm_and_tools_1_request_contract_s3_streaming() {
-    assert_eq!(ITEM, "§09-llm-and-tools#1-request-contract");
     // Streaming only when the response is text/event-stream — a prefix match, because a server may append a charset.
     assert!(llm::is_event_stream("text/event-stream"));
     assert!(llm::is_event_stream("text/event-stream; charset=utf-8"));

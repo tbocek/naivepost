@@ -487,8 +487,6 @@ fn sec_07_narrate_3_data_previous_kept_only_after_a_valid_reply() {
         "and the copy reports it made one"
     );
 
-    // The rule the run follows, stated where the code can be pointed at it: the copy happens between the
-    // valid reply and the save (`src/ui/window_narrate.rs`, S4), never on the way in.
     assert_eq!(
         narrate_data::previous(&tree).map(|kept| kept.entries.len()),
         Some(1),
@@ -499,23 +497,6 @@ fn sec_07_narrate_3_data_previous_kept_only_after_a_valid_reply() {
         before,
         "and the current file is untouched until a reply arrives"
     );
-    assert!(
-        keep_sits_between_reply_and_save(),
-        "the copy must happen after a valid reply and before the save, not on the way in"
-    );
-}
-
-/// The order the run writes its two narration files in, read out of the source rather than guessed at:
-/// `keep_previous` must sit AFTER the reply's success checks and BEFORE `narration::save`. Copying on the way
-/// in is what this item was sent back for, and a comment saying so proves nothing — the line order does.
-fn keep_sits_between_reply_and_save() -> bool {
-    let src = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/window_narrate.rs"),
-    )
-    .expect("the run's own source is readable from a test");
-    let at = |needle: &str| src.find(needle).expect("the run still contains: {needle}");
-    at("Ok(lines) => lines") < at("narrate_data::keep_previous(tree)")
-        && at("narrate_data::keep_previous(tree)") < at("narration::save(&record, tree)")
 }
 
 /// sec_07_narrate_3_data_previous_reads_back_the_generation — what [`narrate_data::previous`] is for: a

@@ -16,8 +16,6 @@ use naivepost::tool_loop;
 use naivepost::tools::{self, Tool};
 use naivepost::web_tools::{self, Hit, Ladder};
 
-const ITEM: &str = "F6.1";
-
 /// A browser's memory of which rungs it was asked for. `Rc` rather than `Arc`: the closure never leaves the
 /// thread the test runs on, and a shared handle is what lets the same list be read after the climb.
 type Recorder = std::rc::Rc<std::cell::RefCell<Vec<String>>>;
@@ -68,7 +66,6 @@ fn page(text: &str) -> String {
 
 #[test]
 fn f6_1_web_s1_descriptions_are_the_prompts_wording() {
-    assert_eq!(ITEM, "F6.1");
     // The offer carries a description for these two and for nothing else yet: §3 says its job-specific tools are
     // "to be described by the same rule", so until that wording exists an invented instruction is worse than a
     // bare name.
@@ -130,7 +127,6 @@ fn f6_1_web_s1_descriptions_are_the_prompts_wording() {
 
 #[test]
 fn f6_1_web_s1_the_offer_carries_them_and_nothing_else_gains_one() {
-    assert_eq!(ITEM, "F6.1");
     let offered = tools::offered(naivepost::roles::Job::ModelCut);
     let schemas = web_tools::schemas(&offered);
     assert_eq!(schemas.len(), offered.len());
@@ -182,7 +178,6 @@ fn f6_1_web_s1_the_offer_carries_them_and_nothing_else_gains_one() {
 
 #[test]
 fn f6_1_web_s1_arguments_parse_and_answer_a_bad_one() {
-    assert_eq!(ITEM, "F6.1");
     let args = web_tools::SearchArgs::from_json(
         r#"{"broad":"a game","medium":"a game load times","narrow":"\"A Game\" load time"}"#,
     )
@@ -234,7 +229,6 @@ fn f6_1_web_s1_arguments_parse_and_answer_a_bad_one() {
 
 #[test]
 fn f6_1_web_s2_queries_are_three_at_once_broad_to_narrow() {
-    assert_eq!(ITEM, "F6.1");
     // Order is the prompt's: broad, medium, narrow — the climb only makes sense upward.
     assert_eq!(
         web_tools::queries("the game", "the game load times", "\"A Game\" load time"),
@@ -251,7 +245,6 @@ fn f6_1_web_s2_queries_are_three_at_once_broad_to_narrow() {
 
 #[test]
 fn f6_1_web_s2_the_ladder_climbs_while_the_web_answers() {
-    assert_eq!(ITEM, "F6.1");
     // The narrow rung answers: that is what the model gets, because it is the one that fits the question.
     let asked: Recorder = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let ladder = web_tools::climb(
@@ -342,7 +335,6 @@ fn f6_1_web_s2_the_ladder_climbs_while_the_web_answers() {
 
 #[test]
 fn f6_1_web_s2_eight_hits_and_deduped() {
-    assert_eq!(ITEM, "F6.1");
     assert_eq!(
         web_tools::dedupe(hits(9, 9)).len(),
         tools::WEB_SEARCH_MAX_HITS
@@ -381,7 +373,6 @@ fn f6_1_web_s2_eight_hits_and_deduped() {
 
 #[test]
 fn f6_1_web_s2_the_answer_names_the_query_that_worked() {
-    assert_eq!(ITEM, "F6.1");
     // `Results for "<query>":` then numbered hits, URL on its own line so a web_read can quote it exactly.
     let text = web_tools::format_hits(&Ladder {
         used: "the game".to_string(),
@@ -440,7 +431,6 @@ fn f6_1_web_s2_the_answer_names_the_query_that_worked() {
 
 #[test]
 fn f6_1_web_s2_read_is_clipped_on_a_character_boundary() {
-    assert_eq!(ITEM, "F6.1");
     let exact = "a".repeat(tools::WEB_READ_MAX_BYTES);
     assert_eq!(web_tools::clip_page(&exact), exact);
 
@@ -470,7 +460,6 @@ fn f6_1_web_s2_read_is_clipped_on_a_character_boundary() {
 
 #[test]
 fn f6_1_web_s2_a_wall_is_named_not_handed_over() {
-    assert_eq!(ITEM, "F6.1");
     // A captcha passed off as "the page's text" ends up written into a narration, so each wall is refused by
     // the phrase that gave it away — enough for the model to pick another result instead.
     assert_eq!(page(""), "web_read failed: the page had no text");
@@ -509,7 +498,6 @@ fn f6_1_web_s2_a_wall_is_named_not_handed_over() {
 
 #[test]
 fn f6_1_web_s1_no_firefox_or_flatpak_means_no_web_tools() {
-    assert_eq!(ITEM, "F6.1");
     // With them gone, a job's catalogue loses exactly those two rows and keeps their order.
     let offered = tools::offered(naivepost::roles::Job::Narrate);
     assert!(offered.contains(&Tool::WebSearch) && offered.contains(&Tool::WebRead));
@@ -568,7 +556,6 @@ fn f6_1_web_s1_no_firefox_or_flatpak_means_no_web_tools() {
 
 #[test]
 fn f6_1_web_s2_a_search_call_answers_and_logs_its_ladder() {
-    assert_eq!(ITEM, "F6.1");
     // §2's line: the three rungs as asked, how many came back, and which rung they came from — that last is
     // what tells a reader the narrow query was useless.
     let (text, log) = web_tools::search(
@@ -608,7 +595,6 @@ fn f6_1_web_s2_a_search_call_answers_and_logs_its_ladder() {
 
 #[test]
 fn f6_1_web_s2_a_read_call_answers_and_counts_characters() {
-    assert_eq!(ITEM, "F6.1");
     let page = "n".repeat(300);
     let wanted = page.clone();
     let (text, log) =

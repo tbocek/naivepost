@@ -20,8 +20,6 @@ use naivepost::produce_render;
 use naivepost::produce_stamp as stamp;
 use naivepost::project::{self, Codec, Container, Preset, Produce, Subtitles};
 
-const ITEM: &str = "F5.3";
-
 fn temp_root(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("np-f53-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -192,7 +190,6 @@ fn changed(before: &Case, after: &Case) -> Vec<&'static str> {
 
 #[test]
 fn f5_3_s1_every_encoder_setting_moves_the_hash() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
     // P.policy.gameVolume (0.22) is one of the hashed settings, so it is flipped here like the rest.
     assert!((base.settings.game_volume - 0.22).abs() < 1e-9);
@@ -237,7 +234,6 @@ fn f5_3_s1_every_encoder_setting_moves_the_hash() {
 
 #[test]
 fn f5_3_s2_the_output_path_is_not_in_it() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
     // §A fixes the file as `produce/final.<container>`, so there is no path to hash: two runs of the same
     // state agree however the result is later renamed or moved by hand.
@@ -264,7 +260,6 @@ fn f5_3_s2_the_output_path_is_not_in_it() {
 
 #[test]
 fn f5_3_s3_a_moved_or_edited_segment_moves_the_hash() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
     let edits: Vec<Flip<Seg>> = vec![
         ("start", |s| s.s = 1.0),
@@ -324,7 +319,6 @@ fn f5_3_s3_a_moved_or_edited_segment_moves_the_hash() {
 
 #[test]
 fn f5_3_s4_lines_bounds_text_wav_size_and_mtime() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
 
     // The wav grew: the line was re-spoken and said something longer.
@@ -370,7 +364,6 @@ fn f5_3_s4_lines_bounds_text_wav_size_and_mtime() {
 
 #[test]
 fn f5_3_s5_sources_path_size_and_mtime() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
 
     // A re-recorded or replaced recording moves the hash even though every segment still points at the same
@@ -401,7 +394,6 @@ fn f5_3_s5_sources_path_size_and_mtime() {
 
 #[test]
 fn f5_3_s6_aspect_voice_and_the_narration_flag() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
 
     let mut wider = base.clone();
@@ -429,7 +421,6 @@ fn f5_3_s6_aspect_voice_and_the_narration_flag() {
 
 #[test]
 fn f5_3_s7_the_stamp_lives_beside_the_video_named_after_its_stem() {
-    assert_eq!(ITEM, "F5.3");
     let root = temp_root("s7");
     let tree = Tree::new(root.join("demo.naivepost")).unwrap();
 
@@ -454,7 +445,6 @@ fn f5_3_s7_the_stamp_lives_beside_the_video_named_after_its_stem() {
 
 #[test]
 fn f5_3_s8_the_same_hash_skips_the_encode() {
-    assert_eq!(ITEM, "F5.3");
     let root = temp_root("s8");
     let tree = Tree::new(root.join("demo.naivepost")).unwrap();
     let base = Case::new();
@@ -500,7 +490,6 @@ fn f5_3_s8_the_same_hash_skips_the_encode() {
 
 #[test]
 fn f5_3_s9_encode_then_write_the_new_stamp() {
-    assert_eq!(ITEM, "F5.3");
     let root = temp_root("s9");
     let tree = Tree::new(root.join("demo.naivepost")).unwrap();
     let base = Case::new();
@@ -555,7 +544,6 @@ fn f5_3_s9_encode_then_write_the_new_stamp() {
 
 #[test]
 fn f5_3_s11_the_stamp_is_ten_named_parts_not_one_blob() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
     let parts = base.parts();
     let names: Vec<&str> = parts.iter().map(|(name, _)| *name).collect();
@@ -654,7 +642,6 @@ fn gain_fx() -> naivepost::cut::Fx {
 
 #[test]
 fn f5_3_s12_adding_a_zoom_moves_the_hash_and_names_effects() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
     // Nothing on the lane is a change: the unchanged state still claims nothing about effects.
     assert!(base.fx.is_empty());
@@ -710,7 +697,6 @@ fn f5_3_s12_adding_a_zoom_moves_the_hash_and_names_effects() {
 
 #[test]
 fn f5_3_s14_a_different_footage_shape_moves_the_hash_and_names_frame() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
     assert_eq!(base.shape, (1920, 1080));
 
@@ -744,7 +730,6 @@ fn f5_3_s14_a_different_footage_shape_moves_the_hash_and_names_frame() {
 
 #[test]
 fn f5_3_s12_an_unchanged_state_still_skips_the_encode() {
-    assert_eq!(ITEM, "F5.3");
     // The three new groups must not make every press look stale: two identical states hash alike, so the
     // gate's skip path survives them.
     let before = Case::new();

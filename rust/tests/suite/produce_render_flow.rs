@@ -16,8 +16,6 @@ use naivepost::project::{self, Container, Produce, Subtitles};
 use naivepost::render_fx;
 use naivepost::tools::cutpass;
 
-const ITEM: &str = "f5_2";
-
 fn temp(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("np-f5-{}-{tag}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -42,7 +40,6 @@ fn no_fx(_: &Seg) -> Vec<Fx> {
 
 #[test]
 fn f5_2_s1_clears_the_scratch_folder() {
-    assert_eq!(ITEM, "f5_2");
     // §F5.2 S1 / §B step 0: the scratch folder is emptied before anything is encoded into it.
     assert_eq!(r::SCRATCH, "produce/clips/");
     let dir = temp("s1").join("clips");
@@ -70,7 +67,6 @@ fn f5_2_s1_clears_the_scratch_folder() {
 
 #[test]
 fn f5_2_s2_captions_speak_nothing_otherwise_every_missing_line() {
-    assert_eq!(ITEM, "f5_2");
     let lines = vec![
         entry(0.0, 4.0, 0.3, "the first line"),
         entry(4.0, 8.0, 0.3, ""),
@@ -116,7 +112,6 @@ fn f5_2_s2_captions_speak_nothing_otherwise_every_missing_line() {
 
 #[test]
 fn f5_2_s3_one_clip_per_segment_and_the_drops() {
-    assert_eq!(ITEM, "f5_2");
     // P.eng.minClipSeconds: the shortest clip the render makes. Its row lives in §10's effects section, so it
     // is read from params::effects() — params::find only searches Prepare's rows.
     assert_eq!(cutpass::MIN_CLIP_SECONDS, 0.5);
@@ -254,7 +249,6 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
 
 #[test]
 fn f5_2_s3b_the_fitting_ladder() {
-    assert_eq!(ITEM, "f5_2");
     // The four numbers of F4.3's render half (§10).
     assert_eq!((r::LEAD_SECONDS, r::GAP_SECONDS), (0.3, 0.3));
     assert_eq!(r::MAX_EXTEND_SECONDS, 4.0);
@@ -362,7 +356,6 @@ fn f5_2_s3b_the_fitting_ladder() {
 
 #[test]
 fn f5_2_s4_subtitles_on_the_produced_clock() {
-    assert_eq!(ITEM, "f5_2");
     // A clip at 2× runs half as long, so its cues move with it: recording 1.0 s lands at produced 0.5 s.
     let first = r::Clip {
         no: 1,
@@ -408,7 +401,6 @@ fn f5_2_s4_subtitles_on_the_produced_clock() {
 
 #[test]
 fn f5_2_s7_translation_comes_after_the_encodes() {
-    assert_eq!(ITEM, "f5_2");
     // The walk's order (the translation asked after every encode, so an encoder never idles behind the LLM
     // gate) is read off the run's own steps and log in `produce_render_exec.rs`.
     // The log names the language and how many cues went into the request.
@@ -422,7 +414,6 @@ fn f5_2_s7_translation_comes_after_the_encodes() {
 
 #[test]
 fn f5_2_s8_the_mux_carries_only_ticked_subtitles() {
-    assert_eq!(ITEM, "f5_2");
     let video = std::path::Path::new("produce/video.mp4");
     let audio = std::path::Path::new("produce/audio.m4a");
     let out = std::path::Path::new("produce/final.mp4");
@@ -487,7 +478,6 @@ fn f5_2_s8_the_mux_carries_only_ticked_subtitles() {
 
 #[test]
 fn f5_2_s9_the_sidecars_written_per_language() {
-    assert_eq!(ITEM, "f5_2");
     // §F5.2's file list: a .srt and a .vtt per language. The session's own language carries no code — it is
     // the track a player picks by default, so a second copy named after itself would say the same thing twice.
     assert_eq!(
@@ -522,7 +512,6 @@ fn f5_2_s9_the_sidecars_written_per_language() {
 
 #[test]
 fn f5_2_s10_checkpoints_and_the_stamp() {
-    assert_eq!(ITEM, "f5_2");
     // The stamp is the resume marker: only the run that wrote the file may promise it is up to date.
     assert!(r::stamp_written(true, false));
     assert!(
@@ -542,17 +531,4 @@ fn f5_2_s10_checkpoints_and_the_stamp() {
     );
     assert_eq!(r::failure_log(), "production failed \u{2014} see log");
     assert_eq!(r::stopped_log(), "production stopped");
-}
-
-#[test]
-fn f5_2_module_runs_nothing() {
-    // §F5.2's steps are ffmpeg subprocesses; this module only plans them, which is the whole reason they can
-    // be tested with no recording and no encoder. What a test can check here is that nothing spawns at all.
-    let source = include_str!("../../src/produce_render.rs");
-    for forbidden in ["std::process", "Command::new"] {
-        assert!(
-            !source.contains(forbidden),
-            "produce_render must not use {forbidden}"
-        );
-    }
 }

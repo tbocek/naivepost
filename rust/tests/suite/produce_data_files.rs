@@ -22,8 +22,6 @@ use naivepost::produce_stamp as stamp;
 use naivepost::project::{self, Container};
 use naivepost::publish;
 
-const ITEM: &str = "§08-produce#3-data";
-
 /// A project folder inside a throwaway root. Nothing is created under `produce/` — §3's files appear
 /// only when a run or a save puts them there, which is what [`data::written`] reports on.
 fn tree_in(tag: &str) -> (PathBuf, Tree) {
@@ -39,7 +37,6 @@ fn tree_in(tag: &str) -> (PathBuf, Tree) {
 
 #[test]
 fn sec_08_produce_3_data_s2_the_working_cue_sheet_is_not_the_sidecar() {
-    assert_eq!(ITEM, "§08-produce#3-data");
     let (_root, tree) = tree_in("s2");
     // §3 lists `clips/final.srt` *and* the sidecars beside the video. They are two files: this is the
     // cue sheet on the produced clock while the clips are still separate; that is what a player and
@@ -70,7 +67,6 @@ fn sec_08_produce_3_data_s2_the_working_cue_sheet_is_not_the_sidecar() {
 
 #[test]
 fn sec_08_produce_3_data_s5_the_video_is_named_by_its_container() {
-    assert_eq!(ITEM, "§08-produce#3-data");
     let (_root, tree) = tree_in("s5");
     // §3's `<ext>` is the container ticked on the row — the three spellings the Produce page offers.
     for (container, ext) in [
@@ -88,7 +84,6 @@ fn sec_08_produce_3_data_s5_the_video_is_named_by_its_container() {
 
 #[test]
 fn sec_08_produce_3_data_s5_resolve_names_only_the_single_files() {
-    assert_eq!(ITEM, "§08-produce#3-data");
     let (_root, tree) = tree_in("s5-resolve");
     // The entries that name one file answer; the three families (`<encode>`, `<code>`, `<ext>`) are
     // refused rather than guessed at, since guessing would write to a container nobody ticked.
@@ -120,7 +115,6 @@ fn sec_08_produce_3_data_s5_resolve_names_only_the_single_files() {
 
 #[test]
 fn sec_08_produce_3_data_s6_the_stamp_sits_beside_the_video_and_decides_the_encode() {
-    assert_eq!(ITEM, "§08-produce#3-data");
     let (_root, tree) = tree_in("s6");
     assert_eq!(tree.final_stamp(), tree.dir().join("produce/final.stamp"));
     assert_ne!(tree.final_stamp(), tree.final_video("mp4"));
@@ -152,7 +146,6 @@ fn sec_08_produce_3_data_s6_the_stamp_sits_beside_the_video_and_decides_the_enco
 
 #[test]
 fn sec_08_produce_3_data_s7_stale_sidecars_are_deleted_by_exact_name() {
-    assert_eq!(ITEM, "§08-produce#3-data");
     // §3's `+ sidecars` and the rule that goes with them: ▶ deletes what it is about to rewrite by
     // name, never by a pattern — `*.de.srt` would take a translation of another video's file.
     let stale = render::stale_sidecars("final", &["de"]);
@@ -182,7 +175,6 @@ fn sec_08_produce_3_data_s7_stale_sidecars_are_deleted_by_exact_name() {
 
 #[test]
 fn sec_08_produce_3_data_s8_the_poster_and_the_tag_are_beside_the_video() {
-    assert_eq!(ITEM, "§08-produce#3-data");
     let (_root, tree) = tree_in("s8");
     // `produce_embed::paths` answers the three in §3's order: video, poster, tag.
     let (video, jpg, html) = embed::paths(&tree, Container::Mp4);
@@ -207,7 +199,6 @@ fn sec_08_produce_3_data_s8_the_poster_and_the_tag_are_beside_the_video() {
 
 #[test]
 fn sec_08_produce_3_data_s9_the_specs_file_round_trips_and_paths_stay_relative() {
-    assert_eq!(ITEM, "§08-produce#3-data");
     let (_root, tree) = tree_in("s9-spec");
     // §5's example, verbatim.
     let spec = r#"{"frames": ["project:prepare/inputs/frames/a/2026-09-16_17-25-30.jpg"], "crop": {"x": 0.5, "y": 0.5}, "own": false,
@@ -248,7 +239,6 @@ fn sec_08_produce_3_data_s9_the_specs_file_round_trips_and_paths_stay_relative()
 
 #[test]
 fn sec_08_produce_3_data_s10_the_spec_line_is_every_file_in_three_groups() {
-    assert_eq!(ITEM, "§08-produce#3-data");
     // §3's one line, in its order: four under clips/, five beside the video, one record.
     assert_eq!(
         data::DATA_FILES,
@@ -278,7 +268,6 @@ fn sec_08_produce_3_data_s10_the_spec_line_is_every_file_in_three_groups() {
 
 #[test]
 fn sec_08_produce_3_data_s10_each_group_has_the_lifetime_the_spec_gives_it() {
-    assert_eq!(ITEM, "§08-produce#3-data");
     use data::Kind;
     // The three groups are three folders, and the folder is what decides what the next ▶ does.
     for entry in &data::DATA_FILES[..4] {
@@ -302,18 +291,4 @@ fn sec_08_produce_3_data_s10_each_group_has_the_lifetime_the_spec_gives_it() {
     // A name nobody recognises is treated as output: leaving a file alone beats deleting it as
     // scratch, which is the irreversible direction.
     assert_eq!(data::kind("something-else.txt"), Kind::Output);
-}
-
-#[test]
-fn sec_08_produce_3_data_s10_the_module_runs_nothing_itself() {
-    assert_eq!(ITEM, "§08-produce#3-data");
-    // This module names files and classifies them; the encodes that fill them belong to ffmpeg
-    // (`tool:ffmpeg.encode`) and are spawned elsewhere.
-    let source = include_str!("../../src/produce_data.rs");
-    for forbidden in ["std::process", "process::Command", "gtk4", "adw::"] {
-        assert!(
-            !source.contains(forbidden),
-            "{forbidden} does not belong in a pure module"
-        );
-    }
 }

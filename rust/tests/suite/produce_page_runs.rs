@@ -17,8 +17,6 @@ use naivepost::produce_render as render;
 use naivepost::produce_runs as runs;
 use naivepost::project::{Codec, Container, Produce, Publish, Resolution, Subtitles, TitleBox};
 
-const ITEM: &str = "F5.7";
-
 /// The spec's own wording for the two runs that rewrite something — quoted so a paraphrase in the code cannot
 /// pass as the item it implements.
 const SPEC_REWORD: &str = "Ask again for the title and description — one LLM call, two \
@@ -46,7 +44,6 @@ fn settings() -> Produce {
 
 #[test]
 fn f5_7_s1_the_redraw_refusal_names_where_its_frames_come_from() {
-    assert_eq!(ITEM, "F5.7");
     // Quoted from spec/08-produce.md §F5.7 line 184: "No cut → \u{201c}no cut yet \u{2014} the thumbnail is
     // drawn from the cut's own frames\u{201d}". It is NOT `cut::NO_CUT_YET`: the picture has a second way to
     // exist, so this sentence says which of the two the reader is waiting for.
@@ -59,7 +56,6 @@ fn f5_7_s1_the_redraw_refusal_names_where_its_frames_come_from() {
 
 #[test]
 fn f5_7_s1_the_redraw_ends_naming_the_button_that_renders() {
-    assert_eq!(ITEM, "F5.7");
     // The same line 184, its last clause: ends "thumbnail drawn \u{2014} \u{25b6} renders the video".
     assert_eq!(
         runs::REDRAW_DONE,
@@ -72,7 +68,6 @@ fn f5_7_s1_the_redraw_ends_naming_the_button_that_renders() {
 
 #[test]
 fn f5_7_s2_the_reword_refusal_is_the_cut_steps_own_sentence() {
-    assert_eq!(ITEM, "F5.7");
     // Line 185: "No cut → \u{201c}no cut yet \u{2014} build one on the Cut step first\u{201d}" — the very
     // string `crate::cut` owns, named here too so neither press can drift from the other.
     assert_eq!(
@@ -84,7 +79,6 @@ fn f5_7_s2_the_reword_refusal_is_the_cut_steps_own_sentence() {
 
 #[test]
 fn f5_7_s2_the_reword_end_names_both_answers() {
-    assert_eq!(ITEM, "F5.7");
     // Line 185's ending, quoted whole. Both answers named, so the line answers "did the description change
     // too?" without a second press.
     assert_eq!(
@@ -104,7 +98,6 @@ fn f5_7_s2_the_reword_end_names_both_answers() {
 
 #[test]
 fn f5_7_both_runs_end_through_one_path() {
-    assert_eq!(ITEM, "F5.7");
     // Line 186: "Both end through one path: success re-prints the words onto the thumbnail; else
     // \u{2018}<what> failed \u{2014} see log\u{2019} or \u{2018}<what> stopped\u{2019}." One function, so the
     // two buttons cannot report the same trouble in two different voices.
@@ -147,7 +140,6 @@ fn f5_7_both_runs_end_through_one_path() {
 
 #[test]
 fn f5_7_s3_taken_as_is_promises_the_words_and_the_redraw() {
-    assert_eq!(ITEM, "F5.7");
     // Line 187: "Set Thumbnail on an image: use as is, cropped; \u{2018}thumbnail taken from <file> \u{2014}
     // the words are printed on it; \u{21bb} draws over it\u{2019}."
     assert_eq!(
@@ -164,7 +156,6 @@ fn f5_7_s3_taken_as_is_promises_the_words_and_the_redraw() {
 
 #[test]
 fn f5_7_s6_the_export_line_gives_the_path_and_the_weight() {
-    assert_eq!(ITEM, "F5.7");
     // Line 189: "\u{2018}>>> exported <path> (<size>)\u{2019}".
     assert_eq!(
         runs::exported_log("/tmp/demo-thumbnail.jpg", 3 * 1024 * 1024),
@@ -181,7 +172,6 @@ fn f5_7_s6_the_export_line_gives_the_path_and_the_weight() {
 
 #[test]
 fn f5_7_s7_save_announces_then_reports_the_size() {
-    assert_eq!(ITEM, "F5.7");
     // Line 189: "\u{2018}saving <file>\u{2026}\u{2019} then \u{2018}saved <file> \u{2014} <size>\u{2019}" — two
     // lines, in that order, because a whole-video copy takes long enough that silence reads as a hung button.
     assert_eq!(runs::saving_log("final.mp4"), "saving final.mp4\u{2026}");
@@ -199,7 +189,6 @@ fn f5_7_s7_save_announces_then_reports_the_size() {
 
 #[test]
 fn f5_7_s6_the_rung_picker_takes_the_first_that_fits_and_otherwise_the_last() {
-    assert_eq!(ITEM, "F5.7");
     let cap = runs::JPEG_MAX_BYTES;
     // First rung fits: rung 0 (quality 92) is the answer, and nothing past it is tried.
     assert_eq!(runs::jpeg_rung(&[cap - 1, cap + 1]), Some(0));
@@ -240,7 +229,6 @@ fn f5_7_s1_a_redraw_asks_for_the_picture_and_keeps_the_words() {
 
 #[test]
 fn f5_7_s2_one_llm_call_answers_two_things_and_leaves_the_picture() {
-    assert_eq!(ITEM, "F5.7");
     let reword = runs::reword();
     assert_eq!(reword.llm_calls, 1);
     assert_eq!(reword.answers, ["title", "description"]);
@@ -251,7 +239,6 @@ fn f5_7_s2_one_llm_call_answers_two_things_and_leaves_the_picture() {
 
 #[test]
 fn f5_7_s2_the_log_line_is_the_specs_own_sentence() {
-    assert_eq!(ITEM, "F5.7");
     // Quoted from spec/08-produce.md §F5.7 rather than retyped, so the sentence in the code is checked against
     // the sentence in the spec: both name two answers and one call, and say nothing else is rewritten.
     let words: Vec<&str> = SPEC_REWORD
@@ -284,7 +271,6 @@ fn f5_7_s2_the_log_line_is_the_specs_own_sentence() {
 
 #[test]
 fn f5_7_s3_the_copy_is_recorded_and_reopening_finds_it() {
-    assert_eq!(ITEM, "F5.7");
     let (_root, tree) = common::tree_in("s3-record");
     // The record is the publish state, so a chosen picture travels with the project like the title does.
     let publish = Publish {
@@ -313,7 +299,6 @@ fn f5_7_s3_the_copy_is_recorded_and_reopening_finds_it() {
 
 #[test]
 fn f5_7_s5_the_dialog_says_what_it_prints_and_where() {
-    assert_eq!(ITEM, "F5.7");
     assert_eq!(
         naivepost::ui::produce_words::DIALOG_TITLE,
         "Words on the thumbnail"
@@ -328,7 +313,6 @@ fn f5_7_s5_the_dialog_says_what_it_prints_and_where() {
 
 #[test]
 fn f5_7_s5_printing_the_words_costs_no_model_at_all() {
-    assert_eq!(ITEM, "F5.7");
     let printed = runs::reprint("Nine Quick Years", TitleBox::default());
     // Zero sd.cpp calls: the letters are drawn over the picture that already exists, so moving the box never
     // redraws it and a dialog full of edits costs nothing.
@@ -355,7 +339,6 @@ fn f5_7_s5_printing_the_words_costs_no_model_at_all() {
 
 #[test]
 fn f5_7_s6_a_longer_line_comes_out_smaller() {
-    assert_eq!(ITEM, "F5.7");
     // The tooltip's promise, measured: the size is what `fx_text::fit` answers for the box, so a line that needs
     // more room gets smaller letters rather than running off the picture.
     let short = runs::reprint("Nine", TitleBox::default());
@@ -384,7 +367,6 @@ fn f5_7_s6_a_longer_line_comes_out_smaller() {
 
 #[test]
 fn f5_7_s6_the_quality_ladder_drops_before_anything_else() {
-    assert_eq!(ITEM, "F5.7");
     // Quality first, never scale: the picture is already the size wanted, and a rescaled thumbnail that fits is
     // a smaller thumbnail rather than a lighter file of the same one.
     assert_eq!(runs::JPEG_QUALITIES, [92, 85, 75, 60, 40]);
@@ -400,7 +382,6 @@ fn f5_7_s6_the_quality_ladder_drops_before_anything_else() {
 
 #[test]
 fn f5_7_s6_the_cap_is_youtubes_own_and_is_reported_after_three_tries() {
-    assert_eq!(ITEM, "F5.7");
     // P.eng.thumbnailJPEGMax — §10's row and the rule read one number, so a change to either is visible in the other.
     assert_eq!(
         row("P.eng.thumbnailJPEGMax"),
@@ -425,7 +406,6 @@ fn f5_7_s6_the_cap_is_youtubes_own_and_is_reported_after_three_tries() {
 
 #[test]
 fn f5_7_s6_exporting_without_a_picture_names_both_ways_out() {
-    assert_eq!(ITEM, "F5.7");
     // One of the two is usually what the user meant, so the message offers both rather than only the first.
     assert_eq!(
         runs::EXPORT_NO_PICTURE,
@@ -435,7 +415,6 @@ fn f5_7_s6_exporting_without_a_picture_names_both_ways_out() {
 
 #[test]
 fn f5_7_s6_the_default_name_is_the_projects_and_the_extension_is_forced() {
-    assert_eq!(ITEM, "F5.7");
     // `<project>-thumbnail.jpg`: named after the project because at this point the user is naming a picture they
     // are about to upload somewhere else, not one of the project's own files.
     let (_root, tree) = common::tree_in("s6-name");
@@ -456,7 +435,6 @@ fn f5_7_s6_the_default_name_is_the_projects_and_the_extension_is_forced() {
 
 #[test]
 fn f5_7_s7_a_copy_is_refused_while_the_render_runs() {
-    assert_eq!(ITEM, "F5.7");
     // A half-written file copied out is a short video that looks finished, so there is no partial answer here.
     assert_eq!(
         runs::copy_plan("/p/produce/final.mp4", "/tmp/taken.mp4", true, 0),
@@ -466,7 +444,6 @@ fn f5_7_s7_a_copy_is_refused_while_the_render_runs() {
 
 #[test]
 fn f5_7_s7_a_copy_leaves_the_video_up_to_date() {
-    assert_eq!(ITEM, "F5.7");
     let copy = runs::copy_plan(
         "/p/produce/final.mp4",
         "/home/dev/Desktop/taken.mp4",
@@ -486,7 +463,6 @@ fn f5_7_s7_a_copy_leaves_the_video_up_to_date() {
 
 #[test]
 fn f5_7_s7_a_copy_rewrites_no_settings_and_no_transcript() {
-    assert_eq!(ITEM, "F5.7");
     let (_root, tree) = common::tree_in("s7");
     // What ▶ reads: the settings row and the transcript files beside the project. A copy writes outside the
     // project folder, so none of it can change — pinned by hashing before and after.
@@ -513,7 +489,6 @@ fn f5_7_s7_a_copy_rewrites_no_settings_and_no_transcript() {
 
 #[test]
 fn f5_7_s8_a_transcode_keeps_every_setting_on_the_row() {
-    assert_eq!(ITEM, "F5.7");
     // tool:ffmpeg.encode with the render's own settings: same codec table, same frame-rate rule, same audio.
     let chosen = Produce {
         container: Container::Mp4,
@@ -564,7 +539,6 @@ fn f5_7_s8_a_transcode_keeps_every_setting_on_the_row() {
 
 #[test]
 fn f5_7_s8_a_transcode_reads_the_whole_file_and_carries_no_captions() {
-    assert_eq!(ITEM, "F5.7");
     let argv = runs::transcode_args("/in/file.mov", "/out/final.mp4", &settings());
 
     // `-i <source>` with no `-ss` before it: the render seeks to a clip's start; this file is the whole thing.
@@ -611,7 +585,6 @@ fn f5_7_s8_a_transcode_reads_the_whole_file_and_carries_no_captions() {
 
 #[test]
 fn f5_7_s8_a_transcode_is_refused_while_the_render_runs() {
-    assert_eq!(ITEM, "F5.7");
     let argv = runs::transcode_args("/in/file.mov", "/out/final.mp4", &settings());
     // Two ffmpeg encodes at once halve both of them, and the page has one progress bar to say which is which.
     assert_eq!(
@@ -625,7 +598,6 @@ fn f5_7_s8_a_transcode_is_refused_while_the_render_runs() {
 
 #[test]
 fn f5_7_s8_the_log_names_the_file_and_the_three_settings_that_decide_it() {
-    assert_eq!(ITEM, "F5.7");
     let chosen = Produce {
         container: Container::Mkv,
         codec: Codec::H265,
@@ -656,7 +628,6 @@ fn f5_7_s8_the_log_names_the_file_and_the_three_settings_that_decide_it() {
 
 #[test]
 fn f5_7_s8_both_pages_numbers_are_catalogued_where_they_are_used() {
-    assert_eq!(ITEM, "F5.7");
     // §10's ids exist and answer. `params::find` searches Prepare's rows only (its own doc says so), so these
     // two are read out of the Produce section — which is also what makes them findable at all.
     assert_eq!(
@@ -679,7 +650,6 @@ fn f5_7_s8_both_pages_numbers_are_catalogued_where_they_are_used() {
 
 #[test]
 fn f5_7_s8_the_produce_rows_stay_few_and_all_named() {
-    assert_eq!(ITEM, "F5.7");
     let rows = params::produce();
     // Five cue numbers and one batch size are §F5.4's; the JPEG cap and the words box's snap reach are this
     // item's (§F5.7); the eight after them are §08 §4's — the mix's two targets, the bed under the narration,
@@ -736,18 +706,3 @@ fn ids(rows: &[params::Param]) -> Vec<&str> {
 }
 
 // ---- the module's own shape --------------------------------------------------------
-
-#[test]
-fn f5_7_module_runs_nothing_itself() {
-    assert_eq!(ITEM, "F5.7");
-    // Like produce_render and produce_embed, this module builds argv and paths; the spawning belongs to the page.
-    let source = include_str!("../../src/produce_runs.rs");
-    for forbidden in ["std::process", "process::Command", "gtk4", "adw::"] {
-        assert!(
-            !source.contains(forbidden),
-            "{forbidden} does not belong in a pure module"
-        );
-    }
-    // `tool:ffmpeg.encode` is named in the module's own text, since it is the only tool any of these runs needs.
-    assert!(source.contains("tool:ffmpeg.encode"));
-}

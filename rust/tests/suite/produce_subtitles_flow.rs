@@ -22,8 +22,6 @@ use naivepost::produce_render as render;
 use naivepost::produce_subtitles as subs;
 use naivepost::project::{Produce, Publish, Source};
 
-const ITEM: &str = "f5_4";
-
 /// An insert segment: `ins` names an asset, which is what makes the clip not-footage downstream.
 fn insert_seg(s: f64, e: f64, asset: &str) -> Seg {
     Seg {
@@ -145,7 +143,6 @@ fn sheet(plan: &exec::Plan) -> Vec<subs::Cue> {
 
 #[test]
 fn f5_4_s1_a_footage_clip_with_no_narration_is_captioned_from_its_words() {
-    assert_eq!(ITEM, "f5_4");
     // No narration line anywhere: the clip's own speech is what lands on the sheet, which is the branch
     // that had no caller at all before this round.
     let (_, plan) = planned(
@@ -240,7 +237,6 @@ fn f5_4_s1_a_clips_own_words_are_timed_from_the_clip_on_the_videos_clock() {
 
 #[test]
 fn f5_4_s1_an_insert_contributes_no_cues() {
-    assert_eq!(ITEM, "f5_4");
     // An inserted sound or picture says nothing the words of the session said: even with words offered,
     // the clip contributes nothing.
     let (_, plan) = planned(
@@ -273,7 +269,6 @@ fn f5_4_s1_an_insert_contributes_no_cues() {
 
 #[test]
 fn f5_4_s1_narration_lines_beat_the_clips_own_speech_through_the_plan() {
-    assert_eq!(ITEM, "f5_4");
     // Both are offered: the line wins, because §F5.4's first question is about lines, not about the clip.
     // A wiring bug that asked the other order would put the raw words on screen over the spoken narration.
     let (_, plan) = planned(
@@ -301,7 +296,6 @@ fn f5_4_s1_narration_lines_beat_the_clips_own_speech_through_the_plan() {
 
 #[test]
 fn f5_4_s1_a_pasted_copy_stretch_is_not_footage_either() {
-    assert_eq!(ITEM, "f5_4");
     // `copy:<s>` is footage moved elsewhere; it was captioned where it was recorded, so pasting it does
     // not caption it twice.
     let (_, plan) = planned(
@@ -324,7 +318,6 @@ fn f5_4_s1_a_pasted_copy_stretch_is_not_footage_either() {
 
 #[test]
 fn f5_4_s1_subtitlebreakseconds_row_is_what_splits_a_cue() {
-    assert_eq!(ITEM, "f5_4");
     // The cited row, read from the catalogue this build writes rather than from a second copy of the number.
     assert_eq!(row("P.policy.subtitleBreakSeconds"), "0.6");
     assert_eq!(subs::SUBBREAK_SECONDS, 0.6);
@@ -396,7 +389,6 @@ fn f5_4_s1_subtitlebreakseconds_row_is_what_splits_a_cue() {
 
 #[test]
 fn f5_4_s2_the_plan_tidies_across_clips() {
-    assert_eq!(ITEM, "f5_4");
     // Two clips whose word cues land ON TOP of each other once both are moved onto the video clock: the
     // first clip's tail overlaps the second clip's head. `tidy` runs once over the joined track (it
     // compares cues with each other), so the overlap is resolved between clips and not inside one.
@@ -484,7 +476,6 @@ fn f5_4_s2_the_plan_tidies_across_clips() {
 
 #[test]
 fn f5_4_s2_the_sheet_written_to_disk_is_the_tidied_track() {
-    assert_eq!(ITEM, "f5_4");
     // S4's file, not just the in-memory answer: `clips/final.srt` holds exactly the sheet, so the
     // subtitles the encoder is pointed at are the ones §F5.4 produced.
     let (tree, plan) = planned(
@@ -604,7 +595,6 @@ fn held_run(tree: &Tree, segs: Vec<Seg>, lines: Vec<Entry>, settings: Produce) -
 
 #[test]
 fn f5_4_s4_the_walk_writes_the_sheet_and_says_what_it_holds() {
-    assert_eq!(ITEM, "f5_4");
     // The point of the round: the live render hands its cue sheet to the file, not an empty list to nothing.
     // Two footage clips with their own speech and no narration line at all.
     let (root, tree) = common::tree_in("s4-walk-sheet");
@@ -673,7 +663,6 @@ fn f5_4_s4_the_walk_writes_the_sheet_and_says_what_it_holds() {
 
 #[test]
 fn f5_4_s4_a_run_with_nothing_to_caption_says_so_and_writes_no_sheet() {
-    assert_eq!(ITEM, "f5_4");
     // §5: "no narration and no speech → none", with the sentence naming both sources. An insert clip is the
     // smallest cut that has neither, and the video itself still finishes.
     let (root, tree) = common::tree_in("s4-walk-empty");
@@ -705,7 +694,6 @@ fn f5_4_s4_a_run_with_nothing_to_caption_says_so_and_writes_no_sheet() {
 
 #[test]
 fn f5_4_s2_the_captions_only_warning_is_said_by_the_walk() {
-    assert_eq!(ITEM, "f5_4");
     // F5.2 S2's sentence: voice "captions only" plus Subtitles "none in the video" leaves the words in the
     // file beside it ONLY, and the run says that out loud rather than letting the reader find it.
     let (root, tree) = common::tree_in("s2-captions-warn");
@@ -737,7 +725,6 @@ fn f5_4_s2_the_captions_only_warning_is_said_by_the_walk() {
 
 #[test]
 fn f5_4_s5_burned_in_lets_each_clip_down_with_its_own_cues() {
-    assert_eq!(ITEM, "f5_4");
     // "burned in" is the only answer that letters the picture, and what it letters is the CLIP's own cues
     // on the CLIP's own seconds — the encode cuts that span out of the recording and never sees the video
     // clock. A cue moved onto the video's timeline would be seconds away from every caption on it.
@@ -812,7 +799,6 @@ fn f5_4_s5_burned_in_lets_each_clip_down_with_its_own_cues() {
 
 #[test]
 fn f5_4_s5_a_track_or_sidecar_run_burns_nothing() {
-    assert_eq!(ITEM, "f5_4");
     // The other two answers carry the words elsewhere; a burned copy would say them twice on the picture.
     let (root, tree) = common::tree_in("s5-not-burned");
     let words = words(&["spoken", "here"], 0.0);
@@ -846,7 +832,6 @@ fn f5_4_s5_a_track_or_sidecar_run_burns_nothing() {
 
 #[test]
 fn f5_4_s4_stale_sidecars_go_by_exact_name_even_with_no_cues() {
-    assert_eq!(ITEM, "f5_4");
     // A run that has nothing to caption must still clear the last render's files: subtitles describing words
     // that are no longer in the video are worse than none. And the name list is §3's, never a glob.
     let (root, tree) = common::tree_in("s4-stale");
@@ -895,7 +880,6 @@ fn f5_4_s4_stale_sidecars_go_by_exact_name_even_with_no_cues() {
 
 #[test]
 fn f5_4_s7_a_ticked_language_gets_its_sidecar_written_by_the_walk() {
-    assert_eq!(ITEM, "f5_4");
     // §F5.2 S7 runs AFTER the encodes ("so the encoder never idles behind the LLM gate") and S9 writes the
     // translated files beside the video. The translation leg is the program's own seam — `Materials::translate`
     // is a function the page hands in, pointed at the LLM server in the app and at a scripted answer here —

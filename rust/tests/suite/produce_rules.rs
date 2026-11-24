@@ -22,8 +22,6 @@ use naivepost::produce_stamp as stamp;
 use naivepost::produce_subtitles as subs;
 use naivepost::project::{self, Codec, Container, Produce, Subtitles};
 
-const ITEM: &str = "§08-produce#5-rules";
-
 fn seg(s: f64, e: f64) -> Seg {
     Seg {
         s,
@@ -64,7 +62,6 @@ fn clip_with_line(at: f64) -> render::Clip {
 
 #[test]
 fn sec_08_produce_5_rules_s1_every_clip_comes_out_at_one_size_and_layout() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     // tool:ffmpeg.encode joins the clips with `-c copy`, so nothing may differ between them: not the frame
     // size, not the sample rate, not the channel layout, not whether a limiter ran.
     let clip = render::Clip {
@@ -104,7 +101,6 @@ fn sec_08_produce_5_rules_s1_every_clip_comes_out_at_one_size_and_layout() {
 
 #[test]
 fn sec_08_produce_5_rules_s1_seek_on_input_and_length_on_output() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     let out = std::path::Path::new("produce/clips/c001_ab.mp4");
     let inputs = [
         ("picture", Some("media/talk.mkv")),
@@ -194,7 +190,6 @@ fn sec_08_produce_5_rules_s1_seek_on_input_and_length_on_output() {
 
 #[test]
 fn sec_08_produce_5_rules_s1_which_clips_are_trimmed() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     // §5 names four kinds: inserts, sounds, freezes, rated clips. The first two carry an asset in `source`;
     // a freeze reaches the planner at rate 0 with its still length in on_screen; a rated clip differs from 1.
     let base = render::Clip {
@@ -245,7 +240,6 @@ fn sec_08_produce_5_rules_s1_which_clips_are_trimmed() {
 
 #[test]
 fn sec_08_produce_5_rules_s1_delays_in_whole_milliseconds_and_inputs_append_only() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     // P.policy.gameVolume rides with these two: the bed's `volume=0.22` and the line's `adelay` are the same
     // filter pair, and a fractional millisecond would make ffmpeg parse what we meant as an expression.
     let clip = clip_with_line(0.3456);
@@ -308,7 +302,6 @@ fn sec_08_produce_5_rules_s1_delays_in_whole_milliseconds_and_inputs_append_only
 
 #[test]
 fn sec_08_produce_5_rules_s1_the_clip_floor_and_the_log_it_owes() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     // P.eng.minClipSeconds: 0.5 s is the single clip floor, and a dropped clip is always logged — never a
     // video that is quietly shorter than the cut.
     let mut short = seg(0.0, 0.4);
@@ -390,7 +383,6 @@ fn word(text: &str, s: f64, e: f64) -> subs::Word {
 
 #[test]
 fn sec_08_produce_5_rules_s2_cues_are_built_whatever_the_subtitle_mode_is() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     // `subs::cues` takes no mode at all — that is how the rule holds: the cue list is built once and the mode
     // only decides where it goes (burned in, a track, or the sidecar beside the video). Three modes, one call.
     for mode in [Subtitles::BurnedIn, Subtitles::TrackInFile, Subtitles::None] {
@@ -416,7 +408,6 @@ fn sec_08_produce_5_rules_s2_cues_are_built_whatever_the_subtitle_mode_is() {
 
 #[test]
 fn sec_08_produce_5_rules_s2_sidecars_are_deleted_by_name_and_gaps_stay_in_the_original() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     // Stale ones deleted first, by exact name — never a pattern that would take another video's file.
     let stale = render::stale_sidecars("final", &["de"]);
     assert_eq!(
@@ -477,7 +468,6 @@ fn tree_in(dir: &std::path::Path) -> Tree {
 
 #[test]
 fn sec_08_produce_5_rules_s3_a_run_leaves_an_up_to_date_video_alone() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     let dir = std::env::temp_dir().join(format!("np-rules-encode-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let tree = tree_in(&dir.join("p.naivepost"));
@@ -538,7 +528,6 @@ fn sec_08_produce_5_rules_s3_a_run_leaves_an_up_to_date_video_alone() {
 
 #[test]
 fn sec_08_produce_5_rules_s3_the_thumbnail_keeps_its_own_stamp() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     // The thumbnail keeps its own stamp, which is why redrawing a picture never invalidates the encode: it is
     // `publish/thumbnail.stamp`, not `final.stamp` beside the video.
     let dir = std::env::temp_dir().join(format!("np-rules-order-{}", std::process::id()));

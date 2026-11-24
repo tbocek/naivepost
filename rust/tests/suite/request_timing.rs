@@ -19,8 +19,6 @@ use naivepost::requests::{self, Outcome, Request, Service};
 
 use crate::common;
 
-const ITEM: &str = "§09-llm-and-tools#10-every-request-timed-new";
-
 /// A project folder inside a throwaway root (same shape as `tests/suite/text_formats_sidecars.rs`).
 fn project(tag: &str) -> (PathBuf, Tree) {
     let root = std::env::temp_dir().join(format!(
@@ -75,7 +73,6 @@ fn worked(service: Service, step: &str, kind: &str, on_wire_s: f64) -> Request {
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s0_the_item_under_test_is_named() {
     // The round's id, kept in a string so it survives grepping and cannot be a stale comment.
-    assert_eq!(ITEM, "§09-llm-and-tools#10-every-request-timed-new");
 }
 
 #[test]

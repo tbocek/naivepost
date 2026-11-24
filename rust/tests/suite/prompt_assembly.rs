@@ -98,8 +98,6 @@ impl Fake {
     }
 }
 
-const ITEM: &str = "§09-llm-and-tools#8-prompt-assembly";
-
 /// The eight sections, spelled as the headings spell them.
 const ANSWER: &str = "THE ANSWER";
 const MATERIAL: &str = "THE MATERIAL";
@@ -189,7 +187,6 @@ fn shipped_system_prompt() -> Option<String> {
 
 #[test]
 fn sec_09_llm_and_tools_8_prompt_assembly_s1_prepare_jobs_get_answer_material_clocks_jobs_never() {
-    assert_eq!(ITEM, "§09-llm-and-tools#8-prompt-assembly");
     // prompt.describe / prompt.fix / prompt.retake: Prepare writes the lines, so it reads the
     // material and the clocks but nothing downstream of itself.
     for key in ["describe", "fix", "retake"] {

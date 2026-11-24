@@ -2,8 +2,6 @@
 
 use naivepost::{bench, prompts, roles, settings};
 
-const ITEM: &str = "§10-parameters#4-prompts";
-
 /// A config home that exists only for this test, so nothing here reads or writes `$HOME`.
 struct Dirs {
     root: std::path::PathBuf,
@@ -47,7 +45,6 @@ impl Drop for Dirs {
 
 #[test]
 fn sec_10_parameters_4_prompts_s1_the_thirteen_keys_are_exactly_the_specs_list() {
-    assert_eq!(ITEM, "§10-parameters#4-prompts");
     // §4 verbatim: "system, describe, fix, retake, textedit, cut, captions, speed, effects,
     // narrate, translate, youtube (prompts/); new: policy, textgate." The first twelve are the shipped
     // set; `policy` and `textgate` (F1.6 S6) are the ones this rewrite adds.
@@ -89,7 +86,6 @@ fn sec_10_parameters_4_prompts_s1_the_thirteen_keys_are_exactly_the_specs_list()
 
 #[test]
 fn sec_10_parameters_4_prompts_s2_every_key_stores_as_a_per_machine_override() {
-    assert_eq!(ITEM, "§10-parameters#4-prompts");
     let d = Dirs::new("store");
     for key in prompts::KEYS {
         // A key names a file under `prompts/`, so each of the thirteen is a legal name.
@@ -148,7 +144,6 @@ fn sec_10_parameters_4_prompts_s2_every_key_stores_as_a_per_machine_override() {
 
 #[test]
 fn sec_10_parameters_4_prompts_s3_thinking_is_on_for_exactly_the_four_named() {
-    assert_eq!(ITEM, "§10-parameters#4-prompts");
     // §4: "Thinking on for textedit, cut, narrate, youtube; off elsewhere."
     assert_eq!(
         prompts::THINKING_ON,
@@ -189,7 +184,6 @@ fn sec_10_parameters_4_prompts_s3_thinking_is_on_for_exactly_the_four_named() {
 
 #[test]
 fn sec_10_parameters_4_prompts_s4_thinking_agrees_with_the_job_table_where_both_apply() {
-    assert_eq!(ITEM, "§10-parameters#4-prompts");
     // Wherever a prompt has a job, its flag must be that job's flag: one rule, read two ways.
     for key in prompts::KEYS {
         if let Some(job) = prompts::job(key) {
@@ -255,7 +249,6 @@ fn shipped_spec_dir() -> Option<std::path::PathBuf> {
 
 #[test]
 fn sec_10_parameters_4_prompts_s5_each_key_has_shipped_wording_in_the_prompts_folder() {
-    assert_eq!(ITEM, "§10-parameters#4-prompts");
     let Some(dir) = shipped_spec_dir() else {
         eprintln!("no spec/prompts beside this checkout — skipping the shipped-wording check");
         return;
@@ -280,7 +273,6 @@ fn sec_10_parameters_4_prompts_s5_each_key_has_shipped_wording_in_the_prompts_fo
 
 #[test]
 fn sec_10_parameters_4_prompts_s6_the_bench_rows_are_the_twelve_in_order_and_policy_is_absent() {
-    assert_eq!(ITEM, "§10-parameters#4-prompts");
     // Row 0 is the User Context; rows 1..=12 are §4's first twelve keys, in order, so the page
     // a person edits and the catalogue a request is built from cannot drift apart.
     assert!(bench::ROWS[0].key.is_empty(), "row 0 is the User Context");
@@ -325,7 +317,6 @@ const LIVE_KEYS: [(&str, bool); 13] = [
 /// level and inside `chat_template_kwargs`), which is what `llm_request::body` merges in.
 #[test]
 fn sec_10_parameters_4_prompts_s7_the_wire_carries_the_thinking_flag_4_gives_each_prompt() {
-    assert_eq!(ITEM, "§10-parameters#4-prompts");
     let messages = [naivepost::exchanges::Message {
         role: "user".to_string(),
         parts: vec![naivepost::exchanges::Part::Text("hello".to_string())],
@@ -371,7 +362,6 @@ fn sec_10_parameters_4_prompts_s7_the_wire_carries_the_thinking_flag_4_gives_eac
 /// this pins the absence of the mistake rather than its one instance.
 #[test]
 fn sec_10_parameters_4_prompts_s8_no_live_ask_module_names_a_mode_of_its_own() {
-    assert_eq!(ITEM, "§10-parameters#4-prompts");
     // Each file and the prompt key it asks with. A file may still mention `Mode` in prose (a doc
     // comment explaining §1's two modes) but must not build a body from a named variant.
     let ask_modules: [(&str, &str); 10] = [

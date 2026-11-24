@@ -15,11 +15,8 @@ use naivepost::checks;
 use naivepost::model_list as models;
 use serde_json::json;
 
-const ITEM: &str = "§09-llm-and-tools#9-model-list-and-tests";
-
 #[test]
 fn sec_09_llm_and_tools_9_model_list_and_tests_s1_the_list_is_a_get_with_a_fifteen_second_budget() {
-    assert_eq!(ITEM, "§09-llm-and-tools#9-model-list-and-tests");
     // GET /v1/models, 15 s (§9).
     let (method, path, seconds) = models::request();
     assert_eq!(method, "GET");

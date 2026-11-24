@@ -14,8 +14,6 @@ use common::produce_row as row;
 use naivepost::narration::Entry;
 use naivepost::produce_subtitles as sub;
 
-const ITEM: &str = "F5.4";
-
 fn word(text: &str, s: f64, e: f64) -> sub::Word {
     sub::Word {
         text: text.to_string(),
@@ -50,7 +48,6 @@ fn steady(count: usize) -> Vec<sub::Word> {
 
 #[test]
 fn f5_4_s1_narration_lines_beat_their_own_speech() {
-    assert_eq!(ITEM, "F5.4");
     // A line written over the clip is what the caption says — the words the footage spoke are not shown
     // beside it, or the reader would be reading two things at once.
     let lines = vec![entry_at(1.0, 3.0, "what you wrote", "top")];
@@ -85,7 +82,6 @@ fn f5_4_s1_narration_lines_beat_their_own_speech() {
 
 #[test]
 fn f5_4_s1_inserts_and_silent_video_give_no_cues() {
-    assert_eq!(ITEM, "F5.4");
     let words = steady(6);
     for source in [sub::Source::Insert, sub::Source::NoVideo] {
         assert!(
@@ -99,7 +95,6 @@ fn f5_4_s1_inserts_and_silent_video_give_no_cues() {
 
 #[test]
 fn f5_4_s1_a_break_of_six_tenths_ends_a_cue() {
-    assert_eq!(ITEM, "F5.4");
     // P.policy.subtitleBreakSeconds — the row and the rule read the same number.
     assert_eq!(row("P.policy.subtitleBreakSeconds"), "0.6");
     assert_eq!(sub::SUBBREAK_SECONDS, 0.6);
@@ -126,7 +121,6 @@ fn f5_4_s1_a_break_of_six_tenths_ends_a_cue() {
 
 #[test]
 fn f5_4_s1_two_rows_of_42_characters_end_a_cue() {
-    assert_eq!(ITEM, "F5.4");
     // P.policy.subtitleRowChars: two rows is what a player will show, so two rows' characters is the most
     // one cue may carry.
     assert_eq!(row("P.policy.subtitleRowChars"), "42");
@@ -161,7 +155,6 @@ fn f5_4_s1_two_rows_of_42_characters_end_a_cue() {
 
 #[test]
 fn f5_4_s1_six_seconds_on_screen_end_a_cue() {
-    assert_eq!(ITEM, "F5.4");
     // P.policy.subtitleMaxSeconds: the longest a cue stays up, counted on the PRODUCED clock — hence rate.
     assert_eq!(row("P.policy.subtitleMaxSeconds"), "6");
     assert_eq!(sub::MAX_SECONDS, 6.0);
@@ -216,7 +209,6 @@ fn f5_4_s1_six_seconds_on_screen_end_a_cue() {
 
 #[test]
 fn f5_4_s1_an_empty_cue_extends_the_previous() {
-    assert_eq!(ITEM, "F5.4");
     // A word respelled into the one in front, or a line deleted on purpose: it holds seconds and says
     // nothing, so it lengthens what is already up instead of flashing an empty caption.
     let mut cues = vec![
@@ -260,7 +252,6 @@ fn f5_4_s1_an_empty_cue_extends_the_previous() {
 
 #[test]
 fn f5_4_s2_the_produced_clock_moves_every_cue() {
-    assert_eq!(ITEM, "F5.4");
     let cues = [cue(0.0, 1.0, "first"), cue(2.0, 3.0, "second")];
 
     // The second clip's cues start where the first's produced length ended — `produced_clocks` gives that
@@ -298,7 +289,6 @@ fn f5_4_s2_the_produced_clock_moves_every_cue() {
 
 #[test]
 fn f5_4_s2_no_two_cues_are_on_screen_at_once() {
-    assert_eq!(ITEM, "F5.4");
     // Overlap: the earlier cue is cut where the next begins, whatever the clocks said.
     let tidy = sub::tidy(&[cue(0.0, 10.0, "first"), cue(9.0, 20.0, "second")]);
     assert_eq!((tidy[0].s, tidy[0].e), (0.0, 9.0));
@@ -315,7 +305,6 @@ fn f5_4_s2_no_two_cues_are_on_screen_at_once() {
 
 #[test]
 fn f5_4_s2_a_gap_under_1_2_s_is_held() {
-    assert_eq!(ITEM, "F5.4");
     // P.policy.subtitleHoldSeconds: a breath between two lines is not a blank screen.
     assert_eq!(row("P.policy.subtitleHoldSeconds"), "1.2");
     assert_eq!(sub::HOLD_SECONDS, 1.2);
@@ -337,7 +326,6 @@ fn f5_4_s2_a_gap_under_1_2_s_is_held() {
 
 #[test]
 fn f5_4_s2_a_cue_under_0_8_s_folds_into_the_next() {
-    assert_eq!(ITEM, "F5.4");
     // P.policy.subtitleMinSeconds: under this a reader sees a flash rather than words.
     assert_eq!(row("P.policy.subtitleMinSeconds"), "0.8");
     assert_eq!(sub::MIN_SECONDS, 0.8);
@@ -380,7 +368,6 @@ fn f5_4_s2_a_cue_under_0_8_s_folds_into_the_next() {
 
 #[test]
 fn f5_4_s2_wrapped_at_42_and_never_more_than_2_rows() {
-    assert_eq!(ITEM, "F5.4");
     // Short text is left alone entirely, and so is text that already holds a newline.
     assert_eq!(sub::wrap("one two three"), "one two three");
     assert_eq!(
@@ -428,7 +415,6 @@ fn f5_4_s2_wrapped_at_42_and_never_more_than_2_rows() {
 
 #[test]
 fn f5_4_s2_top_and_centre_carry_their_tag() {
-    assert_eq!(ITEM, "F5.4");
     // The accepted spellings are narrate_pass's, so a model's answer and a person's choice agree here.
     assert_eq!(sub::placement("top"), Some(r"{\an8}"));
     for centre in ["center", "centre", "middle", "Centre", " TOP "] {
@@ -485,7 +471,6 @@ fn original(from: usize, to: usize) -> Vec<(usize, String)> {
 
 #[test]
 fn f5_4_s3_one_request_per_150_lines() {
-    assert_eq!(ITEM, "F5.4");
     // P.machine.translateBatch: new in the rewrite — the prototype sent a whole track at once and then
     // repaired whatever it dropped off the end of the answer.
     assert_eq!(row("P.machine.translateBatch"), "150");
@@ -509,7 +494,6 @@ fn f5_4_s3_one_request_per_150_lines() {
 
 #[test]
 fn f5_4_s3_the_message_and_its_tools() {
-    assert_eq!(ITEM, "F5.4");
     // §F5.4's sentence, verbatim: the numbers are the whole contract.
     assert_eq!(
         sub::message(3, "German"),
@@ -542,7 +526,6 @@ fn f5_4_s3_the_message_and_its_tools() {
 
 #[test]
 fn f5_4_s3_translate_line_accepts_a_numbered_answer_and_refuses_two_kinds() {
-    assert_eq!(ITEM, "F5.4");
     let mut batch = sub::Batch::new((0, 3));
     assert!(batch.translate_line(2, "zeile 2").is_ok());
     assert_eq!(batch.answers()[&2], "zeile 2");
@@ -572,7 +555,6 @@ fn f5_4_s3_translate_line_accepts_a_numbered_answer_and_refuses_two_kinds() {
 
 #[test]
 fn f5_4_s3_missing_numbers_are_asked_once_more_with_their_original_numbers() {
-    assert_eq!(ITEM, "F5.4");
     // A second batch: its lines are numbered 151.., and that is what the re-ask must use.
     let range = (150, 153);
     let track = original(151, 153);
@@ -605,7 +587,6 @@ fn f5_4_s3_missing_numbers_are_asked_once_more_with_their_original_numbers() {
 
 #[test]
 fn f5_4_s3_a_line_still_missing_ships_the_original_with_a_warning() {
-    assert_eq!(ITEM, "F5.4");
     let track = original(1, 4);
     let mut got = BTreeMap::new();
     got.insert(1, "eins".to_string());
@@ -644,7 +625,6 @@ fn f5_4_s3_a_line_still_missing_ships_the_original_with_a_warning() {
 
 #[test]
 fn f5_4_s3_only_a_complete_answer_is_cached() {
-    assert_eq!(ITEM, "F5.4");
     assert!(sub::cached(true));
     assert!(
         !sub::cached(false),
@@ -662,7 +642,6 @@ fn f5_4_s3_only_a_complete_answer_is_cached() {
 
 #[test]
 fn f5_4_s3_the_sessions_own_language_is_track_0() {
-    assert_eq!(ITEM, "F5.4");
     // Translating a language into itself costs a minute and answers with what it was given; the session's own
     // track is written anyway, beside the video and unnamed by a code.
     let ticked = ["de".to_string(), "en".to_string(), "sv".to_string()];
@@ -691,7 +670,6 @@ fn f5_4_s3_the_sessions_own_language_is_track_0() {
 
 #[test]
 fn f5_4_s3_the_placement_tag_never_travels_and_never_comes_back() {
-    assert_eq!(ITEM, "F5.4");
     // §3.10's two must-fixes. The prototype sent `{\an8}` into the translation as a word and never checked it
     // came back, so a model that dropped it silently lost that caption's placement.
     let top = sub::Cue {
@@ -741,7 +719,6 @@ fn f5_4_s3_the_placement_tag_never_travels_and_never_comes_back() {
 
 #[test]
 fn f5_4_s3_the_models_own_line_breaks_survive() {
-    assert_eq!(ITEM, "F5.4");
     // The prompt asks the model to keep the wrapping; re-wrapping its answer at 42 characters contradicts it
     // and moves a break the model chose — usually into the middle of a phrase it split on purpose.
     let translated = "der erste satz\nder zweite";

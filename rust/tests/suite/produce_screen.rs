@@ -13,13 +13,10 @@
 use naivepost::produce_screen as ps;
 use naivepost::project::{self, Codec, Container, Publish, Subtitles, TextMark};
 
-const ITEM: &str = "sec_08_produce_1_screen";
-
 // ---- s1: the settings scroller's rows and their option lists ----------------------
 
 #[test]
 fn sec_08_produce_1_screen_s1_settings_rows_and_options() {
-    assert_eq!(ITEM, "sec_08_produce_1_screen");
     // §A's table order is the page's order; 13 rows, nothing else.
     assert_eq!(
         ps::SETTINGS_ROWS,
@@ -97,7 +94,6 @@ fn sec_08_produce_1_screen_s1_settings_rows_and_options() {
 
 #[test]
 fn sec_08_produce_1_screen_s2_defaults() {
-    assert_eq!(ITEM, "sec_08_produce_1_screen");
     // §A's Default column. The preset is the spec's `slow`; the prototype shipped veryslow (§A notes it).
     let defaults = ps::defaults();
     let of = |row: &str| {
@@ -145,7 +141,6 @@ fn sec_08_produce_1_screen_s2_defaults() {
 
 #[test]
 fn sec_08_produce_1_screen_s3_tooltips_name_the_rule() {
-    assert_eq!(ITEM, "sec_08_produce_1_screen");
     // Every row has a sentence; none of them restates the row's own label.
     for row in ps::SETTINGS_ROWS {
         assert!(!ps::tooltip(row).is_empty(), "{row} has no tooltip");
@@ -201,7 +196,6 @@ fn sec_08_produce_1_screen_s3_tooltips_name_the_rule() {
 
 #[test]
 fn sec_08_produce_1_screen_s5_translate_never_offers_own_language() {
-    assert_eq!(ITEM, "sec_08_produce_1_screen");
     // §1: per-language ticks in the settings list; the session's own language is not among them.
     assert_eq!(ps::translate_options("English"), ["German", "French"]);
     assert_eq!(ps::translate_options("German"), ["English", "French"]);
@@ -226,7 +220,6 @@ fn sec_08_produce_1_screen_s5_translate_never_offers_own_language() {
 /// every shape it holds, so each answer here is a box that appears or disappears on the page.
 #[test]
 fn sec_08_produce_1_screen_s12b_the_shapes_a_slot_draws_its_crop_box_from() {
-    assert_eq!(ITEM, "sec_08_produce_1_screen");
     // A base of another shape: the thumbnail keeps only a band of it, so the box is drawn.
     assert!(ps::shows_crop_box(Some((1080, 1920)), (1920, 1080)));
     assert!(ps::shows_crop_box(Some((1280, 720)), (1920, 1080)));
@@ -245,7 +238,6 @@ fn sec_08_produce_1_screen_s12b_the_shapes_a_slot_draws_its_crop_box_from() {
 /// person typed is what the flows later send.
 #[test]
 fn sec_08_produce_1_screen_s11b_the_four_fields_are_stored_verbatim() {
-    assert_eq!(ITEM, "sec_08_produce_1_screen");
     let store = |field: &str, text: &str| -> naivepost::ui::produce_page::ProduceState {
         naivepost::ui::produce_page::set_text_field(field, text);
         naivepost::ui::produce_page::read_state()
@@ -285,7 +277,6 @@ fn sec_08_produce_1_screen_s11b_the_four_fields_are_stored_verbatim() {
 
 #[test]
 fn sec_08_produce_1_screen_s7_thumbnail_text_overlay_editor() {
-    assert_eq!(ITEM, "sec_08_produce_1_screen");
     // §A: the title band defaults across the top of the picture, on its own: a project with none stored reads the
     // default box.
     let publish = Publish::default();
@@ -335,7 +326,6 @@ fn sec_08_produce_1_screen_s7_thumbnail_text_overlay_editor() {
 
 #[test]
 fn sec_08_produce_1_screen_s9_inputs_readout() {
-    assert_eq!(ITEM, "sec_08_produce_1_screen");
     // §1: "N clip(s) · mm:ss[ · no narration | · N to speak][ · no upload text]".
     assert_eq!(
         ps::inputs_line(4, 95.0, false, 3, true),
@@ -406,7 +396,6 @@ fn sec_08_produce_1_screen_s9_inputs_readout() {
 
 #[test]
 fn sec_08_produce_1_screen_s10_outputs_count_only() {
-    assert_eq!(ITEM, "sec_08_produce_1_screen");
     // §1: count only — "61 files, 220 MB".
     let summary = ps::outputs_summary(61, 220 * 1024 * 1024);
     assert_eq!(summary, "61 files, 220 MB");

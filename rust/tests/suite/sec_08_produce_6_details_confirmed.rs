@@ -18,8 +18,6 @@ use naivepost::produce_exec as exec;
 use naivepost::produce_render as render;
 use naivepost::project::{Produce, Publish};
 
-const ITEM: &str = "§08-produce#6-details-confirmed-against-the-code";
-
 use crate::common;
 use common::produce_project as project;
 
@@ -196,7 +194,6 @@ fn says(logs: &[String], line: &str) -> bool {
 #[test]
 fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_copy_in_no_recording_is_said(
 ) {
-    assert_eq!(ITEM, "§08-produce#6-details-confirmed-against-the-code");
     let got = planned(
         "p6-s1-copy-nowhere",
         vec![copy_seg(10.0, 20.0)],

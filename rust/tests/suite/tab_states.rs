@@ -7,8 +7,6 @@ use naivepost::{
     run, shell, tab_states,
 };
 
-const ITEM: &str = "§11-flow-index#2-tab-states";
-
 /// A project with one source whose `footage` flag is as asked for. The only difference between the
 /// cases below is that flag and the two run-time states (`has_cut`, the transport), so building the
 /// project here keeps §2's columns the thing under test.
@@ -26,7 +24,6 @@ fn project(footage: bool) -> Project {
 
 #[test]
 fn sec_11_flow_index_2_tab_states_s1_three_tabs_open_always_and_cut_waits_for_footage() {
-    assert_eq!(ITEM, "§11-flow-index#2-tab-states");
     // Prepare: "always" — it is where the sources get added, so an empty project must open it.
     assert_eq!(shell::lock(shell::Page::Prepare, &Project::default()), None);
     assert_eq!(
@@ -62,7 +59,6 @@ fn sec_11_flow_index_2_tab_states_s1_three_tabs_open_always_and_cut_waits_for_fo
 
 #[test]
 fn sec_11_flow_index_2_tab_states_s2_prepare_runs_prepare_whatever_else_is_going_on() {
-    assert_eq!(ITEM, "§11-flow-index#2-tab-states");
     let states = [
         (false, run::Transport::default()),
         (true, run::Transport::default()),
@@ -101,8 +97,6 @@ fn sec_11_flow_index_2_tab_states_s2_prepare_runs_prepare_whatever_else_is_going
 
 #[test]
 fn sec_11_flow_index_2_tab_states_s3_cut_runs_suggest_until_the_preview_starts_then_drives_it() {
-    assert_eq!(ITEM, "§11-flow-index#2-tab-states");
-
     // Nothing started: ▶ suggests the cut.
     assert_eq!(
         tab_states::play(shell::Page::Cut, false, run::Transport::default()).0,
@@ -168,8 +162,6 @@ fn sec_11_flow_index_2_tab_states_s3_cut_runs_suggest_until_the_preview_starts_t
 
 #[test]
 fn sec_11_flow_index_2_tab_states_s4_narrate_writes_and_speaks_once_there_is_a_cut() {
-    assert_eq!(ITEM, "§11-flow-index#2-tab-states");
-
     // With a cut and no preview running: write and speak.
     assert_eq!(
         tab_states::play(shell::Page::Narrate, true, run::Transport::default()).0,
@@ -219,7 +211,6 @@ fn sec_11_flow_index_2_tab_states_s4_narrate_writes_and_speaks_once_there_is_a_c
 /// refuses only for want of a cut, in the cut's own words.
 #[test]
 fn sec_11_flow_index_2_tab_states_s5_narrate_refuses_only_without_a_cut() {
-    assert_eq!(ITEM, "§11-flow-index#2-tab-states");
     let (play, reason) = tab_states::play(shell::Page::Narrate, false, run::Transport::default());
     assert_eq!(play, tab_states::Play::Refused);
     assert_eq!(reason, Some(cut::NO_CUT_YET));
@@ -234,8 +225,6 @@ fn sec_11_flow_index_2_tab_states_s5_narrate_refuses_only_without_a_cut() {
 
 #[test]
 fn sec_11_flow_index_2_tab_states_s6_produce_renders_and_exactly_one_preview_mode_is_lit() {
-    assert_eq!(ITEM, "§11-flow-index#2-tab-states");
-
     // Produce: render once there is a cut, refuse by name before there is one.
     assert_eq!(
         tab_states::play(shell::Page::Produce, false, run::Transport::default()).1,

@@ -19,8 +19,6 @@ use naivepost::exchanges::Part;
 use naivepost::llm_retry as retry;
 use naivepost::roles;
 
-const ITEM: &str = "F6.2";
-
 /// A failure that reads as a dead socket, and one that reads as an answer this app cannot use.
 #[derive(Debug, Clone, Copy)]
 struct Failure(&'static str);
@@ -40,7 +38,6 @@ fn died_by_words() -> impl Fn(&Failure) -> bool {
 
 #[test]
 fn f6_2_s1_transport_death_words_are_matched_whole() {
-    assert_eq!(ITEM, "F6.2");
     // §3's word list, each in the shape a real client writes it.
     for death in [
         "unexpected EOF reading stream",
@@ -165,7 +162,6 @@ fn f6_2_s1_a_labelled_status_still_reads_after_the_url_goes() {
 
 #[test]
 fn f6_2_s1_the_ladder_and_its_log() {
-    assert_eq!(ITEM, "F6.2");
     // Five waits, in order, outlasting a container restart and a weight load (§3; §10's "backoff 5 s–4 min").
     assert_eq!(retry::BACKOFF_SECONDS, [5, 20, 60, 120, 240]);
     for (failure, want) in retry::BACKOFF_SECONDS.into_iter().enumerate() {
@@ -208,7 +204,6 @@ fn f6_2_s1_the_ladder_and_its_log() {
 
 #[test]
 fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
-    assert_eq!(ITEM, "F6.2");
     // ⏹ pressed during a wait: the run ends there rather than sleeping through eight minutes of dead button.
     let waits = std::cell::RefCell::new(Vec::new());
     let calls = Cell::new(0);
@@ -264,7 +259,6 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
 
 #[test]
 fn f6_2_s2_anything_else_is_asked_again_once_after_2_s() {
-    assert_eq!(ITEM, "F6.2");
     // The first failure only: a 4xx or an unusable answer is the server stating its position, and one short
     // retry covers the local trip-up without pretending otherwise.
     assert_eq!(retry::wait_seconds(false, 0), Some(retry::RETRY_SECONDS));
@@ -302,7 +296,6 @@ fn f6_2_s2_anything_else_is_asked_again_once_after_2_s() {
 
 #[test]
 fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
-    assert_eq!(ITEM, "F6.2");
     // Two deaths then an answer. The retry is the *same request*: `call` closes over its own arguments and is
     // invoked unchanged, which is why a transport retry of a tool loop re-runs from the original messages rather
     // than continuing a half-finished conversation whose tool results never arrived.
@@ -374,7 +367,6 @@ fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
 
 #[test]
 fn f6_2_s3_a_5xx_naming_a_device_backs_off() {
-    assert_eq!(ITEM, "F6.2");
     // §3's new rule: an out-of-memory is not an answer about the request, it is the box having no room *yet* —
     // which is exactly what a wait fixes. So it joins the ladder instead of being resent at once.
     assert!(retry::device_failure(
@@ -422,7 +414,6 @@ fn f6_2_s3_a_5xx_naming_a_device_backs_off() {
 
 #[test]
 fn f6_2_s4_content_repair_in_json_mode() {
-    assert_eq!(ITEM, "F6.2");
     // The whole reply was reasoning, or no text at all: there is no answer to parse, and the model is told so.
     let reasoning = "Let me think about the cut... I will list every segment</think>";
     assert_eq!(retry::no_answer(reasoning), Some(retry::NO_ANSWER));
@@ -442,7 +433,6 @@ fn f6_2_s4_content_repair_in_json_mode() {
 
 #[test]
 fn f6_2_s4_a_rejected_answer_goes_back_into_the_history() {
-    assert_eq!(ITEM, "F6.2");
     let text_of = |message: &naivepost::exchanges::Message| match message.parts.first() {
         Some(Part::Text(text)) => text.clone(),
         other => panic!("expected text, got {other:?}"),
@@ -487,7 +477,6 @@ fn f6_2_s4_a_rejected_answer_goes_back_into_the_history() {
 
 #[test]
 fn f6_2_s4_with_tools_the_repairs_are_tool_results() {
-    assert_eq!(ITEM, "F6.2");
     // §3: "With tools these become tool results." On that path the model is mid-round and expects its calls
     // answered; a user turn in the middle of one reads as a new instruction and ends the round.
     let history = retry::retry_turn(vec![], "{\"a\":}", "not valid JSON: x", true);
@@ -503,7 +492,6 @@ fn f6_2_s4_with_tools_the_repairs_are_tool_results() {
 
 #[test]
 fn f6_2_s5_the_two_patiences_are_not_confused() {
-    assert_eq!(ITEM, "F6.2");
     // Catalogued, with §10's by-area spelling quoted: "backoff 5 s–4 min". No `P.` row exists for either, so
     // both carry a bare prefix and land in Family::Other.
     let ladder = params::find("llm.backoffSeconds").expect("catalogued");

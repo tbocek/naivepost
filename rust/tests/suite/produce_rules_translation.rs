@@ -18,8 +18,6 @@ use naivepost::produce_render as render;
 use naivepost::produce_subtitles as subs;
 use naivepost::project::{Container, Produce, Publish};
 
-const ITEM: &str = "§08-produce#5-rules";
-
 /// Every check but the last drives a clip whose footage says these two words, which is what gives the run a cue.
 const LOUD: &[&str] = &["the", "lecture"];
 
@@ -213,7 +211,6 @@ fn reask_line(numbers: &[usize]) -> String {
 
 #[test]
 fn sec_08_produce_5_rules_s2_a_gap_is_re_asked_once_and_then_named_on_the_log() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     // §5: "translations read back by number; gaps re-asked once, then left in the original". The walk asks
     // every number of the batch twice — the first round and the single re-ask — and the model here answers
     // only the FIRST round's first line and then everything on the re-ask. What must be on the log is §6's
@@ -281,7 +278,6 @@ fn sec_08_produce_5_rules_s2_a_gap_is_re_asked_once_and_then_named_on_the_log() 
 
 #[test]
 fn sec_08_produce_5_rules_s2_a_gap_the_re_ask_cannot_fill_is_left_and_said() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     // The other ending: the hole survives the re-ask. The line is NOT dropped — the original is kept and the
     // run says so in §6's words, naming the number. That sentence used to be spelled and never spoken.
     let answer = |numbers: &[usize]| -> std::collections::BTreeMap<usize, String> {
@@ -329,7 +325,6 @@ fn sec_08_produce_5_rules_s2_a_gap_the_re_ask_cannot_fill_is_left_and_said() {
 
 #[test]
 fn sec_08_produce_5_rules_s2_a_tick_named_twice_costs_no_ask() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     // "own language never translated": §1 makes that a drawing rule first — `translate_options` never offers
     // the session's own language, so no tick can be clicked for it — and `track_languages` is the second door,
     // for a stored setting that already carries it. A tick that got through both would answer its own numbers
@@ -427,7 +422,6 @@ fn sec_08_produce_5_rules_s2_a_tick_named_twice_costs_no_ask() {
 
 #[test]
 fn sec_08_produce_5_rules_s2_a_webm_says_where_its_subtitles_are_after_the_mux() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     // §5's "webm carries no subtitle track" and §6's "after a webm mux: …". The tick survives the container
     // rule only as an absent track, so the log has to say the subtitles are the files BESIDE the video, or
     // an absent track reads as a broken render. It goes after the mux — the video is finished by then.
@@ -485,7 +479,6 @@ fn sec_08_produce_5_rules_s2_a_webm_says_where_its_subtitles_are_after_the_mux()
 
 #[test]
 fn sec_08_produce_5_rules_s2_a_run_with_nothing_to_say_explains_nothing() {
-    assert_eq!(ITEM, "§08-produce#5-rules");
     // The webm note is about a track the person expected. With no cues anywhere there is nothing beside the
     // video either, and "!!! nothing to put in a subtitle" is the whole of what should be said.
     // The emptiness is a run whose clips have nothing to say: no narration line and no words of their own.

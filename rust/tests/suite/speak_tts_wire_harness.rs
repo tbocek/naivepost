@@ -20,7 +20,6 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use naivepost::bodies::ServerPath;
 use naivepost::layout::Tree;
 use naivepost::narration::Entry;
 use naivepost::settings::{self, Conf, Paths};
@@ -392,42 +391,4 @@ pub fn audio_rows(fixture: &Fixture) -> Vec<String> {
         .into_iter()
         .filter(|row| row.split('\t').nth(4) == Some("audio"))
         .collect()
-}
-
-/// The upload path this fake says every upload landed at, as the leg would turn it in.
-pub const UPLOADED: &str = "/tmp/uploaded/voice_ref.wav";
-
-/// The item these scenarios pin: F4.4 Speak a line (TTS), `spec/07-narrate.md`.
-pub const ITEM: &str = "f4_4";
-
-/// Every step id of this item, so a scenario can name which step it covers without restating the
-/// prefix and a reader can grep one file for the whole set.
-pub const STEPS: [&str; 7] = [
-    "f4_4_s1", "f4_4_s2", "f4_4_s3", "f4_4_s4", "f4_4_s5", "f4_4_s6", "f4_4_s7",
-];
-
-/// The step set, asserted by the widget binary so a reader of `speak_tts_wire_widgets.rs` sees the
-/// whole item covered rather than one click. (Each step also has its own scenario binary.)
-#[test]
-fn f4_4_s1_to_s7_are_the_steps_this_harness_covers() {
-    assert_eq!(
-        STEPS,
-        [
-            "f4_4_s1", // no reference on disk -> refused before any dial
-            "f4_4_s2", // health + a clonable model, or a named refusal
-            "f4_4_s3", // the reference uploads itself for every line
-            "f4_4_s4", // language, five keys, vector-vs-judge routing
-            "f4_4_s5", // 200 and >= MIN_WAV_BYTES or no file
-            "f4_4_s6", // unknown names go to the judge, never an error
-            "f4_4_s7", // every call its own timed row
-        ],
-        "{ITEM}'s steps are S1-S6 plus the §09 §10 timing row"
-    );
-    assert_eq!(ITEM, "f4_4");
-    let _ = uploaded_path();
-}
-
-/// The upload path the fake answers with, as the leg would turn it in.
-pub fn uploaded_path() -> ServerPath {
-    ServerPath::from_upload(UPLOADED).expect("an absolute upload path")
 }

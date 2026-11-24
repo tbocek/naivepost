@@ -30,8 +30,6 @@ use naivepost::produce_screen as screen;
 use naivepost::produce_subtitles as subs;
 use naivepost::project::{Container, Produce, Publish, Source, Subtitles};
 
-const ITEM: &str = "f5_2";
-
 fn entry(s: f64, e: f64, at: f64, text: &str) -> Entry {
     Entry {
         s,
@@ -278,7 +276,6 @@ fn run_over(
 
 #[test]
 fn f5_2_s1_the_run_clears_the_scratch_folder() {
-    assert_eq!(ITEM, "f5_2");
     let (_root, tree) = common::tree_in("s1");
     let scratch = tree.clips_dir();
     std::fs::create_dir_all(&scratch).unwrap();

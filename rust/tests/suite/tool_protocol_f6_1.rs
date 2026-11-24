@@ -20,8 +20,6 @@ use naivepost::tools::{self, Tool};
 
 use crate::common;
 
-const ITEM: &str = "F6.1";
-
 /// A canned answer from the scripted model.
 fn turn(content: &str, calls: Vec<ToolCall>, finish: bool) -> tool_loop::Turn {
     tool_loop::Turn {
@@ -43,7 +41,6 @@ fn asked(round: u32, step: &str, what: &str) -> String {
 
 #[test]
 fn f6_1_s1_offer_the_jobs_tools_with_schemas() {
-    assert_eq!(ITEM, "F6.1");
     // An empty offer is no schemas at all — a request that offers nothing sends no `tools` field (§1's rule),
     // and an empty array would be a different claim.
     assert!(tool_loop::schemas(&[], &|_| None).is_empty());
@@ -98,7 +95,6 @@ fn f6_1_s1_offer_the_jobs_tools_with_schemas() {
 
 #[test]
 fn f6_1_s2_round_log() {
-    assert_eq!(ITEM, "F6.1");
     // ">>> <step>: round i of 8 — the model asked for name{args}" — em dash, arguments directly after the name.
     let line = tool_loop::round_log(
         "suggest",
@@ -166,7 +162,6 @@ fn f6_1_s2_round_log() {
 
 #[test]
 fn f6_1_s2_arguments_preview() {
-    assert_eq!(ITEM, "F6.1");
     // A short argument arrives as it was: an ellipsis after text that was never cut would lie about the model.
     let short = "{\"from\":1,\"to\":9}";
     assert_eq!(tool_loop::args_preview(short), short);
@@ -217,7 +212,6 @@ fn trim_ellipsis(text: &str) -> String {
 
 #[test]
 fn f6_1_s3_finish_called_completes_the_flow() {
-    assert_eq!(ITEM, "F6.1");
     // `finish` is the job's own end: no nudge, and the run says it was not needed.
     let asked = Cell::new(0);
     let run = tool_loop::run(
@@ -245,7 +239,6 @@ fn f6_1_s3_finish_called_completes_the_flow() {
 
 #[test]
 fn f6_1_s3_a_quiet_round_is_asked_once_then_taken_as_finished() {
-    assert_eq!(ITEM, "F6.1");
     assert_eq!(
         tool_loop::FINISH_NUDGE,
         "Call finish when you are done, or continue with the tools."
@@ -337,7 +330,6 @@ fn f6_1_s3_a_quiet_round_is_asked_once_then_taken_as_finished() {
 
 #[test]
 fn f6_1_s4_the_budget_is_spent_before_the_tools_run() {
-    assert_eq!(ITEM, "F6.1");
     // P.eng.llmToolRounds: round 8 is inside the budget, round 9 is not.
     assert!(tool_loop::runs_tools(1));
     assert!(tool_loop::runs_tools(roles::TOOL_ROUNDS));
@@ -412,7 +404,6 @@ fn f6_1_s4_the_budget_is_spent_before_the_tools_run() {
 
 #[test]
 fn f6_1_s7_the_page_shows_every_call_and_result() {
-    assert_eq!(ITEM, "F6.1");
     // The prototype's shapes: a call as text appended to the reply, a result only as the next round's message.
     let note = tool_loop::call_note(&common::call("get_lines", "{\"from\":1}"));
     assert_eq!(note, "[tool call get_lines({\"from\":1})]");

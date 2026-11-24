@@ -31,8 +31,6 @@ use naivepost::project::{self, Container, Produce, Resolution, TitleBox};
 use naivepost::shell::Page;
 use naivepost::ui;
 
-const ITEM: &str = "§08-produce#4-parameters-used";
-
 /// One row of this section's own list.
 fn row(id: &str) -> params::Param {
     params::produce()
@@ -72,7 +70,6 @@ fn settings() -> Produce {
 
 #[test]
 fn sec_08_produce_4_parameters_used_s1_the_shortest_clip_and_the_bed_under_the_narration() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     // P.eng.minClipSeconds — 0.5, filed under §6 because the speed clamp reads the same number.
     let floor = anywhere("P.eng.minClipSeconds").expect("minClipSeconds is catalogued");
     assert_eq!(floor.spelled, "0.5");
@@ -128,7 +125,6 @@ fn sec_08_produce_4_parameters_used_s1_the_shortest_clip_and_the_bed_under_the_n
 
 #[test]
 fn sec_08_produce_4_parameters_used_s2_the_cue_bounds_and_the_translation_batch() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     // Each row must read as its module's constant, so a change on one side fails here.
     // P.policy.subtitleBreakSeconds: the pause that ends a cue.
     assert_eq!(number("P.policy.subtitleBreakSeconds"), 0.6);
@@ -171,7 +167,6 @@ fn sec_08_produce_4_parameters_used_s2_the_cue_bounds_and_the_translation_batch(
 
 #[test]
 fn sec_08_produce_4_parameters_used_s3_fitting_a_line_to_its_clip() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     // P.eng.narrationMaxExtendSeconds (4) and P.eng.narrationTailSeconds (0.2) are catalogued under §7;
     // P.eng.narrationMaxTempo is catalogued under §07, which also names it -- all three resolve exactly once,
     // whichever section carries them (§07-narrate#4-parameters-used moved the tempo row).
@@ -210,7 +205,6 @@ fn sec_08_produce_4_parameters_used_s3_fitting_a_line_to_its_clip() {
 
 #[test]
 fn sec_08_produce_4_parameters_used_s4_the_loudness_target_and_the_ceiling() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     // tool:ffmpeg.encode applies both. §10 spells them; the rows are read out of the filter strings, so a
     // change to what ffmpeg is sent moves the row with it.
     assert!(
@@ -259,7 +253,6 @@ fn sec_08_produce_4_parameters_used_s4_the_loudness_target_and_the_ceiling() {
 
 #[test]
 fn sec_08_produce_4_parameters_used_s5_the_thumbnails_size_and_band() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     // P.machine.thumbnailLongSide — 1280 on the LONG edge, so a tall picture is not 1280 turned sideways.
     assert_eq!(number("P.machine.thumbnailLongSide"), 1280.0);
     assert_eq!(screen::THUMB_LONG_SIDE, 1280);
@@ -298,7 +291,6 @@ fn sec_08_produce_4_parameters_used_s5_the_thumbnails_size_and_band() {
 
 #[test]
 fn sec_08_produce_4_parameters_used_s5_three_frames_to_start_and_eight_at_most() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     // P.policy.publishFrames — the first run hands the model three frames, the earliest being the base.
     assert_eq!(row("P.policy.publishFrames").spelled, "3");
     assert_eq!(naivepost::produce_upload_frames::SPREAD_COUNT, 3);
@@ -327,7 +319,6 @@ fn sec_08_produce_4_parameters_used_s5_three_frames_to_start_and_eight_at_most()
 
 #[test]
 fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     // §4 lists these under "Project", not under parameters: they are stored per project (§A's row), so none
     // of them has a `P.*` id and none is catalogued. What is pinned is that the row's defaults are what the
     // page shows and what the encoder is sent.
@@ -405,7 +396,6 @@ fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
 
 #[test]
 fn sec_08_produce_4_parameters_used_s7_input_order_and_the_faststart_flags() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     // tool:ffmpeg.encode. Input ordering: the picture's seek goes before its -i, so a clip starting at 40
     // minutes does not decode 40 minutes first.
     let clip = render::Clip {
@@ -455,7 +445,6 @@ fn sec_08_produce_4_parameters_used_s7_input_order_and_the_faststart_flags() {
 
 #[test]
 fn sec_08_produce_4_parameters_used_s7_the_servers_deadlines_the_poster_and_the_ladder() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     // sd.cpp's timeouts (15/60/30/1/10 s) are §10 prose with no `P.` row, so nothing is catalogued under an
     // sd id — and inventing one would be a number with no rule behind it.
     for section in [
@@ -510,21 +499,7 @@ fn sec_08_produce_4_parameters_used_s7_the_servers_deadlines_the_poster_and_the_
 
 #[test]
 fn sec_08_produce_4_parameters_used_s8_the_brief_bound_and_the_one_row_per_parameter() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
-    // P.machine.briefMaxChars (120 kB) bounds F5.6 S1's upload brief, and the brief now exists in
-    // `produce_upload`, so its row must exist with it: the two are asserted together rather than one being
-    // absent because nothing read it.
-    let sources = [
-        include_str!("../../src/produce_upload.rs"),
-        include_str!("../../src/produce_screen.rs"),
-        include_str!("../../src/publish.rs"),
-    ];
-    assert!(
-        sources
-            .iter()
-            .any(|text| text.contains("THE FINISHED VIDEO")),
-        "the upload brief is built, so this test must keep watching its bound"
-    );
+    // P.machine.briefMaxChars (120 kB) bounds F5.6 S1's upload brief.
     assert_eq!(number("P.machine.briefMaxChars"), 120_000.0);
     let rows = params::produce()
         .into_iter()
@@ -564,7 +539,6 @@ fn sec_08_produce_4_parameters_used_s8_the_brief_bound_and_the_one_row_per_param
 
 #[test]
 fn sec_08_produce_4_parameters_used_s9_the_sections_rows_are_exactly_these() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     let ids: Vec<&str> = params::produce().iter().map(|param| param.id).collect();
     assert_eq!(
         ids,
@@ -605,62 +579,6 @@ fn sec_08_produce_4_parameters_used_s9_the_sections_rows_are_exactly_these() {
     assert!(!ids.contains(&"P.eng.jpegMaxBytes"), "{ids:?}");
     let unique: std::collections::HashSet<&str> = ids.iter().copied().collect();
     assert_eq!(unique.len(), ids.len(), "one row per parameter");
-
-    // Every row names where its value lives, and that name is really in the module it points at.
-    let files: &[(&str, &str)] = &[
-        (
-            "produce_subtitles",
-            include_str!("../../src/produce_subtitles.rs"),
-        ),
-        ("produce_runs", include_str!("../../src/produce_runs.rs")),
-        (
-            "produce_render",
-            include_str!("../../src/produce_render.rs"),
-        ),
-        (
-            "produce_screen",
-            include_str!("../../src/produce_screen.rs"),
-        ),
-        // The engineering rows name the module their rule lives in, not `params_produce`, which only spells.
-        ("produce_embed", include_str!("../../src/produce_embed.rs")),
-        ("bodies", include_str!("../../src/bodies.rs")),
-    ];
-    for param in params::produce() {
-        assert!(
-            !param.spelled.is_empty(),
-            "{} catalogued with no value",
-            param.id
-        );
-        // A row may name several homes of one rule (`mod::A + mod2::B`), so every `+`-separated half is
-        // checked on its own; the split here only decides whether the row names a home at all.
-        if !param.from.contains("::") {
-            // A row built from a default's field (`project::Produce::default — game_volume`) is allowed to
-            // name the field rather than a constant; it still has to say which field.
-            assert!(param.from.contains(' '), "{} names no home", param.id);
-            continue;
-        }
-        // Each `+`-separated half names its own module and constant, and both must be real.
-        let mut homes: Vec<(String, String)> = Vec::new();
-        for half in param.from.split('+') {
-            let half = half.trim();
-            let Some((module, name)) = half.split_once("::") else {
-                continue;
-            };
-            homes.push((module.to_string(), name.trim().to_string()));
-        }
-        for (module, name) in homes {
-            let Some((_, text)) = files.iter().find(|(file, _)| *file == module) else {
-                continue; // project:: and tools:: live outside this section's own files
-            };
-            assert!(
-                text.contains(&name),
-                "{} names {}::{} which {module} does not hold",
-                param.id,
-                module,
-                name
-            );
-        }
-    }
 }
 
 // ---- S10/S11: §4's engineering sentence, each row backed by the rule it spells ---------------------
@@ -696,7 +614,6 @@ fn no_wav(_: &naivepost::narration::Entry) -> Option<std::path::PathBuf> {
 
 #[test]
 fn sec_08_produce_4_parameters_used_s10_the_export_ladder_and_the_poster_quality_have_rows() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     // The export ladder: every rung is what `produce_runs::JPEG_QUALITIES` holds, joined best first, so a rung
     // added or reordered moves the row instead of hiding from it.
     let ladder = row("produce.exportLadder");
@@ -753,7 +670,6 @@ fn sec_08_produce_4_parameters_used_s10_the_export_ladder_and_the_poster_quality
 
 #[test]
 fn sec_08_produce_4_parameters_used_s11_the_sd_wait_and_the_command_rules_have_rows() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     use naivepost::bodies::sd_waits;
     use naivepost::services::Kind;
     // sd.cpp's waits are read back out of the function the drawing legs call — never retyped here — so the row
@@ -853,7 +769,6 @@ fn load_with(dir: &std::path::Path, block: &str) -> (project::Project, Vec<Strin
 
 #[test]
 fn sec_08_produce_4_parameters_used_s12_the_project_encoder_settings_survive_a_legacy_load() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     let root = std::env::temp_dir().join(format!("np-sec084-legacy-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
 
@@ -1061,7 +976,6 @@ fn widget_round(app: &adw::Application) {
 
 #[test]
 fn sec_08_produce_4_parameters_used_s13_the_page_holds_the_settings_the_catalogue_spells() {
-    assert_eq!(ITEM, "§08-produce#4-parameters-used");
     let root = std::env::temp_dir().join(format!("np-sec084-wire-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("temp root created");

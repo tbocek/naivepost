@@ -773,11 +773,6 @@ fn f1_9_the_pass_is_gated_on_the_policy_naming_retakes() {
         !retakes::stage_marking(true, &lines, &marks, 1.5, 10.0).is_empty(),
         "the retakes pass speaks"
     );
-    // And the project's own enum spells the three passes this flow gates on.
-    assert_eq!(
-        naivepost::project::MarkingPass::Retakes,
-        naivepost::project::MarkingPass::Retakes
-    );
 }
 
 /// The reach rule the tool enforces is the parameter the brief promises.

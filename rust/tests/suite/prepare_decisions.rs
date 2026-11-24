@@ -22,8 +22,6 @@ use naivepost::tools::textedit::{self};
 use crate::common;
 use common::word;
 
-const ITEM: &str = "§12-decisions#prepare";
-
 fn json(body: &str) -> serde_json::Value {
     serde_json::from_str(body).expect("a tool always answers JSON")
 }
@@ -203,7 +201,6 @@ fn sec_12_decisions_prepare_s2_both_edges_move_onto_the_envelope_and_are_seen_in
 
 #[test]
 fn sec_12_decisions_prepare_s4_over_the_ceiling_finish_tells_the_total_so_marks_come_back() {
-    assert_eq!(ITEM, "§12-decisions#prepare");
     // P.machine.retakeCeil -- the share of spoken seconds that may be called abandoned.
     let mut marks = Marks::new(
         (1..=10)

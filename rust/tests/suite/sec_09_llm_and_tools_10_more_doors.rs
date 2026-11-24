@@ -193,13 +193,8 @@ fn rows() -> Vec<requests::Request> {
     requests::read(&tree).expect("requests.tsv reads back")
 }
 
-/// The item under test, kept in a string so it survives grepping and cannot be a stale comment.
-const ITEM: &str = "§09-llm-and-tools#10-every-request-timed-new";
-
 #[test]
-fn sec_09_llm_and_tools_10_every_request_timed_new_s0_the_item_under_test_is_named() {
-    assert_eq!(ITEM, "§09-llm-and-tools#10-every-request-timed-new");
-}
+fn sec_09_llm_and_tools_10_every_request_timed_new_s0_the_item_under_test_is_named() {}
 
 /// §9's listing + §10's rule: Fetch models is a request the app sent outside, so it leaves a row.
 ///

@@ -10,8 +10,6 @@ use naivepost::{
     roles, shell,
 };
 
-const ITEM: &str = "§11-flow-index#4-model-calls-at-a-glance";
-
 /// The model-name-to-job mapping §2's tables are keyed on, so this test can hold §4's flags
 /// against them. `policy`, `tts` and `sd.cpp` are absent on purpose: the first has no job row and
 /// the other two are not LLM calls, which is why `model_calls` states their flags directly.
@@ -34,7 +32,6 @@ fn job_of(model: &str) -> Option<roles::Job> {
 
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s1_prepare_describe_fix_and_one_marking_pass() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     let s = model_calls::prepare(40, 100, MarkingPass::Retakes, 0);
     assert_eq!(s.stage, Stage::Prepare);
 
@@ -99,7 +96,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s1_prepare_describe_fix_and_one_m
 
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s2_cut_is_gated_by_cutmode_and_three_switches() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     let all = model_calls::cut(23, CutMode::Model, true, true, true);
 
     // cut ×1 (+web) — only under P.policy.cutMode = model.
@@ -172,7 +168,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s2_cut_is_gated_by_cutmode_and_th
 
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s3_narrate_writes_once_and_speaks_per_line() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     let s = model_calls::narrate(9);
 
     // narrate ×1 (+web), and NOT cached: the same brief must be rewritten when the prompt or the
@@ -199,7 +194,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s3_narrate_writes_once_and_speaks
 
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s4_produce_upload_thumbnail_and_translate() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     let s = model_calls::produce("a title card over a black frame", false, 320, 2);
 
     // youtube ×1 (+web).
@@ -261,7 +255,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s4_produce_upload_thumbnail_and_t
 
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s5_setup_is_the_new_policy_call_once() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     // F0.7 — runs on the next ▶ after the User Context changed (new): one derivation per change.
     let s = model_calls::setup();
     assert_eq!(s.stage, Stage::Setup);
@@ -302,7 +295,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s5_setup_is_the_new_policy_call_o
 
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s6_flags_agree_with_the_job_tables() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     let steps = [
         model_calls::prepare(40, 100, MarkingPass::Retakes, 7),
         model_calls::prepare(40, 100, MarkingPass::Joins, 7),
@@ -361,7 +353,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s6_flags_agree_with_the_job_table
 
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s6_a_call_is_counted_in_the_notation() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     let plain = Call {
         model: "speed",
         calls: 1,

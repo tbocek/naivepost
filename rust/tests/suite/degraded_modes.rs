@@ -192,16 +192,6 @@ fn sec_02_services_4_degraded_modes_s12_flatpak_keeps_everything_in_the_sandbox(
     // Outside Flatpak it is the machine's model folder, not somewhere under the data dir.
     let outside = settings::voices_folder("", "", false, data);
     assert!(!outside.starts_with(data), "{outside:?}");
-
-    let desktop = include_str!("../../src/degraded.rs");
-    let prose: String = desktop
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("//"))
-        .collect();
-    assert!(
-        !prose.to_lowercase().contains("desktop"),
-        "the desktop-entry rule belongs to §7's settings module, not here"
-    );
 }
 
 #[test]

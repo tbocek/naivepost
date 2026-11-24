@@ -19,25 +19,15 @@ use crate::common::params;
 use naivepost::llm_liveness as live;
 use naivepost::produce_render as render;
 
-const ITEM: &str = "F6.3";
-
 /// A streamed call that started at t=0 and has said nothing.
 fn silent() -> live::Watch {
     live::Watch::streamed("narrate", 0)
 }
 
-/// Every test names the item it covers; §4's bullets stand in for S-numbers, so the suffix says which one.
-fn item(part: &str) -> String {
-    format!("{ITEM} {part}")
-}
-
-// ---- s1: the stall ------------------------------------------------------------------
-
 // ---- s1: the stall ------------------------------------------------------------------
 
 #[test]
 fn f6_3_s1_a_streamed_call_is_given_up_for_silence_not_for_length() {
-    assert!(item("silence, not length").starts_with(ITEM), "{ITEM}");
     // §4's whole point: a streamed call may run as long as it takes. Twenty minutes of tokens is not a failure;
     // five minutes of nothing is. The bound is P.eng.llmStallMinutes (5).
     assert_eq!(live::STALL_MINUTES, 5);
@@ -91,7 +81,6 @@ fn f6_3_s1_a_streamed_call_is_given_up_for_silence_not_for_length() {
 
 #[test]
 fn f6_3_s1_any_byte_off_the_wire_counts_keep_alives_included() {
-    assert!(item("any byte counts").starts_with(ITEM), "{ITEM}");
     // §4: "any byte off the wire counts, including keep-alives the event parser never sees". A ping is proof the
     // server is there, which is the only thing the rule asks — so a call that produces no text for ten minutes but
     // keeps talking is alive, and `wrote` is not what resets the clock.
@@ -125,7 +114,6 @@ fn f6_3_s1_any_byte_off_the_wire_counts_keep_alives_included() {
 
 #[test]
 fn f6_3_s1_the_heartbeat_is_once_a_minute_in_three_shapes() {
-    assert!(item("three shapes").starts_with(ITEM), "{ITEM}");
     // Two looks inside one minute say something once: the guard polls four times a heartbeat and a log that
     // repeated every fifteen seconds would be a scroll, not a signal.
     let mut watch = silent();
@@ -219,7 +207,6 @@ fn f6_3_s1_the_heartbeat_is_once_a_minute_in_three_shapes() {
 
 #[test]
 fn f6_3_s1_the_tail_collapses_then_cuts_and_never_splits_a_letter() {
-    assert!(item("the tail").starts_with(ITEM), "{ITEM}");
     // Whitespace is collapsed before the line is written, so the tail the reader sees holds no runs of spaces —
     // and the cut keeps the LAST bytes, which is where a stuck model repeats itself.
     let padded = format!("{}{}{}", "z".repeat(300), " ".repeat(200), "b".repeat(40));
@@ -281,7 +268,6 @@ fn f6_3_s1_the_tail_collapses_then_cuts_and_never_splits_a_letter() {
 
 #[test]
 fn f6_3_s1_an_unstreamed_call_is_never_given_up_for_silence() {
-    assert!(item("the ceiling").starts_with(ITEM), "{ITEM}");
     // §4: the guard also ticks for an unstreamed call, where X and Y stay 0 — it logs "nothing yet" every minute
     // and is never given up for silence. Only the ceiling ends it.
     let mut watch = live::Watch::unstreamed("publish", 0);
@@ -318,7 +304,6 @@ fn f6_3_s1_an_unstreamed_call_is_never_given_up_for_silence() {
 
 #[test]
 fn f6_3_s2_a_busy_model_queues_the_next_step_and_says_so_once() {
-    assert!(item("slots").starts_with(ITEM), "{ITEM}");
     let mut gate = live::Gate::new("llm", 1);
     // Free: taken, and nothing to log — a run that never waits should not say anything about waiting.
     assert_eq!(gate.acquire("publish"), live::Acquisition::Taken);
@@ -396,7 +381,6 @@ fn f6_3_s2_a_busy_model_queues_the_next_step_and_says_so_once() {
 
 #[test]
 fn f6_3_s2_each_server_has_its_own_gate_of_one_turn() {
-    assert!(item("one turn per server").starts_with(ITEM), "{ITEM}");
     // 02 §1: each server is given one of this app's requests at a time, and requests to different servers run
     // side by side. A busy LLM server says nothing about the audio server: they are separate gates.
     let mut llm = live::Gate::new("https://ai.example/upstream/llamacpp", 1);
@@ -423,7 +407,6 @@ fn f6_3_s2_each_server_has_its_own_gate_of_one_turn() {
 
 #[test]
 fn f6_3_s2_the_wait_is_cancellable_and_is_not_the_watch_s_business() {
-    assert!(item("queue is not a stall").starts_with(ITEM), "{ITEM}");
     // ⏹ during a queue.
     let mut gate = live::Gate::new("llm", 1);
     gate.acquire("publish");
@@ -488,7 +471,6 @@ fn f6_3_s2_the_wait_is_cancellable_and_is_not_the_watch_s_business() {
 
 #[test]
 fn f6_3_s3_independent_requests_may_use_every_slot_dependent_ones_never() {
-    assert!(item("in flight").starts_with(ITEM), "{ITEM}");
     // Slots are per model and shared by whoever asks, so a step may only use all of them when its own requests
     // do not depend on each other.
     assert_eq!(live::in_flight(true, 4), 4);
@@ -529,7 +511,6 @@ fn f6_3_s3_independent_requests_may_use_every_slot_dependent_ones_never() {
 
 #[test]
 fn f6_3_s4_one_slot_reproduces_the_prototype_and_a_step_behind_itself_is_silent() {
-    assert!(item("one at a time").starts_with(ITEM), "{ITEM}");
     // The prototype held the LLM to one request at a time in code; the rewrite holds every server to that.
     let mut gate = live::Gate::new("llm", 1);
     assert_eq!(gate.acquire("publish"), live::Acquisition::Taken);
@@ -571,7 +552,6 @@ fn f6_3_s4_one_slot_reproduces_the_prototype_and_a_step_behind_itself_is_silent(
 
 #[test]
 fn f6_3_s5_the_three_numbers_are_catalogued_and_have_one_home() {
-    assert!(item("the ids").starts_with(ITEM), "{ITEM}");
     // §10's rows quoted: 5 / 10 / 1, and one `P.machine.slots` row covering all seven models.
     let stall = params::find("P.eng.llmStallMinutes").expect("catalogued");
     assert_eq!(stall.spelled, "5");

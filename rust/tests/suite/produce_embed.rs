@@ -14,8 +14,6 @@ use naivepost::produce_embed as embed;
 use naivepost::project::{Codec, Container};
 use naivepost::roles::Language;
 
-const ITEM: &str = "F5.5";
-
 fn track(code: &str, name: &str, file: &str) -> embed::Track {
     embed::Track {
         code: code.to_string(),
@@ -53,7 +51,6 @@ fn own_file() -> &'static str {
 
 #[test]
 fn f5_5_s1_the_tag_is_the_one_you_paste_in() {
-    assert_eq!(ITEM, "F5.5");
     // §F5.5's body is the answer, character for character: a bare `<video poster controls src preload="none">`
     // and one `<track>` per language, indented two spaces, the file ending on `</video>`.
     let tracks = [
@@ -93,7 +90,6 @@ fn f5_5_s1_the_tag_is_the_one_you_paste_in() {
 
 #[test]
 fn f5_5_s2_only_the_first_track_is_default() {
-    assert_eq!(ITEM, "F5.5");
     let three = [
         track("en", "English", "final.vtt"),
         track("de", "German", "final.de.vtt"),
@@ -126,7 +122,6 @@ fn f5_5_s2_only_the_first_track_is_default() {
 
 #[test]
 fn f5_5_s3_the_poster_is_optional_and_named_by_base_name() {
-    assert_eq!(ITEM, "F5.5");
     // No poster is a legal state — the thumbnail is drawn by the other half of ▶ and may not have been drawn
     // yet — and it means no `poster=` attribute rather than a broken image request on the page.
     let body = embed::tag("final.mp4", None, &[]);
@@ -179,7 +174,6 @@ fn f5_5_s3_the_poster_is_optional_and_named_by_base_name() {
 
 #[test]
 fn f5_5_s4_tracks_come_from_the_files_on_disk() {
-    assert_eq!(ITEM, "F5.5");
     // The session's own language arrives in `known` like any other: it is a code until something names it.
     let known = [
         language("en", "English"),
@@ -270,7 +264,6 @@ fn f5_5_s4_tracks_come_from_the_files_on_disk() {
 
 #[test]
 fn f5_5_s5_the_poster_is_the_thumbnail_as_a_jpeg() {
-    assert_eq!(ITEM, "F5.5");
     // §F5.5's "JPEG 90" is the requirement; ffmpeg's ladder rung is how it is met, because this app carries no
     // JPEG encoder of its own (tool:ffmpeg.encode).
     assert_eq!(embed::POSTER_JPEG_QUALITY, 90);
@@ -310,7 +303,6 @@ fn f5_5_s5_the_poster_is_the_thumbnail_as_a_jpeg() {
 
 #[test]
 fn f5_5_s6_the_notes_the_log_has_to_make() {
-    assert_eq!(ITEM, "F5.5");
     // Container or codec no browser plays. mp4 + h264 and webm + vp9 are a page's own formats and say nothing
     // — a note that fires on the good case stops being read.
     assert!(embed::web_unplayable(Container::Mp4, Codec::H264).is_none());
@@ -375,7 +367,6 @@ fn f5_5_s6_the_notes_the_log_has_to_make() {
 
 #[test]
 fn f5_5_s7_escaping_and_paths() {
-    assert_eq!(ITEM, "F5.5");
     // A name carrying markup characters must not end its own attribute: one raw quote in a filename would
     // otherwise split the tag in two and silently break the page.
     let tracks = [track("e&n", "English", "a\"b.vtt")];
