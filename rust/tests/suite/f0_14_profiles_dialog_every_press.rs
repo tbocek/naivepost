@@ -6,24 +6,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::common;
+use crate::common::find_in;
 use adw::prelude::*;
 use gtk4 as gtk;
 use naivepost::profile;
 use naivepost::ui::profiles_dialog as dialog;
-
-fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if node.widget_name() == name {
-        return Some(node.clone());
-    }
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if let Some(found) = find_in(&current, name) {
-            return Some(found);
-        }
-        child = current.next_sibling();
-    }
-    None
-}
 
 fn named<W: IsA<gtk::Widget>>(window: &impl IsA<gtk::Widget>, name: &str) -> W {
     find_in(window.upcast_ref(), name)

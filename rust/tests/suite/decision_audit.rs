@@ -7,8 +7,9 @@
 //! drifting away from it unnoticed.
 
 use crate::common::params;
+use crate::common::word;
 use naivepost::decision_audit::{self as audit, Home};
-use naivepost::edges::{self as edge, AlignedWord};
+use naivepost::edges::{self as edge};
 use naivepost::textfmt::Retake;
 use naivepost::tools::cutpass::{self, Plan};
 use naivepost::tools::retakes::{Line, Marks, Trim};
@@ -37,14 +38,6 @@ fn num(value: &serde_json::Value, key: &str) -> f64 {
 
 fn a_plan() -> Plan {
     Plan::new(SESSION, TARGET)
-}
-
-fn word(text: &str, s: f64, e: f64) -> AlignedWord {
-    AlignedWord {
-        word: text.into(),
-        s,
-        e,
-    }
 }
 
 /// No envelope anywhere on the clock.

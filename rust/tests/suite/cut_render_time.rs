@@ -1,18 +1,11 @@
 //! Where footage, cards and lines land in the finished video.
 
+use crate::common::seg;
 use naivepost::cut::{keep_inserts, spliced, Fx, Seg};
 use naivepost::cut_suggest::drop_unfilmed;
 use naivepost::narration::Entry;
 use naivepost::produce_fx_chain::for_clip;
 use naivepost::produce_render::{plan_clips, produced_clocks, Clip};
-
-fn seg(s: f64, e: f64) -> Seg {
-    Seg {
-        s,
-        e,
-        ..Default::default()
-    }
-}
 
 fn card(at: f64) -> Seg {
     Seg {

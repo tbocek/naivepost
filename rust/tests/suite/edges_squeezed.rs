@@ -1,16 +1,9 @@
 //! 04 F1.11: a word the aligner squeezed is found at a cut edge, and timed again by what the speech recognizer heard.
 
+use crate::common::word;
 use naivepost::edges::{self, AlignedWord};
 use naivepost::retime;
 use serde_json::json;
-
-fn word(text: &str, s: f64, e: f64) -> AlignedWord {
-    AlignedWord {
-        word: text.into(),
-        s,
-        e,
-    }
-}
 
 /// Ten words at 0.07 s a letter, then "vierhunderteins" stretched over the start of "heißt" (squeezed to 80 ms).
 fn session() -> Vec<AlignedWord> {

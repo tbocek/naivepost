@@ -20,11 +20,11 @@ use gtk4 as gtk;
 use naivepost::cut::{Cut, Fx};
 use naivepost::cut_line::LinePos;
 use naivepost::fx_band::{self, Press};
-use naivepost::shell::Page;
 use naivepost::ui;
 
 use crate::common;
-use common::{fixture_dir, hold_last_window, release_last_window, settle, status_text, widget_in};
+use crate::common::cut_page;
+use common::{settle, status_text, widget_in};
 
 static RAN_CLICK_FORM: AtomicBool = AtomicBool::new(false);
 static RAN_PICK_UP: AtomicBool = AtomicBool::new(false);
@@ -44,32 +44,6 @@ fn click(window: &adw::ApplicationWindow, name: &str) {
         .unwrap_or_else(|| panic!("the Cut page drew no {name}"))
         .emit_by_name::<()>("clicked", &[]);
     settle();
-}
-
-/// A widget somewhere in THIS window's tree, found from the window itself rather than from any global slot:
-/// a tree-wide search can land on another window's copy because a closed window survives.
-/// Build a window sitting on the Cut tab with the given cut seeded, dropping the previous check's window first.
-fn cut_page(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow {
-    release_last_window();
-    let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
-    assert!(
-        model.sources.iter().any(|source| source.footage),
-        "the fixture must carry a footage row or the Cut tab is locked (shell::lock)"
-    );
-    let window = ui::build_window(app, &model, "Prepare");
-    hold_last_window(window.clone());
-    window.present();
-    ui::tab_button(&window, Page::Cut)
-        .expect("the shell has a Cut tab")
-        .emit_by_name::<()>("clicked", &[]);
-    // The order build_window uses: open the history on what the page opens with, then show it, so a recorded
-    // effect is one Undo away from THIS baseline rather than from a stale one.
-    ui::reopen_history_on(seeded);
-    ui::seed_review_cut(seeded);
-    // `seed_review_cut` only fills the cut slot — it draws nothing; a refresh is what every real press path does.
-    ui::refresh_effects_lane(&window);
-    settle();
-    window
 }
 
 /// The wide record: 10 s at 4 px/s is 40 px, past BOTH `fx_band::KILL_MIN_PX` (32) and `GRIP_MIN_PX` (30).

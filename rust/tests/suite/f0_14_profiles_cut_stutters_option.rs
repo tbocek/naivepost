@@ -7,22 +7,9 @@ use gtk4 as gtk;
 use naivepost::profile;
 
 use crate::common;
+use crate::common::find_in;
 
 static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if node.widget_name() == name {
-        return Some(node.clone());
-    }
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if let Some(found) = find_in(&current, name) {
-            return Some(found);
-        }
-        child = current.next_sibling();
-    }
-    None
-}
 
 #[test]
 fn f0_14_the_profiles_window_sets_cut_stutters_with_a_checkbox() {

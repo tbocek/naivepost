@@ -27,6 +27,7 @@ use naivepost::ui::cut_suggest_model_run as model;
 
 use crate::common;
 // the widget-case helpers stay imported so this file matches `f2_14_words_mode.rs`'s shape
+use crate::common::call;
 use common::{fixture_dir, temp_dir};
 
 static RAN_SNAP: AtomicBool = AtomicBool::new(false);
@@ -140,14 +141,6 @@ fn cam_cut(s: f64, e: f64) -> Cut {
             ..Default::default()
         }],
         ..Default::default()
-    }
-}
-
-fn call(name: &str, args: &str) -> naivepost::exchanges::ToolCall {
-    naivepost::exchanges::ToolCall {
-        name: name.to_string(),
-        args: args.to_string(),
-        result: String::new(),
     }
 }
 

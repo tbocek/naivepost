@@ -19,18 +19,11 @@ use naivepost::produce_render as render;
 use naivepost::project::{Produce, Publish};
 
 use crate::common;
+use crate::common::seg;
 use common::produce_project as project;
 
 /// Tape that covers the whole session, so a check about "no recording" can take it away.
 const TAPE: &[(f64, f64)] = &[(0.0, 600.0)];
-
-fn seg(s: f64, e: f64) -> Seg {
-    Seg {
-        s,
-        e,
-        ..Default::default()
-    }
-}
 
 fn copy_seg(s: f64, e: f64) -> Seg {
     Seg {

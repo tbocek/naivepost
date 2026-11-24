@@ -282,16 +282,9 @@ fn f4_3_s8_the_mirror_never_invents_a_shortfall() {
 
 // --- the render's own half of F4.3: the footage bound, the clip number, and what a line is measured by ---
 
+use crate::common::seg;
 use naivepost::cut::Seg;
 use naivepost::narration::Entry;
-
-fn seg(s: f64, e: f64) -> Seg {
-    Seg {
-        s,
-        e,
-        ..Default::default()
-    }
-}
 
 fn entry(s: f64, e: f64, at: f64) -> Entry {
     Entry {

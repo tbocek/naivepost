@@ -11,6 +11,7 @@ use naivepost::profile::{self, Kind};
 use naivepost::ui;
 
 use crate::common;
+use crate::common::find_in;
 
 /// `one_app_round` runs its checks once per process; this says they did.
 static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -141,21 +142,6 @@ fn f0_14_s2_profiles_are_files_in_the_settings_folder_and_an_error_is_not_saved(
     );
     profile::delete(&paths, "News show").unwrap();
     assert!(profile::list(&paths).is_empty());
-}
-
-/// Walk down from `node` for the widget named `name` (the Profiles window is a window of its own).
-fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if node.widget_name() == name {
-        return Some(node.clone());
-    }
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if let Some(found) = find_in(&current, name) {
-            return Some(found);
-        }
-        child = current.next_sibling();
-    }
-    None
 }
 
 fn named<W: IsA<gtk::Widget>>(window: &adw::ApplicationWindow, name: &str) -> W {

@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::common;
+use crate::common::find_in;
 use adw::prelude::*;
 use gtk4 as gtk;
 use naivepost::{settings_probe, ui};
@@ -61,21 +62,6 @@ fn answer(stream: TcpStream, routes: &[(&'static str, String)]) {
         )
         .as_bytes(),
     );
-}
-
-/// The widget named `name` under `root`.
-fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if node.widget_name() == name {
-        return Some(node.clone());
-    }
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if let Some(found) = find_in(&current, name) {
-            return Some(found);
-        }
-        child = current.next_sibling();
-    }
-    None
 }
 
 /// Type into a row's box, press its Test, wait for the verdict; answer the badge's mark and tooltip.

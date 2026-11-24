@@ -8,23 +8,9 @@ use gtk4 as gtk;
 use naivepost::profile;
 
 use crate::common;
+use crate::common::find_in;
 
 static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Walk down from `node` for the widget named `name` (the Profiles window is a window of its own).
-fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if node.widget_name() == name {
-        return Some(node.clone());
-    }
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if let Some(found) = find_in(&current, name) {
-            return Some(found);
-        }
-        child = current.next_sibling();
-    }
-    None
-}
 
 #[test]
 fn f0_14_s1_s2_the_profiles_window_new_load_save_as_trash_and_syntax() {

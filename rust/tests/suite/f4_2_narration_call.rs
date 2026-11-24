@@ -5,6 +5,7 @@
 // (3) the fit gate inside the call names WHICH clip's lines will not fit (§12 #23), measured by the same
 // ladder the render runs, so a refusal says what to rewrite instead of letting Produce squeeze it later.
 
+use crate::common::seg;
 use naivepost::cut::Seg;
 use naivepost::narrate_ask::unfitted_clips;
 use naivepost::narrate_call::drive;
@@ -14,14 +15,6 @@ use naivepost::narrate_run::Written;
 /// Two clips, each 10 s of footage: enough for "N/M" to be unambiguous and for one line to overrun.
 fn two_clips() -> Vec<Seg> {
     vec![seg(0.0, 10.0), seg(10.0, 20.0)]
-}
-
-fn seg(s: f64, e: f64) -> Seg {
-    Seg {
-        s,
-        e,
-        ..Default::default()
-    }
 }
 
 /// One entry in the shape §F4.2 asks the model for: its own bounds echoed back, plus the placement.

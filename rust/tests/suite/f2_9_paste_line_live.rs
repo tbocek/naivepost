@@ -11,26 +11,18 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
-use naivepost::cut::{self, Seg};
+use naivepost::cut::{self};
 use naivepost::run::Transport;
 use naivepost::shell::Page;
 use naivepost::ui;
 use naivepost::ui::cut_view;
 
 use crate::common;
+use crate::common::clip;
 use common::{fixture_dir, settle, status_text};
 
 static RAN_PARKED: AtomicBool = AtomicBool::new(false);
 static RAN_PLAYING: AtomicBool = AtomicBool::new(false);
-
-fn clip(s: f64, e: f64) -> Seg {
-    Seg {
-        s,
-        e,
-        cam: 0,
-        ..Default::default()
-    }
-}
 
 /// The Cut page with footage seeded, plus a preview that has been STARTED AND PARKED at `parked_at` — the
 /// state that used to hijack the paste: `playhead: Some(parked_at)`, `transport.playing == false`.

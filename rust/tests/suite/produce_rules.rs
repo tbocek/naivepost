@@ -18,17 +18,10 @@ use naivepost::narration::Entry;
 use naivepost::produce_render as render;
 use naivepost::produce_screen as screen;
 
+use crate::common::seg;
 use naivepost::produce_stamp as stamp;
 use naivepost::produce_subtitles as subs;
 use naivepost::project::{self, Codec, Container, Produce, Subtitles};
-
-fn seg(s: f64, e: f64) -> Seg {
-    Seg {
-        s,
-        e,
-        ..Default::default()
-    }
-}
 
 fn no_fx(_: &Seg) -> Vec<Fx> {
     Vec::new()

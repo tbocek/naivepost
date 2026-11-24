@@ -15,14 +15,10 @@
 
 use crate::suite::captions_wire_harness as harness;
 
+use crate::common::three_clips;
 use harness::*;
 use naivepost::speeds_ask;
 use serde_json::Value;
-
-/// Three kept clips of 20 s each — the batch the Cut page hands the speed pass.
-fn three_clips() -> Vec<(u32, f64)> {
-    vec![(1u32, 20.0), (2u32, 20.0), (3u32, 20.0)]
-}
 
 /// The `tools` array of a request body, as the names the server was handed.
 fn offered_names(body: &str) -> Vec<String> {
