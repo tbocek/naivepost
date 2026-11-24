@@ -1250,7 +1250,7 @@ fn check_set_thumbnail_prints(root: &Path) {
     );
     // ffmpeg's own argv is in the log, so the crop is witnessed BEFORE the file is read: the line names both
     // pictures and the filter, and an ffmpeg that was never asked would leave no such line.
-    let crop_line = ui::window::logs_for_test()
+    let crop_line = ui::window_logs()
         .into_iter()
         .find(|line| line.contains("thumbnail-plain.png") && line.contains("crop="))
         .unwrap_or_else(|| {

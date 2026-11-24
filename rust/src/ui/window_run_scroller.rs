@@ -57,41 +57,6 @@ pub fn drawn_row_widths(row: &gtk::Widget) -> Vec<(String, f64, f64)> {
         .collect()
 }
 
-/// The same numbers [`share_the_free_width`] charges the row, as a report: `[(name, px)]` — the controls
-/// scroller's content floor (`run-controls-inner`) and what that scroller is charged for (its allocation,
-/// or that floor when GTK gave it less).
-pub fn charged_widths_for_test(row: &gtk::Widget) -> Vec<(String, i32)> {
-    let floor_of = |name: &str| {
-        find_in(row, name)
-            .map(|w| w.measure(gtk::Orientation::Horizontal, -1).0.max(0))
-            .unwrap_or_default()
-    };
-    let charge = |scroller: &str, floor: i32| {
-        find_in(row, scroller)
-            .map(|w| w.width().max(floor).max(0))
-            .unwrap_or(floor)
-    };
-    let badge_floor = floor_of("run-controls-inner");
-    vec![
-        ("badges-floor".into(), badge_floor),
-        ("run-controls".into(), charge("run-controls", badge_floor)),
-        (
-            "readouts".into(),
-            children_of(row)
-                .iter()
-                .filter(|child| {
-                    !matches!(
-                        child.widget_name().as_str(),
-                        "run-progress" | "run-controls"
-                    )
-                })
-                .map(|child| child.measure(gtk::Orientation::Horizontal, -1).1.max(0))
-                .sum(),
-        ),
-        ("row-width".into(), row.width()),
-    ]
-}
-
 /// Size the progress bar from what the row has LEFT, which is what "the row's free width" means (§1 badge 13).
 fn share_the_free_width(row: &gtk::Widget, bar: &gtk::Widget) {
     // THE ROW'S OWN WIDTH, whatever it happens to be when this runs — see [`window_run_scroller::hand_the_free_width_to`] for why the same ask is

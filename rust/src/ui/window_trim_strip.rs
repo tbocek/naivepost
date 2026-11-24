@@ -341,7 +341,6 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
     // border may go lives here (`press_trim_border` asks `cut_trim::clamp_edge`).
     trimmer.connect_drag_begin(move |_g, px, _py| {
         let boxes = cut_trim::clip_boxes(&ui::newest_review_cut().segs, strip_pps());
-        // The strip has no scroll of its own yet (`cut_strip_view::scroll_px` is zero), so §7's translate is not added.
         let taken = cut_trim::border_at(&boxes, px);
         WINDOW_PAGE.with(
             |WindowPage {

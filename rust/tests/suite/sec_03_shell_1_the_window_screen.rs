@@ -131,11 +131,6 @@ fn s1_badges_10_to_15_are_drawn_in_the_run_bar_row(app: &adw::Application) {
     }
     // Badge 13 against those badges: the progress bar's box must begin at or right of ⏹'s right edge.
     let (bar_x, _by, bw, _bh) = drawn(&window, "run-progress");
-    // What the row charged each part with, printed beside the boxes: when the bar lands on a badge, the number
-    // that was wrong is in this line and not in the picture.
-    let row = common::widget_in(&window, "run-bar").expect("§1 draws a run-bar row");
-    let charged = naivepost::ui::window_run_scroller::charged_widths_for_test(row.upcast_ref());
-    println!("{ITEM} s1: row charges {charged:?}");
     println!("{ITEM} s1: run-progress box x={bar_x:.0} w={bw:.0}, stop-button right edge {last_badge_right:.0}");
     assert!(
         bar_x >= last_badge_right - SLACK_PX,

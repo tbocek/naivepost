@@ -116,7 +116,7 @@ fn f2_2_s5_the_built_in_player_swaps_a_prerolled_pipeline_in_at_every_join() {
             Duration::from_secs(25),
         );
         if !crossed {
-            for entry in ui::window::logs_for_test() {
+            for entry in ui::window_logs() {
                 if entry.contains("player") || entry.contains("preview") || entry.contains("spare")
                 {
                     eprintln!("LOG {entry}");

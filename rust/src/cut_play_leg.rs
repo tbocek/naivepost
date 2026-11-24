@@ -82,21 +82,14 @@ pub fn tick(cut: &Cut, from: f64, elapsed_ms: u64) -> Tick {
 
 /// S5: arm the spare pipeline for the next jump, three seconds ahead (`P.eng.preloadLeadSeconds`). Returns the second opened and remembers it as the process's one armed spare until the next arm or [`clear_spare`]; one preview plays at a time.
 ///
-/// The arm is logged in [`spare_arms_for_test`] (second → outcome); the page starts the process (`CutPreviewPage::arm_spare_at`) as only it can name the footage.
+/// The page starts the process (`CutPreviewPage::arm_spare_at`) as only it can name the footage.
 pub fn arm_spare(cut: &Cut, t: f64) -> Option<f64> {
     let opened = cut_play::preload_ahead(&cut.segs, t);
     SPARE.with(|slot| *slot.borrow_mut() = opened);
     opened
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SpareArm {
-    pub at: Option<f64>,
-    pub prerolled: bool,
-    pub swapped: Option<bool>,
-}
-
-/// Ask for the next jump's spare AND record it, as the tick loop does. See [`arm_spare`] and [`spare_arms_for_test`].
+/// Ask for the next jump's spare as the tick loop does. See [`arm_spare`].
 pub fn arm_spare_page(cut: &Cut, t: f64, page: &dyn CutPreviewPage) -> Option<f64> {
     let opened = arm_spare(cut, t);
     // Re-arming the held second would only rebuild a pipeline, so the page is asked only when the armed second CHANGED ([`cut_play::worth_arming`]).
@@ -111,30 +104,7 @@ pub fn arm_spare_page(cut: &Cut, t: f64, page: &dyn CutPreviewPage) -> Option<f6
     if prerolled || opened.is_none() {
         LAST_ARMED.with(|slot| *slot.borrow_mut() = opened);
     }
-    let swapped = SWAPPED.with(|cell| cell.take());
-    SPARE_ARMS.with(|log| {
-        log.borrow_mut().push(SpareArm {
-            at: opened,
-            prerolled,
-            swapped,
-        })
-    });
     opened
-}
-
-pub fn note_spare_swapped(found: bool) {
-    SWAPPED.with(|cell| cell.set(Some(found)));
-}
-
-/// The arms [`arm_spare_page`] has recorded, oldest first: evidence that a jump was prerolled BEFORE the line got there. Test-only.
-pub fn spare_arms_for_test() -> Vec<SpareArm> {
-    SPARE_ARMS.with(|log| log.borrow().clone())
-}
-
-/// Forget the arm log AND the armed-second memory; test door. The program resets via [`clear_spare`].
-pub fn clear_spare_arms_for_test() {
-    SPARE_ARMS.with(|log| log.borrow_mut().clear());
-    LAST_ARMED.with(|slot| *slot.borrow_mut() = None);
 }
 
 fn previous_spare() -> Option<f64> {
@@ -187,8 +157,6 @@ pub fn route(cut: &Cut, t: f64, volume: f64) -> Routings {
 thread_local! {
     static SPARE: std::cell::RefCell<Option<f64>> = const { std::cell::RefCell::new(None) };
     static LAST_ARMED: std::cell::RefCell<Option<f64>> = const { std::cell::RefCell::new(None) };
-    static SPARE_ARMS: std::cell::RefCell<Vec<SpareArm>> = const { std::cell::RefCell::new(Vec::new()) };
-    static SWAPPED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// What the preview shows for one frame while ▶✂ runs: a still or live picture, the flat rate, and whether volume effects apply.
@@ -274,7 +242,7 @@ pub fn start_cut_preview_tick(page: Rc<dyn CutPreviewPage>) {
 }
 
 /// One step of the ▶✂ loop: the line, the spare, the rate, the gain and the clock, in S5's order.
-fn run_step(page: &dyn CutPreviewPage, cut_: &Cut, step: Tick) {
+pub fn run_step(page: &dyn CutPreviewPage, cut_: &Cut, step: Tick) {
     // The sound stops at the stretch's end in the stream itself: what the output already holds past it is silence. Set
     // before the line moves, so a jump's cue installs it before the new place decodes; the stretch being left stays
     // silenced until that seek has flushed it.
@@ -293,7 +261,6 @@ fn run_step(page: &dyn CutPreviewPage, cut_: &Cut, step: Tick) {
         || reached_spare(peek_spare(), step.head);
     if onto_the_spare {
         let found = page.cross_into_spare();
-        note_spare_swapped(found);
         if found {
             clear_spare(page);
         }

@@ -275,12 +275,7 @@ type Version = (PathBuf, u64, Option<std::time::SystemTime>);
 
 static PROBED: std::sync::Mutex<Vec<(Version, Vec<TrackInfo>)>> = std::sync::Mutex::new(Vec::new());
 
-pub fn probed_here_for_test() -> usize {
-    PROBED_HERE.with(std::cell::Cell::get)
-}
-
 thread_local! {
-    static PROBED_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static ASKED: RefCell<Vec<Version>> = const { RefCell::new(Vec::new()) };
 }
 

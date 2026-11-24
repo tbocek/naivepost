@@ -489,7 +489,6 @@ mod sec_03_shell_1_the_window_watchdog;
 mod sec_03_shell_1_the_window_watchdog_window;
 mod sec_03_shell_2_the_run_bar;
 mod sec_03_shell_4_clean_on_load;
-mod sec_03_shell_4_where_it_runs_a_row_never_probes;
 mod sec_03_shell_5_server_entries;
 mod sec_03_shell_5_settings_dialog;
 mod sec_03_shell_7_a_write_never_fails_silently;

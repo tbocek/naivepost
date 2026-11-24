@@ -90,7 +90,7 @@ fn readout(window: &adw::ApplicationWindow, row: &str) -> String {
 }
 
 fn shown_name() -> String {
-    ui::cut_picture::frame_shown_for_test()
+    ui::cut_picture::frame_shown()
         .and_then(|path| path.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_default()
 }

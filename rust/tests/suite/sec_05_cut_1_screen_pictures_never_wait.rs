@@ -82,7 +82,7 @@ fn round(app: &adw::Application) {
     ui::cut_picture::note_line_moved(&window, 10.0);
     landed();
     assert_eq!(
-        ui::cut_picture::frame_shown_for_test().as_deref(),
+        ui::cut_picture::frame_shown().as_deref(),
         Some(ten.as_path()),
         "the frame at 10 s went up once it was decoded"
     );
@@ -94,13 +94,13 @@ fn round(app: &adw::Application) {
         "the move decoded nothing itself"
     );
     assert_eq!(
-        ui::cut_picture::frame_shown_for_test().as_deref(),
+        ui::cut_picture::frame_shown().as_deref(),
         Some(ten.as_path()),
         "the picture that was up stays up until the wanted one lands"
     );
     landed();
     assert_eq!(
-        ui::cut_picture::frame_shown_for_test().as_deref(),
+        ui::cut_picture::frame_shown().as_deref(),
         Some(twenty.as_path()),
         "and the wanted frame goes up when it lands"
     );

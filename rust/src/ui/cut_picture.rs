@@ -135,12 +135,6 @@ pub fn frame_shown() -> Option<std::path::PathBuf> {
     )
 }
 
-/// The frame the panel is showing, as the file it came from. Named for the same convention as
-/// [`preview_asked_for_test`]: the program never reads it back.
-pub fn frame_shown_for_test() -> Option<std::path::PathBuf> {
-    frame_shown()
-}
-
 pub fn preview_recording_base() -> Option<String> {
     CUT_PAGE.with(
         |CutPage {

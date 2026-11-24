@@ -21,8 +21,6 @@ pub fn press_strip(
     y_px: f64,
     now_ms: u64,
 ) -> cut_line::ClickOutcome {
-    // §7's translate: the strip is a WINDOW, so the second under the pointer is the pixel plus the scroll (`cut_strip_view::seconds_at`, the inverse of the painter's offset);
-    // dividing by pps alone would put a scrolled click on the wrong clip.
     let at = crate::ui::cut_strip_view::seconds_at(x_px);
     // §7: `a selection is of what it was DRAWN on`. This strip draws a ruler, one picture row with its wave strip, and the effects lane along the bottom, so a y in its 48 px box resolves against THAT split.
     // `cut_tracks::bands_for` measures the PAINTED band and would send every click below the ruler past the last row ("no track"). The painted band's press goes through `bands_for` in [`press`]; this one through

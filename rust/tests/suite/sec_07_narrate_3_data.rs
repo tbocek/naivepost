@@ -232,7 +232,7 @@ fn doors_write_their_files(
     assert!(
         tree.pitch_txt().is_file(),
         "and the file the spec names is the one that appeared; the log says {:?}",
-        naivepost::ui::window::logs_for_test()
+        naivepost::ui::window_logs()
     );
 
     // (b) The band's gesture is pinned elsewhere; here the span is put where a drag would leave it and ＋ is

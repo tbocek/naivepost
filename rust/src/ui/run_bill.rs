@@ -3,8 +3,7 @@
 
 use crate::narrate_preview_media::session_tree;
 use crate::{
-    cut, cut_captions, joins, layout, model_calls, narration, policy, prepare, project::Project,
-    roles, run, word_list,
+    cut, joins, layout, model_calls, narration, policy, prepare, project::Project, run, word_list,
 };
 
 /// The bill for the step a ▶ press is starting, as one log line: `Prepare: describe ×2 · fix ×1 …`.
@@ -99,18 +98,6 @@ fn seam_count(tree: &layout::Tree) -> usize {
         .ok()
         .flatten()
         .map_or(0, |words| joins::seams(&words).len())
-}
-
-/// The divisors §4 names, spelled so the bill visibly divides by other modules' constants. Test-only: pins the three numbers.
-pub fn divisors_for_test() -> [(&'static str, usize); 3] {
-    [
-        (
-            "describe frames per request",
-            roles::VISION_FRAMES_PER_CALL as usize,
-        ),
-        ("fix lines per block", prepare::FIX_BLOCK_LINES),
-        ("caption clips per batch", cut_captions::BATCH),
-    ]
 }
 
 /// Which models a bill asks, as bare names in the table's order. Speech is not one (§4 counts text requests; see [`crate::model_calls::narrate`]). For tests; the program prints through [`line_for`].

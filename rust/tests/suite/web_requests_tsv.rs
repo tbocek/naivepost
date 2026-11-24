@@ -202,11 +202,11 @@ fn sec_02_services_1_the_four_servers_s25_a_web_search_lands_in_requests_tsv() {
     // §2's app-log line is unchanged by the recording: the row is extra, not a replacement. `dispatch`
     // writes it to the same sink every flow logs on, so a reader of the log still sees the ladder.
     assert!(
-        ui::window::logs_for_test()
+        ui::window_logs()
             .iter()
             .any(|line| line.starts_with(">>> narrate: searched \"tower height\" / ")),
         "§2's search line is still said: {:?}",
-        ui::window::logs_for_test()
+        ui::window_logs()
     );
     // A ladder that found nothing on any rung still went out three times and costs time, so its row says so:
     // §09 §10 wants every request in the file, and "no results" is an outcome a reader can act on rather

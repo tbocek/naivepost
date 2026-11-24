@@ -163,8 +163,6 @@ pub(crate) struct CutPage {
     pub(crate) last_speed_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
     /// The band's Esc controller, kept so a test can fire a real Escape through it.
     pub(crate) band_esc_keys: std::cell::RefCell<Option<gtk4::EventControllerKey>>,
-    /// The strip's own scroll in px.
-    pub(crate) scroll: std::cell::Cell<f64>,
     pub(crate) recorder: std::cell::Cell<Option<crate::ui::cut_suggest_land::Recorder>>,
     pub(crate) read: std::cell::Cell<Option<fn() -> crate::cut::Cut>>,
     pub(crate) session: std::cell::RefCell<Option<crate::ui::cut_suggest_land::Session>>,
@@ -298,7 +296,6 @@ thread_local! {
         speed_form: std::cell::RefCell::new(None),
         last_speed_window: std::cell::RefCell::new(None),
         band_esc_keys: std::cell::RefCell::new(None),
-        scroll: std::cell::Cell::new(0.0),
         recorder: std::cell::Cell::new(None),
         read: std::cell::Cell::new(None),
         session: std::cell::RefCell::new(None),

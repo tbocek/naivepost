@@ -114,7 +114,7 @@ fn shown_is_the_card(card_path: &str) -> bool {
     // the one the WINDOW answers with (`line_root`, which a snapshot run points at its own tree), not the
     // fixture this window was loaded from, so the door is asked rather than the path being guessed.
     let _ = card_path;
-    ui::cut_picture::frame_shown_for_test().is_some_and(|path| {
+    ui::cut_picture::frame_shown().is_some_and(|path| {
         path.file_name()
             .map(|name| name.to_string_lossy().starts_with("frame"))
             .unwrap_or(false)
@@ -151,7 +151,7 @@ fn f2_12_s7_the_preview_shows_the_card_and_holds_the_footage() {
             std::time::Duration::from_secs(60)
         ));
         settle();
-        let frame = ui::cut_picture::frame_shown_for_test();
+        let frame = ui::cut_picture::frame_shown();
         RAN_SPLICED.store(shown && shown_is_the_card(&sting), Ordering::SeqCst);
         assert!(shown, "a card under the line must put a frame on the panel");
         let frame = frame.expect("the panel was given a frame");
@@ -177,7 +177,7 @@ fn f2_12_s7_the_preview_shows_the_card_and_holds_the_footage() {
             std::time::Duration::from_secs(60)
         ));
         settle();
-        let after = ui::cut_picture::frame_shown_for_test();
+        let after = ui::cut_picture::frame_shown();
         RAN_FOOTAGE.store(!shown_is_the_card(&sting), Ordering::SeqCst);
         let _ = after;
         window.close();

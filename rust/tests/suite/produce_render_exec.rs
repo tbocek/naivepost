@@ -1735,7 +1735,7 @@ fn f5_2_s5_a_footage_clip_is_cut_from_its_own_recording() {
     ));
     naivepost::ui::window::clear_logs_for_test();
     let made = naivepost::ui::produce_snapshot::render_half(&run, &snap);
-    let logs = naivepost::ui::window::logs_for_test();
+    let logs = naivepost::ui::window_logs();
     assert!(
         logs.contains(&naivepost::produce_details::sound_past_end_log(
             2,

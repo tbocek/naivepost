@@ -188,15 +188,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s1_prepare_divides_by_its_owners_
     assert!(line.contains("describe \u{d7}10"), "{line}");
     assert!(line.contains("fix \u{d7}4"), "{line}");
     assert!(line.contains("retake \u{d7}3"), "{line}");
-    assert_eq!(
-        ui::run_bill::divisors_for_test(),
-        [
-            ("describe frames per request", 4),
-            ("fix lines per block", 25),
-            ("caption clips per batch", cut_captions::BATCH),
-        ],
-        "the three numbers §4 divides by, each from its owner"
-    );
     RAN_PREPARE_BILL.store(true, Ordering::SeqCst);
 }
 

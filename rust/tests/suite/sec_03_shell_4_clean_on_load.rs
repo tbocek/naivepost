@@ -206,7 +206,7 @@ fn open_through_the_open_button(app: &adw::Application) {
     );
     drop(held);
     // And the shell said what it changed: the strip lines went to the log the open writes.
-    let log = ui::window::logs_for_test();
+    let log = ui::window_logs();
     assert!(
         log.iter()
             .any(|line| line.contains("voice 9 is past the last one -- voice 1")),
