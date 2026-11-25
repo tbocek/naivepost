@@ -36,41 +36,6 @@ pub fn last_run_step_for_test() -> Option<run::Step> {
     LAST_RUN.with(|held| held.borrow().as_ref().map(|run| run.step))
 }
 
-/// For the test binaries only: the line the run's audio housekeeping left in the off-thread record.
-pub fn unload_line_for_test() -> Option<String> {
-    shared_log()
-        .iter()
-        .find(|line| line.starts_with(UNLOAD_PREFIX))
-        .cloned()
-}
-
-/// Forget every line this process logged. Only a test binary asks: nothing clears the shell's log while
-/// a session runs, so a check about what ONE press printed needs an empty starting point.
-pub fn clear_log_for_test() {
-    shared_log().clear();
-    window::clear_logs_for_test();
-}
-
-/// The record a run's audio housekeeping leaves. `settings_probe::fire_unload`'s thread is its only
-/// author, so a line here means the unload went out and reported back.
-pub const UNLOAD_PREFIX: &str = ">>> audio housekeeping: ";
-
-static SHARED_LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-
-/// The off-thread record. Logging never panics: a lock poisoned by a thread that panicked mid-push still
-/// holds every line pushed before it.
-fn shared_log() -> std::sync::MutexGuard<'static, Vec<String>> {
-    SHARED_LOG
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Add one line to the off-thread record. Only `window::note_unload` calls it: every other log door runs
-/// on the main thread and goes straight into `window::log_line`'s own sink.
-pub(crate) fn log(line: &str) {
-    shared_log().push(line.to_string());
-}
-
 /// Close the run this window's bar holds, wherever its press left it: Narrate's and Produce's runs end on
 /// their own worker's answer (§03-shell §1), long after the ▶ handler returned, and close through here.
 pub fn paint_live() {

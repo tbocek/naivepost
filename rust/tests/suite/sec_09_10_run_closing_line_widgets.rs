@@ -88,7 +88,7 @@ fn closing_line_lands_in_the_window_log(app: &adw::Application) {
     let model = footage_project();
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
-    naivepost::ui::run_close::clear_log_for_test();
+    naivepost::ui::window::clear_logs_for_test();
 
     // The program's own start door, which is also what marks the run's rows: ▶ presses exactly this.
     let bar = ui::run_bar(&window).expect("the shell carries a run bar");

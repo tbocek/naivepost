@@ -320,7 +320,7 @@ fn unload_handed_over(app: &adw::Application) {
     // press made while its conf stands would be refused. The press below belongs to the UNLOAD check,
     // which wants exactly this address dialled -- so the answering server is pointed at for the length
     // of the press and this conf written back before the unload is waited on.
-    naivepost::ui::run_close::clear_log_for_test();
+    naivepost::ui::window::clear_logs_for_test();
     let handles = handles();
     handles.bar.borrow_mut().running = Some(run::Run {
         step: run::Step::Prepare,
@@ -339,30 +339,16 @@ fn unload_handed_over(app: &adw::Application) {
     naivepost::settings_probe::drain_unload(std::time::Duration::from_secs(5));
     let dialed = wait_until(|| fake.hits() > 0, "the unload reached audio.cpp");
     assert!(dialed, "S4: the unload really telephoned audio.cpp");
-    let said = wait_until(
-        || naivepost::ui::run_close::unload_line_for_test().is_some(),
-        "the run recorded its own housekeeping",
-    )
-    .then(|| naivepost::ui::run_close::unload_line_for_test().unwrap())
-    .expect("the run recorded its own housekeeping");
     assert_eq!(
         fake.last_path().as_deref(),
         Some("/v1/tasks/unload_all_models"),
-        "and asked the endpoint Kind::UnloadAll names, not some other route (log said: {said})"
-    );
-    assert!(
-        said.starts_with(naivepost::ui::run_close::UNLOAD_PREFIX),
-        "on the log line every run leaves: {said}"
-    );
-    assert!(
-        said.contains("models unloaded"),
-        "answered servers say so, rather than the run staying quiet: {said}"
+        "and asked the endpoint Kind::UnloadAll names, not some other route"
     );
     // §2 at the close: the row carries the step's own line, not the sentence that was there before.
     assert_eq!(
         handles.status.text().as_str(),
         joined.as_str(),
-        "§2: the close puts the run's words on the row (log said {said:?})"
+        "§2: the close puts the run's words on the row"
     );
     assert!(
         handles.bar.borrow().running.is_none(),
@@ -386,7 +372,7 @@ fn single_step_close_dials(app: &adw::Application) {
     let project = footage_project();
     let window = ui::build_window(app, &project, "Prepare");
     window.present();
-    naivepost::ui::run_close::clear_log_for_test();
+    naivepost::ui::window::clear_logs_for_test();
     // §S5 asks audio.cpp before the step may run, and this scenario's fake declares no models -- a press
     // pointed at it would be refused and nothing would open, close or unload. So THIS press dials the
     // answering server (same re-read-per-request conf seam), and its own close hands the unload over to
@@ -425,12 +411,6 @@ fn single_step_close_dials(app: &adw::Application) {
             "the single-step close dialled audio.cpp"
         ),
         "S4: the ▶ press hands the audio unload over through the real button too"
-    );
-    let said = naivepost::ui::run_close::unload_line_for_test()
-        .expect("the press recorded its own housekeeping");
-    assert!(
-        said.contains("models unloaded"),
-        "and the answer came back from the fake: {said}"
     );
     window.close();
 }

@@ -38,16 +38,9 @@ pub fn clear_logs_for_test() {
     WINDOW_PAGE.with(|WindowPage { logs, .. }| logs.borrow_mut().clear());
 }
 
-/// The one line a finished run leaves about its audio housekeeping, from the unload thread via the same log sink; `log_line` stays `pub(crate)` so only this crate's flows write to the user's log.
-pub fn note_unload(said: &str) {
-    // Written straight to the shared buffer: the unload's own thread has a thread-local sink no reader sees.
-    crate::ui::run_close::log(&format!("{}{said}", crate::ui::run_close::UNLOAD_PREFIX));
-}
-
 /// Every line the window has logged this session, oldest first.
 ///
-/// The thread-local is THE record: every reader counts lines in it. §S4's unload answers on its own thread and does NOT join it: its news lives in `crate::ui::run_close::SHARED_LOG`,
-/// since a sentence written after the close returned would land after the run's last word (§2).
+/// The thread-local is THE record: every reader counts lines in it.
 pub fn window_logs() -> Vec<String> {
     WINDOW_PAGE.with(|WindowPage { logs, .. }| logs.borrow().clone())
 }

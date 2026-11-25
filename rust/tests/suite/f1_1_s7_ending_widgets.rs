@@ -17,7 +17,6 @@
 //! frames and a transcript and no vision server to answer them, which makes it fail and §S7's failure
 //! branch the true answer. Neither is stood up by hand — the ending comes out of the press.
 
-use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -40,44 +39,6 @@ fn pin_session(tag: &str) -> (PathBuf, Tree) {
     std::env::set_current_dir(&root).expect("cwd pinned to the session root");
     let tree = Tree::new(&dir).expect("a .naivepost folder is a project");
     (root, tree)
-}
-
-/// A fake audio.cpp on loopback (§S5 asks it before any stage runs) — the shape
-/// `tests/suite/press_prepare_widgets.rs` uses: healthy on `/health`, ASR + diarization on `/v1/models`.
-/// Without it the press is refused by the preflight and never reaches an ending at all.
-fn fake_audio_server() -> String {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("an address").port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            std::thread::spawn(move || {
-                let mut reader = std::io::BufReader::new(stream.try_clone().expect("clone"));
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                    return;
-                }
-                loop {
-                    let mut header = String::new();
-                    if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
-                        break;
-                    }
-                }
-                let payload = if line.contains("/v1/models") {
-                    r#"{"data":[{"id":"qwen3-asr","task":"asr"},{"id":"sortformer-diar","task":"diar"}]}"#
-                } else {
-                    "{}"
-                };
-                let reply = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{payload}",
-                    payload.len()
-                );
-                let _ = stream.write_all(reply.as_bytes());
-                let _ = stream.flush();
-            });
-        }
-    });
-    format!("http://127.0.0.1:{port}")
 }
 
 /// Point the settings this process reads at `url`, and keep audio.cpp's own override variables out of
@@ -106,7 +67,7 @@ fn f1_1_s7_a_finished_press_ends_with_the_prepared_status() {
     static RAN_FAILED: AtomicBool = AtomicBool::new(false);
 
     // The preflight is the real door (§S5), so the fake has to be up before the press and stay up.
-    serve_audio_for_the_presses(&fake_audio_server());
+    serve_audio_for_the_presses(&crate::common::fake_audio_server());
 
     let app = adw::Application::builder()
         .application_id(ui::APP_ID)
@@ -288,11 +249,10 @@ fn check_a_press_ends_on_screen(app: &adw::Application) {
         seen.to_string() == expected && readout.contains("Prepare"),
         "§S8: the Outputs row was refreshed from the folder the run worked in ({expected}, {planted} planted): {readout:?}"
     );
-    // The unload §S8 hands over runs on its own thread (20 s ceiling, best-effort), so wait for the
-    // report the unload thread writes rather than assuming it landed.
+    // The unload §S8 hands over runs on its own thread (20 s ceiling, best-effort), so it is waited for.
     naivepost::settings_probe::drain_unload(std::time::Duration::from_secs(5));
     assert!(
-        naivepost::ui::run_close::unload_line_for_test().is_some(),
+        crate::common::audio_asked("/v1/tasks/unload_all_models"),
         "§S8: the press handed the audio housekeeping over — the unload really went out"
     );
     window.close();

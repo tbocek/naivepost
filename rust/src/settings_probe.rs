@@ -299,18 +299,15 @@ pub fn fire_unload(kind: Kind) {
             key: conf.audio_key.clone(),
         };
         let tree = crate::layout::Tree::new(crate::startup::open_dir()).ok();
-        // Best-effort: the result chooses a log line and nothing else. No `?`, no retry, no wait.
-        match get(
+        // Best-effort: the request's row in `requests.tsv` is its record. No `?`, no retry, no wait.
+        let _ = get(
             &tree,
             Server::Audio,
             &endpoint,
             Kind::UnloadAll,
             "unload",
             None,
-        ) {
-            Ok(_) => crate::ui::window::note_unload("models unloaded"),
-            Err(why) => crate::ui::window::note_unload(&format!("unload skipped: {why}")),
-        };
+        );
         crate::cancel_leg::leg_finished();
     });
     *UNLOADING

@@ -313,23 +313,17 @@ fn f1_1_s7_the_endings_reach_the_status_row_and_the_log() {
     assert!(RAN_STOPPED.load(std::sync::atomic::Ordering::SeqCst));
 }
 
-/// Poll `ask` until it answers with something, or give up after ~5 s. The unload runs on its own
-/// thread by design (§S4 "off-thread"), so a check for its effect waits for a thread.
-fn wait_for<T>(ask: impl Fn() -> Option<T>) -> Option<T> {
-    for _ in 0..250 {
-        if let Some(found) = ask() {
-            return Some(found);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    None
-}
-
-/// §S8's second half, on the real window: closing the run hands the audio unload over — asserted
-/// through the door the unload thread reports into, so it is the program's own hand-off (§S4, which
-/// §S8 reuses) rather than a claim about a comment.
+/// §S8's second half, on the real window: closing the run hands the audio unload over to the audio.cpp the
+/// settings name (§S4, which §S8 reuses).
 fn check_the_close_hands_the_unload_over(app: &adw::Application) {
-    naivepost::ui::run_close::clear_log_for_test();
+    unsafe {
+        std::env::remove_var("AUDIOCPP_SERVER");
+        std::env::remove_var("NAIVEPOST_TTS_URL");
+    }
+    let paths = naivepost::settings::from_environment().expect("a settings folder");
+    let mut conf = naivepost::settings::read(&paths).unwrap_or_default();
+    conf.audio_server = common::fake_audio_server();
+    naivepost::settings::save(&paths, &conf).expect("the conf points at the audio fake");
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
     window.set_default_size(1400, 900);
@@ -354,13 +348,11 @@ fn check_the_close_hands_the_unload_over(app: &adw::Application) {
     // The view is the shell's own log door (`close_step_run` repaints exactly that text view).
     let view: gtk4::TextView = ui::log_view(&window).expect("the log expander holds its text view");
     naivepost::ui::run_close::close_step_run(&bar, &queue, &status, &progress, &log, &view);
-    // The unload is off-thread by design (20 s ceiling, never fails the run), so wait for its report
-    // rather than assuming it already landed.
+    // The unload is off-thread by design (20 s ceiling, never fails the run), so it is waited for.
     naivepost::settings_probe::drain_unload(std::time::Duration::from_secs(5));
-    let line = wait_for(naivepost::ui::run_close::unload_line_for_test).unwrap_or_default();
     assert!(
-        !line.is_empty(),
-        "§S8: closing the run reported its audio housekeeping — the unload really went out"
+        common::audio_asked("/v1/tasks/unload_all_models"),
+        "§S8: closing the run handed the audio unload over — the request reached audio.cpp"
     );
     window.close();
 }

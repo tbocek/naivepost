@@ -684,6 +684,18 @@ pub fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
 /// A fake audio.cpp on loopback: `/health` answers 200 and `/v1/models` names the ASR and diarization
 /// models Prepare needs. §S5 is a real door now — the ▶ press asks the server before any stage runs —
 /// so a test that presses ▶ has to have something to answer.
+/// The request lines every [`fake_audio_server`] in this process was asked, oldest first.
+pub static AUDIO_ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether a [`fake_audio_server`] in this process was asked for `path`.
+pub fn audio_asked(path: &str) -> bool {
+    AUDIO_ASKED
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|line| line.contains(path))
+}
+
 pub fn fake_audio_server() -> String {
     use std::io::{BufRead, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
@@ -697,6 +709,7 @@ pub fn fake_audio_server() -> String {
                 if reader.read_line(&mut line).unwrap_or(0) == 0 {
                     return;
                 }
+                AUDIO_ASKED.lock().unwrap().push(line.trim().to_string());
                 loop {
                     let mut header = String::new();
                     if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {

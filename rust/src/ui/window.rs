@@ -967,7 +967,7 @@ fn wire_review_cuts(button: &gtk::Button, window: &adw::ApplicationWindow) {
 pub(crate) use crate::ui::window_save::wire_save;
 
 pub(crate) use crate::ui::window_logs::log_line;
-pub use crate::ui::window_logs::{clear_logs_for_test, note_startup, note_unload, window_logs};
+pub use crate::ui::window_logs::{clear_logs_for_test, note_startup, window_logs};
 
 pub use crate::ui::window_history_zoom::{
     close_zoom_form, history_key, history_key_controller, land_zoom_form, press_clear_cut,
