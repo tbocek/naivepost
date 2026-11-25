@@ -1,6 +1,4 @@
-//! §03 Profiles: unsaved edits in the Profiles window are not dropped without asking. Picking another profile or
-//! closing the window with changes not saved asks "Discard your changes to ‹name›?", Keep editing the default. First
-//! rewrite: the edits were dropped without a word.
+//! §03 Profiles: picking another profile or closing with unsaved edits asks "Discard your changes to ‹name›?".
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -40,7 +38,6 @@ fn f0_14_unsaved_profile_edits_are_asked_about_before_they_go() {
         let picker = find_in(window.upcast_ref(), "profiles-list")
             .and_then(|w| w.downcast::<gtk::DropDown>().ok())
             .expect("the profile dropdown");
-        // Nothing typed: another profile opens without a question.
         assert!(dialog::discard_question_for_test().is_none());
         editor.buffer().set_text("A lecture, edited and not saved.");
         common::settle();
@@ -70,7 +67,6 @@ fn f0_14_unsaved_profile_edits_are_asked_about_before_they_go() {
             Some("Lecture".into()),
             "and the profile being edited"
         );
-        // Closing asks too; Discard closes.
         window.close();
         common::settle();
         assert!(

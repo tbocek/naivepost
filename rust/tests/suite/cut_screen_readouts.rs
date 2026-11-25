@@ -1,8 +1,5 @@
-//! §05-cut#1-screen — the form column's idle readings and the timeline's bands.
-//!
-//! The eight rows the page shows when nothing is being placed, the arithmetic behind the two lengths
-//! it reads out, whether the picture band has a frame to draw at any zoom, and the heights the bands
-//! are laid out with — all of it answered in [`naivepost::cut_screen`], so none of it needs a window.
+//! §05-cut#1-screen — the form column's idle readings and the timeline's bands, answered in
+//! [`naivepost::cut_screen`] without a window.
 
 use naivepost::cut::{Cut, Seg};
 use naivepost::cut_screen;
@@ -10,8 +7,7 @@ use naivepost::project::Project;
 use naivepost::shell::Page;
 use naivepost::shell::{self, Shell};
 
-/// A kept stretch of footage at some playback speed. `rate` 0 is what a hand-made scene carries:
-/// only produceSegs writes one (spec/inventory/cut.md §B).
+/// A kept stretch of footage at some playback speed; `rate` 0 is what a hand-made scene carries.
 fn footage(start: f64, end: f64, rate: f64) -> Seg {
     Seg {
         s: start,
@@ -23,9 +19,7 @@ fn footage(start: f64, end: f64, rate: f64) -> Seg {
 
 #[test]
 fn sec_05_cut_1_screen_s6_the_idle_form_reads_the_session_seven_ways() {
-    // §A: "Idle rows: Aspect ratio …, Playhead …, Selection [marks], Cut [total], Cut at 1× [totalRaw],
-    // Source [totalSrc], Segments [totalSegs]" — seven rows, this order (the thumbnail size is a grip on the
-    // tracks, not a reading).
+    // §A: seven rows, this order (the thumbnail size is a grip on the tracks, not a reading).
     let rows = cut_screen::idle_readouts("", 0.0, None, &Cut::default(), 0.0);
     let labels: Vec<&str> = rows.iter().map(|row| row.label).collect();
     assert_eq!(
@@ -60,7 +54,6 @@ fn sec_05_cut_1_screen_s6_the_idle_form_reads_the_session_seven_ways() {
 
 #[test]
 fn sec_05_cut_1_screen_s7_cut_and_cut_at_1x_disagree_by_the_speed_effects() {
-    // Cut [total] runs at the cut's own speeds; Cut at 1× [totalRaw] is the same stretches plain.
     let cut = Cut {
         segs: vec![
             footage(0.0, 10.0, 2.0),
@@ -110,8 +103,7 @@ fn sec_05_cut_1_screen_s7_cut_and_cut_at_1x_disagree_by_the_speed_effects() {
 
 #[test]
 fn sec_05_cut_1_screen_s11_the_cut_readout_says_there_is_nothing_to_cut_without_footage() {
-    // `spec/inventory/cut.md` §A: the bottom bar reads "nothing to cut — no source on Inputs is marked
-    // as footage" when no source carries the footage mark. A listened-to-only recording is not a cut.
+    // §A: a listened-to-only recording is not a cut.
     let shell = Shell {
         page: Page::Cut,
         ..Default::default()
@@ -129,7 +121,6 @@ fn sec_05_cut_1_screen_s11_the_cut_readout_says_there_is_nothing_to_cut_without_
         "the row says what is missing instead of counting nothing"
     );
 
-    // Mark it footage and the row goes back to counting clips.
     project.sources[0].footage = true;
     let said = shell.inputs(None, &project, &Cut::default(), &narration);
     assert_ne!(
@@ -150,7 +141,6 @@ fn sec_05_cut_1_screen_s11_the_cut_readout_says_there_is_nothing_to_cut_without_
 
 #[test]
 fn sec_05_cut_1_screen_s10_the_bands_and_the_red_line_are_the_heights_the_page_draws_with() {
-    // §A's Tracks paragraph and §1's "Red playhead: 2 px line on its own layer across both bands".
     assert_eq!(cut_screen::GUTTER_PX, 30.0);
     assert_eq!(naivepost::ui::cut_tracks::SELECTION_BAND_PX, 22.0);
     assert_eq!(
@@ -161,10 +151,9 @@ fn sec_05_cut_1_screen_s10_the_bands_and_the_red_line_are_the_heights_the_page_d
     assert_eq!(naivepost::ui::cut_tracks::PLAYHEAD_PX, 2.0);
     assert_eq!(naivepost::ui::cut_view::DRAG_PER_SCREENFUL_PX, 40.0);
 
-    // What you grab is taller than what you read.
     const { assert!(naivepost::ui::cut_tracks::SELECTION_BAND_PX > naivepost::cut_trim::RULER_H) };
 
-    // "scrollbar (hidden when everything fits…)" — and exactly at the fit it is hidden.
+    // Exactly at the fit the scrollbar is hidden.
     assert!(!naivepost::ui::cut_view::fits(5000.0, 1200.0));
     assert!(naivepost::ui::cut_view::fits(1000.0, 1200.0));
     assert!(naivepost::ui::cut_view::fits(1200.0, 1200.0));

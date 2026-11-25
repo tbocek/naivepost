@@ -1,19 +1,5 @@
-//! F1.7 Describe — the work behind a real ▶ press, spec/04-prepare.md.
-//!
-//! `tests/suite/f1_7_describe_run.rs` walks the describe stage through `run_stages::drive_walk`, which proves
-//! the row's dial does S0–S7 for real. What that cannot show is the wire from the button: whether a
-//! person pressing `play-button` on a Prepare page reaches any of it. This binary presses it and then
-//! reads the FILES — `events.tsv`, `state.txt` and `.llmframes/` — rather than the plan lines the ▶
-//! handler prints up front, because a plan line only proves something was described as pending.
-//!
-//! Three fakes, each reached through a seam the program itself uses (§1's re-read-per-request settings):
-//! an audio.cpp on loopback so §S5's preflight says yes (without it the press is refused before any
-//! stage runs), an LLM on loopback answering with §3.2's `record_event`/`set_state` calls, and a stub
-//! ffmpeg/ffprobe folder named in the conf that CREATES the file its argv names. The frames are planted
-//! with F1.6's completed marker beside them, so the frames stage skips with no process at all and what
-//! remains in the walk is describe's own scaling and asking.
-//!
-//! One application drives every check: GTK's main loop may only be run once per thread.
+//! F1.7 Describe (§04-prepare) through a real ▶ press, read back from `events.tsv`, `state.txt` and `.llmframes/`.
+//! Frames are planted with F1.6's marker, so only describe's scaling and asking remain in the walk.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -28,14 +14,11 @@ use naivepost::project::Project;
 use naivepost::settings::{self, Conf, Paths};
 use naivepost::ui;
 
-/// The lane of the footage row here: the stem of its name, which is what names `events.tsv`, `state.txt`
-/// and `.llmframes/`.
 const LANE: &str = "lecture";
 static RAN_FILES: AtomicBool = AtomicBool::new(false);
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-/// A root with `<root>/session.naivepost/` made and cwd pinned to the root: the ▶ handler resolves the
-/// project through `startup::session_dir(current_dir())` at press time, so the session has to be here.
+/// A root with `<root>/session.naivepost/` and cwd pinned to it: the ▶ handler resolves the project from cwd.
 fn pin_session(tag: &str) -> (PathBuf, Tree) {
     let root = std::env::temp_dir().join(format!("naivepost-f17p-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -47,7 +30,7 @@ fn pin_session(tag: &str) -> (PathBuf, Tree) {
     (root, tree)
 }
 
-/// The §3.2 answer for a batch of ANY size: one `record_event` per frame, a `set_state`, then `finish`.
+/// §3.2's answer for a batch of any size: one `record_event` per frame, a `set_state`, then `finish`.
 fn events_answer(frames: usize) -> String {
     let mut calls = String::new();
     for frame in 1..=frames {
@@ -62,11 +45,8 @@ fn events_answer(frames: usize) -> String {
     format!("{{\"choices\":[{{\"message\":{{\"content\":\"\",\"tool_calls\":[{calls}]}}}}]}}")
 }
 
-/// The stub tools: `ffprobe` answers a duration for the take, and 896 for the picture-size question the
-/// scaling leg asks -- the width the real ffmpeg would have written at `P.machine.describeFrameWidth`, so
-/// the leg's read-back is satisfied by a stub that does not encode. `ffmpeg` writes the FILE its argv
-/// names: an output ending in `.jpg` is written as given, anything else is taken as the directory the
-/// copy goes into, named after the `-i` file -- which is exactly what real ffmpeg is told to do.
+/// `ffprobe` answers a duration, and 896 (`P.machine.describeFrameWidth`) for the size read-back; `ffmpeg` writes
+/// the file its argv names (`.jpg` as given, else a directory named after the `-i` file).
 fn stubs() -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "np-f17p-tools-{}-{}",
@@ -76,9 +56,6 @@ fn stubs() -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("the tools folder");
     let probe = dir.join("ffprobe");
-    // A duration line for `-show_entries format=duration`; for the size question (`stream=width`) the
-    // width the scaling leg expects. Only ffprobe can answer a size here: the stub ffmpeg writes a
-    // placeholder file, not an encoded picture.
     common::write_script(
         &probe,
         "#!/bin/sh\ncase \"$*\" in\n  *stream=width*) echo \"896\" ;;\n  *) echo \"20.0\" ;;\nesac\n",
@@ -105,8 +82,6 @@ fn stubs() -> PathBuf {
     dir
 }
 
-/// Point the settings this process reads at all three fakes at once: audio.cpp (so §S5 says yes), the
-/// vision server (so the describe ask comes here) and the stub ffmpeg (so scaling runs a real process).
 /// One conf for the whole binary, because `XDG_CONFIG_HOME` belongs to the process.
 fn point_settings_at(audio_url: &str, llm_url: &str, tools: &Path) {
     let config = std::env::temp_dir().join(format!("np-f17p-cfg-{}", std::process::id()));
@@ -124,8 +99,7 @@ fn point_settings_at(audio_url: &str, llm_url: &str, tools: &Path) {
     std::env::set_var("XDG_CONFIG_HOME", &config);
 }
 
-/// Plant F1.6's output for one lane: frames on the interval, `scenes.tsv`, and the `.frames` marker that
-/// says the pass is DONE (`<grid>|<threshold>`), which makes the frames stage skip without a process.
+/// F1.6's output with the `.frames` marker that says the pass is done (`<grid>|<threshold>`).
 fn seed_frames(tree: &Tree, seconds: &[f64], changes: &[f64]) {
     let dir = tree.frames_dir(LANE);
     std::fs::create_dir_all(&dir).expect("frames dir");
@@ -139,7 +113,6 @@ fn seed_frames(tree: &Tree, seconds: &[f64], changes: &[f64]) {
 
 #[test]
 fn f1_7_s6_pressing_play_writes_events_tsv_and_the_state() {
-    // The LLM handle stays alive for the whole binary: every check presses ▶ and needs it answering.
     let llm = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
     point_settings_at(&common::fake_audio_server(), &llm.url(), &stubs());
     let app = adw::Application::builder()
@@ -156,12 +129,9 @@ fn f1_7_s6_pressing_play_writes_events_tsv_and_the_state() {
     assert!(RAN_FILES.load(Ordering::SeqCst), "the file check never ran");
 }
 
-/// The press's own work, read off disk: one `events.tsv` row per described frame, the STATE the model
-/// set, scaled copies that did not exist before, and the closing sentence in the window log.
 fn check_the_press_writes_the_two_files(app: &adw::Application) {
     let (_keep, tree) = pin_session("files");
-    // Four frames one heartbeat apart (describe sends one per heartbeat inside a scene): exactly one chunk
-    // of P.machine.describeFramesPerReq.
+    // Four frames one heartbeat apart: exactly one chunk of P.machine.describeFramesPerReq.
     let beat = naivepost::text_gate::HEARTBEAT_S;
     seed_frames(&tree, &[0.0, beat, 2.0 * beat, 3.0 * beat], &[]);
     assert!(
@@ -172,8 +142,7 @@ fn check_the_press_writes_the_two_files(app: &adw::Application) {
         "nothing is pre-scaled by the test: the program must make the copies"
     );
 
-    // The video is heard as well as seen (F1.3 S0): its speech row finds a decoded silence and the markers a
-    // silent take is written up with, so it asks no server and this press costs only describe's asks.
+    // The video's speech row finds a decoded silence and its markers, so it asks no server.
     for marker in [
         tree.voice16k_wav(LANE),
         tree.words_json(LANE),
@@ -200,21 +169,19 @@ fn check_the_press_writes_the_two_files(app: &adw::Application) {
     ui::play_button(&window)
         .expect("the run bar has a ▶")
         .emit_clicked();
-    // Prepare's ▶ hands its walk to a worker (§03-shell §1); its lines and ending land on the poll.
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(120)),
         "the press's worker answered"
     );
     let logs = ui::window_logs();
 
-    // The two files S6 owns, read through the same doors the logic test reads them through.
     let rows: Vec<String> = std::fs::read_to_string(tree.events_tsv(LANE))
         .expect("the press wrote events.tsv")
         .lines()
         .filter(|line| !line.is_empty())
         .map(str::to_string)
         .collect();
-    // The gate found the 80 s one scene, so the heartbeat stretches inside it (F1.7 S0): frames at 0, 20 and 60 s.
+    // The gate found the 80 s one scene, so the heartbeat stretches inside it (F1.7 S0).
     assert_eq!(
         rows.len(),
         FRAMES_PER_REQ - 1,
@@ -235,7 +202,6 @@ fn check_the_press_writes_the_two_files(app: &adw::Application) {
         "mid-lecture, board half full",
         "the running STATE is what the model set"
     );
-    // S1's copies exist now, named by their second, and they are what the request sent.
     let copies: Vec<String> = std::fs::read_dir(tree.llm_frames_dir(LANE))
         .expect(".llmframes after the press")
         .filter_map(|entry| entry.ok())

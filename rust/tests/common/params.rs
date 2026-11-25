@@ -60,7 +60,6 @@ pub struct Param {
     pub id: &'static str,
     /// §10's spelling of the value: `90, 45, 25`, `2/3`, `-35`, `on`.
     pub spelled: String,
-    /// The constant the value is built from, `module::CONST`.
     pub from: &'static str,
 }
 
@@ -68,13 +67,13 @@ pub struct Param {
 pub enum Family {
     /// Set per project by the User Context.
     Policy,
-    /// §3's fourth home. §10 spells `P.` for one row only (`P.project.frameInterval`); the rest land in [`Family::Other`].
+    /// §3's fourth home; §10 spells `P.` only for `P.project.frameInterval`, the rest are [`Family::Other`].
     Project,
     /// The Settings dialog / `llm.conf`.
     Machine,
     /// Fixed in code.
     Eng,
-    /// Not §10's: an engineering value §10 has no row for yet.
+    /// An engineering value §10 has no row for.
     Other,
 }
 
@@ -91,7 +90,7 @@ pub fn param(id: &'static str, spelled: String, from: &'static str) -> Param {
     Param { id, spelled, from }
 }
 
-/// One of §6's colours as three components (`0.2 0.8 0.3`), as in `spec/inventory/cut.md` §D.
+/// One of §6's colours, spelled as three components (`0.2 0.8 0.3`).
 pub fn colour(id: &'static str, rgb: naivepost::ui::cut_colours::Rgb, from: &'static str) -> Param {
     param(id, spell_tint(rgb), from)
 }
@@ -184,13 +183,12 @@ pub fn prepare() -> Vec<Param> {
             prepare::FIX_BLOCK_LINES.to_string(),
             "prepare::FIX_BLOCK_LINES",
         ),
-        // F3.9 S1: how many clips one caption request carries, read from the pass that builds the batches.
         param(
             "P.machine.captionBatch",
             cut_captions::BATCH.to_string(),
             "cut_captions::BATCH",
         ),
-        // F0.5's two clocks: no `P.` id in §10, so they take the bare `machine.` prefix.
+        // F0.5's two clocks: no `P.` id in §10, so the bare `machine.` prefix.
         param(
             "machine.checkpointPollMs",
             format!("{} ms", runqueue::CHECKPOINT_POLL.as_millis()),
@@ -201,7 +199,6 @@ pub fn prepare() -> Vec<Param> {
             format!("{} ms", runqueue::PROGRESS_PULSE.as_millis()),
             "runqueue::PROGRESS_PULSE",
         ),
-        // §1's hang watchdog: the GUI thread's beat and how much of its silence counts as a hang.
         param(
             "machine.hangWatchdogBeatMs",
             format!("{} ms", watchdog::HEARTBEAT.as_millis()),
@@ -250,7 +247,6 @@ fn audio() -> Vec<Param> {
             num(separate::CHUNK_MAX_SECONDS),
             "separate::CHUNK_MAX_SECONDS",
         ),
-        // The silencedetect pair, also spelled in degraded's names, where silence is measured off an envelope.
         param(
             "P.machine.silenceThresholdDB",
             num(asr::QUIET_DB),
@@ -348,7 +344,6 @@ fn audio() -> Vec<Param> {
             num(align::BARE_SHARE),
             "align::BARE_SHARE",
         ),
-        // The note lets the user drop the empty half by hand; the app never discards a stem itself.
         param(
             "P.eng.sepLopsidedDB",
             num(separate::LOPSIDED_DB),
@@ -357,7 +352,6 @@ fn audio() -> Vec<Param> {
     ]
 }
 
-/// Engineering: frame workers, quality, scratch handling (scratch folders appear as `Tree` paths, not rows).
 fn engineering() -> Vec<Param> {
     vec![
         param(
@@ -390,7 +384,7 @@ fn engineering() -> Vec<Param> {
             frames::LLM_FRAME_WIDTH.to_string(),
             "frames::LLM_FRAME_WIDTH",
         ),
-        // §10 gives the kept frames' JPEG quality no id (its frame-width row covers the copies sent), so it is spelled after that row.
+        // §10 gives the kept frames' JPEG quality no id, so it is spelled after the frame-width row.
         param(
             "machine.jpegQuality",
             frames::STORED_FRAME_JPEG_QUALITY.to_string(),
@@ -416,7 +410,6 @@ fn engineering() -> Vec<Param> {
             textedit::RESTART_MIN_WORDS.to_string(),
             "tools::textedit::RESTART_MIN_WORDS",
         ),
-        // How many words may be stepped over inside one repeat.
         param(
             "P.eng.repeatSkip",
             naivepost::retakes::REPEAT_SKIP.to_string(),
@@ -462,7 +455,6 @@ fn engineering() -> Vec<Param> {
             num(edges::TROUGH_REACH),
             "edges::TROUGH_REACH",
         ),
-        // F1.13's word list: how a word is caught being on no sound, and how far the two dressings look.
         param(
             "P.machine.strayWordRatio",
             word_list::STRAY_RATIO.to_string(),
@@ -483,26 +475,21 @@ fn engineering() -> Vec<Param> {
             word_list::RESPPELL_REACH_WORDS.to_string(),
             "word_list::RESPPELL_REACH_WORDS",
         ),
-        // F2.5's mix: the ceiling every gain is held to, an effect's own and the slider's alike.
         param(
             "P.eng.maxGain",
             num(fx_record::gain_ceiling()),
             "fx_record::gain_ceiling",
         ),
-        // The lane draws the rejoin dip and the render plans its read head around the same number.
         param(
             "P.eng.soundDipSeconds",
             num(fx_lane::SOUND_DIP_SECONDS),
             "fx_lane::SOUND_DIP_SECONDS",
         ),
-        // F3.12: how much of an effect band has to survive the final cut to be kept.
         param(
             "P.eng.effectMinSurvivingSeconds",
             cut_clamp::MIN_SURVIVING_SECONDS.to_string(),
             "cut_clamp::MIN_SURVIVING_SECONDS",
         ),
-        // F2.6's two floors, each held by the rule that reads it: a resize may not close the band, and
-        // ＋ Add / ⧉ Copy will not take a region too short to be a scene.
         param(
             "P.eng.minPieceSeconds",
             num(cut_select::MIN_SECONDS),
@@ -513,14 +500,12 @@ fn engineering() -> Vec<Param> {
             num(cut_select::MIN_SCENE_SECONDS),
             "cut_select::MIN_SCENE_SECONDS",
         ),
-        // F2.12's fallback: how long a still or card runs when nothing in the file says.
         param(
             "P.policy.insertDefaultSeconds",
             num(cut_insert::DEFAULT_SECONDS),
             "cut_insert::DEFAULT_SECONDS",
         ),
-        // §09 §3's patiences: bare `llm.` prefix, no `P.` row in §10.
-        // The ladder is one string: five waits that together outlast a container restart and a weight load.
+        // §09 §3's patiences: no `P.` row in §10, so the bare `llm.` prefix.
         param(
             "llm.backoffSeconds",
             llm_retry::BACKOFF_SECONDS
@@ -535,7 +520,6 @@ fn engineering() -> Vec<Param> {
             llm_retry::RETRY_SECONDS.to_string(),
             "llm_retry::RETRY_SECONDS",
         ),
-        // §09 §4's liveness bounds; these have §10 rows, so real `P.` ids.
         param(
             "P.eng.llmStallMinutes",
             llm_liveness::STALL_MINUTES.to_string(),
@@ -546,7 +530,7 @@ fn engineering() -> Vec<Param> {
             llm_liveness::WHOLE_MINUTES.to_string(),
             "llm_liveness::WHOLE_MINUTES",
         ),
-        // §09 §5: the most one request may carry, spelled plain (no thousands separator).
+        // Spelled plain, no thousands separator.
         param(
             "P.machine.promptMaxChars",
             llm_budget::PROMPT_MAX_CHARS.to_string(),
@@ -555,11 +539,9 @@ fn engineering() -> Vec<Param> {
     ]
 }
 
-/// §05-cut#6-parameters-used — every parameter the Cut page may be tuned by, in `spec/05-cut.md` §6's order.
-/// Preview numbers take a `preview.` prefix (§10 has no such family); colours come from `ui::cut_colours`.
+/// §05-cut#6-parameters-used, in §6's order. A value §10 gives no `P.` id takes a bare prefix (`preview.`, …).
 pub fn cut() -> Vec<Param> {
     vec![
-        // --- what bounds an edit -----------------------------------------------------------------
         // Also catalogued for Prepare, which keeps a scene by the same bound.
         param(
             "P.policy.minSceneSeconds",
@@ -572,19 +554,16 @@ pub fn cut() -> Vec<Param> {
             num(cutpass::SNAP_TOLERANCE_SECONDS),
             "tools::cutpass::SNAP_TOLERANCE_SECONDS",
         ),
-        // ▶✂✂ plays this much before and after each join; §6's review bound, held by the module that walks it.
         param(
             "P.policy.reviewPadSeconds",
             num(cut_review::REVIEW_PAD_SECONDS),
             "cut_review::REVIEW_PAD_SECONDS",
         ),
-        // --- what the suggest pass and the target arithmetic compute on ---------------------------
         param(
             "P.policy.targetLengthSeconds",
             format!("{} (none)", num(naivepost::project::Policy::default().target_length_seconds.value)),
             "project::Policy::target_length_seconds",
         ),
-        // F2.14 S2a: the dead-air pair, both read by the words path's walk-back in `src/suggest.rs`.
         param(
             "P.policy.deadAirMaxSeconds",
             num(suggest::DEAD_AIR_MAX_SECONDS),
@@ -595,7 +574,6 @@ pub fn cut() -> Vec<Param> {
             num(suggest::DEAD_AIR_KEEP_SECONDS),
             "suggest::DEAD_AIR_KEEP_SECONDS",
         ),
-        // F2.14 S3: how wide a hole the walk-back may close where somebody talked.
         param(
             "P.eng.seamMaxSeconds",
             num(suggest::SEAM_MAX_SECONDS),
@@ -607,21 +585,17 @@ pub fn cut() -> Vec<Param> {
             "cutpass::SHORT_TARGET_SECONDS",
         ),
         param("P.policy.maxSpeedRate", num(cutpass::MAX_RATE), "cutpass::MAX_RATE"),
-        // F3.9 S5: the floor a proposed caption has to clear before it is worth placing, read from §3.7's tool —
-        // the one place 0.3 is written for this rule, so the pass and the tool cannot disagree about what is short.
+        // F3.9 S5: read from §3.7's tool, the one place 0.3 is written for this rule.
         param(
             "P.policy.captionMinSeconds",
             num(clips::CAPTION_MIN_SECONDS),
             "tools::clips::CAPTION_MIN_SECONDS",
         ),
-        // F3.10 S4: how near two runs at one rate may come before they are one run. Read from the speed pass, which is
-        // the only rule that folds stretches — the by-hand page (§F3.3) never merges what a person placed.
         param(
             "P.policy.speedGapSeconds",
             num(cut_speed_pass::GAP_SECONDS),
             "cut_speed_pass::GAP_SECONDS",
         ),
-        // F3.10 S3/S4: whether a proposed rate says anything and what its ramps cost; no `P.` row, so the bare prefix.
         param(
             "effects.proposedRampSeconds",
             num(cut_speed_pass::PROPOSED_RAMP_SECONDS),
@@ -632,7 +606,6 @@ pub fn cut() -> Vec<Param> {
             num(cut_speed_pass::NEUTRAL_TOLERANCE),
             "cut_speed_pass::NEUTRAL_TOLERANCE",
         ),
-        // F3.11 S4: how tall a model's zoom is and how soft its stop lands; no §10 row.
         param(
             "effects.proposedZoomHeight",
             num(cut_effects_pass::ZOOM_HEIGHT),
@@ -643,8 +616,7 @@ pub fn cut() -> Vec<Param> {
             num(cut_effects_pass::STOP_FADE_CAP_SECONDS),
             "cut_effects_pass::STOP_FADE_CAP_SECONDS",
         ),
-        // Three formula rows: §10 gives these no number to spell, only the arithmetic, so what is catalogued
-        // is §10's own text and the function that computes it.
+        // Formula rows: §10 gives no number, so the row is §10's own text and the function that computes it.
         param(
             "P.machine.suggestMinSegments",
             "min(1 + \u{230a}target/30\u{230b}, 4)".to_string(),
@@ -666,38 +638,32 @@ pub fn cut() -> Vec<Param> {
             num(cut_insert::DEFAULT_SECONDS),
             "cut_insert::DEFAULT_SECONDS",
         ),
-        // F2.9 S2: laid-over sound shorter than this gets no segment of its own (`cut_copy`).
         param(
             "P.eng.soundMinPieceSeconds",
             num(cut_copy::MIN_SOUND_PIECE_SECONDS),
             "cut_copy::MIN_SOUND_PIECE_SECONDS",
         ),
-        // F3.2's framing zoom, under the bare name §F gave it; §10 rows the same value as
-        // `P.eng.aspectStaySeconds` right below, both reading this one constant.
+        // F3.2's framing zoom; §10 rows the same constant as `P.eng.aspectStaySeconds` below.
         param(
             "effects.aspectHoldSeconds",
             num(fx_aspect::HOLD_SECONDS),
             "fx_aspect::HOLD_SECONDS",
         ),
-        // §10's own row for that same second; one constant answers both ids.
         param(
             "P.eng.aspectStaySeconds",
             num(fx_aspect::HOLD_SECONDS),
             "fx_aspect::HOLD_SECONDS",
         ),
-        // F3.3's default rate: §06 §6 names it ("default rate 0.5") and §10 gives it no row, so the same bare prefix.
         param(
             "effects.defaultRate",
             num(cut_speed::DEFAULT_RATE),
             "cut_speed::DEFAULT_RATE",
         ),
-        // F3.5's preview raster: `svgPreviewPx` has no `P.` row, so the bare prefix.
         param(
             "effects.previewRasterPx",
             num(fx_svg::PREVIEW_RASTER_PX),
             "fx_svg::PREVIEW_RASTER_PX",
         ),
-        // --- F3.6's defaults (gain 2, `fxMinDur 0.1` for volume): no `P.` row, bare prefix ---
         param(
             "effects.defaultGain",
             num(fx_volume::DEFAULT_GAIN),
@@ -708,7 +674,6 @@ pub fn cut() -> Vec<Param> {
             num(fx_volume::MIN_SECONDS),
             "fx_volume::MIN_SECONDS",
         ),
-        // --- F3.13's audio shift (new): no `P.` row, bare prefix ---
         param(
             "effects.audioShiftMaxMs",
             fx_audio_shift::MAX_MS.to_string(),
@@ -719,7 +684,6 @@ pub fn cut() -> Vec<Param> {
             num(fx_audio_shift::MARK_SECONDS),
             "fx_audio_shift::MARK_SECONDS",
         ),
-        // §06-effects#4's render numbers: no `P.` id, bare prefix.
         param(
             "effects.renderZoomFps",
             num(render_fx::ZOOM_GRID_FPS),
@@ -735,7 +699,6 @@ pub fn cut() -> Vec<Param> {
             render_fx::TIER_SHORT_SIDE.to_string(),
             "render_fx::TIER_SHORT_SIDE",
         ),
-        // §06-effects#5's card numbers: no `P.` ids, bare `card.` prefix.
         param("card.bakeFps", num(cut_cards::BAKE_FPS), "cut_cards::BAKE_FPS"),
         param(
             "card.canvas",
@@ -746,23 +709,19 @@ pub fn cut() -> Vec<Param> {
             ),
             "cut_cards::CANVAS",
         ),
-        // --- what the preview does (§6's preview group, §D's numbers) --------------------------------
         param("preview.playTickMs", format!("{} ms", preview::TICK_MS), "preview::TICK_MS"),
-        // F2.1's preview: how far ahead the next clip is opened, so a known jump is a swap not a reload.
         param(
             "P.eng.preloadLeadSeconds",
             num(preview::PRELOAD_LEAD_SECONDS),
             "preview::PRELOAD_LEAD_SECONDS",
         ),
         param("preview.cardFps", num(cut_insert::PREVIEW_FPS), "cut_insert::PREVIEW_FPS"),
-        // §6's preview group: the thumbnail batch.
         param(
             "P.eng.talkPadSeconds",
             num(suggest::TALK_PAD_SECONDS),
             "suggest::TALK_PAD_SECONDS",
         ),
         param("preview.thumbBatch", ui::cut_tracks::THUMB_BATCH.to_string(), "ui::cut_tracks::THUMB_BATCH"),
-        // §1's two Cut-page dividers: where the page opens; no `P.` id, bare prefix.
         param(
             "cut.panedTopPx",
             ui::cut_page_layout::SELF_SPLIT_TOP_PX.to_string(),
@@ -773,10 +732,8 @@ pub fn cut() -> Vec<Param> {
             ui::cut_page_layout::SELF_SPLIT_PREVIEW_PX.to_string(),
             "ui::cut_page_layout::SELF_SPLIT_PREVIEW_PX",
         ),
-        // --- engineering: pixel reaches, band heights, zoom, undo, the wave cache ------------------
-        // §10 gives these no `P.` ids (§I's implicit constants), so each is spelled after §D's name for it.
+        // Engineering values without `P.` ids, each spelled after §D's name for it.
         param("layout.edgeGrabPx", num(cut_trim::EDGE_GRAB_PX), "cut_trim::EDGE_GRAB_PX"),
-        // §6's third reach: grabbing a selection END on a picture row (`cut_select::grip_px`).
         param("layout.picGripPx", num(cut_select::PIC_GRIP_PX), "cut_select::PIC_GRIP_PX"),
         param("layout.snapPx", num(cut_select::SNAP_PX), "cut_select::SNAP_PX"),
         param("layout.lineReachPx", num(cut_line::EDGE_REACH_PX), "cut_line::EDGE_REACH_PX"),
@@ -787,10 +744,8 @@ pub fn cut() -> Vec<Param> {
         param("layout.zoomMaxPps", num(cut_screen::ZOOM_MAX), "cut_screen::ZOOM_MAX"),
         param("layout.zoomStep", num(cut_screen::ZOOM_STEP), "cut_screen::ZOOM_STEP"),
         param("layout.undoDepth", cut::UNDO_DEPTH.to_string(), "cut::UNDO_DEPTH"),
-        // A cache file that does not start with these four bytes is read again rather than trusted.
         param("layout.waveCacheMagic", String::from_utf8_lossy(wave::MAGIC).to_string(), "wave::MAGIC"),
-        // --- §6's "colours" ------------------------------------------------------------------------
-        // §10 gives the Cut page's tints no `P.` id, so each takes the bare `cut.colour.` prefix; `ui::cut_colours` spells each.
+        // §6's colours: no `P.` id, so the bare `cut.colour.` prefix.
         colour("cut.colour.keptTint", ui::cut_colours::KEPT_TINT, "ui::cut_colours::KEPT_TINT"),
         colour(
             "cut.colour.keptBorder",
@@ -864,8 +819,7 @@ pub fn cut() -> Vec<Param> {
             ui::cut_colours::JOIN_FRAME,
             "ui::cut_colours::JOIN_FRAME",
         ),
-        // Last on purpose: §6's own sentence ends with the colours and `cut_parameters_used` pins
-        // `cut.colour.playhead` as the list's final row, so a new tint goes above it.
+        // Last on purpose: `cut_parameters_used` expects `cut.colour.playhead` as the final row.
         colour(
             "cut.colour.playhead",
             ui::cut_colours::PLAYHEAD_RGB,
@@ -874,20 +828,16 @@ pub fn cut() -> Vec<Param> {
     ]
 }
 
-/// §06-effects#6-parameters-used — every parameter an effect may be tuned by, in `spec/06-effects.md` §6's order.
-/// Ids §05 §6 names as well keep their single row in [`cut`].
-/// §I's `killMin`, `fxMinBand` and `fxGrab` have no constant here and are absent; `fxMinBand` is a pixel
-/// width, unlike the seconds floor `P.eng.effectMinSeconds`.
+/// §06-effects#6-parameters-used, in §6's order; ids §05 §6 names as well keep their row in [`cut`].
+/// §I's `killMin`, `fxMinBand` and `fxGrab` have no constant here and are absent.
 pub fn effects() -> Vec<Param> {
     vec![
-        // --- what a speed or volume effect may be asked to do --------------------------------------
         param("P.eng.minRate", num(cut_speed::MIN_RATE), "cut_speed::MIN_RATE"),
         param("P.eng.maxRate", num(cut_speed::MAX_RATE), "cut_speed::MAX_RATE"),
-        // §10: also the speed clamp floor; `cut_speed::apply` reads it as exactly that, so one row serves both.
+        // §10: also the speed clamp floor, so one row serves both.
         param("P.eng.minClipSeconds", num(cutpass::MIN_CLIP_SECONDS), "tools::cutpass::MIN_CLIP_SECONDS"),
         param("P.eng.rampStepSeconds", num(cut_speed::RAMP_STEP_SECONDS), "cut_speed::RAMP_STEP_SECONDS"),
-        // --- the lengths and fades an effect placed by hand starts with ------------------------------
-        // One row for a family of kinds: the cell is spelled whole and names every constant behind it.
+        // One row for a family of kinds: the cell names every constant behind it.
         param(
             "P.policy.effectDefaultSeconds",
             format!(
@@ -908,34 +858,29 @@ pub fn effects() -> Vec<Param> {
             ),
             "fx_zoom::GLIDE_SECONDS + fx_text::FADE_SECONDS + fx_volume::FADE_SECONDS + cut_speed::STOP_FADE_SECONDS",
         ),
-        // Proposed zoom height, spelled twice on purpose (§10 and `effects.proposedZoomHeight` in [`cut`]); one constant.
+        // Spelled twice on purpose (§10, and `effects.proposedZoomHeight` in [`cut`]); one constant.
         param(
             "P.policy.suggestedZoomHeight",
             num(cut_effects_pass::ZOOM_HEIGHT),
             "cut_effects_pass::ZOOM_HEIGHT",
         ),
-        // Decorations per edit: the value is WORDING, the clause the effects prompt states.
-        // What refuses a runaway reply is `P.machine.maxProposedEffects`, never this.
+        // Wording the effects prompt states; what refuses a runaway reply is `P.machine.maxProposedEffects`.
         param(
             "P.policy.decorationDensity",
             "\"three or four per five minutes\"".to_string(),
             "cut_effects_pass::DENSITY_GUIDE",
         ),
-        // Cap on effects per cut reply: bounds a runaway answer, does not curate the edit.
-        // Counted through `counts_against_effect_cap`, which exempts a whole-segment rate per 05-cut#8.
+        // Counted through `counts_against_effect_cap`, which exempts a whole-segment rate (05-cut#8).
         param(
             "P.machine.maxProposedEffects",
             cut_effects_pass::MAX_PROPOSED_EFFECTS.to_string(),
             "cut_effects_pass::MAX_PROPOSED_EFFECTS",
         ),
-        // --- the floors each form holds to when Apply is pressed --------------------------------------
         param("effects.zoomFloorSeconds", num(fx_zoom::MIN_SECONDS), "fx_zoom::MIN_SECONDS"),
         param("effects.textMinSeconds", num(fx_text::MIN_SECONDS), "fx_text::MIN_SECONDS"),
-        // Not a form floor but the one §6 names outright ("the 0.2 s floor under which a band is not a marked
-        // stretch"): below it a drag is a slipped click, and ⏩ Speed falls through to the line.
+        // Not a form floor: below it a drag is a slipped click, and ⏩ Speed falls through to the line.
         param("effects.markedBandMinSeconds", num(cut_speed::MIN_MARKED_SECONDS), "cut_speed::MIN_MARKED_SECONDS"),
-        // --- F3.8: the lane's own thresholds (§A.9) -----------------------------------------------
-        // No `P.` rows, so each takes the bare prefix of the rule that reads it (`fx_band`).
+        // F3.8: the lane's own thresholds (§A.9), each under the prefix of the rule that reads it.
         param(
             "effects.gripMinPx",
             num(fx_band::GRIP_MIN_PX),
@@ -956,19 +901,15 @@ pub fn effects() -> Vec<Param> {
             num(fx_band::HOLD_RELEASE_SECONDS),
             "fx_band::HOLD_RELEASE_SECONDS",
         ),
-        // §10's own row for that same 0.2 s; one constant answers both ids.
         param(
             "P.eng.effectMinSelectionSeconds",
             num(cut_speed::MIN_MARKED_SECONDS),
             "cut_speed::MIN_MARKED_SECONDS",
         ),
-        // The lane's drag floor: `fx_lane::drag_end` never returns less than this.
         param("P.eng.effectMinSeconds", num(fx_lane::MIN_BAND_SECONDS), "fx_lane::MIN_BAND_SECONDS"),
-        // --- what the lane and the picture are drawn with ---------------------------------------------
-        // Only the grip has a constant here; "snap 8/10 px" is split: 8 px is `layout.snapPx` in [`cut`], 10 px drags a text box over a picture.
+        // "snap 8/10 px" is split: 8 px is `layout.snapPx` in [`cut`], 10 px drags a text box over a picture.
         param("layout.gripPx", num(cut_select::GRIP_PX), "cut_select::GRIP_PX"),
         param("effects.snapPx", num(fx_text::SNAP_PX), "fx_text::SNAP_PX"),
-        // The fitting rule's arithmetic: a caption is measured in em, which decides whether the words fit the drawn box.
         param("effects.textAdvance", num(fx_text::CHAR_ADVANCE_EM), "fx_text::CHAR_ADVANCE_EM"),
         param("effects.textLineHeight", num(fx_text::LINE_HEIGHT_EM), "fx_text::LINE_HEIGHT_EM"),
         param("effects.textAscent", num(fx_text::ASCENT_EM), "fx_text::ASCENT_EM"),
@@ -976,13 +917,11 @@ pub fn effects() -> Vec<Param> {
         param("effects.textMaxLines", fx_text::MAX_LINES.to_string(), "fx_text::MAX_LINES"),
         // §6's "edge dilation" is the radius; darkness and directions are shape, not tuning, so uncatalogued.
         param("effects.edgeRadius", num(fx_text::EDGE_RADIUS_EM), "fx_text::EDGE_RADIUS_EM"),
-        // F3.9's cleaning rule as the captions prompt states it: wording, not a number. Read from the project's default.
         param(
             "P.policy.keepSwearing",
             project::Policy::default().keep_swearing.value.to_string(),
             "project::Policy::default — keep_swearing",
         ),
-        // The recordings' language (recogniser and voice), from the User Context; English by default.
         param(
             "P.policy.language",
             project::Policy::default().language.value,
@@ -994,7 +933,6 @@ pub fn effects() -> Vec<Param> {
 /// §08 Produce's rows (§10): the five numbers that build a cue and the size of one translation request.
 pub fn produce() -> Vec<Param> {
     vec![
-        // --- cue building (§10's four `sub*` rows) ------------------------------------------------------
         param(
             "P.policy.subtitleBreakSeconds",
             num(produce_subtitles::SUBBREAK_SECONDS),
@@ -1010,7 +948,6 @@ pub fn produce() -> Vec<Param> {
             num(produce_subtitles::MAX_SECONDS),
             "produce_subtitles::MAX_SECONDS",
         ),
-        // §10 lists the hold and the floor beside the other three; both are S2's tidy, not S1's grouping.
         param(
             "P.policy.subtitleHoldSeconds",
             num(produce_subtitles::HOLD_SECONDS),
@@ -1026,7 +963,6 @@ pub fn produce() -> Vec<Param> {
             produce_subtitles::BATCH.to_string(),
             "produce_subtitles::BATCH",
         ),
-        // --- §F5.7's page runs: the cap an upload puts on a picture, and the snap grid its words box stops on.
         param(
             "P.eng.thumbnailJPEGMax",
             produce_runs::JPEG_MAX_BYTES.to_string(),
@@ -1037,7 +973,6 @@ pub fn produce() -> Vec<Param> {
             num(produce_screen::OVERLAY_SNAP_PX),
             "produce_screen::OVERLAY_SNAP_PX",
         ),
-        // --- §08 §4's mix: the bed under the narration, and the two targets the final audio is set to ------
         param(
             "P.policy.gameVolume",
             num(project::Produce::default().game_volume),
@@ -1053,7 +988,6 @@ pub fn produce() -> Vec<Param> {
             limiter_spelled(),
             "produce_render::LIMITER",
         ),
-        // Spelled as a whole rule, `0.02·height, min 4`, from both constants `blur_sigma` reads.
         param(
             "P.eng.blurSigma",
             blur_sigma_spelled(),
@@ -1084,7 +1018,7 @@ pub fn produce() -> Vec<Param> {
             produce_upload::BRIEF_MAX_CHARS.to_string(),
             "produce_upload::BRIEF_MAX_CHARS",
         ),
-        // §4's engineering sentence: §10 keeps these in prose, so each takes the bare `produce.` prefix (`params_produce` builds the spelling).
+        // §4's engineering sentence: prose in §10, so the bare `produce.` prefix (`params_produce` spells them).
         param(
             "produce.exportLadder",
             crate::common::params_produce::export_ladder(),
@@ -1113,8 +1047,7 @@ pub fn produce() -> Vec<Param> {
     ]
 }
 
-/// §10's spelling of a `loudnorm` target: the three numbers taken out of the filter string the
-/// renderer is actually sent, so a row cannot disagree with the command line.
+/// The three numbers of the `loudnorm` filter string the renderer is sent, as §10 spells them.
 pub fn loudnorm_spelled(filter: &str) -> String {
     let tail = filter.split("loudnorm=").nth(1).unwrap_or_default();
     // `I=-14:TP=-1.5:LRA=11` → `I -14, TP -1.5, LRA 11`: pairs apart on commas, each value off its key.
@@ -1124,7 +1057,7 @@ pub fn loudnorm_spelled(filter: &str) -> String {
         .join(", ")
 }
 
-/// §10 spells `P.eng.clipLimiter` as `−1 dBFS (0.891)`, both taken from [`produce_render::LIMITER`] so they stay one fact.
+/// §10's `−1 dBFS (0.891)`, both from [`produce_render::LIMITER`].
 fn limiter_spelled() -> String {
     let amplitude = produce_render::LIMITER
         .split("limit=")
@@ -1151,7 +1084,7 @@ fn title_band_spelled() -> String {
     )
 }
 
-/// §10's `0.02·height, min 4`: both constants [`produce_render::blur_sigma`] reads land in the spelling, the floor included.
+/// §10's `0.02·height, min 4`, from both constants [`produce_render::blur_sigma`] reads.
 fn blur_sigma_spelled() -> String {
     format!(
         "{}\u{b7}height, min {}",
@@ -1179,7 +1112,6 @@ pub fn family(id: &str) -> Family {
     }
 }
 
-/// One tint spelled the way §10's engineering line spells a list of numbers: `0.2 0.8 0.3`.
 pub fn spell_tint(rgb: naivepost::ui::cut_colours::Rgb) -> String {
     [rgb.0, rgb.1, rgb.2]
         .into_iter()

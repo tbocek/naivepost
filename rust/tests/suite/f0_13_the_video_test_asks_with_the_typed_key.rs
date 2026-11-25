@@ -1,5 +1,4 @@
-//! §03 F0.13: the video server's Test asks with the key typed in the box, as every other row's Test asks with what
-//! is typed. First rewrite: the key the settings file held, so a new key could not be tried before saving.
+//! §03 F0.13: the video server's Test asks with the key typed in the box, as every other row's Test does.
 
 #[test]
 fn f0_13_the_video_test_asks_with_the_typed_key() {

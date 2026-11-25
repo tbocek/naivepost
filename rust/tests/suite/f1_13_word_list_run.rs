@@ -1,13 +1,5 @@
-//! F1.13 The session's word list — the RUN path (spec/04-prepare.md).
-//!
-//! `tests/suite/session_word_list.rs` proves the list's arithmetic with closures handed to `word_list::list`.
-//! This file is the half that was missing: the row on the walk. §F1.13 draws the build AFTER the fix pass
-//! and BEFORE the marking pass reads the spelling, so what matters here is where the planner puts the row
-//! and whether the real door reaches the files the stages wrote — the aligner's tokens (F1.5), the raw
-//! transcript (F1.4) and `transcript.fixed.tsv` (F1.8) — rather than dressing words nothing produced.
-//! S2's stray test is reached through the real wave producer (`wave_build::ensure`, F1.11's), not a
-//! hand-written cache, because "timed at the end of the word before · logged" is only reachable once some
-//! program path measures an envelope.
+//! F1.13 the session's word list, on the run path (spec/04-prepare.md): where the planner puts the row and that
+//! the real door reads the files the stages wrote.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -25,17 +17,12 @@ use naivepost::word_list::{self as words, WORDS_TASK};
 
 const LANE: &str = "lecture";
 
-/// The env and the working folder belong to the PROCESS and cargo runs these tests as threads, so the
-/// checks that move them do it one at a time (the rule `tests/suite/f1_3_run_path.rs` holds to).
+/// The env and working folder are process-wide and tests run as threads, so the checks that move them take turns.
 static ENV: Mutex<()> = Mutex::new(());
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-/// One scene: `<root>/session.naivepost` plus the settings-free environment the door needs. `run_task`
-/// resolves the session off `startup::session_dir(cwd)`, so the check that drives the walk pins cwd and
-/// holds the _guard until after the drive.
+/// `<root>/session.naivepost` and a settings-free env; `run_task` resolves the session off cwd, which this pins.
 struct Scene {
-    /// Held so no other thread moves the process's working folder mid-drive; read only by `leave`'s caller
-    /// dropping it, which is why the field is never otherwise named.
     _guard: MutexGuard<'static, ()>,
     tree: Tree,
 }
@@ -62,8 +49,7 @@ impl Scene {
         std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("back to the crate folder");
     }
 
-    /// Plant the recording row inside the project, so its stored path is `project:sources/…` like a real
-    /// session's, and return the source for the project file.
+    /// Plants the recording inside the project, so its stored path is `project:sources/…` as in a real session.
     fn plant_source(&self, name: &str, bytes: usize) -> Source {
         let path = self.tree.sources_dir().join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -81,13 +67,11 @@ impl Scene {
         }
     }
 
-    /// Write the project file the door loads back.
     fn save_project(&self, project: &Project) {
         naivepost::project::save(project, self.tree.dir()).expect("the project file");
     }
 
-    /// Drive ONLY the word-list row through the real walk. Returns the log lines, newest last; panics if
-    /// the walk did not finish, since a failed row is a bug rather than a state to assert on.
+    /// Drives only the word-list row; panics if the walk did not finish. Log lines, newest last.
     fn drive_row(&self) -> Vec<String> {
         let (drive, log) = self.drive_row_open();
         assert!(
@@ -97,7 +81,6 @@ impl Scene {
         log
     }
 
-    /// The same drive without an expectation about how it ended.
     fn drive_row_open(&self) -> (run_stages::Drive, Vec<String>) {
         let stage = Stage {
             track: runqueue::TRACK_FIX,
@@ -134,7 +117,6 @@ fn policy_pass(pass: MarkingPass) -> naivepost::project::Policy {
     }
 }
 
-/// The row under test, for a session that has the recording it plants.
 fn words_row() -> Task {
     words::row(&Project {
         sources: vec![Source {
@@ -148,7 +130,6 @@ fn words_row() -> Task {
     .expect("a Retakes policy with a source plans a word-list row")
 }
 
-/// Which row each task is, by its program marker, in plan order.
 fn programs(tasks: &[Task]) -> Vec<&'static str> {
     tasks
         .iter()
@@ -182,14 +163,12 @@ fn write_aligned(tree: &Tree, lane: &str, pairs: &[(&str, f64, f64)]) {
     requests::write_aligned(tree, lane, &AlignedDoc { words: docs }).unwrap();
 }
 
-/// Plant `transcript.txt`, the raw transcript S3 dresses from.
 fn write_raw_transcript(tree: &Tree, lane: &str, text: &str) {
     let path = tree.transcript_txt(lane);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, format!("{text}\n")).unwrap();
 }
 
-/// Plant the fix pass's answer for one line, through the writer F1.8 uses.
 fn write_fixed_line(tree: &Tree, lane: &str, start: f64, end: f64, text: &str) {
     let lines = [Line {
         start,
@@ -224,16 +203,11 @@ fn wav_bytes(samples: &[i16]) -> Vec<u8> {
     bytes
 }
 
-/// `seconds` of samples at a constant amplitude.
 fn tone(seconds: f64, amplitude: i16) -> Vec<i16> {
     vec![amplitude; (seconds * transcribe::SAMPLE_RATE as f64) as usize]
 }
 
-// --- S7: the row on the walk ----------------------------------------------------------------------
-
-/// §F1.13's place in the pipeline, read off the planner rather than asserted about a hand-made list: the
-/// word list comes after the fix rows (it re-dresses from their `transcript.fixed.tsv`) and before the
-/// merge row, which is the row that runs the marking pass and shows the model this very spelling.
+/// After the fix rows (it re-dresses from `transcript.fixed.tsv`), before the merge row that runs the marking pass.
 #[test]
 fn f1_13_s7_the_fix_stage_plans_a_word_list_row_after_the_fix_rows() {
     let project = Project {
@@ -272,7 +246,6 @@ fn f1_13_s7_the_fix_stage_plans_a_word_list_row_after_the_fix_rows() {
         "the marking pass must find the list already written: {order:?}"
     );
 
-    // And the real Prepare plan carries it, inside the stage whose bar slice is Understand.
     let stages = run_stages::plan(run::Step::Prepare, &project);
     let fix = stages
         .iter()
@@ -290,8 +263,6 @@ fn f1_13_s7_the_fix_stage_plans_a_word_list_row_after_the_fix_rows() {
     );
 }
 
-/// No marking pass means nothing reads the list, so the stage plans no row at all rather than a task that
-/// would sit on the bar doing nothing.
 #[test]
 fn f1_13_s7_a_policy_with_no_marking_pass_plans_no_row() {
     let project = Project {
@@ -318,10 +289,7 @@ fn f1_13_s7_a_policy_with_no_marking_pass_plans_no_row() {
     }
 }
 
-/// The door over a session whose stages really ran: aligned tokens, the raw transcript and the fix pass's
-/// line all planted as the stages write them, then driven through `run_stages::drive_walk`. The saved list
-/// is what §F1.13 promises: every word, the fix pass's spelling on the first word of the run, and the
-/// seconds the aligner gave unchanged.
+/// The saved list: every word, the fix pass's spelling, the aligner's seconds unchanged.
 #[test]
 fn f1_13_s7_the_walk_builds_the_list_from_the_files_the_stages_wrote() {
     let scene = Scene::enter("build");
@@ -341,13 +309,8 @@ fn f1_13_s7_the_walk_builds_the_list_from_the_files_the_stages_wrote() {
             ("here", 1.2, 1.6),
         ],
     );
-    // The raw transcript S3 dresses from is deliberately the bare tokens here: the dressing rule itself is
-    // `tests/suite/session_word_list.rs`'s S3 case. What this scene proves is that the door reads the three files
-    // the stages wrote off their real paths — a wrong lane or a wrong folder leaves the words undressed and
-    // the list without the fix pass's line, both asserted below.
+    // Bare tokens: a wrong lane or folder leaves the words undressed and the list without the fix pass's line.
     write_raw_transcript(&scene.tree, LANE, "Hello, world again here.");
-    // The fix pass's answer for the whole take: one line covering all four words, which is what lets S4
-    // fold its first two into the run's first word and empty the rest.
     write_fixed_line(&scene.tree, LANE, 0.0, 1.7, "hello world again here");
 
     let log = scene.drive_row();
@@ -366,9 +329,6 @@ fn f1_13_s7_the_walk_builds_the_list_from_the_files_the_stages_wrote() {
         .expect("readable")
         .expect("written");
     assert_eq!(list.len(), 4, "every aligned token made a word");
-    // The fix pass spelled the line's four words as they were heard, so each word keeps its own (§F1.13 S4).
-    // The first rewrite checked only the first word, which carried the whole line: every word did, and the
-    // join model was shown each sentence once per word.
     assert_eq!(
         words::written(&list),
         ["hello", "world", "again", "here"],
@@ -382,7 +342,6 @@ fn f1_13_s7_the_walk_builds_the_list_from_the_files_the_stages_wrote() {
         list[1].match_word, "world",
         "an emptied word still holds its seconds"
     );
-    // Times never change, only the written form (§F1.13's own sentence).
     assert_eq!((list[0].start, list[0].end), (0.0, 0.4));
     assert_eq!((list[3].start, list[3].end), (1.2, 1.6));
     assert!(
@@ -391,9 +350,7 @@ fn f1_13_s7_the_walk_builds_the_list_from_the_files_the_stages_wrote() {
     );
 }
 
-/// Nothing transcribed yet is NOT a reason to write a list: the file is this step's resume marker, so an
-/// empty one would make every later ▶ answer "already built -- 0 words" and the session would never get
-/// the real list. The row says what is missing and leaves the marker unwritten.
+/// The file is this step's resume marker: an empty one would answer every later ▶ "already built -- 0 words".
 #[test]
 fn f1_13_s7_a_session_with_nothing_transcribed_yet_writes_no_list() {
     let scene = Scene::enter("empty");
@@ -418,8 +375,6 @@ fn f1_13_s7_a_session_with_nothing_transcribed_yet_writes_no_list() {
     );
 }
 
-/// The saved file IS the evidence the step ran (spec/00-principles): a second walk resumes off it instead
-/// of re-gluing over it.
 #[test]
 fn f1_13_s7_a_second_walk_resumes_off_the_saved_list() {
     let scene = Scene::enter("resume");
@@ -450,7 +405,6 @@ fn f1_13_s7_a_second_walk_resumes_off_the_saved_list() {
         "{first:?}"
     );
 
-    // Nothing it was built from changed: the resume keeps it.
     let second = scene.drive_row();
 
     // The stage's own opening line aside (03-shell §1), a resume says one thing.
@@ -469,8 +423,7 @@ fn f1_13_s7_a_second_walk_resumes_off_the_saved_list() {
         bytes,
         "resuming leaves the file byte-for-byte alone"
     );
-    // Fixed again AFTER the list exists: what it was built from changed, so it is made again, not kept (first rewrite:
-    // kept, and joins and retakes read words the transcript no longer had).
+    // Fixed again after the list exists, so it is built again rather than kept.
     std::thread::sleep(std::time::Duration::from_millis(20));
     write_fixed_line(
         &scene.tree,
@@ -489,11 +442,7 @@ fn f1_13_s7_a_second_walk_resumes_off_the_saved_list() {
     );
 }
 
-// --- S2: the stray test off a measured envelope ---------------------------------------------------
-
-/// S2's branch through the REAL producer: `wave_build::ensure` folds `voice16k.wav` into the cache that
-/// `run_stages::dial_task` writes on a live run, and the word list then finds the late word on no sound.
-/// Before F1.11 landed nothing wrote that cache, so this branch could not fire outside a unit test.
+/// S2 through the real producer `wave_build::ensure`: the word list finds the late word on no sound.
 #[test]
 fn f1_13_s2_the_wave_cache_a_prepare_run_measures_is_what_finds_the_stray() {
     let scene = Scene::enter("stray");
@@ -515,8 +464,7 @@ fn f1_13_s2_the_wave_cache_a_prepare_run_measures_is_what_finds_the_stray() {
         &[("geld", 0.0, 0.4), ("und", 0.4, 0.8), ("spat", 5.0, 5.4)],
     );
 
-    // The producer itself, at the same lane key the edge rules read it back with. Its stamp is the
-    // recording's own size/mtime, which is what `wave::read` accepts the cache against.
+    // Stamped with the recording's size/mtime, which is what `wave::read` accepts the cache against.
     let recording: &Path = &scene.tree.sources_dir().join("lecture.mkv");
     naivepost::wave_build::ensure(&scene.tree, LANE, recording, &mut |_| ())
         .expect("the envelope is measured");
@@ -558,8 +506,6 @@ fn f1_13_s2_the_wave_cache_a_prepare_run_measures_is_what_finds_the_stray() {
     );
 }
 
-/// A word no fixed line holds does not end the walk: the lines after it are still respelled. It used to stop there,
-/// and every later word of the recording kept what the recogniser heard ("133 Dai und 1,5 Ithers").
 #[test]
 fn f1_13_a_word_between_two_lines_does_not_stop_the_respelling() {
     let token = |word: &str, start: f64| naivepost::word_list::Token {

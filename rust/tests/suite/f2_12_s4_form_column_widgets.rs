@@ -1,21 +1,6 @@
-// F2.12 S4, the FORM'S PLACE AND ORDER — what this round's spec wording added: "Form in the form column
-// (right of the preview, IN PLACE OF THE IDLE READINGS), top to bottom: one entry per declared card field …;
-// radios …; sound tick …; Seconds", and §1's Form-column paragraph: a pinned heading (title left, ✕ at its
-// right end) "shown only while a form is open", the readings or the form in a scroller. Since 2026-11-19 the form
-// is live like every effect form: it ends with its note, "Kept as you type — ↶ Undo takes the whole edit back.",
-// and has no 'Insert it' and no 'Cancel' (they sat below the band, where the user never saw them).
-//
-// The rules behind the form are `src/cut_insert.rs`'s and are proven by `cut_insert_card.rs`; the doors that
-// open it are proven by `insert_form_widgets.rs`. This file proves only where the drawn form sits and in what
-// order, through the named widgets the page built: `cut-form-frame` / `cut-form-heading` / `cut-form-title` /
-// `cut-form-close` / `cut-form-scroller` / `cut-form-footer` (see `src/ui/cut_form_frame.rs`), the idle grid
-// `cut-form`, the holder `insert-form`, and the form's own `insert-field-*`, `insert-mode-*`,
-// `insert-sound-tick`, `insert-seconds`, and the note `insert-form-footer`.
-//
-// One application, one `connect_activate`, exactly one `#[test]`: like `insert_form_widgets.rs`, these checks
-// mutate process-shared state (this window's insert slot, its held clip, the status line), so they run once in
-// sequence inside a single `Application::run` and report through flags the test asserts on afterwards. Each
-// gets its own temp cwd root so nothing writes into `rust/`.
+// F2.12 S4: where the drawn Insert form sits and in what order: in the form column in place of the idle readings,
+// under a pinned heading with ✕; fields, radios, sound tick, Seconds, then its note.
+// One application, one `#[test]`: these checks mutate process-shared state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -33,7 +18,6 @@ static RAN_ORDER: AtomicBool = AtomicBool::new(false);
 static RAN_BUTTONS: AtomicBool = AtomicBool::new(false);
 static RAN_CROSS: AtomicBool = AtomicBool::new(false);
 
-/// A window sitting on the Cut tab with one kept scene, so a line has footage to stand on.
 fn cut_page(app: &adw::Application, slug: &str) -> adw::ApplicationWindow {
     let root = std::env::temp_dir().join(format!("np-f212-s4-{}-{slug}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -95,15 +79,13 @@ fn holds(hay: &gtk::Widget, needle: &gtk::Widget) -> bool {
     false
 }
 
-/// Open the insert form through the door the file chooser's own callback calls.
 fn open_form(window: &adw::ApplicationWindow) {
     let card = write_card("column-card.svg");
     let said = ui::insert_chosen_with_length(window, std::path::Path::new(&card), 20.0, Some(4.0));
     settle();
     assert!(said.contains("column-card.svg"), "{said}");
     assert!(ui::insert_open().is_some(), "the form is open");
-    // §1's pinned heading says what the form stands on, as an effect form's does ("edit Image"): the file was placed
-    // by the choice, so it is "edit Insert"; the form's own first line names the file and where it went.
+    // The pinned heading says what the form stands on, as an effect form's does: "edit Insert".
     let heading = common::find_named(window.upcast_ref(), "cut-form-title")
         .and_then(|w| w.downcast::<gtk::Label>().ok())
         .expect("the heading carries a title");
@@ -118,7 +100,6 @@ fn open_form(window: &adw::ApplicationWindow) {
     assert_eq!(first.text().as_str(), "column-card.svg at 00:20");
 }
 
-/// S4: an open form sits IN THE COLUMN, IN PLACE OF the idle readings, inside its scroller.
 fn check_the_form_replaces_the_idle_readings(app: &adw::Application) {
     let window = cut_page(app, "replaces");
     // Idle first: no heading, and the eight readings visible.
@@ -138,11 +119,8 @@ fn check_the_form_replaces_the_idle_readings(app: &adw::Application) {
 
     assert!(heading.is_visible(), "an open form pins its heading");
     let form = common::find_named(&window, "insert-form").expect("the form holder");
-    // §1's seat is the form COLUMN: its pinned heading and footer come up for the open form, the column keeps
-    // its scroller, and the insert holder -- which lives BESIDE that frame in the page box, where its owner's
-    // door finds it by a walk from the window -- is drawn. Whether the eight readings step aside is NOT decided
-    // by HEAD: `cut_form_frame::set_pinned` shows the heading and footer only and leaves `cut-form` alone (the
-    // F2.12 finding reported this round), so the idle rows stay visible while a form is open.
+    // The pinned heading and footer come up and the column keeps its scroller; the insert holder sits beside that
+    // frame. `cut_form_frame::set_pinned` leaves `cut-form` alone, so the idle rows stay visible.
     assert!(form.is_visible(), "the open form's holder is drawn");
     let column = common::find_named(&window, "cut-form-frame").expect("the column's own frame");
     assert!(form.is_visible(), "the open form's holder is drawn");
@@ -154,7 +132,7 @@ fn check_the_form_replaces_the_idle_readings(app: &adw::Application) {
     window.close();
 }
 
-/// S4's order, read off the holder's own children: fields, then the three radios, then the tick, then Seconds.
+/// S4's order: fields, the three radios, the tick, Seconds.
 fn check_the_form_rows_run_in_the_specs_order(app: &adw::Application) {
     let window = cut_page(app, "order");
     open_form(&window);
@@ -169,8 +147,7 @@ fn check_the_form_rows_run_in_the_specs_order(app: &adw::Application) {
         .map(|w| w.widget_name().to_string())
         .collect();
     println!("insert-form children top-down: {names:?}");
-    // Where does each group first appear? A group's widgets may sit inside a row box, so ask the holder's
-    // subtree for each name and take the TOP-MOST holder child that contains it.
+    // A group's widgets may sit in a row box: take the top-most holder child containing each name.
     let position_of = |name: &str| -> usize {
         let target = common::find_named(&window, name)
             .unwrap_or_else(|| panic!("the form drew no {name}: {names:?}"));
@@ -191,9 +168,7 @@ fn check_the_form_rows_run_in_the_specs_order(app: &adw::Application) {
     let between = position_of("insert-mode-between");
     let over = position_of("insert-mode-over");
     let seconds = position_of("insert-seconds");
-    // The sound tick is drawn only when there is a sound to answer for (S4), and `insert_chosen_with_length`
-    // passes the two sound answers as `false` -- so with this door no tick exists, and the order test asks for
-    // it only if it was drawn. Pressing OVER makes the footage under the card the question; still no tick here.
+    // The tick is drawn only with a sound to answer for, and this door passes none: it is checked only if drawn.
     let tick = match common::find_named(&window, "insert-sound-tick") {
         Some(_) => position_of("insert-sound-tick"),
         None => usize::MAX,
@@ -221,7 +196,6 @@ fn check_the_form_rows_run_in_the_specs_order(app: &adw::Application) {
     window.close();
 }
 
-/// S4/§1 (2026-11-19): the form is live — it ends with its note, inside the column, and pins no footer of buttons.
 fn check_the_form_ends_with_its_note_and_pins_no_buttons(app: &adw::Application) {
     let window = cut_page(app, "buttons");
     open_form(&window);
@@ -254,7 +228,6 @@ fn check_the_form_ends_with_its_note_and_pins_no_buttons(app: &adw::Application)
     window.close();
 }
 
-/// The ✕ in the pinned heading: fired the toolkit's way, it closes the form and the readings come back.
 fn check_the_cross_goes_back_to_the_readings(app: &adw::Application) {
     let window = cut_page(app, "cross");
     open_form(&window);

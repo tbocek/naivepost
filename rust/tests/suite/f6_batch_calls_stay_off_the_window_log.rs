@@ -1,8 +1,6 @@
-//! 03 §7 / review LLM #9 (2026-11-22): the log pane shows none of a batch step's routine lines about one call (a fix
-//! block, a described stretch, a judged line, a join, a translated batch) unless the call failed or came back empty;
-//! the stage says what it did. The record and the log file keep every line, and every call stays on the exchange page.
-//! A step asked once per press (the cut, the narration) still shows its calls. The person's rule: stage changes and
-//! failures only, no per-request lines (a lecture's fix pass put three lines a block in the pane, hundreds in all).
+//! 03 §7: the log pane shows none of a batch step's routine lines about one call (a fix block, a described stretch, a
+//! judged line, a join, a translated batch) unless it failed or came back empty; the record, the log file and the
+//! exchange page keep every line, and a step asked once per press still shows its calls.
 
 use naivepost::exchange_leg;
 use naivepost::layout::Tree;

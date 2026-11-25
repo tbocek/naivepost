@@ -1,11 +1,5 @@
-//! §06-effects F3.8 S5 (2026-11-19): a play press lands what is pending; ↶ takes it with the edit. A field typed
-//! into an effect form lands after a 300 ms pause, so a play press inside that pause used to play the value from
-//! before the typing, and a ↶ pressed inside it was followed by the typed answer landing anyway.
-//!
-//! On the real page: type into the zoom form's Length (and the audio shift's stepper) and press ▶, ▶✂, ▶✂✂ or
-//! Space before the pause — the cut holds the typed value the moment the press returns. Type, press ↶ before the
-//! pause — the record is the one from before the typing (not an older one: the typed answer joined the visit's step
-//! and that ↶ took it back whole), and it stays so after the pause has long run out.
+//! §06-effects F3.8 S5: a play press (▶, ▶✂, ▶✂✂, Space) lands a field still inside its 300 ms typing pause before it
+//! plays; ↶ inside the pause takes the typed answer back with the edit, and nothing lands after.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -100,7 +94,7 @@ fn f3_8_s5_a_play_press_lands_what_is_typed_and_undo_takes_it_back() {
         window.set_default_size(1280, 800);
         wait_until("the Cut page laid itself out", || window.height() > 0);
 
-        // --- every way playback starts lands the typed Length first ------------------------------------------
+        // Every way playback starts lands the typed Length first.
         open(&window, ZOOM, "zoom");
         let presses: [Press; 4] = [
             (
@@ -146,7 +140,7 @@ fn f3_8_s5_a_play_press_lands_what_is_typed_and_undo_takes_it_back() {
         assert_eq!(record(ZOOM).dur, 4.5, "nothing landed after the presses");
         close(&window);
 
-        // --- the stepper's typed time lands on a play press too -----------------------------------------------
+        // The stepper's typed time lands on a play press too.
         open(&window, SHIFT, "audioshift");
         entry(&window, "audioshift-shift-entry").set_text("40ms");
         ui::play_cut_button(&window).unwrap().emit_clicked();
@@ -158,7 +152,7 @@ fn f3_8_s5_a_play_press_lands_what_is_typed_and_undo_takes_it_back() {
         pause_playback(&window);
         close(&window);
 
-        // --- ↶ inside the pause takes the typed answer back with the edit, and nothing lands after ------------
+        // ↶ inside the pause takes the typed answer back with the edit, and nothing lands after.
         open(&window, ZOOM, "zoom");
         let before = record(ZOOM);
         let older = record(SHIFT);

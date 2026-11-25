@@ -1,16 +1,5 @@
-//! F6.3 §4, the LIVE half: a chat call that sits under the stall watch while a real socket answers nothing.
-//!
-//! This is its own test binary on purpose, and the reason is a read order rather than a rule: `llm_liveness` reads
-//! each of §4's two seams ONCE per process (`OnceLock`), and `Watch::poll` touches the heartbeat one on every pure
-//! call too. In a binary that mixes the pure moment-driven checks with these live ones, whichever check reaches those
-//! functions first fixes the number for the whole process — after which setting the seam is simply ignored and a
-//! silent server is waited on for §4's real five minutes (measured: 30.00 s of nothing, no give-up, no heartbeat).
-//! A process that chooses short bounds therefore contains nothing that wants the real ones.
-//!
-//! What is asserted is what the user would see, through the door every chat ask goes through
-//! (`llm_retry_leg::chat_on`) pointed at a fake that takes the request and says nothing: the minute's line in the log,
-//! and the call given up rather than waited on. The rules run untouched; only their numbers are short — §4's silence
-//! bound at 3 s and its heartbeat at 1 s, so the guard says "nothing yet" twice before it gives up.
+//! F6.3 §4 live: a chat call under the stall watch while a real socket answers nothing (silence 3 s, heartbeat 1 s).
+//! Its own binary: `llm_liveness` reads each §4 seam once per process, so nothing here may want the real bounds.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -20,25 +9,17 @@ use naivepost::services::{self, Endpoint};
 use naivepost::settings::{self, Conf};
 
 const MODEL: &str = "f63model";
-/// The step name these checks hand the door, so §4's `>>> <step>` prefix is recognisable in the log.
 const STEP: &str = "f63live";
 
-/// §4's bounds for this binary, in real seconds: silence 3 s, heartbeat 1 s. They are the program's OWN seams
-/// (`llm_liveness::stall_seconds` / `heartbeat_seconds`), each read once per process.
-///
-/// The heartbeat decides how often the guard speaks, so it is worth knowing why a test may shorten it: §4's line is
-/// "every minute", and the rule is `now - last_said >= heartbeat_seconds()`. A check that wants to SEE that line must
-/// run at a minute small enough to appear inside its own call — otherwise nothing is ever logged and the wording under
-/// test never reaches the log at all. That is shortening the NUMBER the rule is measured against, never the rule.
+/// §4's bounds in real seconds (silence 3, heartbeat 1): the program's own seams, each read once per process.
 fn bounds() {
     std::env::set_var("NAIVEPOST_LLM_STALL_SECONDS", "3");
     std::env::set_var("NAIVEPOST_LLM_HEARTBEAT_SECONDS", "1");
-    // §3's ladder underneath §4's watch: divided so the patience does not dominate a check about silence.
+    // §3's ladder under §4's watch, scaled down so patience does not dominate a check about silence.
     std::env::set_var("NAIVEPOST_RETRY_SCALE", "1000");
 }
 
-/// Set the seams, then prove the program read them. If anything ever again fixes them earlier in the process, this
-/// names the bound in the first second instead of leaving a mystery wait to be guessed at afterwards.
+/// Set the seams, then prove the program read them: an earlier read names itself instead of a mystery wait.
 fn bounds_agreed() {
     bounds();
     assert_eq!(
@@ -53,13 +34,11 @@ fn bounds_agreed() {
     );
 }
 
-/// A listener that reads each request and then writes NOTHING back, holding the socket open. This is §4's worst
-/// case — a server that is there, took the work, and has said nothing since.
+/// A listener that reads each request and writes nothing back, holding the socket open (§4's worst case).
 fn silent_llm() -> String {
     crate::common::Fake::silent().url()
 }
 
-/// Held while a scenario re-points the process-wide settings env.
 fn scenario_lock() -> &'static Mutex<()> {
     static SCENARIO: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
     SCENARIO.get_or_init(|| Mutex::new(()))
@@ -79,16 +58,12 @@ impl Drop for Fixture {
 }
 
 /// Settings + data + project under one temp root, with the LLM address pointed at `address`.
-///
-/// The bounds outlive the scenario on purpose (`llm_liveness` reads each seam once per process, so there is nothing
-/// to restore and no later live check that could be poisoned by them); the lock is what has to go back.
 fn fixture(tag: &str, address: &str) -> Fixture {
     bounds_agreed();
     let scenario = scenario_lock()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    // A ⏹ left pressed by an earlier test would stop a chat leg before it dials (§3), which looks exactly like a
-    // server that never answers and would hide what these checks are about.
+    // A ⏹ left pressed by an earlier test stops a leg before it dials (§3), which looks like a silent server.
     naivepost::cancel_leg::clear();
     let root = std::env::temp_dir().join(format!("naivepost-f63live-{tag}"));
     let _ = std::fs::remove_dir_all(&root);
@@ -105,12 +80,10 @@ fn fixture(tag: &str, address: &str) -> Fixture {
     let mut conf = Conf::default();
     conf.model = MODEL.to_string();
     conf.server = address.to_string();
-    // No drawing server: left empty it falls back to the loopback default and a poll would sit in that connect
-    // timeout for the whole binary.
+    // No drawing server: left empty it falls back to loopback and a poll waits out that connect timeout.
     conf.sd_server = "http://127.0.0.1:1".to_string();
     settings::save(&paths, &conf).expect("settings written");
     let tree = naivepost::layout::Tree::new(&session).expect("a .naivepost folder is a project");
-    // Resolved exactly as a flow resolves it, from the settings just written.
     let endpoint = services::llm_endpoint(&conf);
     Fixture {
         root,
@@ -124,8 +97,7 @@ fn chat_body(text: &str) -> String {
     format!(r#"{{"model":"{MODEL}","messages":[{{"role":"user","content":"{text}"}}]}}"#)
 }
 
-/// One call through the door. The waits are recorded rather than slept: §3's patience is not what is under test here,
-/// and a ladder of five would turn a second's check into eight minutes.
+/// One call through the door; §3's waits are recorded rather than slept.
 fn ask(scene: &Fixture, text: &str) -> Result<server_leg::Sent, String> {
     let base = server_leg::base_row(services::Server::Llm, MODEL, "chat", "", STEP, "");
     naivepost::llm_retry_leg::chat_on(
@@ -142,12 +114,9 @@ fn ask(scene: &Fixture, text: &str) -> Result<server_leg::Sent, String> {
 
 #[test]
 fn f6_3_s1_live_a_silent_server_is_given_up_over_the_wire() {
-    // §4's silence rule on a real socket that answers nothing. The bound is the program's own seam, 3 real seconds,
-    // so the rule runs in full and only its number is short.
     let address = silent_llm();
     let scene = fixture("stall", &address);
-    // Only what THIS call logs: the log sink is thread-local and process-wide, and other checks in this binary write
-    // to it too, so a line found anywhere in it could belong to an earlier call.
+    // Only what this call logs: other checks in this binary write to the same log.
     let logs_from = naivepost::ui::window_logs().len();
     let started = std::time::Instant::now();
     let outcome = ask(&scene, "say something");
@@ -157,8 +126,7 @@ fn f6_3_s1_live_a_silent_server_is_given_up_over_the_wire() {
         "the call was waited on for {took:?}, not given up"
     );
     let why = outcome.expect_err("a server that answers nothing must not come back as an answer");
-    // §4's first cancellation sentence, spelled with the bound that ended it. The watch owns silence now (§4): the
-    // socket carries no bound of its own, so this is the watch's sentence and nothing else can produce it.
+    // The watch owns silence (§4): the socket has no bound of its own, so only the watch says this.
     assert!(why.contains("nothing arrived in 3s"), "{why}");
     let said = {
         let lines = naivepost::ui::window_logs();
@@ -178,14 +146,11 @@ fn f6_3_s1_live_a_silent_server_is_given_up_over_the_wire() {
 
 #[test]
 fn f6_3_s1_live_the_heartbeat_ticks_while_the_server_is_silent() {
-    // §4's first heartbeat shape, seen TWICE: a one-second minute against a three-second bound means the guard says
-    // "nothing yet" more than once before it gives up, which is the whole point of a liveness line — it keeps saying
-    // it while nothing arrives.
+    // A one-second minute against a three-second bound: the guard says "nothing yet" twice before it gives up.
     let address = silent_llm();
     let scene = fixture("heartbeat", &address);
     let logs_from = naivepost::ui::window_logs().len();
     let outcome = ask(&scene, "say something");
-    // It ends eventually — the same watch goes on to the stall — but the line under test is the minute's one.
     let why = outcome.expect_err("a silent server is still given up");
     assert!(why.contains("nothing arrived in 3s"), "{why}");
     let lines = naivepost::ui::window_logs();
@@ -198,20 +163,11 @@ fn f6_3_s1_live_the_heartbeat_ticks_while_the_server_is_silent() {
         heartbeats.len() >= 2,
         "the guard must tick every minute, not once: {heartbeats:?}"
     );
-    // §4's first heartbeat shape, spelled: the elapsed time is the minute count, so a 1-second minute says 1s then
-    // 2s. Both lines are what the item is about, so they are asserted whole, not just counted.
     assert_eq!(heartbeats[0], ">>> f63live: nothing yet, 1s in");
     assert_eq!(heartbeats[1], ">>> f63live: nothing yet, 2s in");
 }
 
-/// §10's half of the same live call: whatever §4's watch ends, the request still leaves its line in the open
-/// project's `requests.tsv`. The two checks above read the log and the return value only, so nothing here looked
-/// at the FILE before — and "written down the moment it ends, whether it succeeded, failed, was given up by the
-/// stall watch or cancelled" is exactly the ending that is easiest to lose, because a give-up returns through the
-/// error path where a recorder could plausibly decide there was nothing to write.
-///
-/// No new seam is set: this binary fixes §4's bounds once (`bounds_agreed`), and a second value would be silently
-/// ignored (see this file's header). What is asserted is what the row says about a call the watch ended.
+/// §10: whatever §4's watch ends, the request still leaves its row in the project's `requests.tsv`.
 #[test]
 fn f6_3_s1_live_a_stalled_call_is_recorded_in_requests_tsv() {
     let address = silent_llm();
@@ -230,9 +186,7 @@ fn f6_3_s1_live_a_stalled_call_is_recorded_in_requests_tsv() {
         "a call the watch gave up on still left its line: {mine:?}"
     );
     for row in &mine {
-        // §4's give-up is its OWN outcome in the log, not folded into a generic error: the whole reason §10 lists
-        // "given up by the stall watch" beside success and failure is so a reader can tell a silent server from a
-        // broken one, and the slot counts and model comparisons downstream are read off that column.
+        // §4's give-up is its own outcome, not a generic error, so a silent server reads apart from a broken one (§10).
         assert!(
             matches!(row.outcome, naivepost::requests::Outcome::Stalled),
             "§4's ending is its own outcome in the row, got {:?}",
@@ -246,8 +200,7 @@ fn f6_3_s1_live_a_stalled_call_is_recorded_in_requests_tsv() {
         mine[0].on_wire_s
     );
     if mine.len() > 1 {
-        // §10: "A retry is a line of its own." Whatever the ladder underneath did, each attempt is its own row
-        // and none repeats another's number.
+        // §10: a retry is a line of its own.
         let numbers: Vec<u32> = mine.iter().map(|row| row.attempt).collect();
         let expected: Vec<u32> = (1..=numbers.len() as u32).collect();
         assert_eq!(

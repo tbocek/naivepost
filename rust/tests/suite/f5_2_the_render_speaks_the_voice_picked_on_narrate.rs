@@ -1,6 +1,5 @@
-//! F5.2 / §07 §1: the voice picked on the Narrate page is the one ▶ on Produce speaks and stamps with. The Produce page
-//! read it once, when it was wired, so a voice picked afterwards never reached the render: it re-spoke every line with
-//! the voice the project had opened with.
+//! F5.2 / §07 §1: the voice picked on the Narrate page is the one ▶ on Produce speaks and stamps with, even when
+//! picked after the page was wired.
 
 use adw::prelude::*;
 use naivepost::shell::Page;

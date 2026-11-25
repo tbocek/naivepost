@@ -1,10 +1,5 @@
-//! §12-decisions#1-the-five-homes-of-a-decision — the audit table of `spec/12-decisions.md` §1.
-//!
-//! Directive B asks which home each decision lives in, and the homes differ by **what the model is
-//! told**, not by where the code runs. So every test below takes its evidence from the live path
-//! that makes the decision — a real tool reply, a real `finish_cut`, a real [`place_edges`] call —
-//! rather than from the prose. A label that stops matching the behaviour fails here instead of
-//! drifting away from it unnoticed.
+//! §12-decisions#1 — the audit table of the five homes of a decision, each checked on the live path that makes
+//! it (a real tool reply, `finish_cut`, [`place_edges`]) rather than from the prose.
 
 use crate::common::params;
 use crate::common::word;
@@ -14,7 +9,7 @@ use naivepost::textfmt::Retake;
 use naivepost::tools::cutpass::{self, Plan};
 use naivepost::tools::retakes::{Line, Marks, Trim};
 
-/// A twelve-minute session cut to six: room enough for four ninety-second segments inside the window.
+/// Twelve minutes, room for four ninety-second segments inside the window.
 const SESSION: f64 = 720.0;
 const TARGET: f64 = 360.0;
 
@@ -22,7 +17,6 @@ fn json(body: &str) -> serde_json::Value {
     serde_json::from_str(body).expect("a tool always answers JSON")
 }
 
-/// The error text of a refusal that must be one.
 fn error(reply: &str) -> String {
     json(reply)["error"]
         .as_str()
@@ -40,7 +34,6 @@ fn a_plan() -> Plan {
     Plan::new(SESSION, TARGET)
 }
 
-/// No envelope anywhere on the clock.
 fn no_envelope(_: f64) -> Option<&'static edge::Edges> {
     None
 }
@@ -82,8 +75,6 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s3_scope_splits_per_item_from
 #[test]
 fn sec_12_decisions_1_the_five_homes_of_a_decision_s4_the_walk_back_admits_only_mechanical_explainable_visible(
 ) {
-    // All three hold and the walk-back will take it. Any one missing and the change would be invisible
-    // to the model and unaccountable afterwards, which is what S9 shows a real walk-back avoiding.
     assert!(audit::walk_back_admits(true, true, true));
     assert!(
         !audit::walk_back_admits(false, true, true),
@@ -102,7 +93,6 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s4_the_walk_back_admits_only_
 
 #[test]
 fn sec_12_decisions_1_the_five_homes_of_a_decision_s5_announcement_follows_the_rule_of_thumb() {
-    // Per-item changes travel in the tool's answer; whole-cut changes at finish. Nothing else announces.
     assert!(audit::change_is_announced(Home::ToolResult));
     assert!(audit::change_is_announced(Home::FinishAnswer));
     assert!(!audit::change_is_announced(Home::WalkBack));
@@ -111,8 +101,7 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s5_announcement_follows_the_r
 #[test]
 fn sec_12_decisions_1_the_five_homes_of_a_decision_s6_tool_argument_example_lines_stated_seconds_returned(
 ) {
-    // §1's first example: "which lines are an abandoned attempt". The model states line numbers — it
-    // is never asked for a timestamp it would have to compute — and the tool answers in seconds.
+    // §1's first example: the model states line numbers, the tool answers in seconds.
     let mut marks = Marks::new(
         vec![
             Line {
@@ -139,8 +128,6 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s6_tool_argument_example_line
 
     let replied = json(&marks.mark_abandoned_at(2, 2, None, Trim::none(), 0.0));
     assert!(replied["error"].is_null(), "{replied}");
-    // What was stated comes back as the range it names; what it costs comes back as seconds, plus the
-    // running share against the ceiling — both reported, neither asked for.
     assert_eq!(replied["lines"], serde_json::json!([2, 2]));
     assert!((num(&replied, "seconds") - 2.0).abs() < 1e-9);
     assert!((num(&replied, "ceiling") - 0.4).abs() < 1e-9);
@@ -152,7 +139,6 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s6_tool_argument_example_line
         "the share grows with each mark"
     );
 
-    // A line that does not exist is refused outright: the model may state only what is there.
     let bad = error(&marks.mark_abandoned_at(9, 9, None, Trim::none(), 0.0));
     assert!(bad.contains("line"), "{bad}");
 }
@@ -160,10 +146,9 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s6_tool_argument_example_line
 #[test]
 fn sec_12_decisions_1_the_five_homes_of_a_decision_s7_tool_result_example_snapped_edges_and_how_far_they_moved(
 ) {
-    // §1's second example: "a segment's snapped edges and how far they moved", within
-    // P.policy.snapToleranceSeconds. Both numbers arrive unprompted in the same reply.
+    // §1's second example: snapped edges and how far they moved, within P.policy.snapToleranceSeconds.
     let tolerance = cutpass::SNAP_TOLERANCE_SECONDS;
-    // The id §1 cites is catalogued in §6's list, not Prepare's — `params::find` answers the latter only.
+    // The id is catalogued in §6's list, not Prepare's: `params::find` answers the latter only.
     let row = params::cut()
         .into_iter()
         .find(|row| row.id == "P.policy.snapToleranceSeconds")
@@ -185,23 +170,18 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s7_tool_result_example_snappe
         (moved[0].as_f64().unwrap() + 0.2).abs() < 1e-6,
         "left edge moved 0.2 s onto the point: {replied}"
     );
-    // The movement is bounded by the parameter §1 cites, and the right edge had nowhere to go.
     assert!(moved[0].as_f64().unwrap().abs() <= tolerance);
     assert!(
         (moved[1].as_f64().unwrap()).abs() < 1e-9,
         "right edge unmoved: {replied}"
     );
-    // And the same reply carries the whole-cut context, since the model is choosing a set one at a time.
     assert!(num(&replied, "footage") > 0.0);
 }
 
 #[test]
 fn sec_12_decisions_1_the_five_homes_of_a_decision_s9_walk_back_example_placement_moves_marks_unannounced(
 ) {
-    // §1's fourth home: "never sees it". place_edges rewrites the marks it is handed and returns the
-    // rewritten set plus notes. Those notes go into the human transcript (§05), not back into the
-    // conversation that made the mark — which is why the walk-back demands mechanical + explainable +
-    // visible before anything may live here.
+    // §1's fourth home, "never sees it": place_edges' notes go to the human transcript, not the conversation.
     let words = vec![word("one", 1.0, 1.4), word("two", 5.0, 5.4)];
     let mark = Retake {
         s: 1.0,
@@ -214,15 +194,12 @@ fn sec_12_decisions_1_the_five_homes_of_a_decision_s9_walk_back_example_placemen
     let (placed, notes) = edge::place_edges(vec![mark.clone()], &words, no_envelope, &[]);
 
     assert_eq!(placed.len(), 1);
-    // Placement only ever widens toward the retake; it never invents a new mark or drops one.
     assert!(placed[0].to >= mark.to);
     assert_eq!(placed[0].s, mark.s);
-    // Every note is one line addressed to a human reader, not a question to the model.
     for note in &notes {
         assert!(note.starts_with(">>> "), "a transcript note: {note}");
         assert!(!note.contains('\n'), "one sentence: {note}");
         assert!(!note.contains('?'), "not a request: {note}");
     }
-    // And the home itself says so: nothing changed about what the model said, so nothing is announced.
     assert!(!audit::change_is_announced(Home::WalkBack));
 }

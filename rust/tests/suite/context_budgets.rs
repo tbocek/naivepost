@@ -1,19 +1,5 @@
-//! §09-llm-and-tools#5-context-budgets-new — Context budgets.
-//!
-//! Spec: `spec/09-llm-and-tools.md` §5. What the rewrite must do is one bound plus two ways of
-//! living inside it, and each clause is pinned where it is implemented:
-//!
-//! - **The bound** (`P.machine.promptMaxChars`, 120 000 per request) lives in
-//!   [`naivepost::llm_budget`] and is applied by `llm_request::body` — s1.
-//! - **Chars vs bytes**: the budget counts characters, the log reports bytes. s1's second test.
-//! - **Batching** — captions 5 clips ([`naivepost::cut_captions`]), translation
-//!   `P.machine.translateBatch` lines ([`naivepost::produce_subtitles`]), the cut brief folded one
-//!   line per clip ([`naivepost::cut_speed_pass`]) — s2's two tests.
-//! - **Reading the rest through tools** — `get_lines` / `get_events`
-//!   ([`naivepost::tools::offered`]) — s3.
-//! - **The size is logged, not put on the exchange page** — s4. The wording itself is already
-//!   pinned whole by `tests/suite/model_exchange_log.rs`; what this adds is that the same figure does
-//!   NOT appear in the page's HTML.
+//! §09-llm-and-tools#5 Context budgets: one bound (`P.machine.promptMaxChars`, applied in `llm_request::body`),
+//! batching, the rest read through tools, and the size logged but not put on the exchange page.
 
 use crate::common::params;
 use naivepost::exchanges::{self, Call, Message, Mode, Part};
@@ -32,21 +18,17 @@ use std::path::PathBuf;
 use crate::common;
 use common::temp_dir_tagged;
 
-/// The fix walk's questions belong to the process (the LLM address and the working folder are env-wide) and
-/// cargo runs these tests as threads, so the one case that moves them takes them one at a time.
+/// The fix walk moves the process-wide LLM address and working folder, so its case takes them one at a time.
 static FIX_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
-/// One transcript row per source for the fix-walk case: above §S1's floor on the source side, small enough
-/// that its blocks go out in one ask each.
+/// Above §S1's floor on the source side, small enough that each block goes out in one ask.
 const FIX_LINES: usize = 4;
-/// The lanes those recordings file under: the stem of each name, which is what names every folder here.
 const DECK: &str = "2026-05-01 10-00-00_deck";
 const MIC: &str = "2026-05-01 10-01-30_mic";
 /// The two recordings' stamped names, 90 s apart, so `placement` has real seconds to report.
 const VIDEO: &str = "2026-05-01 10-00-00_deck.mkv";
 const AUDIO: &str = "2026-05-01 10-01-30_mic.wav";
 
-/// A session with transcripts on both lanes and one lane already fixed, which is the state that makes the
-/// merge row run `fix_transcripts::run` rather than skip it.
+/// One lane already fixed, so the merge row runs `fix_transcripts::run` rather than skipping it.
 struct FixScene {
     root: PathBuf,
     tree: Tree,
@@ -108,8 +90,7 @@ impl FixScene {
                 .collect();
             textfmt::write_lines(&rows, &tree.transcript_tsv(lane)).expect("the transcript");
         }
-        // The deck comes back already fixed, so the only work left for the stage's merge row is the mic —
-        // and the mic's file can only appear if `fix_transcripts::run` actually walks it.
+        // The deck comes back fixed, so the mic's file can only appear if `fix_transcripts::run` walks it.
         let done: Vec<Line> = (0..lines)
             .map(|index| Line {
                 start: index as f64,
@@ -123,8 +104,7 @@ impl FixScene {
         FixScene { root, tree }
     }
 
-    /// Point the process at this scene exactly as the app resolves both, and take the §3 patience ladder
-    /// down by 1000 so a refused or unanswered ask cannot park the walk for minutes.
+    /// Points the process at this scene; the §3 patience ladder down by 1000, so a refused ask cannot park the walk.
     fn enter(&self) {
         std::env::set_var("NAIVEPOST_RETRY_SCALE", "1000");
         std::env::set_var("XDG_CONFIG_HOME", self.root.join("cfg"));
@@ -143,9 +123,7 @@ impl FixScene {
         naivepost::project::load(self.tree.dir()).expect("the session")
     }
 
-    /// The fix stage only, planned from the project file the way ▶ plans it, minus the mic's per-source
-    /// fix task: the state a resume leaves behind, where the session walk is the only thing that can still
-    /// produce that lane's fixed file.
+    /// The fix stage as ▶ plans it, minus the mic's own fix task: the resume state where only the walk fixes it.
     fn stages(&self) -> Vec<run_stages::Stage> {
         run_stages::plan(run::Step::Prepare, &self.project())
             .into_iter()
@@ -196,11 +174,8 @@ fn ascii_messages(count: usize, parts_each: usize) -> Vec<Message> {
         .collect()
 }
 
-// --- S1: the bound -------------------------------------------------------------------------------------
-
 #[test]
 fn sec_09_llm_and_tools_5_context_budgets_new_s1_every_request_is_bounded() {
-    // P.machine.promptMaxChars — §10 §1: the most one request may carry.
     assert_eq!(PROMPT_MAX_CHARS, 120_000);
     let row = params::find("P.machine.promptMaxChars").expect("the cap is catalogued");
     assert_eq!(
@@ -216,7 +191,7 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s1_every_request_is_bounded() {
         params::Family::Machine
     );
 
-    // Inclusive boundary: exactly the cap goes, one char more does not.
+    // Inclusive: exactly the cap goes, one char more does not.
     assert!(llm_budget::fits(0));
     assert!(llm_budget::fits(PROMPT_MAX_CHARS));
     assert!(!llm_budget::fits(PROMPT_MAX_CHARS + 1));
@@ -227,16 +202,14 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s1_every_request_is_bounded() {
         "the cap itself is inside the budget: {under:?}"
     );
     let over = llm_budget::check("Marking", PROMPT_MAX_CHARS + 1).unwrap_err();
-    // The message names the step that was over, the size, the limit, and both ways out — "too big" with no
-    // remedy, or with no name attached, is a dead end for whoever reads the log.
+    // The message names the step, the size, the limit and both ways out.
     assert!(over.starts_with(">>> Marking: "), "{over}");
     assert!(over.contains("120001"), "{over}");
     assert!(over.contains("120000"), "{over}");
     assert!(over.contains("get_lines"), "{over}");
     assert!(over.contains("batches"), "{over}");
 
-    // And the request contract refuses it: body() is where every chat request is built, so a call
-    // site cannot forget the cap.
+    // `body()` builds every chat request, so no call site can forget the cap.
     let too_big = ascii_messages(PROMPT_MAX_CHARS + 1, 1);
     let refused =
         naivepost::llm_request::body("Marking", "m", &too_big, Mode::Execute, None, false)
@@ -246,7 +219,6 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s1_every_request_is_bounded() {
         "body reports the budget's own sentence, step included"
     );
 
-    // Exactly at the cap still builds.
     let at_cap = ascii_messages(PROMPT_MAX_CHARS, 2);
     assert!(
         naivepost::llm_request::body("Marking", "m", &at_cap, Mode::Execute, None, false).is_ok()
@@ -255,8 +227,7 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s1_every_request_is_bounded() {
 
 #[test]
 fn sec_09_llm_and_tools_5_context_budgets_new_s1_chars_counts_characters_not_bytes() {
-    // A Cyrillic transcript is twice the bytes of a Latin one and the same context. The budget reads
-    // chars so the language costs nothing; the log prints bytes because that is what went on the wire.
+    // Cyrillic is twice the bytes and the same context: the budget reads chars, the log prints bytes.
     let cyrillic = "я".repeat(1000);
     assert_eq!(cyrillic.len(), 2000, "two bytes per char in UTF-8");
     let messages = vec![Message {
@@ -300,11 +271,8 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s1_chars_counts_characters_not_byt
     assert!(llm_budget::fits(llm_budget::chars(&call.messages)));
 }
 
-// --- S2: jobs over the cap run in batches ---------------------------------------------------------------
-
 #[test]
 fn sec_09_llm_and_tools_5_context_budgets_new_s2_jobs_over_the_cap_run_in_batches() {
-    // Captions: 5 clips per request.
     assert_eq!(cut_captions::BATCH, 5);
     assert_eq!(
         params::find("P.machine.captionBatch")
@@ -325,7 +293,6 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_jobs_over_the_cap_run_in_batche
         "the final batch is short rather than dropped"
     );
 
-    // Translation: P.machine.translateBatch lines per request.
     assert_eq!(subs::BATCH, 150);
     let row = params::produce()
         .into_iter()
@@ -333,8 +300,7 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_jobs_over_the_cap_run_in_batche
         .expect("catalogued in the Produce rows");
     assert_eq!(row.spelled, "150");
 
-    // The prototype's oversized call, reproduced with the real formatter: 778 lines of ~160 chars —
-    // §5's "778-line translation call" — is well past the cap as ONE message.
+    // §5's 778-line translation call, with the real formatter: past the cap as one message.
     let track: Vec<(usize, String)> = (1..=778)
         .map(|n| (n, format!("{n}: {}", "word ".repeat(32))))
         .collect();
@@ -368,8 +334,7 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_jobs_over_the_cap_run_in_batche
 
 #[test]
 fn sec_09_llm_and_tools_5_context_budgets_new_s2_the_cut_brief_is_folded_per_clip() {
-    // The cut brief carries one folded line per clip rather than the session's transcript, so its
-    // size scales with the number of clips and stays inside the cap whatever was recorded.
+    // The cut brief carries one folded line per clip, not the transcript, so it scales with the clips.
     let many: Vec<(u32, f64, f64)> = (1..=200u32)
         .map(|n| (n, f64::from(n) * 12.0, 12.0))
         .collect();
@@ -381,7 +346,6 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_the_cut_brief_is_folded_per_cli
         brief.chars().count()
     );
 
-    // One entry per clip, each naming its own number: the fold is per clip, not one blob.
     let lines: Vec<&str> = brief
         .lines()
         .filter(|line| line.starts_with("CLIP "))
@@ -389,8 +353,7 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_the_cut_brief_is_folded_per_cli
     assert_eq!(lines.len(), 200, "one line per clip");
     assert!(lines[0].starts_with("CLIP 1:"), "{}", lines[0]);
     assert!(lines[199].starts_with("CLIP 200:"), "{}", lines[199]);
-    // Around the list the brief is the same whatever the number of clips (the footage line and the list's heading
-    // above, the total and the rules below), so it grows by exactly one line a clip.
+    // Around the list the brief is fixed, so it grows by exactly one line a clip.
     let total = brief.lines().count();
     let one = crate::common::speed_brief(&Clips::new(&many[..1]))
         .lines()
@@ -413,12 +376,9 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_the_cut_brief_is_folded_per_cli
     assert!(fx_lines[7].contains("plays at 2x"), "{}", fx_lines[7]);
 }
 
-// --- S3: the rest is read through tools -----------------------------------------------------------------
-
 #[test]
 fn sec_09_llm_and_tools_5_context_budgets_new_s3_the_rest_is_read_through_tools() {
-    // The other half of the budget rule: what is not sent may be asked for, by the jobs whose request carries only
-    // part of the session. The text edit and the fix answer from what their one call holds, and Describe from its frames.
+    // What is not sent may be asked for, by the jobs whose request carries only part of the session.
     use roles::Job;
     for job in [Job::Retakes, Job::ModelCut, Job::UploadText] {
         let offered = tools::offered(job);
@@ -438,10 +398,7 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s3_the_rest_is_read_through_tools(
     );
 }
 
-// --- S1: the refusal names the step, and the size line's unit -------------------------------------------
-
-/// §5's log convention is `>>> <step>: …`, and Failure-is-specific wants to know WHICH job was over: a
-/// refusal that names no step reads as a server fault to whoever is watching the run.
+/// §5's `>>> <step>: …`: a refusal must name which job was over.
 #[test]
 fn sec_09_llm_and_tools_5_context_budgets_new_s1_the_refusal_names_the_step() {
     let too_big = ascii_messages(PROMPT_MAX_CHARS + 1, 1);
@@ -455,7 +412,6 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s1_the_refusal_names_the_step() {
         )),
         "the refusal opens with the step that was over: {refused}"
     );
-    // Both numbers and both ways out, spelled from the constant rather than from a literal.
     assert!(
         refused.contains(&format!("against {PROMPT_MAX_CHARS}")),
         "{refused}"
@@ -469,7 +425,6 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s1_the_refusal_names_the_step() {
             .expect_err("the cap does not care which job asks");
     assert!(other.starts_with(">>> translate: "), "{other}");
 
-    // Exactly at the cap still builds — the bound is inclusive, so this is not a refusal.
     assert!(naivepost::llm_request::body(
         "Marking",
         "qwen",
@@ -481,8 +436,7 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s1_the_refusal_names_the_step() {
     .is_ok());
 }
 
-/// §5 fixes the size line verbatim as `N kB of text`; below a kilobyte `size_of` used to print `812 B`, a
-/// unit the spec never names. Every size now goes out in kB, one decimal, whatever it is.
+/// §5's size line is `N kB of text`: every size in kB, one decimal, under a kilobyte too.
 #[test]
 fn sec_09_llm_and_tools_5_context_budgets_new_s1_the_size_line_names_kilobytes_under_one_kilobyte()
 {
@@ -502,19 +456,17 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s1_the_size_line_names_kilobytes_u
         cut_off: false,
         error: None,
     };
-    // 812 bytes is under a kilobyte and STILL prints kB: this is the case the old formatter got wrong.
     assert_eq!(exchanges::kb_of(812), "0.8 kB");
     assert_eq!(
         exchanges::log_lines(&call_with(812))[0],
         ">>> Describe: 0.8 kB of text and 0 image(s) went to the LLM"
     );
-    // And §5's own example keeps reading the same way it always did: 462 132 bytes is 451.3 kB.
     assert_eq!(exchanges::kb_of(462_132), "451.3 kB");
     assert_eq!(
         exchanges::log_lines(&call_with(462_132))[0],
         ">>> Describe: 451.3 kB of text and 0 image(s) went to the LLM"
     );
-    // One unit means a megabyte of it is still kB — the line stays summable across a whole run.
+    // A megabyte is still kB, so the line stays summable across a run.
     assert_eq!(exchanges::kb_of(1_572_864), "1536.0 kB");
 
     // The size belongs to the log only (§5: "not on the exchange page").
@@ -523,14 +475,9 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s1_the_size_line_names_kilobytes_u
     assert!(!page.contains("kB of text"), "{page}");
 }
 
-// --- S2: batching keeps a real request inside the cap ---------------------------------------------------
-
-/// The translation batch size is what keeps §5's oversized call sendable: build each batch's request the
-/// way `produce_translate::track` builds it (heading + numbered lines) and check THAT against the cap,
-/// not just the line list.
+/// Each translation batch's real request (heading + numbered lines, as `produce_translate::track` builds it) fits.
 #[test]
 fn sec_09_llm_and_tools_5_context_budgets_new_s2_translation_batches_stay_under_the_cap() {
-    // Cues the size of §5's example session: 778 of them, ~160 characters apiece.
     let cues: Vec<subs::Cue> = (1..=778usize)
         .map(|n| subs::Cue {
             s: f64::from(n as u32) * 4.0,
@@ -542,7 +489,7 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_translation_batches_stay_under_
     assert_eq!(cues.len(), 778);
     assert_eq!(subs::BATCH, 150, "P.machine.translateBatch");
 
-    // What the track would be as ONE message — heading plus every numbered cue: refused outright.
+    // As one message, the track is refused outright.
     let original: Vec<(usize, String)> = (1..=cues.len())
         .map(|n| (n, subs::sent_text(&cues[n - 1])))
         .collect();
@@ -583,20 +530,14 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_translation_batches_stay_under_
     assert_eq!(asked, cues.len(), "splitting must not drop or repeat a cue");
 }
 
-// --- S2: the escape routes are work the program drives -------------------------------------------------
-
-/// §5's "jobs over it read the rest via get_lines/get_events tools or run in batches" only helps if the
-/// job that needs it runs. The fix step's whole-session walk (`fix_transcripts::run`, asking block by
-/// block through `fix_call`, whose every ask passes `llm_request::body` and so the cap) is driven by the
-/// merge row of the fix stage; this walks that stage for real against a loopback fake and asserts the
-/// files and log lines only that walk produces.
+/// §5's escape routes only help if the job runs: the fix stage's merge row drives `fix_transcripts::run`, walked
+/// here for real against a loopback fake.
 #[test]
 fn sec_09_llm_and_tools_5_context_budgets_new_s2_the_session_fix_walk_runs_in_a_real_run() {
     let _turn = FIX_ENV
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    // Only ONE source gets a fixed file planted: the other still owes the fixer, which is what makes the
-    // merge row run the session walk instead of skipping it (§S3's resume rule).
+    // Only one source has a fixed file, so the merge row runs the session walk (§S3's resume rule).
     let fake = common::respelling_llm();
     let scene = FixScene::new(FIX_LINES, &fake.url());
     scene.enter();
@@ -608,8 +549,7 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_the_session_fix_walk_runs_in_a_
         matches!(_drive, run_stages::Drive::Done { .. }),
         "the fix stage finished: {_drive:?}"
     );
-    // The source nobody fixed now has its fixed file: only `fix_transcripts::run` writes it in this walk,
-    // because its own fix row was the one removed below.
+    // Only `fix_transcripts::run` writes this file here: the source's own fix row was removed.
     assert!(
         scene.tree.transcript_fixed_tsv(MIC).exists(),
         "the session walk fixed the source whose own fix row did not run"
@@ -620,8 +560,7 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_the_session_fix_walk_runs_in_a_
         fixed.contains("respelled line 1"),
         "the walk's answers landed: {fixed}"
     );
-    // The timeline and its text come after the walk, from the merge row that ran it. `session_txt` is only
-    // ever written by that merge, so its presence means the merge — and the walk inside it — really ran.
+    // `session_txt` is only written by the merge, so it proves the merge and its walk ran.
     assert!(
         scene.tree.session_tsv().exists(),
         "the merge still wrote the timeline"
@@ -630,8 +569,7 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_the_session_fix_walk_runs_in_a_
         scene.tree.session_txt().exists(),
         "and the text the cut reads"
     );
-    // And the walk really dialled the fixer for the blocks it owed: §3.3's message wording is only ever
-    // put on the wire by that leg.
+    // §3.3's message wording goes on the wire only from that leg.
     let fix_asks = fake
         .wait_for(1)
         .into_iter()
@@ -673,8 +611,7 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s4_size_logged_not_on_the_page() {
         cut_off: false,
         error: None,
     };
-    // The app log gets the size: 1200 bytes of text is 1.2 kB (§5's line names kB for every size), and two
-    // pictures.
+    // 1200 bytes of text is 1.2 kB, and two pictures.
     let lines = exchanges::log_lines(&call);
     assert_eq!(
         lines[0],
@@ -689,11 +626,9 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s4_size_logged_not_on_the_page() {
         )
     );
 
-    // The exchange page never says it: §5 puts the size in the log, not on the page.
     let page = exchanges::section_html(1, &call);
     assert!(!page.contains("went to the LLM"), "{page}");
     assert!(!page.contains("of text"), "{page}");
-    // The page does show what was sent, which is the point of having it at all.
     assert!(page.contains(&text), "the page shows the text itself");
     assert!(page.contains("<img"), "and the pictures");
 }

@@ -1,10 +1,5 @@
-// §05-cut#8-details-confirmed-against-the-code-verification-pass — bullet 3 (Suggest).
-//
-// ▶'s own round writes the pass; what §8 settles already, and what these tests pin, is everything around the
-// call: which retry thinks, when the web tools come back off, how a streamed answer becomes one progress
-// number, which segments are thrown away before their length is argued about, how the checks answer, and what
-// a rate for a whole segment counts as. Strings are compared whole — a reworded log line passes `contains` and
-// still fails the spec.
+// §05-cut#8 — details confirmed against the code, bullet 3 (Suggest): everything around the call, with log lines
+// compared whole.
 
 use naivepost::cut::EffectKind;
 use naivepost::cut_suggest as suggest;
@@ -12,7 +7,7 @@ use naivepost::preview;
 use naivepost::roles::{self, Job};
 use naivepost::timeline;
 
-/// Two recordings with a hole in the middle: nothing before 10 and nothing between 40 and 60 was filmed.
+/// Nothing before 10 and nothing between 40 and 60 was filmed.
 fn runs() -> Vec<(f64, f64)> {
     timeline::filmed_runs(&[
         timeline::Recording {
@@ -28,8 +23,7 @@ fn runs() -> Vec<(f64, f64)> {
     ])
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `thinking on for the first attempt, off
-/// after an all-reasoning reply`, and the log line that says so.
+/// `thinking on for the first attempt, off after an all-reasoning reply`, and the log line that says so.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_thinking_stops_after_an_empty_reply(
 ) {
@@ -37,7 +31,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_thinking
         suggest::THINKING_RETRY_LOG,
         ">>> suggest: the model spent the whole call thinking and wrote nothing \u{2014} asking again with thinking off"
     );
-    // P.eng.llmAttempts — three attempts at most, and the first always thinks.
+    // P.eng.llmAttempts
     assert_eq!(roles::LLM_ATTEMPTS, 3);
     assert!(
         suggest::thinking_after_empty_reply(false, 1),
@@ -47,23 +41,20 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_thinking
         suggest::thinking_after_empty_reply(true, 1),
         "even more so with nothing behind it"
     );
-    // An all-reasoning reply that wrote nothing: the next call asks for the answer alone.
     assert!(!suggest::thinking_after_empty_reply(true, 2));
-    // Any other failure (bad seconds, a rejected segment) keeps thinking — roles owns that distinction.
+    // Any other failure (bad seconds, a rejected segment) keeps thinking.
     assert!(
         suggest::thinking_after_empty_reply(false, 2),
         "a wrong answer is not an empty one"
     );
     assert!(suggest::thinking_after_empty_reply(false, 3));
-    // Attempt 1 thinks as the cut's prompt says.
     assert_eq!(
         suggest::thinking_after_empty_reply(false, 1),
         naivepost::prompts::thinking("cut")
     );
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `web tools withdrawn on the first
-/// rejection`, and the log line for it.
+/// `web tools withdrawn on the first rejection`, and the log line for it.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_web_tools_go_after_one_rejection(
 ) {
@@ -85,13 +76,12 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_web_tool
             roles::cut_attempt_web(rejections + 1)
         );
     }
-    // And the cut model is one of the three jobs §2 marks `(+ web tools)` at all.
+    // §2 marks the cut model `(+ web tools)`.
     assert!(roles::web_tools(Job::ModelCut));
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `progress "N moments, at m:ss of m:ss"
-/// placed by the last closed segment's end, never below 0.02 nor backwards, pulsing under "thinking over the
-/// whole session" until the first segment closes`.
+/// `progress "N moments, at m:ss of m:ss"` placed by the last closed segment's end, never below 0.02 nor backwards,
+/// pulsing under "thinking over the whole session" until the first segment closes.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_progress_never_goes_backwards(
 ) {
@@ -105,13 +95,10 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_progress
         )
     );
 
-    // Placed by the last closed segment's end.
     assert_eq!(suggest::place_progress(42.0, 10.0), 42.0);
-    // Never below the floor — a bar at exactly 0% is indistinguishable from one that never started.
-    // suggest.progressFloorSeconds
+    // A bar at exactly 0% looks like one that never started. suggest.progressFloorSeconds
     assert_eq!(suggest::PROGRESS_FLOOR_SECONDS, 0.02);
     assert_eq!(suggest::place_progress(0.0, 0.0), 0.02);
-    // Never backwards: a tick that has nothing new to report leaves the line where it was.
     assert_eq!(suggest::place_progress(5.0, 30.0), 30.0);
     assert_eq!(
         suggest::place_progress(30.0, 30.0),
@@ -119,7 +106,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_progress
         "standing still is allowed"
     );
 
-    // Pulsing until the first segment closes; a floor reading with nothing closed is still "thinking".
     assert!(suggest::pulses(0.0, 0));
     assert!(suggest::pulses(suggest::PROGRESS_FLOOR_SECONDS, 0));
     assert!(
@@ -131,15 +117,13 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_progress
         "a placed line does not pulse either"
     );
 
-    // The status the page shows before then is the pulsing one, and it names no seconds.
     assert!(!suggest::THINKING_STATUS.contains(':'));
-    // Which is not the mute log's prefix — two different `>>>` streams on one page.
+    // Not the mute log's prefix: two different `>>>` streams on one page.
     let mute_log = preview::sound_change(false, true, preview::MuteReason::NotHeard).unwrap();
     assert_ne!(mute_log.trim(), suggest::THINKING_STATUS);
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `segments with no recording at either end
-/// dropped before the length is judged`, and the log line naming how many on which attempt.
+/// `segments with no recording at either end dropped before the length is judged`, and the log line.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_unfilmed_segments_go_first()
 {
@@ -154,8 +138,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_unfilmed
     );
     assert_eq!(dropped, answer.len() - kept.len());
 
-    // A length judged on a void segment would be argued about; dropping it first cannot be, so the count is
-    // what reaches the log: attempt 2 of three.
     assert_eq!(
         suggest::dropped_log(2, dropped),
         ">>> suggest attempt 2: 3 segment(s) dropped for having no footage"
@@ -165,34 +147,29 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_unfilmed
         ">>> suggest attempt 1: 0 segment(s) dropped for having no footage"
     );
 
-    // Nothing unfilmed, nothing said: an empty drop is not a fault.
     let (all_kept, none) = suggest::drop_unfilmed(vec![(70.0, 80.0)], &filmed);
     assert_eq!(all_kept.len(), 1);
     assert_eq!(none, 0);
-    // A recording's first second is filmed; its last one is not — the same half-open reading as the band.
+    // Half-open: a recording's first second is filmed, its last one is not.
     let (edge, _) = suggest::drop_unfilmed(vec![(120.0, 130.0)], &filmed);
     assert!(edge.is_empty(), "the run ends at 120");
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `the checks answer with every fault at
-/// once, worst first, joined by "; "`, and the past-the-end fault showing the conversion on the model's own
-/// number.
+/// `the checks answer with every fault at once, worst first, joined by "; "`; past the end shows the conversion.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_every_fault_at_once_worst_first(
 ) {
-    // The example §8 spells out: 2804 read as a stamp is 28*60+04.
+    // §8's example: 2804 read as a stamp is 28*60+04.
     assert_eq!(
         suggest::past_end_fault(2804),
         "2804 is not a second: a stamp [28:04] is mm*60+ss, 1684"
     );
-    // And one whose seconds need no padding still shows both numbers.
     assert_eq!(
         suggest::past_end_fault(905),
         "905 is not a second: a stamp [9:05] is mm*60+ss, 545"
     );
 
-    // The check's own sentences, as the loop hands them over (`Fault::Quoted` of `cut_problems`): too many
-    // segments and one too short, worst first already; the number past the end goes in front of them.
+    // As the loop hands them over (`Fault::Quoted` of `cut_problems`), the number past the end in front.
     use naivepost::tools::cutpass;
     let problems = cutpass::cut_problems(&cutpass::Status {
         footage: 600.0,
@@ -227,21 +204,18 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_every_fa
     );
 
     let said = suggest::answer(&faults);
-    // Every fault at once — nothing held back for another round trip.
     assert!(said.contains("is not a second: a stamp"), "{said}");
     assert!(said.contains("over the 59 this cut allows"), "{said}");
     assert!(
         said.contains("under the shortest stretch this cut keeps"),
         "{said}"
     );
-    // Joined by "; ", one per fault.
     assert_eq!(said.matches("; ").count(), faults.len() - 1, "{said}");
     assert!(
         said.starts_with("2804 is not a second"),
         "worst first: {said}"
     );
 
-    // One fault answers alone; none answers with nothing rather than an empty apology.
     assert_eq!(
         suggest::answer(&[suggest::Fault::PastEnd(705)]),
         suggest::past_end_fault(705)
@@ -249,8 +223,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_every_fa
     assert_eq!(suggest::answer(&[]), "");
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `a speed/rate on a segment is a speed
-/// effect over it, exempt from any decorations cap`.
+/// `a speed/rate on a segment is a speed effect over it, exempt from any decorations cap`.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_a_rate_is_not_a_decoration()
 {
@@ -267,14 +240,12 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_a_rate_i
             "{other:?} is a decoration"
         );
     }
-    // Exempt exactly where it is a speed: the cap counts what the decoration pass adds, not how long the cut
-    // decided to run.
+    // The cap counts what the decoration pass adds, not how long the cut decided to run.
     assert!(suggest::is_speed_effect(EffectKind::Speed));
     assert!(!suggest::is_speed_effect(EffectKind::Text));
     assert!(!suggest::is_speed_effect(EffectKind::Volume));
 
-    // The names the model writes, read through cut.rs rather than re-parsed here: `speed`, and a stop, which is
-    // the same kind at rate 0.
+    // Read through cut.rs: `speed`, and a stop, the same kind at rate 0.
     let speed = naivepost::cut::Fx {
         kind: "speed".into(),
         t: 5.0,
@@ -301,39 +272,31 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_a_rate_i
     ));
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `Streamed progress everywhere = objects
-/// closed inside the text's last "<key>": [ (braces inside strings ignored) and the last closed object's end`.
+/// `Streamed progress = objects closed inside the text's last "<key>": [ (braces inside strings ignored)`.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_streamed_counts_closed_objects(
 ) {
     let whole = r#"{"segments": [{"start": 0.0, "end": 12.5}, {"start": 20.0, "end": 31.0}]}"#;
     assert_eq!(suggest::streamed(whole, "segments"), Some((2, Some(31.0))));
 
-    // Truncated mid-answer: two closed, the third still arriving.
     let half = r#"{"segments": [{"start": 0.0, "end": 12.5}, {"start": 20.0, "end": 31.0}, {"start": 40.0"#;
     assert_eq!(suggest::streamed(half, "segments"), Some((2, Some(31.0))));
 
-    // A brace inside a string value is text and closes nothing; an escaped quote does not end the string.
     let tricky =
         r#"{"segments": [{"start": 0.0, "end": 5.0, "why": "he said \"then }\" twice {"}]}"#;
     assert_eq!(suggest::streamed(tricky, "segments"), Some((1, Some(5.0))));
 
-    // The LAST `"<key>": [` is the one that counts — a re-issued answer replaces what came before it.
+    // The last `"<key>": [` counts: a re-issued answer replaces what came before it.
     let twice = r#"{"segments": [{"start": 0.0, "end": 9.0}], "why": "first try",
         "segments": [{"start": 1.0, "end": 2.0}, {"start": 3.0, "end": 44.0}]}"#;
     assert_eq!(suggest::streamed(twice, "segments"), Some((2, Some(44.0))));
 
-    // An object that closed without naming `end` leaves the last known one standing.
     let no_end = r#"{"segments": [{"start": 0.0, "end": 7.0}, {"start": 9.0, "end": 80.5}]}"#;
     assert_eq!(suggest::streamed(no_end, "segments"), Some((2, Some(80.5))));
     let no_ends = r#"{"segments": [{"start": 0.0}, {"start": 9.0}]}"#;
     assert_eq!(suggest::streamed(no_ends, "segments"), Some((2, None)));
 
-    // No array opened yet: there is no progress to place, which is what keeps the page pulsing under
-    // `THINKING_STATUS` rather than jumping to the floor.
-    // Opened and never closed, with no object finished inside it: still thinking, nothing placed. The page
-    // keeps pulsing under THINKING_STATUS rather than jumping to a number of its own — there is no `]` to
-    // notice the emptiness yet, which is exactly why "nothing closed" has to be the answer here.
+    // Opened, nothing closed: still thinking, so the page keeps pulsing under THINKING_STATUS.
     assert_eq!(
         suggest::streamed(
             r#"{"thinking": "reading the session", "segments": ["#,
@@ -341,7 +304,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_streamed
         ),
         Some((0, None))
     );
-    // Closed but empty — the model answered with no segment at all, which is also nothing to place.
     assert_eq!(
         suggest::streamed(
             r#"{"thinking": "looked it over", "segments": []}"#,

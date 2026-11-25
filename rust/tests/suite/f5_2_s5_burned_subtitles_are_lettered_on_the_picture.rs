@@ -1,8 +1,5 @@
 // F5.2 S5 / §08 §1 "Subtitles: burned in", through real ffmpeg: the clip's cues are lettered onto its picture, from a
-// project folder whose name has a space, a colon and a quote. First rewrite, three faults stacked: the sheets were
-// written at planning and deleted by S1 before the first encode, the filter named a bare `c000.srt` that ffmpeg looked
-// for in whatever folder it was started from, and the sheets were numbered over the clips with cues only. Every
-// render with burned-in subtitles ended "production failed".
+// project folder whose name has a space, a colon and a quote.
 
 use std::path::Path;
 use std::process::Command;

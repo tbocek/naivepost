@@ -1,7 +1,5 @@
-//! F2.2 S5 through the built-in player: a join is a SWAP of two prerolled pipelines, not a reload. First rewrite:
-//! the built-in player had no spare, so a jump onto the next recording set the one pipeline to NULL, loaded the file,
-//! prerolled it (at its first frame, which the sink showed), then seeked — and the preview flashed the next
-//! recording's first picture at every cut that crossed files. Needs GStreamer with `playbin` and `gtk4paintablesink`.
+//! F2.2 S5 through the built-in player: a join is a swap of two prerolled pipelines, not a reload, so no next
+//! recording's first picture flashes. Needs GStreamer with `playbin` and `gtk4paintablesink`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -12,7 +10,7 @@ use naivepost::ui;
 
 use crate::common;
 
-/// Two stamped recordings, 24 s each at 25 fps, the second starting a second after the first ends on the session clock (24.003 s long: a recording that overlapped by those 3 ms would be coloured onto a second row).
+/// 24 s each at 25 fps (24.003 s long), the second starting a second after the first ends, so they share one row.
 const A: &str = "2026-10-18 19-21-52";
 const B: &str = "2026-10-18 19-22-17";
 
@@ -145,7 +143,7 @@ fn f2_2_s5_the_built_in_player_swaps_a_prerolled_pipeline_in_at_every_join() {
             swapped >= 3,
             "every join was crossed by swapping the prerolled spare in, not by reloading: {swapped} swap(s) over three joins"
         );
-        // 23.7 s to 25.3 s is 0.6 s of the CUT; a reload across files cost a third of a second more than that.
+        // 23.7 s to 25.3 s is 0.6 s of the cut; a reload across files cost a third of a second more.
         let seam = past_seam.expect("past the seam") - at_seam.expect("at the seam");
         assert!(
             seam < Duration::from_millis(900),

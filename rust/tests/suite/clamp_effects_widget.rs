@@ -1,15 +1,5 @@
-//! F3.12 — Clamp to the cut as applied: the WIRE. A press on － Remove applies a new segment list, and
-//! the effects chosen against the OLD seconds must be held to the new ones in the same step, with the
-//! count reaching the log and the sentence reaching the status line.
-//!
-//! `rust/tests/suite/cut_clamped_to_cut.rs` proves the rules inside [`naivepost::cut_clamp`]; this file proves
-//! the Cut page actually reaches them. Two doors are checked: the real widget (`remove-button` →
-//! `press_remove` → `report_verb` → `ui::clamp_effects_to_cut`) and the seam called directly, so a
-//! regression in either the wiring or the seam's own lines shows up here.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared
-//! state (this window's selection, cut and history), so they run once and report through flags the test
-//! asserts on — the shape tests/suite/speeds_pass_widgets.rs uses.
+//! F3.12 Clamp to the cut through the widgets: － Remove applies a new segment list and holds the effects to it in
+//! the same step, through the real `remove-button` and through the seam called directly.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -28,13 +18,11 @@ static RAN_FLOOR: AtomicBool = AtomicBool::new(false);
 static RAN_UNDO: AtomicBool = AtomicBool::new(false);
 static RAN_NOOP: AtomicBool = AtomicBool::new(false);
 
-/// Build a window sitting on the Cut tab with the given cut seeded, dropping the previous check's window first.
 fn approx(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6
 }
 
-/// Three kept runs of ten seconds each: 0–10, 10–20, 20–30, so every second the clamp writes down is
-/// checkable by hand.
+/// Kept runs 0–10, 10–20, 20–30.
 fn three_clips() -> Cut {
     Cut {
         segs: vec![
@@ -46,15 +34,14 @@ fn three_clips() -> Cut {
     }
 }
 
-/// The same three clips carrying one effect doomed by dropping 20–30 (it spans 25–35, all of it over the
-/// footage about to go) and one that sits safe inside 0–10.
+/// One effect doomed by dropping 20–30 (it spans 25–35) and one safe inside 0–10.
 fn clips_with_a_doomed_zoom() -> Cut {
     let mut cut_ = three_clips();
     cut_.fx = vec![fx("zoom", 25.0, 10.0), fx("zoom", 2.0, 5.0)];
     cut_
 }
 
-/// Remove the third clip with the REAL widget, so the clamp runs on the apply path rather than as a call.
+/// Removes the third clip with the real widget, so the clamp runs on the apply path.
 fn fire_remove_over(window: &adw::ApplicationWindow, from: f64, to: f64) {
     ui::draw_selection(window, Surface::PictureRow(0), None, from, to)
         .expect("a drag on a picture row selects that row's footage");
@@ -64,10 +51,8 @@ fn fire_remove_over(window: &adw::ApplicationWindow, from: f64, to: f64) {
     settle();
 }
 
-// --- the round ----------------------------------------------------------------------------------------
-
 fn clamp_round(app: &adw::Application) {
-    // --- (1) the real door clamps: dropping a clip takes the effect that pointed at it --------------
+    // (1) The real door clamps: dropping a clip takes the effect that pointed at it.
     let window = cut_page(app, &clips_with_a_doomed_zoom());
     fire_remove_over(&window, 20.0, 30.0);
 
@@ -91,8 +76,7 @@ fn clamp_round(app: &adw::Application) {
         "S5's line reached the log verbatim; logs were {:?}",
         ui::window_logs()
     );
-    // The clamp writes its own sentence last: the user reads what the cut refused to keep, not only that
-    // ten seconds went away.
+    // The clamp's sentence comes last: what the cut refused to keep.
     assert_eq!(
         status_text(&window),
         "effects clamped to the cut \u{2014} 1 dropped",
@@ -102,9 +86,7 @@ fn clamp_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (2) the floor: a 0.4 s survivor is dropped, a 2.5 s one is trimmed and kept ---------------
-    // P.eng.effectMinSurvivingSeconds == cut_clamp::MIN_SURVIVING_SECONDS (1.0 s). It is a floor on the
-    // SURVIVOR: 0.4 s left of a band is not the effect that was meant, 2.5 s of it still is.
+    // (2) The floor (`MIN_SURVIVING_SECONDS`, 1.0 s) is on the survivor: 0.4 s is dropped, 2.5 s trimmed and kept.
     assert!(
         approx(MIN_SURVIVING_SECONDS, 1.0),
         "the floor named here is 1.0 s of surviving band"
@@ -142,10 +124,7 @@ fn clamp_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (3) one ↶ takes the clamp back -----------------------------------------------------------
-    // The verb and the clamp EACH call `record_edit`, so the clamp is its own undo step: one step back is
-    // the state the verb left — new segments, the old effect list still in place. Had the clamp called
-    // `publish_cut` alone, the dropped effect would be unreachable.
+    // (3) The verb and the clamp each call `record_edit`, so one ↶ takes the clamp back alone.
     let window = cut_page(app, &clips_with_a_doomed_zoom());
     fire_remove_over(&window, 20.0, 30.0);
     assert_eq!(
@@ -171,9 +150,7 @@ fn clamp_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (4) a no-op writes nothing ---------------------------------------------------------------
-    // No dropped, no trimmed: the seam returns its own line and leaves the cut byte-identical, with no
-    // S5 line at all — a no-op must not consume an Undo step or log a zero count.
+    // (4) A no-op writes nothing: no change, no S5 line, no Undo step.
     let cut_ = Cut {
         segs: vec![common::seg_cam(0.0, 10.0, 0)],
         fx: vec![fx("zoom", 2.0, 5.0)],
@@ -204,9 +181,7 @@ fn clamp_round(app: &adw::Application) {
 
 #[test]
 fn f3_12_widget_the_cut_page_reaches_the_clamp() {
-    // Pin cwd to our own temp root BEFORE anything builds: the press resolves the project through
-    // `startup::session_dir(current_dir())`, and leaving it at rust/ writes a stray
-    // `rust/session.naivepost/` into the repo.
+    // Pin cwd before anything builds: the press resolves the project from the working directory.
     let root = std::env::temp_dir().join(format!("np-f312-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");

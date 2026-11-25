@@ -1,15 +1,5 @@
-//! §7's page and its log line made by ONE real call: the loop closed end to end.
-//!
-//! `model_exchange_log.rs` pins the page format, `model_exchange_log_live.rs` the recorder's wiring,
-//! `sec05_live_log_link.rs` which log line is clickable. What none of them did was join the two ends in
-//! one run: a call that really goes out through the patience door must leave an HTML page under
-//! `<session>/llm/`, put its lines in the shell's own log through the shell's own door, and the line
-//! that names the page must open THAT file — not a name typed twice in a test.
-//!
-//! The seams are the program's own, so nothing here is scripted into the app: the LLM address is a fake
-//! server on a loopback port (`speak_leg`'s note: the address IS the seam, no program code can tell the
-//! difference), and the session folder is whatever the process's cwd resolves to, which is what BOTH
-//! `Tree::llm_dir()` writes into and `startup::open_dir()` resolves the link against.
+//! §03-shell §7 — one real call through the patience door writes the page under `<session>/llm/`, logs its
+//! lines through the shell's door, and the log's link line opens that file. The LLM is a loopback fake.
 
 use crate::common;
 use common::{fixture_dir, hold_last_window, release_last_window};
@@ -26,13 +16,11 @@ use naivepost::services::Endpoint;
 use naivepost::startup;
 use naivepost::ui;
 
-/// One GTK application, one `activate`, exactly one `#[test]`: this round touches the process-wide cwd
-/// and the shell's shared log, so it runs once and reports through the flag asserted at the end.
+/// One `activate`, one `#[test]`: this touches the process-wide cwd and the shell's shared log.
 static GTK: std::sync::Once = std::sync::Once::new();
 static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// A root only this check touches: pid AND thread name, the pattern `narrate_surface_widgets.rs` uses,
-/// because every binary of one `cargo test` run shares a pid.
+/// Pid and thread name: every binary of one `cargo test` run shares a pid.
 fn root() -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "np-exch-page-{}-{}",
@@ -47,7 +35,6 @@ fn root() -> std::path::PathBuf {
     dir
 }
 
-/// The row every chat call carries: the model the box holds, and nothing else filled in.
 fn base(model: &str) -> Request {
     Request {
         started: String::new(),
@@ -71,9 +58,7 @@ fn base(model: &str) -> Request {
     }
 }
 
-/// A chat body in the shape `llm_request::body` writes: one system message, the thinking switch off,
-/// and no `stream` key — absent means false to every server in §1's table, so this call files its
-/// exchange whole at the end rather than growing an open section.
+/// No `stream` key (absent means false), so the exchange is filed whole at the end.
 fn ask_body(text: &str) -> String {
     serde_json::json!({
         "model": "qwen",
@@ -87,7 +72,6 @@ fn ask_body(text: &str) -> String {
     .to_string()
 }
 
-/// A reply a llama.cpp-style server sends to a non-streaming chat call.
 fn answer(content: &str) -> String {
     serde_json::json!({
         "choices": [{"message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
@@ -95,7 +79,6 @@ fn answer(content: &str) -> String {
     .to_string()
 }
 
-/// The endpoint of a fake LLM answering every ask with `reply`.
 fn answering(reply: &str) -> Endpoint {
     Endpoint {
         url: format!("{}/v1", common::Fake::start(vec![answer(reply)]).url()),
@@ -103,14 +86,12 @@ fn answering(reply: &str) -> Endpoint {
     }
 }
 
-/// Every line in the log's buffer, one per line, in order.
 fn lines(view: &gtk::TextView) -> Vec<String> {
     let buffer = view.buffer();
     let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
     text.lines().map(str::to_string).collect()
 }
 
-/// Which lines carry §7's link tag.
 fn tagged(view: &gtk::TextView) -> Vec<i32> {
     let buffer = view.buffer();
     let tag = buffer
@@ -127,14 +108,10 @@ fn tagged(view: &gtk::TextView) -> Vec<i32> {
 
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_live_call_writes_the_page_the_log_links_to() {
-    // Pin the cwd FIRST: the session folder is what both halves of this item resolve against — the page
-    // is written under `<session>/llm/` and the log's link line is resolved against the same folder at
-    // click time — so one cwd choice puts both on the same path without either being told where to look.
+    // Pin the cwd first: the page and the link's click both resolve against the session folder it gives.
     let root = root();
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");
     GTK.call_once(|| {
-        // Built here because `connect_activate`'s closure must own it (`'static`): the folder already
-        // exists on disk from the cwd pin above, so this only names it.
         let tree = Tree::new(startup::session_dir(&std::env::current_dir().unwrap()))
             .expect("the session folder ends in .naivepost");
         let app = adw::Application::builder()
@@ -150,12 +127,8 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_live_call_writes_the_page_the_
             hold_last_window(window.clone());
             let view = ui::log_view(&window).expect("the shell's log has a text view");
 
-            // §7's page boundary, through the door every ▶ makes (`runqueue::start_run` calls this):
-            // a run is the calls between two resets, and the page is named for the first of them.
             exchange_leg::note_run_started();
-            // ONE real call, out through the patience door and answered by the fake over a socket. Its
-            // log sink is the SHELL's own door, so the lines land in the window's log and repaint the
-            // expander exactly as a live run's do — the test never touches the buffer.
+            // Its log sink is the shell's own door, so the lines land in the window's log as a live run's do.
             llm_retry_leg::chat(
                 "Describe",
                 &tree,
@@ -167,7 +140,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_live_call_writes_the_page_the_
             )
             .expect("the fake answers");
 
-            // --- the page exists, named MMDD-HHMMSS-Describe.html -----------------------------------
             let pages: Vec<String> = std::fs::read_dir(tree.llm_dir())
                 .expect("the run wrote its llm/ folder")
                 .map(|entry| {
@@ -211,11 +183,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_live_call_writes_the_page_the_
                 "the request is on the page: {html}"
             );
 
-            // --- the log shows this call's lines, last in the buffer ---------------------------------
-            // The shell may have logged before the call (the fixture's red line restores one), so the
-            // exchange lines are counted from the END: this is about what the recorder wrote, not about
-            // what the window printed on its way up. §7's two per-call lines plus the reply preview make
-            // three at the end; the once-per-run link rode in just ahead of them with the send line.
+            // Counted from the end: the shell may have logged before the call.
             let said = lines(&view);
             let first = said.len() - 3;
             assert_eq!(
@@ -235,8 +203,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_live_call_writes_the_page_the_
                     .starts_with("the reply begins: a terminal window"),
                 "and the preview closes the call: {said:?}"
             );
-            // §1 draws each line as the message alone, so the link line is §7's wording without its
-            // `>>> ` marker; comparing through `body_of` keeps this about §7's recorder, not the marker.
+            // §1 draws each line without its `>>> ` marker, hence `body_of`.
             let binding = exchanges::link_line(&format!("{}/{}", exchanges::LLM_DIR, name));
             let link = ui::log_level::body_of(&binding).to_string();
             let links: Vec<usize> = said
@@ -260,7 +227,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_live_call_writes_the_page_the_
                 "and exactly that line is the link"
             );
 
-            // --- the loop: clicking that line opens the file the call just wrote ---------------------
             let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
             let watched = opened.clone();
             let door = move |uri: &str| {
@@ -290,7 +256,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_live_call_writes_the_page_the_
                 "and it is the very page the call wrote"
             );
 
-            // End the run's page so a later check of this process does not inherit it.
             exchange_leg::reset_run_for_test();
             window.close();
             RAN.store(true, std::sync::atomic::Ordering::SeqCst);

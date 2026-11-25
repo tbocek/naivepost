@@ -1,6 +1,5 @@
-//! The one loopback HTTP server the tests stand where audio.cpp, an LLM, sd.cpp or the video server would be:
-//! it reads each request, records it, and answers what the test says. Every request is recorded BEFORE it is
-//! answered, so once a call has its reply the record of it is already there.
+//! The loopback HTTP server tests put where audio.cpp, an LLM, sd.cpp or the video server would be. Every request
+//! is recorded before it is answered, so once a call has its reply its record is already there.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -8,7 +7,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
-/// One request as the fake read it off the wire.
 #[derive(Clone, Debug, Default)]
 pub struct Seen {
     pub method: String,
@@ -16,9 +14,7 @@ pub struct Seen {
     /// Every header, its name lower-cased.
     pub headers: Vec<(String, String)>,
     pub body: String,
-    /// The body exactly as sent.
     pub bytes: Vec<u8>,
-    /// The body this request was answered with.
     pub reply: String,
 }
 
@@ -30,13 +26,11 @@ impl Seen {
             .map(|(_, value)| value.as_str())
     }
 
-    /// `METHOD /path`, the start of the request line.
     pub fn line(&self) -> String {
         format!("{} {}", self.method, self.path)
     }
 }
 
-/// What the fake answers one request with.
 #[derive(Clone, Debug)]
 pub struct Reply {
     /// 0 closes the connection without an answer.
@@ -63,12 +57,10 @@ impl Reply {
         }
     }
 
-    /// The connection closed without an answer.
     pub fn hang_up() -> Reply {
         Reply::status(0, "")
     }
 
-    /// These SSE lines as one event stream.
     pub fn events(lines: &[String]) -> Reply {
         Reply {
             events: true,
@@ -81,7 +73,6 @@ impl Reply {
         self
     }
 
-    /// The same answer, held back `delay` first.
     pub fn after(mut self, delay: Duration) -> Reply {
         self.delay = delay;
         self
@@ -100,7 +91,7 @@ impl From<&str> for Reply {
     }
 }
 
-/// How long [`Fake::next_seen`] waits for a request: a call that takes longer is a call that never went out.
+/// How long [`Fake::next_seen`] waits: a call that takes longer never went out.
 const ASK_LIMIT: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
@@ -125,17 +116,14 @@ impl Log {
     }
 }
 
-/// A server on a free loopback port, one thread per connection.
 pub struct Fake {
     url: String,
     log: Arc<Log>,
     script: Arc<Mutex<Vec<Reply>>>,
-    /// How many requests [`Fake::next_seen`] has handed out.
     read: AtomicUsize,
 }
 
 impl Fake {
-    /// Answers each request with `answer(request)`.
     pub fn answering(answer: impl Fn(&Seen) -> Reply + Send + Sync + 'static) -> Fake {
         Fake::listen(move |log, mut seen, stream| {
             let reply = answer(&seen);
@@ -145,8 +133,7 @@ impl Fake {
         })
     }
 
-    /// Hands each request, once recorded, to `handle` with its socket, for answers a [`Reply`] cannot say: a
-    /// stream written piece by piece, a hang-up watched for, an answer that waits for the test.
+    /// Hands each recorded request and its socket to `handle`, for answers a [`Reply`] cannot say.
     pub fn raw(handle: impl Fn(&Seen, TcpStream) + Send + Sync + 'static) -> Fake {
         Fake::listen(move |log, seen, stream| {
             log.push(seen.clone());
@@ -171,7 +158,6 @@ impl Fake {
         fake
     }
 
-    /// [`Fake::start`] with every answer held back `delay`: a model that takes its time.
     pub fn start_slow(replies: Vec<String>, delay: Duration) -> Fake {
         Fake::start(
             replies
@@ -181,7 +167,6 @@ impl Fake {
         )
     }
 
-    /// A chat server answering every request with `content`, the way an answer that ended ends.
     pub fn chat(content: &str) -> Fake {
         Fake::start(vec![serde_json::json!({
             "choices": [{ "message": { "content": content }, "finish_reason": "stop" }]
@@ -204,7 +189,6 @@ impl Fake {
         })
     }
 
-    /// Takes every request and never answers it.
     pub fn silent() -> Fake {
         Fake::answering(|_| Reply::hang_up().after(Duration::from_secs(60)))
     }
@@ -240,12 +224,10 @@ impl Fake {
         self.url.rsplit(':').next().unwrap().parse().unwrap()
     }
 
-    /// The replies [`Fake::start`] answers from, from now on.
     pub fn set_replies<R: Into<Reply>>(&self, replies: Vec<R>) {
         *self.script.lock().unwrap() = replies.into_iter().map(Into::into).collect();
     }
 
-    /// Every request so far, oldest first.
     pub fn seen(&self) -> Vec<Seen> {
         self.log.seen.lock().unwrap().clone()
     }
@@ -255,7 +237,6 @@ impl Fake {
         self.log.at_least(count, super::WAIT_LIMIT).clone()
     }
 
-    /// The paths of the first `count` requests, in order, once they arrived.
     pub fn paths(&self, count: usize) -> Vec<String> {
         self.wait_for(count)
             .into_iter()
@@ -272,7 +253,6 @@ impl Fake {
         Some(next)
     }
 
-    /// The next request not handed out yet.
     pub fn next_seen(&self) -> Seen {
         self.seen_within(ASK_LIMIT)
             .unwrap_or_else(|| panic!("no request reached the fake within {ASK_LIMIT:?}"))
@@ -296,7 +276,6 @@ impl Fake {
     }
 }
 
-/// A port nothing listens on.
 pub fn dead_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
         .and_then(|listener| listener.local_addr())
@@ -304,7 +283,7 @@ pub fn dead_port() -> u16 {
         .port()
 }
 
-/// One request read off `stream`: its line, headers and `Content-Length` body. `None` when the client hung up first.
+/// `None` when the client hung up first.
 pub fn read_request(stream: &TcpStream) -> Option<Seen> {
     let mut reader = BufReader::new(stream.try_clone().ok()?);
     let mut line = String::new();
@@ -338,7 +317,6 @@ pub fn read_request(stream: &TcpStream) -> Option<Seen> {
     Some(seen)
 }
 
-/// Answers `reply` on `stream` and closes it.
 pub fn write_reply(mut stream: TcpStream, reply: &Reply) {
     std::thread::sleep(reply.delay);
     if reply.status == 0 {

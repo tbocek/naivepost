@@ -1,18 +1,5 @@
-//! F4.2's live half over a socket: the harness the one-scenario-per-binary tests share.
-//!
-//! `tests/suite/narrate_call.rs` and `tests/suite/narrate_call_flow.rs` prove the message pair and the attempt
-//! loop with answers handed in as text. This proves the wire: the pair `narrate_call::request`
-//! assembled goes out over HTTP to the address the Settings hold, §3.8's six tools are offered on it,
-//! a tool-call answer is dispatched to the SAME `narrate_pass` tools the program uses, and each round
-//! leaves its timed row in `requests.tsv`. The seam is the settings address (`LLM_SERVER`), the same
-//! one a person types into the Settings box — so no canned reply stands where the program would
-//! telephone.
-//!
-//! `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working directory are process-wide, so each scenario
-//! gets its own test BINARY (the sibling files) sharing this harness by `#[path]` include.
-//!
-//! Declared once in `suite/mod.rs` and `use`d by each test file; `just test` runs every file in a process of its own,
-//! so the one-fixture guard holds one scenario per process.
+//! F4.2's live half over a socket: the harness the narrate wire scenarios share. The seam is the Settings address,
+//! so a round's tool calls reach the real `narrate_pass` tools and leave their rows in `requests.tsv`.
 
 use std::path::{Path, PathBuf};
 
@@ -27,11 +14,7 @@ use serde_json::json;
 
 pub use common::{point_llm_at as point_at, Fake as FakeLlm};
 
-// --- the two answer shapes a real server sends --------------------------------------------------
-
-/// The prototype's own content answer: `{"entries":[{start,end,at,text,emotion}]}` (§F4.2's last
-/// paragraph), as an INLINE JSON value inside the envelope's `content` string — the way a real server
-/// sends it, since `content` is a string and the document is what the writer wrote inside it.
+/// A content answer `{"entries":[{start,end,at,text,emotion}]}` (§F4.2), inline in the envelope's `content` string.
 pub fn entries_answer(entries: &[(f64, f64, f64, &str, &str)]) -> String {
     let list: Vec<_> = entries
         .iter()
@@ -57,31 +40,20 @@ pub fn tool_calls_answer(calls: &[(&str, serde_json::Value)]) -> String {
     json!({ "choices": [ { "message": { "content": "", "tool_calls": list } } ] }).to_string()
 }
 
-// --- the session this scenario runs in --------------------------------------------------------
-
-/// The scenario's folder, its settings, and the session tree the call reads.
 pub struct Fixture {
     pub root: PathBuf,
     pub tree: Tree,
     pub project: Project,
 }
 
-/// Build the whole scenario under one temp root and point every path the call could read at it:
-/// settings (`XDG_CONFIG_HOME`), data (`XDG_DATA_HOME`), the working directory, and the project
-/// folder itself. Nothing outside this root is read or written.
-///
-/// ONE scenario per test BINARY. `set_var` is process-wide, so two fixtures in one binary would each
-/// read whichever env the other set last; the guard below turns that silent race into a loud failure.
+/// The whole scenario under one temp root (settings, data, cwd, project). One per process: `set_var` is global.
 pub fn fixture(tag: &str) -> Fixture {
     if FIXTURES.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
         panic!("two fixtures in one test binary: the process-wide env races -- one scenario per binary");
     }
-    // The pid rides the name, as in every other live harness here: `cargo test` runs binaries in parallel and a
-    // tag alone is not unique across them -- two processes picking one folder wipe it out from under each other
-    // and append their timed rows to one `requests.tsv`.
+    // The pid keeps the folder apart from other test binaries `cargo test` runs in parallel.
     let root = std::env::temp_dir().join(format!("naivepost-f42live-{tag}-{}", std::process::id()));
-    // Wipe the whole scenario root, including anything an earlier run left under this tag: a stale
-    // cut or transcript would answer the brief without the seeded one.
+    // A stale cut or transcript from an earlier run would answer the brief without the seeded one.
     let _ = std::fs::remove_dir_all(&root);
     let config = root.join("config");
     let data = root.join("data");
@@ -93,16 +65,12 @@ pub fn fixture(tag: &str) -> Fixture {
         std::env::set_var("XDG_DATA_HOME", &data);
     }
     let paths = settings::from_environment().expect("settings folder from the pinned env");
-    // The LLM address is deliberately NOT written here: `settings::save` replaces the whole file, so
-    // an address set before this call would be wiped and the call would dial the default instead of
-    // the fake. Every scenario sets it with `point_at` AFTER building the fixture.
+    // No LLM address here: `settings::save` replaces the whole file, so each scenario calls `point_at` after this.
     let mut conf = Conf::default();
     conf.model = "narrate-model".to_string();
     settings::save(&paths, &conf).expect("settings written");
 
     let tree = Tree::new(&session).expect("a .naivepost folder is a project");
-    // Two clips of ten seconds, and a transcript line over the first, so the brief has something to
-    // show and a speech premise to decide on.
     let cut = Cut {
         segs: vec![seg(0.0, 10.0), seg(10.0, 20.0)],
         ..Default::default()
@@ -126,7 +94,6 @@ pub fn fixture(tag: &str) -> Fixture {
     }
 }
 
-/// The transcript the brief reads: two spoken lines over the first clip's seconds.
 fn write_transcript(tree: &Tree) {
     let body = "1.0\t3.0\tlecture.mkv\tAnn\tThe chain moved to proof of stake.\n\
                5.0\t7.0\tlecture.mkv\tAnn\tThat cut the energy use by most.\n";
@@ -134,21 +101,18 @@ fn write_transcript(tree: &Tree) {
         .expect("session.tsv written");
 }
 
-/// The settings folder as the environment answers it right now.
 pub fn settings_folder() -> Paths {
     settings::from_environment().expect("settings folder")
 }
 
-/// How many fixtures this process has built. Each re-points the process-wide environment, so counting
-/// keeps every scenario's folder separate — and guards the one-per-binary rule.
+/// Fixtures built in this process; guards the one-per-process rule.
 static FIXTURES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Read a file the scenario wrote; empty-string-free assertions read this (panics with the path).
 pub fn read(path: &PathBuf) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|_| panic!("expected a file at {path:?}"))
 }
 
-/// The timed rows this scenario's `requests.tsv` holds, header off.
+/// The timed rows of this scenario's `requests.tsv`, header off.
 pub fn rows(fixture: &Fixture) -> Vec<String> {
     read(&fixture.tree.requests_tsv())
         .lines()
@@ -158,8 +122,7 @@ pub fn rows(fixture: &Fixture) -> Vec<String> {
         .collect()
 }
 
-/// Build the request pair the leg would send for `segs`, the clips the round writes, the way the program's seam
-/// (`narrate_ask`) does: the shipped prompts under this machine's edits, the brief numbering exactly those clips.
+/// The request pair the leg would send for `segs`, built as `narrate_ask` builds it.
 pub fn build_request(fixture: &Fixture, segs: &[Seg]) -> naivepost::narrate_call::Request {
     let voice = naivepost::narrate_data::read_voice(&fixture.tree);
     let paths = settings_folder();
@@ -177,9 +140,7 @@ pub fn build_request(fixture: &Fixture, segs: &[Seg]) -> naivepost::narrate_call
     )
 }
 
-/// Ask one round the way the program's own seam does: gather the session's material, build the pair,
-/// hand it to `narrate_live::ask_round`. Tests call THIS rather than restating the gathering, so what
-/// a test drives is what `narrate_ask::run` drives.
+/// Ask one round as `narrate_ask::run` does: gather the material, build the pair, `narrate_live::ask_round`.
 #[allow(clippy::too_many_arguments)]
 pub fn ask_one(
     fixture: &Fixture,
@@ -201,7 +162,6 @@ pub fn ask_one(
     )
 }
 
-/// The segments and transcript rows the leg reads, off the scenario's own session.
 pub fn material(fixture: &Fixture) -> (Vec<Seg>, Vec<naivepost::textfmt::SessionLine>, String) {
     let cut = naivepost::cut::load(&fixture.tree).expect("cut read back");
     let rows = naivepost::textfmt::read_session(&fixture.tree.session_tsv())

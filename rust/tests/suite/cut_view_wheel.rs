@@ -1,9 +1,5 @@
-//! §05-cut#1-screen — the wheel and the zoom, through real widgets.
-//!
-//! `tests/suite/cut_screen_view.rs` proves what a gesture MEANS (`cut_screen::wheel` answers step / zoom / pan)
-//! and where the ladder may run; this file proves the page carries controllers over the three kinds of
-//! ground §1 names, that a notch over them moves the same state the logic test checks, and that the − / +
-//! buttons re-scale the band instead of only logging a number.
+//! §05-cut#1-screen — the wheel and the zoom through real widgets: the page carries controllers over §1's three
+//! grounds, a notch moves the same state the logic checks, and − / + re-scale the band.
 
 use crate::common;
 use adw::prelude::*;
@@ -23,8 +19,7 @@ static RAN_BAND_CONTROLLER: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 static RAN_BAND_EMIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// A tape long enough that the view has somewhere to go: 20 minutes at any zoom is more timeline than a
-/// page, so the scrollbar shows and a scroll can be seen to move.
+/// 20 minutes is more timeline than a page at any zoom, so the scrollbar shows.
 fn tape() -> Vec<Recording> {
     vec![Recording {
         base: "lecture".to_string(),
@@ -60,9 +55,7 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// §1: the wheel works over the transport bar, over the preview picture, and over the tracks. Each of
-/// those three must actually carry a scroll controller by the time the page is up — a rule with no
-/// controller under it is a rule nobody can trigger.
+/// §1: the transport bar, the preview picture and the tracks each carry a scroll controller once the page is up.
 fn check_the_three_gestures_are_attached(app: &adw::Application) {
     let window = cut_window(app);
     for name in ["group-transport", "preview-panel", "track-strip"] {
@@ -81,8 +74,7 @@ fn check_the_three_gestures_are_attached(app: &adw::Application) {
     window.close();
 }
 
-/// A notch over the transport steps frames: the SAME seam the ‹‹f/f›› buttons use, so the line moved is
-/// the line the readout shows — not a second copy of the arithmetic.
+/// The same seam the ‹‹f/f›› buttons use, so the line moved is the line the readout shows.
 fn check_a_notch_over_the_transport_steps_the_line(app: &adw::Application) {
     let window = cut_window(app);
     let before = ui::line_position().t;
@@ -107,7 +99,6 @@ fn check_a_notch_over_the_transport_steps_the_line(app: &adw::Application) {
         after > before,
         "a notch forward moved the red line: {before} -> {after}"
     );
-    // Shift makes it five, exactly as the button's Shift does.
     let shifted = ui::cut_view::apply_wheel_at(
         &window,
         WheelOver::Transport,
@@ -128,19 +119,14 @@ fn check_a_notch_over_the_transport_steps_the_line(app: &adw::Application) {
     window.close();
 }
 
-/// Over the tracks a notch zooms around the cursor and Shift pans an eighth — both visible in the page's
-/// own view state, and both said out loud on the status line.
 fn check_a_notch_over_the_tracks_zooms_and_shift_pans(app: &adw::Application) {
     let window = cut_window(app);
     let runs = timeline::filmed_runs(&tape());
-    // The view the page itself measures — `wheel_gestures_view`, the width §1's band spans — because that is
-    // what `apply_wheel` hands `cut_screen::wheel` for BOTH halves of this rule: the zoom's floor AND Shift's
-    // eighth. A 20-minute tape across it floors well below the open zoom, so a notch here has room to travel.
+    // `apply_wheel` hands this view to `cut_screen::wheel` for both the zoom's floor and Shift's eighth.
     let view = ui::cut_view::wheel_gestures_view(&window);
     let wheel_floor = timeline::floor_pps(&runs, view);
 
     let pps_before = ui::cut_view::pps();
-    // A notch DOWN is one step of the ladder out, and the floor has to be far enough below for it to land:
     // `zoom_around` clamps, so a page already at its floor answers "stay put" rather than one step.
     if pps_before <= wheel_floor * cut_screen::ZOOM_STEP {
         for _ in 0..8 {
@@ -173,16 +159,13 @@ fn check_a_notch_over_the_tracks_zooms_and_shift_pans(app: &adw::Application) {
             .expect("a zoom has a sentence");
     settle();
     assert!(said.contains("px a second"), "{said}");
-    // The wheel's controller hands its sentence to the caller and `wire_wheel_gestures` keeps it quiet —
-    // deliberately: §1 says the tracks carry NO tooltips and that the status line is for what a press
-    // would do, so a notch re-scales the page without writing over the row.
+    // §1: the tracks carry no tooltips and the status line is for what a press would do, so a notch is quiet.
     assert!(
         ui::cut_view::pps() > pps_before,
         "a notch over the tracks zoomed in: {pps_before} -> {}",
         ui::cut_view::pps()
     );
 
-    // Shift over the same spot pans instead: the zoom holds still and the scroll moves.
     let pps_now = ui::cut_view::pps();
     let origin_before = ui::cut_view::origin();
     let panned =
@@ -202,13 +185,10 @@ fn check_a_notch_over_the_tracks_zooms_and_shift_pans(app: &adw::Application) {
     window.close();
 }
 
-/// Badge **22**: − / + re-scale the page rather than only printing a number, and stop where the session
-/// fits — which for a twenty-minute tape is far below the constant the placeholder strip was sized with.
+/// Badge 22: − / + re-scale the page and stop where the session fits.
 fn check_the_zoom_buttons_rescale_and_stop_at_the_fit(app: &adw::Application) {
     let window = cut_window(app);
-    // The surface the ladder measures its floor over: the band the person sees, measured as the wheel measures
-    // it (`wheel_gestures_view`), so the buttons and the wheel stop at one fit. (The first rewrite floored at the
-    // old 480 px placeholder strip, a fit no surface on screen showed.)
+    // Measured as the wheel measures it, so the buttons and the wheel stop at one fit.
     let view = ui::cut_view::wheel_gestures_view(&window);
     let floor = timeline::floor_pps(&timeline::filmed_runs(&tape()), view);
     let button = |name: &str| {
@@ -232,7 +212,6 @@ fn check_the_zoom_buttons_rescale_and_stop_at_the_fit(app: &adw::Application) {
         status_text(&window)
     );
 
-    // Out, all the way out: the ladder stops at 'the whole session is on screen', not at 4 px/s.
     for _ in 0..80 {
         button("zoom-out-button").emit_by_name::<()>("clicked", &[]);
     }
@@ -250,10 +229,7 @@ fn check_the_zoom_buttons_rescale_and_stop_at_the_fit(app: &adw::Application) {
     window.close();
 }
 
-/// Badge **24-31** on the widget that actually draws them: the page's tracks live on `track-band` (built by
-/// `cut_tracks::build`, inserted by `cut_tracks::install`), not on F2.8's placeholder `track-strip`. A
-/// controller over the placeholder alone would leave a notch on the ruler, the kept bars and the picture rows
-/// doing nothing, so the wire is pinned here by reading the band's own controller list off the widget.
+/// Badges 24-31: the tracks live on `track-band` (`cut_tracks::build`), not on F2.8's placeholder `track-strip`.
 fn check_the_drawn_band_carries_the_tracks_controller(app: &adw::Application) {
     let window = cut_window(app);
     let band = widget_in(&window, "track-band").expect("the page draws its tracks on track-band");
@@ -272,7 +248,7 @@ fn check_the_drawn_band_carries_the_tracks_controller(app: &adw::Application) {
         names.iter().any(|name| name == "wheel-track-band"),
         "the drawn band carries no tracks wheel controller: {names:?}"
     );
-    // Exactly one: a second one would answer one notch as two steps.
+    // A second one would answer one notch as two steps.
     assert_eq!(
         names
             .iter()
@@ -284,13 +260,11 @@ fn check_the_drawn_band_carries_the_tracks_controller(app: &adw::Application) {
     window.close();
 }
 
-/// The same gesture fired the toolkit's way, at the controller the band wears: a notch zooms around the
-/// cursor, a Shift notch pans an eighth of the view, and neither may stop at the placeholder strip's floor.
+/// The toolkit's way, at the band's controller: neither notch may stop at the placeholder strip's floor.
 fn check_a_notch_emitted_on_the_band_zooms_and_pans(app: &adw::Application) {
     let window = cut_window(app);
     let tape_runs = timeline::filmed_runs(&tape());
     let view = ui::cut_view::wheel_gestures_view(&window);
-    // The floor the notch will be clamped at, read through the same door the page reads it.
     let wheel_floor = timeline::floor_pps(&tape_runs, view);
     let band = widget_in(&window, "track-band").expect("the page draws its tracks on track-band");
     let held = band.observe_controllers();
@@ -300,9 +274,7 @@ fn check_a_notch_emitted_on_the_band_zooms_and_pans(app: &adw::Application) {
         .find(|c| c.name().is_some_and(|name| name == "wheel-track-band"))
         .expect("the band's tracks controller");
 
-    // Zoom: a notch up over the band, emitted as the scroll signal GTK would deliver it. Out of the floor's
-    // way first — `zoom_around` clamps, so a page already sitting at its floor answers "stay where the whole
-    // session fits" to a DOWN notch instead of moving one step.
+    // Out of the floor's way first: `zoom_around` clamps a down notch at the floor.
     let pps_before = ui::cut_view::pps();
     if pps_before <= wheel_floor * cut_screen::ZOOM_STEP {
         for _ in 0..8 {
@@ -319,9 +291,7 @@ fn check_a_notch_emitted_on_the_band_zooms_and_pans(app: &adw::Application) {
         settle();
     }
     let pps_before = ui::cut_view::pps();
-    // The signal's return is a `gboolean` at the GObject level (`glib::Propagation` is rust-only), so the
-    // emit asks for that and reads back whether the page stopped the event — which is what "the wire
-    // answered" means.
+    // The signal returns a `gboolean` at the GObject level (`glib::Propagation` is rust-only).
     let handled = controller.emit_by_name::<bool>("scroll", &[&0.0f64, &-1.0f64]);
     settle();
     assert!(
@@ -338,14 +308,9 @@ fn check_a_notch_emitted_on_the_band_zooms_and_pans(app: &adw::Application) {
         "the notch moved exactly one wheel step: {pps_before} -> {pps_after}"
     );
 
-    // Pan: the shift flag comes off the event that woke the signal, and a bare emit carries no modifier
-    // state headless, so the Shift branch is driven through the SAME door the controller's closure uses
-    // (`apply_wheel` with shift = true) rather than pretending an emit had a keyboard state. The zoom emit
-    // above is what proves the wire; this proves what the wire does with a shifted notch.
+    // A bare emit carries no modifier state headless, so Shift goes through the closure's door (`apply_wheel`).
     let origin_before = ui::cut_view::origin();
-    // The eighth is measured HERE, at the moment of the pan, not from the `view` read at the top of this check:
-    // the band's width is only known once GTK has laid the page out, and the zoom notch plus its settle above is
-    // what gets it laid out — an eighth taken before that is a different screenful than the one the page panned.
+    // Measured now: the band's width is only known once the zoom notch above got the page laid out.
     let view = ui::cut_view::wheel_gestures_view(&window);
     let said =
         ui::cut_view::apply_wheel_at(&window, WheelOver::Tracks, true, 1.0, 0.0, 0.0, |_| {})
@@ -360,8 +325,7 @@ fn check_a_notch_emitted_on_the_band_zooms_and_pans(app: &adw::Application) {
         ui::cut_view::origin()
     );
 
-    // And the ladder runs down to where the session fits, which is §A's wording for zooming out — the
-    // placeholder strip's constant would stop far short of it on a twenty-minute tape.
+    // §A: the ladder runs down to where the session fits.
     let floor = timeline::floor_pps(&tape_runs, view);
     for _ in 0..200 {
         ui::cut_view::apply_wheel_at(&window, WheelOver::Tracks, false, 1.0, 0.0, 0.0, |_| {});
@@ -438,7 +402,6 @@ fn sec_05_cut_1_screen_s5_a_wheel_over_the_tracks_zooms_around_the_cursor_and_sh
     );
 }
 
-/// A Shift notch glides: it starts at once, slows as it nears the target, and lands exactly on it.
 #[test]
 fn a_shift_notch_glides_onto_its_target() {
     let (mut at, target) = (0.0_f64, 100.0_f64);

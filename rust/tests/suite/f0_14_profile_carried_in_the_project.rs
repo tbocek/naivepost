@@ -1,7 +1,5 @@
-//! spec/03-shell.md §5b "Carried in the project": a project keeps the whole text of the profile it uses, so
-//! its folder copied to another machine brings the profile along: opened where the profile is missing, it
-//! writes it there, and the form, the prompts' sections and the encoder rows work as they did.
-//! Its own file: `one_app_round` runs one round per process.
+//! §03-shell §5b "Carried in the project": a project keeps its profile's whole text, so a copied folder brings it
+//! along. Its own file: `one_app_round` runs one round per process.
 
 use adw::prelude::*;
 use naivepost::profile::{self, Carry};
@@ -13,7 +11,7 @@ static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(f
 
 const TEXT: &str = "---\ntitle: text required \"Title\"\n---\nAn interview: {{title}}.\n\n## cut\nKeep most of it.\n";
 
-/// The rule alone: this machine's profile wins where it exists; a machine without one takes the project's.
+/// This machine's profile wins where it exists; a machine without one takes the project's.
 #[test]
 fn f0_14_carried_the_rule() {
     assert_eq!(
@@ -49,7 +47,7 @@ fn f0_14_carried_the_rule() {
     );
 }
 
-/// The text rides in naivepost.json, and a project without one writes no key.
+/// A project without a carried profile writes no key.
 #[test]
 fn f0_14_carried_it_is_kept_in_the_project_file() {
     common::pin_private_cwd();
@@ -75,8 +73,6 @@ fn f0_14_carried_it_is_kept_in_the_project_file() {
     );
 }
 
-/// Another machine: the profile is not in its settings folder, the project carries it, and opening the
-/// project writes it there, so the form is the profile's again.
 #[test]
 fn f0_14_carried_a_project_brings_its_profile_to_a_machine_without_it() {
     common::pin_private_cwd();

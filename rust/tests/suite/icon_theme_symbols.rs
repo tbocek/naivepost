@@ -1,6 +1,5 @@
-//! The tab buttons (and every other `-symbolic` control) are drawn from the desktop's icon theme: `go/icons` ships
-//! the app icon only, and `release.sh` copies the installed Adwaita into the AppImage. A name that theme lacks draws
-//! the broken-icon picture in a release while a checkout looks fine.
+//! Every `-symbolic` icon the code names is in the desktop theme `release.sh` copies into the AppImage; a missing
+//! name draws the broken-icon picture in a release while a checkout looks fine.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,8 +20,7 @@ fn every_name_the_code_asks_for_is_in_the_installed_theme() {
     assert!(missing.is_empty(), "no installed theme draws {missing:?}");
 }
 
-/// Does an installed theme under `/usr/share/icons` hold `{icon}.svg` in a folder its `index.theme` lists? That is
-/// GTK's lookup, and the Adwaita there is the theme `release.sh` copies into the AppImage.
+/// GTK's lookup: an installed theme under `/usr/share/icons` holds `{icon}.svg` in a folder its `index.theme` lists.
 fn theme_holds(icon: &str) -> bool {
     naivepost::icons::themes(std::path::Path::new("/usr/share/icons"))
         .iter()
@@ -39,7 +37,6 @@ fn theme_holds(icon: &str) -> bool {
         })
 }
 
-/// Every `"...-symbolic"` string literal under `dir`, recursively, deduplicated and sorted.
 fn symbolic_names_in(dir: &Path) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for entry in fs::read_dir(dir).expect("src/ is readable") {
@@ -65,7 +62,6 @@ fn symbolic_names_in(dir: &Path) -> Vec<String> {
 
 #[test]
 fn a_folder_without_an_index_theme_is_not_a_theme() {
-    // The checkout's tree holds the app icon and no `index.theme`, so it is not a theme.
     let repo_icons = Path::new(env!("CARGO_MANIFEST_DIR")).join("../go/icons");
     assert_eq!(icons::themes(&repo_icons), vec![] as Vec<PathBuf>);
 }

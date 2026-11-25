@@ -1,15 +1,5 @@
-//! §04-prepare#6 — the join pass's own two log lines, driven with no model on the wire.
-//!
-//! §6 asks for a summary of every join press ("N join(s) repaired, M from the cache") and one line per
-//! mark it left (">>> text edit: a-b goes ("…")"). Both were written as helpers and never said: the
-//! pass printed its per-seam lines and its arithmetic line and stopped. These drive the real doors —
-//! `join_ask::run_seams` over a reply planted in `cache/llm/textedit`, and the hand edit's remake — so
-//! the spellings are pinned where the pass speaks them, not in a string a test invented.
-//!
-//! The dead server is not in these files on purpose: a refusal on a socket costs §3's whole patience
-//! ladder, and a test that waits eight minutes to learn a line was not printed is a test nobody runs.
-//! The unanswered case is settled here by arithmetic instead — the summary rides on the same
-//! `pass.removed > 0` gate as the line it precedes, and that gate is checked from both sides.
+//! §04-prepare §6: the join pass's two log lines (the summary and one per mark), with no model on the wire.
+//! A reply planted in `cache/llm/textedit` stands in for the server; a dead socket would cost §3's whole patience.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -21,7 +11,7 @@ use naivepost::settings::{self, Conf, Paths};
 use naivepost::transcribe::SAMPLE_RATE;
 use naivepost::word_list::{self, Word};
 
-/// One word of a synthetic session list, one second long, exactly as `tests/suite/joins_flow.rs` builds one.
+/// One word, one second long.
 fn w(source: &str, written: &str, start: f64) -> Word {
     Word {
         source: source.to_string(),
@@ -42,8 +32,7 @@ fn run(source: &str, words: &[&str], start: f64) -> Vec<Word> {
         .collect()
 }
 
-/// Two recordings meeting at one seam: take-a says seven words and trails off into a false start, then
-/// take-b picks the sentence up. Seven plus four is comfortably over `joins::MIN_WORDS`.
+/// Two recordings meeting at one seam; take-a trails off into a false start that take-b picks up.
 fn two_takes() -> Vec<Word> {
     let mut words = run(
         "take-a",
@@ -54,18 +43,10 @@ fn two_takes() -> Vec<Word> {
     words
 }
 
-/// A reply that repairs the seam by taking take-a's last two words off BEFORE: one stretch, at the join,
-/// quoted the way §3.5 answers. Stored as the answer text, which is what the live door files and `judge` reads.
+/// Repairs the seam by taking take-a's last two words off BEFORE, quoted as §3.5 answers.
 const REPAIRED: &str = r#"{"drop_before":"six seven","drop_after":""}"#;
 
-/// The scenario: a private `XDG_CONFIG_HOME` (so the real `~/.config/naivepost` is never read or
-/// written), a project folder whose `cache/llm` starts empty, and the seam's windows read off the
-/// pass's own public doors so a planted reply is the reply it looks up.
-/// The two messages `ask_at` builds its cache key from, rebuilt through the same pub door the seam-retry
-/// tests already use (`join_ask::body_for_test`, which owns the private `join_system` and the seam
-/// material) so a planted reply keys exactly where the pass will look. The User Context is the part this
-/// test controls, and it differs between the two cases below: the pass asks with the project's own,
-/// and an empty one is a different key.
+/// A private `XDG_CONFIG_HOME` and a project whose `cache/llm` starts empty; replies are planted where the pass looks.
 struct Scene {
     root: PathBuf,
     tree: Tree,
@@ -79,8 +60,7 @@ impl Scene {
     fn new(tag: &str) -> Scene {
         let root =
             std::env::temp_dir().join(format!("naivepost-p6-joinsum-{tag}-{}", std::process::id()));
-        // Wipe the whole scenario root INCLUDING anything cached under an earlier run of this tag: a
-        // leftover reply would answer an ask this scenario means to leave un-answered.
+        // Wipe the root, earlier cache included: a leftover reply would answer an ask meant to go unanswered.
         let _ = std::fs::remove_dir_all(&root);
         let config = root.join("config");
         let session = root.join("session.naivepost");
@@ -92,8 +72,7 @@ impl Scene {
         let mut conf = Conf::default();
         conf.model = "textedit-model".to_string();
         settings::save(&paths, &conf).expect("settings written");
-        // The pass re-reads its settings from the environment on every ask (§02-services#1), so the file
-        // above only counts once this process looks here. Set once, before any ask is built.
+        // The pass re-reads its settings from the environment on every ask (§02-services#1).
         unsafe { std::env::set_var("XDG_CONFIG_HOME", &config) };
 
         let mut project = Project {
@@ -118,9 +97,6 @@ impl Scene {
         two_takes()
     }
 
-    /// `ask_at` over one seam, with the seam's windows taken off the scene's own word list. The public seam
-    /// doors (`window_before`, `window_after`) give the strings, so the ask, the cache key and the pass all
-    /// agree on what was shown.
     fn ask(&self, k: usize, kept: &[bool]) -> naivepost::join_ask::Answered {
         let n = self.seams.len();
         let (wide, before, after) = self.windows(kept);
@@ -139,8 +115,7 @@ impl Scene {
         )
     }
 
-    /// The cache key `ask_at` will hash for this seam — the seam_parts door, which is the same door the
-    /// pass hashes through (both fold `seam_retries::ask_slot` over the system text).
+    /// The cache key `ask_at` hashes for this seam.
     fn parts(&self, k: usize, kept: &[bool]) -> Vec<serde_json::Value> {
         let n = self.seams.len();
         let (wide, before, after) = self.windows(kept);
@@ -152,9 +127,7 @@ impl Scene {
         )
     }
 
-    /// Plant a reply in `cache/llm/textedit` under the key the live door will look up, so the next ask
-    /// costs no wire and answers from disk. Envelope and key both come from the pass's own public doors:
-    /// a hand-made either would land where nothing looks.
+    /// Plant a reply under the key the live door looks up, so the ask answers from disk.
     fn plant(&self, k: usize, kept: &[bool], reply: &str) {
         let stored =
             naivepost::llm_cache::store(&self.tree, "textedit", &self.parts(k, kept), reply);
@@ -176,8 +149,7 @@ impl Scene {
         )
     }
 
-    /// The seam's three views through the pass's own public doors, so the ask, the cache key and the pass agree
-    /// on what was shown: the one seam's AFTER runs to the end of the list.
+    /// The seam's three views from the pass's own doors; the one seam's AFTER runs to the end of the list.
     fn windows(&self, kept: &[bool]) -> (String, Vec<String>, Vec<String>) {
         let words = self.words();
         let seam = self.seams[0];
@@ -209,8 +181,7 @@ impl Scene {
         }
     }
 
-    /// The window before the seam when every word before it has already gone: empty, which is how a pass
-    /// can end having spoken neither line — the case `press_joins` covers with its own zero line.
+    /// A seam whose BEFORE window is empty: the pass ends having spoken neither line.
     fn all_before_gone(&self) -> (Vec<Word>, Vec<bool>, usize) {
         let words = self.words();
         let mut kept = vec![true; words.len()];
@@ -234,8 +205,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_s
     );
     scene.plant(1, &kept, REPAIRED);
 
-    // One ask, answered off the cache: no socket, so none of §3's patience ladder either. `from_cache` is
-    // the flag §6's summary counts, and it is true only of a reply read back from disk.
+    // Answered off the cache: `from_cache` is what §6's summary counts.
     let answered = scene.ask(1, &kept);
     assert!(
         answered.from_cache,
@@ -252,10 +222,8 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_s
         "and it repaired the seam by taking take-a's last two words"
     );
 
-    // The same door with the whole pass over it: planted answer, then the pass's own lines.
     scene.plant(1, &kept, REPAIRED);
-    // Each join says itself before it is asked: a pass of thinking asks takes minutes, and the status line
-    // and bar follow these reports (§04-prepare F1.10) instead of standing still.
+    // Each join reports before it is asked, so the status line and bar move (§04-prepare F1.10).
     let mut reports: Vec<(f64, String)> = Vec::new();
     let pass = naivepost::join_ask::run_seams_saying(
         &scene.tree,
@@ -288,8 +256,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_s
     );
     assert!(pass.removed > 0, "a repair removed words: {:?}", pass.logs);
 
-    // §6's summary line, said by the pass itself, with both halves read off the pass's own logs rather
-    // than a literal: joins repaired, and how many of those answers came from the cache.
     let want = naivepost::tools::textedit::joins_repaired_log(applied, applied);
     let said = pass
         .logs
@@ -300,8 +266,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_s
         said, &want,
         "every answer came from the cache, so both numbers are the same"
     );
-    // It comes before the arithmetic line, and both after the seam's own line: a reader learns where the
-    // answers came from before being told what they cost.
     let at = pass
         .logs
         .iter()
@@ -328,24 +292,18 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_s
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_summary_absent_when_nothing_repaired(
 ) {
     let scene = Scene::new("nothing");
-    // Nothing planted and nothing to read back: nothing was repaired, so there is no count to report. A
-    // "0 join(s) repaired" line would read as a press that asked and got answers, which is the opposite
-    // of what happened. The summary rides on the same `removed > 0` gate as the line it precedes, so the
-    // gate is checked from both sides here rather than by dialling a dead socket and sitting through §3's
-    // whole patience ladder to watch a line NOT get printed.
+    // "0 join(s) repaired" would read as a press that got answers, so the summary shares the `removed > 0` gate.
     let gate = |removed: usize| removed > 0;
     assert!(
         !gate(0),
         "nothing removed means the summary's gate stays shut"
     );
     assert!(gate(1), "one word removed opens it");
-    // And a seam with nothing standing on one side of it is skipped whole.
     let (words, all_before_gone, seam) = scene.all_before_gone();
     assert!(
         naivepost::join_ask::window_before(&words, &all_before_gone, seam).is_empty(),
         "a seam with nothing left before it is not asked about"
     );
-    // The pass over a word list whose only seam has its BEFORE side empty: neither line is spoken.
     let empty_times: Vec<(f64, f64)> = vec![];
     let pass = naivepost::join_ask::run_seams_saying(
         &scene.tree,
@@ -365,7 +323,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_s
         pass.logs
     );
 
-    // On the side that DOES repair, both lines are there — read off the writer that makes both.
     let scene2 = Scene::new("both");
     let words2 = scene2.words();
     let kept2: Vec<bool> = vec![true; words2.len()];
@@ -400,9 +357,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_s
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_per_mark_line_spells_the_words(
 ) {
-    // §6's other join line: one per mark, its seconds and the words it took out. The hand edit's remake
-    // is the door that spells them, driven here the way §F1.12 drives it — an edited `final.txt` newer
-    // than `retakes.tsv`, and the session's own `words.json` to place the edges against.
+    // §6's per-mark line, driven as §F1.12 does: an edited `final.txt` newer than `retakes.tsv`.
     let scene = Marked::new();
     let outcome =
         naivepost::hand_edit::before_cut(&scene.tree, &["project:sources/lecture.mkv".to_string()])
@@ -424,8 +379,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_p
         line.starts_with(">>> text edit: "),
         "§6 spells the line with the pass's own prefix: {line:?}"
     );
-    // Same line rebuilt from the mark's own fields, so a retuned spelling cannot leave this stale and so
-    // the seconds are known to be the mark's, not a string this file wrote.
     assert_eq!(
         line,
         &format!(
@@ -444,7 +397,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_joins_p
         line.contains("goes (\""),
         "and the shape is `a-b goes (\"…\")`: {line:?}"
     );
-    // The mark's own seconds land where the deleted words were: two seconds in, one second long.
     assert_eq!(
         naivepost::tools::mm_ss(mark.s),
         "00:02",
@@ -466,8 +418,7 @@ impl Marked {
         std::fs::create_dir_all(&session).expect("session folder");
         let tree = Tree::new(&session).expect("a .naivepost folder is a project");
         let words = ["one", "two", "three", "four", "five", "six"];
-        // The `words.json` the remake reads its times from — one second per word, so the mark's seconds
-        // are the word indices and nothing about the fixture is guessed.
+        // One second per word, so the mark's seconds are the word indices.
         let doc = WordsDoc {
             text: words.join(" "),
             words: words
@@ -481,8 +432,7 @@ impl Marked {
                 .collect(),
         };
         requests::write_words(&tree, "lecture", &doc).expect("words.json written");
-        // The edited text: "three four" gone, which is what makes the mark. `final.txt` sits under
-        // `prepare/transcript/`, a folder the writer creates and a bare `fs::write` does not.
+        // `final.txt` sits under `prepare/transcript/`, which a bare `fs::write` does not create.
         std::fs::create_dir_all(tree.final_txt().parent().expect("final.txt has a parent"))
             .expect("transcript dir");
         std::fs::write(tree.final_txt(), "one two five six").expect("final.txt");
@@ -492,8 +442,7 @@ impl Marked {
     }
 }
 
-/// Pin a file's mtime into the past: whether the remake runs is answered off the clock, so the fixture
-/// fixes the order rather than hoping two writes landed a second apart.
+/// Pin a file's mtime into the past: whether the remake runs is answered off the clock.
 fn stamp(path: &Path, ago: Duration) {
     let when = SystemTime::now() - ago;
     std::fs::OpenOptions::new()

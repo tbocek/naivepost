@@ -1,15 +1,6 @@
-//! F2.8 (Trim) — the page's half of the flow: a trim actually landing in cut.json at the edge the picture is
-//! asked for, and the running player re-seeked at most every `cut_trim::SCRUB_MS`.
-//!
-//! `tests/suite/cut_trim_move.rs` pins the rules in `cut_trim`; `tests/suite/cut_trim_move_widgets.rs` pins
-//! that a drag arrives. (The right-drag slide this file also covered was removed 2026-11-19.)
-//!
-//! ONE application, one `connect_activate`, exactly one window `#[test]`: the check mutates process-shared
-//! state (this window's cut slot, the session recording list and the cwd the session is resolved from).
-//!
-//! The strip draws at `ui::cut_view::strip_pps()` = `ZOOM_AT_OPEN (4 px/s).clamp(floor_pps(450 px view),
-//! ZOOM_MAX)`, and `floor_pps` is `450 / (the merged tape's seconds)` — so the tape this file seeds (70 s +
-//! 50 s = 120 s merged) floors at 3.75 and leaves the zoom at EXACTLY 4 px/s.
+//! F2.8 Trim, the page's half: a trim lands in cut.json at the edge the picture is asked for, and the running player
+//! is re-seeked at most every `cut_trim::SCRUB_MS`. One application, one window `#[test]`: process-shared state.
+//! The 120 s merged tape floors `strip_pps` at 3.75, leaving the zoom at exactly `ZOOM_AT_OPEN`, 4 px/s.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,7 +17,6 @@ use common::{fixture_dir, hold_last_window, release_last_window, settle};
 
 static RAN_PERSIST: AtomicBool = AtomicBool::new(false);
 
-/// The strip's pixels-per-second, pinned to §2's open zoom by the tape lengths documented above.
 const PPS: f64 = naivepost::cut_screen::ZOOM_AT_OPEN;
 
 fn footage(s: f64, e: f64) -> Seg {
@@ -46,8 +36,7 @@ fn recording(base: &str, start: f64, end: f64) -> Recording {
     }
 }
 
-/// The session's tape: the lecture take over the cut's own footage plus a second take past it. Together they
-/// merge to 120 s, which is what holds the strip at 4 px/s (see the module note).
+/// The lecture take plus a second take past it: 120 s merged, holding the strip at 4 px/s.
 fn tape() -> Vec<Recording> {
     vec![
         recording("lecture", 0.0, 70.0),
@@ -55,7 +44,6 @@ fn tape() -> Vec<Recording> {
     ]
 }
 
-/// Three scenes on the lecture take.
 fn three_scenes() -> Cut {
     Cut {
         segs: vec![footage(0.0, 9.5), footage(10.0, 30.0), footage(40.0, 70.0)],
@@ -63,8 +51,7 @@ fn three_scenes() -> Cut {
     }
 }
 
-/// A project folder of our own with the `session.naivepost` layout the save doors write into: the doors save
-/// through `std::env::current_dir()`, so a persistence check pins the cwd here and reads the same file back.
+/// A project folder of our own; the save doors write through `current_dir()`, so the cwd is pinned here.
 fn stage(tag: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("naivepost-f28live-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -75,7 +62,6 @@ fn stage(tag: &str) -> PathBuf {
     root
 }
 
-/// What the doors wrote, read back through the same loader the app uses at open.
 fn saved_cut() -> Cut {
     let tree = naivepost::layout::Tree::new(naivepost::startup::session_dir(
         &std::env::current_dir().expect("a cwd"),
@@ -84,9 +70,7 @@ fn saved_cut() -> Cut {
     cut::load(&tree).expect("cut.json parses")
 }
 
-/// A window on the Cut page over a staged project: `seeded` as its live cut, `recordings` as the tape the page
-/// lays out. Returns the
-/// zoom the strip really drew at so a check converts seconds with THAT number.
+/// Returns the zoom the strip really drew at, for converting seconds.
 fn cut_window(
     app: &adw::Application,
     tag: &str,
@@ -129,15 +113,13 @@ fn cut_window(
     (window, pps)
 }
 
-/// S1 persistence: a trim's trimmed seconds are IN cut.json, so a reopen reads them back, and the second the
-/// picture is asked for is the edge the cut holds.
+/// S1: the trimmed seconds are in cut.json, and the second the picture is asked for is the edge the cut holds.
 fn f2_8_s1_a_trim_survives_reopen(app: &adw::Application) {
     let cut_ = three_scenes();
     let tape = tape();
     let (window, _pps) = cut_window(app, "persist", &cut_, &tape);
     let landed = ui::press_trim_border(&window, 0, Border::Start, 1.25);
-    // S1's other half, measured where it is decided: the second the picture must show is the second the CUT
-    // holds after the write, not the pixel the pointer happened to reach.
+    // The picture's second is the one the cut holds after the write, not the pixel the pointer reached.
     let edge = ui::window_preview::newest_review_cut().segs[0].s;
     assert!(
         (edge - landed).abs() < 1e-9,
@@ -159,11 +141,7 @@ fn f2_8_s1_a_trim_survives_reopen(app: &adw::Application) {
     drop(window);
 }
 
-/// S1 ("picture scrubs live (throttled)"): the running picture is re-seeked at most once per
-/// `cut_trim::SCRUB_MS`, so a drag that fires an update per mouse-move event does not spend one accurate seek
-/// — and one pipeline flush — per pixel. The throttle is the whole of S1's "live" rule that lives in `src` as
-/// a pure decision, so it is checked here as one; what the seek is pointed AT is the edge the cut holds, asserted in
-/// [`f2_8_s1_a_trim_survives_reopen`].
+/// S1 "picture scrubs live (throttled)": a re-seek at most once per `cut_trim::SCRUB_MS`, not one per pixel.
 #[test]
 fn f2_8_s1_a_live_scrub_is_offered_at_most_one_seek_per_scrub_window() {
     let first = cut_trim::scrubs(None, 50);
@@ -185,8 +163,7 @@ fn f2_8_s1_a_live_scrub_is_offered_at_most_one_seek_per_scrub_window() {
     );
 }
 
-// The live-player leg of S1 — the running built-in player sought to the edge (`cut_trim_press::scrub_picture`)
-// — is NOT covered by this file: it needs a playing preview over a session file on disk.
+// The running built-in player's seek (`cut_trim_press::scrub_picture`) needs a playing preview: not covered here.
 
 #[test]
 fn f2_8_s1_the_page_writes_what_a_trim_landed_on() {

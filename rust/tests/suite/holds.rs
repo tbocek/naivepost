@@ -1,5 +1,4 @@
-//! 04 F1.6 S7: visible stutter, the freezes a viewer sees: the picture stands still while something moves, then
-//! jumps. Found from each frame's time and its largest change against the frame before.
+//! 04 F1.6 S7: visible stutter — the picture stands still while something moves, then jumps.
 
 use naivepost::holds::{self, Hold};
 
@@ -14,14 +13,13 @@ fn frames(changes: &[f64]) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// A moving picture: live frames that change by about 8, a camera's noise and motion.
 fn moving(n: usize) -> Vec<f64> {
     (0..n).map(|i| 6.0 + (i % 5) as f64).collect()
 }
 
 #[test]
 fn f1_6_s7_repeated_frames_then_a_jump_is_a_visible_freeze() {
-    // Moving, the same picture for 12 frames (200 ms, compressed again: changes of 1 or 2), then a jump.
+    // Moving, the same picture for 12 frames (200 ms, changes of 1 or 2), then a jump.
     let mut changes = moving(30);
     changes.extend([2.0, 1.0, 2.0, 1.0, 1.0, 2.0, 1.0, 1.0, 2.0, 1.0, 1.0, 2.0]);
     changes.extend([60.0, 9.0, 8.0]);
@@ -62,7 +60,6 @@ fn f1_6_s7_a_late_frame_is_a_freeze_of_its_own_kind() {
 
 #[test]
 fn f1_6_s7_what_a_viewer_does_not_see_is_not_counted() {
-    // Two or three repeated frames.
     let mut short = moving(30);
     short.extend([1.0, 2.0, 1.0]);
     short.extend(moving(30));
@@ -71,7 +68,6 @@ fn f1_6_s7_what_a_viewer_does_not_see_is_not_counted() {
         "50 ms is not seen"
     );
 
-    // A slide that stands for two seconds.
     let mut slide = moving(30);
     slide.extend([1.0; 120]);
     slide.extend(moving(10));
@@ -80,7 +76,6 @@ fn f1_6_s7_what_a_viewer_does_not_see_is_not_counted() {
         "a still picture, not a stutter"
     );
 
-    // The picture stands still and resumes without a jump: nothing was moving.
     let mut quiet = moving(30);
     quiet.extend([1.0; 12]);
     quiet.extend(moving(30));
@@ -158,6 +153,6 @@ fn f1_6_s7_the_scan_and_the_file() {
     assert!(text.starts_with("# freezes 2\n"), "{text}");
     assert!(holds::tsv_is_current(&text));
     assert_eq!(holds::parse_tsv(&text), found);
-    // A file from the earlier measure (mean change, no first line) is made again.
+    // A file in the earlier measure (mean change, no first line) is made again.
     assert!(!holds::tsv_is_current("10.000\t0.567\n"));
 }

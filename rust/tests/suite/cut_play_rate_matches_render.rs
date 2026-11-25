@@ -1,6 +1,5 @@
-//! ▶✂ plays a ⏩ Speed at the rate the render gives those seconds (F2.2 S5 "speed effects at their flat
-//! rate", §06 §2). The page's cut is never split by speed, so its segs carry no rate; the leg used to read
-//! only `Seg::rate` and played every speed at 1× while Produce rendered it sped.
+//! ▶✂ plays a ⏩ Speed at the rate the render gives those seconds (F2.2 S5, §06 §2); the page's cut is never
+//! split by speed, so the rate comes from the effect, not `Seg::rate`.
 
 use naivepost::cut::{Cut, Fx, Seg};
 use naivepost::{cut_play, cut_play_leg, cut_speed_split};
@@ -23,7 +22,7 @@ fn sped_cut() -> Cut {
     }
 }
 
-/// The rate the render's planner stamps on the piece holding `t` (`produce_exec::plan` reads the same list).
+/// The rate the render's planner stamps on the piece holding `t`.
 fn render_rate_at(cut: &Cut, t: f64) -> f64 {
     cut_speed_split::sped_cut(cut)
         .iter()

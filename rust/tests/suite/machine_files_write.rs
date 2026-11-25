@@ -1,14 +1,5 @@
-//! §01-project-and-files#7-machine-files — the WRITE side: the doors that make the machine's own
-//! files get written by the program, not only by a test.
-//!
-//! [`naivepost::settings`] has always known how to write `llm.conf`, a hang dump, the desktop entry
-//! and the MIME package; what it never had was a caller. These tests therefore assert on bytes, modes
-//! and log lines produced by [`naivepost::machine_store`] through the same doors `main`, Open a
-//! project, the Settings dialog and F6.3's stall watch walk through — never on a re-serialisation of
-//! the format here in the test.
-//!
-//! Spec: spec/01-project-and-files.md §7 (and §5's settings dialog for the 600 ms beat), with the
-//! modes of §1. Cited settings keys: PROJECT_<n>_ROOT, PROJECT_<n>_FILE, LLM_MODEL.
+//! §01-project-and-files §7 machine files, the write side: the doors `main`, Open a project, the Settings dialog
+//! and F6.3's stall watch walk through write the machine's own files.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -25,8 +16,7 @@ use naivepost::settings::{self, Paths};
 use naivepost::ui;
 use naivepost::ui::settings as ui_settings;
 
-/// A throwaway config/data pair standing in for `$XDG_CONFIG_HOME` and `$XDG_DATA_HOME`, shaped the
-/// way `tests/suite/machine_files.rs` shapes its own so no test reads or writes the real `$HOME`.
+/// A throwaway `$XDG_CONFIG_HOME`/`$XDG_DATA_HOME` pair, so no test touches the real `$HOME`.
 struct Dirs {
     root: PathBuf,
     paths: Paths,
@@ -50,8 +40,7 @@ impl Dirs {
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-/// One running GTK application for the widget check, in the shape `tests/suite/settings_widgets.rs` uses:
-/// GTK's main loop may only be started by the thread that runs it, so the checks share one round.
+/// One running GTK application: GTK's main loop may only be started by the thread that runs it.
 fn window_round() {
     common::one_app_round(|app| {
         check_dialog_saves(app);
@@ -59,13 +48,11 @@ fn window_round() {
     });
 }
 
-/// The dialog's own answer provider: nothing is probed here, only saved.
 fn echoing() -> ui_settings::Provider {
     std::sync::Arc::new(|_key, typed| Ok(format!("{typed} answered")))
 }
 
-/// Open the dialog over `window` answering from `provider` (same trick as `tests/suite/settings_widgets.rs`:
-/// the gear's own unwired dialog stays below this one on the stack, and accessors take the last).
+/// Open the dialog over `window`; the gear's own dialog stays below it and accessors take the last.
 fn open_canned(window: &adw::ApplicationWindow, provider: ui_settings::Provider) {
     ui::open_settings(window, provider);
     assert!(ui::dialog_open(window), "the settings dialog is open");
@@ -83,7 +70,6 @@ fn read(path: &Path) -> String {
     fs::read_to_string(path).unwrap_or_default()
 }
 
-/// S1: the launch persists what the legacy `settings.json` remembered, and asks about it only once.
 #[test]
 fn sec_01_project_and_files_7_machine_files_s1_the_launch_stores_the_recovered_projects_in_the_conf(
 ) {
@@ -107,12 +93,10 @@ fn sec_01_project_and_files_7_machine_files_s1_the_launch_stores_the_recovered_p
         conf.projects
     );
 
-    // §7's state lives in the conf now: 0600 in a 0700 folder, numbered by folder order.
     let conf_path = d.paths.conf_path();
     assert!(conf_path.exists(), "the recovery was written out");
     assert_eq!(mode(&conf_path), 0o600);
-    // The folder's own mode is only forced when this call created it (§1: an existing
-    // $XDG_CONFIG_HOME is not relabelled), so the check goes for the folder `save` made itself.
+    // The folder's mode is only forced when this call created it (§1), so check a folder `save` made itself.
     let fresh = Dirs::new("recover-fresh");
     settings::save(&fresh.paths, &settings::Conf::default()).unwrap();
     assert_eq!(mode(&fresh.paths.config_dir), 0o700);
@@ -126,8 +110,7 @@ fn sec_01_project_and_files_7_machine_files_s1_the_launch_stores_the_recovered_p
         "{body}"
     );
 
-    // The next launch does not ask again: same answer, and `settings::save` reports no change — the
-    // bytes it would write are the bytes already there, which is §7's "read once" made true on disk.
+    // The next launch does not ask again, and `settings::save` reports no change (§7's "read once").
     let again = machine_store::open_and_recover(&d.paths, &d.root).unwrap();
     assert_eq!(again.projects, conf.projects);
     assert!(
@@ -136,7 +119,6 @@ fn sec_01_project_and_files_7_machine_files_s1_the_launch_stores_the_recovered_p
     );
 }
 
-/// S2: opening a project writes the pair; writing the same pair again changes no byte and no mtime.
 #[test]
 fn sec_01_project_and_files_7_machine_files_s2_opening_a_project_writes_the_pair_and_an_unchanged_save_is_byte_identical(
 ) {
@@ -154,14 +136,12 @@ fn sec_01_project_and_files_7_machine_files_s2_opening_a_project_writes_the_pair
         "{first}"
     );
 
-    // The same project opened again: recorded, but the file is untouched — the sorted render makes an
-    // unchanged save byte-identical, which is what §7 asks for.
     let changed =
         machine_store::persist_project(&d.paths, &mut projects, root_b, &file(root_b)).unwrap();
     assert!(!changed, "nothing to write");
     assert_eq!(read(&d.paths.conf_path()), first);
 
-    // A second root lands as PROJECT_2, and the numbering follows the FOLDER, not the open order.
+    // A second root lands as PROJECT_2: numbering follows the folder, not the open order.
     machine_store::persist_project(&d.paths, &mut projects, root_a, &file(root_a)).unwrap();
     let both = read(&d.paths.conf_path());
     assert!(both.contains("PROJECT_1_ROOT=\"/sessions/aaa\""), "{both}");
@@ -179,8 +159,7 @@ fn sec_01_project_and_files_7_machine_files_s2_opening_a_project_writes_the_pair
     );
 }
 
-/// The beat itself, without a window: the same `checks::Draft` the dialog's timer drives, so the two
-/// halves of S3 cannot disagree about when a write is owed.
+/// The beat without a window: the same `checks::Draft` the dialog's timer drives.
 #[test]
 fn sec_01_project_and_files_7_machine_files_s3_the_beat_lands_only_once_it_has_elapsed() {
     common::pin_private_cwd();
@@ -197,7 +176,6 @@ fn sec_01_project_and_files_7_machine_files_s3_the_beat_lands_only_once_it_has_e
     let typed = |value: &str| vec![("llm".to_string(), value.to_string())];
     let t0 = std::time::Duration::from_secs(1000);
     store.touched(t0);
-    // The beat has not come round: typing an address must not rewrite a 0600 file per letter.
     assert!(store
         .flush(t0 + checks::CONF_SAVE_WAIT / 2, &typed("qwen3-7"))
         .unwrap()
@@ -206,7 +184,6 @@ fn sec_01_project_and_files_7_machine_files_s3_the_beat_lands_only_once_it_has_e
         !read(&d.paths.conf_path()).contains("qwen3-7"),
         "nothing written early"
     );
-    // The beat elapses: the file carries the new id, and §5's line names where it went.
     let line = store
         .flush(t0 + checks::CONF_SAVE_WAIT, &typed("qwen3-7"))
         .unwrap();
@@ -228,8 +205,7 @@ fn sec_01_project_and_files_7_machine_files_s3_the_beat_lands_only_once_it_has_e
         "and it reads back as a model"
     );
 
-    // A second keystroke with no beat left before closing still lands: losing the last thing typed is
-    // the one failure this dialog must not have.
+    // A keystroke with no beat left before closing still lands on close.
     store.touched(t0 + checks::CONF_SAVE_WAIT * 3);
     assert!(store
         .flush(
@@ -241,13 +217,10 @@ fn sec_01_project_and_files_7_machine_files_s3_the_beat_lands_only_once_it_has_e
     let closed = store.on_close(&typed("llama3.2:3b")).unwrap();
     assert!(closed.is_some(), "closing wrote the last value");
     assert_eq!(settings::read(&d.paths).unwrap().model, "llama3.2:3b");
-    // Nothing owed now: closing again says nothing.
     assert!(store.on_close(&typed("llama3.2:3b")).unwrap().is_none());
 }
 
-/// S3: the Settings dialog has no Save button — §5 writes 600 ms after the last keystroke and again
-/// on close. Driven through the REAL widgets: the named `entry-llm` box is what a person types into,
-/// its own `changed` signal arms the beat, and the beat's timer lands the write.
+/// S3 through the real widgets: `entry-llm`'s own `changed` signal arms the beat and its timer lands the write.
 #[test]
 fn sec_01_project_and_files_7_machine_files_s3_the_settings_dialog_saves_what_was_typed_600_ms_after_the_last_keystroke_and_again_on_close(
 ) {
@@ -261,11 +234,8 @@ fn sec_01_project_and_files_7_machine_files_s3_the_settings_dialog_saves_what_wa
 
 static RAN_DIALOG_SAVED: AtomicBool = AtomicBool::new(false);
 
-/// The widget half of S3, run inside the binary's one GTK round.
 fn check_dialog_saves(app: &adw::Application) {
-    // Everything the dialog writes goes under this temp root: the conf it saves to, and the folders it
-    // reads at startup. Pinned before the dialog is built, because the store reads the environment when
-    // the dialog opens.
+    // Pinned before the dialog is built: the store reads the environment when the dialog opens.
     let root = std::env::temp_dir().join(format!("np-machw-dialog-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("cfg")).unwrap();
@@ -284,18 +254,15 @@ fn check_dialog_saves(app: &adw::Application) {
     settle();
 
     let entry = ui_settings::entry(&window, "llm").expect("the dialog carries entry-llm");
-    // A keystroke arms the beat; nothing may be written before it elapses (no rewrite per letter).
     entry.set_text("qwen3-7");
-    // GTK queues a signal emission rather than running it inline, so the handler that arms the beat has
-    // to be given its turn before anything else is asserted.
+    // GTK queues the emission: let the handler that arms the beat run before asserting.
     settle();
     assert!(
         !read(&paths.conf_path()).contains("qwen3-7"),
         "a save landed before the beat: {}",
         read(&paths.conf_path())
     );
-    // Wait out CONF_SAVE_WAIT with the main context running, which is what fires the dialog's timer.
-    // `settle` is non-blocking by design, so the wait is a bounded pump of real elapsed time.
+    // `settle` does not block, so wait out CONF_SAVE_WAIT by pumping the main context.
     let deadline = std::time::Instant::now() + checks::CONF_SAVE_WAIT * 4;
     while std::time::Instant::now() < deadline {
         glib::MainContext::default().iteration(true);
@@ -303,8 +270,7 @@ fn check_dialog_saves(app: &adw::Application) {
             break;
         }
     }
-    // The dialog resolves against the LAST one opened, so a second open leaves two on the stack; say
-    // which file was written to, because a store built before the env was pinned points elsewhere.
+    // Name the file written: a store built before the env was pinned would point elsewhere.
     assert_eq!(
         paths.conf_path().display().to_string(),
         root.join("cfg/naivepost/llm.conf").display().to_string()
@@ -320,12 +286,11 @@ fn check_dialog_saves(app: &adw::Application) {
         ui::dialog_log()
     );
 
-    // Closing lands the last keystroke even though no beat has elapsed since it.
     entry.set_text("llama3.2:3b");
     settle();
     let dialog = ui_settings::open_settings_window().expect("the dialog is open");
     dialog.close();
-    // The close hook runs as the window is torn down; pump until the file says so or the wait runs out.
+    // The close hook runs as the window is torn down; pump until the file says so.
     let closed_at = std::time::Instant::now() + checks::CONF_SAVE_WAIT * 4;
     while settings::read(&paths).map(|c| c.model).unwrap_or_default() != "llama3.2:3b"
         && std::time::Instant::now() < closed_at
@@ -339,21 +304,18 @@ fn check_dialog_saves(app: &adw::Application) {
     );
 }
 
-/// S4: a stall writes one watchdog dump naming the component, at 0600 beside the conf; and nowhere
-/// to put it costs nothing (principle 8).
 #[test]
 fn sec_01_project_and_files_7_machine_files_s4_a_give_up_writes_a_watchdog_dump_naming_the_component(
 ) {
     common::pin_private_cwd();
     let d = Dirs::new("hang");
     fs::create_dir_all(&d.paths.config_dir).unwrap();
-    // The door reads the environment the way every leg does, so pin it at this temp folder.
+    // The door reads the environment, so pin it at this temp folder.
     unsafe {
         std::env::set_var("XDG_CONFIG_HOME", d.root.join("cfg"));
         std::env::set_var("XDG_DATA_HOME", d.root.join("data"));
     }
-    // The rule is per clock second, so the dump and the repeat are asked inside one second: a pair the clock
-    // ticked through is asked again from nothing (reading the stamp apart from the call failed when it did).
+    // The rule is per clock second, so the dump and its repeat are asked inside one second.
     let hang_dumps = || -> Vec<String> {
         fs::read_dir(&d.paths.config_dir)
             .unwrap()
@@ -399,8 +361,7 @@ fn sec_01_project_and_files_7_machine_files_s4_a_give_up_writes_a_watchdog_dump_
     let dumps = hang_dumps();
     assert_eq!(dumps.len(), 1, "{dumps:?}");
 
-    // And with no config folder anywhere, the give-up still succeeds: recording is observability. Unsetting is
-    // safe here and only here: HOME goes too, so nothing can resolve the person's own folder.
+    // No config folder anywhere: the give-up still succeeds. HOME goes too, so nothing resolves the person's own.
     unsafe {
         std::env::remove_var("XDG_CONFIG_HOME");
         std::env::remove_var("HOME");
@@ -413,16 +374,12 @@ fn sec_01_project_and_files_7_machine_files_s4_a_give_up_writes_a_watchdog_dump_
     }
 }
 
-/// S5: the desktop entry and the MIME package are installed once, the databases are told about them,
-/// and neither Flatpak nor a build cache gets either file.
 #[test]
 fn sec_01_project_and_files_7_machine_files_s5_the_desktop_entry_and_mime_package_are_installed_and_the_databases_told(
 ) {
     common::pin_private_cwd();
     let d = Dirs::new("desktop");
-    // An installed launcher is any executable NOT under a `target/` folder (this test's own binary is,
-    // which §7 counts as a build cache), and /usr/bin is read-only here, so the copy lives in this
-    // test's own temp root.
+    // An installed launcher is any executable not under `target/` (this test's binary is), so the copy lives here.
     let installed = d.root.join("prefix/bin/naivepost");
     fs::create_dir_all(installed.parent().unwrap()).unwrap();
     fs::write(&installed, "#!/bin/sh\n").unwrap();
@@ -455,7 +412,6 @@ fn sec_01_project_and_files_7_machine_files_s5_the_desktop_entry_and_mime_packag
             .any(|line| line.contains("told the desktop about")),
         "{log:?}"
     );
-    // Both databases, each pointed at the tree that holds what changed.
     let spelled: Vec<String> = commands.iter().map(|c| c.join(" ")).collect();
     assert!(
         spelled
@@ -470,7 +426,6 @@ fn sec_01_project_and_files_7_machine_files_s5_the_desktop_entry_and_mime_packag
         "the desktop database is re-read: {spelled:?}"
     );
 
-    // A second launch writes neither file again, so the databases are not re-told about nothing.
     let before = (read(&entry), read(&mime));
     let (log2, commands2) = machine_store::register_with_desktop(
         &d.paths,
@@ -486,8 +441,7 @@ fn sec_01_project_and_files_7_machine_files_s5_the_desktop_entry_and_mime_packag
     );
     assert!(log2.is_empty(), "and nothing said about it: {log2:?}");
 
-    // Inside a Flatpak the manifest exports both; a file written from inside would point into the
-    // sandbox. Same for a run out of a build cache, whose path stops existing on `cargo clean`.
+    // Neither inside a Flatpak (the manifest exports both) nor from a build cache (gone on `cargo clean`).
     let flatpak = Dirs::new("flatpak");
     let (_, commands) = machine_store::register_with_desktop(
         &flatpak.paths,
@@ -527,13 +481,11 @@ fn sec_01_project_and_files_7_machine_files_s5_the_desktop_entry_and_mime_packag
     assert!(!machine_store::in_build_cache(&installed));
 }
 
-/// S6: a missing refresh tool is one log line, not a failed launch.
 #[test]
 fn sec_01_project_and_files_7_machine_files_s6_running_the_refresh_survives_a_missing_database_tool(
 ) {
     common::pin_private_cwd();
-    // This container has update-mime-database and NOT update-desktop-database, so both branches are
-    // live here: one command starts, the other cannot be found.
+    // This container has update-mime-database but not update-desktop-database, so both branches run.
     let log = machine_store::run_refresh(&[
         vec!["update-mime-database".to_string(), "/tmp".to_string()],
         vec![
@@ -547,6 +499,5 @@ fn sec_01_project_and_files_7_machine_files_s6_running_the_refresh_survives_a_mi
         "{log:?}"
     );
     assert!(log[0].contains("failed"), "{log:?}");
-    // An empty command list says nothing rather than panicking.
     assert!(machine_store::run_refresh(&[]).is_empty());
 }

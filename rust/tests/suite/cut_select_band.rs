@@ -1,7 +1,5 @@
-// F2.6 (Select) — spec/05-cut.md F2.6.
-// One test per step: what a drag was drawn on and what it therefore selects (S1), the band as an object
-// with ends that snap, a middle that moves and a ✕ (S2), the marks and readout that follow it (S3), and
-// what a sound selection does to the verbs (S4). Every rule is a plain function in naivepost::cut_select.
+// F2.6 (Select) — what a drag selects (S1), the band's snapping ends, movable middle and ✕ (S2), the marks and
+// readout that follow it (S3), and what a sound selection does to the verbs (S4); all in naivepost::cut_select.
 
 use naivepost::cut::{Cut, Fx, Seg};
 use naivepost::cut_screen;
@@ -28,8 +26,7 @@ fn sound(start: f64, end: f64) -> sel::Selection {
     }
 }
 
-/// F2.6 (Select) S1: only the effects lane refuses a selection, and what it does instead depends on whether
-/// an effect is in the hand.
+/// What the effects lane does instead depends on whether an effect is in the hand.
 #[test]
 fn f2_6_s1_only_the_effects_lane_refuses() {
     assert_eq!(
@@ -49,11 +46,7 @@ fn f2_6_s1_only_the_effects_lane_refuses() {
     );
 }
 
-// F2.6 S1: a drag on a picture row / a wave strip or a lane / the effects lane / the ruler -- which
-// band the press's y fell in is what decides the scope, so the mapping is data plus a pure function and
-// gets tested here rather than inside a gesture callback.
-/// F2.6 S1: only the effects lane refuses, and what it does instead is put the held effect DOWN. No other
-/// ground answers a put-down -- `fx_lane_press` is asked ONLY for `Surface::FxLane`.
+/// `fx_lane_press` is asked only for `Surface::FxLane`.
 #[test]
 fn f2_6_s1_only_the_effects_lane_refuses_a_selection_and_puts_a_held_effect_down() {
     assert_eq!(
@@ -66,7 +59,6 @@ fn f2_6_s1_only_the_effects_lane_refuses_a_selection_and_puts_a_held_effect_down
         sel::FxLanePress::Nothing,
         "with nothing held the lane still takes no selection"
     );
-    // Nothing else puts an effect down: every non-fx surface still draws a band.
     for surface in [
         sel::Surface::Ruler,
         sel::Surface::SelectionBand,
@@ -80,16 +72,13 @@ fn f2_6_s1_only_the_effects_lane_refuses_a_selection_and_puts_a_held_effect_down
             "{surface:?} draws a band -- only FxLane refuses, so only FxLane has a put-down to answer"
         );
     }
-    // And the lane itself never yields a band, whatever it does with the hand.
     assert!(
         sel::draw(sel::Surface::FxLane, Some("mic"), 1.0, 4.0).is_none(),
         "the effects lane draws no selection either way"
     );
 }
 
-/// F2.6 S1: a drag keeps the ground it STARTED on. Spec: a selection is scoped to what it was DRAWN ON,
-/// so a drag begun on a wave strip stays that recording's sound even when the pointer crosses into a
-/// picture row mid-drag -- re-scoping under the hand would make the readout lie about what was drawn.
+/// Re-scoping under the hand would make the readout lie about what was drawn.
 #[test]
 fn f2_6_s1_a_drag_keeps_the_surface_it_started_on() {
     assert_eq!(
@@ -107,7 +96,6 @@ fn f2_6_s1_a_drag_keeps_the_surface_it_started_on() {
         sel::Surface::BelowRows,
         "with nothing remembered yet the current surface is used"
     );
-    // The kept surface keeps its scope too, which is the point of remembering it.
     let kept =
         sel::keep_started_surface(Some(sel::Surface::WaveStrip), sel::Surface::PictureRow(0));
     let band = sel::draw(kept, Some("mic"), 0.0, 3.0).expect("the kept surface still draws");
@@ -120,8 +108,7 @@ fn f2_6_s1_a_drag_keeps_the_surface_it_started_on() {
     );
 }
 
-/// F2.6 S1: a y outside every band answers a surface instead of panicking. The empty selection band is
-/// legal drag ground per the spec, so falling back there keeps the press meaningful.
+/// The empty selection band is legal drag ground, so it is the fallback.
 #[test]
 fn f2_6_s1_an_unknown_y_still_answers_a_surface_instead_of_panicking() {
     let bands = sel::PLACEHOLDER_BANDS;
@@ -140,7 +127,6 @@ fn f2_6_s1_an_unknown_y_still_answers_a_surface_instead_of_panicking() {
         sel::Surface::SelectionBand,
         "a NaN y is not a crash either"
     );
-    // Degenerate geometry (no height per row) must not divide into nonsense either.
     let flat = sel::SurfaceBands {
         ruler: (0.0, 0.0),
         selection: (0.0, 0.0),
@@ -156,8 +142,7 @@ fn f2_6_s1_an_unknown_y_still_answers_a_surface_instead_of_panicking() {
     );
 }
 
-/// F2.6 S1: below the drag slop a press is a click — it clears the selection and moves the line
-/// (F2.4 S1) instead of drawing a band, so the slop is asked before anything is drawn.
+/// It clears the selection and moves the line (F2.4 S1) instead of drawing a band.
 #[test]
 fn f2_6_s1_under_the_drag_slop_a_press_is_a_click() {
     assert_eq!(
@@ -169,8 +154,6 @@ fn f2_6_s1_under_the_drag_slop_a_press_is_a_click() {
     assert!(sel::is_drag(4.5), "past it the hand meant a drag");
 }
 
-/// F2.6 (Select) S2: a press on the band knows which part it landed on — that decides whether the drag
-/// resizes an end, moves the middle, or starts something new outside.
 #[test]
 fn f2_6_s2_a_press_on_the_band_knows_which_part_it_lands_on() {
     assert_eq!(
@@ -178,7 +161,6 @@ fn f2_6_s2_a_press_on_the_band_knows_which_part_it_lands_on() {
         6.0,
         "spec/10-parameters.md's shortest grab reach"
     );
-    // A band from 100 px to 200 px at the zoom in hand.
     assert_eq!(
         sel::part_at_reach(94.0, 100.0, 200.0, sel::GRIP_PX),
         sel::Part::Start,
@@ -215,7 +197,7 @@ fn f2_6_s2_a_press_on_the_band_knows_which_part_it_lands_on() {
         "and clear right does too"
     );
 
-    // A band narrower than two grips: the press can only mean one thing, and it is not "move".
+    // A band narrower than two grips cannot mean "move".
     assert_eq!(
         sel::part_at_reach(103.0, 100.0, 104.0, sel::GRIP_PX),
         sel::Part::Start,
@@ -223,8 +205,7 @@ fn f2_6_s2_a_press_on_the_band_knows_which_part_it_lands_on() {
     );
 }
 
-/// F2.6 (Select) S2: the landmarks are every border the hand is aiming at — clip borders, recording ends,
-/// effect ends and the red line — once each, in order.
+/// Clip borders, recording ends, effect ends and the red line, once each, in order.
 #[test]
 fn f2_6_s2_the_marks_are_every_border_the_hand_is_aiming_at() {
     let cut = Cut {
@@ -266,10 +247,9 @@ fn f2_6_s2_the_marks_are_every_border_the_hand_is_aiming_at() {
     );
 }
 
-/// F2.6 (Select) S2: an end snaps within 8 px of a landmark and the band never closes under it.
 #[test]
 fn f2_6_s2_an_end_snaps_within_eight_px_and_never_closes_the_band() {
-    // P.eng.minPieceSeconds is the floor the clamp holds the band to; 40 px/s makes the 8 px reach 0.2 s.
+    // P.eng.minPieceSeconds is the clamp's floor; 40 px/s makes the 8 px reach 0.2 s.
     assert_eq!(sel::MIN_SECONDS, 0.04);
     let marks = [30.0];
     assert_eq!(
@@ -311,25 +291,20 @@ fn f2_6_s2_an_end_snaps_within_eight_px_and_never_closes_the_band() {
     assert_eq!(inverted.end, 29.5);
 }
 
-/// F2.6 (Select) S2: the middle slides the band whole and the closer of its two ends wins the snap.
 #[test]
 fn f2_6_s2_the_middle_moves_the_band_whole_and_the_closer_end_snaps() {
-    // Landmarks at 40 and 46: slid to 40.1, the start is 0.1 s off one and the end (44.1) 1.9 s off the
-    // other, so the start wins and the band lands on the border.
+    // Slid to 40.1, the start is 0.1 s off 40 and the end (44.1) 1.9 s off 46: the start wins.
     let marks = [40.0, 46.0];
     let band = footage(0, 10.0, 14.0);
     let slid = sel::move_band(&band, 40.1, &marks, 40.0);
     assert_eq!(slid.start, 40.0, "the nearer end snapped");
     assert_eq!(slid.length(), 4.0, "a slide never changes the length");
 
-    // Now the far end is nearer a landmark. At 40 px/s the snap reach is 0.2 s, so both ends have to come
-    // within that: slid to 39.95 the start is 0.05 s off 40 while the end (43.95) is 2.05 s off 46, and the
-    // nearer end wins — the band lands on the border rather than a hair off it.
+    // Slid to 39.95, the start is 0.05 s off 40, the end 2.05 s off 46: within the 0.2 s reach the start wins.
     let nearer = sel::move_band(&band, 39.95, &marks, 40.0);
     assert_eq!(nearer.start, 40.0, "the leading end lined up");
 
-    // And with the trailing end nearer — slid to 41.85, its end is 45.85, 0.15 s off 46, while the start is
-    // 1.85 s off 40 — the trailing one wins and the band lands behind the second the pointer was on.
+    // Slid to 41.85, the end (45.85) is 0.15 s off 46, the start 1.85 s off 40: the trailing end wins.
     let towards = sel::move_band(&band, 41.85, &marks, 40.0);
     assert_eq!(towards.end, 46.0, "the trailing end lined up instead");
     assert_eq!(
@@ -348,7 +323,6 @@ fn f2_6_s2_the_middle_moves_the_band_whole_and_the_closer_end_snaps() {
     assert_eq!(front.length(), 4.0);
 }
 
-/// F2.6 (Select) S2: the ✕ clears the band, and the marks and the readout go with it — they are the band.
 #[test]
 fn f2_6_s2_the_cross_clears_the_band_and_the_marks_with_it() {
     let band = footage(0, 12.0, 20.0);
@@ -365,8 +339,7 @@ fn f2_6_s2_the_cross_clears_the_band_and_the_marks_with_it() {
     );
 }
 
-/// F2.6 (Select) S3: the in/out marks and the Selection readout follow the band live — one source, so they
-/// cannot disagree with the handle being dragged.
+/// One source, so the marks cannot disagree with the handle being dragged.
 #[test]
 fn f2_6_s3_the_readout_follows_the_band_live() {
     let band = footage(0, 12.0, 20.0);
@@ -418,10 +391,10 @@ fn f2_6_s3_the_readout_follows_the_band_live() {
     );
 }
 
-/// F2.6 (Select) S4: a sound selection greys ＋ Add, | Split and － Remove — all three act on footage.
+/// All three act on footage.
 #[test]
 fn f2_6_s4_a_sound_selection_greys_add_split_remove() {
-    // P.policy.minSceneSeconds is the 1 s floor for keeping and copying; ten seconds clears it.
+    // P.policy.minSceneSeconds is the 1 s floor for keeping and copying.
     let audio = sel::verbs(Some(&sound(74.0, 84.0)), true);
     assert!(
         !audio.add && !audio.split && !audio.remove,
@@ -443,8 +416,7 @@ fn f2_6_s4_a_sound_selection_greys_add_split_remove() {
     );
 }
 
-/// F2.6 (Select) S4: with nothing selected only | Split survives, and only when there is footage at all —
-/// it then cuts once, at the red line.
+/// Only when there is footage at all; it then cuts once, at the red line.
 #[test]
 fn f2_6_s4_with_nothing_selected_only_split_survives() {
     let idle = sel::verbs(None, true);
@@ -468,17 +440,16 @@ fn f2_6_s4_with_nothing_selected_only_split_survives() {
     );
 }
 
-/// F2.6 (Select) S4: the two floors are the ones §10 names, spelled from this module's constants.
 #[test]
 fn f2_6_s4_the_two_floors_are_the_ones_the_catalogue_names() {
-    // P.policy.minSceneSeconds — shortest stretch worth suggesting, keeping or copying.
+    // P.policy.minSceneSeconds
     assert_eq!(sel::MIN_SCENE_SECONDS, 1.0);
     let scene =
         crate::common::params::find("P.policy.minSceneSeconds").expect("the floor is catalogued");
     assert_eq!(scene.spelled, "1", "§10 spells it as a whole number");
     assert_eq!(scene.from, "cut_select::MIN_SCENE_SECONDS");
 
-    // P.eng.minPieceSeconds — the shortest band a resize may leave.
+    // P.eng.minPieceSeconds
     let piece =
         crate::common::params::find("P.eng.minPieceSeconds").expect("the other floor is too");
     assert_eq!(piece.spelled, "0.04");

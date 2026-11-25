@@ -1,6 +1,5 @@
-//! F4.4 S2 over a socket, case A: nothing answers `/health`, so the refusal names the server and
-//! no line is asked of it. One scenario per binary (`XDG_CONFIG_HOME` and cwd are process-wide) —
-//! see the harness.
+//! F4.4 S2 over a socket, case A: nothing answers `/health`, so the refusal names the server and no line is asked of
+//! it. One scenario per binary.
 
 use crate::common::TakeWav;
 use crate::suite::speak_tts_wire_harness as harness;

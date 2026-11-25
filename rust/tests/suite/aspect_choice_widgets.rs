@@ -1,13 +1,6 @@
-// F3.2 Aspect ratio — the wire: a pick on the real `aspect-choice` dropdown reaches `fx_aspect::apply`
-// through the signal GTK raises, repaints the row it drives, and lands as ONE Undo step.
-//
-// `naivepost::fx_aspect` holds the three branches and their sentences (proven by tests/suite/cut_aspect_ratio.rs);
-// this file proves the Cut page's dropdown is actually wired to them. The prior round drew a control listing
-// 16:9 / 4:3 / 9:16 / 1:1 / 21:9 with an invented tooltip and NO handler at all, so every rule behind it was
-// unreachable from the UI -- S1 below is the check that refuses that list, and S2..S5 are the checks that fail
-// if the wire is dropped again.
-//
-// One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared GTK state.
+//! F3.2 Aspect ratio through the real `aspect-choice` dropdown: a pick reaches `fx_aspect::apply` via GTK's signal,
+//! repaints its row and lands as one Undo step. One `#[test]`: the checks share process-wide GTK state.
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
@@ -27,8 +20,7 @@ static RAN_NINE_SIXTEEN: AtomicBool = AtomicBool::new(false);
 static RAN_ALREADY_STAYING: AtomicBool = AtomicBool::new(false);
 static RAN_ONE_UNDO: AtomicBool = AtomicBool::new(false);
 
-/// The page's own `aspect-choice`, downcast. Scoped to THIS window's tree on purpose: a name lookup from the
-/// root of a closed window still finds that window's widgets, so every check drops the previous window first.
+/// Scoped to this window: a lookup from a closed window's root still finds its widgets.
 fn choice_widget(window: &adw::ApplicationWindow) -> gtk::DropDown {
     ui::find_source_widget(window, "aspect-choice")
         .unwrap_or_else(|| panic!("the Cut page drew no aspect-choice dropdown"))
@@ -36,9 +28,7 @@ fn choice_widget(window: &adw::ApplicationWindow) -> gtk::DropDown {
         .expect("`aspect-choice` is a DropDown")
 }
 
-/// Pick a shape the way the toolkit delivers a popover choice: `set_selected` emits `notify::selected`, the
-/// same signal a click inside the popover raises, so `wire_aspect_choice` runs exactly as it does for a user.
-/// No call to `press_aspect` here -- that would prove the function exists rather than the wire reaching it.
+/// `set_selected` emits `notify::selected`, as a click in the popover does, so `wire_aspect_choice` runs as for a user.
 fn pick(window: &adw::ApplicationWindow, shape: &str) {
     let index = fx_aspect::ASPECTS
         .iter()
@@ -48,7 +38,6 @@ fn pick(window: &adw::ApplicationWindow, shape: &str) {
     settle();
 }
 
-/// The idle form's Aspect ratio readout, as the page shows it right now.
 fn aspect_row_text(window: &adw::ApplicationWindow) -> String {
     let name = cut_screen_widget_name();
     ui::find_source_widget(window, &name)
@@ -59,14 +48,11 @@ fn aspect_row_text(window: &adw::ApplicationWindow) -> String {
         .to_string()
 }
 
-/// The widget name the form column gives the Aspect ratio reading. Spelled out rather than reached through
-/// `cut_screen::readout_widget` because this test must pin the NAME a snapshot and a lookup both use; if the
-/// slug ever changes, this assert fires before a confusing "widget not found" does.
+/// Spelled out, not via `cut_screen::readout_widget`: this pins the name a snapshot and a lookup both use.
 fn cut_screen_widget_name() -> String {
     "cut-readout-aspect-ratio".to_string()
 }
 
-/// Build a window sitting on the Cut tab over `seeded`, dropping the previous check's window first.
 fn cut_page(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -80,21 +66,18 @@ fn cut_page(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow {
     ui::tab_button(&window, Page::Cut)
         .expect("the shell has a Cut tab")
         .emit_by_name::<()>("clicked", &[]);
-    // Open the history on what the page opens with, then show it -- the order build_window uses, so a pick
-    // is one Undo away from THIS baseline rather than from a stale one.
+    // Open the history on what the page opens with, in build_window's order, so a pick is one Undo from this base.
     ui::reopen_history_on(seeded);
     ui::seed_review_cut(seeded);
     settle();
     window
 }
 
-/// The session filmed 0-120 as one take.
 fn tape_len() -> f64 {
     120.0
 }
 
-/// A staying zoom already on the lane, of a different length than the hold F3.2 places, so "no second zoom"
-/// cannot pass by coincidence with an identical record.
+/// A staying zoom of a different length than F3.2's hold, so "no second zoom" cannot pass by coincidence.
 fn pre_seeded_staying_zoom() -> Cut {
     let mut cut_ = Cut::default();
     let mut zoom = naivepost::fx_zoom::new_zoom(
@@ -104,7 +87,7 @@ fn pre_seeded_staying_zoom() -> Cut {
             0.8,
         ),
         4.0,
-        // Deliberately NOT `fx_aspect::HOLD_SECONDS`: see the doc above.
+        // Not `fx_aspect::HOLD_SECONDS`.
         7.0,
         true,
         0,
@@ -115,7 +98,7 @@ fn pre_seeded_staying_zoom() -> Cut {
 }
 
 fn round(app: &adw::Application) {
-    // --- S1: the dropdown lists the five spec shapes and says what one is ----------------------
+    // S1: the dropdown lists the five spec shapes and says what one is.
     {
         let window = cut_page(app, &Cut::default());
         let drop = choice_widget(&window);
@@ -146,7 +129,6 @@ fn round(app: &adw::Application) {
             "the tooltip is §B's whole sentence, where \"9:16 is a vertical short\" and what the preview \
              outline means both get said -- not a shorter paraphrase"
         );
-        // And the control starts honest: an unset aspect reads `source`, not some shape nobody chose.
         assert_eq!(
             fx_aspect::ASPECTS[drop.selected() as usize],
             fx_aspect::SOURCE,
@@ -157,13 +139,10 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- S2: picking `source` reports and stores nothing --------------------------------------
+    // S2: picking `source` reports and stores nothing.
     {
         let window = cut_page(app, &Cut::default());
-        // The page draws its idle readings from a `Cut::default()` at build time and nothing repaints them
-        // until a press runs, so this starts unshaped -- which is exactly what S2 is about. Picking `source`
-        // here moves the selection 0 -> 0, so GTK raises no `notify::selected`; that is why S2 checks the
-        // rule through the module door rather than pretending a signal fired.
+        // Picking `source` moves the selection 0 -> 0, so GTK raises no `notify::selected`: S2 checks the module door.
         let mut probe = Cut::default();
         let wanted = fx_aspect::apply(&mut probe, fx_aspect::SOURCE);
         assert!(
@@ -171,8 +150,7 @@ fn round(app: &adw::Application) {
             "`source` stores the empty string -- the file's own 'no shape chosen', not the word \"source\" \
              -- and adds nothing: a report is not an effect"
         );
-        // And the same door reached through the widget: `press_aspect` is what the wire calls, so calling it
-        // with the string index 0 stands for proves the reported branch leaves both fields alone on the real cut.
+        // `press_aspect` is what the wire calls; index 0 stands for `source`.
         let said = ui::press_aspect(&window, fx_aspect::SOURCE);
         settle();
         let cut_ = ui::window_preview::newest_review_cut();
@@ -186,7 +164,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- S3: 9:16 with no staying zoom lands a whole-frame zoom at 0:00 -----------------------
+    // S3: 9:16 with no staying zoom lands a whole-frame zoom at 0:00.
     {
         let window = cut_page(app, &Cut::default());
         pick(&window, "9:16");
@@ -226,7 +204,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- S4: a staying zoom already there decides the framing; no second zoom ------------------
+    // S4: a staying zoom already there decides the framing; no second zoom.
     {
         let seeded = pre_seeded_staying_zoom();
         let before = seeded.fx.len();
@@ -252,7 +230,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- S5: the aspect AND the zoom it brought are ONE undo step ------------------------------
+    // S5: the aspect and the zoom it brought are one undo step.
     {
         let seeded = Cut::default();
         let window = cut_page(app, &seeded);
@@ -262,8 +240,7 @@ fn round(app: &adw::Application) {
             1,
             "the pick landed"
         );
-        // Undo through the REAL button, so the repaint that follows is the app's, not a test calling the
-        // seam directly. `press_undo`'s own return is checked too -- the history states what it unwound.
+        // Undo through the real button, so the repaint that follows is the app's.
         ui::line_step_button(&window, "undo-button")
             .expect("the toolbar drew undo-button")
             .emit_by_name::<()>("clicked", &[]);
@@ -279,10 +256,7 @@ fn round(app: &adw::Application) {
             cut_.fx.is_empty(),
             "and the ⊕ zoom with it -- the pair is one step, exactly as §F3.2 says"
         );
-        // NOT asserted here: that the ROW falls back to 16:9 after the rewind. The eight idle readings are
-        // painted once at build time from a `Cut::default()`; F3.2 repaints the aspect row when a pick runs,
-        // and making Undo repaint all eight belongs to the live-readouts round, not this item. What IS proven
-        // above is the pair going in as one snapshot and coming back as one -- which is what §F3.2 states.
+        // Not asserted: the row falling back to 16:9 after Undo; the idle readings are painted once at build time.
         let _ = aspect_row_text(&window);
         RAN_ONE_UNDO.store(true, Ordering::SeqCst);
         window.close();
@@ -292,9 +266,7 @@ fn round(app: &adw::Application) {
 
 #[test]
 fn f3_2_the_aspect_dropdown_is_wired_through_the_real_signal() {
-    // Pin cwd to our own temp root BEFORE anything builds: the press resolves the project through
-    // `startup::session_dir(current_dir())`, and leaving it at rust/ writes a stray
-    // `rust/session.naivepost/` into the repo.
+    // Pin cwd before anything builds: the press resolves the project from the working directory.
     let root = std::env::temp_dir().join(format!("np-aspect-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");

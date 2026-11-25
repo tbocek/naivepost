@@ -1,5 +1,4 @@
-//! F1.10 (new): words the transcript fix took off the end of a recording are not in the cut.
-//! 10-news, 2026-11-14: "…on behalf of travelers and its reason to book an agent" | "Its reasons to book an agent…".
+//! F1.10: words the transcript fix took off the end of a recording are not in the cut.
 
 use naivepost::joins;
 use naivepost::word_list::{self, Word};

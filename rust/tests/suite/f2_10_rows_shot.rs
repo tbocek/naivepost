@@ -1,21 +1,5 @@
-//! F2.10's picture, pinned by state instead of by eye.
-//!
-//! `spec/img/05-rows.png` shows TWO recordings at the same time, one row each: the first camera's plate
-//! naming its file (badge **1**), the second's carrying its shift correction `−19.00 s` (**2**), the overlap
-//! both filmed (**3**), the watched row outlined (**4**), the preview showing that watched row (**5**), one
-//! kept scene taken from camera 1 (**6**) and status "watching camera 2 — the cut shows camera 1 here; ▶
-//! plays the cut" (**7**). The completion check that reopened this item found the shot's plates reading `cam0`
-//! and `row 2` with an empty preview, so `snapshot_rows::stage` is the fix and this file is what keeps it
-//! fixed: every check calls the same `stage` the recipe calls and asserts on what the page then says — the
-//! plate labels it drew, the class it put on the row box, the frame it asked frames for, and the sentences its
-//! own doors printed.
-//!
-//! One application, one `connect_activate`, one `#[test]` per check (`tests/suite/f2_8_shot_state.rs`'s shape): a
-//! second `adw::Application` in a process is refused by GIO, and a panic inside `connect_activate` escapes
-//! into GTK's C loop and aborts without a message, so each check runs under `catch_unwind` inside the single
-//! activation and its failures are asserted outside it. Each check gets its own temp folder — the stage writes
-//! a frame into the tree the cwd resolves to, and the page's slots are process-wide, so two
-//! fixtures in one binary would race.
+//! F2.10's picture (`spec/img/05-rows.png`) pinned by state: every check calls the recipe's `snapshot_rows::stage`
+//! and asserts on what the page then says. One application, each check under `catch_unwind`, own temp folder.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -37,8 +21,7 @@ static RAN_ADD: AtomicBool = AtomicBool::new(false);
 static RAN_COVERS: AtomicBool = AtomicBool::new(false);
 static RAN_BENCH: AtomicBool = AtomicBool::new(false);
 
-/// A Cut-page window in its own temp folder, so the stage has a real session tree to write its lane file and
-/// its one extracted frame into — the same shape the F2.7/F2.8 shot tests use for the same reason.
+/// A Cut-page window in its own temp folder, so the stage has a real session tree to write into.
 fn shot_window(app: &adw::Application, slug: &str) -> adw::ApplicationWindow {
     let root =
         std::env::temp_dir().join(format!("naivepost-f210-rows-{}-{slug}", std::process::id()));
@@ -59,8 +42,7 @@ fn shot_window(app: &adw::Application, slug: &str) -> adw::ApplicationWindow {
     window
 }
 
-/// The named widget, whatever its type — the row boxes are `gtk::Box`, not buttons, so a downcast-only
-/// accessor is too narrow. Same walk the page's own finders use.
+/// The row boxes are `gtk::Box`, not buttons, so a downcast-only accessor is too narrow.
 fn find_named_panic(window: &adw::ApplicationWindow, name: &str) -> gtk::Widget {
     fn walk(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
         if root.widget_name() == name {
@@ -81,10 +63,7 @@ fn find_named_panic(window: &adw::ApplicationWindow, name: &str) -> gtk::Widget 
         .unwrap_or_else(|| panic!("no widget named `{name}` on the page"))
 }
 
-/// The two recordings of the figure, spelled the way `snapshot_rows::recordings` spells them: camera 1 for
-/// its 37 s, and camera 2 sitting on the clock from 0:20 -- its stamp being 39 s after camera 1's, less the
-/// 19 s correction. Its FILE begins at −19 s of the session clock, which is what the preview's ask below
-/// reports, and its tape runs the same 37 s from where it sits.
+/// Camera 1 for its 37 s, and camera 2 on the clock from 0:20 with a −19 s correction, so its file begins at −19 s.
 fn recordings() -> Vec<naivepost::timeline::Recording> {
     vec![
         naivepost::timeline::Recording {
@@ -100,7 +79,6 @@ fn recordings() -> Vec<naivepost::timeline::Recording> {
     ]
 }
 
-/// A row's name plate label, read off the widget the page built.
 fn plate(window: &adw::ApplicationWindow, name: &str) -> String {
     ui::line_step_button(window, name)
         .unwrap_or_else(|| panic!("the row list drew no `{name}` plate"))
@@ -109,12 +87,10 @@ fn plate(window: &adw::ApplicationWindow, name: &str) -> String {
         .to_string()
 }
 
-/// The bases a row list names, for an assertion message that says what it saw.
 fn bases(recordings: &[naivepost::timeline::Recording]) -> Vec<&str> {
     recordings.iter().map(|rec| rec.base.as_str()).collect()
 }
 
-/// The scene under the line in the live cut — read through the same door the painter reads.
 fn scene_at_line() -> naivepost::cut::Seg {
     let at = ui::line_position().t;
     ui::review_cut_segs()
@@ -123,8 +99,7 @@ fn scene_at_line() -> naivepost::cut::Seg {
         .unwrap_or_else(|| panic!("no kept scene under the line at {at}"))
 }
 
-/// Badges **1**, **2** and **7**: the two rows each carry their OWN recording's name, the second spelling the
-/// shift correction, and neither falls back to the row number the shot used to show.
+/// Badges **1**, **2** and **7**: each row carries its own recording's name, the second spelling the correction.
 fn check_the_two_plates_name_their_own_recordings(app: &adw::Application) {
     let window = shot_window(app, "plates");
     let said = snapshot_rows::stage(&window, &fixture_dir());
@@ -150,7 +125,6 @@ fn check_the_two_plates_name_their_own_recordings(app: &adw::Application) {
         !first.contains("19.00"),
         "the unshifted camera's plate carries no correction: {first}"
     );
-    // **7**, and it came from the stage rather than from a label written here.
     let status = status_text(&window);
     assert!(
         status.starts_with("watching camera 2"),
@@ -161,8 +135,6 @@ fn check_the_two_plates_name_their_own_recordings(app: &adw::Application) {
             .any(|line| line.starts_with("watching camera 2")),
         "and the recipe prints the same sentence it painted"
     );
-    // The two rows really are two rows: the stage's two recordings, laid out on different rows by the
-    // greedy colouring, and each named by its own base rather than by a row number.
     let placed =
         naivepost::timeline::rows_for(&recordings(), &ui::window_preview::newest_review_cut());
     assert_ne!(
@@ -178,9 +150,7 @@ fn check_the_two_plates_name_their_own_recordings(app: &adw::Application) {
     window.close();
 }
 
-/// The wire behind **4**: a click on the OTHER row's plate moves the dashed outline and hands the preview
-/// back to that row. Said ONCE means the sentence does not repeat itself when the click was the scene's own
-/// camera.
+/// Badge **4**: a click on the other row's plate moves the outline and hands the preview to that row, said once.
 fn check_clicking_the_other_plate_moves_the_outline(app: &adw::Application) {
     let window = shot_window(app, "watch");
     snapshot_rows::stage(&window, &fixture_dir());
@@ -193,9 +163,7 @@ fn check_clicking_the_other_plate_moves_the_outline(app: &adw::Application) {
         !find_named_panic(&window, "camera-row-1").has_css_class("watched-row"),
         "and only that row"
     );
-    // The preview followed the watch: the frame the panel asked for came from camera 2's file (§B's `at(t)`
-    // converts the line's session second into THAT file's own clock — 25 s of the session is 4 s into a
-    // recording that sits at 0:20).
+    // The frame came from camera 2's file (§B's `at(t)` converts to that file's own clock).
     let asked = ui::cut_picture::preview_asked_for_test();
     println!("preview asked: {asked:?}");
     let (base, at) = asked.expect("the panel asked frames for a recording");
@@ -204,19 +172,13 @@ fn check_clicking_the_other_plate_moves_the_outline(app: &adw::Application) {
         snapshot_rows::CAM2,
         "badge 5: the preview asked the WATCHED row's camera"
     );
-    // `timeline::local_at` answers in the FILE's own clock, shift included: 25 − 20 + (−19) = −14, i.e. the
-    // line stands 14 s BEFORE camera 2's tape begins (its stamp puts it 19 s earlier and only 5 s of that
-    // correction was undone by the difference in stamps). The ask and the frame looked up are computed in one
-    // place, so what matters here is which row asked -- and that it was camera 2's, not the cut's camera 1.
+    // `timeline::local_at` answers in the file's clock, shift included: 25 − 20 + (−19) = −14.
     assert!(
         (at - (25.0 - 20.0 + snapshot_rows::CAM2_SHIFT)).abs() < 1e-6,
         "and the second asked is that file's own, shift included: {at}"
     );
 
-    // Now the click on row 1 -- the row the CUT shows -- and the page's rule decides what the status says.
-    // `press_watch_row` paints a sentence only when `cut_cam::click_row` handed one back, so reading the
-    // status after it shows which way the rule goes: a watch that resolves the disagreement (the preview is
-    // now looking at the same row as the cut) owes nothing, and nothing must be painted.
+    // Clicking row 1, the cut's row, resolves the disagreement: nothing must be painted.
     ui::line_step_button(&window, "watch-row-1")
         .expect("watch-row-1")
         .emit_by_name::<()>("clicked", &[]);
@@ -234,10 +196,7 @@ fn check_clicking_the_other_plate_moves_the_outline(app: &adw::Application) {
         !ui::camera_watch().borrow().said,
         "the new watch had nothing to report, so it is not marked as having spoken"
     );
-    // The ONCE in "status says ONCE", read off the door rather than the label: watching the row the cut
-    // already shows is not a disagreement, so `cut_cam::watch_status` answers `None` and `press_watch_row`
-    // paints nothing (`src/ui/cut_cameras.rs`: the status row is written only when a sentence came back).
-    // No press here clears the status row and none is asked to -- the spec's word is ONCE, not CLEARED.
+    // Watching the row the cut shows is no disagreement, so `cut_cam::watch_status` answers `None`.
     let said_again = ui::press_watch_row(&window, 0);
     settle();
     assert!(
@@ -248,9 +207,7 @@ fn check_clicking_the_other_plate_moves_the_outline(app: &adw::Application) {
         !ui::camera_watch().borrow().said,
         "and the watch is not marked as having spoken, so it cannot repeat itself later either"
     );
-    // The other half of S3: the play button hands the preview back to the cut. That is `hand_preview_back`'s
-    // door, and it is the only way the watch is given up -- clicking the cut's own row keeps watching that row,
-    // which is what the paragraph above just proved.
+    // S3's other half: the play button hands the preview back to the cut.
     let back_said = ui::hand_preview_back(&window);
     settle();
     println!("hand-back said: {back_said:?}");
@@ -263,10 +220,7 @@ fn check_clicking_the_other_plate_moves_the_outline(app: &adw::Application) {
         None,
         "and the watch is gone, so the preview is the cut's again"
     );
-    // Badge 5's other half, read where it is actually observable: the snapshot bench names a base for its own
-    // fixture folder (`set_preview_camera_base`) and that name OUTLIVES the watch, so the frame ask cannot show
-    // the hand-back. What CAN is which row the panel answers from once nothing is watched -- `preview_row`
-    // falls back to the scene's own camera, camera 1, which is exactly "the preview is the cut's again".
+    // The bench's base name outlives the watch, so the hand-back shows as `preview_row` falling back to camera 1.
     assert_eq!(
         ui::preview_row(),
         0,
@@ -276,8 +230,7 @@ fn check_clicking_the_other_plate_moves_the_outline(app: &adw::Application) {
     window.close();
 }
 
-/// S1 on the real badge: the 🔍 retakes the scene from the row that filmed the overlap, and names the row by
-/// what lies on it.
+/// S1: the 🔍 retakes the scene from the row that filmed the overlap, and names the row by what lies on it.
 fn check_the_lens_badge_moves_the_picture_to_the_other_row(app: &adw::Application) {
     let window = shot_window(app, "lens");
     snapshot_rows::stage(&window, &fixture_dir());
@@ -306,9 +259,7 @@ fn check_the_lens_badge_moves_the_picture_to_the_other_row(app: &adw::Applicatio
     window.close();
 }
 
-/// S2 on the real badge: the speaker badge on the scene's sound strip silences that camera's sound IN THIS
-/// SCENE, says so, and a second press takes it back. Pressed where the band drew it, through the band's own
-/// click gesture.
+/// S2: the speaker badge silences that camera's sound in this scene, says so, and a second press takes it back.
 fn check_a_speaker_badge_silences_one_scene(app: &adw::Application) {
     let window = shot_window(app, "hearing");
     snapshot_rows::stage(&window, &fixture_dir());
@@ -350,14 +301,13 @@ fn check_a_speaker_badge_silences_one_scene(app: &adw::Application) {
     window.close();
 }
 
-/// The spec's own sentence for this figure ("in the staged shot, ＋ Add over the same seconds on camera 2
-/// added nothing"): a band laid over footage the cut already keeps earns no new scene.
+/// "＋ Add over the same seconds on camera 2 added nothing": footage the cut already keeps earns no new scene.
 fn check_add_over_the_same_seconds_on_the_other_camera_adds_nothing(app: &adw::Application) {
     let window = shot_window(app, "add");
     snapshot_rows::stage(&window, &fixture_dir());
     settle();
     let before = ui::review_cut_segs_count();
-    // 20–37 is exactly badge 3's overlap: camera 2's ground, already kept from camera 1.
+    // 20–37 is badge 3's overlap, already kept from camera 1.
     ui::draw_selection(&window, Surface::PictureRow(1), None, 20.0, 37.0);
     let outcome = ui::press_add(&window);
     let status = status_text(&window);
@@ -370,9 +320,7 @@ fn check_add_over_the_same_seconds_on_the_other_camera_adds_nothing(app: &adw::A
                 "a refusal changed nothing: {before} -> {after}"
             )
         }
-        // The other answer the rule gives: the seconds were TAKEN OFF the other camera and handed to camera 2
-        // (cut_verbs::add's steal). The kept footage is then the same 0-37 stretch either way -- what may not
-        // happen is a second, overlapping piece of footage, which is what "clips never overlap" forbids.
+        // Or the seconds were taken off camera 1 (cut_verbs::add's steal); what may not happen is overlapping footage.
         naivepost::cut_verbs::Outcome::Applied { .. } => {
             let footage: Vec<(f64, f64)> = ui::review_cut_segs()
                 .iter()
@@ -390,24 +338,16 @@ fn check_add_over_the_same_seconds_on_the_other_camera_adds_nothing(app: &adw::A
     window.close();
 }
 
-/// The shot's own frame must REACH both camera plates together — `spec/img/05-rows.png` is one picture of both
-/// rows, so a shot that cannot bring row 2 into the same frame as row 1 does not show F2.10 at all. Measured on
-/// the page rather than in the PNG: the window clamps to ~790 px of plate while the rows sit further down a page
-/// ~1015 px tall, so the file can never contain them; what the spec asks for is one reachable frame with **1**
-/// above **2**, which is a fact about the widgets.
+/// Both camera plates must be reachable in one frame of the window's height, **1** above **2**.
 fn check_the_shot_covers_both_camera_rows(app: &adw::Application) {
     let window = shot_window(app, "covers");
     snapshot_rows::stage(&window, &fixture_dir());
-    // `present()` only queues the map, so headless nothing has allocated the page when `stage` sized the panes:
-    // without this drain every widget answers 0x0 and the frame measures an unmapped window.
+    // `present()` only queues the map: without this drain every widget answers 0x0.
     settle();
     let high = window.height();
     println!("shot frame {}x{high}", window.width());
     assert!(high > 400, "the window never mapped: {high} px tall");
-    // The shot's frame is the window at its own height; `write_png` snapshots that box, so what has to be true
-    // for F2.10's picture to exist at all is that BOTH plates are inside a band of that height -- reachable
-    // together by scrolling the page, which is how the user sees them and how the recipe's own scroll reaches
-    // them. Measured: row 2 sits ~73 px below the bottom of an unscrolled 730 px plate.
+    // Measured: row 2 sits ~73 px below the bottom of an unscrolled 730 px plate.
     let tops = snapshot_rows::row_tops(&window);
     let (first, second) = (tops[0], tops[1]);
     println!("plate tops {first}/{second} in a {high} px frame");
@@ -420,7 +360,6 @@ fn check_the_shot_covers_both_camera_rows(app: &adw::Application) {
         Some(true),
         "badge **1** sits above badge **2**: camera 1's row is the top row"
     );
-    // Not vacuous: a band too short to hold both rows must fail, or the gate proves nothing.
     assert!(
         !snapshot_rows::shot_covers(&window, first, second - first),
         "a band that stops above row 2 must not pass"
@@ -429,12 +368,8 @@ fn check_the_shot_covers_both_camera_rows(app: &adw::Application) {
     window.close();
 }
 
-/// F2.10's picture only exists if the shell keeps its honest height: a bare `gtk::TextView` in Prepare's
-/// column reports its whole prompt as the page minimum (measured 2536 px), which climbs into the view stack
-/// and pushes every other tab's content above the top of the window — measured before this fix, the camera
-/// rows sat at y=-1188/-1150 in an 890 px frame, painted nowhere. Two facts pin that: the bench text view is
-/// inside a scroller (so the document cannot set the minimum), and after staging both camera plates lie
-/// inside the pixels the PNG captures.
+/// The bench text view sits in a scroller (else its prompt sets the page minimum and pushes the rows out of
+/// frame), and after staging both camera plates lie inside the pixels the PNG captures.
 fn check_the_bench_stays_scrolled_and_the_rows_are_painted(app: &adw::Application) {
     let window = shot_window(app, "painted");
     snapshot_rows::stage(&window, &fixture_dir());

@@ -1,10 +1,5 @@
-//! F3.10 S3 over a socket: a rate of about 1 is silence, and an empty SPEEDS list is a whole answer.
-//! One scenario per binary (`XDG_CONFIG_HOME`/cwd are process-wide) — see `captions_wire_harness.rs`.
-//!
-//! Both endings look like "nothing happened" from the outside and are opposite inside: a rate that means the
-//! footage's own speed is not an answer at all (§F3.10's flowchart sends it to `ignored`, not to `refused`),
-//! while `{}`-with-no-clips is the model saying this cut has nothing dull in it — which §F3.10's prompt calls a
-//! complete reply and therefore must not be reported as a failure.
+//! F3.10 S3 over a socket: a rate of about 1 is silence (ignored, not refused), and an empty SPEEDS list is a whole
+//! answer, not a failure. One scenario per binary (see `captions_wire_harness.rs`).
 
 use crate::suite::captions_wire_harness as harness;
 
@@ -14,19 +9,16 @@ use harness::*;
 use naivepost::cut_speed_pass::{self, Answer, Call};
 use naivepost::speeds_ask;
 
-/// The SPEEDS document §`prompts/system.md`'s `speed` row specifies, wrapped in the chat envelope a real
-/// server answers with, so the ask reads it through the same parser a live reply goes through.
+/// The SPEEDS document (`prompts/system.md`'s `speed` row) in the chat envelope a real server answers with.
 fn speeds_json(speeds: &[(u32, f64)]) -> String {
     set_speeds_json(speeds)
 }
 
-/// No clip carries a caption here: a rate near 1 must read as silence on a plain clip, where nothing else
-/// could explain why no effect appeared.
+/// No clip carries a caption, so nothing else could explain why no effect appeared.
 fn captioned() -> Vec<(u32, usize)> {
     Vec::new()
 }
 
-/// The batch as the Cut page hands it: three 20 s clips at their session seconds, none captioned.
 fn batch() -> naivepost::tools::clips::Clips {
     naivepost::tools::clips::Clips::new(&[(1, 0.0, 20.0), (2, 20.0, 20.0), (3, 40.0, 20.0)])
 }
@@ -34,8 +26,7 @@ fn batch() -> naivepost::tools::clips::Clips {
 #[test]
 fn f3_10_s3_live_speeds_rate_near_one_is_silence_and_an_empty_answer_is_a_whole_answer() {
     let fixture = fixture("s3-neutral");
-    // 1.0 exactly, and 1.005 — both inside the pass's own neutral window (effects.neutralRateTolerance, a
-    // hundredth either side of 1). Either one says "leave this clip alone".
+    // 1.0 and 1.005 are both inside `effects.neutralRateTolerance`, a hundredth either side of 1.
     let llm = FakeLlm::start(vec![speeds_json(&[(1, 1.0), (2, 1.005)])]);
     point_at(&llm.url());
 
@@ -49,8 +40,7 @@ fn f3_10_s3_live_speeds_rate_near_one_is_silence_and_an_empty_answer_is_a_whole_
         &|| false,
     );
     assert!(!asked.failed, "the ask was answered: {:?}", asked.reason);
-    // The ask reports what the model ASKED for, rates included. Deciding that a rate says nothing is the
-    // pass's judgement, made once, rather than something the wire quietly filters out on the way in.
+    // The ask reports the rates the model asked for; deciding a rate says nothing is the pass's judgement.
     assert_eq!(
         asked.calls,
         vec![
@@ -79,16 +69,13 @@ fn f3_10_s3_live_speeds_rate_near_one_is_silence_and_an_empty_answer_is_a_whole_
         "every one of them is IGNORED -- silence, not a refusal: {:?}",
         reply.answers
     );
-    // The tolerance itself, named by the rule that reads it. Half as fast is slow motion and MEANS something,
-    // so the window sits around 1 rather than being any rate under it.
+    // Half as fast means something: the window sits around 1, not under it.
     assert!(
         !cut_speed_pass::is_neutral(0.5) && cut_speed_pass::is_neutral(1.005),
         "the neutral window is around 1, not everything below it"
     );
 
-    // An empty list is the other ending: the model looked and found nothing dull. That is a whole answer, so
-    // the ask must NOT report a failure — only a wire fault does that — and the give-up line the pass prints
-    // when it truly has nothing is the spec's own bytes, em dash U+2014 and all.
+    // An empty list is a whole answer, not a failure; the pass's give-up line is the spec's own bytes.
     let empty = speeds_ask::parse_speeds(&envelope_of(r#"{"speeds":[]}"#));
     assert!(
         empty.is_empty(),

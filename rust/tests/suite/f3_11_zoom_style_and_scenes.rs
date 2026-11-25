@@ -1,6 +1,5 @@
-// F3.11 (2026-11-20, the person: "does this zoom also work with my models? … I like this style") — a proposed zoom
-// carries the User Context's style, lands on its own scene's camera, stays close into a cut, and the brief tells the
-// model whose shot each clip is and what is said over it, with the User Context at its top.
+// F3.11: a proposed zoom carries the User Context's style, lands on its own scene's camera, stays close into a cut,
+// and the brief tells the model whose shot each clip is and what is said over it, the User Context at its top.
 
 use naivepost::clip_pass_ask;
 use naivepost::cut::{Fx, Seg};
@@ -61,7 +60,7 @@ fn f3_11_a_zoom_takes_its_style_from_the_answer() {
             keep_top: true
         }
     );
-    // Left out: the app's own default, as before.
+    // Left out: the app's own default.
     let plain = pass::defaults_styled(
         "zoom",
         100.0,

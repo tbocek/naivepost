@@ -1,9 +1,4 @@
-// §06-effects#7-rules — spec/06-effects.md §7's standing rules for the effects page, one test per clause in the
-// order §7 writes them.
-//
-// Most of these rules already live in the module whose behaviour they bound; what this file pins is that they are
-// still true and stated in exactly one place, so a later round cannot quietly break one while passing another.
-// Everything here is plain data: no widget is built and no display is needed.
+// §06-effects#7-rules — the effects page's standing rules, one test per clause in §7's order.
 
 use naivepost::cut::{Cut, Fx, Seg};
 use naivepost::cut_clamp;
@@ -20,12 +15,10 @@ use naivepost::tools::clips::Clips;
 use naivepost::tools::cutpass;
 use naivepost::{cut as cut_mod, cut_cards, fx_lane};
 
-/// Floats from arithmetic, never `assert_eq!` on a difference.
 fn assert_close(asked: &str, got: f64, want: f64) {
     assert!((got - want).abs() < 1e-9, "{asked}: got {got}, want {want}");
 }
 
-/// The kinds §7 talks about, all six in one list.
 fn one_of_each() -> Vec<Fx> {
     ["zoom", "text", "svg", "speed", "volume", "label"]
         .iter()
@@ -49,7 +42,6 @@ fn speed(t: f64, dur: f64, rate: f64) -> Fx {
     }
 }
 
-/// A speed with a sound answer of its own (§7's `sound answers do not merge`).
 fn speed_snd(t: f64, dur: f64, rate: f64, snd: &str) -> Fx {
     Fx {
         kind: "speed".into(),
@@ -71,19 +63,14 @@ fn volume(t: f64, dur: f64, gain: f64) -> Fx {
     }
 }
 
-/// The JSON one of the tools answered with.
 fn json(reply: &str) -> serde_json::Value {
     serde_json::from_str(reply).expect("a tool always answers JSON")
 }
 
-// --- clause 1: one list, one owner ---------------------------------------------------------------------------
-
-/// §06-effects#7-rules (`One list, one owner`): the kinds have one order and it belongs to the lane, and the lane
-/// packs that one list — nothing hands it a per-kind list to keep in step.
 #[test]
 fn sec_06_effects_7_rules_s1_one_list_one_owner() {
     let order = fx_lane::MENU_ORDER;
-    // Six kinds of the prototype's menu and F3.13's audio shift (new).
+    // The six menu kinds plus F3.13's audio shift.
     assert_eq!(order.len(), 7);
     for kind in order {
         assert_eq!(
@@ -96,10 +83,9 @@ fn sec_06_effects_7_rules_s1_one_list_one_owner() {
     let fx = one_of_each();
     let rows = fx_lane::rows_for_effects(&fx);
     assert_eq!(rows.len(), fx.len(), "every effect is placed on a row");
-    // One pass over that one list: the depth is the deepest row used, §2's `min one row`.
+    // The depth is the deepest row used (§2's min one row).
     assert_eq!(fx_lane::row_count(&fx), 1 + rows.iter().max().unwrap());
 
-    // The same six kinds in the lane's order are the six the record knows about.
     for kind in order {
         assert!(
             fx_record::uses(kind, Field::Dur),
@@ -108,10 +94,7 @@ fn sec_06_effects_7_rules_s1_one_list_one_owner() {
     }
 }
 
-// --- clause 2: nothing reaches backwards ----------------------------------------------------------------------
-
-/// §06-effects#7-rules (`nothing reaches backwards`): an effect answers at and after its own seconds. Stated as
-/// equality with the no-effect answer, so the rule is "the same as if it were not there", not a literal.
+/// Stated as equality with the no-effect answer, not as a literal.
 #[test]
 fn sec_06_effects_7_rules_s2_nothing_reaches_backwards() {
     let zoom = Fx {
@@ -135,14 +118,10 @@ fn sec_06_effects_7_rules_s2_nothing_reaches_backwards() {
 
     assert_eq!(cut_speed::rate_at(&[speed(10.0, 3.0, 2.0)], 5.0), 1.0);
     assert_eq!(cut_speed::rate_at(&[speed(10.0, 3.0, 2.0)], 11.0), 2.0);
-    // A volume too: silence before its band, and after it again.
     assert_eq!(cut_hear::gain_under(&[volume(10.0, 3.0, 4.0)], 5.0), 1.0);
 }
 
-// --- clause 3: dur is the bar for every kind --------------------------------------------------------------------
-
-/// §06-effects#7-rules (`dur is the bar for every kind`): length is the one field no kind may drop, while the fields
-/// that belong to one kind's picture are false for the kinds that draw nothing of that sort.
+/// Length is the one field no kind drops; another kind's picture fields are false.
 #[test]
 fn sec_06_effects_7_rules_s3_dur_is_the_bar_for_every_kind() {
     for kind in fx_lane::MENU_ORDER {
@@ -151,7 +130,6 @@ fn sec_06_effects_7_rules_s3_dur_is_the_bar_for_every_kind() {
             "{kind:?} has no length to be a band by"
         );
     }
-    // Rate belongs to a speed (and a stop's 0), gain to a volume — and to neither of the others.
     for kind in fx_lane::MENU_ORDER {
         let rate = fx_record::uses(kind, Field::Rate);
         let gain = fx_record::uses(kind, Field::Gain);
@@ -168,25 +146,18 @@ fn sec_06_effects_7_rules_s3_dur_is_the_bar_for_every_kind() {
     }
 }
 
-// --- clause 4: one fade rule -------------------------------------------------------------------------------------
-
-/// §06-effects#7-rules (`one fade rule (both fades ≥ 0, together ≤ dur, trimmed proportionally)`): the same
-/// `clamp_fades` every kind's form routes through, and a real text form obeying it.
+/// Both fades ≥ 0, together ≤ dur, trimmed proportionally: one `clamp_fades` behind every form.
 #[test]
 fn sec_06_effects_7_rules_s4_one_fade_rule_for_every_kind() {
-    // A negative fade is no fade.
     assert_eq!(cut_speed::clamp_fades(-1.0, 0.3, 2.0), (0.0, 0.3));
     assert_eq!(cut_speed::clamp_fades(0.3, -1.0, 2.0), (0.3, 0.0));
 
-    // Overrunning the band: shared in proportion, and never more than the band.
     let (fin, fout) = cut_speed::clamp_fades(4.0, 2.0, 3.0);
     assert_close("the longer fade keeps its share", fin / fout, 4.0 / 2.0);
     assert!(fin + fout <= 3.0 + 1e-9, "{} + {} overran 3 s", fin, fout);
 
-    // What fits is untouched — a rule that trimmed in the ordinary case would not be one fade rule, it would be a tax.
     assert_eq!(cut_speed::clamp_fades(0.3, 0.3, 2.0), (0.3, 0.3));
 
-    // And the same rule out of a form: the record holds fades that fit its own band.
     let form = fx_text::Form {
         t: 4.0,
         dur: 1.0,
@@ -203,12 +174,8 @@ fn sec_06_effects_7_rules_s4_one_fade_rule_for_every_kind() {
     );
 }
 
-// --- clause 5: rates average, gains multiply, sound answers do not merge -----------------------------------------
-
-/// §06-effects#7-rules (`rates average, gains multiply, sound answers do not merge`).
 #[test]
 fn sec_06_effects_7_rules_s5_rates_average_gains_multiply_sound_answers_do_not_merge() {
-    // Rates: the arithmetic mean over the seconds both cover.
     let spans = cut_speed::rate_spans(&[speed(0.0, 10.0, 2.0), speed(0.0, 20.0, 4.0)]);
     let overlap = spans
         .iter()
@@ -216,7 +183,7 @@ fn sec_06_effects_7_rules_s5_rates_average_gains_multiply_sound_answers_do_not_m
         .expect("the shared seconds");
     assert_close("two rates average", overlap.rate, (2.0 + 4.0) / 2.0);
 
-    // Gains: the product, capped at playbin's ceiling — P.eng.maxGain.
+    // Gains multiply, capped at P.eng.maxGain.
     let fx = [volume(0.0, 10.0, 2.0), volume(0.0, 10.0, 3.0)];
     assert_close(
         "two gains multiply",
@@ -226,8 +193,7 @@ fn sec_06_effects_7_rules_s5_rates_average_gains_multiply_sound_answers_do_not_m
     let loud = [volume(0.0, 10.0, 6.0), volume(0.0, 10.0, 4.0)];
     assert_eq!(cut_hear::gain_under(&loud, 5.0), cut_hear::MAX_GAIN);
 
-    // Sound answers: two stretches at one rate that hear different things stay two decisions —
-    // P.policy.speedGapSeconds is the bound that would otherwise have folded them.
+    // Same rate, different sound answers: two decisions (P.policy.speedGapSeconds would otherwise fold them).
     let apart = cut_speed_pass::merge(&[
         speed_snd(0.0, 10.0, 2.0, ""),
         speed_snd(12.0, 10.0, 2.0, "own"),
@@ -245,10 +211,7 @@ fn sec_06_effects_7_rules_s5_rates_average_gains_multiply_sound_answers_do_not_m
     );
 }
 
-// --- clause 6: a stop is not a rate -------------------------------------------------------------------------------
-
-/// §06-effects#7-rules (`a stop is not a rate`): rate 0 means a held frame, and it never reaches the render as a
-/// division by zero, nor gets folded into a neighbouring stretch.
+/// Rate 0 is a held frame: never a division by zero, never folded into a neighbour.
 #[test]
 fn sec_06_effects_7_rules_s6_a_stop_is_not_a_rate() {
     let stop = speed(3.0, 2.0, 0.0);
@@ -262,7 +225,7 @@ fn sec_06_effects_7_rules_s6_a_stop_is_not_a_rate() {
         "only a speed's 0 is one"
     );
 
-    // A held frame costs its seconds at 1× rather than dividing by 0 anywhere.
+    // A held frame costs its seconds at 1×.
     assert_eq!(cut_speed::applied_rate(0.0), 1.0);
     assert_eq!(
         render_fx::setpts(cut_speed::applied_rate(0.0)),
@@ -278,29 +241,20 @@ fn sec_06_effects_7_rules_s6_a_stop_is_not_a_rate() {
     );
 }
 
-// --- clause 7: staircases are built whole or not at all -----------------------------------------------------------
-
-/// §06-effects#7-rules (`staircases are built whole or not at all`): `ramps` answers the fades asked for when every
-/// stair pays P.eng.minClipSeconds on screen, and (0, 0) — no staircase at all — when one of them would not.
+/// Every stair must pay P.eng.minClipSeconds on screen, else (0, 0): no staircase at all.
 #[test]
 fn sec_06_effects_7_rules_s7_staircases_are_built_whole_or_not_at_all() {
-    // A band long enough for a ×2 ramp at the stair price keeps its ramps.
     assert_eq!(cut_speed::ramps(2.0, 10.0, 1.0, 1.0), (1.0, 1.0));
-    // The same ramps on a band where a stair of the climb renders under the shortest clip the render makes: dropped
-    // whole rather than encoded as missing footage. Derived from that floor, not from a magic duration.
+    // Derived from the render's shortest-clip floor, not a magic duration.
     let too_short = cutpass::MIN_CLIP_SECONDS;
     assert_eq!(cut_speed::ramps(4.0, too_short, 1.0, 1.0), (0.0, 0.0));
-    // One more case at the ceiling of the same rule: a ×4 over two seconds cannot be built either.
     assert_eq!(cut_speed::ramps(4.0, 2.0, 1.0, 1.0), (0.0, 0.0));
 }
 
-// --- clause 8: slivers are healed, not dropped ---------------------------------------------------------------------
-
-/// §06-effects#7-rules (`slivers are healed, not dropped`): a stretch two effects slice out of each other is given
-/// to its longer neighbour, and a short stretch with nothing beside it stands.
+/// A sliver goes to its longer neighbour; a lone short stretch stands.
 #[test]
 fn sec_06_effects_7_rules_s8_slivers_are_healed_not_dropped() {
-    // Two speeds whose boundary leaves a tenth of a second at the slower rate: 0.05 s on screen.
+    // The boundary leaves 0.1 s at the slower rate: 0.05 s on screen.
     let spans = cut_speed::rate_spans(&[speed(0.0, 1.0, 2.0), speed(0.95, 3.0, 4.0)]);
     let healed = cut_speed::heal(spans.clone());
     assert!(!healed.is_empty(), "nothing was dropped");
@@ -311,7 +265,6 @@ fn sec_06_effects_7_rules_s8_slivers_are_healed_not_dropped() {
             "{span:?} is still a sliver"
         );
     }
-    // The seconds are all still accounted for: healed into a neighbour, not deleted.
     let covered =
         |list: &[cut_speed::Span]| -> f64 { list.iter().map(|s| s.to - s.from).sum::<f64>() };
     assert!(
@@ -319,19 +272,14 @@ fn sec_06_effects_7_rules_s8_slivers_are_healed_not_dropped() {
         "{healed:?} lost seconds from {spans:?}"
     );
 
-    // A lone short stretch has no neighbour to heal into and is left alone (the §F3.3 stop case).
     let alone = cut_speed::rate_spans(&[speed(4.0, 0.2, 0.0)]);
     assert_eq!(cut_speed::heal(alone.clone()), alone);
 }
 
-// --- clause 9: only speed touches the clip list ---------------------------------------------------------------------
-
-/// §06-effects#7-rules (`only speed touches the clip list`): an effect of any other kind lands on the lane and
-/// leaves the clip's own rate alone; ⏩ is the one verb that writes a rate.
+/// Other kinds land on the lane and leave the clip's rate alone; ⏩ is the one verb that writes a rate.
 #[test]
 fn sec_06_effects_7_rules_s9_only_speed_touches_the_clip_list() {
     let mut batch = Clips::new(&[(1, 0.0, 10.0)]);
-    // The kinds this pass may place — the model's own list (§F3.11's tool) — none of which is a rate.
     for kind in ["zoom", "stop", "volume"] {
         let gain = (kind == "volume").then_some(2.0);
         let reply = json(&batch.add_effect(1, kind, 1.0, 3.0, gain, None));
@@ -345,7 +293,6 @@ fn sec_06_effects_7_rules_s9_only_speed_touches_the_clip_list() {
 
     let reply = json(&batch.set_clip_speed(1, 2.0));
     assert_eq!(batch.clips()[0].rate, 2.0);
-    // The clip's own seconds over the rate: what the timeline has to draw.
     assert_close(
         "on screen",
         reply["on_screen"].as_f64().unwrap(),
@@ -353,12 +300,7 @@ fn sec_06_effects_7_rules_s9_only_speed_touches_the_clip_list() {
     );
 }
 
-// --- clause 10: camera windows have no width, overlay boxes do --------------------------------------------------------
-
-// --- clause 11: the box belongs to the picture not the form -------------------------------------------------------------
-
-/// §06-effects#7-rules (`the box belongs to the picture not the form`): wherever a box arrives from it is held
-/// inside the frame and above the floors, and holding an already-inside box changes nothing.
+/// A box is held inside the frame and above the floors; clamping an inside box changes nothing.
 #[test]
 fn sec_06_effects_7_rules_s11_the_box_belongs_to_the_picture_not_the_form() {
     let outside = fx_text::Box_ {
@@ -377,7 +319,6 @@ fn sec_06_effects_7_rules_s11_the_box_belongs_to_the_picture_not_the_form() {
         "{inside:?}"
     );
 
-    // Bigger than the frame comes back the size of the frame; smaller than grabbable comes up to the floor.
     let huge = fx_text::Box_ {
         cx: 0.5,
         cy: 0.5,
@@ -398,14 +339,10 @@ fn sec_06_effects_7_rules_s11_the_box_belongs_to_the_picture_not_the_form() {
         (fx_text::MIN_WIDTH_FRACTION, fx_text::MIN_HEIGHT_FRACTION)
     );
 
-    // Idempotent: the picture is the bound, so a second pass has nothing left to do.
     assert_eq!(inside.clamp(), inside);
 }
 
-// --- clause 12: forms find effects by value ----------------------------------------------------------------------------
-
-/// §06-effects#7-rules (`forms find effects by value`): ✎ Edit re-finds its effect by kind and start, within a
-/// millisecond, and says so when it cannot.
+/// ✎ Edit re-finds its effect by kind and start within a millisecond, and says so when it cannot.
 #[test]
 fn sec_06_effects_7_rules_s12_forms_find_effects_by_value() {
     let fx = [
@@ -417,7 +354,6 @@ fn sec_06_effects_7_rules_s12_forms_find_effects_by_value() {
         },
         speed(10.0, 2.0, 2.0),
     ];
-    // Found by kind and second, the millisecond of float slop included.
     assert_eq!(effect_rules::find_by_value(&fx, "zoom", 10.0), Some(0));
     assert_eq!(
         effect_rules::find_by_value(&fx, "zoom", 10.0 + effect_rules::REACH_SECONDS / 2.0),
@@ -429,7 +365,6 @@ fn sec_06_effects_7_rules_s12_forms_find_effects_by_value() {
         "the second is not enough on its own"
     );
 
-    // A different kind at that second, or the right kind elsewhere, is not the effect the form opened on.
     assert_eq!(effect_rules::find_by_value(&fx, "text", 10.0), None);
     assert_eq!(
         effect_rules::find_by_value(&fx, "zoom", 10.5),
@@ -437,7 +372,6 @@ fn sec_06_effects_7_rules_s12_forms_find_effects_by_value() {
         "a nudge has moved it out from under us"
     );
 
-    // And what the page says: nothing was changed, which is the promise a stale index would have broken.
     assert!(
         effect_rules::GONE.contains('\u{2014}'),
         "{}",
@@ -450,15 +384,9 @@ fn sec_06_effects_7_rules_s12_forms_find_effects_by_value() {
     );
 }
 
-// --- clause 13: one Undo per visit, empty effects never placed, a click is not a drag -------------------------------------
-
-// --- clause 14: framing is done paused, and the hit order on the picture ----------------------------------------------
-
-/// §06-effects#7-rules (`framing is done paused`; `hit order on the picture: held box → held camera → texts
-/// top-down → the framing zoom`).
+/// Framing only while nothing is armed and the clock is stopped; the hit order is the page's, through real presses.
 #[test]
 fn sec_06_effects_7_rules_s14_framing_is_done_paused_and_hit_order() {
-    // Framing only while nothing is armed and the clock is stopped.
     assert_eq!(
         fx_zoom::preview_press(true, true, true, Some(2)),
         Some(fx_zoom::PressPreview::TakesZoom(2))
@@ -473,18 +401,11 @@ fn sec_06_effects_7_rules_s14_framing_is_done_paused_and_hit_order() {
         None,
         "playing"
     );
-    // Which box a picture drag takes is the page's (`cut_preview_press::box_edit_on_release`), proved through
-    // real presses in `f3_4_text_box_preview_widgets.rs`.
 }
 
-// --- clause 15: snapping is pixel-constant and nudging unsnapped ---------------------------------------------------------
-
-/// §06-effects#7-rules (`snapping is pixel-constant and nudging unsnapped`): a drag asks in pixels, so the answer
-/// does not change with the zoom; a nudge asks in seconds and gets them.
+/// A drag asks in pixels, so the answer is the same at any zoom; a nudge asks in seconds and gets them.
 #[test]
 fn sec_06_effects_7_rules_s15_snapping_is_pixel_constant_and_nudging_is_unsnapped() {
-    // `snap_to` is given a reach in pixels and no pixels-per-second: one call, the same answer at any zoom —
-    // effects.snapPx on the picture, layout.snapPx (cut_select::SNAP_PX) on the lane.
     let lines = fx_text::frame_lines(800.0);
     assert_eq!(fx_text::snap_to(397.0, &lines, fx_text::SNAP_PX), 400.0);
     assert_eq!(
@@ -498,8 +419,7 @@ fn sec_06_effects_7_rules_s15_snapping_is_pixel_constant_and_nudging_is_unsnappe
     );
     assert_eq!(cut_select::SNAP_PX, 8.0);
 
-    // A nudge is not a drag: no marks are offered, so the second asked for is the second got — even with a mark
-    // sitting under it that P.policy.snapToleranceSeconds would have pulled a dragged band onto.
+    // A nudge offers no marks, so a mark under it does not pull it.
     let marks = [12.0];
     assert_eq!(effect_rules::nudge(11.96, 0.04), 12.0 - 0.0);
     assert_close(
@@ -519,10 +439,7 @@ fn sec_06_effects_7_rules_s15_snapping_is_pixel_constant_and_nudging_is_unsnappe
     );
 }
 
-// --- clause 16: effects cannot leave the timeline --------------------------------------------------------------------------
-
-/// §06-effects#7-rules (`effects cannot leave the timeline`): a span is clamped into what exists, and a span that
-/// clamps to nothing is refused naming the length it was asked against.
+/// A span is clamped into what exists; one that clamps to nothing is refused, naming the length.
 #[test]
 fn sec_06_effects_7_rules_s16_effects_cannot_leave_the_timeline() {
     let mut batch = Clips::new(&[(1, 0.0, 10.0)]);
@@ -530,12 +447,10 @@ fn sec_06_effects_7_rules_s16_effects_cannot_leave_the_timeline() {
     assert_eq!(reply["clamped"], serde_json::json!(true), "{reply}");
     assert_eq!(reply["span"], serde_json::json!([0.0, 10.0]), "{reply}");
 
-    // Wholely outside: refused, and the refusal says the clip's own length so the caller can see its arithmetic.
     let gone = json(&batch.add_effect(1, "zoom", 20.0, 30.0, None, None));
     let reason = gone["error"].as_str().expect("a refusal names a reason");
     assert!(reason.contains("10.00 s"), "{reason}");
 
-    // And the lane's own drag will not answer a start before the first second.
     let band = cut_select::Selection {
         start: 1.0,
         end: 3.0,
@@ -544,10 +459,7 @@ fn sec_06_effects_7_rules_s16_effects_cannot_leave_the_timeline() {
     assert_eq!(cut_select::move_band(&band, -50.0, &[], 100.0).start, 0.0);
 }
 
-// --- clause 17: the lane draws what the render does -------------------------------------------------------------------------
-
-/// §06-effects#7-rules (`the lane draws what the render does`): one record read twice — the fades the form wrote are
-/// the fades the render's filters carry, so a fade trimmed for the band is trimmed the same way in both.
+/// The fades the form wrote are the fades the render's filters carry.
 #[test]
 fn sec_06_effects_7_rules_s17_the_lane_draws_what_the_render_does() {
     let form = fx_text::Form {
@@ -568,7 +480,6 @@ fn sec_06_effects_7_rules_s17_the_lane_draws_what_the_render_does() {
     )
     .prep;
 
-    // The fade out starts where the band ends minus the record's own fade, and the enable window is the band.
     let expected_out = format!(
         "fade=t=out:st={}:d={}:alpha=1",
         end - record.tout,
@@ -580,12 +491,7 @@ fn sec_06_effects_7_rules_s17_the_lane_draws_what_the_render_does() {
     );
 }
 
-// --- clause 18: static card files are finished pictures ----------------------------------------------------------------------
-
-// --- clause 19: a path with ? is not a file -------------------------------------------------------------------------------------
-
-/// §06-effects#7-rules (`a path with ? is not a file`): the query a card carries is its declared inputs, split off
-/// before the path is resolved and escaped on the way in so a value cannot forge either.
+/// A card's query is its declared inputs, split off before the path resolves and escaped on the way in.
 #[test]
 fn sec_06_effects_7_rules_s19_a_path_with_a_question_mark_is_not_a_file() {
     let seg = Seg {
@@ -603,11 +509,9 @@ fn sec_06_effects_7_rules_s19_a_path_with_a_question_mark_is_not_a_file() {
         "{asset:?}: the query is not part of the file"
     );
 
-    // The query survives as parameters, each value read back as it was typed.
     let pairs = cut_cards::split_path(&seg.ins).args;
     assert_eq!(pairs, vec![("title".to_string(), "Hi?".to_string())]);
 
-    // And a value cannot become a second parameter, or a second file.
     let escaped = cut_cards::esc("A?B&C=D");
     assert!(
         !escaped.contains('?') && !escaped.contains('&') && !escaped.contains('='),
@@ -619,11 +523,7 @@ fn sec_06_effects_7_rules_s19_a_path_with_a_question_mark_is_not_a_file() {
     );
 }
 
-// --- clause 20: suggested effects are clamped against the cut as applied -------------------------------------------------------------
-
-/// §06-effects#7-rules (`suggested effects are clamped against the cut as applied`): the clamp runs over the cut as
-/// it now stands — a band across footage the final cut does not keep is trimmed to what it does, and an effect with
-/// nothing under it is dropped, with the number logged. Floor: P.eng.effectMinSurvivingSeconds.
+/// Trimmed to the kept footage; nothing left under it is dropped and counted (P.eng.effectMinSurvivingSeconds).
 #[test]
 fn sec_06_effects_7_rules_s20_suggested_effects_are_clamped_against_the_cut_as_applied() {
     let scene = |s: f64, e: f64| Seg {
@@ -638,7 +538,6 @@ fn sec_06_effects_7_rules_s20_suggested_effects_are_clamped_against_the_cut_as_a
     };
 
     let cut = Cut {
-        // Ten seconds of footage, a card, ten more seconds: the middle is not footage at all.
         segs: vec![scene(0.0, 10.0), card, scene(20.0, 30.0)],
         fx: vec![
             Fx {
@@ -660,7 +559,6 @@ fn sec_06_effects_7_rules_s20_suggested_effects_are_clamped_against_the_cut_as_a
     let clamped = cut_clamp::clamp_to_cut(&cut);
     assert_eq!(clamped.kept.len(), 1, "{:?}", clamped.kept);
     let kept = &clamped.kept[0];
-    // Trimmed to the seconds that are still footage rather than dropped for reaching into the card.
     assert_eq!((kept.t, kept.dur), (8.0, 2.0), "{kept:?}");
     assert_eq!(clamped.dropped, 1);
     assert_eq!(

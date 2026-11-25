@@ -1,6 +1,4 @@
-//! F0.7 (spec/03-shell.md): typing the User Context asks no model. The first rewrite derived the policy after
-//! a pause in typing, so a model was called before anybody pressed ▶; now the derivation waits for the press
-//! (`f0_7_derive_doors`, `f0_7_s2_the_produce_press_derives_on_a_worker`), and a typed context costs nothing.
+//! F0.7 (spec/03-shell.md): typing the User Context asks no model; the derivation waits for the ▶ press.
 
 use std::time::{Duration, Instant};
 
@@ -10,7 +8,6 @@ use naivepost::ui;
 
 use crate::common;
 
-/// What the model answers: set the language.
 const SET_GERMAN: &str = "{\"choices\":[{\"message\":{\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"set_policy\",\"arguments\":\"{\\\"field\\\":\\\"language\\\",\\\"value\\\":\\\"de\\\",\\\"because\\\":\\\"the talk is in German\\\"}\"}}]}}]}";
 
 #[test]

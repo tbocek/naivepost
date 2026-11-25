@@ -1,8 +1,4 @@
-//! §05-cut#2-model-summary-full-schema-in-01-project-and-filesmd-3 — rows, runs, cells, folds, x↔time.
-//!
-//! Where a recording is drawn, where footage is continuous, what a fold leaves of the picture band and
-//! how a pixel meets a second: spec/inventory/cut.md §B's four rules, held as numbers by
-//! [`naivepost::timeline`] so that they can be checked without a window.
+//! §05-cut#2 — rows, runs, cells, folds, x↔time: inventory/cut.md §B's four rules, held by [`naivepost::timeline`].
 
 use std::collections::BTreeMap;
 
@@ -20,7 +16,6 @@ fn rec(base: &str, start: f64, end: f64) -> Recording {
 #[test]
 fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s1_rows_are_coloured_greedily_in_start_order(
 ) {
-    // §B: "Rows = greedy interval colouring of recordings in start order".
     let cut = Cut::default();
     let one = |base: &str, start: f64, end: f64| vec![rec(base, start, end)];
 
@@ -39,7 +34,7 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s1_rows_ar
     assert_eq!(timeline::rows_for(&three, &cut), [0, 1, 0]);
     assert_eq!(timeline::row_count(&three, &cut), 2);
 
-    // The order the files were read in is not the order the rows are decided in: start order is.
+    // Start order decides the rows, not the order the files were read in.
     let shuffled = vec![
         rec("mic", 90.0, 120.0),
         rec("cam2", 30.0, 90.0),
@@ -50,8 +45,7 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s1_rows_ar
     assert_eq!(rows[1], 1, "cam2 still row 1");
     assert_eq!(rows[0], 0, "mic still row 0");
 
-    // `nrows` is a floor under the count and moves nobody (§B: "nRows floor keeps an emptied bottom
-    // row until its ✕").
+    // `nrows` is a floor under the count and moves nobody (§B).
     let floored = Cut {
         nrows: 3,
         ..Default::default()
@@ -59,7 +53,6 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s1_rows_ar
     assert_eq!(timeline::row_count(&three, &floored), 3);
     assert_eq!(timeline::rows_for(&three, &floored), [0, 1, 0]);
 
-    // Nothing recorded is nothing to colour.
     assert!(timeline::rows_for(&[], &cut).is_empty());
     assert_eq!(
         timeline::row_count(&one("cam1", 0.0, 1.0), &Cut::default()),
@@ -70,7 +63,6 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s1_rows_ar
 #[test]
 fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s2_a_pin_puts_a_recording_on_the_row_the_file_named(
 ) {
-    // §B: "pins (cut.json rows) applied first"; §3: `rows`: which row a recording is on.
     let cut = Cut {
         rows: BTreeMap::from([("cam2".to_string(), 1)]),
         ..Default::default()
@@ -82,7 +74,7 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s2_a_pin_p
         "cam2 goes where the file said even though row 0 was free when it was asked"
     );
 
-    // The pin costs one row, not the whole colouring: what could have had row 0 after it still does.
+    // The pin costs one row, not the whole colouring.
     let three = vec![
         rec("cam1", 0.0, 60.0),
         rec("cam2", 30.0, 90.0),
@@ -105,9 +97,7 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s2_a_pin_p
         "row 0 is free again by 95 s"
     );
 
-    // A pin may overlap what already sits on that row: the editor put it there knowing. cam2 is pinned
-    // to row 0, where cam1 already runs, and cam1 keeps the row it was given first — a pin moves its
-    // own recording, not everything already on the way.
+    // A pin may overlap what already sits on that row: it moves its own recording, not what is there.
     let pinned_over = Cut {
         rows: BTreeMap::from([("cam2".to_string(), 0)]),
         ..Default::default()
@@ -118,7 +108,6 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s2_a_pin_p
 #[test]
 fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s3_filmed_runs_merge_touching_footage(
 ) {
-    // §B: "Filmed runs = merged recording spans".
     let runs = |list: &[(&str, f64, f64)]| {
         timeline::filmed_runs(
             &list
@@ -144,7 +133,6 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s3_filmed_
         "overlapping merges"
     );
 
-    // Unsorted input, and a run inside another: still one pass to the merged answer.
     assert_eq!(
         runs(&[("b", 10.0, 20.0), ("a", 0.0, 30.0)]),
         vec![(0.0, 30.0)]
@@ -154,7 +142,6 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s3_filmed_
         vec![(0.0, 12.0), (40.0, 50.0)]
     );
 
-    // A recording with no length is not footage.
     assert_eq!(runs(&[("a", 5.0, 5.0)]), Vec::<(f64, f64)>::new());
     assert_eq!(timeline::filmed_runs(&[]), Vec::<(f64, f64)>::new());
 }
@@ -162,9 +149,7 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s3_filmed_
 #[test]
 fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s4_a_fold_is_a_cell_of_zero_width(
 ) {
-    // §B: "cells = runs cut at folded gaps; spans carry pixel origins (gutter first; a folded cell has
-    // zero width)". At 2 px/s, [0,60] with [20,30] folded is 40 s + 30 s of footage = 140 px, plus the
-    // 30 px gutter.
+    // At 2 px/s, [0,60] with [20,30] folded is 40 s + 30 s of footage = 140 px, plus the 30 px gutter.
     let span = Span::new(timeline::cells(&[(0.0, 60.0)], &[[20.0, 30.0]]), 2.0, 30.0);
     assert_eq!(
         span.cells,
@@ -186,7 +171,6 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s4_a_fold_
             },
         ]
     );
-    // The band's width is the gutter plus what it draws, so a fold takes its ten seconds out of it:
     // 30 px of gutter and (20 + 30) s at 2 px/s.
     assert_eq!(
         span.total_px(),
@@ -194,7 +178,6 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s4_a_fold_
         "the fold costs the band its ten seconds"
     );
 
-    // No folds: one cell per run, and the width is the footage.
     let plain = Span::new(timeline::cells(&[(0.0, 60.0)], &[]), 2.0, 30.0);
     assert_eq!(
         plain.cells,
@@ -206,7 +189,6 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s4_a_fold_
     );
     assert_eq!(plain.total_px(), 150.0);
 
-    // A fold over a whole run folds the run; two folds leave three stretches and two badges.
     let whole = Span::new(timeline::cells(&[(0.0, 60.0)], &[[0.0, 60.0]]), 2.0, 30.0);
     assert!(
         whole.cells.iter().all(|cell| cell.folded),
@@ -228,7 +210,6 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s4_a_fold_
         80.0
     );
 
-    // A fold across the end of a run cuts it, not past it.
     let edge = timeline::cells(&[(0.0, 30.0)], &[[20.0, 90.0]]);
     assert_eq!(
         edge.last(),
@@ -251,8 +232,6 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s4_a_fold_
 #[test]
 fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s5_x_and_time_meet_at_the_seam_from_the_later_take(
 ) {
-    // §B: "x↔time: xOf walks spans …; tAt is the inverse, half-open on the right (the seam second
-    // belongs to the later take); left of the first run → its start."
     let span = Span::new(
         timeline::cells(&[(0.0, 10.0), (20.0, 40.0)], &[]),
         4.0,
@@ -268,12 +247,11 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s5_x_and_t
         );
     }
 
-    // The x of a second is measured from the gutter, and one run's end is the next run's x.
+    // The x of a second is measured from the gutter.
     assert_eq!(span.x_of(0.0), 30.0);
     let seam = span.x_of(10.0);
     assert_eq!(seam, 70.0, "ten seconds at 4 px/s after the gutter");
-    // Half-open on the right (§B): x=70 is where the later take starts, so it reads as that take's
-    // first second — which is what makes a press exactly on a seam land in the footage you can see.
+    // Half-open on the right (§B): a press exactly on a seam lands in the later take.
     assert_eq!(
         span.t_at(70.0),
         20.0,
@@ -286,16 +264,13 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s5_x_and_t
         "one pixel, two takes, and the later one answers"
     );
 
-    // Left of everything is the first run's start; past the end is the band's width. The gap between
-    // the runs is not footage, so it is not drawn and not paid for: 10 s + 20 s at 4 px/s after the
-    // gutter (§B draws cells, and a cell is only ever a piece of a run).
+    // The gap between the runs is not drawn: 10 s + 20 s at 4 px/s after the gutter.
     assert_eq!(span.t_at(0.0), 0.0);
     let end = span.total_px();
     assert_eq!(end, 30.0 + 30.0 * 4.0, "only filmed seconds take width");
     assert_eq!(span.x_of(9999.0), end);
 
-    // A folded stretch: its seam is where it starts, and a press on that x lands in the footage after
-    // the fold — the take the person can actually see.
+    // A press on a fold's x lands in the footage after the fold.
     let folded = Span::new(timeline::cells(&[(0.0, 60.0)], &[[20.0, 30.0]]), 2.0, 30.0);
     assert_eq!(
         folded.x_of(25.0),
@@ -310,7 +285,7 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s5_x_and_t
     );
     assert_eq!(folded.t_at(69.0), 19.5);
 
-    // The floor fits the filmed length: 40 s of footage across 800 px is 20 px/s (§2).
+    // 40 s of footage across 800 px is 20 px/s (§2).
     let runs = timeline::filmed_runs(&[rec("a", 0.0, 10.0), rec("b", 20.0, 50.0)]);
     assert_eq!(timeline::floor_pps(&runs, 800.0), 20.0);
 }

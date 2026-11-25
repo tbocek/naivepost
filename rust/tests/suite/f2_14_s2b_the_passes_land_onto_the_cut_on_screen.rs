@@ -1,16 +1,6 @@
-// F2.14 "Where it runs": the passes after a suggestion ask on a worker, each over the cut the one before it
-// left, and the person may go on editing while they do (the sync check alone took 80 s on an interview).
-//
-// spec/05-cut.md §F2.14: each pass lands as what it did — the effects it placed, and for the sync check the camera's
-// shifts it replaced — onto the cut on screen, so an edit made while they ran stands; with the suggestion they were
-// asked over taken back, nothing they proposed is placed, and the status says so. First rewrite: each pass landed the
-// whole cut it had walked, taken right after the suggestion landed, so a scene trimmed meanwhile came back untrimmed
-// and a suggestion taken back with ↶ came back with the passes.
-//
-// The wire, in both arms: a real ▶ on the Cut page over a fake LLM that answers the captions pass with one caption,
-// an edit made while that pass is still out, and what the page shows once it has answered. The words arm lands its
-// cut inside the click, so the edit right after the click is made before the passes can land; the model's arm lands
-// its cut when the model answers, so the edit waits for that and the fake answers the pass a second later.
+// F2.14 "Where it runs": the passes after a suggestion ask on a worker, and each lands as what it did onto the cut on
+// screen, so an edit made meanwhile stands; with the suggestion taken back, nothing they proposed is placed. Proved
+// in both arms over a fake LLM, then as the rule without a window.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -33,12 +23,10 @@ use crate::suite::captions_wire_harness as harness;
 
 static RAN: AtomicBool = AtomicBool::new(false);
 
-/// The captions pass's answer: one caption early in clip 1, closed by `finish`.
 fn one_caption() -> String {
     harness::add_captions_json(&[(1, 0.2, 1.0, "Hello there")])
 }
 
-/// The cut model's answer, as `f2_14_s2b_the_passes_run_after_the_cut.rs` gives it.
 fn good_plan() -> String {
     tool_turn(&[
         (
@@ -57,7 +45,6 @@ fn captions(cut: &Cut) -> usize {
     cut.fx.iter().filter(|fx| fx.kind == "text").count()
 }
 
-/// A window on the Cut page over `f`, its cut `base`, cutting in `mode` with only the captions pass on.
 fn page(app: &adw::Application, f: &Fixture, base: &Cut, mode: &str) -> adw::ApplicationWindow {
     cut_suggest_land::point_session_at(Some(f.tree.clone()));
     let window = ui::build_window(app, &f.project, "Prepare");
@@ -135,7 +122,7 @@ fn words_trim_stands(app: &adw::Application) {
     point_llm_at(&llm.url());
     let window = page(app, &f, &words_cut(), "words");
     press(&window);
-    // The words cut is read off the recordings on a worker; it lands, and the passes go out after it.
+    // The words cut is read on a worker; it lands, and the passes go out after it.
     wait_until("the words cut landed", || {
         footage(&ui::window_preview::newest_review_cut()) != footage(&words_cut())
     });
@@ -155,7 +142,6 @@ fn words_trim_stands(app: &adw::Application) {
         "and the caption the pass placed is on it: {:?}",
         after.fx
     );
-    // One ↶ takes the pass back and leaves the trim.
     ui::press_undo(&window);
     settle();
     let back = ui::window_preview::newest_review_cut();
@@ -257,7 +243,7 @@ fn round(app: &adw::Application) {
     model_trim_stands(app);
 }
 
-// --- The rule under the wire, without a window ------------------------------------------------------------------
+// The rule under the wire, without a window.
 
 fn scene(s: f64, e: f64, cam: i32) -> Seg {
     Seg {
@@ -282,7 +268,6 @@ fn effect(kind: &str, t: f64) -> Fx {
     }
 }
 
-/// An audio shift on camera row `cam`, from `t` on, as F3.13 places one.
 fn shift(cam: i32, t: f64, delay: f64) -> Fx {
     Fx {
         kind: naivepost::fx_audio_shift::KIND.to_string(),
@@ -303,8 +288,7 @@ fn shifts_on(cut: &Cut, cam: i32) -> Vec<f64> {
         .collect()
 }
 
-/// A pass that placed effects (captions, speeds, decorations) lands them onto the cut on screen: a trim made
-/// meanwhile stands, and an effect the person took out meanwhile stays out.
+/// A pass's effects land onto the cut on screen: a trim made meanwhile stands, an effect taken out stays out.
 #[test]
 fn f2_14_s2b_a_pass_lands_what_it_placed_onto_the_cut_on_screen() {
     let over = Cut {
@@ -327,15 +311,13 @@ fn f2_14_s2b_a_pass_lands_what_it_placed_onto_the_cut_on_screen() {
         vec![effect("text", 31.0)],
         "the caption lands, and the zoom taken out by hand stays out"
     );
-    // With nothing done meanwhile the pass lands exactly as it walked.
     assert_eq!(
         cut_suggest_passes::onto(&over, &over, &left),
         Ok(left.clone())
     );
 }
 
-/// The sync check replaces one camera's shifts: it lands only on the shifts it measured against, and says so in one
-/// sentence when the person changed that camera's shift while it ran.
+/// The sync check lands only over the shifts it measured; a change to that camera's shift meanwhile wins, said once.
 #[test]
 fn f2_14_s2b_the_sync_check_replaces_only_the_shifts_it_found() {
     let over = Cut {
@@ -344,7 +326,6 @@ fn f2_14_s2b_the_sync_check_replaces_only_the_shifts_it_found() {
         ..Default::default()
     };
     let left = naivepost::sync_check::corrected_over(&over, 1, 1.2, 0.0, f64::INFINITY);
-    // A trim elsewhere: the shift is replaced, the trim stands.
     let trimmed = Cut {
         segs: vec![scene(0.0, 15.0, 0), scene(20.0, 40.0, 1)],
         ..over.clone()
@@ -429,7 +410,6 @@ fn f2_14_s2b_a_step_stands_while_the_cut_on_screen_grew_from_it() {
         !twice.stands_on(second),
         "the same cut reached again is another step"
     );
-    // A history opened afresh (another project) never claims a step of the one before.
     assert!(!History::open(&suggested).stands_on(mark));
 }
 

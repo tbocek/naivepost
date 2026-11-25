@@ -1,15 +1,5 @@
-//! F1.7 Describe — the ▶ path, spec/04-prepare.md.
-//!
-//! `tests/suite/describe_flow.rs` proves [`naivepost::describe`]'s rules with no window and no model, and
-//! `tests/suite/describe_call.rs` proves the request leg through the stage's own door. This file is the
-//! walk: `run_stages::plan(Step::Prepare)` filtered to the describe stage, run through
-//! `run_stages::drive_walk`, so the row's DIAL (`VISION_TASK`) is what gets exercised end to end —
-//! S0's refusals, S1's scaling into `.llmframes/` (real ffmpeg, stubbed here the way `tests/suite/f1_6_frames_run.rs`
-//! stubs it: the stub CREATES the file its argv names), S2's resume, S5's tools, S6's two files and
-//! S7's closing sentence. A rule test cannot see the bug this file exists for: a stage that composed a
-//! perfect request but never scaled a frame, never wrote a row, or asked twice for a chunk already done.
-//!
-//! The parameter the flow runs on is pinned after its token too: `P.machine.describeFramesPerReq`.
+//! F1.7 Describe (§04-prepare), the ▶ path: the describe stage run through `run_stages::drive_walk`, so the row's
+//! `VISION_TASK` dial is exercised end to end with a stub ffmpeg and a fake LLM.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -25,19 +15,14 @@ use naivepost::run::{self, Subprocesses};
 use naivepost::run_stages;
 use naivepost::settings::{self, Conf, Paths};
 
-/// The lane of every scene here: the stem of the footage row's name, which is what names `events.tsv`,
-/// `state.txt` and `.llmframes/` (§F1.3 stores under the lane).
+/// The stem of the footage row's name, which names `events.tsv`, `state.txt` and `.llmframes/`.
 const LANE: &str = "lecture";
 
-/// The env and the working folder belong to the PROCESS and cargo runs these tests as threads, so the
-/// tests that move them take them one at a time and put them back before asserting.
+/// Env and working folder belong to the process, so tests that move them take turns.
 static ENV: Mutex<()> = Mutex::new(());
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-/// The §3.2 answer for a batch of ANY size: a `record_event` for every frame of it, then a
-/// `set_state`, then `finish` — copied from `tests/suite/describe_call.rs`, where it is explained: the last
-/// chunk of nine frames at four a call is a batch of ONE, and an answer written for four would report
-/// that chunk as incomplete for a reason unrelated to what is being checked.
+/// The §3.2 answer for a batch of any size (the last chunk of nine at four a call is a batch of one).
 fn events_answer(frames: usize) -> String {
     let mut calls = String::new();
     for frame in 1..=frames {
@@ -52,10 +37,7 @@ fn events_answer(frames: usize) -> String {
     format!("{{\"choices\":[{{\"message\":{{\"content\":\"\",\"tool_calls\":[{calls}]}}}}]}}")
 }
 
-/// One scene: a session whose project holds the given sources, frames planted on disk (and optionally
-/// pre-scaled copies), a settings folder whose conf names this scene's stub ffmpeg and this scene's
-/// fake LLM, and the recorded ffmpeg calls.
-/// Describe's heartbeat: the scenes plant one frame per heartbeat, so every planted frame is one describe sends.
+/// One frame planted per heartbeat, so every planted frame is one describe sends.
 const HEARTBEAT: f64 = naivepost::text_gate::HEARTBEAT_S;
 
 struct Scene {
@@ -65,16 +47,13 @@ struct Scene {
 }
 
 impl Scene {
-    /// Frames at `interval` seconds apart, starting at the epoch `clock::frame_name` names from, so
-    /// `describe::frames_on_disk` reads them back as 0.0, interval, 2·interval… Nothing is pre-scaled:
-    /// the copies are the program's job, which is most of what these tests check.
+    /// Frames `interval` apart from the epoch `clock::frame_name` names from; nothing is pre-scaled.
     fn new(interval: f64, frames: usize, llm_url: &str) -> Scene {
         let seconds: Vec<f64> = (0..frames).map(|index| index as f64 * interval).collect();
         Scene::planted(interval, &seconds, llm_url)
     }
 
-    /// The same, with the exact seconds to plant — for an every-frame folder, whose spacing at the 250 ms
-    /// grid is itself the thing S0 reads.
+    /// The same with exact seconds, for an every-frame folder whose spacing S0 reads.
     fn planted(_interval: f64, seconds: &[f64], llm_url: &str) -> Scene {
         let root = temp_dir_tagged(&format!(
             "f17-run-{}",
@@ -116,13 +95,12 @@ impl Scene {
             std::fs::write(frames_dir.join(format!("{}.jpg", frame_name(*at))), b"jpeg")
                 .expect("the frame");
         }
-        // F1.6's marker, so a walk that reaches the frames stage skips them rather than
-        // failing over placeholder bytes: describe's own work is what these tests watch.
+        // F1.6's marker, so the frames stage skips the placeholder frames.
         std::fs::write(tree.frames_marker(LANE), "0.25|1.0\n").expect("the marker");
         Scene { root, tools, tree }
     }
 
-    /// Add a second, non-footage source: the microphone heard alongside the video (S1's log line).
+    /// A second, non-footage source: the microphone heard alongside the video (S1's log line).
     fn with_audio(&mut self, name: &str) {
         let mut project = self.project();
         project.sources.push(Source {
@@ -139,7 +117,7 @@ impl Scene {
         naivepost::project::save(&project, self.tree.dir()).expect("the session saves");
     }
 
-    /// Pre-write one chunk's first row: §S2's resume marker, exactly as a stopped run left it.
+    /// §S2's resume marker, one chunk's first row as a stopped run left it.
     fn seed_event_row(&self, at: f64, text: &str) {
         std::fs::create_dir_all(self.tree.describe_dir(LANE)).expect("the describe folder");
         std::fs::write(
@@ -153,7 +131,6 @@ impl Scene {
         naivepost::project::load(self.tree.dir()).expect("the session")
     }
 
-    /// Point the process at this scene exactly as the app resolves both.
     fn enter(&self) {
         std::env::set_var("XDG_CONFIG_HOME", self.root.join("cfg"));
         std::env::set_var("XDG_DATA_HOME", self.root.join("data"));
@@ -166,7 +143,6 @@ impl Scene {
         std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("back to the crate folder");
     }
 
-    /// The describe stage only, planned from the project file the way ▶ plans it.
     fn stages(&self) -> Vec<run_stages::Stage> {
         run_stages::plan(run::Step::Prepare, &self.project())
             .into_iter()
@@ -174,7 +150,7 @@ impl Scene {
             .collect()
     }
 
-    /// Walk it. Returns the drive's answer and every line the walk logged, oldest first.
+    /// The drive's answer and every line the walk logged, oldest first.
     fn walk(&self) -> (run_stages::Drive, Vec<String>) {
         let mut queue = naivepost::runqueue::Queue::new();
         let mut procs = Subprocesses::default();
@@ -193,7 +169,6 @@ impl Scene {
         (drive, log)
     }
 
-    /// Every ffmpeg call the stub was asked to make, oldest first, one argv per line.
     fn calls(&self) -> Vec<String> {
         std::fs::read_to_string(self.tools.join("argv.log"))
             .unwrap_or_default()
@@ -202,7 +177,7 @@ impl Scene {
             .collect()
     }
 
-    /// The scaled copies on disk, sorted by name (which is sorted by second).
+    /// Sorted by name, which is sorted by second.
     fn copies(&self) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(self.tree.llm_frames_dir(LANE))
             .map(|entries| {
@@ -234,7 +209,6 @@ impl Scene {
     }
 }
 
-/// Seconds as `textfmt` spells them in a row, so an assertion compares spellings rather than guessing.
 fn fmt(secs: f64) -> String {
     naivepost::textfmt::event_row(secs, secs, "x")
         .split('\t')
@@ -243,7 +217,6 @@ fn fmt(secs: f64) -> String {
         .to_string()
 }
 
-/// Walk a scene under the one guard the env needs, and hand back what the walk came to.
 fn walk(scene: &Scene) -> (run_stages::Drive, Vec<String>) {
     let _guard = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     scene.enter();
@@ -252,19 +225,13 @@ fn walk(scene: &Scene) -> (run_stages::Drive, Vec<String>) {
     outcome
 }
 
-/// The stub tools, copied in shape from `tests/suite/f1_6_frames_run.rs`: `ffprobe` answers a duration, and
-/// `ffmpeg` logs every argv and writes the file its argv names. Here the output is the LAST argument
-/// (the scaling leg ends with the output directory and ffmpeg builds the file name from the input),
-/// so the stub writes beside that directory under the input's own name — a stub that only succeeded
-/// would let a pass that wrote no copies look like work.
+/// `ffprobe` answers a duration; `ffmpeg` logs its argv and writes the file it names, so no copies means no work.
 fn stubs(tag: &str) -> PathBuf {
     let dir = temp_dir_tagged(&format!("np-f17-tools-{tag}"));
     let probe = dir.join("ffprobe");
     common::write_script(&probe, "#!/bin/sh\necho \"20.0\"\n").expect("the probe stub");
     let script = dir.join("ffmpeg.sh");
-    // Log the argv, then write the FILE the argv names: an output ending in `.jpg` is written as given
-    // (that is the spelling the scaling leg now uses), anything else is the directory the copy goes into,
-    // named after the `-i` file. `[ -f ... ]` makes the stub fail loudly if the path is nonsense.
+    // An output ending in `.jpg` is written as given, anything else is the directory named after the `-i` file.
     common::write_script(
         &script,
         format!(
@@ -288,10 +255,7 @@ fn stubs(tag: &str) -> PathBuf {
     dir
 }
 
-// ---- S1 ---------------------------------------------------------------------
-
-/// S1: every frame that goes is scaled ONCE into `.llmframes/`, at 896 wide, and the stored frames are
-/// left alone. P.machine.describeFrameWidth
+/// P.machine.describeFrameWidth
 #[test]
 fn f1_7_s1_the_frames_are_scaled_once_into_llmframes() {
     let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
@@ -326,7 +290,6 @@ fn f1_7_s1_the_frames_are_scaled_once_into_llmframes() {
         "one ffmpeg per scaled frame: {calls:?}"
     );
     assert_eq!(describe::FRAME_WIDTH, 896, "P.machine.describeFrameWidth");
-    // The kept frames keep their own size: no extraction ever scales, only the copies do.
     assert!(
         !calls
             .iter()
@@ -336,8 +299,6 @@ fn f1_7_s1_the_frames_are_scaled_once_into_llmframes() {
     fake.wait_for(1);
 }
 
-/// S1 + S2 together: a second walk over the same folder scales nothing again and asks nothing again —
-/// the copies and the rows are both resume markers.
 #[test]
 fn f1_7_s1_a_second_walk_scales_nothing_again() {
     let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
@@ -364,14 +325,10 @@ fn f1_7_s1_a_second_walk_scales_nothing_again() {
     );
 }
 
-// ---- S0 ---------------------------------------------------------------------
-
-/// S0: a folder extracted frame-by-frame is refused, in words, and costs no request. The row is NOT
-/// fatal either: §Failure-is-specific keeps the run going with the sources that can be described.
+/// Not fatal either: §Failure-is-specific keeps the run going with the sources that can be described.
 #[test]
 fn f1_7_s0_an_every_frame_folder_is_refused_and_costs_no_request() {
-    // Spacing finer than the 250 ms grid (the video's own frames, 1/30 s apart) is what an unthinned extraction
-    // looks like; a folder ON the grid is the normal one and is described.
+    // Spacing finer than the 250 ms grid (1/30 s apart) is an unthinned extraction.
     let seconds: Vec<f64> = (0..90).map(|index| index as f64 / 30.0).collect();
     let fake = common::Fake::start(vec![events_answer(12)]);
     let scene = Scene::planted(0.25, &seconds, &fake.url());
@@ -398,16 +355,11 @@ fn f1_7_s0_an_every_frame_folder_is_refused_and_costs_no_request() {
     );
 }
 
-/// S1's other refusal, and the reason the scaling leg runs BEFORE any request: a frame F1.6 never
-/// extracted stops the pass naming that picture, rather than a chunk being stamped with no image beside
-/// it. The seconds come from the grid the marker says was used, so a hole in the folder is an error and
-/// not a short batch.
+/// The scaling leg runs before any request; the seconds come from the marker's grid, so a hole is an error.
 #[test]
 fn f1_7_s1_a_frame_that_was_never_extracted_names_itself() {
     let fake = common::Fake::start(vec![events_answer(1)]);
     let scene = Scene::new(HEARTBEAT, 4, &fake.url());
-    // Remove one STORED frame before anything runs: the leg must refuse that second by name rather than
-    // scale three of four and stamp a batch whose pictures do not all exist.
     let gone = scene
         .tree
         .frames_dir(LANE)
@@ -423,8 +375,6 @@ fn f1_7_s1_a_frame_that_was_never_extracted_names_itself() {
         0,
         "and nothing is asked of the model first: {log:?}"
     );
-    // A frame F1.6 never extracted is refused by name, before any request: the seconds come from the
-    // grid the marker says was used, so a picture missing from the folder is an error, not a short batch.
     assert!(
         log.iter()
             .any(|line| line.contains("no scaled frame") && line.contains("00-00-40.000")),
@@ -432,15 +382,13 @@ fn f1_7_s1_a_frame_that_was_never_extracted_names_itself() {
     );
 }
 
-/// S1: each recording heard alongside the video is logged with the offset its words sit at, BEFORE any
-/// request — the words are what the descriptions are built from.
 #[test]
 fn f1_7_s1_an_alongside_recording_is_logged_with_its_offset() {
     let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
     let mut scene = Scene::new(HEARTBEAT, 4, &fake.url());
     scene.with_audio("mic.wav");
     let (_drive, log) = walk(&scene);
-    // The video starts at second nought, so the mic's placement IS its offset.
+    // The video starts at second nought, so the mic's placement is its offset.
     let project = scene.project();
     let names: Vec<&str> = project
         .sources
@@ -457,10 +405,6 @@ fn f1_7_s1_an_alongside_recording_is_logged_with_its_offset() {
     fake.wait_for(1);
 }
 
-// ---- S5 / S6 ----------------------------------------------------------------
-
-/// S5's answer through S6's files: one `events.tsv` row per frame in §6's three-field shape, covering
-/// the grid in order, plus the STATE the model set — and the request carried four pictures.
 #[test]
 fn f1_7_s5_and_s6_the_answer_lands_as_one_row_per_frame_plus_the_state() {
     let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
@@ -469,8 +413,7 @@ fn f1_7_s5_and_s6_the_answer_lands_as_one_row_per_frame_plus_the_state() {
     let asks = fake.wait_for(1);
     assert_eq!(asks.len(), 1, "four frames fit one call: {log:?}");
     let sent: serde_json::Value = serde_json::from_str(&asks[0].body).expect("a JSON body");
-    // The pictures ride on the USER turn; §8's assembled house rules now lead as their own system message,
-    // so picking "the first message" here would read the system turn and count no pictures at all.
+    // The pictures ride on the user turn; §8's house rules lead as their own system message.
     let parts = sent["messages"][1]["content"]
         .as_array()
         .expect("the user parts");
@@ -513,26 +456,21 @@ fn f1_7_s5_and_s6_the_answer_lands_as_one_row_per_frame_plus_the_state() {
     );
 }
 
-// ---- S2 ---------------------------------------------------------------------
-
-/// S2: a chunk whose start already has a row is not asked again — the rows say what was answered, and
-/// paying a request to reproduce work that is on disk would be the resume rule backwards.
 #[test]
 fn f1_7_s2_a_chunk_already_in_events_tsv_is_not_asked_again() {
     let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
     let scene = Scene::new(HEARTBEAT, 8, &fake.url());
-    // Eight frames at four a call is two chunks; the first one's START is what marks it answered.
+    // Eight frames at four a call is two chunks; the first one's start marks it answered.
     scene.seed_event_row(0.0, "answered by an earlier run");
     let (_drive, log) = walk(&scene);
     let asks = fake.wait_for(1);
     assert_eq!(asks.len(), 1, "only the second chunk was asked: {log:?}");
-    // F1.7 S7: the resumed chunk is not said (a line a chunk filled the log of a resumed Prepare, 2026-11-20).
+    // F1.7 S7: the resumed chunk is not said.
     assert!(
         !log.iter()
             .any(|line| line.contains("answered from the cache")),
         "the resumed chunk logs no line: {log:?}"
     );
-    // The rows the earlier run wrote survive: a resume appends, it does not rewrite history.
     assert!(
         scene.events().contains("answered by an earlier run"),
         "the existing rows are kept: {}",
@@ -540,9 +478,7 @@ fn f1_7_s2_a_chunk_already_in_events_tsv_is_not_asked_again() {
     );
 }
 
-// ---- S7 ---------------------------------------------------------------------
-
-/// S7: the pass closes with its chunk count, live. Nine frames at four a call is three chunks.
+/// Nine frames at four a call is three chunks.
 #[test]
 fn f1_7_s7_the_pass_ends_with_its_chunk_count() {
     let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
@@ -555,12 +491,10 @@ fn f1_7_s7_the_pass_ends_with_its_chunk_count() {
         .filter(|line| line.starts_with(">>> ["))
         .collect();
     let last = said.last().copied().unwrap_or_default();
-    // Every chunk answered live, so §S7's plain spelling -- the cached variant is S4's test below.
     assert!(
         !last.contains("event log complete"),
         "S7: a recording that went well says nothing at its end: {log:?}"
     );
-    // The bound the chunk count came from, spelled out after its token: four frames a call.
     assert_eq!(
         crate::common::params::find("P.machine.describeFramesPerReq")
             .expect("the row is catalogued")
@@ -570,16 +504,14 @@ fn f1_7_s7_the_pass_ends_with_its_chunk_count() {
     );
 }
 
-/// S4: the second walk over the same folder pays nothing — the cache is keyed on the whole content
-/// including the images, so an unchanged chunk is free and says so.
+/// The cache is keyed on the whole content including the images.
 #[test]
 fn f1_7_s4_an_unchanged_run_answers_from_the_cache() {
     let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
     let scene = Scene::new(HEARTBEAT, 4, &fake.url());
     let (_first, _) = walk(&scene);
     fake.wait_for(1);
-    // Wipe the ANSWER files so the second walk cannot lean on S2's row-resume: what remains is the
-    // request cache, which is the thing S4 is about.
+    // Wipe the answer files so only the request cache (S4) can answer, not S2's row-resume.
     let _ = std::fs::remove_file(scene.tree.events_tsv(LANE));
     let _ = std::fs::remove_file(scene.tree.describe_state(LANE));
     let (_second, log) = walk(&scene);
@@ -593,10 +525,8 @@ fn f1_7_s4_an_unchanged_run_answers_from_the_cache() {
             .any(|line| line.contains("answered from the cache")),
         "and logged no line for it (F1.7 S7): {log:?}"
     );
-    // The rows are BACK: the replay wrote one per frame while the wire stayed silent, each in the model's own
-    // words. §6's forced line stands only where the first frame has none (`events_rows`); a cached answer that
-    // names that frame keeps its reading. A cold replay once came back one row short, `write_batch` refused to
-    // write half an answer, and a cached chunk cost nothing AND wrote nothing while the pass closed "event log complete".
+    // The replay wrote one row per frame in the model's words while the wire stayed silent; §6's forced line
+    // stands only where the first frame has none (`events_rows`).
     let rows = scene.event_rows();
     assert_eq!(
         rows.len(),
@@ -607,7 +537,6 @@ fn f1_7_s4_an_unchanged_run_answers_from_the_cache() {
         rows[0].ends_with("frame 1 of the take"),
         "the cold replay opens on the model's own reading of its first frame: {rows:?}"
     );
-    // The replay brings the running state back with the events: the cached answer holds the set_state call too.
     assert_eq!(
         scene.state().trim(),
         "mid-lecture, board half full",

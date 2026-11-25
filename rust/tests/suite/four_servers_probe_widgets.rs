@@ -1,16 +1,5 @@
-//! §02-services#1-the-servers, through the real Test buttons.
-//!
-//! `four_servers_wire.rs` puts a socket on the wire and asserts what a fake server saw. This file
-//! closes the last gap: a real click on a real row's Test button, with a real server answering on
-//! the loopback address typed into that row's box. The provider is
-//! [`naivepost::settings_probe::live_provider`] — the one a real session runs on — not a canned
-//! answer, so the click travels the whole route: typed box → endpoint → `server_leg` → socket →
-//! `checks` verdict → badge tooltip → both logs.
-//!
-//! Only the three HTTP rows can take a live answer (the ffmpeg, firefox, TTS and per-model rows
-//! probe a binary or a box that names no port), so this checks `llm`, `audio` and `sd`. Each gets
-//! its OWN fake server, because a live probe reads the address in the box: pointing three rows at
-//! one listener would prove only that the last-typed address works.
+//! §02-services#1-the-servers through real Test clicks: the llm, audio and sd rows each ask their own loopback
+//! fake, so each row is proven to dial the address typed in its own box.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -20,8 +9,7 @@ use common::{fixture_dir, settle};
 use naivepost::settings_probe;
 use naivepost::ui;
 
-/// One running GTK application for this test binary: the three checks share it for the same
-/// reason `tests/suite/settings_widgets.rs` shares one — GTK's main loop may only be started once.
+/// One GTK application for the three checks: GTK's main loop may only be started once.
 fn round() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -35,9 +23,6 @@ fn round() {
             window.present();
             settle();
 
-            // The live provider, exactly as a real session installs it: every row's probe goes out
-            // over HTTP to the address in that row's box. A conf with a model id goes down first, because
-            // the dialog seeds its Model box from the file and §5 refuses a completion with no id to ask.
             install_conf();
             ui::open_settings(&window, settings_probe::live_provider());
             assert!(ui::dialog_open(&window), "the settings dialog is open");
@@ -58,8 +43,7 @@ static RAN_LLM: AtomicBool = AtomicBool::new(false);
 static RAN_AUDIO: AtomicBool = AtomicBool::new(false);
 static RAN_SD: AtomicBool = AtomicBool::new(false);
 
-/// Install a conf with a model id BEFORE the dialog opens, so the box the dialog seeds from it is not
-/// empty: §5 refuses a completion when there is no id to ask for. See [`round`]'s ordering.
+/// Before the dialog opens, so the Model box it seeds is not empty (§5 refuses a completion with no id).
 fn install_conf() {
     let root = std::env::temp_dir().join(format!("np-s21-conf-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("a config folder");
@@ -82,14 +66,7 @@ fn type_and_test(window: &adw::ApplicationWindow, key: &str, url: &str) {
     settle();
 }
 
-/// S21: a Test press on the LLM row asks the typed address over the wire and badges the verdict.
-///
-/// §5 changed WHAT this row asks: one completion (`max_tokens` 16, thinking off) rather than
-/// `GET /v1/models`, because a server that lists a model and then answers nothing is exactly what the row
-/// has to catch ([`checks::LIST_MODELS_LLM_USES`] keeps the listing for "Fetch models" and sd.cpp's
-/// fallback alone). So the fake serves both routes — the completion is what the row asks, the catalogue
-/// what backs "Fetch models", which the next check presses. The proof it really telephoned the typed
-/// address is unchanged in shape: the path the request arrived at.
+/// S21: the LLM row's Test sends one completion to the typed address (§5); the listing backs "Fetch models".
 fn check_llm_row_answers_live(window: &adw::ApplicationWindow) {
     let server = common::Fake::routes(&[
         (
@@ -102,9 +79,7 @@ fn check_llm_row_answers_live(window: &adw::ApplicationWindow) {
         ),
     ]);
 
-    // The address goes in the SERVER box and the Model box keeps its id (§5: "a model row's box holds a model
-    // id, never an address"): the Model row's Test asks the typed Server box. This test had typed the URL into
-    // the Model box, which is what sent a real model id out as a host ("invalid uri character").
+    // The address goes in the Server box; the Model box holds a model id, never an address (§5).
     ui::entry(window, "server")
         .expect("the Writing section has its Server box")
         .set_text(&server.url());
@@ -113,9 +88,6 @@ fn check_llm_row_answers_live(window: &adw::ApplicationWindow) {
         .emit_clicked();
     settle();
 
-    // The completion is what this row asks now (§5), so the first thing to arrive must be that request.
-    // A refusal with nothing on the wire means the Model box was empty, and the badge line below would then
-    // be the only clue — so say which it was here.
     let asked = server.paths(1);
     assert_eq!(
         asked,
@@ -139,8 +111,7 @@ fn check_llm_row_answers_live(window: &adw::ApplicationWindow) {
         verdict.contains("answered"),
         "the tooltip is the verdict and says it answered, got {verdict:?}"
     );
-    // §03 §5: mirrored into the main log as "settings: …". The row's name in that line is "LLM",
-    // not the widget key, so the check is on the prefix and the verdict's own word.
+    // §03 §5: mirrored into the main log as "settings: …", named "LLM" rather than by widget key.
     let logged = ui::window_logs().last().cloned().unwrap_or_default();
     assert!(
         logged.starts_with("settings:") && logged.contains("answered"),
@@ -154,9 +125,7 @@ fn check_audio_row_needs_health_and_catalogue(window: &adw::ApplicationWindow) {
         ("/health", r#"{"status":"ok"}"#),
         (
             "/v1/models",
-            // The family spelling `checks::tts_endpoint_verdict` recognises is `index_tts2` (underscore).
-            // A hyphen in the listing would read as "serves both -- none of them can clone a voice", so
-            // this is the catalogue as audio.cpp really answers it.
+            // The family is `index_tts2` (underscore), as audio.cpp answers; a hyphen would read as no cloning.
             r#"{"data":[{"id":"qwen3-asr","family":"nemotron","task":"asr"},{"id":"index-tts2","family":"index_tts2","task":"clon"}]}"#,
         ),
     ]);
@@ -187,8 +156,7 @@ fn check_audio_row_needs_health_and_catalogue(window: &adw::ApplicationWindow) {
     );
 }
 
-/// S23: the sd row asks sd-server's OWN capabilities endpoint, and an address that answers
-/// nothing is called unreachable rather than quietly skipped.
+/// S23: the sd row asks sd-server's own capabilities endpoint, and a dead address is called unreachable.
 fn check_sd_row_asks_capabilities(window: &adw::ApplicationWindow) {
     let server = common::Fake::routes(&[(
         "/sdcpp/v1/capabilities",
@@ -216,8 +184,6 @@ fn check_sd_row_asks_capabilities(window: &adw::ApplicationWindow) {
         badge.tooltip_text()
     );
 
-    // And the same press against a dead address fails with §5's "not reachable" story rather than
-    // a silent pass: nothing is listening, so both probes fail and the row says so.
     let dead = { "http://127.0.0.1:1".to_string() };
     type_and_test(window, "sd", &dead);
     let badge = ui::badge(window, "sd").expect("the sd row still has its badge");

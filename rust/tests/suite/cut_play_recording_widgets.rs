@@ -1,13 +1,5 @@
-//! F2.1 — Play the recording (▶) through the widgets.
-//!
-//! The Cut page's ▶ decides nothing: it calls [`naivepost::ui::press_play_recording`], which forwards
-//! to [`naivepost::preview::press_recording`] and paints what comes back (spec/00-principles.md §5).
-//! `tests/suite/cut_play_recording.rs` proves the rules; this proves the wire — that a real click on a real
-//! named button moves the same `Player` state and puts the same sentence on the status line.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: the checks mutate process-shared
-//! thread-locals (the preview player and the window log), so they must not run beside anything else in
-//! this binary. Same arrangement as `tests/suite/add_sources_widgets.rs`.
+//! F2.1 — Play the recording (▶) through the widgets: a real click on the named button moves the same `Player`
+//! state as [`naivepost::preview::press_recording`]. One `#[test]`: the checks share thread-local state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -40,8 +32,7 @@ fn window_round() {
     });
 }
 
-/// A window sitting on the Cut page. Built fresh per check so one check's player state cannot leak
-/// into another's assertions; the newest window is the one every accessor reads.
+/// Built fresh per check so one check's player state cannot leak into another's.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     assert!(
@@ -63,7 +54,6 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// The Cut page carries its own ▶ (§F2.1), labelled and tooled with the spec's own words.
 fn check_button_exists_with_the_specs_tooltip(app: &adw::Application) {
     let window = cut_window(app);
     let button =
@@ -84,14 +74,10 @@ fn check_button_exists_with_the_specs_tooltip(app: &adw::Application) {
     window.close();
 }
 
-/// The button is not just in the tree — it is laid out and mapped where the page shows it. Measured
-/// rather than eyeballed: a widget that exists but collapses to 0x0, or never gets allocated because
-/// its page was left unmapped, would pass a `find_widget_by_name` check and still be invisible to the
-/// person using the app. These are the numbers "nothing is empty, overlapping or cut off" asks for.
+/// Laid out and mapped, measured: a widget at 0x0 or never allocated would pass `find_widget_by_name`.
 fn check_the_button_is_laid_out_on_the_page(app: &adw::Application) {
     let window = cut_window(app);
-    // Let GTK run its size-allocate cycle: `present()` alone does not lay children out until an
-    // iteration runs, so without this every measurement below would read 0.
+    // `present()` alone does not lay children out until an iteration runs.
     let context = glib::MainContext::default();
     while context.pending() {
         context.iteration(false);
@@ -154,10 +140,7 @@ fn check_s2_plays_from_the_red_line_through_the_click(app: &adw::Application) {
     window.close();
 }
 
-/// S1 through the click: leaving either ✂ preview switches to the recording and says so, and does not
-/// stop what was already running.
 fn check_s1_switches_back_to_the_recording_through_the_click(app: &adw::Application) {
-    // From the ✂ cut preview.
     let window = cut_window(app);
     ui::set_playhead(&window, 30.0);
     ui::set_preview_state(true, false, Transport::default());
@@ -179,10 +162,8 @@ fn check_s1_switches_back_to_the_recording_through_the_click(app: &adw::Applicat
     );
     window.close();
 
-    // From a running review: "already playing: carry on" -- the switch must not pause it.
     let reviewing = cut_window(app);
     ui::set_playhead(&reviewing, 30.0);
-    // The review is already running when ▶ is pressed -- §F2.1 S1's "already playing: carry on".
     ui::set_preview_state(
         false,
         true,
@@ -209,12 +190,9 @@ fn check_s1_switches_back_to_the_recording_through_the_click(app: &adw::Applicat
     reviewing.close();
 }
 
-/// Nothing filmed and no red line: the press refuses, changes nothing, and names why.
 fn check_nothing_filmed_refuses_through_the_click(app: &adw::Application) {
     let window = cut_window(app);
-    // The button's own callback passes `&[]` (no Recording model reaches it yet -- see
-    // `wire_play_recording`), so clicking is already the empty-runs case; the seam is driven with the
-    // same empty list to read the `Press` value back and pin which branch answered.
+    // The button's own callback passes `&[]`; the seam is driven with the same list to read the `Press` back.
     let refused = ui::press_play_recording(&window, &[]);
     assert_eq!(
         refused,
@@ -256,9 +234,5 @@ fn f2_1_s2_the_recording_button_plays_through_the_widget() {
         RAN_REFUSAL.load(Ordering::SeqCst),
         "the no-footage click check never ran"
     );
-    // S3's fold opening is NOT covered here on purpose: folds are lane state (`[f64; 2]` spans owned by
-    // the Cut page's model, F2.11's round) and no fold list is reachable from the window -- the
-    // button's callback holds only a Player. `preview::walk_fold` and its "unfolded m:ss -- ▶ ran
-    // into it" sentence are proven in tests/suite/cut_play_recording.rs against the logic, and wiring them
-    // needs the page's fold model, which is that round's work rather than a stub here.
+    // S3's fold opening is checked in cut_play_recording.rs: no fold list is reachable from the window.
 }

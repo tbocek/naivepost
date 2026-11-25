@@ -1,13 +1,6 @@
-//! F2.7 ✕ badges — the four places a ✕ appears on the Cut page, each fired through its own widget and each
-//! doing what `cut_verbs::badge_action` says it does.
-//!
-//! Every ✕ on this page now fires through ONE door (`ui::cut_verb_press::press_badge`), which forwards to
-//! the rule that already owns the thing being taken away. That routing is what this file pins: a cross that
-//! greys itself from a different question than its press asks is a lie, and a cross routed through a new
-//! dispatcher while the old seam's sentence changed underneath would break the fold rounds' own tests.
-//!
-//! One application, one `connect_activate`, one `#[test]`; process-shared state as in the other Cut-page
-//! widget rounds.
+//! F2.7: the four ✕ badges on the Cut page, each fired through its own widget and routed through one door
+//! (`cut_verb_press::press_badge`) to the rule that owns what it takes away.
+//! One application, one `#[test]`: process-shared state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -58,7 +51,6 @@ fn cut_window(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow {
     window
 }
 
-/// A named button inside this window's tree (the crosses are drawn into the row list, not the toolbar).
 fn button(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Button> {
     let content = window.content()?;
     find_named(content.upcast_ref(), name)?
@@ -80,8 +72,7 @@ fn find_named(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     None
 }
 
-/// The green bar's ✕: `scene-cross-<i>` sits on the scene's own camera row, drops exactly THAT scene, and
-/// one ↶ puts it back.
+/// `scene-cross-<i>` sits on the scene's own camera row; one ↶ puts the scene back.
 fn f2_7_badges_the_green_bar_cross_drops_that_scene(app: &adw::Application) {
     let seeded = Cut {
         segs: vec![footage(0.0, 30.0, 0), footage(40.0, 70.0, 0)],
@@ -100,7 +91,6 @@ fn f2_7_badges_the_green_bar_cross_drops_that_scene(app: &adw::Application) {
         Some(naivepost::cut_verbs::badge_action(naivepost::cut_verbs::Badge::GreenBar).to_string()),
         "the tooltip IS the badge's meaning, not a copy of it"
     );
-    // The second scene's ✕ belongs to the same row here (both segs are cam 0) and exists too.
     assert!(
         button(&window, "scene-cross-1").is_some(),
         "every footage scene gets one"
@@ -121,8 +111,7 @@ fn f2_7_badges_the_green_bar_cross_drops_that_scene(app: &adw::Application) {
         "the survivor is the OTHER scene"
     );
 
-    // ↶ takes it back: the ✕ spent one Undo step, not none and not two. Fired through the toolbar's own
-    // button, because that is the door a person presses.
+    // ↶ through the toolbar's own button: the ✕ spent exactly one Undo step.
     ui::line_step_button(&window, "undo-button")
         .expect("the toolbar drew its undo-button")
         .emit_by_name::<()>("clicked", &[]);
@@ -131,14 +120,10 @@ fn f2_7_badges_the_green_bar_cross_drops_that_scene(app: &adw::Application) {
     window.close();
 }
 
-/// The other three badges still do their own thing after being routed through the one badge door: the
-/// selection's ✕ clears and removes nothing, the effect's ✕ removes the record, the row's cross spends its
-/// fold rule, and each keeps the sentence its own round pinned.
+/// Routed through the one door, each keeps the sentence its own round pinned.
 fn f2_7_badges_each_other_cross_still_does_its_own_thing(app: &adw::Application) {
     let seeded = Cut {
-        // `clamp_effects_to_cut` runs after every verb that rewrites the segments — with nothing filmed under
-        // the line it would drop the effects as outside the cut. This check is about the ✕, so it gives them
-        // footage to live on.
+        // `clamp_effects_to_cut` drops effects with nothing filmed under them: footage for them to live on.
         segs: vec![footage(0.0, 60.0, 0)],
         fx: vec![Fx {
             kind: "zoom".to_string(),
@@ -151,7 +136,7 @@ fn f2_7_badges_each_other_cross_still_does_its_own_thing(app: &adw::Application)
     };
     let window = cut_window(app, &seeded);
 
-    // The selection's ✕: draws a band, presses the cross, and NOTHING was removed — clearing is not deleting.
+    // The selection's ✕ clears and removes nothing.
     ui::draw_selection(
         &window,
         naivepost::cut_select::Surface::Ruler,
@@ -172,17 +157,14 @@ fn f2_7_badges_each_other_cross_still_does_its_own_thing(app: &adw::Application)
         "clearing removed no footage"
     );
 
-    // The effect's ✕: the round one at its bar's right end on the band (2026-11-20), whose width rule (§A.9
-    // `effects.killMinPx`) decides whether it is there at all — a 12 s record is wide enough at the band's scale, so
-    // it is, and a click on it takes the record.
+    // The effect's ✕ at its bar's right end, there only when the bar is wide enough (§A.9 `effects.killMinPx`).
     common::click_effect_cross(&window, 0);
     assert_eq!(
         ui::window_preview::newest_review_cut().fx.len(),
         0,
         "the effect went"
     );
-    // And the ✕'s door (`remove_effect_at`) says so when the slot it was aimed at has already been spent —
-    // which is what a stale ✕ would otherwise hide.
+    // `remove_effect_at` says so when its slot is already spent.
     let said = ui::remove_effect_at(&window, usize::MAX);
     println!("EFFECT CROSS (spent slot): {said}");
     assert!(
@@ -206,9 +188,7 @@ fn f2_7_badges_each_other_cross_still_does_its_own_thing(app: &adw::Application)
     window.close();
 }
 
-/// A bar too narrow to carry a ✕ clear of its grips offers no LIVE one — the button is there but greyed, so
-/// the page shows the refusal instead of hiding the affordance, and it never dangles a kill target the press
-/// rule would refuse. Same threshold the effect ✕ uses.
+/// The button is there but greyed: the page shows the refusal rather than hiding it; same threshold as the effect ✕.
 fn f2_7_badges_a_narrow_bar_offers_no_live_cross(app: &adw::Application) {
     let seeded = Cut {
         // 0.5 s of footage: at the page's zoom that is far under `fx_band::KILL_MIN_PX`, so no live ✕ may show.
@@ -229,12 +209,10 @@ fn f2_7_badges_a_narrow_bar_offers_no_live_cross(app: &adw::Application) {
         !cross.is_sensitive(),
         "but it is greyed: no live kill on a 0.5 s bar"
     );
-    // Pressing a greyed button does nothing at all, which is the whole point of greying it: the door still
-    // answers (it is the rule that refuses, not the widget), and the scene stays where it was.
+    // The door still answers, since the rule refuses, not the widget; the scene stays.
     let said = cut_verb_press::press_badge(&window, naivepost::cut_verbs::Badge::GreenBar, 0);
     println!("NARROW PRESS: {said}");
     settle();
-    // The wide-scene case is the same rule answering the other way, checked where the bars are long.
     assert!(
         cut_verb_press::scene_cross_live(30.0),
         "a 30 s scene's bar does carry one"

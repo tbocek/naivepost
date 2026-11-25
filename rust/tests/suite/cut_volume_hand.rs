@@ -1,12 +1,5 @@
-//! F3.6 Volume by hand — `spec/06-effects.md` F3.6, steps S1–S5, with §A.6 of `spec/inventory/effects.md`.
-//!
-//! A volume is the one effect with no geometry, so every assertion here is a string or a number: where its seconds
-//! come from (S1), what the first record holds (S2), the form's five fields and the percent that is also a gain (S3),
-//! the 0.1 s floor and playbin's ceiling (S4), and the fact that it is heard rather than seen — including while the
-//! preview is paused (S5). Strings are compared whole, since a reworded refusal is a different refusal; floats go
-//! through a tolerance because `0.2` and `0.1` are not representable in binary, and every expected number below is
-//! derived from the rule it tests rather than read off a run. No widget and no display: `rust/src/ui/window.rs`
-//! renders only Prepare, so there is no 🔊 Volume button to press yet.
+//! F3.6 Volume by hand — 06-effects F3.6 S1–S5 with inventory/effects §A.6: no geometry, so every check is a string
+//! or a number; floats go through a tolerance as `0.2` and `0.1` are not exact in binary.
 
 use naivepost::cut::Fx;
 use naivepost::cut_hear;
@@ -19,7 +12,7 @@ use naivepost::tools;
 use crate::common;
 use common::assert_close;
 
-/// A volume over its own seconds. `gain` is what the file stores — a linear multiplier, not the form's percent.
+/// `gain` is what the file stores: a linear multiplier, not the form's percent.
 fn vol(gain: f64, t: f64, dur: f64, fade: f64) -> Fx {
     Fx {
         kind: "volume".into(),
@@ -32,7 +25,7 @@ fn vol(gain: f64, t: f64, dur: f64, fade: f64) -> Fx {
     }
 }
 
-/// The form as Apply would receive it: 200 % over four seconds with quarter-second ramps, i.e. what a press leaves.
+/// The form as Apply would receive it.
 fn form(percent: f64, dur: f64, trans: f64, tout: f64) -> fx_volume::Form {
     fx_volume::Form {
         t: 12.0,
@@ -44,22 +37,16 @@ fn form(percent: f64, dur: f64, trans: f64, tout: f64) -> fx_volume::Form {
     }
 }
 
-// --- S1: a band, a line, or neither -------------------------------------------------------------------------------
-
-/// S1 (`selection or line..+2 s → defaults gain 200 %, ramps 0.25 s · neither → "click a track or mark a stretch
-/// first — volume needs seconds to work on"`): the marked band wins, then the red line, then the refusal. The floor is
-/// [`cut_speed::MIN_MARKED_SECONDS`]'s, borrowed because it belongs to every effect's press; under it a band is a click
-/// that slipped and the line answers instead of refusing.
+/// S1: the marked band wins, then the red line, then the refusal; under [`cut_speed::MIN_MARKED_SECONDS`] a band
+/// is a click that slipped and the line answers.
 #[test]
 fn f3_6_s1_a_band_or_a_line_and_neither_refuses() {
     let band = fx_volume::press(Some((30.0, 47.5)), None);
     assert_eq!(band, Pressed::Stretched { t: 30.0, dur: 17.5 });
 
-    // A right-to-left drag is the same stretch, so the record never has to carry a negative length.
     assert_eq!(fx_volume::press(Some((47.5, 30.0)), None), band);
 
-    // The floor itself counts as a band. 0.2 is not representable in binary, so the width is built from the bound
-    // rather than written as `30.2 - 30.0`, which would be a hair under it and get thrown away.
+    // The floor itself counts as a band; `30.2 - 30.0` would be a hair under it.
     let (from, to) = (30.0, 30.0 + cut_speed::MIN_MARKED_SECONDS);
     assert_eq!(
         fx_volume::press(Some((from, to)), None),
@@ -69,15 +56,12 @@ fn f3_6_s1_a_band_or_a_line_and_neither_refuses() {
         }
     );
 
-    // Under the floor it is not a band: with a line the line answers …
     assert_eq!(
         fx_volume::press(Some((30.0, 30.1)), Some(12.0)),
         Pressed::LoudAtLine
     );
-    // … and without one there is nothing to be loud over.
     assert_eq!(fx_volume::press(Some((30.0, 30.1)), None), Pressed::Refused);
 
-    // Only a line: two seconds start where the red line is.
     assert_eq!(fx_volume::press(None, Some(12.0)), Pressed::LoudAtLine);
     assert_eq!(
         fx_volume::press(None, Some(0.0)),
@@ -85,8 +69,7 @@ fn f3_6_s1_a_band_or_a_line_and_neither_refuses() {
         "the first second is a line like any other"
     );
 
-    // Neither — the refusal whole, and this button's own sentence. §F3.1 lists one per button, so volume's must not
-    // be speed's with the noun swapped at print time; asserted apart or they would quietly become one string.
+    // Neither — this button's own sentence, not speed's with the noun swapped.
     assert_eq!(fx_volume::press(None, None), Pressed::Refused);
     assert_eq!(
         fx_volume::NO_SECONDS,
@@ -99,21 +82,17 @@ fn f3_6_s1_a_band_or_a_line_and_neither_refuses() {
     );
 }
 
-// --- S2: the first record ------------------------------------------------------------------------------------------
-
-/// S1/S2 (`defaults gain 200 %, ramps 0.25 s`): what lands before the form is touched — twice as loud over two
-/// seconds with quarter-second ramps, and nothing that would put a shape on the picture.
+/// S1/S2: before the form is touched, twice as loud over two seconds with quarter-second ramps, and no shape.
 #[test]
 fn f3_6_s2_the_first_record_is_twice_as_loud_with_quarter_second_ramps() {
-    // P.policy.effectDefaultSeconds ("stop/speed/volume/label 2") is where LINE_SECONDS comes from; §10 has no row of
-    // its own for the default gain, so that one is `effects.defaultGain` (see fx_volume::DEFAULT_GAIN).
+    // P.policy.effectDefaultSeconds ("stop/speed/volume/label 2"); §10 has no row for the gain: `effects.defaultGain`.
     assert_close("a line gives two seconds", fx_volume::LINE_SECONDS, 2.0);
     assert_close(
         "P.policy.effectDefaultFades: volume 0.25",
         fx_volume::FADE_SECONDS,
         0.25,
     );
-    // §A.6 "defaults gain 2" — twice as loud, the ask a too-quiet lav mic actually is.
+    // §A.6 "defaults gain 2"
     assert_close("effects.defaultGain", fx_volume::DEFAULT_GAIN, 2.0);
 
     let band = fx_volume::initial(Pressed::Stretched { t: 30.0, dur: 17.5 })
@@ -125,8 +104,7 @@ fn f3_6_s2_the_first_record_is_twice_as_loud_with_quarter_second_ramps() {
     assert_close("a ramp in", band.trans, 0.25);
     assert_close("a ramp out", band.tout, 0.25);
 
-    // The line branch: same record, starting at the second someone named. `initial` cannot know the playhead, so it
-    // leaves 0.0 for the thin page to replace; `initial_at_line` is the same rule with the line supplied.
+    // `initial` cannot know the playhead; `initial_at_line` is the same rule with the line supplied.
     let at = fx_volume::initial_at_line(12.0);
     assert_eq!(at.kind, "volume");
     assert_close("at the line", at.t, 12.0);
@@ -135,24 +113,20 @@ fn f3_6_s2_the_first_record_is_twice_as_loud_with_quarter_second_ramps() {
     assert_close("ramps", at.trans, 0.25);
     assert_close("both ways", at.tout, 0.25);
 
-    // No box: §A.6's "No box, no drag"; a volume rides the whole bed.
+    // §A.6's "No box, no drag"; a volume rides the whole bed.
     assert_eq!((at.cx, at.cy, at.hf, at.wf), (None, None, None, None));
     assert!(fx_record::rides_whole_bed(&at));
     // No curve chosen, so no `ease` key is written (§06#1: old files stay byte-identical).
     assert_eq!(at.ease, fx_record::LINEAR_EASE);
 
-    // The refusal places nothing.
     assert_eq!(fx_volume::initial(Pressed::Refused), None);
 }
 
-// --- S3: the form ---------------------------------------------------------------------------------------------------
-
-/// S3 (`Form "Volume a – b" · Volume % (0..1000) · Length (s) · Fade in ("0 is the hard step, \u{2026} audible as a
-/// click") · Fade out · Curve`): the title's two seconds, the five fields in §A.6's order, and the help that says why
-/// the top of the field is 1000 and why nought is allowed.
+/// S3: the title's two seconds, the five fields in §A.6's order, and the help saying why 1000 is the top and nought
+/// is allowed.
 #[test]
 fn f3_6_s3_the_form() {
-    // Asserted through tools::mm_ss rather than spelled: mm_ss pads, so the title reads `Volume 00:12 – 00:16`.
+    // mm_ss pads, so the title reads `Volume 00:12 – 00:16`.
     assert_eq!(
         fx_volume::form_title(12.0, 4.0),
         format!(
@@ -166,7 +140,6 @@ fn f3_6_s3_the_form() {
         "Volume 00:12 \u{2013} 00:16"
     );
 
-    // The order is the sentence §A.6 reads, and the percent is first because it is the only answer about the sound.
     assert_eq!(
         fx_volume::FORM_FIELDS,
         [
@@ -178,8 +151,7 @@ fn f3_6_s3_the_form() {
         ]
     );
 
-    // The 1000 in the tooltip IS playbin's ceiling: one sentence, not a number someone must keep agreeing with
-    // `P.eng.maxGain`. Read through max_percent() because a const cannot call fx_record::gain_ceiling().
+    // The tooltip's 1000 is playbin's ceiling, read through max_percent() as a const cannot call gain_ceiling().
     assert_close(
         "Volume % tops out at 1000",
         fx_volume::max_percent(),
@@ -195,7 +167,6 @@ fn f3_6_s3_the_form() {
         "the ceiling is stated where the field is filled in"
     );
 
-    // §A.6's fuller wording: 100 untouched, 50 half, 0 silent, and the same hiss clause at the end.
     assert_eq!(
         fx_volume::VOLUME_HELP_FULL,
         "how loud these seconds are played, against how they were recorded. 100 is untouched, 50 half as loud, 0 \
@@ -203,7 +174,6 @@ fn f3_6_s3_the_form() {
          brings its hiss up with it"
     );
 
-    // Fade in: nought is explained rather than forbidden, because the ramp exists precisely because a step is a click.
     assert_eq!(
         fx_volume::FADE_IN_HELP,
         "0 is the hard step, which on a big change is audible as a click"
@@ -213,17 +183,14 @@ fn f3_6_s3_the_form() {
         "how long it takes to come back to the recorded loudness at the end, on the same terms"
     );
 
-    // The curve list is §A.1's, owned by zoom: volume borrows it rather than keeping a copy that could drift — the
-    // borrowing happens at [`fx_zoom::curve_stored`], which is what `apply` calls, and is pinned in f3_6_s4 below.
+    // The curve list is §A.1's, owned by zoom and borrowed at [`fx_zoom::curve_stored`].
     assert_eq!(fx_zoom::CURVE_CHOICES, ["Linear"]);
 }
 
-/// S3 (`Volume %`): the field's percent and the file's linear gain are one number read two ways, so the round trip is
-/// exact at every value a person can type from the tooltip — and out of range it clamps instead of refusing.
+/// S3: the round trip is exact at every value the tooltip names, and out of range it clamps instead of refusing.
 #[test]
 fn f3_6_s3b_the_percent_and_the_gain_are_one_number() {
-    // (percent, gain): 100 is untouched and 1000 is playbin's ceiling, so both ends of the field are meanings, not
-    // merely numbers. 0.5 and 5.0 are exact in binary; 2.0/10.0 are whole.
+    // (percent, gain): 100 is untouched, 1000 is playbin's ceiling; 0.5 and 5.0 are exact in binary.
     let table = [
         (0.0, 0.0),
         (50.0, 0.5),
@@ -242,7 +209,6 @@ fn f3_6_s3b_the_percent_and_the_gain_are_one_number() {
             fx_volume::percent_of(gain),
             percent,
         );
-        // Round trip both directions, so neither reading is the inverse of a different rule.
         assert_close(
             &format!("{percent} % typed, stored and read back"),
             fx_volume::percent_of(fx_volume::gain_of_percent(percent)),
@@ -255,8 +221,7 @@ fn f3_6_s3b_the_percent_and_the_gain_are_one_number() {
         );
     }
 
-    // Outside the field: 1500 % means "as loud as this goes", not an error to explain. Clamped at both ends, and the
-    // ceiling is the same one cut_hear works in.
+    // 1500 % means "as loud as this goes": clamped at both ends, at the ceiling cut_hear works in.
     assert_close("nought is silence", fx_volume::gain_of_percent(-50.0), 0.0);
     assert_close(
         "the top of the field",
@@ -268,19 +233,14 @@ fn f3_6_s3b_the_percent_and_the_gain_are_one_number() {
         fx_volume::percent_of(100.0),
         1000.0,
     );
-    // The percent is what the field and the lane print, so it stays a whole number without decimals.
     let loud = vol(2.0, 12.0, 4.0, 0.25);
     assert_eq!(fx_volume::percent_label(&loud), "200%");
 }
 
-// --- S4: the floor, the ceiling and what the form is allowed to write ----------------------------------------------
-
-/// S3/S4 (`Length \u{2265} 0.1`, `Volume % 0..1000`, fades shared by clampFades, curve stored as zoom stores it):
-/// the record the form writes back — and nothing else on it.
+/// S3/S4: the record the form writes back, and nothing else on it.
 #[test]
 fn f3_6_s4_the_floor_and_the_ceiling() {
-    // effects.volumeMinSeconds: the floor is taken, one tenth under it is refused naming both numbers. 0.1 is not
-    // exactly representable either, so the accepted case is built from the constant rather than written as a literal.
+    // effects.volumeMinSeconds: 0.1 is not exact in binary, so the accepted case is built from the constant.
     assert_close("effects.volumeMinSeconds", fx_volume::MIN_SECONDS, 0.1);
     assert!(fx_volume::apply(&form(200.0, fx_volume::MIN_SECONDS, 0.25, 0.25)).is_ok());
     assert_eq!(
@@ -291,8 +251,7 @@ fn f3_6_s4_the_floor_and_the_ceiling() {
         )
     );
 
-    // The percent arrives as loudness and leaves as a factor; typed over the top it clamps at the ceiling instead of
-    // writing a gain cut_hear would have to clamp again.
+    // Typed over the top it clamps at the ceiling rather than writing a gain cut_hear would clamp again.
     assert_close(
         "500 % is five times",
         fx_volume::apply(&form(500.0, 4.0, 0.25, 0.25))
@@ -308,8 +267,7 @@ fn f3_6_s4_the_floor_and_the_ceiling() {
         cut_hear::MAX_GAIN,
     );
 
-    // Two quarter-second ramps over half a second do not fit, so §A.2's sharing decides: half the length each, i.e.
-    // (0.25, 0.25) of 0.5 — the fourth form reading that one function.
+    // Two quarter-second ramps over half a second do not fit: §A.2's sharing gives (0.25, 0.25).
     let shared = fx_volume::apply(&form(200.0, 0.5, 1.0, 1.0)).unwrap();
     assert_eq!((shared.trans, shared.tout), (0.25, 0.25));
     assert_eq!(
@@ -318,7 +276,7 @@ fn f3_6_s4_the_floor_and_the_ceiling() {
         "one clamp for every form"
     );
 
-    // The curve is §A.1's storage: Linear writes no `ease` key, a name this build does not know is kept verbatim.
+    // §A.1's storage: Linear writes no `ease` key, a name this build does not know is kept verbatim.
     assert_eq!(
         fx_volume::apply(&form(200.0, 4.0, 0.25, 0.25))
             .unwrap()
@@ -337,8 +295,7 @@ fn f3_6_s4_the_floor_and_the_ceiling() {
     };
     assert_eq!(fx_volume::apply(&glide).unwrap().ease, "Glide");
 
-    // A volume writes nothing else on the record: no words (§1's table marks `text` "–" for it), no file, no camera
-    // row.
+    // No words (§1's table marks `text` "–"), no file, no camera row.
     let fx = fx_volume::apply(&form(200.0, 4.0, 0.25, 0.25)).unwrap();
     assert_eq!((fx.text.as_str(), fx.src.as_str()), ("", ""));
     assert_eq!((fx.cx, fx.cy, fx.hf, fx.wf), (None, None, None, None));
@@ -351,22 +308,17 @@ fn f3_6_s4_the_floor_and_the_ceiling() {
     );
 }
 
-// --- S5: heard, not seen ----------------------------------------------------------------------------------------------
-
-/// S5 (`status "\u{2026} \u2014 the picture is untouched"`) + §A.6's `label the percentage`: what the page says
-/// afterwards, in the unit the form asked in.
+/// S5 + §A.6's `label the percentage`: what the page says afterwards, in the unit the form asked in.
 #[test]
 fn f3_6_s5b_the_status_says_the_picture_is_untouched() {
     let loud = vol(2.0, 12.0, 4.0, 0.25);
 
-    // The three verbs are §A.6's own readings of the field: nought is silence, under 100 % quieter, from 100 % up
-    // louder. A volume at exactly 100 % does nothing and is still meant as a raising of the voice.
+    // §A.6's readings: nought is silence, under 100 % quieter, from 100 % up louder.
     assert_eq!(fx_volume::verb(2.0), "louder");
     assert_eq!(fx_volume::verb(1.0), "louder");
     assert_eq!(fx_volume::verb(0.5), "quieter");
     assert_eq!(fx_volume::verb(0.0), "silent");
 
-    // Percent, not a factor: "200 % is a loudness and 2 is arithmetic homework".
     assert_eq!(fx_volume::percent_label(&loud), "200%");
     assert_eq!(fx_volume::percent_label(&vol(0.5, 12.0, 4.0, 0.25)), "50%");
     assert_eq!(fx_volume::percent_label(&vol(0.0, 12.0, 4.0, 0.25)), "0%");
@@ -377,8 +329,7 @@ fn f3_6_s5b_the_status_says_the_picture_is_untouched() {
         assert!(label.contains(part), "{label} is missing {part}");
     }
 
-    // The status whole, including §F3.6's em dash — and no `↶ Undo takes it back` tail, which belongs to speed's §A.3
-    // wording rather than to this flow's quote.
+    // Whole, with §F3.6's em dash and no `↶ Undo takes it back` tail (speed's §A.3 wording).
     assert_eq!(
         fx_volume::placed_status(&loud),
         format!("{label} \u{2014} the picture is untouched")
@@ -392,10 +343,7 @@ fn f3_6_s5b_the_status_says_the_picture_is_untouched() {
         "that suffix is §A.3's, not §F3.6's"
     );
 
-    // A silenced passage and a quiet one read as what they are; the lane and the status line are the same string, so
-    // one cannot promise a loudness the other denies.
+    // The lane and the status line are the same string, so one cannot promise a loudness the other denies.
     assert!(fx_volume::placed_status(&vol(0.0, 12.0, 4.0, 0.25)).contains("silent at 0%"));
     assert!(fx_volume::placed_status(&vol(0.5, 12.0, 4.0, 0.25)).contains("quieter at 50%"));
 }
-
-// --- §A.6: no box, no drag, and the whole bed ------------------------------------------------------------------------

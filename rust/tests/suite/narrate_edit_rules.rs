@@ -1,5 +1,4 @@
-//! F4.7's rules, tested as plain logic: no window, no widget, no dial. Each test names the step whose
-//! sentence or number it pins, so a reworded refusal fails here rather than in a screenshot.
+//! F4.7's rules as plain logic: no window, no widget, no dial.
 
 use naivepost::narrate_edit::{self as edit, MoveResult};
 use naivepost::narrate_screen;
@@ -20,8 +19,6 @@ fn line(s: f64, e: f64, at: f64, text: &str, emotion: &str, pos: &str) -> Entry 
     }
 }
 
-/// S1 (＋ beside the slider): the clip's ONLY entry, empty in every field, is the deliberate-silence
-/// marker, and it becomes the new line instead of a second row being laid beside it.
 #[test]
 fn f4_7_s1_silent_marker_becomes_the_line_instead_of_a_second_row() {
     let marker = vec![line(20.0, 30.0, 0.0, "", "", "")];
@@ -31,7 +28,7 @@ fn f4_7_s1_silent_marker_becomes_the_line_instead_of_a_second_row() {
         "the lone empty entry IS the marker"
     );
 
-    // A written sibling means the clip speaks: nothing here is a marker to promote.
+    // A written sibling means the clip speaks: no marker to promote.
     let with_words = vec![
         line(20.0, 30.0, 0.0, "", "", ""),
         line(20.0, 30.0, 4.0, "spoken", "calm", ""),
@@ -42,7 +39,6 @@ fn f4_7_s1_silent_marker_becomes_the_line_instead_of_a_second_row() {
         "two entries on the clip: no marker"
     );
 
-    // A written entry alone is a line, not a silence.
     let spoken = vec![line(20.0, 30.0, 0.0, "only words", "calm", "")];
     assert_eq!(
         edit::silent_marker_on(20.0, &spoken),
@@ -50,7 +46,7 @@ fn f4_7_s1_silent_marker_becomes_the_line_instead_of_a_second_row() {
         "a written entry is not a marker"
     );
 
-    // A tag or a delivery on an otherwise-empty entry makes it a caption/delivery, not a silence.
+    // A tag or a delivery on an empty entry makes it a caption or a delivery, not a silence.
     let tagged = vec![line(20.0, 30.0, 0.0, "", "", "top")];
     assert_eq!(
         edit::silent_marker_on(20.0, &tagged),
@@ -59,9 +55,7 @@ fn f4_7_s1_silent_marker_becomes_the_line_instead_of_a_second_row() {
     );
 }
 
-/// S1: the free press lands the line where the playhead stands, not at the clip's head (§F4.7 "a line
-/// here"). The clip only decides that there IS footage at this second and bounds where a line can still
-/// be heard — never in the clip's last second, the same bound §F4.7 states for a move.
+/// The clip bounds where a line can still be heard: never in its last second (§F4.7).
 #[test]
 fn f4_7_s1_a_free_press_lands_the_line_at_the_playhead_second() {
     let segs = [seg(20.0, 40.0)];
@@ -70,23 +64,18 @@ fn f4_7_s1_a_free_press_lands_the_line_at_the_playhead_second() {
         Ok(27.0),
         "the pressed second, not the clip's 20.0"
     );
-    // A press so late that only the clip's final second is left: the line cannot start there, so it
-    // starts a second earlier rather than outside the clip.
+    // Only the clip's final second left: the line starts a second earlier rather than outside the clip.
     assert_eq!(
         narrate_screen::add_at_playhead(39.8, &segs, &[]),
         Ok(39.0),
         "clamped to the clip's last usable second (e - 1)"
     );
-    // The clip's own start is still exactly itself — the clamp never pushes a line before the clip.
     assert_eq!(narrate_screen::add_at_playhead(20.0, &segs, &[]), Ok(20.0));
 }
 
-/// S5 (refit on entering the tab): the lines follow their clips and the counts are what the status
-/// sentence spells. `shell::refit` owns the arithmetic; this pins it against the cut's new numbers.
 #[test]
 fn f4_7_s5_refit_moves_the_held_lines_and_the_counts_match() {
-    // The cut moved clip A two seconds later; the line keeps its place against the VIDEO, so its
-    // clip-relative `at` is rebased by the same amount it lost at the front.
+    // Clip A moved two seconds later; the line keeps its place in the video, so its clip-relative `at` is rebased.
     let mut lines = vec![line(
         10.0,
         30.0,
@@ -108,7 +97,6 @@ fn f4_7_s5_refit_moves_the_held_lines_and_the_counts_match() {
         "and that is what the page says after doing it"
     );
 
-    // A line whose clip is gone stays put and is counted, never deleted.
     let mut stranded = vec![line(100.0, 110.0, 2.0, "orphan", "", "")];
     assert_eq!(naivepost::shell::refit(&moved_clips, &mut stranded), (0, 1));
     assert_eq!((stranded[0].s, stranded[0].at), (100.0, 2.0), "untouched");
@@ -119,12 +107,10 @@ fn f4_7_s5_refit_moves_the_held_lines_and_the_counts_match() {
     );
 }
 
-/// S1: the three ways ＋ refuses, each with its own sentence, checked in the flowchart's order.
 #[test]
 fn f4_7_s1_add_at_playhead_three_refusals_each_with_its_own_words() {
     let segs = [seg(0.0, 10.0), seg(10.0, 20.0)];
 
-    // Between clips: nothing to narrate.
     let gap = narrate_screen::add_at_playhead(25.0, &segs, &[]);
     assert_eq!(
         gap.err().as_deref(),
@@ -132,7 +118,6 @@ fn f4_7_s1_add_at_playhead_three_refusals_each_with_its_own_words() {
         "a playhead off every clip says so"
     );
 
-    // Within P.machine's near band of an existing line: jump to it instead of adding.
     let near = vec![line(0.0, 10.0, 2.0, "already here", "calm", "")];
     let too_close =
         narrate_screen::add_at_playhead(2.5, &segs, &near).expect_err("2.5 is within 1 s of 2.0");
@@ -143,9 +128,7 @@ fn f4_7_s1_add_at_playhead_three_refusals_each_with_its_own_words() {
         "the near-line refusal names where that line is: {too_close}"
     );
 
-    // Inside a speaking line: the estimate (chars / P.eng.speechCharsPerSecond 15 + the 0.2 s tail) is
-    // what bounds the line until its take exists — this one starts at 2.0 and runs to 4.8, so pressing
-    // at 4.5 lands under a voice that is still talking.
+    // The estimate (chars / 15 + 0.2 s tail) bounds a line until its take exists: 2.0 to 4.8, so 4.5 is under a voice.
     let speaking = vec![line(
         0.0,
         10.0,
@@ -166,7 +149,6 @@ fn f4_7_s1_add_at_playhead_three_refusals_each_with_its_own_words() {
     );
 }
 
-/// S2 (＋ on a row): half a second after a row's audio, a flat 1.2 s when there was none.
 #[test]
 fn f4_7_s2_add_below_waits_0_5_after_words_and_1_2_after_a_wordless_row() {
     let worded = line(0.0, 20.0, 8.0, "words", "calm", "");
@@ -191,7 +173,6 @@ fn f4_7_s2_add_below_waits_0_5_after_words_and_1_2_after_a_wordless_row() {
     );
 }
 
-/// S3 (time field): into another clip — the target's bounds are adopted and both seconds are said.
 #[test]
 fn f4_7_s3_move_into_another_clip_adopts_its_bounds_said_twice() {
     let entry = line(0.0, 10.0, 2.0, "a", "calm", "");
@@ -207,7 +188,6 @@ fn f4_7_s3_move_into_another_clip_adopts_its_bounds_said_twice() {
     );
 }
 
-/// S3: a second in the gap never moves the line, and the refusal recites all three numbers.
 #[test]
 fn f4_7_s3_a_gap_is_refused_and_written_back_to_where_it_was() {
     let entry = line(0.0, 10.0, 2.0, "a", "calm", "");
@@ -224,8 +204,7 @@ fn f4_7_s3_a_gap_is_refused_and_written_back_to_where_it_was() {
     );
 }
 
-/// S3: never in the clip's last second. The clamp keeps the line where it was rather than sliding it
-/// to the boundary, so a request inside the final second leaves the offset untouched.
+/// The clamp keeps the line where it was rather than sliding it to the boundary.
 #[test]
 fn f4_7_s3_a_move_never_lands_in_the_clips_last_second() {
     let entry = line(10.0, 20.0, 2.0, "a", "calm", "");
@@ -241,7 +220,6 @@ fn f4_7_s3_a_move_never_lands_in_the_clips_last_second() {
     );
 }
 
-/// S4 (🗑): only the clip's LAST line leaves a deliberate silence behind.
 #[test]
 fn f4_7_s4_only_a_clips_last_line_marks_it_deliberately_silent() {
     let a = line(0.0, 10.0, 1.0, "first", "calm", "");
@@ -264,8 +242,7 @@ fn f4_7_s4_only_a_clips_last_line_marks_it_deliberately_silent() {
     );
 }
 
-/// S4: the marker `narration.json`'s `silent` list takes, and the two answers that keep a delete
-/// after a delete from writing the same clip twice.
+/// The marker `narration.json`'s `silent` list takes, and the answers that stop a second delete writing it twice.
 #[test]
 fn f4_7_s4_emptied_clip_gives_the_silent_marker_bounds() {
     let dir = std::env::temp_dir().join(format!("np-f47-rules-{}.naivepost", std::process::id()));
@@ -307,32 +284,27 @@ fn f4_7_s4_emptied_clip_gives_the_silent_marker_bounds() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The file's own writer, called through a helper so the test reads as three states rather than setup.
 fn narration_default(tree: &naivepost::layout::Tree) {
     naivepost::narration::save(&Narration::default(), tree).expect("save the empty record");
 }
 
-/// S5 (↻): one more roll, and nothing else.
 #[test]
 fn f4_7_s5_reroll_increments_the_roll() {
     assert_eq!(edit::reroll(0), 1);
     assert_eq!(edit::reroll(2), 3);
 }
 
-/// S1 (＋ beside the slider, node J): "within 1 s of a line \u2192 jump to it". The second jumped to is the
-/// line's own start, and the window is `narrate.addNearSeconds` wide on either side of it.
+/// The near window is `narrate.addNearSeconds` either side of the line's own start (node J).
 #[test]
 fn f4_7_s1_the_playhead_jumps_to_the_line_that_already_starts_there() {
     let entries = vec![line(0.0, 10.0, 3.0, "spoken", "calm", "")];
-    // 3.6 is within the second: the answer is the LINE's start, not where the person pressed.
+    // The answer is the line's start, not where the person pressed.
     assert_eq!(
         narrate_screen::near_line_start(3.6, &entries),
         Some(3.0),
         "a press near a line answers that line's start, which is what the page moves the playhead to"
     );
-    // Exactly at it counts too — that is the case the sentence names.
     assert_eq!(narrate_screen::near_line_start(3.0, &entries), Some(3.0));
-    // Past the window there is nothing to jump to, and ＋ goes on to add or refuse normally.
     assert_eq!(
         narrate_screen::near_line_start(3.0 + narrate_screen::ADD_NEAR_SECONDS, &entries),
         None,
@@ -350,8 +322,7 @@ fn f4_7_s1_the_playhead_jumps_to_the_line_that_already_starts_there() {
     );
 }
 
-/// S6 (text box): `[tag] words` — a placement clears the emotion, an emptied box keeps it, and `@N`
-/// carries the second the line should move to.
+/// `[tag] words`: an emptied box keeps the emotion, and `@N` carries the second the line moves to.
 #[test]
 fn f4_7_s6_a_placement_tag_clears_the_emotion() {
     let caption = edit::parsed_text("[top] hello", "angry");
@@ -389,7 +360,7 @@ fn f4_7_s6_a_placement_tag_clears_the_emotion() {
     assert_eq!(moved.words, "hi");
 }
 
-/// S3/S4: the field's face reads back. `m:ss.s`, or a bare number of seconds; junk is no time at all.
+/// `m:ss.s`, or a bare number of seconds; junk is no time at all.
 #[test]
 fn f4_7_s4_parse_clock_reads_the_field_face_back() {
     assert_eq!(edit::parse_clock("1:30.5"), Some(90.5));

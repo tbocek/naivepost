@@ -1,11 +1,5 @@
-// F3.4 Text (caption) by hand — the wire: a click on ❝ Text arms the gesture, the preview's ONE button-1 drag
-// routes to F3.4 while armed, the "Text at m:ss" form draws its five fields in `fx_text::FORM_FIELDS`' order,
-// and the typed words put ONE record on the cut (F3.8 S5: no Apply, the answer lands after the pause) that one ↶
-// takes back.
-//
-// `naivepost::fx_text` holds the rules (proven by tests/suite/cut_text_caption.rs, which this file does not touch);
-// this proves the Cut page can actually reach them. Every expected string is compared against the module's own
-// constant — no sentence retyped here.
+//! F3.4 Text (caption) by hand through the widgets: ❝ Text arms, the preview's one drag routes to F3.4, the form
+//! draws `fx_text::FORM_FIELDS` in order, and the typed words put one record on the cut that one ↶ takes back.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -36,20 +30,17 @@ static RAN_FLOOR: AtomicBool = AtomicBool::new(false);
 static RAN_APPLY_UNDO: AtomicBool = AtomicBool::new(false);
 static RAN_BUTTONS_ONCE: AtomicBool = AtomicBool::new(false);
 
-/// The caption's TextView, found by name and downcast — the type itself is the Enter-is-a-newline rule.
+/// The type itself is the Enter-is-a-newline rule.
 fn words_view(window: &adw::ApplicationWindow) -> gtk::TextView {
     widget(window, "text-field-words")
         .downcast::<gtk::TextView>()
         .expect("`text-field-words` is a TextView, so Enter starts a new line instead of ending the form")
 }
 
-/// Type into the caption's TextView, clearing it first so the call is idempotent: `show_text_form` seeds the
-/// buffer from the landed Fx, and a block that lands twice in one window would otherwise accumulate.
+/// Clears the buffer first: `show_text_form` seeds it from the landed Fx, so a second landing would accumulate.
 fn type_words(window: &adw::ApplicationWindow, words: &str) {
     let view = words_view(window);
     let buffer = view.buffer();
-    // Empty it with `delete_chars` from the start iterator: `TextBuffer::delete` needs two mutable iters,
-    // and this keeps the call to one pass without cloning iterators around.
     let all = buffer.char_count();
     if all > 0 {
         let mut iter = buffer.start_iter();
@@ -66,7 +57,6 @@ fn type_words(window: &adw::ApplicationWindow, words: &str) {
     );
 }
 
-/// This window's caption-form holder, and whether it is showing.
 fn form_holder(window: &adw::ApplicationWindow) -> gtk::Box {
     widget(window, &format!("text-form-{}", Page::Cut.label()))
         .downcast::<gtk::Box>()
@@ -77,15 +67,14 @@ fn form_visible(window: &adw::ApplicationWindow) -> bool {
     form_holder(window).get_visible()
 }
 
-/// Mark a stretch on the selection ground — the same seam a drag leaves behind — so S2 has a band.
+/// Marks a stretch on the selection ground, as a drag leaves it, so S2 has a band.
 fn mark_band(window: &adw::ApplicationWindow, from: f64, to: f64) {
     let band = ui::draw_selection(window, Surface::SelectionBand, None, from, to);
     assert!(band.is_some(), "the band was drawn");
     settle();
 }
 
-/// Fire the preview panel's own drag the way the toolkit does: begin at the press position, then release with
-/// the OFFSET that signal carries, so the corners the seam sees are the ones a hand would have drawn.
+/// Begins at `from` and releases with the offset, so the seam sees the corners a hand would draw.
 fn drag_panel(from: (f64, f64), to: (f64, f64)) {
     let gesture = ui::zoom_gesture().expect("the page wired a drag onto the preview panel");
     gesture.emit_by_name::<()>("drag-begin", &[&from.0, &from.1]);
@@ -93,15 +82,12 @@ fn drag_panel(from: (f64, f64), to: (f64, f64)) {
     settle();
 }
 
-/// Arm ❝ Text through the real dropdown row.
 fn arm_text(window: &adw::ApplicationWindow) {
     click(window, "effect-item-text");
     assert!(ui::text_armed(), "❝ Text arms on the first press");
 }
 
-/// Leave the arm OFF so the next block's first press arms rather than disarms (`TEXT_ARMED` is process-wide).
-/// End-of-block tidy: drop both the arm and any form, so the next block starts from a clean page-local state.
-/// Esc does exactly that; whatever the form already wrote stays (and the next block opens its own page).
+/// Drops the arm and any form (`TEXT_ARMED` is process-wide), so the next block's first press arms.
 fn disarm_text(window: &adw::ApplicationWindow) {
     if ui::text_armed() || ui::text_form_open().is_some() {
         let said = ui::press_text_esc(window).expect("Esc takes the arm and the form down");
@@ -119,10 +105,7 @@ fn land_click_form(app: &adw::Application, t: f64) -> adw::ApplicationWindow {
     let said = ui::text_drag_ended(&window, (40.0, 40.0), (40.0, 40.0));
     assert!(said.starts_with(&fx_text::form_title(t)), "{said}");
     assert!(form_visible(&window), "a landed box opens the form");
-    // Return with the ARM ON and the FORM LIVE -- exactly the state a person is in between drawing the box and
-    // typing the words, and exactly what `land_text_form` checks (`text_form_owner` + `text_form_open`).
-    // Releasing the arm would drop the form too (`close_text_form`), so nothing is released here; every block
-    // ends with `disarm_text`, which takes both down at once.
+    // Returns with the arm on and the form live; releasing the arm would drop the form (`close_text_form`).
     assert!(
         ui::text_armed() && ui::text_form_open().is_some() && form_visible(&window),
         "box landed: arm on, form live, ready for the field checks"
@@ -139,15 +122,11 @@ fn round(app: &adw::Application) {
     f3_4_s3_empty_words_are_not_placed(app);
     f3_4_s3_a_length_under_the_floor_is_refused_naming_it(app);
     f3_4_s3_typing_words_places_the_caption_and_one_undo_takes_it_back(app);
-    // S4's fitting (<= 12 lines at CHAR_ADVANCE_EM 0.58 em/char, floor 7 pt, bold sans, white with a dark
-    // dilated edge, preview = render) is RENDER arithmetic with nothing on screen to click, and is already
-    // proven in tests/suite/cut_text_caption.rs `f3_4_s4_*`. Not re-proved here.
     f3_4_s3_the_form_buttons_answer_once_through_the_widgets(app);
 }
 
-/// §F3.4 S3 through the form's own typing wire (F3.8 S5, 2026-11-19: no Apply, no Cancel): the typed words land ONE
-/// caption after the pause with `fx_record`'s own sentence, one ↶ takes it back; Esc closes the form and keeps
-/// what was written.
+/// §F3.4 S3 through the typing wire (F3.8 S5: no Apply, no Cancel): the words land one caption after the pause,
+/// one ↶ takes it back, and Esc keeps what was written.
 fn f3_4_s3_the_form_buttons_answer_once_through_the_widgets(app: &adw::Application) {
     let window = land_click_form(app, 30.0);
     type_words(&window, "hello world");
@@ -226,8 +205,7 @@ fn f3_4_s1_pressing_text_arms_and_the_camera_stays_up(app: &adw::Application) {
         "arming draws no form: there is no box yet to put fields on"
     );
     assert!(ui::text_form_open().is_none(), "and holds no form either");
-    // THE POINT OF THIS BLOCK: a caption is measured against the OUTPUT frame, so unlike ⊕ Zoom the camera
-    // layer stays up -- `press_text_item` calls no `set_camera_layer_down` at all.
+    // A caption is measured against the output frame, so unlike ⊕ Zoom the camera layer stays up.
     let panel_after = widget(&window, "preview-panel");
     let rect_after = widget(&window, "preview-camera-rect");
     assert_eq!(
@@ -290,7 +268,6 @@ fn f3_4_s2_a_click_takes_the_lower_third(app: &adw::Application) {
     settle();
 }
 
-/// §F3.4 S2: a drag keeps the box it drew, and a selection supplies the seconds instead of the line.
 fn f3_4_s2_a_drag_keeps_the_box_and_a_selection_supplies_the_seconds(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     // The line sits elsewhere so t == 12.0 can only have come from the band.
@@ -325,8 +302,7 @@ fn f3_4_s2_a_drag_keeps_the_box_and_a_selection_supplies_the_seconds(app: &adw::
     assert_eq!(form.trans, fx_text::FADE_SECONDS, "fades still 0.3 (§S2)");
     assert_eq!(form.tout, fx_text::FADE_SECONDS, "fades still 0.3 (§S2)");
 
-    // THE DISPATCH PROOF: the panel carries ONE left-button GestureDrag (F3.1's). Fired while TEXT is armed,
-    // its drag-end must route to F3.4 and open no zoom form -- see wire_zoom_drag's connect_drag_end.
+    // The panel's one left-button GestureDrag (F3.1's), fired while Text is armed, must route to F3.4.
     drag_panel((150.0, 10.0), (220.0, 60.0));
     assert!(
         ui::text_form_open().is_some(),
@@ -418,7 +394,6 @@ fn f3_4_s3_empty_words_are_not_placed(app: &adw::Application) {
     settle();
 }
 
-/// §F3.4 S3: a length under MIN_SECONDS is refused naming the floor, and places nothing.
 fn f3_4_s3_a_length_under_the_floor_is_refused_naming_it(app: &adw::Application) {
     let window = land_click_form(app, 30.0);
     type_words(&window, "hello");
@@ -457,13 +432,10 @@ fn f3_4_s3_a_length_under_the_floor_is_refused_naming_it(app: &adw::Application)
     settle();
 }
 
-/// §F3.4 S3: typing the words places ONE text record that one ↶ takes back.
 fn f3_4_s3_typing_words_places_the_caption_and_one_undo_takes_it_back(app: &adw::Application) {
-    // A FRESH window and a fresh form: `land_click_form` is fine here, but the TextView is rebuilt per
-    // `show_text_form`, so the words typed below land in THIS window's buffer only -- no carry-over risk.
     let window = land_click_form(app, 30.0);
     type_words(&window, "hello world");
-    // `land_text_form` is the door the typing pause fires (the wire itself is proven by the block above).
+    // `land_text_form` is the door the typing pause fires.
     let said = ui::land_text_form(&window);
     assert_eq!(
         said,
@@ -532,9 +504,7 @@ fn f3_4_s1_a_marked_band_changes_only_the_tail(app: &adw::Application) {
 
 #[test]
 fn f3_4_the_caption_form_is_wired_through_the_real_widgets() {
-    // Pin cwd to our own temp root BEFORE anything builds: the press resolves the project through
-    // `startup::session_dir(current_dir())`, and leaving it at rust/ writes a stray
-    // `rust/session.naivepost/` into the repo.
+    // Pin cwd before anything builds: the press resolves the project from the working directory.
     let root = std::env::temp_dir().join(format!("np-caption-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");

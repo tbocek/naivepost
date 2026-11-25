@@ -1,10 +1,5 @@
-// §07-narrate#4-parameters-used — spec/07-narrate.md §4, checked against crate::common::params::narrate() and the
-// owners of every value it names.
-//
-// §4 is a list of ids rather than of numbers, so what these tests pin is that the two cannot drift: every id §4
-// names either has a row built from the constant its rule reads — exercised through that rule, not just looked up
-// — or is absent because no rule in this tree reads it yet, which is asserted too, so a number arriving with
-// nothing behind it is caught here rather than shipping. Same shape as §06-effects#6's tests.
+//! §07-narrate#4-parameters-used: every id §4 names has one catalogue row built from the constant its rule
+//! reads, and is exercised through that rule.
 
 use crate::common;
 use crate::common::params;
@@ -23,8 +18,7 @@ fn narrate_rows() -> Vec<params::Param> {
     crate::common::params_narrate::rows()
 }
 
-/// Every id the catalogue carries, from all four sections: what a row's home is when §10 puts it in another
-/// chapter's table.
+/// Every id the catalogue carries, from all four sections.
 fn all_sections() -> Vec<String> {
     params::prepare()
         .into_iter()
@@ -45,8 +39,7 @@ fn row(id: &str) -> params::Param {
         })
 }
 
-/// A number §4 writes with a decimal point compared as a number: `params::num` trims the trailing zero, so
-/// comparing strings would pin a spelling neither side chose.
+/// Compared as a number: `params::num` trims the trailing zero.
 fn number(id: &str) -> f64 {
     row(id)
         .spelled
@@ -74,13 +67,9 @@ fn row_at(start: f64, end: f64, text: &str) -> SessionLine {
     }
 }
 
-// --- S1: the word budget the narration call prints ------------------------------------------------------------
-
-/// §07-narrate#4-parameters-used — the three ids of §4's word budget, exercised through the arithmetic that
-/// prints a clip's word ceiling and through the heading that states it.
 #[test]
 fn sec_07_narrate_4_parameters_used_s1_the_word_budget_the_narration_call_prints() {
-    // P.policy.narrationMinWords — the floor, so a two-second clip is still offered a sentence.
+    // P.policy.narrationMinWords: the floor, so a two-second clip still gets a sentence.
     assert_eq!(pass::word_ceiling(2.0), 8);
     assert_eq!(
         pass::word_ceiling(0.0),
@@ -88,13 +77,12 @@ fn sec_07_narrate_4_parameters_used_s1_the_word_budget_the_narration_call_prints
         "a clip with no seconds still gets the floor"
     );
 
-    // P.policy.narrationWordsPerSecond — between the ends it is 0.75 words per on-screen second, and the product
-    // is truncated rather than rounded: 13.3 s affords 9.99 words, which is nine words and not ten.
+    // P.policy.narrationWordsPerSecond 0.75, truncated: 13.3 s affords 9.99 words, which is nine.
     assert_eq!(pass::word_ceiling(13.333), 9);
     assert_eq!(pass::word_ceiling(14.0), 10);
     assert_eq!(pass::word_ceiling(20.0), 15);
 
-    // P.policy.narrationMaxWords — the ceiling, so a ten-minute clip is not offered an essay.
+    // P.policy.narrationMaxWords: the ceiling.
     assert_eq!(pass::word_ceiling(100.0), 30);
     assert_eq!(
         pass::word_ceiling(10_000.0),
@@ -102,7 +90,6 @@ fn sec_07_narrate_4_parameters_used_s1_the_word_budget_the_narration_call_prints
         "the ceiling holds however long the clip is"
     );
 
-    // Catalogued from the constants the arithmetic reads, so a row and a rule cannot drift.
     assert_eq!(row("P.policy.narrationMinWords").spelled, "8");
     assert_eq!(
         row("P.policy.narrationMinWords").from,
@@ -119,20 +106,15 @@ fn sec_07_narrate_4_parameters_used_s1_the_word_budget_the_narration_call_prints
         "narrate_pass::WORDS_PER_SECOND"
     );
 
-    // And the heading the model reads states the same budget: one number, one place it is computed.
     let short = pass::clip_heading(1, &seg(0.0, 2.0));
     assert!(short.contains("at most 8 words"), "{short}");
     let long = pass::clip_heading(1, &seg(0.0, 600.0));
     assert!(long.contains("at most 30 words"), "{long}");
 }
 
-// --- S2: how far the call looks, and what language it speaks ---------------------------------------------------
-
-/// §07-narrate#4-parameters-used — the ± context window that decides which transcript rows join a clip's brief,
-/// and the language the speech request carries.
 #[test]
 fn sec_07_narrate_4_parameters_used_s2_how_far_the_call_looks_and_what_language_it_speaks() {
-    // P.machine.narrationContextSeconds — §10:60 spells it "±4 s", and the brief is where it is read.
+    // P.machine.narrationContextSeconds: "±4 s", read by the brief.
     assert_eq!(number("P.machine.narrationContextSeconds"), 4.0);
     assert_eq!(
         row("P.machine.narrationContextSeconds").from,
@@ -156,20 +138,17 @@ fn sec_07_narrate_4_parameters_used_s2_how_far_the_call_looks_and_what_language_
         !brief.contains("five seconds ahead of it"),
         "a row ending 5 s before a clip is outside ±4 s: {brief}"
     );
-    // The window's own edge, half-open as the code reads it: `row.end <= seg.s - 4` drops the row, so a row
-    // ending exactly four seconds out is already gone.
+    // Half-open: `row.end <= seg.s - 4` drops the row, so one ending exactly four seconds out is gone.
     let edge = [row_at(14.0, 16.0, "exactly at the edge")];
     assert!(
         !pass::brief(&clips, &edge, &[], "own").contains("exactly at the edge"),
         "the window excludes its own far edge"
     );
-    // The user message is built from the same brief, so it cannot reach further.
     let user = pass::user_message("context", &clips, &rows, &[], "own");
     assert!(user.contains("three seconds ahead of it"));
     assert!(!user.contains("five seconds ahead of it"));
 
-    // P.policy.ttsLanguage — §10:91 gives no number: the project's language is the value, and the fallback is
-    // the prototype's hard-coded "en" for a project that names none.
+    // P.policy.ttsLanguage: the project's language, falling back to "en" when it names none.
     assert_eq!(tts::language(""), tts::LANGUAGE_FALLBACK);
     assert_eq!(tts::LANGUAGE_FALLBACK, "en");
     assert_eq!(
@@ -184,10 +163,6 @@ fn sec_07_narrate_4_parameters_used_s2_how_far_the_call_looks_and_what_language_
     );
 }
 
-// --- S3: the seconds the page and the preview wait with --------------------------------------------------------
-
-/// §07-narrate#4-parameters-used — the tail that ends a line's estimate, the ceiling the preview holds at, and
-/// the audition lead-in ▶ seeks back by.
 #[test]
 fn sec_07_narrate_4_parameters_used_s3_the_seconds_the_page_and_preview_wait_with() {
     // P.eng.narrationTailSeconds, P.eng.narrationMaxExtendSeconds, P.eng.narrationRunInSeconds.
@@ -207,15 +182,14 @@ fn sec_07_narrate_4_parameters_used_s3_the_seconds_the_page_and_preview_wait_wit
         "narrate_screen::AUDITION_LEAD_SECONDS"
     );
 
-    // P.eng.speechCharsPerSecond is catalogued under the id §07-narrate#1-screen chose; §4 names the same value,
-    // and §10 spells it `15 (8..28)` -- the default plus the band a measured rate is clamped into.
+    // P.eng.speechCharsPerSecond sits under §07-narrate#1-screen's id: the default and its clamp band.
     assert_eq!(row("narrate.speechCharsPerSecond").spelled, "15 (8..28)");
     assert_eq!(
         row("narrate.speechCharsPerSecond").from,
         "narrate_screen::SPEECH_CHARS_PER_SECOND + CHAR_RATE_MIN + CHAR_RATE_MAX"
     );
 
-    // The lead-in: three seconds of picture before the line, never back past the clip's start.
+    // The lead-in: three seconds before the line, never back past the clip's start.
     let entries = [line(10.0, "a line ten seconds into its clip")];
     assert_eq!(preview::lead_in(0, &entries), 17.0);
     let early = [line(1.0, "a line at the clip's head")];
@@ -225,9 +199,7 @@ fn sec_07_narrate_4_parameters_used_s3_the_seconds_the_page_and_preview_wait_wit
         "the clip's start rather than a second before it"
     );
 
-    // The estimate is 15 characters a second plus its tail because no take exists to measure yet — 30 chars
-    // over 15 is 2 s of speech, and the tail counts since "speaking until mm:ss" names the line's end. So ＋
-    // inside those seconds is refused with the second to add after, and accepted once they have run out.
+    // No take to measure yet: 30 chars at 15/s is 2 s plus the tail, and ＋ inside those seconds is refused.
     let clips = [seg(10.0, 20.0)];
     let spoken = [line(0.0, &"x".repeat(30))];
     let refused = screen::add_at_playhead(11.5, &clips, &spoken);
@@ -245,10 +217,7 @@ fn sec_07_narrate_4_parameters_used_s3_the_seconds_the_page_and_preview_wait_wit
     );
 }
 
-// --- P.eng.refPadSeconds: the row, and the rule that reads it ------------------------------------------
-
-/// §07-narrate#4-parameters-used — the pad has a row built from the constant `plan_reference` guards its solo
-/// windows with, so the catalogue cannot drift from the clearance another speaker has to stay outside.
+/// P.eng.refPadSeconds: the clearance `plan_reference` keeps another speaker outside of.
 #[test]
 fn sec_07_narrate_4_parameters_used_ref_pad_seconds_is_a_row_and_is_read() {
     assert_eq!(number("P.eng.refPadSeconds"), 2.0);
@@ -257,9 +226,7 @@ fn sec_07_narrate_4_parameters_used_ref_pad_seconds_is_a_row_and_is_read() {
         "voice_ref::REF_PAD_SECONDS",
         "the row must name the constant the solo test reads"
     );
-    // Read, not just catalogued: a neighbour 1.9 s away sits inside the pad and costs the stretch its place,
-    // while one at exactly 2.0 s leaves it clean. The word source fills each turn edge to edge here, so the
-    // pad is the only rule deciding (§6's narrowing has its own tests).
+    // A neighbour 1.9 s away is inside the pad, one at exactly 2.0 s is not; the turns fill edge to edge.
     let words = |_, _| Some((0.0, 6.0));
     let crowded = voice_ref::plan_reference(
         &[],
@@ -289,22 +256,14 @@ fn sec_07_narrate_4_parameters_used_ref_pad_seconds_is_a_row_and_is_read() {
     );
 }
 
-// --- the speech-rate band: measured off the take's wav, clamped 8..28 -------------------------------------
-
-/// §07-narrate#4-parameters-used — §10 spells `P.eng.speechCharsPerSecond` as `15 (8..28)`: the default and
-/// the two bounds, all three read. The bounds are not decoration — [`screen::measured_char_rate`] pushes a
-/// measurement through them, and the page measures one off every take whose wav is on disk.
 #[test]
 fn sec_07_narrate_4_parameters_used_s3_speech_rate_band_clamps_a_measurement() {
-    // A take that ran exactly at the default: 60 characters in 4 s.
     assert_eq!(screen::measured_char_rate(60, 4.0), Some(15.0));
-    // Too fast to believe: 200 characters in 2 s would be 100 chars/s, so it comes back at the ceiling.
     assert_eq!(
         screen::measured_char_rate(200, 2.0),
         Some(screen::CHAR_RATE_MAX)
     );
     assert_eq!(screen::measured_char_rate(200, 2.0), Some(28.0));
-    // Too slow likewise: 10 characters in 4 s is 2.5 chars/s, floored at 8.
     assert_eq!(screen::measured_char_rate(10, 4.0), Some(8.0));
     // Nothing to measure: no words, no seconds, or a header that made no sense.
     assert_eq!(screen::measured_char_rate(0, 4.0), None);
@@ -312,7 +271,7 @@ fn sec_07_narrate_4_parameters_used_s3_speech_rate_band_clamps_a_measurement() {
     assert_eq!(screen::measured_char_rate(60, f64::NAN), None);
     assert_eq!(screen::measured_char_rate(60, -1.0), None);
 
-    // The clamp bites through the estimate too, so no caller can smuggle a wild rate past it.
+    // The clamp bites through the estimate too.
     assert_eq!(
         screen::page_speech_seconds(280, 100.0),
         10.0,
@@ -324,13 +283,9 @@ fn sec_07_narrate_4_parameters_used_s3_speech_rate_band_clamps_a_measurement() {
         "80 chars at the 8 chars/s floor"
     );
 
-    // And the row spells all three, from the constants the rules read.
     assert_eq!(row("narrate.speechCharsPerSecond").spelled, "15 (8..28)");
 }
 
-// --- S4: the take floor and the alpha that rides with a take ---------------------------------------------------
-
-/// §07-narrate#4-parameters-used — the shortest take ＋ accepts, and the emotion alpha F4.4 sends with a take.
 #[test]
 fn sec_07_narrate_4_parameters_used_s4_the_take_floor_and_the_alpha_that_rides_with_a_take() {
     // P.eng.takeMinSeconds — asked before the take is made, and again by the clean-up that stores it.
@@ -348,8 +303,7 @@ fn sec_07_narrate_4_parameters_used_s4_the_take_floor_and_the_alpha_that_rides_w
         "narrate_screen::TAKE_MIN_SECONDS"
     );
 
-    // P.eng.emotionAlpha — the alpha rides with a take whose emotion is a name the engine has to interpret; an
-    // exact vector is not diluted, so that path sends 1.
+    // P.eng.emotionAlpha rides with a named emotion; an exact vector is not diluted, so it sends 1.
     assert_eq!(tts::options("", 9)["emotion_alpha"], "0.85");
     assert_eq!(
         tts::options("wonderful", 9)["emotion_alpha"],
@@ -364,15 +318,10 @@ fn sec_07_narrate_4_parameters_used_s4_the_take_floor_and_the_alpha_that_rides_w
     assert_eq!(row("P.eng.emotionAlpha").from, "narrate_tts::EMOTION_ALPHA");
 }
 
-// --- S5: §4's engineering sentence ----------------------------------------------------------------------------
-
-/// §07-narrate#4-parameters-used — "tick 100 ms, seek debounce 120 ms, autosave 400 ms, band geometry, cache key
-/// format (frozen)". The first three and the geometry have no `P.` row to inherit and say so by their prefix; the
-/// key format is a format rather than a number, so it is pinned as one.
+/// The timers and band geometry carry no `P.` prefix; the cache key format is frozen.
 #[test]
 fn sec_07_narrate_4_parameters_used_s5_the_engineering_sentence_tick_debounce_autosave_and_geometry(
 ) {
-    // narrate.tickMs / narrate.seekDebounceMs / narrate.autosaveMs — §10:133's prose line and §07's own.
     assert_eq!(row("narrate.tickMs").spelled, "100");
     assert_eq!(row("narrate.tickMs").from, "narrate_screen::TICK_MS");
     assert_eq!(row("narrate.seekDebounceMs").spelled, "120");
@@ -384,7 +333,6 @@ fn sec_07_narrate_4_parameters_used_s5_the_engineering_sentence_tick_debounce_au
     assert_eq!(row("narrate.autosaveMs").from, "shell::NARRATION_AUTOSAVE");
     assert_eq!(shell::NARRATION_AUTOSAVE.as_millis().to_string(), "400");
 
-    // The band's geometry: §10 lists these by area, so one row per number and no `P.` prefix.
     for (id, spelled, from) in [
         ("narrate.bandRulerPx", "12", "narrate_screen::BAND_RULER_PX"),
         ("narrate.bandLanePx", "56", "narrate_screen::BAND_LANE_PX"),
@@ -400,8 +348,7 @@ fn sec_07_narrate_4_parameters_used_s5_the_engineering_sentence_tick_debounce_au
         assert_eq!(row(id).from, from, "{id}");
     }
 
-    // The cache key format, frozen: changing it re-speaks every project, so the whole string is pinned rather
-    // than its shape. §4's Engineering sentence counts this as a parameter in use on this page.
+    // Frozen: changing it re-speaks every project, so the whole string is pinned.
     let entry = Entry {
         s: 1.5,
         e: 34.7,
@@ -413,7 +360,7 @@ fn sec_07_narrate_4_parameters_used_s5_the_engineering_sentence_tick_debounce_au
     assert_eq!(key, "25e0.85|We start with …|calm");
     assert!(key.starts_with("25e0.85|"), "{key}");
 
-    // One filename and one seed, both cut from the same digest: §01 §4's rule, which §4 counts as used here.
+    // One filename and one seed, both cut from the same digest (§01 §4).
     let file = narration::tts_file(&key);
     assert_eq!(file.len(), 16, "{file}");
     assert!(
@@ -428,10 +375,7 @@ fn sec_07_narrate_4_parameters_used_s5_the_engineering_sentence_tick_debounce_au
     assert_ne!(narration::tts_seed(&key), narration::tts_seed(&rolled));
 }
 
-// --- S5b: one tick rate, read by both pages' loops ---------------------------------------------------------
-
-/// §07-narrate#4-parameters-used — "tick 100 ms" is ONE engineering number, not two. The Cut page's loop and
-/// the narration preview's loop ask `glib` for the same interval, so the row cannot drift from either.
+/// The Cut page's loop and the narration preview's loop ask `glib` for the same interval.
 #[test]
 fn sec_07_narrate_4_parameters_used_s5_one_tick_rate_for_both_pages() {
     assert_eq!(
@@ -442,23 +386,17 @@ fn sec_07_narrate_4_parameters_used_s5_one_tick_rate_for_both_pages() {
     assert_eq!(naivepost::preview::TICK_MS, 100);
     assert_eq!(row("narrate.tickMs").spelled, "100");
     assert_eq!(row("narrate.tickMs").from, "narrate_screen::TICK_MS");
-    // The Cut page catalogues the same value under its own prefix, which is only honest while they are one.
     assert!(params::cut()
         .iter()
         .any(|param| param.id == "preview.playTickMs"));
 }
 
-// --- S6: what §4 names that has no row, and why -------------------------------------------------------------
-
-/// §07-narrate#4-parameters-used — every id §4 names now has exactly one row, each built from a constant a rule
-/// reads. Asserting the count of homes is what stops a number arriving twice or as a decoration; the ids §10
-/// files in another chapter's table are included because "one home" means one in the whole catalogue.
+/// Each home counted across the whole catalogue, including ids §10 files in another chapter's table.
 #[test]
 fn sec_07_narrate_4_parameters_used_s6_every_id_has_exactly_one_row() {
     let listed = all_sections();
 
-    // F4.3's fitting arithmetic: read by the render's own ladder (`produce_render::fit`), catalogued here
-    // because §07's §4 names them.
+    // F4.3's fitting arithmetic, read by `produce_render::fit`.
     for id in [
         "P.eng.narrationLeadSeconds",
         "P.eng.narrationGapSeconds",
@@ -486,8 +424,7 @@ fn sec_07_narrate_4_parameters_used_s6_every_id_has_exactly_one_row() {
         );
     }
 
-    // §10:194 spells speechCharsPerSecond as "15 (8..28)": one row carrying the default AND its band, so no
-    // separate floor/ceiling id may appear beside it.
+    // One row carries speechCharsPerSecond's default and band, so no separate floor or ceiling id.
     assert_eq!(
         listed
             .iter()
@@ -506,14 +443,13 @@ fn sec_07_narrate_4_parameters_used_s6_every_id_has_exactly_one_row() {
         );
     }
 
-    // The five ids §10 keeps outside §5's engineering table still have exactly one home each, in this section.
+    // The ids §10 keeps outside §5's engineering table have one home each, in this section.
     for id in [
         "P.machine.narrationContextSeconds",
         "P.policy.narrationMinWords",
         "P.policy.narrationMaxWords",
         "P.policy.narrationWordsPerSecond",
         "P.policy.ttsLanguage",
-        // §4's alpha, which §10 puts at §10:195 among the engineering constants.
         "P.eng.emotionAlpha",
     ] {
         let homes = listed.iter().filter(|seen| *seen == id).count();
@@ -524,10 +460,7 @@ fn sec_07_narrate_4_parameters_used_s6_every_id_has_exactly_one_row() {
     }
 }
 
-// --- S7: the list's own shape ----------------------------------------------------------------------------------
-
-/// §07-narrate#4-parameters-used — every row names where its value lives, no id repeats, and every id is either
-/// this page's own (`P.eng.`/`narrate.`) or one of the six §10 puts in another chapter's table.
+/// Every id is this page's own (`P.eng.`/`narrate.`) or one §10 puts in another chapter's table.
 #[test]
 fn sec_07_narrate_4_parameters_used_s7_every_row_names_where_its_value_lives() {
     let rows = narrate_rows();
@@ -562,11 +495,9 @@ fn sec_07_narrate_4_parameters_used_s7_every_row_names_where_its_value_lives() {
             "P.policy.narrationMaxWords",
             "P.policy.narrationWordsPerSecond",
             "P.policy.ttsLanguage",
-            // F4.1 S4's toggle: §07 names it in the flow diagram, not in its own §4 list, so it is
-            // carried here with that reason rather than being read as a row from another chapter.
+            // F4.1 S4's toggle: named in §07's flow diagram, not its §4 list.
             "P.policy.narrationRewrite",
-            // The automatic reference's two aim values: §10 files them in §1's machine table, and §07's §4
-            // names both, so they are carried here for the same reason as the four above.
+            // The automatic reference's aim values, filed in §10's §1 machine table.
             "P.machine.refWantSeconds",
             "P.machine.refTakeMax"
         ],

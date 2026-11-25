@@ -1,7 +1,5 @@
-//! The one integration test binary: every test file is a module under `suite/`, so a change relinks
-//! one binary instead of one per file. `just test` still runs each file in a process of its own
-//! (`all suite::<file>::`), as when each was its own binary: a widget test starts a whole application
-//! and leaves process-wide state (cwd, environment, GTK, the app's own statics) behind.
+//! The one integration test binary: every test file is a module under `suite/`. `just test` still runs each file in
+//! a process of its own (`all suite::<file>::`), since a widget test leaves process-wide state behind.
 
 mod common;
 mod suite;

@@ -1,5 +1,4 @@
-//! §03 F0.14 S7: a project whose profile cannot be read keeps its stored context read-only, and the box says why
-//! (its tooltip, and the log once). First rewrite: the box only went read-only, with no word of the reason.
+//! §03 F0.14 S7: a project whose profile cannot be read keeps its context read-only, and the box says why.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

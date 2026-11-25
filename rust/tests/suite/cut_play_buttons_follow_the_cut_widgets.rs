@@ -1,9 +1,5 @@
 //! F2.2 S1 / F2.3 — ▶✂ and ▶✂✂ follow the cut they play, whatever changed it, without a press of ▶ in between.
-//! First rewrite: only the window's build and a press of ▶ repainted them, so on a project with no cut yet the
-//! first suggestion's green clips stood beside a grey ▶✂ until ▶ had been pressed once.
-//!
-//! One application, one `connect_activate`, one `#[test]`, as tests/suite/cut_play_the_cut_widgets.rs: the
-//! checks share the window's cut slot.
+//! One application, one `#[test]`: the checks share the window's cut slot.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -23,7 +19,7 @@ fn fixture_dir() -> std::path::PathBuf {
     dir
 }
 
-/// The Cut page of the fixture project, opened on NO cut: the state of a session before its first suggestion.
+/// The Cut page of the fixture project, opened on no cut, as before a session's first suggestion.
 fn empty_cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let session = naivepost::startup::session_dir(&std::env::current_dir().expect("a cwd"));

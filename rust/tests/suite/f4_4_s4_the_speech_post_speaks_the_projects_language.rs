@@ -1,7 +1,5 @@
-//! F4.4 S4 over a socket: the body that reaches the wire carries the project's language (not the
-//! prototype's hard-coded "en"), the five top-level keys, and the emotion routed the way S6 says —
-//! a known weighted tag as `emotion_vector` with alpha 1, anything else as words for the judge at
-//! alpha 0.85. One scenario per binary; see the harness.
+//! F4.4 S4 over a socket: the speech body carries the project's language, the five top-level keys, and the emotion
+//! routed as S6 says: a known weighted tag as `emotion_vector` at alpha 1, anything else as words at alpha 0.85.
 
 use crate::common::TakeWav;
 use crate::suite::speak_tts_wire_harness as harness;
@@ -27,9 +25,7 @@ fn f4_4_s4_the_speech_post_speaks_the_projects_language_not_the_prototypes() {
         outcome.refused()
     );
 
-    // Wait on the CONDITION -- the speech POST having reached the fake -- rather than on `rest`'s 900 ms socket
-    // gap, which can close before the request is handed over on a busy machine and then leave no speech row to
-    // find for an unrelated reason. The arrivals are accumulated because `rest` empties what it returns.
+    // Wait for the speech POST to reach the fake, not `rest`'s 900 ms gap; arrivals accumulate as `rest` empties them.
     let mut seen: Vec<Seen> = Vec::new();
     wait_until("the speech POST reaching the fake server", || {
         seen.extend(audio.rest());

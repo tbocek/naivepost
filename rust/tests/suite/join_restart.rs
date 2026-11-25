@@ -1,6 +1,5 @@
-//! F1.10 — a restart across a cut: the take after the cut opens with words said already shortly before it, so the
-//! first attempt goes from where those words were said first. 09-dao (an untouched autocut) kept the start of an
-//! abandoned attempt and then played the new take saying it all again.
+//! F1.10 — a restart across a cut: the take after the cut repeats words said shortly before it, so the first
+//! attempt goes from where those words were said first.
 
 use naivepost::tools::textedit::{restart_joins, RESTART_MIN_WORDS, RESTART_REACH_WORDS};
 
@@ -26,7 +25,6 @@ fn kept_text(words: &[String], kept: &[bool]) -> String {
 
 #[test]
 fn f1_10_a_restart_across_a_cut_drops_the_first_attempt() {
-    // 09-dao 20-37-43 → 20-39-45: the join model dropped "den Token ... bekommen." and kept the rest of the attempt.
     let first = "Und hier die entsprechende Studie dazu. Und das dritte Problem: Stimmen kann man kaufen. Das beste \
                  Beispiel sind die Curve Wars. Bei Curve entscheiden die Besitzer von";
     let dropped = "den Token, welche Pools als Belohnung bekommen.";

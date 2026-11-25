@@ -1,6 +1,5 @@
 // §03 Profiles S9: saving a profile applies to the project only the Produce rows the profile changed; a row it still
-// says as it did leaves the project's own value, which the person may have set on the Produce page. First rewrite:
-// every row was applied again on any profile save, resetting the project's encoder edits.
+// says as it did leaves the project's own value.
 
 use naivepost::ui::profile_form::changed_rows;
 

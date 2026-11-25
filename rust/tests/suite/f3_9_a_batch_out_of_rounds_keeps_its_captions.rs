@@ -1,6 +1,4 @@
-//! F3.9 / §09 §2 S4: a captions batch that runs out of rounds keeps the captions it placed. 11-news (2026-11-21): the
-//! model wrote one caption a round, never called `finish`, and the whole second batch was thrown away as "still
-//! calling tools after 8 rounds -- no answer from it", logged twice, once as "captions: !!! captions: …".
+//! F3.9 / §09 §2 S4: a captions batch that runs out of rounds keeps the captions it placed, logged once.
 
 use crate::suite::captions_wire_harness as harness;
 

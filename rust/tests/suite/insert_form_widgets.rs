@@ -1,16 +1,5 @@
-// F2.12 (Insert a card, still, video or sound) — THE WIRE. The rules live in `src/cut_insert.rs` and are
-// proven by tests/suite/cut_insert_card.rs; this file proves the Cut page's real widgets reach them. Every check
-// fires a named widget the way GTK does (`emit_by_name("clicked")`) or drives the seam the chooser's own
-// callback calls (`insert_chosen_with_length`), then asserts the SAME state the logic test asserts — the
-// cut's own segments, the lane list, the plan behind the drawn form — rather than a painted pixel.
-//
-// Widgets fired by name: `insert-button` (S1 refusal, S6 Edit), `insert-mode-between` / `-over` / `-lane`,
-// `insert-seconds` and `insert-sound-tick` (S4). The form is live (2026-11-19): the chooser's answer places the file
-// with its opening answers, and every radio or tick re-places that same insert (S5) — there is no "Insert it".
-//
-// One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared state
-// (this window's cut slot, its line, its held clip and the status line), so they run once in sequence and
-// report through flags the test asserts on at the end.
+//! F2.12 Insert a card, still, video or sound, through the Cut page's real widgets (rules: `src/cut_insert.rs`).
+//! One `#[test]` runs the checks in sequence, since they share this window's process-wide state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -38,7 +27,6 @@ static RAN_EDIT: AtomicBool = AtomicBool::new(false);
 static RAN_SOUND_TICK: AtomicBool = AtomicBool::new(false);
 static RAN_LOGO: AtomicBool = AtomicBool::new(false);
 
-/// A footage scene on camera 0.
 /// A spliced card: `s == e` with a `dur`, which is what makes it an insert (`Seg::is_insert`).
 fn card(at: f64, dur: f64, path: &str) -> Seg {
     Seg {
@@ -50,7 +38,7 @@ fn card(at: f64, dur: f64, path: &str) -> Seg {
     }
 }
 
-/// Build a window already sitting on the Cut tab with the given tape and cut, the way the fold wire does.
+/// A window already on the Cut tab with the given tape and cut.
 fn cut_page(
     app: &adw::Application,
     tape: &[Recording],
@@ -71,19 +59,15 @@ fn cut_page(
     assert_eq!(ui::state(&window).page, Page::Cut);
     ui::set_session_recordings(tape);
     ui::seed_review_cut(seeded);
-    // Nothing left in hand from the previous check: a held card would make Insert read "Edit" where this
-    // check means "Insert", and a held band would answer S1 where the check wants "no target".
+    // Nothing held: a held card would make Insert read "Edit", a held band would answer S1.
     ui::set_held_clip(None);
     ui::clear_selection(&window);
-    // Start every check with no line placed: `line_position` reads 0.0 whether or not a line exists, so the
-    // page's own "has a target" flag is what S1's refusal turns on, and a leftover from the previous check
-    // would make Insert answer live where this check wants the refusal.
+    // No line placed: `line_position` reads 0.0 either way, so a leftover flag would make Insert live.
     ui::note_place(false);
     settle();
     window
 }
 
-/// This window's cut as a whole, so its length is measured the same way the page measures it.
 fn cut_of() -> cut::Cut {
     cut::Cut {
         segs: ui::review_cut_segs(),
@@ -91,11 +75,7 @@ fn cut_of() -> cut::Cut {
     }
 }
 
-/// Find a widget THIS window drew, by name — the same walk the page's own accessors use. A tree-wide search
-/// from another window can hand back a stale copy, so every lookup here starts at this window.
-/// The insert form holder THIS window built, reached through the parent chain of a widget we know it drew.
-/// A tree-wide name lookup can land on another window's `insert-form` (a closed GTK window is not
-/// destroyed), which is why every form-widget lookup here starts at the holder we just filled.
+/// The insert form this window built: a name lookup can land on a closed window's `insert-form`.
 fn form_holder(window: &adw::ApplicationWindow) -> gtk::Box {
     let between = widget_named(window, "insert-mode-between")
         .expect("the insert form drew its BETWEEN radio");
@@ -156,8 +136,7 @@ fn child_entry(holder: &gtk::Box, name: &str) -> gtk::Entry {
         })
 }
 
-/// Find a named widget anywhere under `root` — the form puts its entries inside rows, so a flat scan of
-/// the holder's own children would miss them.
+/// Find a named widget anywhere under `root`: the form nests its entries inside rows.
 fn child_named(root: &impl AsRef<gtk::Widget>, name: &str) -> Option<gtk::Widget> {
     let root = root.as_ref();
     if root.widget_name() == name {
@@ -185,11 +164,9 @@ fn maybe_radio(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Check
         .ok()
 }
 
-/// S1: with neither a red line nor a selection, a real click on ⧉ Insert refuses with §G's own sentence
-/// and writes nothing into the cut.
+/// S1: with no red line and no selection, ⧉ Insert refuses with §G's sentence and writes nothing.
 fn f2_12_s1_a_click_with_no_target_refuses(app: &adw::Application) {
     let window = cut_page(app, &tape(), &cut::Cut::default());
-    // No line placed, no seconds marked: the page opened with nowhere for an insert to go.
     assert_eq!(ui::selection(), None, "no band on a fresh page");
     assert_eq!(
         ui::line_position().t,
@@ -213,17 +190,13 @@ fn f2_12_s1_a_click_with_no_target_refuses(app: &adw::Application) {
     window.close();
 }
 
-/// S1: the greying pair. A line alone lights Insert; without a line AND without a selection it stays greyed
-/// — the state the previous round left permanently true.
 fn f2_12_s1_a_line_or_a_selection_makes_insert_live(app: &adw::Application) {
     let window = cut_page(app, &tape(), &cut::Cut::default());
-    // Greyed while there is no target at all.
     assert!(
         !button(&window, "insert-button").is_sensitive(),
         "with no line and no selection Insert must be greyed"
     );
 
-    // A red line alone answers "where": Insert lights up.
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 30.0 });
     ui::refresh_insert_button(&window);
     settle();
@@ -232,7 +205,6 @@ fn f2_12_s1_a_line_or_a_selection_makes_insert_live(app: &adw::Application) {
         "a placed line gives Insert somewhere to go"
     );
 
-    // And a band answers it too, with its own start.
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 0.0 });
     ui::draw_selection(
         &window,
@@ -254,13 +226,7 @@ fn f2_12_s1_a_line_or_a_selection_makes_insert_live(app: &adw::Application) {
     window.close();
 }
 
-/// S4: the form the chooser's seam draws. Three modes with §G's labels, LANE offered for video only, the
-/// Seconds entry open at the plan's length, and the sound tick present only when there is a sound to answer
-/// for — greyed while LANE is chosen.
-///
-/// Every lookup here is scoped to the form box this window drew (`form_holder`), because a name search from
-/// the window can land on another window's `insert-form`: a closed GTK window is not destroyed and its
-/// widgets stay parented somewhere.
+/// S4: §G's three modes (LANE for video only), Seconds at the plan's length, the sound tick only with sound.
 fn f2_12_s4_the_form_offers_modes_seconds_and_the_sound_tick(app: &adw::Application) {
     let window = cut_page(
         app,
@@ -272,7 +238,6 @@ fn f2_12_s4_the_form_offers_modes_seconds_and_the_sound_tick(app: &adw::Applicat
     );
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 20.0 });
 
-    // --- a video: all three modes are on offer ---
     let video_path = write_video("sting.mp4");
     let said =
         ui::insert_chosen_with_length(&window, std::path::Path::new(&video_path), 20.0, Some(7.5));
@@ -308,14 +273,12 @@ fn f2_12_s4_the_form_offers_modes_seconds_and_the_sound_tick(app: &adw::Applicat
         "S3: the file's own length opens the Seconds entry"
     );
 
-    // --- a still card ---
     let card_path = write_card("still-card.svg");
     let said =
         ui::insert_chosen_with_length(&window, std::path::Path::new(&card_path), 20.0, Some(3.0));
     settle();
     assert!(said.contains("still-card.svg"), "{said}");
     let holder = form_holder(&window);
-    // The card's declared field got its own named entry (§G: one entry per declared card field).
     assert!(
         child_named(&holder, "insert-field-title").is_some(),
         "the card's `title` hole has its own entry: {:?}",
@@ -329,14 +292,11 @@ fn f2_12_s4_the_form_offers_modes_seconds_and_the_sound_tick(app: &adw::Applicat
     window.close();
 }
 
-/// A tiny declared card on disk, so the SVG door has something to read.
-/// A video file on disk with a sound track declared, so the chooser's answer has something real behind it.
+/// A video file on disk with a sound track declared.
 fn write_video(name: &str) -> String {
     let dir = std::env::temp_dir().join("np-insert-cards");
     std::fs::create_dir_all(&dir).expect("video dir");
     let path = dir.join(name);
-    // The bytes are irrelevant to `cut_insert::kind` (extension only), but writing one keeps the seam
-    // honest: this is a file the chooser could actually have returned.
     std::fs::write(&path, b"not really a video, only a name").expect("video written");
     path.to_string_lossy().to_string()
 }
@@ -355,8 +315,7 @@ fn write_card(name: &str) -> String {
     path.to_string_lossy().to_string()
 }
 
-/// S5: choosing a card with nothing marked splices it at once — `s == e` with a `dur`, the video longer by the
-/// card's own seconds, and the status line carrying §G's whole sentence including the undo clause.
+/// S5: `s == e` with a `dur`, the video longer by the card's seconds, §G's sentence with its undo clause.
 fn f2_12_s5_choosing_a_card_splices_it_at_once(app: &adw::Application) {
     let seeded = cut::Cut {
         segs: vec![clip(0.0, 90.0)],
@@ -398,8 +357,7 @@ fn f2_12_s5_choosing_a_card_splices_it_at_once(app: &adw::Application) {
     window.close();
 }
 
-/// S5: the OVER radio re-places the spliced card over exactly those seconds — the card spans them and carries NO
-/// `dur`, the footage under it is gone from the cut, and it is still ONE card.
+/// S5: the card spans those seconds with no `dur`, the footage under it leaves the cut, and it is one card.
 fn f2_12_s5_over_replaces_those_seconds(app: &adw::Application) {
     let seeded = cut::Cut {
         segs: vec![clip(0.0, 90.0)],
@@ -439,7 +397,6 @@ fn f2_12_s5_over_replaces_those_seconds(app: &adw::Application) {
         "no kept footage is left under it: {:?}",
         after.segs
     );
-    // The video did NOT grow: the card fills the hole rather than adding to it.
     let now = cut_screen::cut_seconds(&after);
     assert!(
         (now - 90.0).abs() < 1e-9,
@@ -449,8 +406,7 @@ fn f2_12_s5_over_replaces_those_seconds(app: &adw::Application) {
     window.close();
 }
 
-/// S6: holding a card turns Insert into Edit, and a held card that is no longer in the cut answers
-/// `that card is no longer in the cut`.
+/// S6: a held card no longer in the cut answers `that card is no longer in the cut`.
 fn f2_12_s6_a_held_card_makes_insert_edit(app: &adw::Application) {
     let path = write_card("held-card.svg");
     let seeded = cut::Cut {
@@ -458,7 +414,6 @@ fn f2_12_s6_a_held_card_makes_insert_edit(app: &adw::Application) {
         ..Default::default()
     };
     let window = cut_page(app, &tape(), &seeded);
-    // Hold the card that IS in the cut: the button changes word.
     ui::set_held_clip(Some(card(30.0, 4.0, &path)));
     ui::refresh_insert_button(&window);
     settle();
@@ -476,7 +431,6 @@ fn f2_12_s6_a_held_card_makes_insert_edit(app: &adw::Application) {
         "and the word is Edit, not Insert"
     );
 
-    // Hold a card the cut does not contain: pressing says so plainly rather than opening a stale form.
     ui::set_held_clip(Some(card(77.0, 4.0, "assets/gone.svg")));
     ui::refresh_insert_button(&window);
     settle();
@@ -486,7 +440,7 @@ fn f2_12_s6_a_held_card_makes_insert_edit(app: &adw::Application) {
     window.close();
 }
 
-/// S4's sound tick through the widget: ticked, the spliced video is silent (`Seg::mute`); left alone, it is heard.
+/// S4: ticked, the spliced video is silent (`Seg::mute`); left alone, it is heard.
 fn f2_12_s4_the_sound_tick_decides_whether_the_insert_is_heard(app: &adw::Application) {
     for ticked in [true, false] {
         let window = cut_page(
@@ -498,7 +452,7 @@ fn f2_12_s4_the_sound_tick_decides_whether_the_insert_is_heard(app: &adw::Applic
             },
         );
         ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 20.0 });
-        // A real video with a sound track: the tick is offered only for a file the probe hears sound in.
+        // The tick is offered only for a file the probe hears sound in.
         let path = std::env::temp_dir()
             .join("np-insert-cards")
             .join(if ticked { "muted.mkv" } else { "heard.mkv" });
@@ -546,9 +500,7 @@ fn f2_12_s4_the_sound_tick_decides_whether_the_insert_is_heard(app: &adw::Applic
     }
 }
 
-/// S4's Logo… beside a logo field: one press raises one image chooser, and its answer lands in the field as items,
-/// a file inside the project relative to it and one outside absolute, after what was typed. The first rewrite drew
-/// the button and wired nothing to it.
+/// S4: a file inside the project lands relative, one outside absolute, after what was typed.
 fn f2_12_s4_logo_raises_one_chooser_and_its_answer_lands_in_the_field(app: &adw::Application) {
     let window = cut_page(
         app,
@@ -624,9 +576,7 @@ fn window_round() {
 
 #[test]
 fn f2_12_wire_the_insert_button_and_form_reach_the_rules_through_real_widgets() {
-    // Pin cwd to our own temp root BEFORE anything builds: the presses resolve the project through
-    // `startup::session_dir(current_dir())`, and leaving it at rust/ writes a stray
-    // `rust/session.naivepost/` into the repo.
+    // Pin cwd before anything builds: presses resolve the project from cwd, which must not be rust/.
     let root = std::env::temp_dir().join(format!("np-insert-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");

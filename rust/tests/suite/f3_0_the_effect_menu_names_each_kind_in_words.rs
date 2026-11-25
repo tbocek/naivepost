@@ -1,5 +1,4 @@
-//! §06 ✚ Effect menu: each entry's tooltip names its kind in words. First rewrite: the kind's id read into a
-//! sentence, so ▨ Image said "add a svg effect".
+//! §06 ✚ Effect menu: each entry's tooltip names its kind in words.
 
 use naivepost::cut_screen::{effect_item_tip, EFFECT_ITEMS};
 

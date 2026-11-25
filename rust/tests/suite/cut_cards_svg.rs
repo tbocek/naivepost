@@ -1,20 +1,10 @@
-//! §06-effects#5-cards-svg-inserts — checked against [`naivepost::cut_cards`].
-//!
-//! The spec section is one prose paragraph with no numbered steps, so its rules are read as S1..S7 (path arguments,
-//! declared inputs, holes, the two shipped cards, the seeds, "the static file is the finished card", the bake and the
-//! card's length) — and S7 is split in two tests so the SMIL/CSS reader and the length rule can fail apart.
-//!
-//! Nothing here renders a frame or runs ffmpeg: the module returns parsed data and strings, which is what lets a card
-//! rule be pinned without a rasteriser. Every time and size below is an exact binary number, and lerped values are
-//! compared with a tolerance rather than as formatted text.
+//! §06-effects#5-cards-svg-inserts against [`naivepost::cut_cards`], its prose read as S1..S7. Nothing renders a
+//! frame; lerped values are compared with a tolerance.
 
 use naivepost::cut_cards as cards;
 use naivepost::cut_insert;
 
-// --- S1: the path's arguments ---------------------------------------------------------------------------------------
-
-/// S1 (`An insert path may carry ?key=value&… (order matters; escapes % & = ? only)`): the order is the card's own —
-/// it is what lists its inputs first — so a form built from these pairs must not sort them.
+/// S1: `?key=value&…`, escaping % & = ? only; the order is the card's own, so a form must not sort the pairs.
 #[test]
 fn sec_06_effects_5_cards_svg_inserts_s1_a_path_carries_its_arguments_in_order() {
     let path = cards::split_path("project:assets/tier.svg?S=Dust II&A=Ace");
@@ -31,12 +21,11 @@ fn sec_06_effects_5_cards_svg_inserts_s1_a_path_carries_its_arguments_in_order()
     let bare = cards::split_path("card.svg?keep");
     assert_eq!(bare.args, vec![("keep".to_string(), String::new())]);
 
-    // The escape set is exactly those four characters; everything else a title can contain is written as it stands.
     assert_eq!(cards::esc("100% & = ?"), "100%25 %26 %3D %3F");
     assert_eq!(cards::unesc("100%25 %26 %3D %3F"), "100% & = ?");
     assert_eq!(cards::esc("a,b: c/d"), "a,b: c/d");
 
-    // The reason the set exists: a value holding all four survives a write and a read unchanged.
+    // A value holding all four survives a write and a read.
     let tricky = cards::Path {
         file: "project:assets/badge.svg".into(),
         args: vec![("title".into(), "100% & ? = done".into())],
@@ -45,10 +34,7 @@ fn sec_06_effects_5_cards_svg_inserts_s1_a_path_carries_its_arguments_in_order()
     assert_eq!(cards::split_path(&written), tricky, "{written}");
 }
 
-// --- S2: declared inputs --------------------------------------------------------------------------------------------
-
-/// S2 (`Documents declare inputs as <!-- Input: key[flags] | Label | hint --> (flags keep, logo)`): the form's field
-/// order is the declaration order, so a card that asks for its logo first gets a logo field first.
+/// S2: `<!-- Input: key[flags] | Label | hint -->` fields come in declaration order.
 #[test]
 fn sec_06_effects_5_cards_svg_inserts_s2_a_document_declares_its_inputs() {
     let doc = "<svg>\
@@ -57,7 +43,6 @@ fn sec_06_effects_5_cards_svg_inserts_s2_a_document_declares_its_inputs() {
         <!-- Input: board[keep,logo] | Board -->\
         <!-- Input: note[nonsense] -->\
         </svg>";
-    // Read the way the Insert form reads a card's fields.
     let found = naivepost::cut_insert::card_fields(doc.as_bytes());
     assert_eq!(found.len(), 4);
 
@@ -84,10 +69,7 @@ fn sec_06_effects_5_cards_svg_inserts_s2_a_document_declares_its_inputs() {
     assert_eq!(names, ["title", "logo", "board", "note"]);
 }
 
-// --- S3: holes ------------------------------------------------------------------------------------------------------
-
-/// S3 (`holes as {{name}} / {{name|fallback}} (outside comments)`): a card explains its own holes in a comment, and
-/// filling that in would erase the explanation for whoever writes the next card.
+/// S3: `{{name}}` / `{{name|fallback}}` holes are filled outside comments only, so a card's own notes survive.
 #[test]
 fn sec_06_effects_5_cards_svg_inserts_s3_holes_are_filled_or_left_outside_comments() {
     let doc = "<svg><!-- {{hidden}} --><text>{{title}}</text><text>{{name|Anonymous}}</text></svg>";
@@ -102,11 +84,9 @@ fn sec_06_effects_5_cards_svg_inserts_s3_holes_are_filled_or_left_outside_commen
         filled.contains(">Anonymous<"),
         "the fallback speaks when the scope is silent"
     );
-    // The comment survives byte for byte, hole and all.
     assert!(filled.contains("<!-- {{hidden}} -->"), "{filled}");
 
-    // A hole with neither answer writes nothing: a card without a caption stays uncaptioned rather than printing its
-    // own hole name on the picture.
+    // A hole with neither answer writes nothing, never its own name.
     let bare = cards::fill("<text>{{caption}}</text>", &[]);
     assert_eq!(bare, "<text></text>");
 
@@ -116,14 +96,10 @@ fn sec_06_effects_5_cards_svg_inserts_s3_holes_are_filled_or_left_outside_commen
         &[("title".to_string(), "Tom & Jerry <3".into())],
     );
     assert!(escaped.contains("Tom &amp; Jerry &lt;3"), "{escaped}");
-    // The hole is gone entirely, so nothing unescaped of the value is left to trip a parser.
     assert!(!escaped.contains("{{"));
 }
 
-// --- S4: the two shipped cards ---------------------------------------------------------------------------------------
-
-/// S4 (`2.2 s stillness at the end. Every animation starts at 0 and waits inside keyTimes`): a shipped card holds its
-/// finished picture before the cut moves on, and an arrival is hidden until it lands, never the board around it.
+/// S4: a shipped card holds 2.2 s still at the end, and an arrival is hidden until it lands.
 #[test]
 fn sec_06_effects_5_cards_svg_inserts_s4_a_shipped_card_ends_still() {
     let badge = naivepost::produce_cards::arrive("assets/s.svg", &cards::badge_svg("S", "top"));
@@ -141,10 +117,7 @@ fn sec_06_effects_5_cards_svg_inserts_s4_a_shipped_card_ends_still() {
     assert!(last.contains("opacity=\"1\">Go<"), "{last}");
 }
 
-// --- S5: the seeds ---------------------------------------------------------------------------------------------------
-
-/// S5 (`seeds s a b c d f .svg, tier.svg and CARDS.md written into assets/ on first use, never overwriting`): badges
-/// first, because §8 records that the board embeds them as logos and is generated from them.
+/// S5: the seeds go into assets/ on first use, never overwriting, badges first (the board embeds them).
 #[test]
 fn sec_06_effects_5_cards_svg_inserts_s5_the_seeds_are_badges_then_the_board_then_the_guide() {
     let seeds = cards::seeds();
@@ -169,7 +142,7 @@ fn sec_06_effects_5_cards_svg_inserts_s5_the_seeds_are_badges_then_the_board_the
     assert_eq!(names[7], cut_insert::CARD_GUIDE_FILE);
     assert!(!seeds[7].1.is_empty(), "the guide has to say something");
 
-    // "Never overwriting" is the existing writer's rule, so it is proved through it rather than restated.
+    // "Never overwriting" is the existing writer's rule, proved through it.
     let dir = std::env::temp_dir().join(format!("naivepost-cards-{}", std::process::id()));
     let theirs = "mine, not the seed\n";
     std::fs::create_dir_all(&dir).expect("a temp folder");
@@ -197,10 +170,7 @@ fn sec_06_effects_5_cards_svg_inserts_s5_the_seeds_are_badges_then_the_board_the
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// --- S7a: the bake reads SMIL and CSS ---------------------------------------------------------------------------------
-
-/// S7 (`Render bakes SMIL (animate/set/animateTransform on numbers, lengths, colours; values/keyTimes; repeat; freeze;
-/// additive) and a CSS subset (opacity, transform, fill; simple selectors; animation longhands; standard easings)`).
+/// S7: the bake reads SMIL (animate/set/animateTransform; values/keyTimes; repeat; freeze; additive) and a CSS subset.
 #[test]
 fn sec_06_effects_5_cards_svg_inserts_s7_the_bake_reads_smil_and_css() {
     let anim = cards::parse_anim(
@@ -208,12 +178,10 @@ fn sec_06_effects_5_cards_svg_inserts_s7_the_bake_reads_smil_and_css() {
     )
     .expect("an animate tag is an animation");
 
-    // Before it begins there is nothing to draw.
     assert_eq!(cards::value_at(&anim, 0.5), None);
-    // Half way through the run: half of the way from 0 to 10.
     let half = cards::value_at(&anim, 2.0).expect("inside the run");
     assert!((half.parse::<f64>().unwrap() - 5.0).abs() < 1e-6, "{half}");
-    // Past the end with no `fill="freeze"`: the attribute lets go and returns to the file's own value.
+    // Past the end with no `fill="freeze"`, the file's own value returns.
     assert_eq!(cards::value_at(&anim, 3.5), None);
 
     let held = cards::parse_anim(
@@ -222,7 +190,7 @@ fn sec_06_effects_5_cards_svg_inserts_s7_the_bake_reads_smil_and_css() {
     .expect("an animate tag");
     assert_eq!(cards::value_at(&held, 4.0).as_deref(), Some("10"));
 
-    // A repeat wraps the clock: past the first run it reads the second, from its start again.
+    // A repeat wraps the clock.
     let twice = cards::parse_anim(
         "<animate attributeName=\"x\" values=\"0;10\" keyTimes=\"0;1\" dur=\"2s\" repeatCount=\"2\"/>",
     )
@@ -232,36 +200,30 @@ fn sec_06_effects_5_cards_svg_inserts_s7_the_bake_reads_smil_and_css() {
         (wrapped.parse::<f64>().unwrap() - 2.5).abs() < 1e-6,
         "{wrapped}"
     );
-    // Two runs and then it is over.
     assert_eq!(cards::value_at(&twice, 4.5), None);
 
-    // `indefinite` never ends, so there is no frame at which the animation has finished.
     let forever = cards::parse_anim(
         "<animate attributeName=\"x\" values=\"0;10\" keyTimes=\"0;1\" dur=\"2s\" repeatCount=\"indefinite\"/>",
     )
     .expect("an animate tag");
     assert!(cards::value_at(&forever, 1000.0).is_some());
 
-    // `additive="sum"` is read and carried; for a transform that is how SMIL composes two of them, which is why the
-    // bake adds numbers rather than replacing them.
+    // `additive="sum"` is carried: SMIL composes transforms by adding.
     let sum = cards::parse_anim(
         "<animateTransform attributeName=\"transform\" type=\"translate\" values=\"0;10\" keyTimes=\"0;1\" dur=\"2s\" additive=\"sum\"/>",
     )
     .expect("a transform animates too");
     assert!(sum.additive && sum.attr == "transform");
 
-    // `set` has one value and no ramp: it holds from its begin, and only for as long as the file says — with no
-    // `dur` and no `fill="freeze"` there is nothing to hold past.
+    // `set` holds from its begin, and with no `dur` and no freeze, nothing past it.
     let set = cards::parse_anim("<set attributeName=\"visibility\" to=\"visible\" begin=\"1s\"/>")
         .expect("a set is an animation");
     assert_eq!(set.values, vec!["visible".to_string()]);
     assert_eq!(cards::value_at(&set, 2.0), Some("visible".to_string()));
     assert_eq!(cards::value_at(&set, 0.5), None, "before it begins");
 
-    // Anything else in the file is not an animation.
     assert!(cards::parse_anim("<rect width=\"10\" height=\"10\"/>").is_none());
 
-    // The three kinds of value §5 lists — and nothing else is interpolated.
     assert_eq!(cards::parse_value("12"), Some(cards::Value::Number(12.0)));
     assert_eq!(
         cards::parse_value("48px"),
@@ -282,12 +244,10 @@ fn sec_06_effects_5_cards_svg_inserts_s7_the_bake_reads_smil_and_css() {
     );
     assert_eq!(cards::parse_value("translate(4)"), None);
 
-    // CSS: the three properties plus the animation longhands, and nothing else.
     let ok = "opacity: 0; transform: translateX(4px); fill: #fff; animation: 2s ease-in 0.5s 1 forwards fade";
     assert!(cards::css_supported(ok), "{ok}");
     assert_eq!(cards::css_declares("opacity: 0; fill: red").len(), 2);
-    // Outside the subset the bake refuses rather than approximating — a card that renders differently from the file
-    // someone opened to check it is worse than one that says it cannot be baked.
+    // Outside the subset the bake refuses rather than approximating the file someone opened.
     assert!(!cards::css_supported("stroke-width: 3"));
     assert!(!cards::css_supported("filter: blur(2px)"));
 
@@ -309,17 +269,13 @@ fn sec_06_effects_5_cards_svg_inserts_s7_the_bake_reads_smil_and_css() {
             "{name}"
         );
     }
-    // A stepped timing is not a standard easing and the bake has no curve to draw it with.
     assert_eq!(cards::easing("steps(4)"), None);
 }
-
-// --- S7b: the card's length -------------------------------------------------------------------------------------------
 
 /// S7 (`to frames at the render fps (default 25). Card length = last moving moment, offered as the insert's length`).
 #[test]
 fn sec_06_effects_5_cards_svg_inserts_s8_the_card_is_as_long_as_it_moves() {
     assert_eq!(cards::BAKE_FPS, 25.0); // card.bakeFps
-                                       // The bake reuses the tree's one definition of "frames at an fps" rather than writing its own division.
     assert_eq!(
         cards::bake_times(2.0),
         cut_insert::frame_times(2.0, 25.0),
@@ -347,13 +303,11 @@ fn sec_06_effects_5_cards_svg_inserts_s8_the_card_is_as_long_as_it_moves() {
     // A repeat runs the clock out: begin + dur × repeat.
     assert_eq!(cards::card_length(&[anim(0.5, 2.0, 2.0)]), Some(4.5));
 
-    // An animation that repeats forever has no own length, so the insert takes the default instead of hanging on a
-    // number nobody chose.
+    // Repeating forever has no own length, so the insert takes the default.
     let endless = cards::card_length(&[anim(0.0, 2.0, f64::INFINITY)]);
     assert_eq!(endless, None);
     assert!(endless.is_none());
     assert_eq!(cut_insert::DEFAULT_SECONDS, 4.0);
 
-    // Nothing moves: also no length of its own, for the same reason.
     assert_eq!(cards::card_length(&[]), None);
 }

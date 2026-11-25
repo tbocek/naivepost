@@ -1,13 +1,10 @@
-//! F2.2 — ▶✂ Play the cut: the logic, one test per branch of spec/05-cut.md §F2.2's flowchart.
-//!
-//! Pure state and rules from `naivepost::cut_play`; no display, no GTK. The wire through the real
-//! button is proven separately in tests/suite/cut_play_the_cut_widgets.rs.
+//! F2.2 — ▶✂ Play the cut: the logic of `naivepost::cut_play`, one test per branch of §F2.2's flowchart.
 
 use naivepost::cut::{Cut, Seg};
 use naivepost::cut_play;
 use naivepost::preview::Player;
 
-/// Two kept clips with a removed stretch between them: 0-10 kept, 10-20 dropped, 20-30 kept.
+/// 0-10 kept, 10-20 dropped, 20-30 kept.
 fn two_clips_with_a_hole() -> Cut {
     Cut {
         segs: vec![
@@ -40,11 +37,8 @@ fn player(cut_only: bool, reviewing: bool, playing: bool, playhead: Option<f64>)
     }
 }
 
-// --- S1: greyed with no clips -------------------------------------------------------------------
-
 #[test]
 fn f2_2_s1_no_clips_refuses_and_greys_the_button() {
-    // P.eng.preloadLeadSeconds is exercised in f2_2_s5_preloads_the_next_jump_three_seconds_ahead.
     let empty = Cut::default();
     assert!(
         cut_play::empty(&empty),
@@ -75,7 +69,6 @@ fn f2_2_s1_no_clips_refuses_and_greys_the_button() {
 
 #[test]
 fn f2_2_s1_other_ways_in_name_the_recording_instead() {
-    // Space / picture click / run bar cannot switch the preview, so their refusal points at ▶.
     assert_eq!(
         cut_play::EMPTY_CUT_REFUSAL,
         "the cut is empty \u{2014} add a clip to play it, or press \u{25b6} to play the recording instead"
@@ -87,12 +80,10 @@ fn f2_2_s1_other_ways_in_name_the_recording_instead() {
     );
 }
 
-// --- S2: the preview is the recording → switch to the cut --------------------------------------
-
 #[test]
 fn f2_2_s2_switch_from_the_recording_snaps_the_line_onto_kept_material() {
     let cut = two_clips_with_a_hole();
-    // The line sits in the removed stretch (15 s): switching must land it on kept material.
+    // The line sits in the removed stretch (15 s).
     let mut p = player(false, false, true, Some(15.0));
     match cut_play::pressed(&mut p, &cut) {
         cut_play::Pressed::SwitchedToCut {
@@ -120,8 +111,6 @@ fn f2_2_s2_switch_from_the_recording_snaps_the_line_onto_kept_material() {
     );
 }
 
-/// F2.2 S2: a switch made while paused also starts the cut, in the same press (the prototype's `playAs`). The
-/// first rewrite only switched, and ▶✂ had to be pressed twice.
 #[test]
 fn f2_2_s2_switch_while_paused_plays_from_the_line() {
     let cut = two_clips_with_a_hole();
@@ -143,7 +132,6 @@ fn f2_2_s2_switch_while_paused_plays_from_the_line() {
 #[test]
 fn f2_2_s2_snap_past_the_last_clip_lands_on_the_last_clip_start() {
     let cut = two_clips_with_a_hole();
-    // Past everything: parking the line at 45 s would show nothing, so it goes back to real material.
     assert_eq!(cut_play::snap_to_kept(&cut.segs, 45.0), 20.0);
     assert_eq!(
         cut_play::snap_to_kept(&cut.segs, 12.0),
@@ -161,8 +149,6 @@ fn f2_2_s2_snap_past_the_last_clip_lands_on_the_last_clip_start() {
         "no material at all -> second zero"
     );
 }
-
-// --- S3: review running → end it, carry on as the plain cut ----------------------------------
 
 #[test]
 fn f2_2_s3_ends_a_running_review_and_carries_on_as_the_plain_cut() {
@@ -196,8 +182,6 @@ fn f2_2_s3_ending_a_review_also_snaps_a_line_left_in_a_hole() {
     );
 }
 
-// --- S4: else toggle --------------------------------------------------------------------------
-
 #[test]
 fn f2_2_s4_toggles_play_and_pause_when_already_the_cut() {
     let cut = two_clips_with_a_hole();
@@ -230,8 +214,6 @@ fn f2_2_s4_a_page_that_never_had_a_line_starts_at_the_first_kept_second() {
     }
 }
 
-// --- S5: skipping, jumping, ending -------------------------------------------------------------
-
 #[test]
 fn f2_2_s5_kept_seconds_play_and_a_removed_stretch_becomes_a_jump() {
     let cut = two_clips_with_a_hole();
@@ -239,7 +221,6 @@ fn f2_2_s5_kept_seconds_play_and_a_removed_stretch_becomes_a_jump() {
         cut_play::advance(&cut.segs, 4.0, 1.0),
         cut_play::At::Kept { t: 5.0 }
     );
-    // Crossing 10 s leaves the kept material: the line jumps rather than walking through the gap.
     assert_eq!(
         cut_play::advance(&cut.segs, 9.5, 1.0),
         cut_play::At::JumpTo { t: 20.0 }
@@ -285,27 +266,19 @@ fn f2_2_s5_back_to_back_clips_are_one_run_not_a_fake_jump() {
     );
 }
 
-// --- S5: P.eng.preloadLeadSeconds --------------------------------------------------------------
-
 #[test]
 fn f2_2_s5_preloads_the_next_jump_three_seconds_ahead() {
-    // P.eng.preloadLeadSeconds = 3: the next clip is opened this far before it is needed, so the join
-    // is a swap rather than a reload.
+    // P.eng.preloadLeadSeconds = 3: the next clip opens this far early so the join is a swap, not a reload.
     assert_eq!(naivepost::preview::PRELOAD_LEAD_SECONDS, 3.0);
     let cut = two_clips_with_a_hole();
 
-    // In the removed stretch the jump is now: the next clip opens at once.
     assert_eq!(cut_play::preload_ahead(&cut.segs, 17.0), Some(20.0));
-    // Exactly at the lead before the run's end (the jump): inclusive, because opening one clip early costs an
-    // idle pipeline while opening it late stalls every join visibly.
+    // Inclusive at the lead: opening early costs an idle pipeline, opening late stalls every join.
     assert_eq!(cut_play::preload_ahead(&cut.segs, 7.0), Some(20.0));
-    // Too far off: nothing opens, the spare stays free for the stretch we are actually in.
     assert_eq!(cut_play::preload_ahead(&cut.segs, 5.0), None);
-    // Inside the second clip: no further jump exists, so nothing to arm.
     assert_eq!(cut_play::preload_ahead(&cut.segs, 25.0), None);
 
-    // One lead, three callers: the same helper answers the review's run-up and the walk-on at a
-    // recording's end, so retuning it moves all three together.
+    // One lead, three callers: the review's run-up and the walk-on at a recording's end use it too.
     let runs = vec![(0.0, 17.0), (20.0, 40.0)];
     assert_eq!(
         naivepost::preview::preload_target(&runs, 18.0),
@@ -314,8 +287,6 @@ fn f2_2_s5_preloads_the_next_jump_three_seconds_ahead() {
     );
     assert_eq!(naivepost::preview::walk_on(&runs, 18.0), Some(20.0));
 }
-
-// --- S5: the clock reads the cut's own time ---------------------------------------------------
 
 #[test]
 fn f2_2_s5_the_clock_reads_the_cuts_own_time_not_the_sessions() {
@@ -326,7 +297,6 @@ fn f2_2_s5_the_clock_reads_the_cuts_own_time_not_the_sessions() {
         Some(5.0),
         "first clip: session == cut"
     );
-    // Second clip starts at session 20 but at cut 10 -- the dropped 10 s is simply not counted.
     assert_eq!(cut_play::cut_time(&cut.segs, 20.0), Some(10.0));
     assert_eq!(cut_play::cut_time(&cut.segs, 27.5), Some(17.5));
     assert_eq!(
@@ -336,14 +306,13 @@ fn f2_2_s5_the_clock_reads_the_cuts_own_time_not_the_sessions() {
     );
     assert_eq!(cut_play::cut_time(&cut.segs, 30.0), None, "past the video");
 
-    // Never past the finished video's length: both count only segs with e > s.
+    // Both count only segs with e > s.
     let last = cut_play::cut_time(&cut.segs, 29.9).expect("inside the last clip");
     assert!(
         last < naivepost::cut_screen::cut_seconds(&cut),
         "the clock stays under the video's own length"
     );
     assert_eq!(naivepost::cut_screen::cut_seconds(&cut), 20.0);
-    // mm_ss zero-pads the minutes, so 10 s of cut reads "00:10.0" -- never "1:00".
     assert_eq!(
         naivepost::preview::clock(cut_play::cut_time(&cut.segs, 20.0)),
         "00:10.0"
@@ -353,8 +322,6 @@ fn f2_2_s5_the_clock_reads_the_cuts_own_time_not_the_sessions() {
         "the tooltip explains the number"
     );
 }
-
-// --- S5: flat rate, stills, volume --------------------------------------------------------------
 
 #[test]
 fn f2_2_s5_speed_plays_flat_stops_show_their_still_volume_applies() {
@@ -411,7 +378,7 @@ fn f2_2_s5_speed_plays_flat_stops_show_their_still_volume_applies() {
         ),
         "a clip with no speed effect never shows a still"
     );
-    // §06 F3.3: a short stop holds for its own length, as the render holds it (first rewrite: two seconds at least).
+    // §06 F3.3: a short stop holds for its own length, as the render holds it.
     let short = Cut {
         segs: vec![plain.clone()],
         fx: vec![naivepost::cut::Fx {
@@ -437,8 +404,6 @@ fn f2_2_s5_speed_plays_flat_stops_show_their_still_volume_applies() {
         "volume effects apply"
     );
 }
-
-// --- S6: dropped stretches dimmed ------------------------------------------------------------
 
 #[test]
 fn f2_2_s6_dropped_stretches_come_back_dimmed_and_kept_material_never_does() {
@@ -474,7 +439,7 @@ fn f2_2_s6_dropped_stretches_come_back_dimmed_and_kept_material_never_does() {
     );
 }
 
-/// S5 "past the last clip → pause": the tick says so once and stops, instead of moving the line and rewriting the status ten times a second.
+/// S5: past the last clip the tick says so once and stops, instead of rewriting the status ten times a second.
 #[test]
 fn f2_2_s5_past_the_last_clip_the_tick_pauses_and_goes_quiet() {
     use naivepost::cut_play_leg::{start_cut_preview_tick, CutPreviewPage};

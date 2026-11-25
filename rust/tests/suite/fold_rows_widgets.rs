@@ -1,14 +1,5 @@
-// F2.11 (Folds and rows) — THE WIRE. The rules live in `src/cut_fold.rs` and are proven by
-// tests/suite/cut_fold_rows.rs; this file proves the Cut page's real widgets reach them. Every check fires a
-// named widget the way GTK does (`emit_by_name("clicked")`) and then asserts the SAME state the logic
-// test asserts — the cut's own `folds`, the laid-out cells, `nrows`, the lane/pin/shift maps — rather
-// than a painted pixel.
-//
-// Widgets fired by name: `fold-button-<i>` (S1 − / +), `fold-all-button` (S1 the gutter badge),
-// `row-cross-<n>` (S2 an emptied bottom row) and `lane-cross-<name>` (S2 a cut lane).
-//
-// One `Application::run` per binary: `g_application_run` refuses a second claimant of the default main
-// context, so every check runs inside one `activate` and reports through the flags asserted at the end.
+//! F2.11 Folds and rows over the real Cut page: named widgets clicked as GTK does reach `cut_fold`'s rules.
+//! GTK allows one `Application::run`, so every check runs inside one activate and reports through flags.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -30,28 +21,16 @@ static RAN_SAVED: AtomicBool = AtomicBool::new(false);
 static RAN_NO_ROOM: AtomicBool = AtomicBool::new(false);
 static RAN_ROW_CROSS: AtomicBool = AtomicBool::new(false);
 
-/// Pixels-per-second the placeholder strip (and therefore the badges) is drawn at.
+/// Pixels per second the strip, and so its badges, is drawn at.
 const PPS: f64 = naivepost::cut_screen::ZOOM_AT_OPEN;
 
-/// Kept footage on camera 0.
-/// A window on the Cut tab with `seeded` as its cut and `tape` as the session's filmed recordings.
-/// The tape is written into the session's own `cut.json` beside a `recordings` sidecar the page reads
-/// through `timeline::kept_footage_recordings`; here it is passed in so each check controls both
-/// halves of the fixture rather than inheriting whatever the demo project happens to hold.
-/// A window on the Cut tab with BOTH halves of the fixture declared: `tape` = what the SESSION filmed
-/// (via `ui::set_session_recordings`, because a dropped stretch only exists inside a run longer than
-/// the clips kept in it — see `ui::page_recordings`), and `seeded` = the cut under test. Both are set
-/// before the badges are drawn, so the page's own list is what the checks read back.
+/// A Cut-tab window: `tape` is what the session filmed (dropped stretches need it), `seeded` the cut under test.
 fn cut_page_taped(
     app: &adw::Application,
     tape: &[Recording],
     seeded: &cut::Cut,
 ) -> adw::ApplicationWindow {
-    // Release the PREVIOUS check's window before building this one. A closed GTK window is not
-    // destroyed — its widget tree survives with every `camera-row-1` / `fold-badges` still parented to
-    // it — and a name lookup from a new window can reach those leftovers, which makes the next append
-    // collide (`gtk_box_append: assertion 'gtk_widget_get_parent (child) == NULL' failed`). Dropping our
-    // own last handle first lets them go.
+    // Drop the previous window first: a closed GTK window keeps its widget tree, and name lookups would reach it.
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     assert!(
@@ -65,8 +44,7 @@ fn cut_page_taped(
         .expect("the shell has a Cut tab")
         .emit_clicked();
     assert_eq!(ui::state(&window).page, Page::Cut);
-    // The tape first, then the cut: the badge list is built from the tape's runs, so ordering the two
-    // the other way round would draw the previous check's gaps for one frame.
+    // The tape before the cut: the badges are built from the tape's runs.
     ui::set_session_recordings(tape);
     ui::seed_review_cut(seeded);
     ui::set_watched_row(None);
@@ -82,33 +60,24 @@ fn cut_page(app: &adw::Application, seeded: &cut::Cut) -> adw::ApplicationWindow
 }
 
 fn button(window: &adw::ApplicationWindow, name: &str) -> gtk::Button {
-    // Found inside the holder this item draws into, via the same accessor the page uses, so the widget a
-    // check fires is the one THIS window owns. A tree-wide `find_widget_by_name` can hand back another
-    // tab's or another window's copy of a name — which is why the fold half reads its own box.
+    // Look inside this window's own holder: a tree-wide name lookup can return another window's copy.
     if name == "undo-button" {
-        // The undo stack lives in the toolbar, not in this item's holders; it is fired here only to show
-        // a fold survives an Undo.
         return ui::line_step_button(window, name).expect("the toolbar drew its undo-button");
     }
     let holder = if name == "fold-all-button" {
-        // The whole-cut badge now sits on the band's own gutter rail (§B); the old beside-the-rows holder is
-        // only the fallback for a page built without a band.
         naivepost::ui::cut_tracks::gutter_badges_box(window)
             .or_else(|| ui::fold_badges_box(window))
             .expect("the Cut page drew its fold-all rail")
     } else if name.starts_with("fold-") {
         ui::fold_overlay(window).expect("the band drew its own `fold-badges` overlay")
     } else if name.starts_with("row-cross-") || name.starts_with("gutter-switch-") {
-        // §B's gutter: the row ✕ and the lane switches live on the band's 30 px rail, not in `camera-rows`.
         naivepost::ui::cut_tracks::gutter_switches_box(window)
             .or_else(|| ui::camera_rows_box(window))
             .expect("the band drew its `gutter-switches` rail")
     } else {
         ui::camera_rows_box(window).expect("the Cut page drew its camera-rows box")
     };
-    // Walk the holder's SUBTREE: a row cross is packed inside its `camera-row-<n>` box, not directly on
-    // the rows box, so a direct-children scan would never see it. Scoped to this holder rather than the
-    // whole window, which is what keeps the widget found THIS window's own.
+    // Walk the subtree: a row cross sits inside its `camera-row-<n>` box, not directly on the rows box.
     fn walk(node: &gtk::Widget, name: &str) -> Option<gtk::Button> {
         if node.widget_name() == name {
             return node.clone().downcast::<gtk::Button>().ok();
@@ -128,11 +97,7 @@ fn button(window: &adw::ApplicationWindow, name: &str) -> gtk::Button {
         .unwrap_or_else(|| panic!("no widget named `{name}` in this window's holder"))
 }
 
-/// Two kept clips out of a 0–120 recording: drops a head (0–10), a hole (30–40) and a tail (60–120),
-/// which is the same fixture `tests/suite/cut_fold_rows.rs` folds. The whole session has to be FILMED for
-/// those three stretches to exist at all — `dropped_gaps` walks the runs, and a run comes from a
-/// recording, not from the segments — so the tape rides along as an insert marker over its own span:
-/// inserts lay no footage down, so it contributes no clip and no gap of its own.
+/// Two kept clips of a 0–120 recording, dropping a head (0–10), a hole (30–40) and a tail (60–120).
 fn dropped() -> cut::Cut {
     cut::Cut {
         segs: vec![clip(10.0, 30.0), clip(40.0, 60.0)],
@@ -140,7 +105,6 @@ fn dropped() -> cut::Cut {
     }
 }
 
-/// The recordings the page would draw rows for: the session's tape over 0–120.
 fn tape_for(_cut_: &cut::Cut) -> Vec<Recording> {
     vec![Recording {
         base: "session-tape".to_string(),
@@ -149,9 +113,7 @@ fn tape_for(_cut_: &cut::Cut) -> Vec<Recording> {
     }]
 }
 
-/// The gap index whose stretch is `gap`, read off the WINDOW's own badge list — which is what
-/// `refresh_fold_badges` stored when it drew them, so the position IS the button number minus one and
-/// no check hard-codes a number that could drift with the cut.
+/// The index of `gap` in the window's own badge list, so no check hard-codes a button number.
 fn gap_index(gap: (f64, f64)) -> usize {
     ui::fold_gaps()
         .iter()
@@ -159,8 +121,6 @@ fn gap_index(gap: (f64, f64)) -> usize {
         .unwrap_or_else(|| panic!("no badge over {gap:?}: {:?}", ui::fold_gaps()))
 }
 
-/// S1: clicking the − on the 10 s hole folds it to a seam, stores the fold, takes the stretch's width
-/// away, and prints the rule's own sentence into the status line.
 fn f2_11_s1_a_click_on_the_minus_folds_the_hole(app: &adw::Application) {
     let window = cut_page(app, &dropped());
     let index = gap_index((30.0, 40.0));
@@ -175,9 +135,7 @@ fn f2_11_s1_a_click_on_the_minus_folds_the_hole(app: &adw::Application) {
     );
     assert!(cut_fold::is_folded(&held.folds, (30.0, 40.0)));
 
-    // The same cell/width assertions the logic test makes, recomputed off the window's own cut.
-    // The SESSION's tape, which is what the page laid out (see `ui::page_recordings`) — recomputing
-    // from the kept segments here would answer a different question than the one the badge drew.
+    // Recomputed from the session's tape the page laid out, not from the kept segments.
     let runs = timeline::filmed_runs(tape_for(&held).as_slice());
     let cells = timeline::cells(&runs, &held.folds);
     assert!(
@@ -201,7 +159,6 @@ fn f2_11_s1_a_click_on_the_minus_folds_the_hole(app: &adw::Application) {
         "folded 0:30 \u{2013} 0:40 (10.0 s)",
         "the status carries `cut_fold::toggle_fold`'s own sentence"
     );
-    // And the badge flipped to a + over the same gap.
     let again = button(&window, &format!("fold-button-{}", index + 1));
     assert_eq!(
         again.label().unwrap_or_default().as_str(),
@@ -211,8 +168,6 @@ fn f2_11_s1_a_click_on_the_minus_folds_the_hole(app: &adw::Application) {
     window.close();
 }
 
-/// S1: a second click on the + opens what the first closed — folds empty, no folded cell left, and the
-/// status says the other half of the same sentence.
 fn f2_11_s1_a_second_click_unfolds_it_again(app: &adw::Application) {
     let window = cut_page(app, &dropped());
     let index = gap_index((30.0, 40.0));
@@ -230,8 +185,6 @@ fn f2_11_s1_a_second_click_unfolds_it_again(app: &adw::Application) {
         "nothing left folded: {:?}",
         held.folds
     );
-    // The SESSION's tape, which is what the page laid out (see `ui::page_recordings`) — recomputing
-    // from the kept segments here would answer a different question than the one the badge drew.
     let runs = timeline::filmed_runs(tape_for(&held).as_slice());
     assert!(
         timeline::cells(&runs, &held.folds)
@@ -243,8 +196,6 @@ fn f2_11_s1_a_second_click_unfolds_it_again(app: &adw::Application) {
     window.close();
 }
 
-/// S1: the gutter badge folds every foldable gap at once and unfolds them all on the next press —
-/// including the head and tail, which fold like any other dropped stretch.
 fn f2_11_s1_the_gutter_badge_folds_and_unfolds_all(app: &adw::Application) {
     let window = cut_page(app, &dropped());
     let gaps = ui::fold_gaps();
@@ -286,16 +237,13 @@ fn f2_11_s1_the_gutter_badge_folds_and_unfolds_all(app: &adw::Application) {
     window.close();
 }
 
-/// S1: the fold IS saved — `folds` comes back out of `cut/cut.json` through the project's own load path
-/// — and it is NOT an undo step: `Snapshot` leaves `folds` alone, so Ctrl+Z's rule restores the seven
-/// edited fields while the fold stays exactly where the person left it.
+/// S1: `folds` is saved to `cut/cut.json` and is not an undo step (`Snapshot` leaves it alone).
 fn f2_11_s1_a_fold_is_saved_and_never_undone(app: &adw::Application) {
     let window = cut_page(app, &dropped());
     let index = gap_index((30.0, 40.0));
     button(&window, &format!("fold-button-{}", index + 1)).emit_by_name::<()>("clicked", &[]);
     settle();
 
-    // Read back from disk the way the page reads it on open.
     let dir = naivepost::startup::session_dir(&std::env::current_dir().unwrap());
     let tree = naivepost::layout::Tree::new(&dir).expect("the session tree exists after a save");
     let reloaded = cut::load(&tree).expect("cut.json reads back");
@@ -305,8 +253,7 @@ fn f2_11_s1_a_fold_is_saved_and_never_undone(app: &adw::Application) {
         "the fold survived the round trip"
     );
 
-    // An edit that DOES belong to the undo stack (a trim of the second scene), then Undo: the segments go back,
-    // the fold stays.
+    // A trim does belong to the undo stack: Undo restores the segments, the fold stays.
     let mut trimmed = ui::window::newest_review_cut();
     trimmed.segs[1].e -= 1.0;
     ui::record_edit(&window, &trimmed);
@@ -328,8 +275,7 @@ fn f2_11_s1_a_fold_is_saved_and_never_undone(app: &adw::Application) {
     window.close();
 }
 
-/// S1: a gap narrower than `cut_fold::FOLD_MIN_PX` gets NO widget at all — not a greyed one, none —
-/// because the badge would be wider than the thing it folds.
+/// Under `cut_fold::FOLD_MIN_PX` the badge would be wider than the gap, so there is none.
 fn f2_11_s1_a_tiny_gap_gets_no_widget(app: &adw::Application) {
     let tight = cut::Cut {
         // 0.5 s of head at 4 px/s is 2 px: under the 20 px floor.
@@ -346,7 +292,6 @@ fn f2_11_s1_a_tiny_gap_gets_no_widget(app: &adw::Application) {
         gaps.contains(&(30.0, 40.0)),
         "while the 40 px hole did: {gaps:?}"
     );
-    // No numbered button anywhere stands for the too-narrow gap.
     for i in 1..=gaps.len() {
         assert_ne!(
             ui::folded_gap_at(i - 1),
@@ -361,8 +306,7 @@ fn f2_11_s1_a_tiny_gap_gets_no_widget(app: &adw::Application) {
     window.close();
 }
 
-/// S2: the ✕ on an emptied bottom row takes it off the band (the `nrows` floor is spent), while the
-/// cross over a row that still carries footage is insensitive — the refusal is visible, not hidden.
+/// S2: a row cross over footage is insensitive, so the refusal is visible.
 fn f2_11_s2_the_row_cross_removes_an_emptied_bottom_row(app: &adw::Application) {
     let mut seeded = dropped();
     // Hold row 1 open with the floor so there IS an empty bottom row to take away.
@@ -370,12 +314,10 @@ fn f2_11_s2_the_row_cross_removes_an_emptied_bottom_row(app: &adw::Application) 
     let window = cut_page(app, &seeded);
     assert_eq!(ui::window::newest_review_cut().nrows, 2);
 
-    // Row 0 holds footage: its cross is dead.
     assert!(
         !button(&window, "row-cross-1").is_sensitive(),
         "a row with footage offers no ✕"
     );
-    // Row 1 (index 1) is empty and is the bottom row: its cross is live.
     assert!(
         button(&window, "row-cross-2").is_sensitive(),
         "the emptied bottom row's ✕ is live"
@@ -418,9 +360,7 @@ fn window_round() {
 
 #[test]
 fn f2_11_wire_the_fold_and_row_widgets_reach_the_rules_through_real_clicks() {
-    // Pin cwd to our own temp root BEFORE anything builds: the presses resolve the project through
-    // `startup::session_dir(current_dir())`, and leaving cwd at `rust/` writes a stray
-    // `rust/session.naivepost/` into the repo. It is also where `save_folds` writes `cut.json`.
+    // Pin cwd to a temp root first: the presses and `save_folds` resolve the project from cwd.
     let root = std::env::temp_dir().join(format!("np-folds-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");

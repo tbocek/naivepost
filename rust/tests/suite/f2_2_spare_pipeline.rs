@@ -1,20 +1,11 @@
-//! F2.2 S5 — the leg's spare arithmetic and the three "while playing" answers, against a page without a window.
-//!
-//! The spec's S5 says "next jump preloaded three seconds ahead in a spare pipeline so the join does not
-//! freeze", and `spec/inventory/cut.md` §D spells out what that means mechanically: a pipeline taken to
-//! PAUSED at exactly the next second, and `PlaySegment` SWAPPING it in when the head matches within 0.01 s.
-//! The pipelines themselves are the built-in player's (`tests/suite/f2_2_built_in_spare.rs` swaps real ones);
-//! this file pins what the leg asks of a page: one preroll per join, one swap at the jump, and the gain
-//! and rate it routes. (Removed 2026-11-19: the same claims on a named player program's processes.)
-//!
-//! Everything runs in ONE `#[test]` in this binary: the leg's arm record is process-wide.
+//! F2.2 S5: the leg's spare arithmetic and the three "while playing" answers, against a page without a window: one
+//! preroll per join, one swap at the jump, the gain and rate it routes. One `#[test]`: the arm record is process-wide.
 
 use std::cell::Cell;
 
 use naivepost::{cut, cut_play_leg, cut_screen, preview};
 
-/// A cut with one removed stretch: kept 0..10 and 20..30, so the jump to 20 is the join to preroll for and
-/// `P.eng.preloadLeadSeconds` (3 s) says the spare should be waiting by second 7.
+/// Kept 0..10 and 20..30: the jump to 20 is the join, and `P.eng.preloadLeadSeconds` (3 s) arms it by second 7.
 fn cut_with_one_hole() -> cut::Cut {
     cut::Cut {
         segs: vec![
@@ -33,11 +24,10 @@ fn cut_with_one_hole() -> cut::Cut {
     }
 }
 
-/// The real tick step prerolls the join once, before the head gets there, and swaps onto it once at the jump.
 fn s5_the_tick_arms_once_per_join_and_records_it() {
     let cut_ = cut_with_one_hole();
     let page = WatchPage::new(cut_.clone());
-    // Forget what a previous case armed, so the leg's "only arm a NEW second" rule measures only this case.
+    // Forget a previous case's arming: the leg arms only a new second.
     cut_play_leg::clear_spare(&page);
     // The kept clip ends at 10 s and the cut jumps to 20 s; the line starts `P.eng.preloadLeadSeconds` (3 s) before.
     let mut head = 7.0;
@@ -67,8 +57,7 @@ fn s5_the_tick_arms_once_per_join_and_records_it() {
     );
 }
 
-/// S5 "volume effects apply": the gain the tick routes is the slider's own number untouched over a plain
-/// stretch, and the cut's own over an effect — one multiplication rule, `cut_hear::mix_gain`.
+/// S5 "volume effects apply": one multiplication rule, `cut_hear::mix_gain`.
 fn s5_the_routed_gain_follows_the_volume_effects() {
     let plain = cut_with_one_hole();
     // No slider touched: the preview's one volume is full, so these seconds' gain is the cut's own = 1.
@@ -84,8 +73,7 @@ fn s5_the_routed_gain_follows_the_volume_effects() {
         "over footage with no volume effect the gain is exactly the slider's, and the slider is full"
     );
 
-    // A volume effect at half the slider's number: the routed gain is the product, the same rule F2.5's
-    // page asks. (The slider is NOT moved by this: a gain goes to the player, never back into the slider.)
+    // A volume effect at half: the routed gain is the product; the slider is not moved by it.
     let ducked = cut::Cut {
         segs: plain.segs.clone(),
         fx: vec![cut::Fx {
@@ -103,7 +91,6 @@ fn s5_the_routed_gain_follows_the_volume_effects() {
         "a volume effect at 0.5 over full slider routes 0.5, not 1.0: {ducked_gain}"
     );
 
-    // A rate written on the seg the line is on is the rate handed to the player.
     let sped = cut::Cut {
         segs: vec![cut::Seg {
             s: 0.0,
@@ -122,8 +109,7 @@ fn s5_the_routed_gain_follows_the_volume_effects() {
     assert!(!cut_play_leg::route(&plain, 15.0, 1.0).still);
 }
 
-/// A page that answers what a window does, without a window: a spare is a second it remembers, armed and taken
-/// as the window's page arms and swaps the built-in player's.
+/// A page that remembers a spare as a second, armed and taken as the window's page does.
 struct WatchPage {
     cut_: cut::Cut,
     head: Cell<f64>,
@@ -189,7 +175,6 @@ impl cut_play_leg::CutPreviewPage for WatchPage {
     fn apply_gain(&self, _gain: f64, _at_secs: f64) {}
 }
 
-/// One binary, one test: the leg's arm record is process-wide.
 #[test]
 fn f2_2_s5_the_leg_arms_the_spare_once_per_join_and_routes_the_gain() {
     s5_the_tick_arms_once_per_join_and_records_it();

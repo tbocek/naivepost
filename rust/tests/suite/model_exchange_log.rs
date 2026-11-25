@@ -1,11 +1,5 @@
-//! §03-shell#7-the-model-exchange-log-llm — one readable HTML page per run under
-//! `llm/`, two log lines per call, and a page link once per run.
-//!
-//! S1 the page named after the first step, S2 the two lines with sizes and
-//! duration, S3 cut-off and empty replies called out, S4 the reply preview,
-//! S5 the link once per run, S6 the numbered sections with reasoning folded
-//! away, S7 recording never failing the call. All of it is
-//! [`naivepost::exchanges`]' decision; the log view only renders it.
+//! §03-shell#7 the model exchange log: one HTML page per run under `llm/`, two log lines per call, a page link
+//! once per run.
 
 use std::fs;
 
@@ -14,7 +8,6 @@ use common::temp_dir_created as temp_dir;
 use naivepost::exchanges::{self, Call, Message, Mode, Page, Part, ToolCall};
 use naivepost::layout::Tree;
 
-/// A project folder the page can be filed under.
 fn tree(tag: &str) -> Tree {
     Tree::new(temp_dir(tag).join("show.naivepost")).unwrap()
 }
@@ -51,21 +44,17 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s1_one_page_per_run_named_after_the
     assert_eq!(page.rel(), "llm/0307-142201-Describe.html");
     assert_eq!(page.rel(), "llm/0307-142201-Describe.html");
 
-    // A run that asked the model nothing leaves no empty page behind. Checked first:
-    // §8 writes the page as the request goes out, so a recorded call means a folder.
+    // No call, no page; checked first since §8 writes the page as the request goes out.
     let _quiet = Page::start(&tree, "0307-142201", "Describe");
     assert!(!tree.dir().join("llm").exists());
 
-    // A later step adds a section, it never renames the page.
     let mut second = call("Narrate", 10, "voiced");
     second.took_secs = 7;
     page.record(&second);
     assert_eq!(page.rel(), "llm/0307-142201-Describe.html");
 }
 
-/// §09 §2: the log and the page name a call by its step, never its prompt key (review LLM #13, 2026-11-24). The text
-/// edit's calls say "text edit" as the pass's own lines do, the model's cut "suggest" as §8's lines do, the upload
-/// text "upload text" as Produce does; a space in a page's name is written `-`, so the link the log opens has none.
+/// §09 §2: the log and the page name a call by its step, never its prompt key; a space in a page's name is `-`.
 #[test]
 fn sec_09_llm_2_the_log_and_the_page_carry_the_step_name_not_the_prompt_key() {
     assert_eq!(naivepost::joins::STEP, "text edit");
@@ -79,7 +68,6 @@ fn sec_09_llm_2_the_log_and_the_page_carry_the_step_name_not_the_prompt_key() {
         lines[0].starts_with(">>> text edit: 2.9 kB of text"),
         "{lines:?}"
     );
-    // The pane still leaves the text edit's routine call lines out, as it does every batch step's.
     assert!(exchanges::is_batch_call_line(&lines[0]), "{lines:?}");
 }
 
@@ -103,18 +91,14 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s2_two_log_lines_per_call_with_size
         vec![
             ">>> Describe: 451.4 kB of text and 0 image(s) went to the LLM",
             ">>> Describe: 28.6 kB came back in 2m39s",
-            // The preview is the first 110 chars of a 28.6 kB answer.
             preview.as_str(),
         ]
     );
 }
 
-/// §7's meta line is exactly three things: the model, which mode it ran in, and how long it took. Each of
-/// the other checks reads a fragment out of the page; this one pins the line whole, in that order, and what
-/// replaces the duration when there isn't one (still waiting, or the call failed).
+/// §7's meta line, whole: model · mode · duration, and what replaces the duration when there is none.
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s10_the_meta_line_names_model_mode_and_duration() {
-    // (a) an answered call: model · mode · duration, nothing else.
     let mut answered = call("Describe", 64, "the slide lists four steps");
     answered.took_secs = 159;
     assert_eq!(
@@ -122,7 +106,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s10_the_meta_line_names_model_mode_
         "qwen3-32b \u{b7} thinking \u{b7} 2m39s"
     );
 
-    // (b) the mode is the one the call actually ran in — `execute` prints as execute.
     let mut executed = call("Cut", 64, "[{\"s\":1}]");
     executed.mode = Mode::Execute;
     executed.took_secs = 45;
@@ -137,8 +120,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s10_the_meta_line_names_model_mode_
         exchanges::meta_line(&thinker, true)
     );
 
-    // (c) no answer yet: the pending marker stands in for the WHOLE duration field — a `0s` would read as
-    // a call that came back instantly rather than one still running.
+    // (c) no answer yet: the pending marker replaces the whole duration (a `0s` would read as instant).
     let waiting = exchanges::meta_line(&call("Describe", 64, ""), false);
     assert_eq!(
         waiting,
@@ -149,7 +131,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s10_the_meta_line_names_model_mode_
         "the pending marker replaces the duration entirely"
     );
 
-    // (d) a failed call shows its reason where the duration would be: the reason IS the outcome.
     let mut broken = call("Describe", 64, "");
     broken.error = Some("no answer from localhost:8731".into());
     let said = exchanges::meta_line(&broken, true);
@@ -163,8 +144,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s10_the_meta_line_names_model_mode_
         "no fake duration beside a failure: {said}"
     );
 
-    // (e) the same three things together in the page's own `<p class="meta">`, through the recorder rather
-    // than the formatter alone — that paragraph is what a person opens the page to read.
+    // (e) the same line in the page's `<p class="meta">`, through the recorder.
     let tree = tree("s10-meta");
     let mut page = Page::start(&tree, "0307-142201", "Describe");
     page.record(&answered);
@@ -178,14 +158,10 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s10_the_meta_line_names_model_mode_
     assert!(meta.contains("2m39s"), "and the duration: {meta}");
 }
 
-/// §7's send line counts BOTH things that went out — "451.4 kB of text and 0 image(s)" — and every other
-/// check here sends text only, so the image half of that sentence and of "each message with inline images"
-/// was never pinned. `Part::Image` contributes 0 to the byte count (a picture is not text) and 1 to the
-/// image count, wherever in the messages it sits.
+/// §7's send line counts text bytes and images: a `Part::Image` adds 0 bytes and 1 image, wherever it sits.
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s11_the_send_line_counts_the_images_that_traveled_with_the_text(
 ) {
-    // One message, two pictures: the bytes are the words' alone, the count is both pictures.
     let mut one = call("Describe", 462_234, "the slide lists four steps");
     one.messages = vec![Message {
         role: "user".into(),
@@ -206,7 +182,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s11_the_send_line_counts_the_images
         "the send line says how many pictures traveled"
     );
 
-    // Pictures split over TWO messages still count together, and the words add up across them too.
     let mut split = call("Describe", 100, "described");
     split.messages = vec![
         Message {
@@ -234,7 +209,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s11_the_send_line_counts_the_images
         "every message's words and pictures count, in any order"
     );
 
-    // Text only keeps the SAME wording with a zero — there is no separate sentence for "no pictures".
     let plain = call("Describe", 512, "said");
     assert_eq!(plain.sent(), (512, 0));
     assert_eq!(
@@ -242,7 +216,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s11_the_send_line_counts_the_images
         ">>> Describe: 0.5 kB of text and 0 image(s) went to the LLM"
     );
 
-    // The page half of the same rule: one <img> per picture, in the section for THAT call.
+    // The page half: one <img> per picture, in that call's section.
     let tree = tree("s11-images");
     let mut page = Page::start(&tree, "0307-142201", "Describe");
     page.record(&one);
@@ -310,7 +284,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s4_the_reply_preview_skips_the_reas
     assert!(shown.ends_with('\u{2026}'));
     assert!(shown.starts_with("word word word"));
 
-    // The reasoning is in the page, never in the preview.
     let mut thought = call("Describe", 32, "think hard</think> Yes, split at 12 s");
     thought.messages = vec![Message {
         role: "user".into(),
@@ -384,8 +357,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s6_the_page_numbers_its_sections_an
     let html = fs::read_to_string(tree.dir().join(page.rel())).unwrap();
 
     assert!(html.contains("<title>0307-142201-Describe.html -- Naivepost run</title>"));
-    // The section title is an `h1` per §09-llm-and-tools.md §7's "an `h1` \"N. step\"" — the §03
-    // text left the tag unspecified, and each message role is the `h2` below it.
+    // The section title is an `h1` (§09 §7), each message role an `h2` below it.
     assert!(html.contains("<h1>1. Describe</h1>"));
     assert!(html.contains("<h1>2. Narrate</h1>"));
     assert!(html.contains("qwen3-32b"));
@@ -396,7 +368,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s6_the_page_numbers_its_sections_an
     assert!(html.contains("web_search"));
     assert!(html.contains("cut off at the model's token limit"));
     assert!(html.ends_with("</body></html>\n"));
-    // A message that is itself markup stays text.
     assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert!(!html.contains("<script>alert(1)</script>"));
 }
@@ -414,12 +385,10 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s7_recording_never_fails_the_call()
     let lines = page.record(&call("Describe", 32, "described"));
     assert_eq!(lines.len(), 4, "{lines:?}");
 
-    // The call still answered (the lines above); the page is simply not there.
     assert!(!project.join("llm/0307-142201-Describe.html").exists());
 }
 
-// §8 re-words two of §7's verdicts and asks for the page to appear as the call is
-// made rather than only at the end. Both live in `Page::begin`/`stream`/`complete`.
+// §8: two re-worded verdicts, and the page written as the call is made (`Page::begin`/`stream`/`complete`).
 
 #[test]
 fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_page_is_written_before_the_reply_arrives(
@@ -459,7 +428,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_pa
 
     call.reply = "Split at 12 s".into();
     let verdict = page.complete(&call);
-    // The send line was said when the request opened; the answer starts with the verdict.
     assert_eq!(
         verdict[0], ">>> Describe: 13 B came back in 5s",
         "{verdict:?}"
@@ -472,7 +440,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_pa
     );
     assert!(!whole.contains("<!--streamed"), "the marker is internal");
 
-    // Nothing is open any more, so a late chunk goes nowhere.
     assert_eq!(page.stream("late"), None);
 }
 
@@ -487,7 +454,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_ve
         ">>> Cut: 21 B came back in 3m02s, after 1m02s of thinking"
     );
 
-    // A model that does not separate the two gets the plain verdict.
     let plain = call("Cut", 4_096, "cut at the word edges");
     assert_eq!(
         exchanges::log_lines(&plain)[1],
@@ -521,7 +487,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_ve
         ]
     );
 
-    // The page carries the same two notes.
     let tree = tree("s8-notes");
     let mut page = Page::start(&tree, "0307-142201", "Narrate");
     page.record(&nothing);
@@ -531,8 +496,7 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_s7_the_ve
     assert!(html.contains("connection refused"), "{html}");
 }
 
-/// A reply made of tool calls alone has no text, and is still an answer: the log names the calls instead of saying the
-/// model answered nothing (09-admin's cut read as a fault while it was placing segments).
+/// A reply of tool calls alone is still an answer: the log names the calls rather than "answered nothing".
 #[test]
 fn a_reply_of_tool_calls_alone_names_them_rather_than_nothing() {
     let tool = |name: &str| ToolCall {

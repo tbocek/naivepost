@@ -1,7 +1,6 @@
 //! §06 F3.8 S2: an effect's bar shortened by its end keeps its fades inside its new length, shared as a form shares
-//! them, and drawn out again gets them back. First rewrite: a 2 s volume kept its two 2 s fades.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared GTK state.
+//! them, and drawn out again gets them back.
+//! One application, one `#[test]`: process-shared GTK state.
 
 use adw::prelude::*;
 

@@ -1,10 +1,5 @@
-// F2.9 — the wire: ⧉ Copy / ⧉ Paste at the red line are real buttons on the Cut page, and each
-// press reaches `cut_copy`'s rule rather than a copy of it. The logic tests (tests/suite/cut_copy_paste_lane.rs)
-// prove the rules; this proves a click arrives, and that the status line prints what the rule returned.
-//
-// One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared
-// state (this window's cut slot, its lanes, the copy in hand and the status line), so they run once in
-// sequence and report through flags the test asserts on — the shape tests/suite/cut_trim_move_widgets.rs uses.
+//! F2.9 through the widgets: ⧉ Copy / ⧉ Paste presses reach `cut_copy`'s rule and the status prints its answer.
+//! One `#[test]`: the checks share process-wide state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,8 +21,7 @@ static RAN_LANE: AtomicBool = AtomicBool::new(false);
 static RAN_ESC: AtomicBool = AtomicBool::new(false);
 static RAN_PASTE_LENGTHENS: AtomicBool = AtomicBool::new(false);
 
-/// A footage scene on camera 0.
-/// The Cut page with a three-clip cut seeded, so there is kept footage to copy from and to paste over.
+/// The Cut page with a three-clip cut seeded: footage to copy from and paste over.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     assert!(
@@ -47,13 +41,11 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
         ..Default::default()
     };
     ui::seed_review_cut(&seeded);
-    // No copy in hand at the start of every check: the thread-local outlives a window, so a leftover hand
-    // would make the next check's greying wrong rather than today's answer.
+    // The hand is thread-local and outlives a window.
     drop_copy();
     window
 }
 
-/// This window's cut as a whole, so the length can be measured the same way the page measures it.
 fn cut_of() -> cut::Cut {
     cut::Cut {
         segs: ui::review_cut_segs(),
@@ -61,8 +53,7 @@ fn cut_of() -> cut::Cut {
     }
 }
 
-/// Put a band on the page the way a drag does — through `draw_selection`, so the check seeds the same
-/// state the surface would have written rather than poking a thread-local.
+/// Draws the band through `draw_selection`, the state a drag writes.
 fn seed_band(window: &adw::ApplicationWindow, from: f64, to: f64) {
     let band = ui::draw_selection(window, Surface::PictureRow(0), None, from, to);
     assert!(
@@ -71,10 +62,8 @@ fn seed_band(window: &adw::ApplicationWindow, from: f64, to: f64) {
     );
 }
 
-/// Empty the hand between checks without going through Esc (Esc has its own check below).
+/// Empties the hand through Esc, the app's own drop path.
 fn drop_copy() {
-    // Esc is the app's own drop path; using it here keeps the reset honest rather than writing the
-    // thread-local directly.
     let esc = COPY_ESC.with(|cell| cell.borrow().clone());
     if let Some(controller) = esc {
         press_key(&controller, gtk::gdk::Key::Escape);
@@ -84,17 +73,13 @@ fn drop_copy() {
 }
 
 thread_local! {
-    /// The Esc controller, fetched once per round: `copy_esc_controller` reads a thread-local, so this is
-    /// the same handle the page attached.
+    /// Fetched once per round: `copy_esc_controller` reads a thread-local.
     static COPY_ESC: std::cell::RefCell<Option<gtk::EventControllerKey>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// Send Escape through the controller the way the window would. The handler answers `Proceed` when no
-/// copy is held and `Stop` when it dropped one; both are read by the caller where it matters.
 fn press_key(controller: &gtk::EventControllerKey, key: gtk::gdk::Key) {
-    // The handler answers with `glib::Propagation`, which has no FromValue for a returned Value, so the
-    // signal is emitted for its side effect and the state below is what the check reads.
+    // `glib::Propagation` has no FromValue, so the signal is emitted for its side effect.
     let _ = controller.emit_by_name::<bool>(
         "key-pressed",
         &[&key, &0u32, &gtk::gdk::ModifierType::empty()],
@@ -125,8 +110,7 @@ fn check_a_short_or_absent_selection_never_reaches_the_hand(app: &adw::Applicati
         "with no selection ⧉ Copy must be greyed, not live-and-empty"
     );
 
-    // A 0.5 s band: too short by `MIN_SCENE_SECONDS`. Clicking a greyed button still routes nowhere, so
-    // the band is drawn and the seam is called directly to prove the refusal itself.
+    // A greyed button routes nowhere, so the seam is called directly for the refusal.
     seed_band(&window, 12.0, 12.5);
     settle();
     assert!(
@@ -189,8 +173,7 @@ fn check_a_long_selection_is_taken_in_hand_and_survives(app: &adw::Application) 
     window.close();
 }
 
-/// S2 footage paste: spliced in at the line as a `copy:<seconds>` card, the cut gets longer, the hand is
-/// consumed, and the printed sentence names both totals.
+/// S2 footage paste: a `copy:<seconds>` card at the line, the cut longer, the hand consumed, both totals said.
 fn check_a_footage_paste_splices_at_the_line_and_consumes_the_copy(app: &adw::Application) {
     let window = cut_window(app);
     remember_esc();
@@ -207,7 +190,6 @@ fn check_a_footage_paste_splices_at_the_line_and_consumes_the_copy(app: &adw::Ap
     let before_len = naivepost::cut_screen::cut_seconds(&cut_of());
     assert_eq!(before_segs, 3, "three clips were seeded");
 
-    // The line inside kept footage, well clear of a border.
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 35.0 });
     let paste_ =
         ui::line_step_button(&window, "paste-button").expect("the Cut page carries paste-button");
@@ -251,8 +233,7 @@ fn check_a_footage_paste_splices_at_the_line_and_consumes_the_copy(app: &adw::Ap
     window.close();
 }
 
-/// ⇲ Lane is gone (2026-11-22, 05 F2.10 S5): a copy in hand offers ⧉ Paste and nothing else; a picture from elsewhere
-/// is a clip on a row of its own from Prepare.
+/// No ⇲ Lane (05 F2.10 S5): a copy in hand offers ⧉ Paste only.
 fn check_there_is_no_lane_button(app: &adw::Application) {
     let window = cut_window(app);
     seed_band(&window, 12.0, 20.0);
@@ -359,14 +340,10 @@ fn f2_9_s1_s2_copy_and_paste_reach_the_window_through_real_widgets() {
     );
 }
 
-/// F2.9 S1+S2 through the REAL buttons: `copy-button` then `paste-button` on a footage band of >= 1 s
-/// splices a `copy:<seconds>` card at the red line, the cut gets longer, the copy is consumed, and the
-/// buttons' sensitivity follows `refresh_copy_buttons`' rule -- Copy live only with a band at least
-/// `cut_select::MIN_SCENE_SECONDS` long (// P.policy.minSceneSeconds), Paste only while a hand is held.
+/// F2.9 S1+S2 through the real buttons; Copy is live only with a band ≥ `MIN_SCENE_SECONDS`, Paste only with a hand.
 fn check_copy_then_paste_lengthens_through_the_real_buttons(app: &adw::Application) {
     let window = cut_window(app);
     drop_copy();
-    // A 6 s footage band: comfortably over the 1 s floor (// P.policy.minSceneSeconds = 1.0).
     seed_band(&window, 20.0, 26.0);
     settle();
 
@@ -395,7 +372,6 @@ fn check_copy_then_paste_lengthens_through_the_real_buttons(app: &adw::Applicati
         "S1: taking a copy leaves the selection on the band"
     );
 
-    // Aim it at the red line and press the real Paste button.
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 40.0 });
     let before_len = naivepost::cut_screen::cut_seconds(&cut_of());
     let before_segs = ui::review_cut_segs_count();

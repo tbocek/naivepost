@@ -1,10 +1,5 @@
-//! F2.7 — the wire: the three verb buttons and the ⌦ key reach the window, and each press prints exactly
-//! the sentence `cut_verbs` computes for the same state. The logic tests (tests/suite/cut_verbs.rs) prove the
-//! rules; this one proves a click arrives.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared
-//! state (this window's selection, cut and held-in-hand slots), so they run once and report through
-//! flags the test asserts on — the shape tests/suite/cut_select_widgets.rs uses.
+//! F2.7 — the wire: the three verb buttons and the ⌦ key reach the window, and each press prints the sentence
+//! `cut_verbs` computes for the same state. One application, one `#[test]`: the checks share the window's slots.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -38,8 +33,7 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
         .emit_clicked();
     assert_eq!(ui::state(&window).page, Page::Cut);
 
-    // A cut with two kept scenes on row 0: enough that Add has something to add over and Remove has
-    // something to drop. Seeded through the same seam ▶✂✂ reads.
+    // Two kept scenes on row 0, seeded through the same seam ▶✂✂ reads.
     let seeded = cut::Cut {
         segs: vec![
             common::seg_cam(0.0, 30.0, 0),
@@ -51,8 +45,6 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// The three buttons exist, a real click on ＋ Add prints exactly what the rule returns, and ✕ still
-/// clears the band underneath them.
 fn check_the_verb_buttons_reach_the_rule(app: &adw::Application) {
     let window = cut_window(app);
 
@@ -65,7 +57,7 @@ fn check_the_verb_buttons_reach_the_rule(app: &adw::Application) {
         split_.icon_name(),
         remove_.icon_name()
     );
-    // The prototype's icons (inventory §A group 4), each named by `cut_screen::tool_icon`.
+    // Inventory §A group 4, each named by `cut_screen::tool_icon`.
     for (button, name) in [
         (&add_, "add-button"),
         (&split_, "split-button"),
@@ -78,8 +70,7 @@ fn check_the_verb_buttons_reach_the_rule(app: &adw::Application) {
         );
     }
 
-    // A fresh window holds no band, so nothing that needs one is live; | Split is the exception because
-    // with no band it splits at the red line instead of doing nothing.
+    // A fresh window holds no band; | Split stays live because with no band it splits at the red line.
     assert!(
         !add_.is_sensitive(),
         "no selection yet, so ＋ Add is greyed"
@@ -93,7 +84,7 @@ fn check_the_verb_buttons_reach_the_rule(app: &adw::Application) {
         "| Split works with no selection: one border at the red line"
     );
 
-    // Seed a FOOTAGE band through the F2.6 seam, exactly as a drag would leave it.
+    // A footage band through the F2.6 seam, as a drag would leave it.
     let band = ui::draw_selection(&window, Surface::PictureRow(0), None, 10.0, 40.0)
         .expect("a drag on a picture row selects that row's footage");
     let seeded_segs = vec![
@@ -110,7 +101,6 @@ fn check_the_verb_buttons_reach_the_rule(app: &adw::Application) {
         "a footage band makes － Remove live"
     );
 
-    // The real click, then compare against the rule called directly on the same state.
     add_.emit_by_name::<()>("clicked", &[]);
     settle();
     let expected = cut_verbs::add(Some(&band), &seeded_segs, &[]);
@@ -129,7 +119,6 @@ fn check_the_verb_buttons_reach_the_rule(app: &adw::Application) {
         Outcome::Refused(reason) => panic!("this band should be addable, got {reason}"),
     }
 
-    // The ✕ still does its own job with the verbs alongside it: the band goes, nothing else.
     let cross = ui::clear_selection_button(&window).expect("the cross is there");
     cross.emit_by_name::<()>("clicked", &[]);
     settle();
@@ -145,8 +134,6 @@ fn check_the_verb_buttons_reach_the_rule(app: &adw::Application) {
     window.close();
 }
 
-/// A sound band greys exactly the three footage verbs and nothing else — the page draws the answer
-/// `selection_verbs` gives, so the greying cannot drift from the rule.
 fn check_a_sound_band_greys_the_three(app: &adw::Application) {
     let window = cut_window(app);
     let sound = ui::draw_selection(&window, Surface::BelowRows, Some("lecture"), 10.0, 40.0)
@@ -169,7 +156,6 @@ fn check_a_sound_band_greys_the_three(app: &adw::Application) {
             "{name} is greyed while the band is a recording's sound"
         );
     }
-    // And the copy/insert half of the answer is untouched by that greying.
     assert!(
         verbs.copy,
         "⧉ Copy still lives on a sound band — only the footage verbs went"
@@ -178,8 +164,7 @@ fn check_a_sound_band_greys_the_three(app: &adw::Application) {
     window.close();
 }
 
-/// ⌦'s order through the seams: with an effect AND a clip AND a band all present, the effect is what the
-/// status names, because the effect is what the hand last touched.
+/// With an effect, a clip and a band all present, ⌦ takes the effect: it is what the hand last touched.
 fn check_delete_takes_the_effect_first(app: &adw::Application) {
     let window = cut_window(app);
     ui::draw_selection(&window, Surface::PictureRow(0), None, 10.0, 40.0).expect("a band is up");
@@ -203,20 +188,17 @@ fn check_delete_takes_the_effect_first(app: &adw::Application) {
         "an effect outranks a held clip and a live band"
     );
 
-    // With the effect put down, the held card answers next — the only door a spliced card has. Under §7 the hand
-    // holds ONE thing, so the card that was in it before the effect went there when the effect was picked up:
-    // putting the effect down re-arms the card, which is the hand walking down ⌦'s order.
+    // The hand holds one thing (§7): putting the effect down re-arms the card it held before.
     ui::set_held_effect(None);
     ui::set_held_clip(Some(common::seg_cam(5.0, 9.0, 0)));
     let second = ui::press_delete_key(&window);
     assert!(
-        // The held segment is footage (no insert file), so ⌦ names it a clip; a spliced card says "card".
+        // The held segment is footage (no insert file), so ⌦ names it a clip.
         status_text(&window).starts_with("removed the clip"),
         "next in line is the held clip: {}",
         second.status()
     );
 
-    // Nothing held at all: the Delete key controller is attached and claims the key.
     ui::set_held_clip(None);
     let controller = ui::delete_key_controller().expect("⌦ has a key controller");
     assert!(

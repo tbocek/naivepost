@@ -8,7 +8,6 @@ use naivepost::project::{MarkingPass, Origin};
 #[test]
 fn f0_7_s2_a_live_set_policy_answer_lands_as_model_with_its_because() {
     let fixture = fixture("lands");
-    // The model settles one field and quotes the context back, which is what S5's form shows as its reason.
     let llm = FakeLlm::start(vec![set_policy(
         "markingPass",
         "joins",
@@ -34,8 +33,7 @@ fn f0_7_s2_a_live_set_policy_answer_lands_as_model_with_its_because() {
         Some("the speaker read a script and restarted after a stumble"),
         "S3 stores the reason beside the value"
     );
-    // Read the STORED shape, the way `tests/suite/policy_derive.rs` does: a reason dropped on the way to JSON
-    // would pass an in-memory check and fail here.
+    // Read the stored shape: a reason dropped on the way to JSON would pass an in-memory check.
     let stored = stored(&run.policy, "markingPass");
     assert_eq!(stored["value"].as_str(), Some("joins"), "{stored}");
     assert_eq!(stored["source"].as_str(), Some("model"), "{stored}");
@@ -46,7 +44,6 @@ fn f0_7_s2_a_live_set_policy_answer_lands_as_model_with_its_because() {
             .contains("read a script"),
         "the reason survives the serialisation: {stored}"
     );
-    // The derivation says what it did, and nothing was refused.
     assert!(
         run.derived.refusals.is_empty(),
         "{:?}",
@@ -59,12 +56,10 @@ fn f0_7_s2_a_live_set_policy_answer_lands_as_model_with_its_because() {
         "{:?}",
         run.derived.applied
     );
-    // Untouched fields keep their defaults -- the model spoke to one field, so only one moved.
     assert!(
         !run.policy.captions_pass.value,
         "P.policy.captionsPass stays at its default, off"
     );
-    // And the answer went into the project cache, so the same context next time costs no request.
     let cache = fixture.tree.dir().join("cache/llm/policy");
     assert!(
         std::fs::read_dir(&cache)

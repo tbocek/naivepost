@@ -1,8 +1,5 @@
-// F2.14 §S2b through the WIRE: a real click on the Cut page's ▶, in the model mode, over a socket.
-//
-// `tests/suite/f2_14_model_mode.rs` proves the rules with answers handed in; this proves that the press
-// telephones the address the settings hold, that a second round happens when the walk-back cannot fix
-// the first plan, and that what lands is the walked-back cut with §S3's two log lines.
+// F2.14 §S2b through the wire: a real click on ▶ in the model mode dials the address the settings hold, asks a second
+// round when the first plan is refused, and lands the walked-back cut with §S3's two log lines.
 
 use adw::prelude::*;
 
@@ -25,11 +22,9 @@ fn round(app: &adw::Application) {
     // ONE mark, so §S1 passes, and words whose seconds the model's stamps can be snapped against.
     let f = Fixture::fresh("press-model")
         .with_timeline()
-        // The mark sits past every word the walk-back can snap to, so §S1's "is anything marked" gate
-        // passes while §S3's mark-removal step has nothing to take out of a 4–18 s scene.
+        // Past every word, so §S1 passes while §S3's mark removal has nothing to take out of the 4–18 s scene.
         .with_marks(&[retake(50.0, 51.0)])
-        // The walk-back snaps every edge to a word edge (`walk_of`), so the model's stamps only survive
-        // where a word starts or ends: 4.0 and 18.0 are both word edges here.
+        // The walk-back snaps every edge to a word edge: 4.0 and 18.0 are both word edges here.
         .with_words(&[
             ("point", 4.0),
             ("mid", 10.0),
@@ -37,15 +32,9 @@ fn round(app: &adw::Application) {
             ("next", 25.0),
             ("end", 38.0),
         ]);
-    // The fake server, one reply per ROUNDED ASK (it repeats its last reply to anything after). TWO asks,
-    // and the reason is `tool_loop`'s own rule: a turn that arrives with calls ENDS the run when one of
-    // them is `finish_cut`, so each ask holds exactly one round.
-    //   ask 1 — refused by the tool itself: a 0.5 s scene is under `cutpass::MIN_SCENE_SECONDS`, and no
-    //           step of the walk-back can repair that silently.
-    //   ask 2 — §S4's correction round: the slip out, both scenes re-placed past the words that bound them,
-    //           then `finish_cut`, which now passes. §S3's snap then moves an edge the model typed, so what
-    //           lands on the page is not what the model wrote.
-    // `remove_segment` names its scene by START (§3.6), never by index.
+    // One reply per ask; a turn with `finish_cut` ends the ask. Ask 1 is refused by the tool (a 0.5 s scene is under
+    // `cutpass::MIN_SCENE_SECONDS`); ask 2 is §S4's correction, re-placing both scenes and finishing.
+    // `remove_segment` names its scene by start (§3.6), never by index.
     let llm = harness::FakeLlm::start(vec![
         tool_turn(&[
             (
@@ -86,25 +75,20 @@ fn round(app: &adw::Application) {
     ui::window_policy::write_policy_field("cutMode", "model", "this test", Origin::User);
     settle();
 
-    // §S3's persist, on the file the NEXT open reads — which is the session folder the press resolved
-    // (`session_tree()`), not the working copy beside the cwd. Read it before the click and after: a cut
-    // that landed rewrote it.
+    // §S3 persists to the session folder the press resolved, not the working copy beside the cwd.
     let before = std::fs::read(f.tree.cut_json()).ok();
 
-    // THE CLICK, and the socket it opens.
     ui::play_button(&window)
         .expect("the run bar has a ▶")
         .emit_by_name::<()>("clicked", &[]);
-    // Suggest asks on a worker (§03-shell §1, F2.14 "Where it runs"): the press lands when it answers.
+    // Suggest asks on a worker (§03-shell §1): the press lands when it answers.
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(60)),
         "the suggest workers answered"
     );
     settle();
 
-    // What the program actually sent — read from the server's side, not from a hook in the program.
-    // Drained AFTER the click settled: the flow runs synchronously inside the press, so every request is
-    // already queued and reading them here cannot race the loop.
+    // What the program sent, read on the server's side once the click settled.
     let seen = llm.drain();
     assert!(
         seen.len() >= 2,
@@ -179,7 +163,6 @@ fn round(app: &adw::Application) {
         before.as_deref(),
         "cut.json changed, as §S3's persist says"
     );
-    // And what a re-open would read is what the page shows.
     assert_eq!(
         naivepost::cut::load(&f.tree).expect("re-read").segs,
         on_screen.segs,

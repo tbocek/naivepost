@@ -1,7 +1,5 @@
-// §07 F4.1 S3: the narration brief numbers the clips the run writes, the same list its tools number, so "clip 1"
-// is one clip on both sides. First rewrite: the brief numbered the whole cut and the tools only the run's clips, so
-// with one clip added to a narrated cut the model's write_line(1, …), written about the cut's first clip, landed on
-// the new one.
+// §07 F4.1 S3: the narration brief numbers the clips the run writes, the same list its tools number, so "clip 1" is
+// one clip on both sides.
 
 use naivepost::cut::{Cut, Seg};
 

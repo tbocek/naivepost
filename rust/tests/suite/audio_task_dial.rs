@@ -1,15 +1,5 @@
-//! §02-services.md **§1 The four servers**, the audio.cpp half: `POST /v1/tasks/run`
-//! `{"model","request"}` — the envelope every audio task rides (speech to text, alignment,
-//! diarization, voice separation).
-//!
-//! Item id: `sec_02_services_1_the_four_servers`. These tests dial a loopback server that behaves
-//! like audio.cpp and assert what went on the wire and what came back, through the door the program
-//! dials (`crate::audio_task`), so the endpoint rules, the timed row and the install hint are all
-//! proven on the real path rather than on a copy of it.
-//!
-//! S-numbers here follow the item's own sentences: **s1** the task run itself (the envelope on the
-//! wire, the model id, the timed row), **s2** the missing model and its install hint, **s3** the
-//! bearer rule. Timeout and env-precedence halves of §1 are pinned in `tests/services.rs` already.
+//! §02-services.md §1 The four servers, audio.cpp's half: `POST /v1/tasks/run` `{"model","request"}`, the envelope
+//! every audio task rides, dialled through `crate::audio_task` against a loopback fake.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -43,8 +33,7 @@ impl Dirs {
         Dirs { paths }
     }
 
-    /// Write the conf, then point `AUDIOCPP_SERVER` at `url` — the seam §1 names ("the settings file
-    /// is re-read per request"), and the same one every other audio test uses.
+    /// Writes the conf, then points `AUDIOCPP_SERVER` at `url` (§1: the settings file is re-read per request).
     fn point_audio_at(&self, url: &str) {
         let mut conf = Conf::default();
         conf.audio_server = url.to_string();
@@ -54,15 +43,9 @@ impl Dirs {
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-/// Held while any test resolves an endpoint, so the env pinning in `dial_here` is exclusive.
 static ENV: Mutex<()> = Mutex::new(());
 
-/// The dial each test makes, with the env pinned under a process-wide lock.
-///
-/// `AUDIOCPP_SERVER` is read out of the environment by [`services::endpoint_for`] at dial time, and
-/// the environment belongs to the whole process: cargo runs these tests as threads of one binary, so
-/// without this no two tests may resolve an endpoint at the same moment. Every test points its own
-/// conf at its own fake server (the seam §1 names) and dials through here.
+/// Dials with the env pinned under [`ENV`]: `services::endpoint_for` reads the process-wide `AUDIOCPP_SERVER`.
 fn dial_here(
     dirs: &Dirs,
     ask: Ask<'_>,
@@ -98,9 +81,7 @@ fn wait_for_recorded(fake: &common::Fake, needle: &str, in_body: &str) -> common
     }
 }
 
-/// A server that answers `status` and `body`, for the refusal tests. Its `/v1/models` still answers the
-/// shipped-default catalogue — and answers it with 200 — because a missing-model refusal has to be able to
-/// name what the server does serve, which is the whole point of the extra read.
+/// Answers `status` and `body`, but `/v1/models` with the catalogue, so a refusal can name what is served.
 fn server_refusing(status: u16, body: &'static str) -> common::Fake {
     common::Fake::answering(move |seen| {
         if seen.path.contains("/v1/models") {
@@ -111,8 +92,6 @@ fn server_refusing(status: u16, body: &'static str) -> common::Fake {
     })
 }
 
-/// A server answering its model list with `models` and everything else (the task run, an upload) with
-/// `answer`.
 fn server_answering(answer: &str, models: &str) -> common::Fake {
     let (answer, models) = (answer.to_string(), models.to_string());
     common::Fake::answering(move |seen| {
@@ -124,7 +103,6 @@ fn server_answering(answer: &str, models: &str) -> common::Fake {
     })
 }
 
-/// The catalogue a fake server with the shipped defaults answers with.
 const CATALOGUE: &str = r#"{"data":[{"id":"qwen3-asr","family":"qwen3","task":"asr"},{"id":"qwen3-aligner","family":"qwen3","task":"align"}]}"#;
 
 /// `POST /v1/tasks/run` for speech to text: the envelope on the wire is exactly what §5 confirms.
@@ -169,9 +147,7 @@ fn sec_02_services_1_the_four_servers_s1_a_task_run_is_posted_to_the_task_endpoi
     );
     assert_eq!(sent["request"]["audio"], "/uploads/c00.wav");
     assert_eq!(sent["request"]["language"], "en");
-    // No key box means no Authorization header at all — not an empty bearer (§1, pinned again here on
-    // the task leg because the task leg is the one that carries real work). Scoped to this test's own
-    // fake: another test dials the same model WITH a key, and an unscoped search would read that one.
+    // No key means no Authorization header, not an empty bearer; scoped to this fake (another test sends a key).
     let run = wait_for_recorded(&fake, "/v1/tasks/run", services::ASR_MODEL);
     assert_eq!(
         run.header("authorization"),
@@ -180,8 +156,6 @@ fn sec_02_services_1_the_four_servers_s1_a_task_run_is_posted_to_the_task_endpoi
     );
 }
 
-/// Diarization and alignment ride the same endpoint with their own requests, so one door covers the
-/// three §1 tasks rather than three copies of a client.
 #[test]
 fn sec_02_services_1_the_four_servers_s1_diarization_and_alignment_ride_the_same_endpoint() {
     let dirs = Dirs::new("s1b");
@@ -205,8 +179,7 @@ fn sec_02_services_1_the_four_servers_s1_diarization_and_alignment_ride_the_same
         &bodies::diar_body(services::DIAR_MODEL, &audio),
     )
     .expect("the diarizer answers");
-    // The turns come back through the same reading `audio_task::diar_scan` applies on its way into
-    // `transcribe::run`, so what is checked is the reply this dial actually got.
+    // Read as `audio_task::diar_scan` reads it on its way into `transcribe::run`.
     let turns =
         audio_task::diar_answer(&serde_json::from_str::<serde_json::Value>(&body).expect("JSON"))
             .expect("the turns read");
@@ -219,13 +192,8 @@ fn sec_02_services_1_the_four_servers_s1_diarization_and_alignment_ride_the_same
         task: "align",
     };
     let envelope = bodies::align_body("qwen3-aligner", &audio, "hello there", "en");
-    // The dial is what is under test here — that alignment rides the same endpoint with its own body —
-    // so the reply itself is only checked to have arrived.
     let _body = dial_here(&dirs, align, "qwen3-aligner", &envelope).expect("the aligner answers");
-    // The word times come out of the reply the way the alignment stage reads them — `align::run` calls
-    // `parse_words` on whatever its `ask` handed back, so this is the same door's reading rather than a
-    // second copy of it. This fake answers every task with the diarizer's turns, so what is proven here
-    // is that an align reply is readable as words once the stage gets it.
+    // Read as `align::run` reads its answer; this fake answers every task with the diarizer's turns.
     let words = naivepost::align::parse_words(
         &serde_json::from_str::<serde_json::Value>(
             r#"{"words":[{"word":"hello","start":0.0,"end":0.4}]}"#,
@@ -235,12 +203,10 @@ fn sec_02_services_1_the_four_servers_s1_diarization_and_alignment_ride_the_same
     .expect("word times read");
     assert_eq!(words.len(), 1);
 
-    // The server records on its own thread, so the aligner's request can still be unwritten when the count is
-    // taken: wait for it before reading the list, or the count reads 1 and this test fails at random.
+    // The server records on its own thread: wait for the aligner's request before counting.
     wait_for_recorded(&fake, "/v1/tasks/run", "hello there");
     let all = fake.seen();
-    // Only this test's two envelopes, told apart by the text only the aligner's request carries and
-    // the diarizer's own model id; other tests dial the same endpoint from other threads.
+    // Only this test's two envelopes; other tests dial the same endpoint from other threads.
     let runs: Vec<&common::Seen> = all
         .iter()
         .filter(|seen| {
@@ -260,9 +226,7 @@ fn sec_02_services_1_the_four_servers_s1_diarization_and_alignment_ride_the_same
     );
 }
 
-/// The timed row: §09 §10 asks for one line per request, and the door writes it through the same leg
-/// every other request uses — including the model column, which is how a reader knows which voice or
-/// which ASR was dialled.
+/// The timed row (§09 §10): one line per request, through the same leg, with the model column.
 #[test]
 fn sec_02_services_1_the_four_servers_s1_the_task_run_leaves_its_row_in_requests_tsv() {
     let dirs = Dirs::new("s1c");
@@ -316,12 +280,11 @@ fn sec_02_services_1_the_four_servers_s1_the_task_run_leaves_its_row_in_requests
     assert_eq!(fields[16], "ok", "the outcome is recorded: {row}");
 }
 
-/// A shipped default the server does not serve comes back with §1's install hint, and the door pays
-/// for one extra model-list read to be able to say what the server does serve.
+/// A shipped default the server does not serve gets §1's install hint, after one extra model-list read.
 #[test]
 fn sec_02_services_1_the_four_servers_s2_a_missing_shipped_model_carries_its_install_hint() {
     let dirs = Dirs::new("s2");
-    // The catalogue serves an ASR but NOT the diarization default, so the diarizer's ask is missing.
+    // The catalogue serves an ASR but not the diarization default.
     let fake = server_refusing(404, r#"{"error":"model not found"}"#);
     let url = fake.url();
     dirs.point_audio_at(&url);
@@ -357,8 +320,7 @@ fn sec_02_services_1_the_four_servers_s2_a_missing_shipped_model_carries_its_ins
     );
 }
 
-/// A hand-picked id gets no install hint: for an id this build does not ship, the weights would be a
-/// guess, and a wrong install line is worse than none (§1).
+/// A hand-picked id gets no install hint: its weights would be a guess (§1).
 #[test]
 fn sec_02_services_1_the_four_servers_s2_a_hand_picked_model_is_named_without_a_hint() {
     let dirs = Dirs::new("s2b");
@@ -389,8 +351,6 @@ fn sec_02_services_1_the_four_servers_s2_a_hand_picked_model_is_named_without_a_
     );
 }
 
-/// Any other failure names the model, the status and the server's own sentence, and is not dressed up
-/// as a missing model (spec: failure is specific and local).
 #[test]
 fn sec_02_services_1_the_four_servers_s2_an_ordinary_failure_keeps_the_servers_own_words() {
     let dirs = Dirs::new("s2c");
@@ -426,13 +386,10 @@ fn sec_02_services_1_the_four_servers_s2_an_ordinary_failure_keeps_the_servers_o
     );
 }
 
-/// §1's install hint reaches a LOG, not only the caller's `Err`: the ▶ Prepare stage turns a failed audio
-/// task into its `Drive::Failed` reason and logs that verbatim, so this asserts the sentence carrying the
-/// install line is what the door hands over — a fine message a caller threw away would be invisible.
+/// §1's install hint reaches the log: ▶ Prepare logs a failed task's `Drive::Failed` reason verbatim.
 #[test]
 fn sec_02_services_1_the_four_servers_s4_a_missing_model_reaches_the_stages_failure_reason() {
     let dirs = Dirs::new("s4");
-    // The catalogue serves an ASR but not the diarization default, so the diarizer's ask is missing.
     let fake = server_refusing(404, r#"{"error":"model not found"}"#);
     let url = fake.url();
     dirs.point_audio_at(&url);
@@ -460,8 +417,6 @@ fn sec_02_services_1_the_four_servers_s4_a_missing_model_reaches_the_stages_fail
     );
 }
 
-/// §1's bearer rule on the task leg: a key typed in the box becomes `Authorization: Bearer …`, and
-/// only a key does (the same rule every leg obeys, proven here on the leg that does the work).
 #[test]
 fn sec_02_services_1_the_four_servers_s3_a_key_goes_as_a_bearer_and_nothing_else_goes() {
     let dirs = Dirs::new("s3");
@@ -494,8 +449,7 @@ fn sec_02_services_1_the_four_servers_s3_a_key_goes_as_a_bearer_and_nothing_else
     );
 }
 
-/// The upload that must precede every task: raw body, the name in `X-Audiocpp-Filename`, and the
-/// path the server answers with — which is the only path a task may name.
+/// The upload before every task: raw body, the name in `X-Audiocpp-Filename`, and the path the server answers.
 #[test]
 fn sec_02_services_1_the_four_servers_s1_an_upload_carries_the_bytes_and_its_name() {
     let dirs = Dirs::new("s1d");
@@ -525,8 +479,6 @@ fn sec_02_services_1_the_four_servers_s1_an_upload_carries_the_bytes_and_its_nam
     );
 }
 
-/// A server that refuses uploads answers with the fix rather than the status (§1's management-API
-/// rule), on this door as on the narrate one.
 #[test]
 fn sec_02_services_1_the_four_servers_s1_an_upload_refusal_names_the_start_up_flag() {
     let dirs = Dirs::new("s1e");
@@ -542,9 +494,7 @@ fn sec_02_services_1_the_four_servers_s1_an_upload_refusal_names_the_start_up_fl
     );
 }
 
-/// §1's diarization reply as audio.cpp's nemotron diarizer sends it, verbatim from a 7-news run: the list is
-/// `speaker_turns` and each voice is named `speaker_N`. The first rewrite knew neither and failed Prepare with
-/// "no speaker turns in it" on this very answer.
+/// §1's diarization reply as audio.cpp's nemotron diarizer sends it: `speaker_turns`, voices named `speaker_N`.
 #[test]
 fn sec_02_services_1_the_four_servers_s1_the_nemotron_diarizer_reply_reads() {
     let body = r#"{"speaker_turns":[{"confidence":0.997357,"end_sample":89280,"speaker_id":"speaker_0","start_sample":16640},{"confidence":0.984807,"end_sample":112160,"speaker_id":"speaker_0","start_sample":92640},{"confidence":0.998721,"end_sample":244320,"speaker_id":"speaker_0","start_sample":119360},{"confidence":0.992313,"end_sample":334080,"speaker_id":"speaker_1","start_sample":249760}],"timing":{"wall_ms":209.647}}"#;
@@ -567,9 +517,7 @@ fn sec_02_services_1_the_four_servers_s1_the_nemotron_diarizer_reply_reads() {
     );
 }
 
-/// The same diarizer on 2.5 s of silence, verbatim from the live server (08-dex, 2026-10-28): no list at all,
-/// only its timing. That is nobody speaking, not a failure; the first rewrite failed Prepare on it with "no
-/// speaker turns in it". A reply with neither a list nor a timing is still refused.
+/// The same diarizer on silence: no list, only timing, which is nobody speaking; neither list nor timing is refused.
 #[test]
 fn sec_02_services_1_the_four_servers_s1_the_nemotron_diarizer_silence_reads_as_nobody() {
     let silence = r#"{"timing":{"wall_ms":15.6535}}"#;

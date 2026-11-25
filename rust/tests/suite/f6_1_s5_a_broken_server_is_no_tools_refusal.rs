@@ -1,5 +1,5 @@
 //! §09 §2 S5: only a refusal of the `tools` field is remembered as one; a server that broke (a 5xx) is not, whatever
-//! its message mentions. First rewrite: a 500 saying "tool call parse failed" turned the tools off for the session.
+//! its message mentions.
 
 use naivepost::degraded::tools_refused;
 

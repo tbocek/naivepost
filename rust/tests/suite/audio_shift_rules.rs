@@ -1,7 +1,5 @@
-// F3.13 Audio shift by hand — the rules without a window: the stepper's steps, its time text read and written,
-// what stretch of its camera a shift covers and which one wins, the record on disk (and the older reaches read in
-// the new spellings), the clamp, and the render's audio arguments (the sound MOVED: read from file second x − d,
-// silent only before the file's first second), with one real ffmpeg render proving it.
+//! F3.13 Audio shift by hand, the rules without a window: stepper, time text, reach, the record, the clamp, and the
+//! render's arguments, with real ffmpeg renders.
 
 use naivepost::cut::{Cut, EffectKind, Fx, Seg};
 use naivepost::fx_audio_shift::{self as shift, Form};
@@ -9,8 +7,6 @@ use naivepost::ms_stepper::{
     banded_down, banded_up, format_ms, magnitude_of, parse_ms, scroll_steps,
 };
 use naivepost::produce_render as render;
-
-// --- the stepper ------------------------------------------------------------------------------------------------
 
 #[test]
 fn f3_13_steps_move_the_leading_digit() {
@@ -77,7 +73,6 @@ fn f3_13_typed_time_reads_back() {
     for junk in ["", "-", "1.", ".5", "abc", "1e3", "12x", "1.2.3", "ms"] {
         assert_eq!(parse_ms(junk), None, "{junk:?} is not a time");
     }
-    // What is shown reads back as what it was.
     for ms in [-5000, -250, -99, -1, 0, 7, 99, 100, 120, 4321] {
         assert_eq!(parse_ms(&format_ms(ms)), Some(ms));
     }
@@ -93,8 +88,6 @@ fn f3_13_the_wheel_adds_fractions_up_to_whole_steps() {
     assert_eq!(steps, 1);
     assert!((left + 0.1).abs() < 1e-9);
 }
-
-// --- which scenes ------------------------------------------------------------------------------------------------
 
 fn scene(s: f64, e: f64, cam: i32) -> Seg {
     Seg {
@@ -123,7 +116,6 @@ fn segs() -> Vec<Seg> {
     ]
 }
 
-/// A record as a file may hold it.
 fn shift_fx(t: f64, cam: i32, delay: f64, reach: &str) -> Fx {
     Fx {
         kind: shift::KIND.into(),
@@ -136,7 +128,6 @@ fn shift_fx(t: f64, cam: i32, delay: f64, reach: &str) -> Fx {
     }
 }
 
-/// A shift as the form places it: camera `cam`, at `at`, over `reach`.
 fn placed(segs: &[Seg], cam: i32, at: f64, reach: &str, delay_ms: i64) -> Fx {
     shift::apply(
         &Form {
@@ -382,7 +373,7 @@ fn f3_13_apply_places_nought_and_refuses_a_scene_that_is_not_there() {
         reach: shift::REACH_ON.into(),
         moves: String::new(),
     };
-    // 2026-11-20: nought is a shift too — the camera as filmed from its start (refused until then).
+    // Nought is a shift too: the camera as filmed from its start.
     let nought = shift::apply(&form, &segs).expect("a shift of 0 is placed");
     assert_eq!((nought.delay, nought.t, nought.cam), (0.0, 12.0, 1));
     let placed = shift::apply(
@@ -476,8 +467,6 @@ fn f3_13_the_caption_and_the_status_name_the_reach() {
     );
 }
 
-// --- the record --------------------------------------------------------------------------------------------------
-
 #[test]
 fn f3_13_the_record_is_two_new_keys_written_only_when_set() {
     let old =
@@ -502,7 +491,7 @@ fn f3_13_older_reaches_load_in_the_new_spellings() {
     let dir = std::env::temp_dir().join(format!("np-shift-reach-{}.naivepost", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("cut")).unwrap();
-    // The user's 10-interview record: two shifts at 137.5 with reach "all"; and the other older spellings.
+    // Two shifts at 137.5 with reach "all", and the other older spellings.
     std::fs::write(
         dir.join("cut/cut.json"),
         r#"{"segs":[{"s":0.0,"e":200.0}],"fx":[
@@ -550,8 +539,6 @@ fn f3_13_the_clamp_keeps_a_shift_whatever_the_cut_dropped() {
     assert_eq!(clamped.dropped, 0);
     assert_eq!(clamped.kept, cut.fx);
 }
-
-// --- the render ----------------------------------------------------------------------------------------------------
 
 fn clip(steps: &[(f64, f64)]) -> render::Clip {
     render::Clip {
@@ -603,7 +590,6 @@ fn f3_13_the_render_moves_the_sound_and_pads_only_before_the_file() {
             length: 4.0
         }]
     );
-    // A shift starting inside the clip: the sound switches there.
     assert_eq!(
         render::shift_pieces(&clip(&[(0.0, 0.0), (1.5, 1.0)]), 10.0),
         vec![
@@ -619,7 +605,6 @@ fn f3_13_the_render_moves_the_sound_and_pads_only_before_the_file() {
             },
         ]
     );
-    // A sound that is not the clip's own footage is not moved.
     let mut card = clip(&[(0.0, 0.3)]);
     card.sound_input = 1;
     assert!(render::shift_pieces(&card, 10.0).is_empty());
@@ -677,8 +662,7 @@ fn f3_13_the_encode_reads_the_moved_sound_as_its_own_inputs() {
     assert!(graph.contains("[sh0]anull[cam];[cam]atempo"), "{graph}");
 }
 
-/// A 6 s clip whose sound is silent but for a 440 Hz tone from second 3 to 4: where the tone lands in a render tells
-/// which file second the sound came from.
+/// A 6 s silent clip but for a 440 Hz tone from second 3 to 4, so a render shows which file second it played.
 fn tone_clip(path: &std::path::Path) {
     let made = std::process::Command::new("ffmpeg")
         .args([
@@ -767,8 +751,7 @@ fn f3_13_a_real_render_hears_the_tone_earlier_with_no_silence_at_the_head() {
         quiet(&later, 1, 9) && loud(&later, 11, 19),
         "+2 s at file 4–6: the sound is the file's 2–4, the tone in the clip's second half: {later:?}"
     );
-    // +1 s on file seconds 4–6: the sound is the file's 3–5, the tone heard from the clip's head on — the first build's
-    // padding put a second of silence there and then the file's (quiet) 4–5.
+    // +1 s on file seconds 4–6: the sound is the file's 3–5, the tone heard from the clip's head on.
     let head = render_at(&[(0.0, 1.0)], 4.0, "head.mkv");
     assert!(
         loud(&head, 1, 9) && quiet(&head, 11, 19),
@@ -786,9 +769,6 @@ fn f3_13_a_real_render_hears_the_tone_earlier_with_no_silence_at_the_head() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// §06-effects#2 (2026-11-19, the user's rule): a point in time is a round badge, a stretch with a start and a stop is
-/// always a bar, however short at the band's scale, drawn at least `BAR_MIN_PX` wide (a 4 s image at the opening
-/// zoom was a badge with no start and stop).
 #[test]
 fn sec_06_2_only_a_point_is_a_badge_and_a_short_stretch_is_a_bar() {
     use naivepost::fx_lane;
@@ -813,12 +793,8 @@ fn sec_06_2_only_a_point_is_a_badge_and_a_short_stretch_is_a_bar() {
     );
 }
 
-// --- what is moved (2026-11-20) ------------------------------------------------------------------------------------
-// The person's report on the first build, which moved the SOUND: "if it now switches the videos from one lane to the
-// other, the audio jumps by 1sec … the audio needs to stay in sync, the video needs to shift". The picture is moved by
-// default; moving the sound stays a choice.
+// What is moved: the picture by default; moving the sound stays a choice.
 
-/// A shift that moves the sound, as the form writes it.
 fn sound_fx(t: f64, cam: i32, delay: f64, reach: &str) -> Fx {
     Fx {
         moves: shift::MOVES_SOUND.into(),
@@ -841,7 +817,6 @@ fn f3_13_the_picture_moves_by_default_and_the_sound_on_request() {
     let text = serde_json::to_string(&sound_fx(0.0, 1, 1.0, shift::REACH_ON)).expect("saves");
     assert!(text.contains(r#""moves":"sound""#), "{text}");
 
-    // The form carries the choice both ways; a new form moves the picture.
     let segs = segs();
     let picture = placed(&segs, 1, 12.0, shift::REACH_ON, 1000);
     assert_eq!(picture.moves, "", "a new shift moves the picture");
@@ -869,7 +844,6 @@ fn f3_13_the_picture_moves_by_default_and_the_sound_on_request() {
         "camera 0 untouched"
     );
 
-    // Said from the side that moves.
     assert!(
         shift::placed_status(&picture)
             .starts_with("the picture of camera 2 shows 1s earlier than its sound"),
@@ -932,8 +906,7 @@ fn f3_13_the_render_cuts_a_piece_where_a_picture_shift_starts_and_reads_its_pict
         None,
         "an unmoved picture is not padded"
     );
-    // A read clamped to the file's first second: the sound still comes from the clip's own session second. The picture
-    // asked file −0.3 (session second 0.2, led −0.5): the seek is 0, the sound reads file 0.2.
+    // A read clamped to the file's first second still takes its sound from the clip's own session second.
     assert_eq!(
         render::shift_pieces(&early, 0.0),
         vec![render::ShiftPiece {
@@ -973,7 +946,6 @@ fn flash_and_tone_clip(path: &std::path::Path) {
     assert!(made.success(), "the flash clip was written");
 }
 
-/// The mean brightness of each frame of a file's picture.
 fn bright_frames(path: &std::path::Path) -> Vec<f64> {
     let out = std::process::Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
@@ -1003,8 +975,7 @@ fn f3_13_a_real_render_moves_the_picture_and_keeps_the_sound_on_the_clock() {
     flash_and_tone_clip(&source);
     let file = source.to_string_lossy().to_string();
     let settings = naivepost::project::Produce::default();
-    // A clip of session seconds 2–4 (file 2–4), as the render plans one under a picture shift of +1 s: the picture read
-    // 1 s on, the sound moved back by the same second.
+    // Session seconds 2–4 as the render plans them under a +1 s picture shift.
     let render = |lead: f64, seek: f64, name: &str| -> (Vec<f64>, Vec<f64>) {
         let out = dir.join(name);
         let mut c = clip(if lead != 0.0 { &[(0.0, 1.0)] } else { &[] });
@@ -1050,8 +1021,7 @@ fn f3_13_a_real_render_moves_the_picture_and_keeps_the_sound_on_the_clock() {
         quiet(&plain_sound, 1, 9) && loud(&plain_sound, 11, 19),
         "{plain_sound:?}"
     );
-    // The picture moved +1 s: the flash (file 3–4) is now in the clip's FIRST second; the tone stays where the session
-    // clock has it, in the second — the sound did not move.
+    // Picture +1 s: the flash moves into the clip's first second; the tone stays in the second.
     let (frames, sound) = render(1.0, 2.0, "picture.mkv");
     assert_eq!(frames.len(), plain_frames.len(), "{frames:?}");
     assert!(
@@ -1103,9 +1073,6 @@ fn f3_13_the_narrate_preview_reads_the_same_answer() {
     );
 }
 
-/// 2026-11-20, the person: "I want to set a new time, and cancel the other one, so 0 is valid here. That means on this
-/// lane, if I set another audio shift, the previous get overwritten." A later shift on the camera takes over from its
-/// marker; 0 there ends the one before, in every reader.
 #[test]
 fn f3_13_a_later_shift_takes_over_and_nought_ends_the_one_before() {
     let segs = vec![
@@ -1166,7 +1133,6 @@ fn f3_13_a_later_shift_takes_over_and_nought_ends_the_one_before() {
         shift::steps_for_piece(&segs, &sounds, &segs[0]),
         vec![(0.0, 1.0), (30.0, 0.0)]
     );
-    // Said as what it does.
     assert!(
         shift::placed_status(&shift_fx(30.0, 0, 0.0, shift::REACH_ON))
             .starts_with("camera 1 plays as filmed from 00:30 on \u{2014} a shift before it on this camera ends there"),

@@ -1,7 +1,5 @@
-// 05 F2.16 Sync check (2026-11-20, the person: "can you detect … if there is a voice shift? and correct this
-// automatically? … only correct if its not accurate"). A camera whose own sound is off is measured — its movement
-// against the speech of the person on it — and an audio shift moving its picture is placed only where the picture is
-// clearly off its sound; a shift in place that is close enough stays.
+// 05 F2.16 Sync check: a camera whose own sound is off is measured by its movement against the speech of the person
+// on it; a shift is placed only where the picture is clearly off its sound, and one close enough stays.
 
 use naivepost::cut::{Cut, Fx, Seg};
 use naivepost::sync_check::*;
@@ -274,9 +272,8 @@ fn f2_16_whose_words_a_camera_is_measured_against() {
     );
 }
 
-/// End to end on a real file: a small video whose picture moves only while the person speaks, one second late. The
-/// check reads it with ffmpeg, keeps the series, measures, and places +1 s on that camera; asked again with the
-/// shift in place, it reads the kept series and keeps the shift.
+/// End to end on a real file whose picture moves only while the person speaks, a second late: +1 s is placed, and,
+/// asked again with the shift in place, the kept series keeps it.
 #[test]
 fn f2_16_a_late_camera_is_shifted_and_a_right_one_kept() {
     let dir = std::env::temp_dir().join(format!("np-sync-{}", std::process::id()));

@@ -1,5 +1,5 @@
-//! §09 §4 (F6.3 S2): the line a queued step says names the steps as they call themselves, each once, never the
-//! gate's per-ask ids. First rewrite: "narrate#41: waiting for llm -- busy with publish#40, publish#42".
+//! §09 §4 (F6.3 S2): the line a queued step says names the steps as they call themselves, each once, never the gate's
+//! per-ask ids.
 
 use naivepost::llm_liveness as live;
 

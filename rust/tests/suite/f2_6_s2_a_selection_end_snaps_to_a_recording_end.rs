@@ -1,7 +1,5 @@
-//! 05 F2.6 S2 (2026-11-23): a selection's end snaps within 8 px to where a recording starts or ends, as it does to a
-//! clip border, an effect's end and the red line. Until then only a cut lane's ends were among the marks, so with the
-//! lanes gone no recording's end was. An effect's or an insert's end keeps its own marks (06 F3.8 S2), which hold no
-//! recording ends.
+//! 05 F2.6 S2: a selection's end snaps within 8 px to where a recording starts or ends, as to a clip border, an
+//! effect's end and the red line; an effect's or insert's end keeps its own marks (06 F3.8 S2).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -59,8 +57,7 @@ fn f2_6_s2_the_selection_s_marks_hold_every_recording_s_start_and_end() {
     );
 }
 
-/// The page's own door: a selection end dragged a hair short of a take's end, or past the next take's start, lands
-/// on it.
+/// A selection end dragged a hair short of a take's end, or past the next take's start, lands on it.
 fn check_an_end_lands_on_a_recording_end(app: &adw::Application) {
     let window = cut_window(app);
     ui::set_session_recordings(&recordings());

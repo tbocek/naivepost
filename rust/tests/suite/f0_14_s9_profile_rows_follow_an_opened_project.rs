@@ -1,8 +1,5 @@
-//! F0.14 S9 (spec/03-shell.md §5b), the profile read again: a project on a profile whose `## produce` rows were
-//! changed while the project was closed opens with the profile's rows, in the window, on disk and on the Produce
-//! page, which greys them as the profile's. The first rewrite applied them only when the profile was chosen, so a
-//! Translate tick set in Profiles never reached the project or the run.
-//! Its own file: `one_app_round` runs one round per process.
+//! F0.14 S9 (spec/03-shell.md §5b) — a profile's `## produce` rows changed while the project was closed are the
+//! project's rows when it opens: in the window, on disk and greyed on Produce. Own file: one round per process.
 
 use adw::prelude::*;
 use naivepost::profile;
@@ -25,7 +22,6 @@ fn f0_14_s9_an_opened_project_takes_its_profiles_produce_rows() {
     let root = common::temp_dir_tagged("profile-follows");
     let dir = root.join("demo.naivepost");
     common::copy_fixture(&dir);
-    // The project chose the profile before its Translate row said German, and was kept that way.
     let mut project = naivepost::project::load(&dir).expect("the project loads");
     project.profile = Some(naivepost::project::ProfileUse {
         name: "Weekly".to_string(),

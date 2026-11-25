@@ -38,7 +38,6 @@ fn a_squeezed_word_counts_only_at_a_cut_edge() {
     kept[11] = false;
     kept[12] = false;
     assert_eq!(retime::at_edges(&words, &kept), vec![11]);
-    // Nothing removed: no edge, nothing to time again.
     assert!(retime::at_edges(&words, &vec![true; words.len()]).is_empty());
     // A short word at the aligner's step is not squeezed.
     let mut short = session();

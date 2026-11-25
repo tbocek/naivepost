@@ -1,15 +1,5 @@
-//! §1's page-fitting rule, stated ONCE and measured on every page.
-//!
-//! Each spec screen says its page fits at the size §01 opens the window at: nothing hidden, nothing
-//! clipped, and a column that does not fit scrolls **inside itself** rather than pushing a control off
-//! the bottom (`spec/03-shell.md` §1's page rule, `spec/05-cut.md` §1's three columns, and every page's
-//! own §1). This file states that rule as a measurement over the real widget tree — the shared parts live
-//! in `tests/common/fit_geometry.rs` — and runs it on all four pages, so a page that stops fitting fails
-//! here naming its own control instead of only showing up in a snapshot nobody diffed.
-//!
-//! §04's own geometry (which column holds what, the divider's opening position) is pinned in
-//! `sec_04_prepare_1_screen_split.rs` and `sec_05_cut_1_screen_layout.rs`; what is NEW here is the
-//! whole-page-inside-the-window half, applied to every page and to the band under it.
+//! §1's page-fitting rule (`spec/03-shell.md` §1, `spec/05-cut.md` §1), measured on all four pages and the band
+//! under them, so a page that stops fitting fails naming its own control.
 
 use crate::common::fit_geometry as fit_checks;
 
@@ -24,21 +14,17 @@ use naivepost::ui;
 
 const ITEM: &str = "all_pages_fit";
 
-/// The four tabs the shell builds (`Page::all()`): Prepare, Cut, Narrate, Produce. Settings is a
-/// dialog (F0.13), not a tab, so nothing here pretends it is.
+/// The four tabs `Page::all()` builds; Settings is a dialog (F0.13), not a tab.
 const PAGES: [&str; 4] = ["Prepare", "Cut", "Narrate", "Produce"];
 
-// Which pages the round below actually measured, and every check on each of them passed. One round per
-// process (`one_app_round`: a GTK main loop may only be run by the thread that starts it), so every
-// test drives that one round and reads its result out of this record.
+// The pages the one `one_app_round` measured with every check passing; each test reads its result here.
 static RAN: AtomicU32 = AtomicU32::new(0);
 
 fn page_bit(page: &str) -> u32 {
     1 << PAGES.iter().position(|p| *p == page).unwrap()
 }
 
-/// One application for the whole file; each page gets a window of its own inside the single round,
-/// because a window can only show one page at a time and every number is read off a laid-out tree.
+/// One application for the file; each page gets its own window, as a window shows one page at a time.
 fn fit_round() {
     common::one_app_round(|app| {
         for page in PAGES {
@@ -54,7 +40,6 @@ fn fit_round() {
     });
 }
 
-/// Every page measured once: the whole page inside the window, the band under it, nothing clipped.
 #[test]
 fn all_pages_fit_at_the_size_the_shell_opens_at() {
     common::pin_private_cwd();
@@ -69,10 +54,7 @@ fn all_pages_fit_at_the_size_the_shell_opens_at() {
     }
 }
 
-/// Each spec screen's §1 says its page fits; this is that rule as one test per page, so a failure names
-/// the page rather than the loop. The window is built ON that page (`build_window`'s third argument),
-/// so each test measures the page it is named for. Every one of them calls `fit_round()` first: it is
-/// `Once`-guarded, so the repeat calls are free, but without one a test could run before the driver.
+/// One test per page, so a failure names the page; `fit_round()` is `Once`-guarded, so each test calls it first.
 #[test]
 fn the_prepare_page_fits_at_the_size_the_shell_opens_at() {
     common::pin_private_cwd();
@@ -117,19 +99,15 @@ fn the_produce_page_fits_at_the_size_the_shell_opens_at() {
     );
 }
 
-/// A window opened on one page at the size §01 fixes, then forced to a real allocation: under xvfb a
-/// mapped window is given what the X server offers, so the allocation has to be asked for (the same
-/// trick `sec_04_prepare_1_screen_split.rs` uses, which is why the numbers here mean something).
+/// A window on one page at §01's size, its allocation asked for (under xvfb a window gets what X offers).
 fn page_window(app: &adw::Application, page: &str) -> adw::ApplicationWindow {
     let window = ui::build_window(app, &Project::default(), page);
     fit_checks::show_and_lay_out(&window);
     window
 }
 
-/// §03's §1: the bottom half is "exactly as tall as the run bar row plus the log expander's header,
-/// with no empty space under them: the page takes all the rest of the height". So the band has to be
-/// inside the window AND below the page — a page whose minimum eats the whole height leaves the band
-/// with zero pixels, which no name lookup can see.
+/// §03 §1: the band (run bar row plus log header) sits under the page and inside the window; a page whose minimum
+/// eats the whole height leaves it zero pixels.
 fn check_the_band_is_under_the_page(window: &adw::ApplicationWindow, page: &str) {
     let floor = window.measure(gtk::Orientation::Vertical, -1).0;
     assert!(
@@ -159,9 +137,7 @@ fn check_the_band_is_under_the_page(window: &adw::ApplicationWindow, page: &str)
     }
 }
 
-/// The rule behind "a column that does not fit scrolls **inside itself**": anything that may spill has
-/// to live under a `ScrolledWindow`; a spilling widget with no scroller above it is clipped by the
-/// window in silence.
+/// "Scrolls inside itself": anything that may spill lives under a `ScrolledWindow`, or the window clips it.
 fn check_scrollers_do_the_scrolling(window: &adw::ApplicationWindow, page: &str) {
     let content = fit_checks::page_of(window, page);
     let win_h = f64::from(window.height());

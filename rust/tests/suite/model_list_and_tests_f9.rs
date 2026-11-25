@@ -1,14 +1,4 @@
-//! `spec/09-llm-and-tools.md` §9 — the model list and the two LLM probes, proven on the wire.
-//!
-//! Every case here presses a named button on the real Settings dialog and reads what the press changed:
-//! the dropdown's items, the badge's mark and tooltip, the Model box, and — because the dialog now dials a
-//! socket rather than answering itself — what a loopback fake actually received. The canned-provider
-//! version of Fetch/Use lives in `tests/suite/settings_widgets.rs`; what that cannot prove is that a press
-//! reaches `/v1/models`, which is the thing §9 asks for and the thing that used to be missing.
-//!
-//! Determinism: no live server (every address is a loopback port this file opened or left closed), no
-//! clock assertions (the timed probe line is matched as a shape, not a number), and one shared `ENV` lock
-//! because `XDG_*` and the working directory belong to the process while cargo runs these cases as threads.
+//! 09 §9: the model list and the two LLM probes, pressed on the real Settings dialog against a loopback fake.
 
 use crate::common;
 use adw::prelude::*;
@@ -20,23 +10,20 @@ use naivepost::ui::settings;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-/// `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the cwd are process-wide, so only one case at a time may point
-/// them at its own folders.
+/// `XDG_*` and the cwd are process-wide, so only one case at a time may point them at its own folders.
 static ENV: Mutex<()> = Mutex::new(());
 
-/// A fake LLM on a loopback port answering `answer(path)`, so one fake can answer `/v1/models` with a
-/// listing and `/v1/chat/completions` with a completion, the way a real server does.
+/// A fake LLM on a loopback port answering `answer(path)`, so one fake serves both `/v1/models` and chat.
 fn fake(answer: impl Fn(&str) -> String + Send + Sync + 'static) -> common::Fake {
     common::Fake::answering(move |seen| answer(&seen.path).into())
 }
 
-/// A port nothing listens on: the honest stand-in for a server that is down.
+/// A port nothing listens on: a server that is down.
 fn closed_port_url() -> String {
     "http://127.0.0.1:1".to_string()
 }
 
-/// Point the settings file at `server` and name `model`, so the LIVE provider reads those values back.
-/// The Server box carries the address, but the rows dial the id in the Model box, so both are written.
+/// Point the settings file at `server` and `model`; the rows dial the Model box's id, so both are written.
 fn conf_pointing_at(server: &str, model: &str) {
     let root = common::temp_dir(&format!(
         "f9-{}-{}",
@@ -56,11 +43,8 @@ fn conf_pointing_at(server: &str, model: &str) {
     std::env::set_var("XDG_DATA_HOME", root.join("data"));
 }
 
-/// All seven cases run inside ONE application's activate hook — the arrangement
-/// `tests/suite/settings_widgets.rs` uses, because GTK may only have its main loop started by the thread that
-/// will run it, and cargo runs `#[test]` functions on a worker thread. Each case records that it got that
-/// far, so a case that never ran is a failure rather than a quiet pass. The `#[test]` wrappers take the
-/// shared env lock, start this round (idempotent) and then assert their own flag.
+/// All cases run in one app's activate hook, since GTK's loop belongs to the thread that starts it; each records
+/// that it ran, so a case that never ran fails.
 fn window_round() {
     common::one_app_round(|app| {
         s1_fetch(app);
@@ -88,28 +72,21 @@ static RAN_S5: AtomicBool = AtomicBool::new(false);
 static RAN_S6: AtomicBool = AtomicBool::new(false);
 static RAN_S7: AtomicBool = AtomicBool::new(false);
 
-/// Which folder the CURRENT case's conf lives in. A lock rather than a `thread_local`: the cases run in
-/// one application's activate hook, which GTK starts on the process's main thread, while the `#[test]`
-/// that tags and waits sits on a worker. The `ENV` guard every case holds is what makes "current" mean one
-/// case at a time.
+/// The current case's conf folder: a lock, not a `thread_local`, since the cases run on GTK's main thread.
 static CONF_TAG: Mutex<String> = Mutex::new(String::new());
 
 fn tag_this_case(tag: &str) {
     *CONF_TAG.lock().unwrap_or_else(|p| p.into_inner()) = tag.to_string();
 }
 
-/// Open the dialog over a real window with the LIVE provider over `fallback`, exactly as the header bar's
-/// gear does in a session (`ui::window_policy` installs the same composition).
+/// Open the dialog with the live provider over `fallback`, as the header bar's gear does (`ui::window_policy`).
 fn open_live(parent: &adw::ApplicationWindow, fallback: settings::Provider) {
     ui::open_settings(parent, naivepost::settings_probe::live_over(fallback));
     assert!(ui::dialog_open(parent), "the settings dialog is open");
 }
 
-/// Type an address into one of the dialog's boxes — §5's "reads what is TYPED". A case points its row at a
-/// loopback fake this way rather than by editing the file behind the box, which lags by
-/// [`checks::CONF_SAVE_WAIT`] and is not what a press reads. `key` is the ROW's own box: `llm` for the LLM
-/// row and for Fetch models, `llm-vision` for the Vision row — each row dials the address typed in its own
-/// box, so a case types into the box belonging to the button it presses.
+/// Type into a dialog box (§5 reads what is typed; the file lags by [`checks::CONF_SAVE_WAIT`]). `key` is the
+/// row's own box: `llm` for the LLM row and Fetch models, `llm-vision` for the Vision row.
 fn type_into(key: &str, value: &str) {
     let dialog = settings::open_settings_window()
         .unwrap_or_else(|| panic!("a settings dialog is open to type into"));
@@ -119,9 +96,7 @@ fn type_into(key: &str, value: &str) {
         .set_text(value);
 }
 
-/// The dialog's own log text — where F0.13 says the verdict lands inside the dialog. Read through the
-/// program's accessor rather than a widget walk: `ui::dialog_log` is what the dialog paints, and a
-/// hand-written tree walk here would miss whatever the expander has not realised yet.
+/// The dialog's log text (F0.13's verdict), read through `ui::dialog_log` so an unrealised expander counts too.
 fn dialog_log() -> String {
     naivepost::ui::dialog_log()
 }
@@ -164,13 +139,10 @@ fn badge_tip(key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Strong handle on the shell window the CURRENT case built: the badge and dropdown accessors resolve
-/// against it, and it must outlive the case that made it. Behind a lock for the reason [`CONF_TAG`] states.
+/// The shell window the current case built, kept alive past the case; locked as [`CONF_TAG`] is.
 static SHELL: Mutex<Option<ShellHandle>> = Mutex::new(None);
 
-/// The shell window, parked where the case can reach it. GTK objects are not `Send`, so the handle crosses
-/// threads only as a raw pointer this module re-borrows on the thread that made it — the same single-owner
-/// rule `OPEN` inside the settings dialog follows.
+/// GTK objects are not `Send`: the handle crosses threads only to be re-borrowed on the thread that made it.
 struct ShellHandle(adw::ApplicationWindow);
 unsafe impl Send for ShellHandle {}
 
@@ -191,9 +163,6 @@ fn build_shell(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// §9's one request, issued by the button: a press on Fetch models puts `GET /v1/models` on the wire and
-/// fills the dropdown with what came back. This is the wire that was missing — the live provider used to
-/// hand this key to a stub that said "nothing wired to probe fetch-models".
 #[test]
 fn sec_09_llm_and_tools_9_model_list_and_tests_s1_fetch_models_button_dials_the_llm_server() {
     common::pin_private_cwd();
@@ -208,8 +177,7 @@ fn s1_fetch(app: &adw::Application) {
         "/v1/models" => r#"{"data":[{"id":"qwen2.5vl:7b"},{"id":"llama3.2:3b"}]}"#.to_string(),
         other => panic!("only the model list may be asked, saw {other}"),
     });
-    // Saved: a closed port. Typed in the Server box: the fake. Fetch models lists from what is TYPED there
-    // (§5); it had read the Model box as the address.
+    // Saved: a closed port. Typed in the Server box: the fake. Fetch models lists from what is typed (§5).
     conf_pointing_at(&closed_port_url(), "qwen2.5vl:7b");
     let window = build_shell(app);
     open_live(&window, settings::no_probe());
@@ -247,8 +215,7 @@ fn s1_fetch(app: &adw::Application) {
     crate::common::park_env("XDG_DATA_HOME");
 }
 
-/// §9's second half of the list job: Use copies the chosen id into Model (or Decision, once entered), and refuses anything the server
-/// did not list. Reached through the buttons, checked against the Model box the press writes.
+/// Use copies the chosen id into Model (or Decision, once entered) and refuses anything the server did not list.
 #[test]
 fn sec_09_llm_and_tools_9_model_list_and_tests_s2_use_copies_the_listed_id_into_model() {
     common::pin_private_cwd();
@@ -267,8 +234,7 @@ fn s2_use(app: &adw::Application) {
     let window = build_shell(app);
     open_live(&window, settings::no_probe());
     type_into("server", &fake.url());
-    // Nothing chosen yet: the dropdown starts on no selection, so this press has nothing to adopt and
-    // `model_list::use_choice` refuses it (Use copies a LISTED id into Model, nothing else).
+    // Nothing chosen yet, so `model_list::use_choice` refuses the press.
     dialog_button("use-model-button").emit_by_name::<()>("clicked", &[]);
     settle();
     assert_eq!(
@@ -343,9 +309,6 @@ fn s2_use(app: &adw::Application) {
     crate::common::park_env("XDG_DATA_HOME");
 }
 
-/// A server that is down fails the row for its own reason — never a ✓, and never the stub's sentence about
-/// nothing being wired. That distinction is the difference between "this build cannot probe" and "your
-/// address is wrong", and only the live route can tell them apart.
 #[test]
 fn sec_09_llm_and_tools_9_model_list_and_tests_s3_a_down_server_is_reported_not_faked() {
     common::pin_private_cwd();
@@ -387,9 +350,6 @@ fn s3_down(app: &adw::Application) {
     crate::common::park_env("XDG_DATA_HOME");
 }
 
-/// A server that answers the list with nothing is refused with the endpoint named, because that is the
-/// thing a person goes to look at. Reached through the press, so the sentence is `model_list::list_verdict`'s
-/// own rather than one re-typed in a test.
 #[test]
 fn sec_09_llm_and_tools_9_model_list_and_tests_s4_an_empty_list_refuses_with_the_endpoint_named() {
     common::pin_private_cwd();
@@ -431,8 +391,7 @@ fn s4_empty(app: &adw::Application) {
     crate::common::park_env("XDG_DATA_HOME");
 }
 
-/// F0.13's first probe through its button: ONE completion, thinking off in every place a server reads it,
-/// sixteen tokens, and a duration the row MEASURED rather than the budget it was given.
+/// F0.13's first probe: the duration is the one the row measured, not its budget.
 #[test]
 fn sec_09_llm_and_tools_9_model_list_and_tests_s5_the_llm_probe_sends_one_completion_thinking_off_16_tokens(
 ) {
@@ -452,7 +411,6 @@ fn s5_completion(app: &adw::Application) {
     conf_pointing_at(&fake.url(), "qwen2.5vl:7b");
     let window = build_shell(app);
     open_live(&window, settings::no_probe());
-    // The address in the Server box, the id in the Model box (§5).
     type_into("server", &fake.url());
     ui::test_button(&window, "llm")
         .expect("the LLM row has a Test button")
@@ -461,8 +419,7 @@ fn s5_completion(app: &adw::Application) {
 
     assert_eq!(badge_mark("llm"), "\u{2713}", "an answer is a pass");
     let said = badge_tip("llm");
-    // The measured-duration shape, not a fixed number: the row used to print its own 60 s budget,
-    // which told the operator about the timeout instead of the model.
+    // The measured duration as a shape, not a number: the row reports the model, not its timeout.
     let measured = said
         .split(" answered in ")
         .nth(1)
@@ -514,9 +471,7 @@ fn s5_completion(app: &adw::Application) {
     crate::common::park_env("XDG_DATA_HOME");
 }
 
-/// F0.13's second probe: the picture must be the generated red square, the row must carry NO token cap
-/// (the table gives the vision probe none — inheriting the text probe's 16 spent them on reasoning and
-/// redded a model that saw the square fine), and only the word "red" passes.
+/// F0.13's second probe: no token cap (the text probe's 16 get spent on reasoning), and only "red" passes.
 #[test]
 fn sec_09_llm_and_tools_9_model_list_and_tests_s6_the_vision_probe_shows_the_red_square_and_needs_the_word_red(
 ) {
@@ -565,7 +520,7 @@ fn s6_vision(app: &adw::Application) {
         "the picture is exactly the generated 48 px red square"
     );
 
-    // And a model that cannot see is refused with the fix attached, not just marked wrong.
+    // A model that cannot see is refused with the fix attached.
     let blind = fake(|path| match path {
         "/v1/chat/completions" => r#"{"choices":[{"message":{"content":"blue"}}]}"#.to_string(),
         other => panic!("the vision row sends one completion, saw {other}"),
@@ -594,8 +549,6 @@ fn s6_vision(app: &adw::Application) {
     crate::common::park_env("XDG_DATA_HOME");
 }
 
-/// A server that answers with nothing is a failure. The row used to green-light this: the verdict formatted
-/// whatever came back, so an empty reply printed an empty quote beside a ✓.
 #[test]
 fn sec_09_llm_and_tools_9_model_list_and_tests_s7_an_answering_server_that_says_nothing_fails_the_row(
 ) {

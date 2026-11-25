@@ -1,6 +1,5 @@
-// §05 F2.2 S5 / §06 F3.3 S4: ▶✂ hands a speed effect's rate to the player, and holds a stop's frame while the clock
-// runs. 11-news (2026-11-21): the page resumed the player on every tick outside a stop and answered "released" each
-// time, the tick skipped the rate on a released tick, so every sped-up clip played at 1×.
+// §05 F2.2 S5 / §06 F3.3 S4: ▶✂ hands a speed effect's rate to the player outside a stop, and holds a stop's frame
+// while the clock runs.
 
 use naivepost::cut_play_leg::{still_step, StillStep};
 

@@ -1,7 +1,5 @@
-//! F3.11's caching side over a socket, and the app's defaults that a cached answer still has to earn: an
-//! effects answer is kept in the slot its own key names, the next identical ask opens no socket and writes no
-//! second timed row, and the next ROUND keys elsewhere so a retry never reads back what it is retrying. One
-//! scenario per binary (`XDG_CONFIG_HOME`/cwd are process-wide) — see `captions_wire_harness.rs`.
+//! F3.11 S4 over a socket: an effects answer is kept in the slot its key names, the next identical ask opens no
+//! socket and writes no timed row, the next round keys elsewhere; and S4's defaults on what the cached answer asked.
 
 use crate::suite::captions_wire_harness as harness;
 
@@ -11,19 +9,15 @@ use naivepost::effects_ask;
 use naivepost::tools::clips::Clips;
 use serde_json::json;
 
-/// The User Context, model id and first round every ask here uses, so the cache key the test names is the one
-/// the program computed.
+/// The User Context every ask here uses, so the cache key the test names is the one the program computed.
 const CTX: &str = "Punch in on the score, hold the ending.";
 const MODEL: &str = "captions-model";
 const ATTEMPT: u32 = 1;
 
-/// Three clips of 20 s each at their session seconds.
 fn batch() -> Clips {
     Clips::new(&[(1, 0.0, 20.0), (2, 20.0, 20.0), (3, 40.0, 20.0)])
 }
 
-/// The EFFECTS document in the chat envelope a real server answers with. The cache keeps the ANSWER text
-/// (§6 stores what the pass read, not the framing).
 fn effects_json(entries: &[serde_json::Value]) -> String {
     add_effects_json(entries)
 }
@@ -39,14 +33,12 @@ fn fx(clip: u32, kind: &str, start: f64, end: f64, gain: Option<f64>) -> serde_j
     entry
 }
 
-/// The file this ask's answer belongs in — named by the program's own keying, not by a second hash recipe.
+/// Named by the program's own keying, not a second hash recipe.
 fn slot(fixture: &Fixture, attempt: u32) -> std::path::PathBuf {
     effects_ask::cache_file_for_test(&fixture.tree, CTX, &batch(), &[], MODEL, attempt)
 }
 
-/// How many asks this fake has ANSWERED on the wire, counted by timed rows (§09 §10: one row per
-/// request, and a cache hit's row is not a request). The `job` column is `effects` for both kinds of
-/// row, so the outcome is what tells them apart.
+/// Asks answered on the wire, counted by timed rows; the outcome tells a request's row from a cache hit's.
 fn asked(fixture: &Fixture) -> usize {
     read(&fixture.tree.requests_tsv())
         .lines()
@@ -60,8 +52,7 @@ fn asked(fixture: &Fixture) -> usize {
 #[test]
 fn f3_11_s4_live_effects_answer_is_cached_so_the_next_identical_ask_opens_no_socket() {
     let fixture = fixture("f311-s4-cached");
-    // ONE scripted reply: were a later ask to reach this server it would be handed the same text and pass for
-    // the wrong reason. What proves an ask did NOT go out is that the fake never saw it.
+    // One scripted reply, so the proof an ask did not go out is that the fake never saw it.
     let llm = FakeLlm::start(vec![effects_json(&[
         fx(1, "zoom", 3.0, 9.0, None),
         fx(2, "stop", 5.0, 7.0, None),
@@ -80,10 +71,7 @@ fn f3_11_s4_live_effects_answer_is_cached_so_the_next_identical_ask_opens_no_soc
     assert_eq!(seen.method, "POST", "a chat call is a POST");
     assert_eq!(seen.path, "/v1/chat/completions", "on the LLM's chat path");
 
-    // §6 keeps what the pass READ — the answer's CALLS — so a replay needs no repair and no second dial. Since
-    // §3's answer on this item the answer IS a call list, and the slot holds the answering round's envelope
-    // carrying `add_effect` (see `clip_rules_tools_leg::answering_envelope`). This is the file the ask's own
-    // key names, so the test reads the real slot.
+    // §6 keeps what the pass read: the answering round's envelope carrying `add_effect`, in the slot its key names.
     let kept = std::fs::read_to_string(slot(&fixture, ATTEMPT))
         .expect("the answer was cached under its own key");
     assert!(
@@ -91,8 +79,7 @@ fn f3_11_s4_live_effects_answer_is_cached_so_the_next_identical_ask_opens_no_soc
         "the slot holds the call that answered: {kept}"
     );
 
-    // Same settings, same prompt, same round: the slot answers it. No socket, so no second WIRE row;
-    // §09 §10 does want a line for the hit, marked `cache` with no time on the wire.
+    // Same settings, prompt and round: the slot answers with no wire row; §09 §10 still logs the hit as `cache`.
     let second =
         effects_ask::ask_noted(&fixture.tree, CTX, &batch, &[], &[], &[], ATTEMPT, &|| {
             false
@@ -112,8 +99,7 @@ fn f3_11_s4_live_effects_answer_is_cached_so_the_next_identical_ask_opens_no_soc
         .count();
     assert_eq!(cached_rows, 1, "§10: the cache hit is a line of its own");
 
-    // A DIFFERENT round of the same cut is a different question and keys elsewhere, so it dials again: §F3.11's
-    // second round must not be served the reply that was just rejected.
+    // A different round keys elsewhere and dials again: it must not be served the reply just rejected.
     assert_ne!(
         slot(&fixture, ATTEMPT),
         slot(&fixture, 2),
@@ -130,11 +116,7 @@ fn f3_11_s4_live_effects_answer_is_cached_so_the_next_identical_ask_opens_no_soc
         "one timed row per request that went out, and the retry wrote no cache line"
     );
 
-    // ---- S4's defaults, applied to what the cached answer asked for -------------------------------
-    //
-    // The tool says WHERE a decoration landed; how tall its region is, how it fades, and whether a stop is a
-    // speed are the app's rules. Every number below is exact in binary at these spans, so a default that moved
-    // by a hair shows up as a wrong assertion rather than a rounding argument.
+    // S4's defaults on what the cached answer asked for; every number is exact in binary at these spans.
     let reply = cut_effects_pass::place(&batch, &second.calls);
     assert!(reply.fault.is_none(), "every clip named is in the batch");
     assert_eq!(
@@ -219,7 +201,6 @@ fn f3_11_s4_live_effects_answer_is_cached_so_the_next_identical_ask_opens_no_soc
         "and a short stretch gets its quarter"
     );
 
-    // The call list itself, for anyone reading the reply shape rather than the records.
     assert_eq!(
         second.calls,
         vec![

@@ -1,8 +1,5 @@
-//! F1.6 S6, the text gate (spec/04-prepare.md): the pixel pass's scene changes judged by the decision model, a
-//! change it called the same text dropped, and a text change it never saw found inside its scene by halving,
-//! within a second. Then F1.7 describes by the gate's changes. Pure half: [`naivepost::text_gate::run`] over a
-//! scripted screen. Live half: the real judge through Settings' address against a fake server that answers by
-//! comparing the two pictures it is shown, so nothing hands the program a canned verdict.
+//! F1.6 S6, the text gate (spec/04-prepare.md): scene changes judged by the decision model, same-text ones
+//! dropped, unseen text changes found by halving; the live half's fake judges by comparing the two pictures.
 
 use std::sync::Arc;
 
@@ -26,16 +23,14 @@ fn text_at(at: f64) -> &'static str {
     }
 }
 
-/// The pixel pass's changes with no scores, judged with the back-off off (its longest wait set to the first,
-/// [`text_gate::PROBE_GAP_S`], the spec's "set to 20 s there is no back-off").
+/// Unscored changes with the back-off off (longest wait = [`text_gate::PROBE_GAP_S`]).
 fn unscored(rough: &[f64]) -> Vec<(f64, f64)> {
     rough.iter().map(|at| (*at, 0.0)).collect()
 }
 
 #[test]
 fn f1_6_s6_the_gate_keeps_real_changes_drops_false_ones_and_finds_quiet_ones() {
-    // The pixel pass saw the slide switch at 12 and the scroll's start, missed the quiet change at 47.3, and
-    // called a webcam move at 30 a scene change.
+    // The pixel pass saw 12 and the scroll's start, missed the quiet 47.3, and called a webcam move at 30 a change.
     let rough = [12.0, 30.0, 70.0];
     let mut asked = 0;
     let mut judge = |a: f64, b: f64| -> Result<bool, String> {
@@ -91,8 +86,6 @@ fn f1_6_s6_the_gate_keeps_real_changes_drops_false_ones_and_finds_quiet_ones() {
     );
 }
 
-/// The gate judges for minutes on a long recording: it says how far it has got after every judge, so the bar
-/// moves inside its stage and the status line names the place, instead of standing on the recording's name.
 #[test]
 fn f1_6_s6_the_gate_says_how_far_it_has_got_after_every_judge() {
     let mut asked = 0;
@@ -156,8 +149,7 @@ fn f1_6_s6_a_judge_that_never_answers_leaves_the_pixel_pass() {
     );
 }
 
-/// A fake LLM: each chat ask carries two pictures; it calls `judge_text` with whether their bytes differ, and
-/// keeps the model each ask named, in order.
+/// A fake LLM calling `judge_text` with whether the two pictures' bytes differ, keeping each ask's model.
 fn fake_judge() -> (String, common::Fake) {
     let fake = common::Fake::answering(|seen| {
         let body: serde_json::Value = serde_json::from_str(&seen.body).unwrap_or_default();
@@ -178,7 +170,6 @@ fn fake_judge() -> (String, common::Fake) {
     (fake.url(), fake)
 }
 
-/// The model each ask to `fake` named, in order.
 fn models(fake: &common::Fake) -> Vec<String> {
     fake.seen()
         .iter()
@@ -189,8 +180,7 @@ fn models(fake: &common::Fake) -> Vec<String> {
         .collect()
 }
 
-/// A project with one 60 s lecture: its frames on the 250 ms grid (each picture's bytes its text), the scaled
-/// copies beside them, and a pixel pass that saw the switch at 12 and a webcam move at 30 that changed no text.
+/// One 60 s lecture: frames on the 250 ms grid (each picture's bytes its text), a pixel pass that saw 12 and 30.
 fn lecture_scene(
     url: String,
 ) -> (
@@ -239,8 +229,6 @@ fn lecture_scene(
     (root, session, paths, conf, project, tree)
 }
 
-/// The walk shows the gate's progress: while the one recording's row runs, the bar moves inside it and the status
-/// line says the pass, the place and the judges, not only the recording's name.
 #[test]
 fn f1_6_s6_the_walk_moves_the_bar_while_the_gate_judges() {
     let _scene = common::scenario_lock()
@@ -268,8 +256,7 @@ fn f1_6_s6_the_walk_moves_the_bar_while_the_gate_judges() {
         matches!(drive, naivepost::run_stages::Drive::Done { ran: 1, .. }),
         "{drive:?}"
     );
-    // The row names itself the moment it starts, before its first judge: the walk once kept the label of the
-    // task that had just ENDED on the status line for as long as the next one ran.
+    // The row names itself the moment it starts, before its first judge.
     let first = seen
         .iter()
         .find(|(_, line)| line.contains("lecture"))
@@ -369,7 +356,6 @@ fn f1_6_s6_the_live_gate_writes_textscenes_and_describe_reads_them() {
         "every judge went to the decision model"
     );
 
-    // F1.7 describes by the gate's changes.
     let described = naivepost::describe::read_changes(&tree, "lecture");
     assert_eq!(
         described,
@@ -399,8 +385,7 @@ fn f1_6_s6_the_live_gate_writes_textscenes_and_describe_reads_them() {
     );
 }
 
-/// A fake LLM of `slots` slots, serving each connection on its own thread: `/health` says the slots, a chat ask
-/// answers `judge_text` after a pause, and the most asks it ever held at once is kept.
+/// A fake LLM of `slots` slots, one thread per connection, keeping the most asks it held at once.
 fn fake_slots(slots: u32) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
@@ -417,8 +402,6 @@ fn fake_slots(slots: u32) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
     (fake.url(), seen)
 }
 
-/// The gate over three recordings against a server of `slots` slots: the walk's outcome, the most asks on the wire
-/// at once, and the recordings that got their `textscenes.tsv`.
 fn three_recordings(slots: u32) -> (naivepost::run_stages::Drive, usize, usize, Vec<String>) {
     let (url, most) = fake_slots(slots);
     let (root, session, paths, conf, mut project, tree) = lecture_scene(url);
@@ -466,7 +449,6 @@ fn three_recordings(slots: u32) -> (naivepost::run_stages::Drive, usize, usize, 
     )
 }
 
-/// The recordings are independent, so they run side by side up to the slots the server says it has, and no further.
 #[test]
 fn f1_6_s6_recordings_are_judged_side_by_side_up_to_the_servers_slots() {
     let _scene = common::scenario_lock()
@@ -496,7 +478,6 @@ fn f1_6_s6_recordings_are_judged_side_by_side_up_to_the_servers_slots() {
     assert_eq!(written, 3);
 }
 
-/// A project of three spoken recordings against a server of two slots, the settings pointed at it.
 fn three_transcripts(url: String) -> (std::path::PathBuf, Project, Tree) {
     let (root, session, paths, conf, mut project, tree) = lecture_scene(url);
     project.sources.clear();
@@ -522,7 +503,7 @@ fn three_transcripts(url: String) -> (std::path::PathBuf, Project, Tree) {
     (root, project, tree)
 }
 
-/// Fix's rows carry nothing from one recording to the next, so they run side by side up to the slots; the placement before them and the merge after them stay in their places.
+/// Fix's rows run side by side up to the slots; the placement before them and the merge after stay in place.
 #[test]
 fn f1_8_recordings_are_fixed_side_by_side_up_to_the_servers_slots() {
     let _scene = common::scenario_lock()
@@ -562,7 +543,6 @@ fn f1_8_recordings_are_fixed_side_by_side_up_to_the_servers_slots() {
     }
 }
 
-/// A track's batches are independent: answered side by side up to the slots, one at a time on a server that says one.
 #[test]
 fn f5_4_translation_batches_go_side_by_side_up_to_the_servers_slots() {
     let _scene = common::scenario_lock()
@@ -585,7 +565,6 @@ fn f5_4_translation_batches_go_side_by_side_up_to_the_servers_slots() {
     }
 }
 
-/// The Settings row for the LLM says how many slots the server reports, the same count the parallel steps use.
 #[test]
 fn sec_03_shell_5_the_llm_row_says_the_servers_slots() {
     let _scene = common::scenario_lock()
@@ -599,10 +578,7 @@ fn sec_03_shell_5_the_llm_row_says_the_servers_slots() {
     assert!(said.contains("4 slot(s)"), "{said}");
 }
 
-/// The back-off (F1.6 S6): a recording where nothing ever changes is looked at less and less often. An hour of two
-/// people at a table, where the pixel pass called 299 movements a scene change: after three in a row judged SAME
-/// one change per wait is judged, the wait doubling to the longest a change may go unseen, and the probes of the
-/// one scene stretch the same way. 10-interview (2026-11-12): 1105 judges, none of which found a change.
+/// After three SAME in a row one change per wait is judged, the wait doubling to the longest a change may go unseen.
 #[test]
 fn f1_6_s6_a_recording_where_nothing_changes_is_judged_less_and_less_often() {
     let rough: Vec<(f64, f64)> = (1..=299).map(|i| (i as f64 * 12.0, 1.5)).collect();
@@ -654,8 +630,7 @@ fn f1_6_s6_a_recording_where_nothing_changes_is_judged_less_and_less_often() {
     );
 }
 
-/// The first CHANGED puts the gate back: a recording that goes quiet for ten minutes and then shows three slides
-/// has each of them found, the strongest pixel change of a wait being the one judged, and the probes back at 20 s.
+/// The strongest pixel change of a wait is the one judged, and the probes go back to 20 s.
 #[test]
 fn f1_6_s6_the_first_change_puts_the_back_off_back() {
     // A until 900, then B, C, D a few seconds apart; the pixel pass saw the switches (score 30) among movements (1.5).
@@ -687,8 +662,6 @@ fn f1_6_s6_the_first_change_puts_the_back_off_back() {
     assert_eq!(at.len(), 3, "and nothing else: {at:?}");
 }
 
-/// A change the pixel pass never saw, in a stretch the probes had backed off over, is still found: the pair it
-/// falls in is CHANGED however long it is, and is halved down to the second.
 #[test]
 fn f1_6_s6_a_quiet_change_inside_a_long_wait_is_found_by_halving() {
     let gate = text_gate::run_backed(
@@ -708,8 +681,7 @@ fn f1_6_s6_a_quiet_change_inside_a_long_wait_is_found_by_halving() {
     assert!(gate.calls < 60, "found with few judges: {}", gate.calls);
 }
 
-/// §04 F1.6 S6 / §09 §2 S8: three failed judges in a row end the gate, even after some answered. First rewrite: the
-/// gate gave up only when every judge had failed, so a server that went away part-way was asked for every judge left.
+/// §04 F1.6 S6 / §09 §2 S8: three failed judges in a row end the gate, even after some answered.
 #[test]
 fn f1_6_s6_a_server_that_goes_away_part_way_is_given_up_on() {
     // A long recording with many pixel-pass changes: dozens of judges if nothing stops them.

@@ -1,6 +1,5 @@
-//! F2.14 §S2a: a filmed run is cut by the words of EVERY recording it shows, each through the sound it carries. A run
-//! is merged from recordings that overlap or touch, and only the first recording under its first second was read: a
-//! second camera's speech was left out of the cut, and a sound-off camera hearing the recorder (04 F1.15) cut nothing.
+//! F2.14 §S2a: a filmed run, merged from recordings that overlap or touch, is cut by the words of every recording it
+//! shows, each through the sound it carries.
 
 use naivepost::cut::Cut;
 use naivepost::cut_suggest_words_run as words_run;

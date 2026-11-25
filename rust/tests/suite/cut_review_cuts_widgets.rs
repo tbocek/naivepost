@@ -1,9 +1,5 @@
-//! F2.3 — the wire: a real click on `review-cuts-button` starts and ends the review, moving the same
-//! `Player` state tests/suite/cut_review_cuts.rs asserts from the logic side.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: the checks mutate process-shared
-//! state (this window's preview player and its cut slot), so they run once and report through flags the
-//! test asserts on — the shape tests/suite/cut_play_the_cut_widgets.rs uses.
+//! F2.3 — the wire: a real click on `review-cuts-button` starts and ends the review, moving the same `Player`
+//! state the logic tests assert. One application, one `#[test]`: the checks share the window's slots.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -22,8 +18,7 @@ static RAN_FACE: AtomicBool = AtomicBool::new(false);
 static RAN_TICK: AtomicBool = AtomicBool::new(false);
 static RAN_MOVED: AtomicBool = AtomicBool::new(false);
 
-/// A window sitting on the Cut page, built fresh per check so one check's player state cannot leak
-/// into another's assertions; the newest window is the one every accessor reads.
+/// Built fresh per check so one check's player state cannot leak into another's.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     assert!(
@@ -45,9 +40,7 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Let GTK lay the children out. `present()` alone does not allocate until an iteration runs, so
-/// without this every measurement below reads 0. gtk4-rs 0.11 has no free
-/// `gtk::events_pending`/`main_iteration`; the working call is the GLib main context.
+/// Lets GTK lay children out: `present()` alone does not, and gtk4-rs 0.11 has no free `main_iteration`.
 fn settle() {
     let context = glib::MainContext::default();
     while context.pending() {
@@ -55,7 +48,7 @@ fn settle() {
     }
 }
 
-/// Three clips, two joins, holes at 10-20 and 30-40 -- the shape the logic tests use.
+/// Three clips, two joins, holes at 10-20 and 30-40.
 fn three_clips() -> Cut {
     Cut {
         segs: vec![
@@ -79,14 +72,12 @@ fn three_clips() -> Cut {
     }
 }
 
-/// S2 through the real button: starting from the red line puts the review on join 1 of 2 and paints
-/// `reviewing_status` -- the very string f2_3_s4 asserts against the pure function.
+/// S2 through the real button: starting from the red line puts the review on join 1 of 2.
 fn check_s2_starts_through_the_widget(app: &adw::Application) {
     let window = cut_window(app);
     let button = ui::review_cuts_button(&window).expect("the Cut page carries review-cuts-button");
 
-    // Laid out, not merely present: an empty or collapsed widget passes a by-name lookup and is still
-    // invisible to the person using the app.
+    // Laid out, not merely present: a collapsed widget passes a by-name lookup.
     settle();
     println!(
         "LAYOUT review width={} height={} mapped={}",
@@ -114,8 +105,7 @@ fn check_s2_starts_through_the_widget(app: &adw::Application) {
         "the tooltip is the spec's own wording, not a paraphrase"
     );
 
-    // The recording preview, line at 5 s -- inside the first join's window (P.policy.reviewPadSeconds
-    // spans 10 s either side of the join at 10 s, clamped to the clips).
+    // Line at 5 s, inside the first join's window (P.policy.reviewPadSeconds either side, clamped to the clips).
     let cut = three_clips();
     ui::seed_review_cut(&cut);
     ui::set_preview_state(
@@ -146,9 +136,8 @@ fn check_s2_starts_through_the_widget(app: &adw::Application) {
     );
     RAN_START.store(true, Ordering::SeqCst);
 
-    // The review's own tick owns the line between presses, so ending it releases that hold too — otherwise a
-    // later window would inherit this one's join. It goes FIRST: `press_review_cuts` re-arms on a Started
-    // press and clears on a PausedAndEnded one itself, which is what the next two presses exercise.
+    // The review's tick holds the line, so a later window would inherit this join; `press_review_cuts` re-arms
+    // on a Started press and clears on a PausedAndEnded one itself.
     naivepost::ui::cut_review_play::clear();
     ui::set_preview_state(
         true,
@@ -176,10 +165,7 @@ fn check_s2_starts_through_the_widget(app: &adw::Application) {
     window.close();
 }
 
-/// S1 through the seam: fewer than two clips refuses with `refused`'s own words, and the greyed rule
-/// (`can_review`) asks the same question. The button stays sensitive here because no live cut model
-/// reaches the page to grey it -- greying arrives with the cut-model round -- so the RULE is asserted
-/// on the functions rather than on a painted sensitivity a theme could override.
+/// S1 through the seam: fewer than two clips refuses, and `can_review` asks the same question.
 fn check_s1_refuses_with_one_clip(app: &adw::Application) {
     let window = cut_window(app);
     assert!(
@@ -219,14 +205,13 @@ fn check_s1_refuses_with_one_clip(app: &adw::Application) {
     window.close();
 }
 
-/// F2.3 S1/S3 through the widget: the button greys with fewer than two clips and wears ⏸ only while a
-/// review runs — §F2.3's “exactly one is lit”, which nothing rendered before this file existed.
+/// F2.3 S1/S3: the button greys with fewer than two clips and wears ⏸ only while a review runs.
 fn check_s1_grey_and_pause_face(app: &adw::Application) {
     let window = cut_window(app);
     let button = ui::review_cuts_button(&window).expect("the Cut page carries review-cuts-button");
     settle();
 
-    // S1: one clip has no join, so ▶✂✂ greys BEFORE any press, in the same place its refusal answers later.
+    // S1: one clip has no join, so ▶✂✂ greys before any press.
     let one_clip = Cut {
         segs: vec![Seg {
             s: 0.0,
@@ -252,7 +237,6 @@ fn check_s1_grey_and_pause_face(app: &adw::Application) {
         "and greying does not relabel it"
     );
 
-    // Two clips: clickable again, still the shipped face while nothing of ours runs.
     let cut = three_clips();
     ui::seed_review_cut(&cut);
     naivepost::ui::cut_review_play::paint(&window);
@@ -261,7 +245,7 @@ fn check_s1_grey_and_pause_face(app: &adw::Application) {
         "two clips make a join, so ▶✂✂ is live"
     );
 
-    // The ⏸ face arrives ONLY with a running review (the other two buttons give theirs back at once).
+    // The ⏸ face arrives only with a running review.
     ui::set_preview_state(
         true,
         true,
@@ -308,7 +292,7 @@ fn window_round() {
 
 #[test]
 fn f2_3_s2_review_button_starts_the_review_through_the_widget() {
-    // A working directory of its own: the app keeps `session.naivepost` there, and test files run side by side.
+    // The app keeps `session.naivepost` in the cwd, and test files run side by side.
     common::pin_private_cwd();
     window_round();
     assert!(
@@ -322,8 +306,7 @@ fn f2_3_s2_review_button_starts_the_review_through_the_widget() {
     assert!(RAN_REFUSED.load(Ordering::SeqCst) || RAN_END.load(Ordering::SeqCst));
 }
 
-/// S1's grey and §F2.3's “each wears ⏸ only while its own thing runs … exactly one is lit”, on the real
-/// button rather than in a string.
+/// §F2.3's “each wears ⏸ only while its own thing runs … exactly one is lit”.
 #[test]
 fn f2_3_s1_the_review_button_greys_and_wears_the_pause_face() {
     common::pin_private_cwd();
@@ -334,11 +317,7 @@ fn f2_3_s1_the_review_button_greys_and_wears_the_pause_face() {
     );
 }
 
-/// S3/S4/S5 through the real button and the program's own tick entry: ▶✂✂ wears ⏸ while its review runs,
-/// and the status names the join being heard. The per-tick
-/// rules (seek to the next run-up, finish after the last join, a hand on the line ends it) are pinned
-/// deterministically against `cut_review_play::step` in tests/suite/cut_review_cuts.rs; what lives here is the
-/// wire — the click, the painted face — which no logic test can show.
+/// S3/S4: ▶✂✂ wears ⏸ while its review runs and the status names the join being heard.
 fn check_s3_the_tick_drives_the_review(app: &adw::Application) {
     let root = std::env::temp_dir().join("naivepost-f2-3-review-tick");
     std::fs::create_dir_all(&root).expect("a scratch session folder");
@@ -383,12 +362,7 @@ fn check_s3_the_tick_drives_the_review(app: &adw::Application) {
     window.close();
 }
 
-/// S5 through the widget, on its own window: a hand on the line ENDS the review, with the spec's own
-/// sentence, and the button stops wearing ⏸ because nothing of ours runs any more. The state is re-armed
-/// before each step because this window's own timer races the test for the review slot.
-/// S5 through the widget, on its own window: a hand on the line ENDS the review, with the spec's own
-/// sentence, and the button stops wearing ⏸ because nothing of ours runs any more. The state is re-armed
-/// before each step because this window's own timer races the test for the review slot.
+/// S5: a hand on the line ends the review with the spec's sentence and hands the button's face back.
 fn check_s5_a_hand_on_the_line_ends_the_review(app: &adw::Application) {
     let window = cut_window(app);
     let button = ui::review_cuts_button(&window).expect("the Cut page carries review-cuts-button");
@@ -411,11 +385,8 @@ fn check_s5_a_hand_on_the_line_ends_the_review(app: &adw::Application) {
         "the press started the review"
     );
 
-    // A hand on the line ENDS the review (S5). This window's own glib timer fires the same tick loop and a
-    // test cannot stop it, so driving that race from here would measure who won rather than the rule; the
-    // rule itself is pinned without any timer in tests/suite/cut_review_cuts.rs
-    // (`f2_3_s5_a_hand_on_the_line_after_the_review_was_inside_the_window_ends_it`). What is checked here is
-    // the wire around it: pausing out of a review hands the button's face back.
+    // This window's own timer races the test for the review slot, so the rule is checked without a timer in
+    // cut_review_cuts.rs; here only pausing out of a review hands the face back.
     button.emit_by_name::<()>("clicked", &[]);
     assert!(
         !ui::preview_player().reviewing,
@@ -431,7 +402,6 @@ fn check_s5_a_hand_on_the_line_ends_the_review(app: &adw::Application) {
     window.close();
 }
 
-/// S3/S4 through the real button and the program's own tick loop.
 #[test]
 fn f2_3_s3_the_review_advances_join_by_join_through_the_widget() {
     common::pin_private_cwd();
@@ -442,7 +412,6 @@ fn f2_3_s3_the_review_advances_join_by_join_through_the_widget() {
     );
 }
 
-/// S5's hand on the line, through the same widget and tick.
 #[test]
 fn f2_3_s5_moving_the_line_by_hand_ends_the_review() {
     common::pin_private_cwd();

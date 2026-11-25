@@ -1,15 +1,11 @@
-//! F2.1 — Play the recording (▶).
-//!
-//! What one press of ▶ on the Cut page means: switching back from a cut preview, pausing, or starting
-//! at the red line and letting every second play, cuts and all. The rules live in [`naivepost::preview`],
-//! so this checks them without a window, a player or a recording (spec/00-principles.md §5).
+//! F2.1 — Play the recording (▶): one press switches back from a cut preview, pauses, or starts at the red line;
+//! the rules in [`naivepost::preview`] need no window, player or recording.
 
 use naivepost::preview::{self as preview, Player, Press};
 use naivepost::run::Transport;
 
 #[test]
 fn f2_1_s1_pressing_play_while_the_cut_is_previewed_switches_back_to_the_recording() {
-    // S1: "the preview is the cut?" → "switch to the recording · 'preview is the recording again — …'".
     let runs = [(0.0, 60.0)];
 
     let mut player = Player {
@@ -17,8 +13,7 @@ fn f2_1_s1_pressing_play_while_the_cut_is_previewed_switches_back_to_the_recordi
         playhead: Some(30.0),
         ..Default::default()
     };
-    // Paused, the switch also starts the recording from the line, in one press (the prototype's `playAs`):
-    // the first rewrite only switched, and ▶ had to be pressed twice.
+    // Paused, the switch also starts the recording from the line, in one press.
     assert_eq!(
         preview::press_recording(&mut player, &runs),
         Press::SwitchedToRecording {
@@ -36,7 +31,7 @@ fn f2_1_s1_pressing_play_while_the_cut_is_previewed_switches_back_to_the_recordi
         "preview is the recording again \u{2014} everything plays, cuts and all"
     );
 
-    // A review previews the cut too — it skips the removed stretches exactly as ▶✂ does.
+    // A review previews the cut too.
     let mut reviewing = Player {
         reviewing: true,
         playhead: Some(30.0),
@@ -51,7 +46,6 @@ fn f2_1_s1_pressing_play_while_the_cut_is_previewed_switches_back_to_the_recordi
     );
     assert!(!reviewing.reviewing);
 
-    // "already playing: carry on" — ▶ does not pause the preview it has just switched the view of.
     let mut running = Player {
         cut_only: true,
         reviewing: false,
@@ -73,13 +67,11 @@ fn f2_1_s1_pressing_play_while_the_cut_is_previewed_switches_back_to_the_recordi
     assert!(running.transport.playing, "the switch carries on playing");
     assert!(!running.cut_only);
 
-    // Switching costs the red line nothing: it is where the person left it either way.
     assert_eq!(running.playhead, Some(30.0));
 }
 
 #[test]
 fn f2_1_s2_the_button_toggles_and_plays_from_the_red_line() {
-    // S2: "Else toggle: playing → pause; else play from the red line."
     let runs = [(0.0, 60.0)];
     let mut player = Player {
         playhead: Some(12.5),
@@ -92,7 +84,7 @@ fn f2_1_s2_the_button_toggles_and_plays_from_the_red_line() {
     );
     assert!(player.transport.playing && player.transport.started);
 
-    // Pause: `playing` clears, `started` stays — the preview is the run bar's business until ⏹ (run.rs).
+    // `started` stays: the preview is the run bar's business until ⏹.
     assert_eq!(preview::press_recording(&mut player, &runs), Press::Paused);
     assert!(!player.transport.playing);
     assert!(player.transport.started);
@@ -101,7 +93,6 @@ fn f2_1_s2_the_button_toggles_and_plays_from_the_red_line() {
         "a paused preview still has something to resume"
     );
 
-    // And the next press resumes from the same line rather than from the top.
     assert_eq!(
         preview::press_recording(&mut player, &runs),
         Press::Playing { from: 12.5 }
@@ -115,7 +106,6 @@ fn f2_1_s2_the_button_toggles_and_plays_from_the_red_line() {
     );
     assert_eq!(fresh.playhead, Some(5.0));
 
-    // Nothing filmed is nothing to play: the press refuses and changes nothing.
     let mut empty = Player::default();
     assert_eq!(preview::press_recording(&mut empty, &[]), Press::NoFootage);
     assert!(!empty.transport.playing);
@@ -124,7 +114,6 @@ fn f2_1_s2_the_button_toggles_and_plays_from_the_red_line() {
 
 #[test]
 fn f2_1_s4_running_into_a_fold_opens_it_and_says_so() {
-    // S3 / §B: "▶ playing into a fold opens it ('unfolded m:ss — ▶ ran into it')".
     let playing = |at: f64| Player {
         transport: Transport {
             playing: true,
@@ -141,12 +130,10 @@ fn f2_1_s4_running_into_a_fold_opens_it_and_says_so() {
     );
     assert!(folds.is_empty(), "the fold is gone, not merely skipped");
 
-    // Short of the fold nothing opens.
     let mut folds = vec![[20.0, 30.0]];
     assert_eq!(preview::walk_fold(&playing(10.0), &mut folds), None);
     assert_eq!(folds, vec![[20.0, 30.0]]);
 
-    // Paused, nothing runs into anything.
     let mut folds = vec![[20.0, 30.0]];
     let paused = Player {
         playhead: Some(22.0),
@@ -155,8 +142,7 @@ fn f2_1_s4_running_into_a_fold_opens_it_and_says_so() {
     assert_eq!(preview::walk_fold(&paused, &mut folds), None);
     assert_eq!(folds, vec![[20.0, 30.0]]);
 
-    // And §B's other half: "▶✂ never enters one" — a fold is the person's own choice of what not to look
-    // at, and the cut preview unfolding it would undo that under them.
+    // §B: "▶✂ never enters one" — a fold is the person's own choice of what not to look at.
     let mut folds = vec![[20.0, 30.0]];
     let cut_preview = Player {
         cut_only: true,
@@ -166,7 +152,6 @@ fn f2_1_s4_running_into_a_fold_opens_it_and_says_so() {
     assert_eq!(preview::walk_fold(&cut_preview, &mut folds), None);
     assert_eq!(folds, vec![[20.0, 30.0]]);
 
-    // A page with no line yet has nowhere to have run into anything from.
     let mut folds = vec![[20.0, 30.0]];
     assert_eq!(preview::walk_fold(&Player::default(), &mut folds), None);
     assert_eq!(folds.len(), 1);
@@ -174,8 +159,7 @@ fn f2_1_s4_running_into_a_fold_opens_it_and_says_so() {
 
 #[test]
 fn f2_1_s5_at_a_recordings_end_the_line_walks_on() {
-    // S3: "at a recording's end the line walks on to the next one (or a camera still rolling then)".
-    // §D's own order: "another camera rolling at this second, else the next recording start".
+    // §D's order: "another camera rolling at this second, else the next recording start".
     let gap = [(0.0, 60.0), (65.0, 90.0)];
     assert_eq!(
         preview::walk_on(&gap, 60.0),
@@ -183,16 +167,14 @@ fn f2_1_s5_at_a_recordings_end_the_line_walks_on() {
         "the next recording's start"
     );
 
-    // Two cameras over the same minute: at the second one of them stops, the other is still rolling, so
-    // the line stays where it is and the player re-cues onto that file.
+    // Two cameras: where one stops the other is still rolling, so the line stays and the player re-cues.
     let two_cameras = [(0.0, 60.0), (0.0, 45.0)];
     assert_eq!(preview::walk_on(&two_cameras, 30.0), Some(30.0));
 
-    // Past the last recording there is nothing to walk on to — §D's gap rule pauses, which is F2.2's.
+    // Past the last recording §D's gap rule pauses, which is F2.2's.
     let one = [(0.0, 60.0)];
     assert_eq!(preview::walk_on(&one, 60.0), None);
     assert_eq!(preview::walk_on(&[], 0.0), None);
 
-    // Inside a run the line is simply on footage: it stays.
     assert_eq!(preview::walk_on(&gap, 30.0), Some(30.0));
 }

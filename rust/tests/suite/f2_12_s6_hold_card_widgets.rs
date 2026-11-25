@@ -1,15 +1,6 @@
-// F2.12 S6 (`double left-click a card → holds it and Insert becomes Edit`) — THE WIRE. The rule lives in
-// `src/ui/cut_card_hold.rs`; this file proves the painted band's own gesture reaches it: a press is emitted on
-// the gesture the page attached, at a pixel the card was painted at, and what comes back is the held card plus the
-// button's word — the two things S6 says change.
-//
-// Review Cut UI #13: a right-click takes an insert OUT (§06 §2) and holds nothing; a press holds only on the
-// card's ink (its marker over the pictures, or its plate), not anywhere in its seconds at any height; and a miss
-// says nothing, so the footage pick-up the same double click makes keeps its sentence.
-//
-// One application, one `connect_activate`, exactly one `#[test]`, like `insert_form_widgets.rs`: these checks
-// mutate process-shared state (this window's cut slot, its held clip, the status line), so they run once in
-// sequence and report through flags the test asserts on at the end.
+// F2.12 S6, the wire: a double left-click on a card's ink (its marker or plate) holds it and Insert becomes Edit; a
+// right-click takes an insert out (§06 §2) and holds nothing; a miss says nothing.
+// One application, one `#[test]`: these checks mutate process-shared state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -32,7 +23,7 @@ static RAN_FOOTAGE: AtomicBool = AtomicBool::new(false);
 static RAN_PRESSED: AtomicBool = AtomicBool::new(false);
 static RAN_RULE: AtomicBool = AtomicBool::new(false);
 
-/// A spliced card: `s == e` with a `dur`, which is what makes it an insert (`Seg::is_insert`).
+/// A spliced card: `s == e` with a `dur`.
 fn card(at: f64, dur: f64, path: &str) -> Seg {
     Seg {
         s: at,
@@ -43,13 +34,10 @@ fn card(at: f64, dur: f64, path: &str) -> Seg {
     }
 }
 
-/// A button's word, as the page's own accessor reads it (`label` is an Option on a button built from icon
-/// name, so an unwrap names the widget rather than hiding that it went missing).
 fn word(window: &adw::ApplicationWindow, name: &str) -> String {
     button(window, name).label().unwrap_or_default().to_string()
 }
 
-/// A window sitting on the Cut tab with this tape and cut, the way `insert_form_widgets.rs` builds one.
 fn cut_page(
     app: &adw::Application,
     tape: &[Recording],
@@ -72,8 +60,6 @@ fn cut_page(
     window
 }
 
-/// Fire the band's own hold gesture the toolkit's way, at band pixel `(x, y)`. `released` carries
-/// `(n_press, x, y)`; the gesture is the left button's, so the button is not the question.
 fn press_left_at(x: f64, y: f64, n_press: i32) {
     let gesture = ui::cut_card_hold::card_hold_gesture_for_test()
         .expect("the page wired a card-hold press onto the painted band");
@@ -87,17 +73,15 @@ fn picture_y() -> f64 {
     rows.pictures + rows.row_h / 2.0
 }
 
-/// A press on the picture row at `x`.
 fn press_left(x: f64, n_press: i32) {
     press_left_at(x, picture_y(), n_press);
 }
 
-/// The x of a second, through the span the band paints its bars with — so the press lands where the ink is.
+/// Through the span the band paints its bars with, so the press lands on the ink.
 fn x_of(t: f64) -> f64 {
     ui::cut_card_hold::span_of_for_test().x_of(t)
 }
 
-/// S6: a double left click on a card holds it, and `insert-button` says `Edit` under the hand.
 fn f2_12_s6_a_double_click_on_a_card_holds_it(app: &adw::Application) {
     let seeded = cut::Cut {
         segs: vec![clip(0.0, 90.0), card(30.0, 4.0, "assets/tier.svg")],
@@ -111,7 +95,7 @@ fn f2_12_s6_a_double_click_on_a_card_holds_it(app: &adw::Application) {
     );
     assert_eq!(word(&window, "insert-button"), "Insert");
 
-    // A spliced card is drawn as a marker at its second (it costs the session no time): the press lands on it.
+    // A spliced card is a marker at its second: the press lands on it.
     press_left(x_of(30.0) + 1.0, 2);
 
     let held = ui::cut_hand::held_clip().expect("the double click took the card up");
@@ -147,8 +131,6 @@ fn f2_12_s6_a_double_click_on_a_card_holds_it(app: &adw::Application) {
     window.close();
 }
 
-/// §06 §2: the right button takes an insert out and holds nothing (first rewrite: the hold's gesture took every
-/// button, so the same right press removed the card and put it in the hand).
 fn f2_12_s6_a_right_click_takes_the_card_out_and_holds_nothing(app: &adw::Application) {
     let seeded = cut::Cut {
         segs: vec![clip(0.0, 90.0), card(30.0, 4.0, "assets/tier.svg")],
@@ -177,15 +159,13 @@ fn f2_12_s6_a_right_click_takes_the_card_out_and_holds_nothing(app: &adw::Applic
     window.close();
 }
 
-/// S6's other half: a press on footage holds NOTHING and changes nothing — a card nobody aimed at must not
-/// drop a card someone already holds.
+/// A press on footage must not drop a card someone already holds.
 fn f2_12_s6_a_press_on_footage_holds_nothing(app: &adw::Application) {
     let seeded = cut::Cut {
         segs: vec![clip(0.0, 90.0), card(30.0, 4.0, "assets/tier.svg")],
         ..Default::default()
     };
     let window = cut_page(app, &tape(), &seeded);
-    // Take a card up first: the refusal must leave THAT hand alone, not merely hold nothing new.
     press_left(x_of(30.0) + 1.0, 2);
     let before = ui::cut_hand::held_clip().expect("the card is in hand before the miss");
 
@@ -205,7 +185,7 @@ fn f2_12_s6_a_press_on_footage_holds_nothing(app: &adw::Application) {
         "a miss says nothing over what the same double click said"
     );
 
-    // The card's four seconds after its marker are the footage's, drawn as footage: a press there holds nothing.
+    // The four seconds after the marker are footage: a press there holds nothing.
     ui::set_held_clip(None);
     ui::refresh_insert_button(&window);
     press_left(x_of(32.0), 2);
@@ -214,7 +194,6 @@ fn f2_12_s6_a_press_on_footage_holds_nothing(app: &adw::Application) {
         None,
         "a press in the footage after a spliced card is not on the card"
     );
-    // Nor does a press on the ruler above the marker.
     press_left_at(x_of(30.0) + 1.0, 2.0, 2);
     assert_eq!(ui::cut_hand::held_clip(), None, "the ruler is not the card");
     press_left(x_of(30.0) + 1.0, 2);
@@ -227,9 +206,7 @@ fn f2_12_s6_a_press_on_footage_holds_nothing(app: &adw::Application) {
     window.close();
 }
 
-/// S6 through the BUTTON's own predicate: a card held by the gesture is a card to `cut_insert::hold`, which
-/// is the one door `refresh_insert_button` reads the `Edit` word from. The word is not free text on the
-/// button, so proving the pair here is what makes the gesture's work load-bearing rather than cosmetic.
+/// A card held by the gesture is a card to `cut_insert::hold`, the door `refresh_insert_button` reads `Edit` from.
 fn f2_12_s6_a_held_card_presses_as_edit(app: &adw::Application) {
     let seeded = cut::Cut {
         segs: vec![clip(0.0, 90.0), card(30.0, 4.0, "assets/tier.svg")],
@@ -246,15 +223,12 @@ fn f2_12_s6_a_held_card_presses_as_edit(app: &adw::Application) {
         word(&window, "insert-button"),
         naivepost::cut_insert::edit_verb(true)
     );
-    // And the hand is the card the band was aimed at, not the footage around it: same `s`, same file.
     // The hand is the card the band was aimed at, not the footage around it: same `s`, same file.
     assert_eq!(
         (held.s, held.e, held.dur),
         (30.0, 30.0, 4.0),
         "the spliced card, whole: {held:?}"
     );
-    // With the card gone from the hand the same predicate stops answering yes, so the word follows the hand
-    // back -- which is the other side of the same door the gesture pressed.
     ui::set_held_clip(None);
     ui::refresh_insert_button(&window);
     assert!(
@@ -269,7 +243,7 @@ fn f2_12_s6_a_held_card_presses_as_edit(app: &adw::Application) {
     window.close();
 }
 
-/// The gate the handler asks, stated once: a second or later click of the left button's gesture.
+/// The handler's gate: a second or later click of the left button's gesture.
 fn f2_12_s6_the_gate_is_the_rule(app: &adw::Application) {
     assert!(hold::holds_card(2), "a second left click is a hold");
     assert!(hold::holds_card(3), "and a third is");
@@ -297,9 +271,7 @@ fn window_round() {
 
 #[test]
 fn f2_12_s6_hold_card_wire() {
-    // Pin cwd to our own temp root BEFORE anything builds: the presses resolve the project through
-    // `startup::session_dir(current_dir())`, and leaving it at rust/ writes a stray
-    // `rust/session.naivepost/` into the repo.
+    // Pin cwd to a temp root before anything builds, or the presses write `rust/session.naivepost/`.
     let root = std::env::temp_dir().join(format!("np-cardhold-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");

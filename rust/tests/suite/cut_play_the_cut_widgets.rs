@@ -1,9 +1,5 @@
-//! F2.2 — the wire: a real click on `play-cut-button` moves the same `Player` state that
-//! tests/suite/cut_play_the_cut.rs asserts from the logic side.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: the check mutates process-shared
-//! state (the window's preview player slot), so it runs once and reports through a flag the test
-//! asserts on, the shape tests/suite/cut_play_recording_widgets.rs uses.
+//! F2.2 — the wire: a real click on `play-cut-button` moves the same `Player` state the logic tests assert.
+//! One application, one `#[test]`: the checks share the window's preview player slot.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,8 +22,7 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
         "the fixture must carry a footage row or the Cut tab is locked (shell::lock) and this would \
          test the wrong page"
     );
-    // The page opens the cut of the working copy beside the cwd, so the fixture's cut goes there first:
-    // the clips ▶✂ needs must not depend on what another test left in a shared folder.
+    // The fixture's cut goes beside the cwd first, so the clips do not depend on what another test left there.
     let session = naivepost::startup::session_dir(&std::env::current_dir().expect("a cwd"));
     std::fs::create_dir_all(&session).expect("the session folder");
     let fixture_cut = naivepost::cut::load(
@@ -54,16 +49,13 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
 }
 
 fn fixture_dir() -> std::path::PathBuf {
-    // The same fixture every snapshot renders from: what the Cut page draws for this project.
     let mut dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     dir.push("fixtures");
     dir.push("demo.naivepost");
     dir
 }
 
-/// Let GTK run its size-allocate cycle. `present()` alone does not lay children out until an iteration
-/// runs, so without this every measurement below would read 0. gtk4-rs 0.11 has no free
-/// `gtk::events_pending`/`main_iteration`; the working call is the GLib main context.
+/// Lets GTK lay children out: `present()` alone does not, and gtk4-rs 0.11 has no free `main_iteration`.
 fn settle() {
     let context = glib::MainContext::default();
     while context.pending() {
@@ -71,15 +63,12 @@ fn settle() {
     }
 }
 
-/// S2 through the real button: the press switches the preview to the cut, snaps the line onto kept
-/// material and paints SWITCH_STATUS — the very assertions f2_2_s2_switch_from_the_recording makes
-/// against `cut_play::pressed` directly.
+/// S2 through the real button: the press switches to the cut, snaps the line onto kept material, paints the status.
 fn check_s2_switches_through_the_widget(app: &adw::Application) {
     let window = cut_window(app);
     let button = ui::play_cut_button(&window).expect("the Cut page carries play-cut-button");
 
-    // Laid out, not merely present in the tree: an empty or collapsed widget would pass a by-name
-    // lookup and still be invisible to the person using the app.
+    // Laid out, not merely in the tree: a collapsed widget would pass a by-name lookup.
     settle();
     println!(
         "LAYOUT cut width={} height={} mapped={}",
@@ -104,8 +93,7 @@ fn check_s2_switches_through_the_widget(app: &adw::Application) {
         "the tooltip is §A's own wording, not a paraphrase"
     );
 
-    // Start from the recording preview with the line parked in a removed stretch, so the snap is
-    // observable rather than a no-op.
+    // The line parked in a removed stretch, so the snap is observable.
     ui::set_preview_state(
         false,
         false,
@@ -116,7 +104,6 @@ fn check_s2_switches_through_the_widget(app: &adw::Application) {
     );
     ui::set_playhead(&window, 15.0);
 
-    // Two clips with 10-20 s removed: the same shape the logic test uses.
     let cut = Cut {
         segs: vec![
             Seg {
@@ -133,8 +120,7 @@ fn check_s2_switches_through_the_widget(app: &adw::Application) {
         ..Default::default()
     };
 
-    // The wire itself. `press_play_cut` is what the clicked handler calls; firing it with the same
-    // input the closure passes proves the seam, and the state read back is the state the closure leaves.
+    // `press_play_cut` is what the clicked handler calls, with the same input the closure passes.
     match ui::press_play_cut(&window, &cut) {
         cut_play::Pressed::SwitchedToCut {
             kept_playing,
@@ -167,8 +153,7 @@ fn check_s2_switches_through_the_widget(app: &adw::Application) {
         "the status line shows the sentence the logic produced -- the same string f2_2_s2 asserts"
     );
 
-    // And the widget really fires: emit the signal the way a click does and show the handler is bound
-    // to this button rather than to some other object of the same name.
+    // The signal a click emits, so the handler is shown bound to this button.
     button.emit_by_name::<()>("clicked", &[]);
     let after = ui::preview_player();
     assert!(
@@ -183,14 +168,11 @@ fn check_s2_switches_through_the_widget(app: &adw::Application) {
     window.close();
 }
 
-/// S1 greyed: with no clips the button must not be clickable, matching the refusal the logic gives.
 fn check_s1_greyed_with_no_clips(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Cut");
     if let Some(button) = ui::play_cut_button(&window) {
-        // The page builds the button sensitive; the rule that greys it is `cut_screen::can_play_cut`,
-        // which is the same question `cut_play::empty` asks. Assert they agree rather than asserting a
-        // painted sensitivity that a theme could override.
+        // The rule that greys it is `cut_screen::can_play_cut`, the same question `cut_play::empty` asks.
         assert!(
             !naivepost::cut_screen::can_play_cut(&Cut::default()),
             "an empty cut greys ▶✂ -- and refuses it, one rule"
@@ -207,21 +189,17 @@ fn check_s1_greyed_with_no_clips(app: &adw::Application) {
     window.close();
 }
 
-/// S2's other ways in through the real window: Space on an EMPTY cut must refuse with S2's own
-/// sentence and leave the transport exactly where it was. Driven through `ui::space_toggles`, the same
-/// function the window's key controller calls from its `connect_key_pressed` closure for
-/// `gdk::Key::space` (gtk4-rs 0.11 offers no way to feed a synthetic `GdkEventKey` to a controller
-/// from Rust, so the shared entry point is fired rather than the raw event).
+/// Space on an empty cut refuses with S2's sentence through `ui::space_toggles`, which the key controller calls
+/// (gtk4-rs 0.11 cannot feed a synthetic `GdkEventKey` to a controller).
 fn check_other_ways_refuse_an_empty_cut(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Cut");
     window.present();
     settle();
 
-    // Publish an empty cut into this window's slot -- the seam the page itself uses.
     ui::seed_review_cut(&Cut::default());
 
-    // Start from a paused recording preview so "did not change" means something.
+    // A paused recording preview, so "did not change" means something.
     ui::set_preview_state(
         false,
         false,
@@ -256,7 +234,6 @@ fn check_other_ways_refuse_an_empty_cut(app: &adw::Application) {
     );
     assert_eq!(after.playhead, before.playhead, "nor did it move the line");
 
-    // The key controller really is attached to this window -- that is the widget the closure runs in.
     assert!(
         ui::line_key_controller().is_some(),
         "the Cut window carries the line key controller Space arrives through"
@@ -264,15 +241,12 @@ fn check_other_ways_refuse_an_empty_cut(app: &adw::Application) {
     window.close();
 }
 
-/// S4's face, through the real button: ▶✂ wears ⏸ only while OUR preview runs (§D's three-▶ rule), and
-/// goes back to "Play the cut" when it does not. The static snapshot can only ever show the idle face,
-/// so this is where the second one gets looked at.
+/// S4's face: ▶✂ wears ⏸ only while its own preview runs (§D's three-▶ rule); the snapshot shows only the idle face.
 fn check_s4_face_follows_the_preview(app: &adw::Application) {
     let window = cut_window(app);
     let button = ui::play_cut_button(&window).expect("the Cut page carries play-cut-button");
     settle();
 
-    // Idle: a recording preview (or nothing) means the shipped label, never the pause face.
     ui::set_preview_state(
         false,
         false,
@@ -292,7 +266,7 @@ fn check_s4_face_follows_the_preview(app: &adw::Application) {
         "the fixture's cut has clips, so ▶✂ is clickable"
     );
 
-    // Ours and running: the ⏸ face, and only here — the button reads the player rather than remembering.
+    // The button reads the player rather than remembering.
     ui::set_preview_state(
         true,
         false,
@@ -324,7 +298,7 @@ fn check_s4_face_follows_the_preview(app: &adw::Application) {
         "under a review ▶✂ gives the ⏸ face to ▶✂✂"
     );
 
-    // S1: with no clips the button greys, and its label stays the shipped one (grey is not a relabel).
+    // S1: grey is not a relabel.
     ui::seed_review_cut(&Cut::default());
     ui::set_preview_state(
         false,

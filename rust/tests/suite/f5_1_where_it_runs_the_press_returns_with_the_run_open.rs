@@ -1,9 +1,5 @@
-//! F5.1 "Where it runs" (spec/08-produce.md): ▶ on the Produce page returns at once with the run open; the
-//! render walks on a worker, and its ending lands on the status line and closes the bar it opened, so ⏹ can
-//! reach the run while it walks (§03-shell §1). The first rewrite ran the whole render inside the click.
-//!
-//! The render is made slow on purpose: the scripted spawner (the program's own seam for "no ffmpeg here")
-//! takes a while over every command, so a press that walked the render inline could not return in time.
+//! F5.1 "Where it runs": ▶ on the Produce page returns at once with the run open; the render walks on a worker and
+//! its ending closes the bar it opened (§03-shell §1). A slow scripted spawner makes an inline render miss the limit.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};

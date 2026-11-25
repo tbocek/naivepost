@@ -1,14 +1,5 @@
-// F2.14 Suggest a cut — §2's word gate and §2's one list of word kinds.
-//
-// spec/05-cut.md F2.14 S1 refuses ▶ when the base cut's recordings have no usable words, and §2
-// tells both cut jobs to look at the same four kinds of point "so one list spells the kinds for both
-// jobs". The rules live in `src/cut_suggest_words.rs`; this file pins them, including the two §5
-// causes that must stay distinguishable on disk: no `words.json` at all, and a `words.json` whose
-// aligner never answered.
-//
-// Every case here works in a throwaway application root through the same `crate::requests` doors the
-// program reads the word files with, so a rename of either file breaks this file rather than passing
-// on a mock.
+// F2.14 S1 and §2: ▶'s word gate and the one list of word kinds, with §5's two causes kept apart on disk: no
+// `words.json` at all, and one whose aligner never answered. Real files through the app's own `requests` doors.
 
 use naivepost::cut::{Cut, Seg};
 use naivepost::cut_suggest_words::{self as words, WordState};
@@ -19,7 +10,6 @@ use naivepost::timeline::Recording;
 use crate::common;
 use common::temp_dir;
 
-/// A project folder under a throwaway root, gone when the test ends.
 struct Dir {
     root: std::path::PathBuf,
     tree: Tree,
@@ -54,7 +44,6 @@ fn word(text: &str, start_s: f64) -> Word {
     }
 }
 
-/// Write a recording's `words.json`.
 fn write_words(tree: &Tree, source: &str, spoken: &[(&str, f64)]) {
     let doc = WordsDoc {
         text: spoken
@@ -67,8 +56,7 @@ fn write_words(tree: &Tree, source: &str, spoken: &[(&str, f64)]) {
     requests::write_words(tree, source, &doc).expect("write words.json");
 }
 
-/// Write a recording's `words.aligned.json`; `false` stands for "an aligner that did not answer"
-/// (§04 F1.9 files the aligner's words, and only its words).
+/// `false` stands for an aligner that did not answer.
 fn write_aligned(tree: &Tree, source: &str, aligned: bool) {
     let doc = AlignedDoc {
         words: if aligned {
@@ -80,13 +68,12 @@ fn write_aligned(tree: &Tree, source: &str, aligned: bool) {
     requests::write_aligned(tree, source, &doc).expect("write words.aligned.json");
 }
 
-/// Leave a recording with a `words.json` that is not JSON: the §5 "words.json unreadable" cause.
+/// A `words.json` that is not JSON: §5's "unreadable" cause.
 fn write_unreadable_words(tree: &Tree, source: &str) {
     std::fs::create_dir_all(tree.input_dir(source)).expect("the input folder");
     std::fs::write(tree.words_json(source), "not json at all").expect("write an unreadable file");
 }
 
-/// A cut showing one camera's footage.
 fn cam_cut(cam: i32) -> Cut {
     Cut {
         segs: vec![Seg {
@@ -99,7 +86,6 @@ fn cam_cut(cam: i32) -> Cut {
     }
 }
 
-/// The session's recordings: one row per camera slot.
 fn recordings(cams: &[i32]) -> Vec<Recording> {
     cams.iter()
         .map(|cam| Recording {
@@ -112,9 +98,7 @@ fn recordings(cams: &[i32]) -> Vec<Recording> {
 
 #[test]
 fn f2_14_s2_the_three_kinds_are_one_list_spelled_once() {
-    // §2: "one list spells the kinds for both jobs" — the three kinds exist ONCE, as `Candidate`, and
-    // the weights §S3 quotes are that enum's own. A second list of words for the same places is
-    // what would drift, so this pins the enum and its weights rather than a sentence.
+    // §2: the kinds exist once, as `Candidate`, with the weights §S3 quotes.
     use naivepost::cut_effect_decisions::{
         Candidate, WEIGHT_SILENCE, WEIGHT_VISUAL_CUT, WEIGHT_WORD_EDGE,
     };
@@ -123,8 +107,7 @@ fn f2_14_s2_the_three_kinds_are_one_list_spelled_once() {
         Candidate::WordEdge,
         Candidate::VisualCut,
     ];
-    // §05 F2.14 S3's numbers, in the order the spec lists them: silence 0.8, word edge 0.9, a picture
-    // change where nobody talks 1.0 — each one read off the kind itself, so a weight can only be stated once.
+    // §S3's numbers: silence 0.8, word edge 0.9, a picture change where nobody talks 1.0.
     assert_eq!(
         Candidate::weight(Candidate::SilenceMidpoint),
         WEIGHT_SILENCE
@@ -136,8 +119,7 @@ fn f2_14_s2_the_three_kinds_are_one_list_spelled_once() {
         [0.8_f64, 0.9, 1.0],
         "§S3's weights, in §S3's order"
     );
-    // And the contest really uses them: at equal distance and direction, the better KIND wins, which
-    // is the whole reason the kinds are one ordered list rather than ad-hoc checks.
+    // At equal distance and direction the better kind wins.
     let score = |kind: Candidate| {
         naivepost::cut_effect_decisions::edge_score(kind, 10.0, 10.5, 5.0, false)
             .expect("inside the tolerance")
@@ -148,9 +130,7 @@ fn f2_14_s2_the_three_kinds_are_one_list_spelled_once() {
 
 #[test]
 fn f2_14_s1_no_words_file_refuses_and_names_nothing_more() {
-    // §1: no `words.json` anywhere → "Words needed – add them with ✐ Captions first" and nothing
-    // runs. §5 calls this the plain cause, so the refusal carries no extra clause. Two cameras, both
-    // with no file, so the sentence stays the short one even though two rows are affected.
+    // §1: no `words.json` on either camera: the plain refusal, nothing runs.
     let dir = Dir::fresh("missing");
     let tree = dir.tree();
     let cut = Cut {
@@ -185,9 +165,7 @@ fn f2_14_s1_no_words_file_refuses_and_names_nothing_more() {
 
 #[test]
 fn f2_14_s5_words_present_but_never_aligned_refuses_naming_the_cause() {
-    // §5: an aligner that did not answer is a DIFFERENT cause from no file — the sentence must say
-    // which, so a person knows whether to run ✐ Captions or wait for the aligner. Written by hand so
-    // the state is pinned, not inferred from which helper wrote which file.
+    // §5: an aligner that did not answer is a different cause from no file, and the sentence says which.
     let states = vec![WordState::NotAligned];
     assert_eq!(
         words::reason_for(&states),
@@ -197,20 +175,15 @@ fn f2_14_s5_words_present_but_never_aligned_refuses_naming_the_cause() {
     assert!(!may_run);
     assert!(said.starts_with(words::WORDS_NEEDED), "{said}");
     assert!(said.contains("not aligned"), "{said}");
-    // ...and it is NOT the no-file sentence: the two causes stay told apart.
     assert!(!said.contains("no words.json"), "{said}");
 }
 
 #[test]
 fn f2_14_s5_an_unanswered_aligner_does_not_pass_the_gate() {
-    // A `words.aligned.json` whose word list is empty is an aligner that answered nothing, which is
-    // not "usable" however full the ASR's own file is — so the rule is stated once, over states, and
-    // read from both sides: the gate refuses it and the reason names it.
+    // An empty `words.aligned.json` is an aligner that answered nothing: refused, and the reason names it.
     let states = vec![WordState::NotAligned];
     assert_eq!(words::gate(&states), words::Words::Needed);
     assert!(words::reason_for(&states).is_some_and(|said| said.contains("not aligned")));
-    // The file-level spelling of the same case, through the reading door: aligned words present is
-    // what Usable means on disk.
     let dir = Dir::fresh("alignedok");
     write_words(dir.tree(), "cam0", &[("hello", 1.0)]);
     write_aligned(dir.tree(), "cam0", true);
@@ -230,8 +203,7 @@ fn f2_14_s1_aligned_words_let_the_press_run() {
 
 #[test]
 fn f2_14_s1_only_the_cameras_the_cut_shows_are_asked_for_words() {
-    // cam1 is in the session but the cut is shown entirely from cam0, so cam1's missing words must
-    // not hold the press: the gate reads the recordings the cut depends on.
+    // The cut shows only cam0, so cam1's missing words do not hold the press.
     let dir = Dir::fresh("onecam");
     let tree = dir.tree();
     write_words(tree, "cam0", &[("hello", 1.0)]);
@@ -248,8 +220,7 @@ fn f2_14_s1_only_the_cameras_the_cut_shows_are_asked_for_words() {
 
 #[test]
 fn f2_14_s5_two_bad_causes_are_both_said() {
-    // A cut showing two cameras, one with no file and one unaligned: the reason names both counts,
-    // because §5 wants the cause to be nameable and both are true at once.
+    // Two cameras, one with no file and one unaligned: the reason names both.
     let dir = Dir::fresh("twocauses");
     let tree = dir.tree();
     write_aligned(tree, "cam1", true);
@@ -273,9 +244,6 @@ fn f2_14_s5_two_bad_causes_are_both_said() {
         ..Default::default()
     };
     let states = words::read_word_states(tree, &cut, &recordings(&[0, 1])).expect("read");
-    // cam1's `words.json` is there and unreadable, cam0 has no word file at all — two causes, both
-    // said, because §5 wants each one nameable and a plain "Words needed" only covers the case where
-    // nothing at all was ever transcribed.
     assert_eq!(states, vec![WordState::Missing, WordState::Unreadable]);
     let (may_run, said) = words::press_answer(&Ok(states));
     assert!(!may_run);
@@ -288,9 +256,7 @@ fn f2_14_s5_two_bad_causes_are_both_said() {
 
 #[test]
 fn f2_14_s1_a_cut_with_nothing_in_it_needs_no_words() {
-    // A page opened before anything was laid out has no segments, so no recording is depended on and
-    // the word gate has nothing to refuse for — §1's other guards (hand edits, no timeline) are the
-    // ones that answer that press.
+    // A page with no segments depends on no recording: the gate has nothing to refuse for.
     assert_eq!(words::press_answer(&Ok(Vec::new())), (true, String::new()));
     assert_eq!(
         words::depended_cam_slots(&Cut::default()),
@@ -300,8 +266,7 @@ fn f2_14_s1_a_cut_with_nothing_in_it_needs_no_words() {
 
 #[test]
 fn f2_14_s1_a_lane_segment_counts_as_its_own_camera() {
-    // A cut lane is a recording too (§01 §B), so the words of the camera a lane shows are depended
-    // on exactly like a row's.
+    // A cut lane is a recording too (§01 §B): its camera's words are depended on like a row's.
     let cut = Cut {
         segs: vec![Seg {
             s: 5.0,
@@ -314,7 +279,6 @@ fn f2_14_s1_a_lane_segment_counts_as_its_own_camera() {
     assert_eq!(words::depended_cam_slots(&cut), vec![2]);
 }
 
-/// A project whose cam0 has both word files and an aligner that answered.
 fn fresh_aligned_project(name: &str) -> Dir {
     let dir = Dir::fresh(name);
     let tree = dir.tree();
@@ -323,9 +287,7 @@ fn fresh_aligned_project(name: &str) -> Dir {
     dir
 }
 
-/// A session's files have names of their own, and the gate asks about the recordings on the ROWS the cut shows.
-/// 10-interview (2026-11-12): two files called `cam1` and `cam2`, the upper and the lower row; the gate took the
-/// file `cam1` for the cut's second row (which the cut spells `cam1`) and never asked about `cam2`.
+/// The gate asks about the recordings on the rows the cut shows, whatever their files are named.
 #[test]
 fn f2_14_the_gate_asks_about_the_rows_the_cut_shows_whatever_the_files_are_called() {
     let files = vec![

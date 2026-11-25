@@ -1,6 +1,5 @@
-// F2.14 "Where it runs" (§03-shell §1): the Cut page's ▶ in the model mode reads the page, opens the run's bar and
-// returns; the model is asked on a worker, and the cut lands (and the run closes) when it answers. The first
-// rewrite asked inside the click, the window frozen for every round.
+// F2.14 "Where it runs" (§03-shell §1): ▶ in the model mode opens the run's bar and returns; the model is asked on a
+// worker, and the cut lands and the run closes when it answers.
 
 use adw::prelude::*;
 
@@ -19,7 +18,6 @@ use crate::suite::captions_wire_harness as harness;
 
 static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// How long the fake model takes to answer each ask.
 const MODEL_TAKES: std::time::Duration = std::time::Duration::from_millis(1500);
 
 fn round(app: &adw::Application) {

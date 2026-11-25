@@ -1,13 +1,5 @@
-//! §7's live half: something drives `exchanges`.
-//!
-//! The page builders had no caller before this — the module could format a run's page perfectly and no
-//! call ever put anything in it. These checks pin the wiring: a chat call that goes out through the
-//! patience door leaves a numbered section under `<project>/llm/` and the spec's two lines in the log,
-//! a retried call leaves one section per attempt, a stream is filed from its `content-type`, and the
-//! page is named `MMDD-HHMMSS-<first step>.html` for whichever step asked first.
-//!
-//! Each check pins its own cwd under a temp root named for itself (a pid-only root collides with other
-//! binaries' checks and with these five between themselves).
+//! §03-shell §7's live half: calls through the patience door fill `<project>/llm/` and the log's lines and link.
+//! Each check pins its own cwd under a temp root named for itself (a pid-only root collides).
 
 use crate::common;
 use common::temp_dir_created as temp_dir;
@@ -25,17 +17,14 @@ use naivepost::startup;
 use naivepost::ui;
 use std::time::Duration;
 
-/// A root only this check touches.
 fn root(tag: &str) -> std::path::PathBuf {
     temp_dir(&format!("f7-{}-{tag}", std::process::id()))
 }
 
-/// A project folder under `tag`'s root.
 fn tree(tag: &str) -> Tree {
     Tree::new(root(tag).join("show.naivepost")).expect("a folder ending in .naivepost is a project")
 }
 
-/// The row every chat call carries: the model the box holds, and nothing else filled in.
 fn base(model: &str) -> Request {
     Request {
         started: String::new(),
@@ -59,14 +48,12 @@ fn base(model: &str) -> Request {
     }
 }
 
-/// A chat body in the shape `llm_request::body` writes: one system message, the thinking switch.
+/// A chat body as `llm_request::body` writes it: one system message, the thinking switch.
 fn ask_body(text: &str, thinking: bool) -> String {
     ask_stream(text, thinking, false)
 }
 
-/// The same, with §9 §1's `stream` switch spelled out or left absent. Which of the two it is decides whether
-/// §7's live page opens at all, so a check that cares about the live half says so here rather than getting it
-/// from a default.
+/// The same with §9 §1's `stream` switch, which decides whether §7's live page opens at all.
 fn ask_stream(text: &str, thinking: bool, streaming: bool) -> String {
     let mut asked = serde_json::json!({
         "model": "qwen",
@@ -77,15 +64,13 @@ fn ask_stream(text: &str, thinking: bool, streaming: bool) -> String {
         "enable_thinking": thinking,
         "temperature": 0.2,
     });
-    // Absent means false to every server in §1's table, and `llm_request::body` omits it for exactly that
-    // reason, so a non-streaming ask here has to omit it too rather than write `false`.
+    // Absent means false, and `llm_request::body` omits it, so a non-streaming ask omits it too.
     if streaming {
         asked["stream"] = serde_json::json!(true);
     }
     asked.to_string()
 }
 
-/// A reply a llama.cpp-style server sends to a non-streaming chat call.
 fn answer(content: &str) -> String {
     serde_json::json!({
         "choices": [{"message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
@@ -93,15 +78,13 @@ fn answer(content: &str) -> String {
     .to_string()
 }
 
-/// One `data:` line of an event stream carrying `piece` as this chunk's words.
 fn sse(piece: &str) -> String {
     let payload = serde_json::json!({"choices": [{"delta": {"content": piece}}]}).to_string();
     format!("data: {payload}\n")
 }
 
-/// An event stream whose pieces are the ones given, ending with `[DONE]` like every real one.
 fn sse_stream(pieces: &[&str]) -> String {
-    // `[DONE]` is written by the fake with the last piece, not part of this string: see `SlowLlm::streaming`.
+    // `[DONE]` is written by the fake with the last piece (`SlowLlm::streaming`).
     pieces.iter().map(|piece| sse(piece)).collect::<String>()
 }
 
@@ -116,7 +99,6 @@ fn fake_llm(replies: Vec<(String, String)>) -> common::Fake {
     )
 }
 
-/// The chat endpoint `fake` serves.
 fn endpoint(fake: &common::Fake) -> Endpoint {
     Endpoint {
         url: format!("{}/v1", fake.url()),
@@ -126,9 +108,6 @@ fn endpoint(fake: &common::Fake) -> Endpoint {
 
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_real_call_leaves_its_page_and_its_two_lines() {
-    // The gap this item is: `exchanges` could build a page and nothing drove it. A call that really goes
-    // out through the patience door must now leave both halves behind: the section on disk, and §7's
-    // two lines (plus the once-per-run link) in the log.
     let tree = tree("s8-real");
     let fake = fake_llm(vec![(
         "application/json".into(),
@@ -157,12 +136,10 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_real_call_leaves_its_page_and_
         })
         .collect();
     assert_eq!(pages.len(), 1, "one page for the run: {pages:?}");
-    // MMDD-HHMMSS-<first step>.html — six-digit groups, then the step that asked first.
     let name = &pages[0];
     assert!(name.ends_with("-Describe.html"), "{name}");
     let stamp = name.trim_end_matches("-Describe.html");
-    // MMDD-HHMMSS in that order (§7 spells the name), and TODAY's: a stamp whose calendar is wrong still has a month
-    // and a day in range (11-news, 2026-11-21, was named 0226…2027).
+    // MMDD-HHMMSS in that order, and today's: a wrong calendar still gives an in-range month and day.
     assert_eq!(stamp.len(), 11, "{name}");
     assert_eq!(&stamp[4..5], "-", "{name}");
     assert!(
@@ -231,7 +208,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_real_call_leaves_its_page_and_
             .any(|l| l.starts_with(">>>   the reply begins: a terminal window")),
         "{said:?}"
     );
-    // Once per run: one link line, however many lines were written.
     assert_eq!(
         said.iter()
             .filter(|l| l.contains("this run's exchanges"))
@@ -244,10 +220,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_real_call_leaves_its_page_and_
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s8_an_event_stream_reply_reaches_the_page_reassembled()
 {
-    // §9 §1: only a `text/event-stream` reply is a stream, and that test is the response's own
-    // content-type. The chat asks read their body to the end before anything looks at it (only
-    // `speak_leg` consumes a stream as it lands), so the section is filed whole in one write and the
-    // page on disk is a finished document, not an open block (§8: "rewritten whole").
+    // §9 §1: only a `text/event-stream` reply is a stream; chat asks read it whole, so it is filed in one write.
     let tree = tree("s8-stream");
     let stream = "data: {\"choices\":[{\"delta\":{\"content\":\"a term\"}}]}\n\
                   data: {\"choices\":[{\"delta\":{\"content\":\"inal window\"}}]}\n\
@@ -259,8 +232,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_an_event_stream_reply_reaches_th
         &tree,
         &base("qwen"),
         &endpoint(&fake),
-        // §9 §1 recognises a stream by the REPLY's content-type, but §7's live section is opened when the
-        // request goes out, and only a body that asked for a stream gets one (see the `ask_stream` note).
+        // §7 opens the live section when the request goes out, and only for a body that asked for a stream.
         &ask_stream("voice this", true, true),
         &|| false,
         &|line| log.borrow_mut().push(line.to_string()),
@@ -277,8 +249,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_an_event_stream_reply_reaches_th
         .to_string();
     assert!(name.ends_with("-Narrate.html"), "{name}");
     let html = std::fs::read_to_string(tree.llm_dir().join(name)).expect("the page");
-    // The reassembled stream is the reply, and the section was written whole: no marker of a block
-    // left open mid-stream, and the meta line reports an outcome rather than a wait.
     assert!(html.contains("a terminal window"), "{html}");
     assert!(
         !html.contains("reply pending"),
@@ -296,8 +266,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_an_event_stream_reply_reaches_th
 
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s8_one_page_per_run_named_for_its_first_step() {
-    // A run is the calls between two resets (§7), so both sections share one page, named for the FIRST
-    // step; the next run opens a fresh page.
     let tree = tree("s8-run");
     let log = std::cell::RefCell::new(Vec::new());
     exchange_leg::note_run_started();
@@ -348,7 +316,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_one_page_per_run_named_for_its_f
         "the link once per run, not per call"
     );
 
-    // The next run's first call opens its own page.
     exchange_leg::note_run_started();
     let call = naivepost::exchange_leg::call_of(
         "Fix",
@@ -377,8 +344,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_one_page_per_run_named_for_its_f
 
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_failed_call_is_on_the_page_too() {
-    // The exchange the user opens the page to find is the one that went wrong: a call that got no
-    // reply is filed with its reason, not skipped, and recording it never fails the call.
+    // A call that got no reply is filed with its reason, and recording it never fails the call.
     let tree = tree("s8-failed");
     let log = std::cell::RefCell::new(Vec::new());
     let call = naivepost::exchange_leg::call_of(
@@ -419,9 +385,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_failed_call_is_on_the_page_too
 
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_refused_body_keeps_the_server_s_words() {
-    // A 400 whose body is prose is still an exchange. Reading it as a chat answer would find no JSON
-    // and show an empty reply, which looks like a model with nothing to say rather than a server that
-    // refused the request.
+    // A 400 with prose is still an exchange; read as a chat answer it would show as an empty reply.
     let call = naivepost::exchange_leg::call_of(
         "Describe",
         "qwen",
@@ -441,8 +405,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_refused_body_keeps_the_server_
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_call_outside_a_run_is_recorded_and_ends_with_itself(
 ) {
-    // A settings probe asks the model outside any ▶. It gets a page of its own rather than going
-    // unrecorded — and it must not soak up the NEXT run's calls into that page.
+    // A settings probe asks outside any ▶: it gets its own page and must not take the next run's calls.
     let tree = tree("s8-stray");
     let stray = naivepost::exchange_leg::call_of(
         "Check",
@@ -494,9 +457,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_call_outside_a_run_is_recorded
 
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_second_run_opens_its_own_page() {
-    // §7's page is a RUN's: the boundary is the queue reset every ▶ makes, so run #2 must not append to
-    // run #1's page. Nothing but `note_run_started` closes the live page between runs — a window that
-    // never called `reset_run_for_test` would otherwise pour its second press's calls into the first file.
+    // Only `note_run_started` closes the live page between runs.
     let tree = tree("s8-two-runs");
     let record = |tree: &Tree, step: &str| {
         let call = naivepost::exchange_leg::call_of(
@@ -551,17 +512,12 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_second_run_opens_its_own_page(
         !html.contains("Fix"),
         "the second run stayed out of it: {html}"
     );
-    // Leave the recorder between runs, as a closed window leaves it: checks of one binary share it.
+    // Leave the recorder between runs, as a closed window does: checks of one binary share it.
     exchange_leg::reset_run_for_test();
 }
 
-// ---------------------------------------------------------------------------
-// §1's other half of §7: of all the lines the log holds, exactly ONE may be a
-// link — the run's exchange page — and clicking anything else must open nothing.
-// These drive `naivepost::ui::log_link`'s own doors.
-// ---------------------------------------------------------------------------
+// §1: of the log's lines only the run's exchange page is a link; clicking anything else opens nothing.
 
-/// The lines a run's log holds: §7's two per call, then the once-per-run link.
 fn log_batch(page_rel: &str) -> Vec<String> {
     vec![
         ">>> Describe: 451.4 kB of text and 0 image(s) went to the LLM".to_string(),
@@ -570,10 +526,7 @@ fn log_batch(page_rel: &str) -> Vec<String> {
     ]
 }
 
-/// GTK once per binary, on the main thread: `just test` runs cases on several, and GTK is
-/// single-threaded — a second init from another thread is refused outright. So the widget cases below
-/// live in ONE test that runs them in order, and `common`'s single-window slot keeps a view's window
-/// alive for the binary's whole life.
+/// GTK is initialised once per binary; an init from a second thread is refused, so the widget cases share one test.
 static GTK: std::sync::Once = std::sync::Once::new();
 
 fn gtk_up() {
@@ -582,13 +535,9 @@ fn gtk_up() {
     });
 }
 
-/// The window every log view here belongs to. A text view outside a window cannot be asked for its
-/// buffer, so each case hands its view to this one — and GTK keeps only one default window per process,
-/// which is why this is a slot and not a fresh window per case.
+/// A text view needs a window to give its buffer; GTK keeps one default window per process, hence a slot.
 fn log_window() -> adw::ApplicationWindow {
     gtk_up();
-    // A bare top level of this file's own, NOT the shell: §1's 1240×900 minimum belongs to the app window
-    // (`ui::build_window`), and nothing here reads a shell widget, so this one keeps its own small size.
     let window = adw::ApplicationWindow::builder().build();
     window.set_default_size(900, 600);
     window.present();
@@ -596,12 +545,11 @@ fn log_window() -> adw::ApplicationWindow {
     window
 }
 
-/// The page name §7 writes: under `llm/`, `.html`, named for the step that asked first.
 fn page_name(step: &str) -> String {
     format!("{}/{step}-page.html", exchanges::LLM_DIR)
 }
 
-/// One headless log view: a TextView, the door the shell installs on it, and the openings it recorded.
+/// A headless log view: a TextView, the door the shell installs, and the openings it recorded.
 struct LogView {
     view: gtk::TextView,
     opened: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
@@ -619,7 +567,7 @@ impl LogView {
         }
     }
 
-    /// The view with §7's door installed and the opening leg recorded instead of run.
+    /// With §7's door installed and the opening recorded instead of run.
     fn installed(window: &adw::ApplicationWindow) -> LogView {
         let made = LogView::new(window);
         let logged = std::rc::Rc::clone(&made.opened);
@@ -637,12 +585,10 @@ impl LogView {
         self.view.buffer()
     }
 
-    /// Paint the batch as the shell repaints it: through the module's own painter, cwd as the session.
     fn paint(&self, lines: &[String]) {
         ui::log_link::paint_lines(&self.buffer(), lines);
     }
 
-    /// The lines carrying the link tag, by index.
     fn tagged(&self) -> Vec<i32> {
         let buffer = self.buffer();
         let tag = buffer
@@ -660,8 +606,7 @@ impl LogView {
 
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s8_names_only_the_run_page_line() {
-    // §1: "Only one log line is a link ... no other path clickable." The test is that a line naming a
-    // path of any other kind — or §7's own wording with a non-page tail — answers `None`.
+    // §1: only one log line is a link; any other path, or §7's wording with a non-page tail, answers `None`.
     let session = std::path::Path::new("/tmp/show.naivepost/session");
     let rel = page_name("Describe");
     let uri = ui::log_link::target_of(&exchanges::link_line(&rel), session).unwrap_or_else(|| {
@@ -696,15 +641,10 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_names_only_the_run_page_line() {
     }
 }
 
-/// A server that answers in PIECES, pausing between them so a check can read the page mid-call.
-///
-/// The whole point of these checks is "what does the file look like WHILE the call runs", which a server that
-/// writes its body in one `write_all` cannot show: ureq's first read would already return everything. So this
-/// one writes each piece and sleeps, and hands back a channel that says when the LAST piece went out — a check
-/// reads the page after the first pause and waits on that before it reads the finished page.
+/// A server that answers in pieces with pauses between, so a check can read the page mid-call.
 struct SlowLlm {
     fake: common::Fake,
-    /// Notified once the stream's last byte has been written (or the attempt died trying).
+    /// Set once the last byte is written, or the attempt died trying.
     done: std::sync::Arc<std::sync::Mutex<bool>>,
 }
 
@@ -714,27 +654,18 @@ impl SlowLlm {
         let writer_done = std::sync::Arc::clone(&done);
         let fake = common::Fake::raw(move |_, mut stream| {
             use std::io::Write;
-            // Chunked, no `content-length`: how a real server streams an answer whose length it does not
-            // know yet, and what forces the client into many reads rather than one.
+            // Chunked, no `content-length`: as a real server streams, forcing the client into many reads.
             let _ = stream.write_all(
                 b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n",
             );
-            // Cut the body into `pieces` roughly equal parts at LINE boundaries, so every part is whole SSE
-            // lines: §9 §1's reader needs complete lines, and this check is about WHEN they land, not about
-            // a line split across two TCP segments (which `Delta`'s own partial-line rule covers elsewhere).
-            // ONE SSE line per piece, which is what "pieces" means here: one chunk of the answer is one
-            // `data:` line, so a check about WHEN words land gets exactly one word per pause. The stream's
-            // own `[DONE]` marker and its blank terminator ride along with the last piece.
+            // One SSE `data:` line per piece, so a check about when words land gets one word per pause.
             let lines: Vec<&str> = body.lines().collect();
             debug_assert!(
                 lines.len() >= pieces.max(1),
                 "one line per piece at least: {lines:?}"
             );
             for (index, line) in lines.iter().enumerate() {
-                // `\r\n`, not a bare `\n`: an SSE line ends with CRLF on the wire, and a client that has
-                // to wait for the CR before it can use the LF is a client whose first read yields nothing.
-                // The stream's `[DONE]` marker and its terminator ride with the LAST word, as they do on a
-                // real server that finishes writing the moment it decides the answer is over.
+                // CRLF, as SSE lines end on the wire; `[DONE]` and the terminator ride with the last word.
                 let block = if index + 1 == lines.len() {
                     format!("{line}\r\ndata: [DONE]\r\n\r\n")
                 } else {
@@ -757,8 +688,7 @@ impl SlowLlm {
         endpoint(&self.fake)
     }
 
-    /// Until the server has finished writing, however long it takes. Bounded so a dead server fails the check
-    /// with a message instead of hanging the suite.
+    /// Wait until the server finished writing, bounded so a dead server fails instead of hanging.
     fn waited(&self) -> bool {
         for _ in 0..400 {
             if *self.done.lock().expect("the flag") {
@@ -773,11 +703,7 @@ impl SlowLlm {
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s9_the_page_grows_while_the_answer_is_still_arriving()
 {
-    // §7's live half, measured on the file itself: open the page DURING the call and the request is there,
-    // `reply pending` is gone, and SOME words have landed while the reply as a whole has not. Then the call ends
-    // and the same page holds the finished exchange. A recorder that only files at the end passes nothing here.
-    // The wait is for the FIRST word only: the fake pauses between pieces, so the moment one fragment has landed
-    // the sentence cannot be on the page yet — no sleep, no luck.
+    // §7's live half on the file itself: mid-call the page holds the ask and some words, then the whole exchange.
     let tree = tree("s9-live");
     let pieces = ["terminal", " window", " on a desk"];
     let fake = SlowLlm::streaming(
@@ -802,7 +728,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s9_the_page_grows_while_the_answer_
         }
     });
 
-    // Mid-call: the page exists, holds the ask, and shows words without holding ALL of them.
     let name = loop {
         if let Ok(entries) = std::fs::read_dir(tree.llm_dir()) {
             if let Some(found) = entries.flatten().next() {
@@ -813,11 +738,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s9_the_page_grows_while_the_answer_
     };
     let path = tree.llm_dir().join(&name);
     assert!(name.ends_with("-Describe.html"), "{name}");
-    // Read the page WHILE the call is still running: the fake pauses between pieces, so a page written at the
-    // end could never satisfy what follows. Poll until words appear rather than sleeping a fixed time — the
-    // first read can land before the socket's first chunk, and a sleep would make this check depend on luck.
-    // Mid-call: the page exists, holds the ask, and shows words without holding ALL of them. The wait is for
-    // the FIRST word only — waiting on `pieces[0]` would let the loop sleep past the moment worth seeing.
+    // Poll until the first word lands: the fake pauses between pieces, so a page written only at the end fails.
     let mut mid = String::new();
     for _ in 0..200 {
         mid = std::fs::read_to_string(&path).expect("the page is readable mid-call");
@@ -834,25 +755,20 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s9_the_page_grows_while_the_answer_
         !mid.contains("reply pending"),
         "the reply has begun, so no pending marker: {mid}"
     );
-    // SOME but not ALL: one fragment landed, the sentence has not. Asserting only the first fragment would pass
-    // trivially once the whole reply had arrived, which is the failure mode this check exists to catch.
+    // Some but not all: the first fragment alone would pass trivially once the whole reply arrived.
     assert!(mid.contains("a"), "the first words are on the page: {mid}");
     assert!(
         !mid.contains("abbccc"),
         "the reply is still arriving, so the page cannot hold it whole yet: {mid}"
     );
 
-    // And the call still finishes properly: same page, whole reply, no leftover marker of an open block.
-    // Checked on the PAGE, never on `sent.body`: that is the raw event stream (`data: {"choices"…}` per word),
-    // so the reassembled sentence is not a substring of it — §9 §1's reader is what turns it into prose.
+    // Checked on the page, not `sent.body`: that is the raw event stream, not the reassembled sentence.
     assert!(fake.waited(), "the fake finished writing");
     thread
         .join()
         .expect("the call thread did not panic")
         .expect("the fake answered");
     let end = std::fs::read_to_string(&path).expect("the page is readable after");
-    // The reassembled reply, not the wire: a page that still shows `data:` framing means the live fragments
-    // were left in place when the finished section should have replaced them.
     assert!(
         !end.contains("data:"),
         "the closed section holds the answer, not the stream: {end}"
@@ -866,7 +782,6 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s9_the_page_grows_while_the_answer_
         end.trim_end().ends_with("</html>"),
         "a whole document: {end}"
     );
-    // One page for the call, however many times it was rewritten.
     let pages: Vec<String> = std::fs::read_dir(tree.llm_dir())
         .expect("llm/")
         .flatten()
@@ -878,9 +793,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s9_the_page_grows_while_the_answer_
 
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s9_a_one_shot_ask_gets_no_live_section() {
-    // Only a body that ASKED for a stream has chunks to show (§9 §1), so a plain chat call must still be filed
-    // — exactly as before this item existed — and must not leave a section sitting open or a `pending` marker
-    // behind. This is the other half of the rule: the live page is conditional, the recording is not.
+    // Only a body that asked for a stream gets a live section; a plain call is still filed, nothing left open.
     let tree = tree("s9-one-shot");
     let fake = fake_llm(vec![(
         "application/json".into(),
@@ -918,8 +831,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s9_a_one_shot_ask_gets_no_live_sect
 
 #[test]
 fn sec_03_shell_7_the_model_exchange_log_llm_s8_is_the_only_tagged_line() {
-    // The four checks a live view needs run HERE in order, on one thread: GTK holds one default window
-    // per process and refuses an init from a second thread, so they cannot be four `#[test]`s.
+    // GTK holds one default window per process and refuses a second thread's init, so these run in one test.
     let window = log_window();
 
     // (a) Exactly one line of the run's log is tagged: the page line, never the report lines.
@@ -971,8 +883,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_is_the_only_tagged_line() {
     let session = root("s8-refused");
     std::fs::create_dir_all(&session).expect("the session root exists to be cwd");
     std::env::set_current_dir(&session).expect("cwd is the session root");
-    // `installed`, not `new`: the tag lives only as long as something installed §7's door on this view,
-    // and a view with no door has no link line to activate.
+    // `installed`, not `new`: without §7's door there is no link line to activate.
     let view = LogView::installed(&window);
     view.paint(&log_batch(&page_name("Narrate")));
     ui::window::clear_logs_for_test();

@@ -1,5 +1,4 @@
-//! 03-shell §5 (new) "Write the full log to a file": the tick is a setting like the others, and the file
-//! holds every line with its time.
+//! 03-shell §5 "Write the full log to a file": a setting like the others; the file holds every line with its time.
 
 use crate::common;
 use naivepost::{log_file, settings};

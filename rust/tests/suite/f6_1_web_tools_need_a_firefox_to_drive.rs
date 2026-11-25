@@ -1,7 +1,5 @@
-//! §09 §10: with nothing named in the Firefox setting, the web tools are offered only when a Firefox is found on
-//! PATH or in its usual install paths. First rewrite: an empty setting offered them on every machine.
-//!
-//! The machine decides which half this checks: the install paths are the program's own, not the test's.
+//! §09 §10: with nothing named in the Firefox setting, the web tools are offered only when a Firefox is found on PATH
+//! or in its usual install paths; the machine decides which half this checks.
 
 #[test]
 fn f6_1_web_tools_need_a_firefox_to_drive() {

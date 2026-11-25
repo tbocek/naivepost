@@ -1,22 +1,4 @@
-//! §09-llm-and-tools#7-exchange-log — the exchange log page and its app-log verdicts.
-//!
-//! Spec: `spec/09-llm-and-tools.md` §7. Which clause each test pins:
-//!
-//! * s1 — one page per run (`<project>/llm/<MMDD-HHMMSS>-<first step>.html`), a run being the
-//!   calls between two queue resets, and a call made outside a run getting its own page.
-//! * s2 — the section's `h1` "N. step", each message as an `h2` role with text in `pre` and
-//!   images inline.
-//! * s3 — the meta line: model, thinking/execute, "reply pending" until the answer is in, then
-//!   the outcome.
-//! * s4 — the reply, reasoning folded in a `details` block, tool calls noted on the reply and
-//!   their results reaching the next round as `tool` messages.
-//! * s5 — the app log: sizes sent, the verdict wording, and the 110-character preview taken after
-//!   the last `<|im_end|>`.
-//! * s6 — written when the request goes out, streamed into an open `pre`, rewritten whole at the
-//!   end; recording never fails the call.
-//!
-//! The same module's §03-shell wording tests live in `tests/suite/model_exchange_log.rs`; this file is
-//! the §09 §7 pass over the page itself.
+//! §09-llm-and-tools#7-exchange-log — the exchange log page and its app-log verdicts, one test per clause of §7.
 
 use std::fs;
 
@@ -26,7 +8,6 @@ use naivepost::exchanges::{self, Call, Message, Mode, Page, Part, ToolCall, REPL
 use naivepost::layout::Tree;
 use naivepost::tool_loop;
 
-/// A project folder the page can be filed under.
 fn tree(tag: &str) -> Tree {
     Tree::new(temp_dir(tag).join("show.naivepost")).unwrap()
 }
@@ -35,7 +16,6 @@ fn text(body: &str) -> Vec<Part> {
     vec![Part::Text(body.to_string())]
 }
 
-/// A call with `text_bytes` of prompt and `reply` of answer.
 fn call(step: &str, text_bytes: usize, reply: &str) -> Call {
     Call {
         step: step.into(),
@@ -55,8 +35,6 @@ fn call(step: &str, text_bytes: usize, reply: &str) -> Call {
     }
 }
 
-// --- S1: one page per run, one page outside a run ------------------------------------------------------
-
 #[test]
 fn sec_09_llm_and_tools_7_exchange_log_s1_one_page_per_run_and_one_page_outside_a_run() {
     let first_tree = tree("s1");
@@ -68,7 +46,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s1_one_page_per_run_and_one_page_outside_
         "nothing recorded, nothing on disk"
     );
 
-    // The first call opens the run's page and gets the once-per-run link.
     let lines = log.record(
         &first_tree,
         "0307-142201",
@@ -89,7 +66,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s1_one_page_per_run_and_one_page_outside_
         "{lines:?}"
     );
 
-    // A second call joins the same page and does not repeat the link.
     let second = log.record(
         &first_tree,
         "0307-142201",
@@ -109,21 +85,19 @@ fn sec_09_llm_and_tools_7_exchange_log_s1_one_page_per_run_and_one_page_outside_
         Some("llm/0307-142201-Describe.html"),
         "the page keeps its first step's name"
     );
-    // Both calls are sections of the one file.
     let html = fs::read_to_string(first_tree.dir().join("llm/0307-142201-Describe.html")).unwrap();
     assert!(
         html.contains("<h1>1. Describe</h1>") && html.contains("<h1>2. Narrate</h1>"),
         "{html}"
     );
 
-    // A queue reset ends the run and hands back the finished page's name.
     assert_eq!(
         log.reset().as_deref(),
         Some("llm/0307-142201-Describe.html")
     );
     assert!(!log.page_rel().is_some());
 
-    // The next call is a new run: its own page, named after ITS first step, with the link again.
+    // The next call is a new run: its own page, named after its first step, with the link again.
     let tree2 = tree("s1b");
     let fresh = log.record(
         &tree2,
@@ -149,8 +123,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s1_one_page_per_run_and_one_page_outside_
     );
 }
 
-// --- S2: the section heading and the message roles -----------------------------------------------------
-
 #[test]
 fn sec_09_llm_and_tools_7_exchange_log_s2_section_heading_and_message_roles() {
     let mut c = call("Describe", 16, "the slide changed");
@@ -169,22 +141,18 @@ fn sec_09_llm_and_tools_7_exchange_log_s2_section_heading_and_message_roles() {
     ];
     let html = exchanges::section_html(3, &c);
 
-    // §7: an `h1` "N. step".
     assert!(html.contains("<h1>3. Describe</h1>"), "{html}");
-    // §7: each message as an `h2` role.
     assert!(html.contains("<h2 class=\"role\">user:</h2>"), "{html}");
     assert!(
         html.contains("<h2 class=\"role\">assistant:</h2>"),
         "{html}"
     );
-    // Text in `pre`, images inline.
     assert!(html.contains("<pre>the prompt words</pre>"), "{html}");
     assert!(
         html.contains("<img src=\"data:image/jpeg;base64,AAAA\">"),
         "{html}"
     );
 
-    // Nothing the model or a user typed becomes markup: it is escaped where it is shown.
     let nasty = call("Cut", 8, "<script>alert(1)</script>");
     let safe = exchanges::section_html(1, &nasty);
     assert!(!safe.contains("<script>alert(1)</script>"), "{safe}");
@@ -193,8 +161,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s2_section_heading_and_message_roles() {
         "{safe}"
     );
 }
-
-// --- S3: the meta line, pending then outcome -----------------------------------------------------------
 
 #[test]
 fn sec_09_llm_and_tools_7_exchange_log_s3_meta_line_pending_then_outcome() {
@@ -217,7 +183,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s3_meta_line_pending_then_outcome() {
     );
     assert!(!answered.contains(REPLY_PENDING), "{answered}");
 
-    // Cut off mid-answer.
     let mut chopped = call("Cut", 32, "half an answer");
     chopped.cut_off = true;
     assert!(
@@ -226,7 +191,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s3_meta_line_pending_then_outcome() {
         exchanges::meta_line(&chopped, true)
     );
 
-    // An answer of nothing.
     let blank = call("Cut", 32, "   ");
     assert!(
         exchanges::meta_line(&blank, true).contains("answered nothing at all"),
@@ -234,7 +198,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s3_meta_line_pending_then_outcome() {
         exchanges::meta_line(&blank, true)
     );
 
-    // A failed call names why.
     let failed = Call {
         error: Some("connection refused".into()),
         ..call("Cut", 32, "")
@@ -245,7 +208,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s3_meta_line_pending_then_outcome() {
         exchanges::meta_line(&failed, true)
     );
 
-    // Through the page: pending while the request is out, the outcome once it is in.
     let t = tree("s3");
     let mut page = Page::start(&t, "0307-142201", "Cut");
     page.begin(&c);
@@ -264,8 +226,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s3_meta_line_pending_then_outcome() {
     assert!(!closed.contains(REPLY_PENDING), "{closed}");
 }
 
-// --- S4: reply, reasoning folded, tool calls noted -----------------------------------------------------
-
 #[test]
 fn sec_09_llm_and_tools_7_exchange_log_s4_reply_reasoning_folded_and_tool_calls_noted() {
     let tool = ToolCall {
@@ -278,9 +238,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s4_reply_reasoning_folded_and_tool_calls_
     c.tool_calls = vec![tool.clone()];
     let html = exchanges::section_html(1, &c);
 
-    // The reply, in a pre.
     assert!(html.contains("<pre>cut at 12 s</pre>"), "{html}");
-    // Reasoning folded away rather than sitting in the reply.
     assert!(
         html.contains("<details><summary>reasoning</summary>"),
         "{html}"
@@ -295,8 +253,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s4_reply_reasoning_folded_and_tool_calls_
         "reasoning stays out of the reply: {reply_block}"
     );
 
-    // §7's note shape on the reply — built from the crate's own formatter so the two cannot drift.
-    // The page escapes it like everything else it shows, so what is searched for is the escaped form.
+    // The page escapes the note like everything it shows, so the escaped form is searched for.
     let note = tool_loop::call_note(&tool);
     assert!(note.starts_with("[tool call get_lines("), "{note}");
     let shown = note
@@ -305,10 +262,8 @@ fn sec_09_llm_and_tools_7_exchange_log_s4_reply_reasoning_folded_and_tool_calls_
         .replace('>', "&gt;")
         .replace('"', "&quot;");
     assert!(html.contains(&shown), "note {note:?} not found in:\n{html}");
-    // And the result readable on the page.
     assert!(html.contains("1\tword"), "{html}");
 
-    // How the result reaches the next round: a `tool` message carrying it.
     let message = tool_loop::tool_message(&tool);
     assert_eq!(message.role, "tool");
     assert_eq!(message.parts.len(), 1);
@@ -318,18 +273,14 @@ fn sec_09_llm_and_tools_7_exchange_log_s4_reply_reasoning_folded_and_tool_calls_
     }
 }
 
-// --- S5: the app log's verdicts and the preview rule ---------------------------------------------------
-
 #[test]
 fn sec_09_llm_and_tools_7_exchange_log_s5_app_log_verdicts_and_the_110_char_preview() {
-    // Sizes sent.
     let sized = call("Describe", 462_234, "back");
     assert_eq!(
         exchanges::log_lines(&sized)[0],
         ">>> Describe: 451.4 kB of text and 0 image(s) went to the LLM"
     );
 
-    // The verdict with the thinking cost named.
     let mut thinker = call("Cut", 4_096, "cut at the word edges");
     thinker.took_secs = 182;
     thinker.thinking_secs = Some(62);
@@ -338,7 +289,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s5_app_log_verdicts_and_the_110_char_prev
         ">>> Cut: 21 B came back in 3m02s, after 1m02s of thinking"
     );
 
-    // Cut off.
     let mut chopped = call("Cut", 4_096, "half an answer");
     chopped.took_secs = 61;
     chopped.cut_off = true;
@@ -348,7 +298,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s5_app_log_verdicts_and_the_110_char_prev
         exchanges::log_lines(&chopped)
     );
 
-    // Nothing at all.
     let blank = call("Narrate", 128, "   ");
     assert!(
         exchanges::log_lines(&blank)
@@ -358,7 +307,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s5_app_log_verdicts_and_the_110_char_prev
         exchanges::log_lines(&blank)
     );
 
-    // Failed: exactly two lines, the reason named.
     let failed = Call {
         error: Some("connection refused".into()),
         took_secs: 90,
@@ -371,12 +319,10 @@ fn sec_09_llm_and_tools_7_exchange_log_s5_app_log_verdicts_and_the_110_char_prev
         ">>> Narrate: the call failed after 1m30s: connection refused"
     );
 
-    // The preview is what comes after the LAST `<|im_end|>`, cut at 110 characters.
     let answer = format!("answer {}", "z".repeat(200));
     let long = format!("reasoning one <|im_start|>noise </think>{answer}");
     let c = call("Cut", 64, &long);
     let preview = exchanges::log_lines(&c).pop().expect("a preview line");
-    // 110 characters of what came after the LAST `<|im_end|>`, nothing before it.
     assert_eq!(
         preview,
         format!(
@@ -393,8 +339,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s5_app_log_verdicts_and_the_110_char_prev
         "and so is the second one: {preview}"
     );
 
-    // Short enough to show whole, with no ellipsis. The `<|im_start|>` is written with the tag broken
-    // up so this file's own text does not read as a chat marker; the string it builds is the same.
+    // The tag is built in pieces so this file's own text does not read as a chat marker.
     let open_tag = "<".to_string() + "im_start|" + "think" + ">";
     let close_tag = "<".to_string() + "/" + "think" + ">";
     let short = call("Cut", 64, &format!("{open_tag}think{close_tag}done"));
@@ -403,8 +348,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s5_app_log_verdicts_and_the_110_char_prev
         ">>>   the reply begins: done"
     );
 }
-
-// --- S6: written at send, streamed into an open pre, rewritten at the end ------------------------------
 
 #[test]
 fn sec_09_llm_and_tools_7_exchange_log_s6_written_at_send_streamed_into_an_open_pre_rewritten_at_the_end(
@@ -426,7 +369,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s6_written_at_send_streamed_into_an_open_
     );
     assert!(!sent.contains("came back"), "no verdict yet: {sent}");
 
-    // The streamed reply grows inside a `<pre>`, not loose in the section.
     page.stream("Split ").unwrap();
     page.stream("at 12 s").unwrap();
     let streaming = fs::read_to_string(t.dir().join(page.rel())).unwrap();
@@ -443,7 +385,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s6_written_at_send_streamed_into_an_open_
         "the reply sits in the pre: {inside:?}"
     );
 
-    // Model text is escaped on the way in: a tag arrives as text, never as markup.
     page.stream("<b>bold</b>").unwrap();
     let escaped = fs::read_to_string(t.dir().join(page.rel())).unwrap();
     assert!(escaped.contains("&lt;b&gt;"), "{escaped}");
@@ -452,10 +393,8 @@ fn sec_09_llm_and_tools_7_exchange_log_s6_written_at_send_streamed_into_an_open_
         "no raw markup from the reply: {escaped}"
     );
 
-    // Finished: the whole file rewritten, one copy of the reply, no internal marker left.
     c.reply = "Split at 12 s".into();
     let verdict = page.complete(&c);
-    // The send line was said when the request opened; the answer starts with the verdict.
     assert_eq!(verdict[0], ">>> Cut: 13 B came back in 5s", "{verdict:?}");
     let whole = fs::read_to_string(t.dir().join(page.rel())).unwrap();
     assert_eq!(
@@ -468,16 +407,10 @@ fn sec_09_llm_and_tools_7_exchange_log_s6_written_at_send_streamed_into_an_open_
         "the marker is internal: {whole}"
     );
 
-    // Nothing open any more, so a late chunk goes nowhere.
     assert_eq!(page.stream("late"), None);
 }
 
-// --- S7: what a tool result says about itself ---------------------------------------------------------
-
-/// §7's page shows each tool call and its result; the gap this pins is the OUTCOME of a result. A refusal
-/// reaches the next round as `{"error":"…"}` (`crate::tools::error`) and an answer as any other text, so
-/// the page can say which it was without a second record — and a reader scanning the page sees which of
-/// the model's calls the app refused.
+/// A refusal reaches the next round as `{"error":"…"}`; the page names it so a reader sees which call was refused.
 #[test]
 fn sec_09_llm_and_tools_7_exchange_log_s7_a_refused_tool_result_says_so_on_the_page() {
     let refused = ToolCall {
@@ -490,10 +423,8 @@ fn sec_09_llm_and_tools_7_exchange_log_s7_a_refused_tool_result_says_so_on_the_p
         args: "{}".into(),
         result: naivepost::tools::ok(&serde_json::json!({ "done": true })),
     };
-    // The rule first: a refusal names itself, a plain answer does not.
     assert_eq!(exchanges::result_outcome(&refused.result), Some("refused"));
     assert_eq!(exchanges::result_outcome(&good.result), None);
-    // A body that is not JSON at all is shown as the tool's own words, not called a failure.
     assert_eq!(
         exchanges::result_outcome("plain prose back from a web read"),
         None
@@ -503,7 +434,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s7_a_refused_tool_result_says_so_on_the_p
     c.tool_calls = vec![refused.clone(), good.clone()];
     let html = exchanges::section_html(1, &c);
 
-    // The refusal is named beside ITS result, and only there.
     assert!(
         html.contains("<span class=\"note\">refused</span>"),
         "{html}"
@@ -521,7 +451,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s7_a_refused_tool_result_says_so_on_the_p
         !html.contains("\"done\":true\""),
         "the good result carries no note of its own: {html}"
     );
-    // Both results still sit under their own tool's word, and both notes are still on the reply (§7).
     for name in ["fix_line", "finish"] {
         assert!(html.contains(name), "{name} names its block: {html}");
     }
@@ -538,9 +467,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s7_a_refused_tool_result_says_so_on_the_p
     }
 }
 
-/// An empty result is the third case §7 cares about: nothing came back, and the page must not look like a
-/// successful answer. `tool_loop::tool_result` already turns an empty result into `tools::error`, so this
-/// covers both the raw empty text and what the wire then carries.
+/// Both the raw empty text and the `tools::error` the wire then carries must not look like an answer.
 #[test]
 fn sec_09_llm_and_tools_7_exchange_log_s7_an_empty_tool_result_is_recorded_as_nothing() {
     assert_eq!(exchanges::result_outcome(""), Some("answered nothing"));
@@ -548,7 +475,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s7_an_empty_tool_result_is_recorded_as_no
         exchanges::result_outcome("   \n "),
         Some("answered nothing")
     );
-    // What actually travels to the next round when a tool answers nothing.
     let empty = ToolCall {
         name: "get_events".into(),
         args: "{}".into(),
@@ -570,12 +496,9 @@ fn sec_09_llm_and_tools_7_exchange_log_s7_an_empty_tool_result_is_recorded_as_no
     assert_eq!(html.matches("<span class=\"note\">").count(), 1, "{html}");
 }
 
-/// A result arriving as the NEXT round's `tool` message — which is how §7 spells tool results — carries no
-/// tool name in this app's request body (`llm_request::body` writes `{role, content}`), so the page numbers
-/// it instead of inventing a name. That attribution is what this pins end to end through `exchange_leg`.
+/// The request body carries no tool name (`{role, content}`), so the page numbers results instead of naming them.
 #[test]
 fn sec_09_llm_and_tools_7_exchange_log_s7_a_result_from_the_next_round_is_attributed_by_order() {
-    // The next round's request: the system prompt, the assistant's ask, and two tool answers.
     let next_round = serde_json::json!({
         "model": "qwen3-32b",
         "messages": [
@@ -605,11 +528,9 @@ fn sec_09_llm_and_tools_7_exchange_log_s7_a_result_from_the_next_round_is_attrib
         "the wire gave no names to show: {:?}",
         answered.tool_calls
     );
-    // An errored call ends its section at the failure line (§7 shows the failure), so the tool blocks are
-    // what this page holds; read them from there rather than expecting a reply block that cannot exist.
+    // An errored call ends its section at the failure line, so only the tool blocks are read.
     let page = exchanges::section_html(2, &answered);
-    // The note span lives inside its own `<div class="tool">`, so count per block rather than per page:
-    // the section's failure note is a `<p>` and belongs to neither tool.
+    // Counted per `<div class="tool">` block: the section's failure note is a `<p>` and belongs to neither.
     let tool_blocks: Vec<&str> = page
         .split("<div class=\"tool\">")
         .skip(1)
@@ -630,12 +551,10 @@ fn sec_09_llm_and_tools_7_exchange_log_s7_a_result_from_the_next_round_is_attrib
         "the first answer is numbered: {tools}"
     );
     assert!(tools.contains("result #2"), "and the second: {tools}");
-    // And the failure itself is still the section's own note, unchanged by any of this.
     assert!(page.contains("the call failed after 1s: stopped"), "{page}");
 }
 
-/// A streamed answer that is itself JSON, as a join's is: the page keeps the words and the thinking. Read as a chat
-/// reply it parsed as an envelope with no choices, and every join's section said the model answered nothing at all.
+/// A join's answer is JSON; read as a chat envelope it would show no choices and lose the words.
 #[test]
 fn a_streamed_answer_that_is_json_stays_on_the_page() {
     let answer = r#"{"drop_before":"Du.","drop_after":""}"#;
@@ -665,9 +584,7 @@ fn a_streamed_answer_that_is_json_stays_on_the_page() {
     assert_eq!(call.reasoning.as_deref(), Some("read it"));
 }
 
-/// Review LLM #9: a reply that calls nothing, after a round whose results came back, lists no calls of its own.
-/// The results are the request's, numbered in their blocks; the first rewrite also wrote each as a nameless
-/// "[tool call ()]" under the reply, as if the model had made it.
+/// The round's results are the request's, numbered in their blocks, never nameless calls under the reply.
 #[test]
 fn sec_09_llm_and_tools_7_exchange_log_a_reply_without_calls_lists_none() {
     let next_round = serde_json::json!({

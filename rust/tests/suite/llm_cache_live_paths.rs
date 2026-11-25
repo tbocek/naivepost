@@ -1,16 +1,5 @@
-//! §09-llm-and-tools#6-cache — the five jobs §6 names, driven over a socket.
-//!
-//! Spec: `spec/09-llm-and-tools.md` §6. `tests/suite/llm_cache.rs` proves the digest and the store rules;
-//! what only a wire can prove is that each job's OWN ask leg files its answer under
-//! `cache/llm/<step>/<key>` and then answers an identical ask without opening one — §6's "a cache hit
-//! is answered before the gate and the exchange log, so a resumed run's page holds only uncached
-//! calls". Each test below asks twice through the real door with the settings address pointed at a
-//! loopback fake (the seam a typed address goes through), and asserts three things about the second
-//! ask: no request reached the fake, no new row landed in `requests.tsv`, and the answer came back the
-//! same. The negative half (§6's "not by the cut, narration or upload text") needs no server at all.
-//!
-//! One shared `ENV` guard: `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working folder belong to the
-//! process and cargo runs these as threads, so exactly one test may hold them at a time.
+//! §09-llm-and-tools#6-cache over a socket: each caching job's own ask leg files its answer under
+//! `cache/llm/<step>/<key>`, and an identical second ask reaches no server and adds no `requests.tsv` row.
 
 use crate::common::CallOf;
 use std::collections::BTreeMap;
@@ -27,10 +16,9 @@ use serde_json::json;
 use crate::common;
 use common::temp_dir_tagged;
 
-/// The env and the working folder are process-wide, so the tests that move them take them one at a time.
+/// Env and cwd are process-wide, so the tests that move them take turns.
 static ENV: Mutex<()> = Mutex::new(());
 
-/// A session, its settings folder pointing at the fake, and the process pointed at both.
 struct Scene {
     root: PathBuf,
     paths: Paths,
@@ -60,8 +48,7 @@ impl Scene {
         }
     }
 
-    /// Point the process at this scene exactly as the app resolves both, and take §3's patience ladder
-    /// down by 1000 so a refused ask cannot park a test for minutes.
+    /// Point the process at this scene, with §3's patience ladder cut by 1000 so a refused ask cannot park a test.
     fn enter(&self) {
         std::env::set_var("NAIVEPOST_RETRY_SCALE", "1000");
         std::env::set_var("XDG_CONFIG_HOME", self.root.join("cfg"));
@@ -76,7 +63,6 @@ impl Scene {
         std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("back to the crate folder");
     }
 
-    /// The names of the files this step has filed under `cache/llm/<step>/`.
     fn cached_names(&self, step: &str) -> Vec<String> {
         let dir = self.tree.dir().join("cache/llm").join(step);
         let Ok(entries) = std::fs::read_dir(dir) else {
@@ -89,7 +75,7 @@ impl Scene {
     }
 }
 
-/// §10's two counts on a folder's log: requests that went out, and hits served from the cache.
+/// §10's two counts on a folder's log: requests that went out, and (`cache_rows`) hits served from the cache.
 fn wire_rows(tree: &naivepost::layout::Tree) -> usize {
     requests::read(tree)
         .expect("requests.tsv")
@@ -106,7 +92,6 @@ fn cache_rows(tree: &naivepost::layout::Tree) -> usize {
         .count()
 }
 
-/// Exactly one file under this step's folder, and its name is §6's sha256 hex.
 fn assert_one_hex_slot(names: &[String], step: &str) -> String {
     assert_eq!(names.len(), 1, "{step}: one answer filed, got {names:?}");
     let name = names[0].clone();
@@ -123,16 +108,11 @@ fn assert_one_hex_slot(names: &[String], step: &str) -> String {
     name
 }
 
-// --- translate -----------------------------------------------------------------------------------------
-
-/// §6's first irregularity is translate's: it stores the reconstructed numbered text and never caches
-/// its gap-filling call. What this pins is the plain half on the live leg — a COMPLETE batch is filed
-/// under `cache/llm/translate/<hex>` and the next identical batch costs no socket and no row.
+/// A complete translate batch is filed under `cache/llm/translate/<hex>`; the next identical one costs no socket.
 #[test]
 fn sec_09_llm_and_tools_6_cache_s7_translate_files_its_answer_and_replays_it_without_a_socket() {
     let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    // Every number asked for comes back: a partial answer would be refused a cache slot (§6), which is
-    // a different rule and already pinned elsewhere.
+    // Every number asked for comes back: a partial answer gets no cache slot (§6).
     let answer = json!({"choices": [{"message": {"content": null, "tool_calls": [
         {"id": "c1", "type": "function", "function": {"name": "translate_line",
             "arguments": json!({"n": 1, "text": "eins"}).to_string()}},
@@ -181,8 +161,7 @@ fn sec_09_llm_and_tools_6_cache_s7_translate_files_its_answer_and_replays_it_wit
         "translate",
     );
 
-    // The identical batch again: §6 answers it from disk, BEFORE the gate and the exchange log, so the
-    // fake sees nothing. §10 still files the hit: one `cache` row, no new WIRE row.
+    // §6 answers the identical batch before the gate, so the fake sees nothing; §10 files one `cache` row.
     let second = naivepost::produce_translate_ask::ask_at(
         &scene.tree,
         &scene.conf,
@@ -218,15 +197,11 @@ fn sec_09_llm_and_tools_6_cache_s7_translate_files_its_answer_and_replays_it_wit
     scene.leave();
 }
 
-// --- retake --------------------------------------------------------------------------------------------
-
-/// The pooled draws share a question and must not share an answer: the run index rides in the key
-/// (§6's list names it), so draw 0's reply is filed in its own slot and only THAT draw replays.
+/// Pooled draws share a question, not an answer: the run index rides in the key, so only draw 0 replays.
 #[test]
 fn sec_09_llm_and_tools_6_cache_s7_retake_files_each_draw_and_replays_it_without_a_socket() {
     let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    // `finish` with no marks is a whole answer ("nothing abandoned"), and it is the body this run's
-    // cache entry stands for: an empty list of marks.
+    // `finish` with no marks is a whole answer, cached as an empty list of marks.
     let answer = json!({"choices": [{"message": {"content": "", "tool_calls": [
         {"id": "c1", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
     ]}}]})
@@ -262,10 +237,7 @@ fn sec_09_llm_and_tools_6_cache_s7_retake_files_each_draw_and_replays_it_without
     assert_eq!(fake.wait_for(1).len(), 1, "one request went out");
     let rows_after_first = requests::read(&scene.tree).expect("requests.tsv").len();
     let slot = assert_one_hex_slot(&scene.cached_names(naivepost::retakes_ask::STEP), "retakes");
-    // The name on disk is the one this round's naming door spells, so the digest has one spelling. The
-    // system half of that digest is the ASSEMBLED §8 message (house rules cut to the job + the job's own
-    // wording), not the bare `retake` prompt — §6 keys a slot on what went out, so an edited house prompt
-    // has to miss rather than replay an answer asked under different rules.
+    // The key is the assembled §8 system message, not the bare `retake` prompt: an edited house prompt must miss.
     let named = naivepost::retakes_ask::run_key(
         &naivepost::retakes_ask::system_message(&scene.paths, ""),
         &brief,
@@ -306,17 +278,11 @@ fn sec_09_llm_and_tools_6_cache_s7_retake_files_each_draw_and_replays_it_without
     scene.leave();
 }
 
-// --- textedit (joins) ----------------------------------------------------------------------------------
-
-/// §6 names textedit among the caching jobs, and §F1.10 adds that a REFUSED seam answer is never
-/// cached. This is the usable half on the live leg: an accepted repair is filed under
-/// `cache/llm/textedit/<hex>` and the next press of the same join costs no socket.
+/// An accepted join repair is filed under `cache/llm/textedit/<hex>`; the next press of that join costs no socket.
 #[test]
 fn sec_09_llm_and_tools_6_cache_s7_textedit_files_its_answer_and_replays_it_without_a_socket() {
     let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    // Two takes meeting at a seam, five words each. BEFORE keeps its first word and drops its last four;
-    // AFTER stands whole — one contiguous stretch left out, all of it at the join, which is what
-    // `answer_join` accepts (two separate gaps it refuses). Only an accepted answer earns a cache slot.
+    // BEFORE drops its last four words at the join, AFTER stands whole: one stretch, which `answer_join` accepts.
     let before: Vec<String> = ["the", "network", "is", "live", "today"]
         .into_iter()
         .map(str::to_string)
@@ -325,7 +291,6 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_files_its_answer_and_replays_it_with
         .into_iter()
         .map(str::to_string)
         .collect();
-    // §3.5: the answer quotes what goes, four words off BEFORE, one stretch at the join.
     let answer = json!({"choices": [{"message": {"content":
         json!({"drop_before": "network is live today", "drop_after": ""}).to_string()}}]})
     .to_string();
@@ -366,10 +331,8 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_files_its_answer_and_replays_it_with
         "at least one request went out: {asked_first_time}"
     );
     let rows_after_first = requests::read(&scene.tree).expect("requests.tsv").len();
-    // The folder the sessions on disk already hold: the step is "text edit" in the log, the cache stays keyed.
+    // The folder stays `textedit` though the log calls the step "text edit".
     assert_one_hex_slot(&scene.cached_names("textedit"), "textedit");
-    // What is filed is the ANSWER this door reads back, the quoted words, which is what makes the replay
-    // below cost no socket.
     let slot_name = scene.cached_names("textedit").remove(0);
     let kept = std::fs::read_to_string(scene.tree.cache_llm("textedit", &slot_name))
         .expect("the slot is readable");
@@ -420,9 +383,7 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_files_its_answer_and_replays_it_with
     scene.leave();
 }
 
-/// A join answered on its RETRY is filed under the join's own input, the first ask's request, so the next
-/// run's first ask is answered from disk. The first rewrite filed it under the retry's own slot, which no
-/// run reads first, so such a join was asked again on every run.
+/// A join answered on its retry is filed under the first ask's key, so the next run answers it from disk.
 #[test]
 fn sec_09_llm_and_tools_6_cache_s7_textedit_files_a_retrys_answer_under_the_joins_input() {
     let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -472,9 +433,7 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_files_a_retrys_answer_under_the_join
     assert_eq!(fake.seen().len(), asked, "and opening no socket");
 }
 
-/// A join refused on every try keeps its words, and that outcome is filed under its input: the next run's first
-/// ask about the same join is answered from disk as "nothing removed", with no socket. The first rewrite filed
-/// nothing, so such a join was asked again, every try of it, on every run.
+/// A join refused on every try is filed as "nothing removed", so the next run asks no socket about it.
 #[test]
 fn sec_09_llm_and_tools_6_cache_s7_textedit_a_join_given_up_on_is_not_asked_again() {
     let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -516,11 +475,7 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_a_join_given_up_on_is_not_asked_agai
     assert_eq!(fake.seen().len(), asked, "and no socket opened");
 }
 
-// --- who does NOT cache -------------------------------------------------------------------------------
-
-/// §6's other sentence: the cut, the narration and the upload text never populate `cache/llm`. Pinned
-/// across every job so a new one cannot quietly start caching, and pinned against `model_calls`' own
-/// flag so the table on the Details page and the cache cannot disagree about who replays.
+/// §6: the cut, the narration and the upload text never populate `cache/llm`, checked against `model_calls`' flag.
 #[test]
 fn sec_09_llm_and_tools_6_cache_s7_the_three_non_users_never_cache() {
     let users = [
@@ -549,7 +504,6 @@ fn sec_09_llm_and_tools_6_cache_s7_the_three_non_users_never_cache() {
             "{job:?}: §6 lists describe, transcript, textedit, retake and translate as the users and nobody else"
         );
     }
-    // The Details-page flag is the same predicate, so the two spellings cannot drift apart.
     let prepare =
         naivepost::model_calls::prepare(4, 25, naivepost::project::MarkingPass::Retakes, 2);
     for (model, job) in [
@@ -593,10 +547,7 @@ fn sec_09_llm_and_tools_6_cache_s7_the_three_non_users_never_cache() {
     assert!(translate.cached, "and translate is one of the five");
 }
 
-/// §6's first irregularity, the OTHER half of it: what sits in the file is the reconstructed numbered
-/// text, not the chat reply. A replay then answers `merge` directly and never re-parses prose, so a
-/// model that worded its answer oddly cannot break a resumed run. Pinned on the live leg: bytes read
-/// back off disk, then the same batch asked again with no socket and no row.
+/// §6: a translate slot holds the reconstructed numbered text, not the chat reply, so a replay never re-parses prose.
 #[test]
 fn sec_09_llm_and_tools_6_cache_s7_translate_files_the_numbered_text_not_the_reply() {
     let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -639,7 +590,6 @@ fn sec_09_llm_and_tools_6_cache_s7_translate_files_the_numbered_text_not_the_rep
     assert_eq!(fake.wait_for(1).len(), 1, "one request went out");
     let rows_after_first = requests::read(&scene.tree).expect("requests.tsv").len();
 
-    // One slot, and its BYTES are the numbered text rather than the envelope §3.10 answered with.
     let slot = assert_one_hex_slot(
         &scene.cached_names(naivepost::produce_translate_ask::STEP),
         "translate",
@@ -672,7 +622,6 @@ fn sec_09_llm_and_tools_6_cache_s7_translate_files_the_numbered_text_not_the_rep
         "and the filed text is not a copy of the reply either"
     );
 
-    // The numbered slot replays: same map, no socket, no new row.
     let second = naivepost::produce_translate_ask::ask_at(
         &scene.tree,
         &scene.conf,
@@ -701,9 +650,7 @@ fn sec_09_llm_and_tools_6_cache_s7_translate_files_the_numbered_text_not_the_rep
     scene.leave();
 }
 
-/// §6's other translate half, on the live leg: the gap-filling second call never earns a place in the
-/// cache. The leg sees only a message and its numbers, so the walk's own repair wording is what has to
-/// decide it — which is why the marker is checked against THAT text and not against a copy of it here.
+/// §6: translate's gap-filling second call is never cached; the marker is checked against the walk's own wording.
 #[test]
 fn sec_09_llm_and_tools_6_cache_s7_the_gap_filling_call_is_never_filed() {
     let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -727,7 +674,6 @@ fn sec_09_llm_and_tools_6_cache_s7_the_gap_filling_call_is_never_filed() {
         naivepost::produce_subtitles::numbered(&part)
     );
 
-    // The marker against the two wordings the walk actually sends.
     assert!(
         !naivepost::produce_subtitles::is_repair_request(&first_message),
         "the first call is not a repair: {first_message}"
@@ -748,8 +694,7 @@ fn sec_09_llm_and_tools_6_cache_s7_the_gap_filling_call_is_never_filed() {
         "the walk's repair text carries the marker: {repair_message}"
     );
 
-    // First round: complete enough to be filed? No — a PARTIAL answer is refused a slot (§S3), so this
-    // scene starts with nothing filed, which is what makes the repair half below readable.
+    // A partial first answer gets no slot (§S3), so nothing is filed before the repair.
     let got = naivepost::produce_translate_ask::ask_at(
         &scene.tree,
         &scene.conf,
@@ -765,8 +710,7 @@ fn sec_09_llm_and_tools_6_cache_s7_the_gap_filling_call_is_never_filed() {
         scene.cached_names(step)
     );
 
-    // The repair call: correct answer, and STILL no slot for it (§6's "never caches its gap-filling
-    // second call"), even though every number it asked for comes back this time.
+    // The repair answers every number, and still gets no slot.
     let repaired = json!({"choices": [{"message": {"content": null, "tool_calls": [
         {"id": "r2", "type": "function", "function": {"name": "translate_line",
             "arguments": json!({"n": 2, "text": "zwei"}).to_string()}},
@@ -803,9 +747,7 @@ fn sec_09_llm_and_tools_6_cache_s7_the_gap_filling_call_is_never_filed() {
     scene.leave();
 }
 
-/// A draw that marks one stretch a round and runs out of rounds still answered: each mark went through the tool. The
-/// first rewrite set the whole draw aside as "no answer from it", and with every draw so, the session got no marks at
-/// all (11-news, 2026-11-21: seven marks placed, then nothing written).
+/// A draw that marks a stretch each round and runs out of rounds still answered: each mark went through the tool.
 #[test]
 fn f1_9_s3_a_draw_out_of_rounds_keeps_the_marks_it_placed() {
     let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -846,14 +788,10 @@ fn f1_9_s3_a_draw_out_of_rounds_keeps_the_marks_it_placed() {
     scene.leave();
 }
 
-/// §04 F1.9 S3 / §02 §3.4: the retake hunt's `get_events` reads what was on screen, from the session timeline on the
-/// lines' own clock, and `get_frames` is not offered: no picture travels with the job. 11-news (2026-11-21): the
-/// read answered `[]` beside a session of 34 EVENT rows, `get_frames` answered "this request carried no frames to
-/// read", and the model spent its rounds asking both again with other arguments.
+/// §04 F1.9 S3: the retake hunt's `get_events` reads the session timeline on the lines' clock; no `get_frames`.
 #[test]
 fn f1_9_s3_get_events_reads_the_session_s_events_and_get_frames_is_not_offered() {
     let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    // Every round asks for the events of the first two minutes.
     let answer = json!({"choices": [{"message": {"content": "", "tool_calls": [
         {"id": "c1", "type": "function", "function": {"name": "get_events", "arguments": "{\"from\": 0, \"to\": 120}"}}
     ]}}]})
@@ -960,14 +898,10 @@ fn f1_9_s3_get_events_reads_the_session_s_events_and_get_frames_is_not_offered()
     scene.leave();
 }
 
-/// §09 §6 "the cached unit is the finished item list": a draw's entry is the marks and unmarks the tool accepted, in
-/// order, and a rerun with the transcript unchanged replays them. First rewrite: the entry was the last round's raw
-/// reply, an SSE body holding a `finish` call and none of the earlier rounds' marks, read back as JSON content: every
-/// rerun's draws came back `Cached { marks: 0 }` and the abandoned takes stood in the cut, with no word said.
+/// §6: a draw's entry is the marks and unmarks the tool accepted, in order; an unchanged rerun replays them.
 #[test]
 fn f1_9_s3_a_cached_draw_replays_the_marks_it_placed() {
     let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    // Round 1 marks lines 1-2 as said again at 3; the SSE stream is what every chat request gets back.
     let marking = json!({"choices": [{"message": {"content": "", "tool_calls": [
         {"id": "c1", "type": "function", "function": {"name": "mark_abandoned", "arguments": "{\"from\": 1, \"to\": 2, \"again\": 3}"}}
     ]}}]})
@@ -987,7 +921,6 @@ fn f1_9_s3_a_cached_draw_replays_the_marks_it_placed() {
         .collect();
     let speech = naivepost::retakes::speech_seconds(&lines);
     let brief = naivepost::retakes::brief(&lines, &[]);
-    // The first round marks, every later one finishes.
     let finishing = json!({"choices": [{"message": {"content": "", "tool_calls": [
         {"id": "c2", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
     ]}}]})
@@ -1034,7 +967,7 @@ fn f1_9_s3_a_cached_draw_replays_the_marks_it_placed() {
         "and the pooled marks are the live draw's"
     );
 
-    // A slot the first rewrite filed (the raw reply of the last round) is asked again, not replayed as no marks.
+    // An older slot holding the last round's raw reply is asked again, not replayed as no marks.
     let slot = scene.cached_names(naivepost::retakes_ask::STEP)[0].clone();
     let path = scene.tree.cache_llm(naivepost::retakes_ask::STEP, &slot);
     std::fs::write(
@@ -1062,10 +995,7 @@ fn f1_9_s3_a_cached_draw_replays_the_marks_it_placed() {
     scene.leave();
 }
 
-/// §04 F1.9 S3 "an answer in that JSON is still honoured beside the tools": a reply that holds ABANDONED is the
-/// draw's answer, kept and placed, with no nudge to call `finish`. 11-news (2026-11-21): each draw answered
-/// `{"abandoned":[{"from":1,"to":2,"again":3},…]}`, was told "Call finish when you are done", called `finish` with prose
-/// around it, and only that last turn was read: three full answers, no marks.
+/// §04 F1.9 S3: a reply holding ABANDONED JSON beside the tools is the draw's answer, with no nudge to `finish`.
 #[test]
 fn f1_9_s3_an_abandoned_answer_in_the_reply_is_the_draw_s_answer() {
     let _turn = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

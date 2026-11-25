@@ -1,5 +1,5 @@
 //! §03 F0.13 / §1: the settings file is written whole, through a sibling that takes its name in one step, at its own
-//! mode from the first byte. First rewrite: written in place, so a crash mid-write left half a file.
+//! mode from the first byte.
 
 use std::os::unix::fs::PermissionsExt;
 

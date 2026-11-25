@@ -1,8 +1,4 @@
-//! F6.2 \u00a73's repair, first live scenario: a repaired captions ask over a wire.
-//!
-//! Split from `tests/suite/llm_repair_f6_2.rs` because the harness is one-scenario-per-binary — `XDG_CONFIG_HOME`
-//! and the working directory are process-wide, so a second fixture in the same target would read whichever
-//! environment the other set last.
+//! F6.2 §3's repair over a wire: a repaired captions ask, one scenario per binary (the env is process-wide).
 
 use crate::suite::captions_wire_harness as harness;
 
@@ -10,27 +6,19 @@ use harness::*;
 
 use naivepost::captions_ask;
 
-/// \u00a73's short retry is a real 2 s wait; the scale seam (`llm_retry_leg::nap_duration`) divides it so the
-/// check sits through it in milliseconds. The log still names the seconds \u00a73 spells.
+/// Scale §3's 2 s short retry down to milliseconds; the log still names the seconds.
 fn init() {
     unsafe { std::env::set_var("NAIVEPOST_RETRY_SCALE", "1000") };
 }
 
-/// The live half: ✐ Captions' prose path against a fake whose FIRST answer is all reasoning and whose
-/// second is a real CAPTIONS document. Before this round the first answer was fatal — the identical request
-/// would have earned the identical non-answer — so the assertions are about the SECOND request's bytes: it
-/// carries the correction, and the batch lands. Which way the thinking switch sits on either of them is §4's
-/// business and another test's assertion; what this one pins is the repair turn itself.
+/// ✐ Captions' prose path against a fake whose first answer is all reasoning and second a real CAPTIONS document.
 #[test]
 fn f6_2_s3_d_a_live_all_reasoning_captions_answer_is_asked_again_repaired_and_lands() {
     init();
     let fixture = fixture("repair_lands");
     let (clips, words) = two_clips_with_words();
-    // The fake spends its script IN ORDER and then keeps answering with its LAST entry: "bad answer, then good
-    // answer", which is §3's repair.
     let llm = FakeLlm::start(vec![
-        // `reasoning_content` carries the thinking and `content` holds NOTHING: that is §3's `noAnswer`, and
-        // the shape a reasoning server actually answers with (see the notes above the assertions below).
+        // Thinking in `reasoning_content`, nothing in `content`: §3's `noAnswer`, as a reasoning server answers.
         format!(
             "{{\"choices\":[{{\"message\":{{\"reasoning_content\":\"{reasoning}\",\"content\":\"\"}}}}]}}",
             reasoning = "Let me consider every spoken line of this session."
@@ -59,12 +47,8 @@ fn f6_2_s3_d_a_live_all_reasoning_captions_answer_is_asked_again_repaired_and_la
     );
     assert_eq!(asked.calls[0].text, "the network");
 
-    // §3's repair is ONE extra request, and it is the SECOND one on the wire. Its bytes are what a check can
-    // pin: `retryTurn` adds the correction as an extra turn — as a `tool` result, because captions offer tools
-    // (§3's "with tools these become tool results") — and `thinkAgain` turns thinking off for an answer that
-    // held nothing. The empty answer itself is NOT echoed back: some servers refuse a conversation holding a
-    // blank assistant turn. Before this round the second request was an UNCHANGED resend of the non-answer, so
-    // every assertion below fails against the old code.
+    // §3's repair is one extra request, the second; the empty answer is not echoed back (some servers refuse a
+    // blank assistant turn).
     let seen = llm.drain();
     assert_eq!(
         seen.len(),
@@ -85,8 +69,7 @@ fn f6_2_s3_d_a_live_all_reasoning_captions_answer_is_asked_again_repaired_and_la
         .expect("the repair carries its messages")
         .clone();
     let roles: Vec<&str> = messages.iter().filter_map(|m| m["role"].as_str()).collect();
-    // The model made NO call in the refused round, so it is not mid-round: §3's correction arrives as a `user`
-    // turn (`ask_again_for_calls` passes `tools_active = false`), not as a tool result beside an assistant call.
+    // No call was made in the refused round, so the correction is a `user` turn, not a tool result.
     assert_eq!(
         roles,
         vec!["system", "user", "user"],
@@ -121,7 +104,6 @@ fn f6_2_s3_d_a_live_all_reasoning_captions_answer_is_asked_again_repaired_and_la
     );
 }
 
-/// Read a recorded request body as JSON without every assertion repeating the parse.
 trait Parsed {
     fn parsed(&self) -> serde_json::Value;
 }

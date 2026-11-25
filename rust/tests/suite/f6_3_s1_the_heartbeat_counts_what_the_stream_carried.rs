@@ -1,8 +1,5 @@
-//! §09 §4 (F6.3 S1): a streamed call's minute line counts what the stream carried, "N thinking, M reply", and
-//! quotes its tail. First rewrite: the reader told the watch only that bytes arrived, never what they were, so
-//! every heartbeat of every call read "nothing yet", minutes into a model's thinking.
-//!
-//! One scenario in its own binary: the heartbeat's length is read once per process from the environment.
+//! §09 §4 (F6.3 S1): a streamed call's minute line counts what the stream carried, "N thinking, M reply", and quotes
+//! its tail. Its own binary: the heartbeat's length is read once per process from the environment.
 
 use std::io::Write;
 use std::time::Duration;

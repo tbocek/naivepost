@@ -1,6 +1,5 @@
 // §06 F3.10 / §10 P.policy.captionsPass: a speed pass the User Context never asked for leaves speech at 1, and the
-// captions pass is off unless the context asks for captions. 11-news (2026-11-21), a news segment with no context:
-// five clips of speech sped up 1.5 to 3, and 26 captions burned over the clips.
+// captions pass is off unless the context asks for captions.
 
 use naivepost::tools::clips::Clips;
 
@@ -43,8 +42,7 @@ fn p_policy_captions_pass_is_off_by_default() {
     );
 }
 
-/// The log names a refused call with its reason, and says nothing for a call that was answered: the exchange page holds
-/// every call. First rewrite: every call was logged as its `[tool call …]` note.
+/// The log names a refused call with its reason and says nothing for an answered one; the exchange page holds them.
 #[test]
 fn f3_11_only_a_refused_call_is_a_log_line() {
     let mut batch = Clips::new(&[(1, 0.0, 30.0), (2, 30.0, 30.0)]);

@@ -1,11 +1,5 @@
 //! F1.3 S1 — the decode that makes `voice16k.wav`: mono 16 kHz, once, unless it is already there.
-//!
-//! [`naivepost::decode_audio`] is the leg a ▶ Prepare run reaches first for a recording row (§04-prepare.md
-//! F1.3 S1). These tests prove the command's SHAPE and the resume rule by reading back what a stub ffmpeg
-//! was actually asked to do: a test that only asserted "the file exists afterwards" would pass on a decode
-//! at the wrong rate, and a wrong rate shifts every word time the pass later writes.
-//!
-//! The round trip against a fake audio.cpp is `tests/suite/f1_3_run_path.rs`; nothing here dials a server.
+//! Checked against what a stub ffmpeg was asked: a decode at the wrong rate shifts every word time after it.
 
 use std::path::{Path, PathBuf};
 
@@ -15,8 +9,7 @@ use naivepost::decode_audio;
 use naivepost::layout::Tree;
 use naivepost::transcribe;
 
-/// A stub ffmpeg that logs each invocation (one argv per line into `argv.log`) and creates the file its
-/// argv names, the way the tool does: the last argument is the output unless it is `-`.
+/// A stub ffmpeg logging each argv to `argv.log` and creating its output (the last argument, unless `-`).
 fn stub(tag: &str) -> PathBuf {
     let dir = temp_dir(&format!("f13-decode-{tag}"));
     let script = dir.join("ffmpeg");
@@ -38,13 +31,11 @@ fn stub(tag: &str) -> PathBuf {
     dir
 }
 
-/// The stub's recorded calls, oldest first.
 fn calls(dir: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(dir.join("argv.log")).unwrap_or_default();
     text.lines().map(str::to_string).collect()
 }
 
-/// A session folder holding one recording and NO decoded audio, which is the state S1 acts on.
 fn session(tag: &str) -> (Tree, PathBuf) {
     let root = temp_dir(&format!("f13-proj-{tag}")).join("talk.naivepost");
     let tree = Tree::new(&root).expect("a .naivepost folder is a project");
@@ -54,9 +45,6 @@ fn session(tag: &str) -> (Tree, PathBuf) {
     (tree, source)
 }
 
-/// S1: with no `voice16k.wav` the run decodes the source to mono 16 kHz — the rate
-/// [`naivepost::transcribe::SAMPLE_RATE`] states, because that constant is what turns this file's
-/// samples into seconds everywhere after this.
 #[test]
 fn f1_3_s1_the_run_decodes_the_source_to_mono_16khz_when_it_is_absent() {
     let tools = stub("decode");
@@ -135,8 +123,6 @@ fn f1_3_s1_the_run_decodes_the_source_to_mono_16khz_when_it_is_absent() {
 
 const LANE: &str = "lecture";
 
-/// S1's resume rule ("unless present"): an existing decode is returned untouched and the tool is never
-/// started. Re-decoding a two-hour take on every ▶ would be the most expensive thing the run does.
 #[test]
 fn f1_3_s1_an_existing_voice16k_is_not_decoded_again() {
     let tools = stub("resume");
@@ -144,7 +130,7 @@ fn f1_3_s1_an_existing_voice16k_is_not_decoded_again() {
     let pcm = tree.voice16k_wav(LANE);
     std::fs::create_dir_all(pcm.parent().expect("the input folder")).expect("the folder");
     std::fs::write(&pcm, b"already-here").expect("the earlier decode");
-    // On the recording's own clock already: an older decode without the mark is moved over (tests/suite/decode_clock.rs).
+    // Marked as on the recording's own clock; an older decode without the mark would be moved over.
     std::fs::write(
         decode_audio::clock_mark(&tree, LANE),
         "the recording's own clock\n",
@@ -173,8 +159,6 @@ fn f1_3_s1_an_existing_voice16k_is_not_decoded_again() {
     );
 }
 
-/// A tool that exits successfully without producing the file is an error naming the file. Silence here
-/// would send an empty decode to the ASR box and blame the model for hearing nothing.
 #[test]
 fn f1_3_s1_a_decode_that_produces_nothing_is_an_error_naming_the_file() {
     let tools = stub("silent-tool");

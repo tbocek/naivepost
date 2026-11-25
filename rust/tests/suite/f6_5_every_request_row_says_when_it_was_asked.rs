@@ -1,5 +1,4 @@
-//! §09 §5 requests.tsv: every row says when it was asked, a retry its own moment. First rewrite: rows built without
-//! the stamp went out with `started` empty, and every try of a retried request carried the first try's time.
+//! §09 §5 requests.tsv: every row says when it was asked, a retry its own moment.
 
 use naivepost::layout::Tree;
 use naivepost::requests::{self, Request};

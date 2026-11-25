@@ -1,9 +1,5 @@
-//! F1.1 "Where it runs" (spec/04-prepare.md): the Prepare walk runs on a worker, and the window shows it as it
-//! goes. A real press on a project with two real videos: while the walk runs, the log on screen fills with its
-//! lines and the bar moves; when it ends, the run closes (▶ again) and the log on screen carries its last word.
-//! The first worker version stored the walk's lines and queue but never painted them, so the window showed an
-//! empty log and a still bar until the end, and a worker that died left the bar open forever; the last
-//! check proves that is gone too.
+//! F1.1 "Where it runs" (§04-prepare): the walk runs on a worker and the window shows its lines and bar as it goes,
+//! then closes the run with its last word on screen.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -13,7 +9,6 @@ use adw::prelude::*;
 use naivepost::project::{Project, Source};
 use naivepost::ui;
 
-/// A two-second test video, picture and sound, written with ffmpeg.
 fn video(at: &std::path::Path) {
     let made = std::process::Command::new("ffmpeg")
         .args([
@@ -38,7 +33,6 @@ fn video(at: &std::path::Path) {
     assert!(made.success(), "the test video was written");
 }
 
-/// The text the log view on screen shows right now.
 fn shown_log(window: &adw::ApplicationWindow) -> String {
     let view = ui::log_paint::log_view(window).expect("the window has its log view");
     let buffer = view.buffer();
@@ -47,7 +41,6 @@ fn shown_log(window: &adw::ApplicationWindow) -> String {
         .to_string()
 }
 
-/// Turn the main loop for `wait`, or until `done` says so.
 fn turn_until(wait: Duration, done: impl Fn() -> bool) -> bool {
     let until = Instant::now() + wait;
     let context = glib::MainContext::default();
@@ -94,7 +87,6 @@ fn f1_1_where_it_runs_the_window_shows_the_run_as_it_goes() {
         };
         let window = ui::build_window(app, &project, "Prepare");
         window.present();
-        // The log open, as the person had it.
         ui::window::log_expander(&window)
             .expect("the log expander")
             .set_expanded(true);
@@ -104,7 +96,6 @@ fn f1_1_where_it_runs_the_window_shows_the_run_as_it_goes() {
             Some(naivepost::run::Step::Prepare),
             "the press opened the run"
         );
-        // While it runs, the log on screen shows the walk's own lines: they are there before the run closes.
         assert!(
             turn_until(Duration::from_secs(60), || shown_log(&window)
                 .contains("input file(s)")
@@ -116,7 +107,6 @@ fn f1_1_where_it_runs_the_window_shows_the_run_as_it_goes() {
             ui::running_step().is_some() && during.contains("input file(s)"),
             "the log on screen showed the walk while it ran, not only when it ended: {during}"
         );
-        // And when it ends, the run closes and its ending is on screen.
         assert!(
             turn_until(Duration::from_secs(120), || ui::running_step().is_none()),
             "the run closed; on screen: {}",
@@ -127,14 +117,12 @@ fn f1_1_where_it_runs_the_window_shows_the_run_as_it_goes() {
             !after.contains("ended without an answer"),
             "the worker answered: {after}"
         );
-        // F1.1 S5: the audio.cpp ask is said before it goes and when it lands, in that order, so a slow
-        // server reads as a wait rather than a hang.
+        // F1.1 S5: the audio.cpp ask is said before it goes and when it lands, so a slow server reads as a wait.
         let asking = after.find("asking audio.cpp at").expect("the ask is said");
         let answered = after
             .find("audio.cpp answered in")
             .expect("the answer is said");
         assert!(asking < answered, "said in order: {after}");
-        // F1.6: a video whose sound outlasts its picture names no frame past the last picture.
         assert!(
             !after.contains("frames failed"),
             "the frames stage ran to the picture's end: {after}"
@@ -143,7 +131,6 @@ fn f1_1_where_it_runs_the_window_shows_the_run_as_it_goes() {
             after.contains("requests:"),
             "the run's last word is on screen: {after}"
         );
-        // §03-shell §1: a worker that dies without an answer does not leave the run standing on ⏸ for ever.
         if let (Some(bar), Some(queue)) = (ui::run_bar(&window), ui::run_queue(&window)) {
             naivepost::runqueue::start_run(
                 &mut bar.borrow_mut(),
@@ -154,8 +141,7 @@ fn f1_1_where_it_runs_the_window_shows_the_run_as_it_goes() {
             );
         }
         assert!(ui::running_step().is_some(), "a run stands open");
-        // Another worker still in flight when the run's one dies (a readouts recount, say): the run is closed
-        // when the last of them lands, not left open because one was busy at the moment of the death.
+        // A worker still in flight when the run's one dies: the run closes when the last of them lands.
         naivepost::ui::background::run(
             "busy",
             || std::thread::sleep(std::time::Duration::from_millis(400)),
@@ -179,10 +165,7 @@ fn f1_1_where_it_runs_the_window_shows_the_run_as_it_goes() {
                 .rev()
                 .collect::<String>()
         );
-        // §03-shell §1: a live paint finds the widgets it draws on once per window, not at every worker note.
-        // It walked the whole window each time, and on a real project's Cut page one paint held the window thread
-        // for over 3 s (hang dump, 2026-10-26). Asked here, in this file's one round, where no other window is
-        // built in between.
+        // §03-shell §1: a live paint finds its widgets once per window, not at every worker note.
         naivepost::ui::run_close::paint_live();
         let after_first = naivepost::ui::run_close::live_searches_for_test();
         for _ in 0..50 {

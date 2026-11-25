@@ -1,12 +1,9 @@
-//! F1.7 S1 at ▶: the describe plan of many footage sources is ONE line, not one a recording (a resumed
-//! 11-scaling printed 95 of them, 2026-11-20); a refusal still names its own recording, and one source
-//! keeps its own line.
+//! F1.7 S1 at ▶: the describe plan of many footage sources is ONE line; a refusal and a single source keep their own.
 
 use naivepost::clock::frame_name;
 use naivepost::describe;
 use naivepost::layout::Tree;
 
-/// A scratch project folder, the way `describe_flow::scratch` makes one.
 fn project(name: &str) -> (std::path::PathBuf, Tree) {
     let root =
         std::env::temp_dir().join(format!("naivepost-f17-plan-{name}-{}", std::process::id()));
@@ -17,8 +14,7 @@ fn project(name: &str) -> (std::path::PathBuf, Tree) {
     (root, tree)
 }
 
-/// F1.6's output for one lane, as `describe_stage_widgets` seeds it: frames on the clock names, the
-/// marker, `scenes.tsv`.
+/// F1.6's output for one lane: frames on the clock names, the marker, `scenes.tsv`.
 fn seed(tree: &Tree, lane: &str, seconds: &[f64], changes: &[f64]) {
     let dir = tree.frames_dir(lane);
     std::fs::create_dir_all(&dir).expect("frames dir");
@@ -30,8 +26,7 @@ fn seed(tree: &Tree, lane: &str, seconds: &[f64], changes: &[f64]) {
     std::fs::write(tree.scenes_tsv(lane), rows).expect("scenes.tsv");
 }
 
-/// One picture every 10 s over 160 s with a change at 80 s: eight frames go, two requests (the widget
-/// check's numbers).
+/// One picture every 10 s over 160 s with a change at 80 s: eight frames go, two requests.
 fn thinned() -> Vec<f64> {
     (0..16).map(|i| i as f64 * 10.0).collect()
 }
@@ -57,7 +52,6 @@ fn f1_7_s1_a_refusal_keeps_its_own_line() {
     let (_root, tree) = project("refusal");
     seed(&tree, "take1", &thinned(), &[80.0]);
     seed(&tree, "take2", &thinned(), &[80.0]);
-    // Every frame of the grid: S0's every-frame refusal.
     let every: Vec<f64> = (0..400).map(|i| i as f64 * 0.04).collect();
     seed(&tree, "every", &every, &[]);
     let lines = describe::plan_lines(

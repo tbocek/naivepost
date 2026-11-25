@@ -1,10 +1,6 @@
-//! F2.1 through the widgets, on top of what part 1 wired: a real click hands the press REAL filmed runs,
-//! starts and stops the preview, and the button wears ⏸ while our preview runs. (Removed 2026-11-19: the checks
-//! on a named player program's argv; the footage plays only through the built-in player, which
-//! `tests/suite/f2_1_built_in_player.rs` drives over a real file.)
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: every check moves process-shared state
-//! (the window's player slot, its cut slot, the cwd the session is resolved from), so they run in sequence in this binary alone — the arrangement `tests/suite/cut_play_recording_widgets.rs` uses.
+//! F2.1 through the widgets: a real click hands the press real filmed runs, starts and stops the preview, and the
+//! button wears ⏸ while our preview runs.
+//! One application, one `#[test]`: every check moves process-shared state, so they run in sequence.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +19,6 @@ static RAN_S3: AtomicBool = AtomicBool::new(false);
 static RAN_LABEL: AtomicBool = AtomicBool::new(false);
 static RAN_S1: AtomicBool = AtomicBool::new(false);
 
-/// The tape this round plays: two minutes of `lecture.mkv`, filmed whole.
 const TAPE_END: f64 = 120.0;
 
 fn main_round() {
@@ -46,8 +41,7 @@ fn main_round() {
     });
 }
 
-/// A root whose session folder holds a real footage file, with the cwd pinned there — that is where the
-/// press resolves `project:sources/…` from, exactly as `tests/suite/f1_7_describe_press_widgets.rs` pins it.
+/// A root whose session folder holds a real footage file, the cwd pinned there for `project:sources/…` to resolve.
 fn pin_session(tag: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("naivepost-f21w-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -58,7 +52,6 @@ fn pin_session(tag: &str) -> PathBuf {
     root
 }
 
-/// A Cut-page window over a session whose tape is `project:sources/lecture.mkv`, whole and filmed.
 fn cut_window(app: &adw::Application, tag: &str) -> (adw::ApplicationWindow, PathBuf) {
     let root = pin_session(tag);
     let mut model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -94,8 +87,7 @@ fn cut_window(app: &adw::Application, tag: &str) -> (adw::ApplicationWindow, Pat
     (window, root)
 }
 
-/// S2/S3: the press got REAL runs, so it played instead of refusing. The old code handed an empty list
-/// here, so this press could only ever answer "nothing was filmed".
+/// S2/S3: the press got real runs, so it played instead of refusing.
 fn check_s3_a_press_gives_the_window_real_filmed_runs(app: &adw::Application) {
     let (window, _root) = cut_window(app, "runs");
     ui::set_playhead(&window, 0.0);
@@ -108,7 +100,6 @@ fn check_s3_a_press_gives_the_window_real_filmed_runs(app: &adw::Application) {
         player.transport.playing,
         "with real runs the press plays, it does not refuse"
     );
-    // The second press pauses: the transport clears.
     button.emit_by_name::<()>("clicked", &[]);
     settle();
     assert!(
@@ -120,8 +111,7 @@ fn check_s3_a_press_gives_the_window_real_filmed_runs(app: &adw::Application) {
     settle();
 }
 
-/// Inventory §D's three-▶ rule on THIS button: it wears ⏸ only while our preview runs, and comes back to
-/// ▶ when it stops. The run bar's ▶ keeps its own icon swap; this face belongs to the preview.
+/// §D's three-▶ rule on this button: ⏸ only while our preview runs; the run bar's ▶ keeps its own icon swap.
 fn check_the_button_wears_the_pause_label(app: &adw::Application) {
     let (window, _root) = cut_window(app, "label");
     let button = ui::play_recording_button(&window).expect("▶");
@@ -149,9 +139,8 @@ fn check_the_button_wears_the_pause_label(app: &adw::Application) {
     settle();
 }
 
-/// S1 through the widget: from the ✂ preview, ▶ switches back and CARRIES ON — the transport it found
-/// playing stays playing, and the sentence is §D's. The window opens with the cut previewed (the ✂ face),
-/// so `cut_only` is read back as false rather than poked: the press itself is what changes it.
+/// S1: from the ✂ preview, ▶ switches back and carries on playing, with §D's sentence; `cut_only` is changed by the
+/// press itself, not poked.
 fn check_s1_switches_and_carries_on(app: &adw::Application) {
     let (window, _root) = cut_window(app, "switch");
     ui::set_preview_state(
@@ -180,7 +169,6 @@ fn check_s1_switches_and_carries_on(app: &adw::Application) {
         "and says so: {:?}",
         common::status_text(&window)
     );
-    // And because ours is now the running preview, the button wears ⏸ rather than lying about ▶.
     assert!(
         button.label().is_some_and(|l| l.contains('\u{23f8}')),
         "the face followed the switch"

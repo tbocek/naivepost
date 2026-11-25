@@ -1,7 +1,5 @@
-//! F1.11 — two touching words that meet in a hiss part inside it. 09-account "Tokens signiert": the two s were said as
-//! one 215 ms hiss with no quieter moment in it, and the loudness rule cut after it, at the "i", so the kept clip
-//! ended on the s of the dropped "signiert". The sound here is made to that shape: "-ken" a tone, the hiss noise
-//! from 0.295 to 0.510, "i" a tone, a closure, more voice; the file starts 10 s into the session.
+//! F1.11 — two touching words that meet in a hiss part inside it ("Tokens signiert": one 215 ms hiss). The sound:
+//! "-ken" a tone, the hiss 0.295–0.510, "i" a tone, a closure, more voice; the file starts 10 s into the session.
 
 use naivepost::edges::{place_edges, AlignedWord, Edges};
 use naivepost::textfmt::Retake;
@@ -125,7 +123,7 @@ fn f1_11_a_shared_hiss_is_cut_in_its_middle() {
         notes.iter().any(|n| n.contains("in the hiss between them")),
         "{notes:?}"
     );
-    // Without the sound file the loudness alone places it, as before.
+    // Without the sound file the loudness alone places it.
     let (_, loud) = placed(
         &tokens_signiert(false),
         &words,

@@ -1,7 +1,5 @@
-//! 07 F4.1 / 12 §3.24 (2026-11-22, the person: "Both A"): ▶ Write-and-speak respects a clip left silent on purpose.
-//! Deleting a clip's last line marks it "plays its own audio"; the run then neither asks the model about it (with the
-//! rewrite toggle off or on) nor lands a line the model returns for it, and the clip stays on the silent list. A clip
-//! that got a line by hand since is narrated as any other. With nothing left to write, the run makes no call.
+//! 07 F4.1 / 12 §3.24: ▶ Write-and-speak respects a clip left silent on purpose (its last line deleted): it is not
+//! asked about nor narrated, rewrite on or off; a line typed into it since makes it a clip like any other.
 
 use naivepost::narrate_run::{self, Written};
 use naivepost::narration::{Entry, Narration, Silent};

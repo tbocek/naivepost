@@ -1,9 +1,5 @@
-//! F2.4 — the wire: real clicks on the four line-step buttons and a real key press reach
-//! `cut_line`, moving the same line state tests/suite/cut_line_place_step.rs asserts from the logic side.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: the checks mutate process-shared
-//! state (this window's line slot and preview player), so they run once and report through flags the
-//! test asserts on — the shape tests/suite/cut_review_cuts_widgets.rs uses.
+//! F2.4 — the wire: real clicks on the four line-step buttons and real key presses reach `cut_line`. One
+//! application drives every check: they share the window's line slot and preview player.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -32,8 +28,7 @@ static RAN_ARROW_SPACE: AtomicBool = AtomicBool::new(false);
 
 const FPS: f64 = 25.0;
 
-/// A window sitting on the Cut page, built fresh per check so one check's line state cannot leak into
-/// another's assertions; the newest window is the one every accessor reads.
+/// Built fresh per check so one check's line state cannot leak into another's.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     assert!(
@@ -51,9 +46,7 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Let GTK lay children out. `present()` alone does not allocate until an iteration runs, so without
-/// this every measurement below reads 0. gtk4-rs 0.11 has no free `gtk::events_pending` /
-/// `main_iteration`; the working call is the GLib main context.
+/// Lets GTK lay children out: `present()` alone does not, and gtk4-rs 0.11 has no free `main_iteration`.
 fn settle() {
     let context = glib::MainContext::default();
     while context.pending() {
@@ -61,13 +54,11 @@ fn settle() {
     }
 }
 
-/// S2 through the real buttons: each of the four steps is present, mapped and clickable, and pressing
-/// one moves the line by exactly `step_frames(shift) / fps` and pauses the preview.
+/// S2: each step button is mapped and clickable, and a press moves the line by `step_frames(shift) / fps` and pauses.
 fn check_the_four_step_buttons_move_the_line(app: &adw::Application) {
     let window = cut_window(app);
     settle();
 
-    // All four named buttons exist, are laid out, and carry the spec's frame-step tooltip.
     for (name, _label, shift) in [
         ("line-step-back-five", "", true),
         ("line-step-back", "", false),
@@ -104,7 +95,6 @@ fn check_the_four_step_buttons_move_the_line(app: &adw::Application) {
         let _ = shift;
     }
 
-    // Forward one frame: the line moves by +1/fps and the preview pauses.
     ui::set_line_position(&window, cut_line::LinePos { t: 10.0 });
     let start = ui::line_position().t;
     ui::line_step_button(&window, "line-step-forward")
@@ -121,8 +111,7 @@ fn check_the_four_step_buttons_move_the_line(app: &adw::Application) {
         "S2: stepping pauses the preview -- you are looking at a frame, not watching a run"
     );
 
-    // Back five frames via the Shift button. It is wired with shift=true, so it steps BACK five --
-    // asserted against step_frames(true), not a hardcoded 5, so a retune shows up here.
+    // The Shift button steps back `step_frames(true)` frames.
     let before = ui::line_position().t;
     let back_five = ui::line_step_button(&window, "line-step-back-five").expect("back-five button");
     assert_eq!(back_five.label().unwrap().as_str(), "\u{2039}\u{2039}f",
@@ -147,19 +136,14 @@ fn check_the_four_step_buttons_move_the_line(app: &adw::Application) {
     window.close();
 }
 
-/// S3 through the key controller: the arrows move only while something is held, Space toggles, and
-/// the controller really is attached to the window rather than merely constructed.
+/// S3: the arrows move only while something is held, and Space toggles.
 fn check_the_key_controller_is_attached_and_refuses_without_a_hold(app: &adw::Application) {
-    // The window reads its cut from cwd's session folder, and on an empty cut §F2.2 S2 makes Space
-    // refuse, so this check needs a real cut on disk rather than whatever `rust/` happens to hold.
+    // On an empty cut §F2.2 S2 makes Space refuse, so this check needs a real cut on disk.
     pin_session_root("keys");
     let window = cut_window(app);
-    // GTK exposes no public list of a widget's controllers (only `add_controller`), so the controller
-    // is proven by what it does rather than by where it is filed: the checks below drive its handler's
-    // own seams and assert the state changes.
+    // GTK exposes no list of a widget's controllers, so the controller is proven by what its handler does.
     let _controller = ui::line_key_controller().expect("the window has a line key controller");
 
-    // S3: with nothing held the arrows do nothing at all -- the line must not budge.
     ui::set_line_position(&window, cut_line::LinePos { t: 40.0 });
     let before = ui::line_position().t;
     assert_eq!(
@@ -169,7 +153,6 @@ fn check_the_key_controller_is_attached_and_refuses_without_a_hold(app: &adw::Ap
     );
     assert_eq!(ui::line_position().t, before, "and the line did not move");
 
-    // With a hold, the same arrow nudges the hold instead of the line.
     assert_eq!(
         ui::arrow_steps(
             &window,
@@ -226,16 +209,11 @@ fn check_the_key_controller_is_attached_and_refuses_without_a_hold(app: &adw::Ap
     window.close();
 }
 
-/// S1 / S1b through the door the program itself uses (`ui::place_line_press`, which every real press
-/// reaches through `cut_line_press`): a track press places the line and clears the selection exactly as
-/// `cut_line::click_outcome` says, a gutter press moves nothing, and the 12 px reach picks edge over
-/// border over clip.
+/// S1 / S1b through `ui::place_line_press`, the door every real press reaches through `cut_line_press`.
 fn check_a_track_press_places_the_line(app: &adw::Application) {
     let window = cut_window(app);
 
-    // A `Hit` is what the widget layer hands the rule: where the pointer landed, in which band, whether
-    // anything plays and whether sources are loaded. Built here exactly as `cut_line_press::press_in`
-    // builds it, so the seam under test is the program's own.
+    // A `Hit` built exactly as `cut_line_press::press_in` builds it.
     let hit =
         |at: f64, on_picture: bool, on_scene: bool, playing: bool, sources: bool, gutter: bool| {
             cut_line::Hit {
@@ -261,8 +239,7 @@ fn check_a_track_press_places_the_line(app: &adw::Application) {
         outcome.clears_selection,
         "every track press clears the selection"
     );
-    // S1 (new): the line landed inside a kept scene, so the press chooses no camera, and the outcome the caller
-    // forwards to the row's plate says so too.
+    // S1: inside a kept scene the press chooses no camera.
     assert_eq!(
         outcome.watches, None,
         "inside a kept scene the press watches no row"
@@ -272,8 +249,6 @@ fn check_a_track_press_places_the_line(app: &adw::Application) {
         "landing on the scene's own picture takes it in hand"
     );
 
-    // A gutter click moves no line and watches nothing -- and the seam agrees with the rule itself, so
-    // the two cannot drift apart.
     let gutter = ui::place_line_press(&window, hit(99.0, true, false, false, true, true), 20_100);
     assert!(!gutter.line_moved, "a gutter press leaves the line alone");
     assert_eq!(
@@ -288,7 +263,6 @@ fn check_a_track_press_places_the_line(app: &adw::Application) {
         cut_line::watches_row(true, false, true, true)
     );
 
-    // Playing suppresses watching, sources-not-loaded suppresses it, both straight from the rule.
     let while_playing =
         ui::place_line_press(&window, hit(30.0, true, true, true, true, false), 20_200);
     assert_eq!(
@@ -302,8 +276,7 @@ fn check_a_track_press_places_the_line(app: &adw::Application) {
         "and none before a source has loaded"
     );
 
-    // S1b: the wider 12 px reach grabs the edge first, then a border, then the whole clip.
-    // layout.lineReachPx is how params.rs catalogues cut_line::EDGE_REACH_PX.
+    // S1b: edge, then border, then clip. layout.lineReachPx
     assert_eq!(cut_line::EDGE_REACH_PX, 12.0);
     assert_eq!(
         cut_line::first_press_pick(3.0, true),
@@ -328,18 +301,14 @@ fn check_a_track_press_places_the_line(app: &adw::Application) {
     window.close();
 }
 
-/// S1 + S2/S3 through the WIRES, not the seams: a real `released` on the line-click gesture clears a
-/// band that was up, stores the watched row, and takes the scene under the line into hand; and once
-/// something IS held, an arrow key press through the window's own key controller takes S2's NUDGE
-/// branch instead of moving the line. Both were impossible before this round -- nothing emitted a click
-/// into `place_line_press`, and `wire_line_keys` passed a hardcoded `None` as the hold.
+/// S1 + S2/S3 through the wires: a real `released` clears the band, watches the row and takes the scene into hand;
+/// with something held, an arrow through the window's key controller nudges it instead of moving the line.
 fn check_a_real_click_clears_watches_and_a_hold_nudges_instead_of_stepping(app: &adw::Application) {
     use naivepost::cut::{Cut, Seg};
 
     let window = cut_window(app);
     settle();
 
-    // A band is up (F2.6's own seam), so there is something for S1 to clear.
     ui::draw_selection(
         &window,
         naivepost::cut_select::Surface::PictureRow(0),
@@ -350,7 +319,7 @@ fn check_a_real_click_clears_watches_and_a_hold_nudges_instead_of_stepping(app: 
     .expect("a drag on a picture row selects that row's footage");
     assert!(ui::selection().is_some(), "a band is up before the click");
 
-    // A cut with one kept scene covering 10..20, so a click at 15 lands ON a scene's picture.
+    // One kept scene covering 10..20, so a click at 15 lands on a scene's picture.
     let seeded = Cut {
         segs: vec![Seg {
             s: 10.0,
@@ -361,8 +330,7 @@ fn check_a_real_click_clears_watches_and_a_hold_nudges_instead_of_stepping(app: 
     };
     ui::seed_review_cut(&seeded);
 
-    // The REAL gesture, emitted the way GTK does it. x is in px at SELECT_SURFACE_PPS, so 15 s of the
-    // scene is 15 * pps across -- converted by the handler itself, never by this test.
+    // x is in px at SELECT_SURFACE_PPS, converted by the handler itself.
     let gesture = ui::line_click_gesture().expect("the surface carries the line-click gesture");
     let x_px = 15.0 * ui::SELECT_SURFACE_PPS;
     gesture.emit_by_name::<()>("released", &[&1i32, &x_px, &8.0]);
@@ -377,7 +345,7 @@ fn check_a_real_click_clears_watches_and_a_hold_nudges_instead_of_stepping(app: 
         ui::selection().is_none(),
         "and S1 cleared the band that was up"
     );
-    // S1 (new): the line landed inside a kept scene, so no row is watched; the preview shows the cut's camera.
+    // S1: inside a kept scene no row is watched; the preview shows the cut's camera.
     assert_eq!(
         ui::watched_row(),
         None,
@@ -390,9 +358,6 @@ fn check_a_real_click_clears_watches_and_a_hold_nudges_instead_of_stepping(app: 
         "the scene under the click is the one now held"
     );
 
-    // S2/S3 with that hold: an arrow through the WINDOW's key controller must nudge, not step. Read
-    // the line before and after -- if the hardcoded `None` were still there the line would have moved by
-    // a frame and this assertion would fail exactly as the item says it must.
     let before = ui::line_position().t;
     let controller = ui::line_key_controller().expect("the window has a line key controller");
     let _ = controller.emit_by_name::<bool>(
@@ -409,8 +374,7 @@ fn check_a_real_click_clears_watches_and_a_hold_nudges_instead_of_stepping(app: 
         before,
         "with a clip in hand the arrow nudges THAT and never moves the line"
     );
-    // The same key with Shift while held is five frames of the HOLD, still not of the line: the count
-    // the handler hands on is what S2 says, and the line does not budge either way.
+    // With Shift it is five frames of the hold, still not of the line.
     let _ = controller.emit_by_name::<bool>(
         "key-pressed",
         &[
@@ -426,7 +390,7 @@ fn check_a_real_click_clears_watches_and_a_hold_nudges_instead_of_stepping(app: 
         "Shift + arrow with a clip held still nudges the clip, never the line"
     );
 
-    // Clear the holds so a later check in this one process starts from an empty hand.
+    // Later checks in this process start from an empty hand.
     ui::set_held_edge(None);
     ui::set_held_clip(None);
     ui::set_held_effect(None);
@@ -434,14 +398,8 @@ fn check_a_real_click_clears_watches_and_a_hold_nudges_instead_of_stepping(app: 
     window.close();
 }
 
-/// A temp root whose `session.naivepost/cut/` exists, with cwd pinned there so the window resolves its
-/// project through `startup::session_dir(current_dir())`. Each of the two S4 checks gets its own dir:
-/// they run in one process and share the cwd, so a leftover `cut/line.json` would restore into the next
-/// check's window and make its assertion about a different file.
-///
-/// The cut itself is copied from `fixtures/demo.naivepost` rather than left absent: the page restores
-/// against the spans it loaded, and the fixture's `cut/cut.json` (kept 0-9.5 / 10-30 / 40-70) is what
-/// those spans are. A session with no cut has no filmed span at all, so nothing could ever be restored.
+/// Cwd pinned to a fresh `session.naivepost/` per check, so a leftover `cut/line.json` cannot restore into the next
+/// window. The cut is copied from `fixtures/demo.naivepost`: restoring needs its kept spans (0-9.5 / 10-30 / 40-70).
 fn pin_session_root(tag: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("cut-line-{}-{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -456,14 +414,11 @@ fn pin_session_root(tag: &str) -> std::path::PathBuf {
     proj
 }
 
-/// §05-cut#1-screen F2.4 S4 — the line comes back from its own file when the page opens, and does NOT
-/// come back when no filmed span covers it. Rate: writes are capped at one a second (`// layout.lineSaveMs`,
-/// `cut_line::LINE_WRITE_MS`) while the line MOVES; restoring reads the file once at build time, so this
-/// check is about what lands in the slot from disk, not about throttling.
+/// §05-cut#1-screen F2.4 S4 — the line comes back from its own file on open, unless no filmed span covers it.
 fn check_the_line_is_restored_on_open(app: &adw::Application) {
     let proj = pin_session_root("restore");
 
-    // 12.0 s sits inside the fixture's kept 10.0–30.0 (cut/cut.json), so some span still covers it.
+    // 12.0 s sits inside the fixture's kept 10.0–30.0.
     cut_line::write_line(&proj, cut_line::LinePos { t: 12.0 }).expect("saved line written");
     let window = cut_window(app);
     settle();
@@ -479,8 +434,6 @@ fn check_the_line_is_restored_on_open(app: &adw::Application) {
         "and that root is the session dir the file was read from"
     );
 
-    // The branch that must NOT restore: nothing was filmed out at 9999 s, so the saved position is
-    // refused and the line starts where a page with no remembered position starts.
     cut_line::write_line(&proj, cut_line::LinePos { t: 9999.0 }).expect("far line written");
     let fresh = cut_window(app);
     settle();
@@ -490,17 +443,13 @@ fn check_the_line_is_restored_on_open(app: &adw::Application) {
         "a line no recording covers is left alone -- the page opens at zero"
     );
 
-    // Leave no line file behind for any later window built in this one process.
     let _ = std::fs::remove_file(cut_line::line_file(&proj));
     window.close();
     fresh.close();
 }
 
-/// §05-cut#1-screen F2.4 S4 — closing beats the rate limit THROUGH THE REAL FILE. The step button runs
-/// `move_line_and_save`, which writes through the writer's one-second rule (`LineWriter::note_move`), so a
-/// first press DOES land on disk and every press inside the same second does not; `flush_line_on_close` is
-/// what puts the position on disk even though the last save was less than `cut_line::LINE_WRITE_MS` ago
-/// (`// layout.lineSaveMs`).
+/// §05-cut#1-screen F2.4 S4 — a step press writes through the one-second rule (`LineWriter::note_move`), and
+/// `flush_line_on_close` writes even inside that second.
 fn check_closing_flushes_the_line_through_the_real_file(app: &adw::Application) {
     let proj = pin_session_root("flush");
     assert!(
@@ -516,15 +465,12 @@ fn check_closing_flushes_the_line_through_the_real_file(app: &adw::Application) 
         "no file -> the line opens at zero"
     );
 
-    // A real press on f› : the line moves by one frame and the writer is now throttled.
     let forward = ui::line_step_button(&window, "line-step-forward").expect("f› exists");
     forward.emit_clicked();
     settle();
     let moved = ui::line_position().t;
     assert_ne!(moved, 0.0, "the press moved the line off zero");
-    // The move itself wrote: a root reaches the page, so `note_move` puts the position on disk (bytes, not
-    // just a throttle stamp). Read it back from the file rather than comparing to the slot -- a second press
-    // inside the same second must add NO new bytes, which is what caps moves at one write a second.
+    // A second press inside the same second must add no new bytes.
     let written = cut_line::read_line(&proj).map(|pos| pos.t);
     assert_eq!(
         written,
@@ -540,7 +486,6 @@ fn check_closing_flushes_the_line_through_the_real_file(app: &adw::Application) 
         "and the next press inside the same second put no new bytes out -- the cap holds"
     );
 
-    // Close-time flush: same instant, well inside the one-second cap, and the bytes go out anyway.
     assert!(
         ui::flush_line_on_close(),
         "closing must beat the one-second throttle (`cut_line::LINE_WRITE_MS`)"
@@ -554,8 +499,7 @@ fn check_closing_flushes_the_line_through_the_real_file(app: &adw::Application) 
     let _ = std::fs::remove_file(cut_line::line_file(&proj));
 }
 
-/// S1 / S1b through the WIRES on the PAINTED band: the press is read off where the pointer landed -- the
-/// row from y, the gutter from x -- rather than from constants. Three presses, three different answers.
+/// S1 / S1b on the painted band: the row from y, the gutter from x.
 fn check_a_real_band_press_uses_where_the_pointer_landed(app: &adw::Application) {
     use naivepost::cut::{Cut, Seg};
     use naivepost::ui::{cut_tracks, cut_view};
@@ -564,7 +508,6 @@ fn check_a_real_band_press_uses_where_the_pointer_landed(app: &adw::Application)
     let window = cut_window(app);
     settle();
 
-    // A cut whose single kept scene covers 10..30 s, so a press inside it lands on that scene's picture.
     let seeded = Cut {
         segs: vec![Seg {
             s: 10.0,
@@ -581,23 +524,16 @@ fn check_a_real_band_press_uses_where_the_pointer_landed(app: &adw::Application)
     let gesture = naivepost::ui::window::band_line_gesture_for_test()
         .expect("the painted band carries the line-click gesture");
     let origin = cut_view::origin();
-    // The geometry the band paints with: the same doors `cut_line_press` reads.
     let boxes = cut_view::band_clip_boxes_for_test();
     assert!(!boxes.is_empty(), "the band has a painted box to press on");
-    // The row the painted box sits on: rows are coloured from the recordings the page holds, so the test asks
-    // for the same answer the band paints with instead of assuming row 0.
+    // Rows are coloured from the recordings the page holds, so ask the band rather than assume row 0.
     let rows = naivepost::timeline::row_count(
         &ui::page_recordings(),
         &ui::window_preview::newest_review_cut(),
     );
-    // The scene under the pointer is the one `cut_delete::scene_under` finds at that second, and the row it
-    // is drawn on is that recording's colouring -- ask both of the same doors the press handler reads.
-    // The fixture's own spans are what the band paints, so the press goes at a second they really cover
-    // (its kept footage runs 0-9.5 / 10-30 / 40-70) rather than at whatever x happens to be mid-box.
+    // A second the fixture's kept footage (0-9.5 / 10-30 / 40-70) really covers.
     let pressed_at = 12.0;
-    // Where the painter draws that second (`cut_tracks::band_x`: the gutter, the filmed cells, then the scroll
-    // off): a press must be aimed where the ink is, which is not `gutter + s·pps` once the tape does not start at
-    // 0 s or has a gap.
+    // Aimed where the painter draws it (`cut_tracks::band_x`), not `gutter + s·pps`, once the tape has gaps.
     let painted_x = |t: f64| cut_tracks::band_x(&cut_view::band_scene_for(), t) - origin;
     let inside_x = painted_x(pressed_at);
     let held_seg = naivepost::cut_delete::scene_under(
@@ -618,12 +554,10 @@ fn check_a_real_band_press_uses_where_the_pointer_landed(app: &adw::Application)
         painted_row < rows.max(1),
         "the painted box's row {painted_row} is a drawn row"
     );
-    // Row 0's own picture half, off the arithmetic the painter lays out.
     let bands = cut_tracks::bands_for(naivepost::fx_lane::row_count(
         &ui::window_preview::newest_review_cut().fx,
     ));
-    // ...but the band's OWN height decides which y is a picture row: `surface_at` sends anything past the
-    // drawn surface back to the selection band, so the press must land inside what this window laid out.
+    // `surface_at` sends anything past the drawn surface back to the selection band.
     let band_px = naivepost::ui::cut_tracks::band_height_px(
         &cut_view::band_scene_for(),
         naivepost::ui::cut_tracks::THUMB_DEFAULT_PX,
@@ -633,9 +567,7 @@ fn check_a_real_band_press_uses_where_the_pointer_landed(app: &adw::Application)
         "the band is tall enough to have a picture row at all: {band_px} px vs first row {}",
         bands.first_picture
     );
-    // The fixture's footage is one camera (every kept segment is cam0), so the coloured picture row the
-    // press must land on is row 0 -- its middle is `first_picture + row_height / 2`, inside the band's own
-    // laid-out height, which is what `surface_at` bounds the rows by.
+    // The fixture's footage is one camera, so the press lands in row 0's picture half.
     assert_eq!(
         rows, 1,
         "this session films one camera, so one picture row is drawn"
@@ -646,7 +578,7 @@ fn check_a_real_band_press_uses_where_the_pointer_landed(app: &adw::Application)
         "row 0's middle ({row_y}) is inside the {band_px} px band this window laid out"
     );
 
-    // (a) On the picture row, inside the painted clip: the line goes to THAT second and no row is watched.
+    // (a) On the picture row, inside the painted clip: the line goes to that second and no row is watched.
     gesture.emit_by_name::<()>("released", &[&1i32, &inside_x, &row_y]);
     settle();
     let expected = pressed_at;
@@ -655,7 +587,6 @@ fn check_a_real_band_press_uses_where_the_pointer_landed(app: &adw::Application)
         "the band press put the line at the pixel it was given: {} vs {expected}",
         ui::line_position().t
     );
-    // S1 (new): inside a painted clip the press chooses no camera; the preview shows the cut's own row there.
     let _ = painted_row;
     assert_eq!(
         ui::watched_row(),
@@ -663,8 +594,7 @@ fn check_a_real_band_press_uses_where_the_pointer_landed(app: &adw::Application)
         "inside a kept scene the press watches no row"
     );
 
-    // (b) In the gutter (§B's left strip of the band): NOTHING moves and nothing is watched. This branch
-    // was unreachable before -- the old handler passed `gutter: false` as a constant.
+    // (b) In the gutter (§B's left strip): nothing moves and nothing is watched.
     let before = ui::line_position().t;
     ui::set_watched_row(None);
     let in_gutter = cut_view::gutter_px() / 2.0;
@@ -677,8 +607,7 @@ fn check_a_real_band_press_uses_where_the_pointer_landed(app: &adw::Application)
     );
     assert_eq!(ui::watched_row(), None, "and watches nothing");
 
-    // (c) On the effects lane (§A puts it between the selection band and the picture rows): S1 watches only
-    // a picture row, so the line moves -- a track press is a track press -- but nothing is watched.
+    // (c) On the effects lane: the line moves but nothing is watched.
     let lane_y = (bands.fx.0 + bands.fx.1) / 2.0;
     let on_time_x = painted_x(20.0);
     gesture.emit_by_name::<()>("released", &[&1i32, &on_time_x, &lane_y]);
@@ -694,9 +623,7 @@ fn check_a_real_band_press_uses_where_the_pointer_landed(app: &adw::Application)
         "but a lane is not a picture row, so nothing is watched"
     );
 
-    // (d) On the PLACEHOLDER strip's ruler band: the strip's handler now reads the press's real y instead of
-    // assuming every click landed on its one picture row, so a ruler click moves the line but watches
-    // nothing -- the same answer the painted band gives for ground that is not a picture row.
+    // (d) On the placeholder strip's ruler band: the handler reads the real y, so nothing is watched.
     let strip = ui::line_click_gesture().expect("the placeholder strip carries its own gesture");
     let ruler_y = (naivepost::cut_select::PLACEHOLDER_BANDS.ruler.0
         + naivepost::cut_select::PLACEHOLDER_BANDS.ruler.1)
@@ -720,17 +647,12 @@ fn check_a_real_band_press_uses_where_the_pointer_landed(app: &adw::Application)
     window.close();
 }
 
-/// S4 through the widget: a remembered line far along the tape comes back AND the view scrolls so it is in
-// view -- `follow_playhead` runs on the restore path, not only on a tick.
+/// `follow_playhead` runs on the restore path, not only on a tick.
 fn check_the_restored_line_is_cued_and_scrolled_into_view(app: &adw::Application) {
     use naivepost::ui::cut_view;
 
     let proj = pin_session_root("restore-scroll");
-    // The fixture's kept spans are 0-9.5 / 10-30 / 40-70, so 65 s is covered by the last one and sits at the
-    // far right of the tape -- outside any view that starts at zero.
-    // Second 50 sits well past the right edge of a 450 px view at this zoom (2000 px in) and well clear of
-    // the tape's end, so revealing it can only scroll the view -- unlike a line near the very end, which
-    // clamps against the tape's last pixel and is honest about being as far right as the view can go.
+    // Second 50 is well past a 450 px view at this zoom and clear of the tape's end, so revealing it scrolls.
     cut_line::write_line(&proj, cut_line::LinePos { t: 50.0 }).expect("saved at 50 s");
     let window = cut_window(app);
     settle();
@@ -744,8 +666,7 @@ fn check_the_restored_line_is_cued_and_scrolled_into_view(app: &adw::Application
     let line_px = 50.0 * pps;
     let origin = cut_view::origin();
     if cut_view::fits(cut_view::total_px(70.0, pps), view) {
-        // Everything already fits: §B's revealPlayhead deliberately leaves the view alone, so the honest
-        // assertion is that the line is inside it, which is what "scrolled into view" means here.
+        // Everything already fits: §B's revealPlayhead leaves the view alone, so the line is inside it.
         assert!(
             line_px >= origin && line_px <= origin + view,
             "with the whole tape on screen the line is inside the view without scrolling"
@@ -760,25 +681,18 @@ fn check_the_restored_line_is_cued_and_scrolled_into_view(app: &adw::Application
     window.close();
 }
 
-/// S2 through the program's own tool-resolution path: Settings names a folder, ffprobe is found beside it,
-/// and the step moves by ONE FRAME OF THAT FILE (30000/1001 = 33.37 ms), not by the fallback 1/25 s.
+/// S2: Settings names a folder, ffprobe is found beside it, and the step is one frame of that file (30000/1001).
 fn check_a_step_moves_one_frame_of_the_probed_rate(app: &adw::Application) {
     use std::os::unix::fs::PermissionsExt;
 
     pin_session_root("probed-rate");
-    // Point Settings at a fake ffmpeg so `services::ffprobe_for` resolves ffprobe beside it, exactly as it
-    // does for a person who typed a path into the box.
-    // A per-check directory, not one shared with the flush check: this check moves HOME and cwd, so every
-    // path it hands the app is absolute.
+    // A fake ffmpeg so `services::ffprobe_for` resolves ffprobe beside it; this check moves HOME and cwd.
     let tools = std::env::temp_dir().join(format!("cut-line-probe-tools-{}", std::process::id()));
     let home = std::env::temp_dir().join(format!("cut-line-probe-home-{}", std::process::id()));
     let conf_dir = home.join(".config").join("naivepost");
     std::fs::create_dir_all(&tools).expect("tools dir");
     std::fs::create_dir_all(&conf_dir).expect("settings dir");
-    // Named `ffprobe`, not `fake-ffprobe`: §1's rule is that ffprobe lives BESIDE the configured ffmpeg, so
-    // `services::ffprobe_for` turns `<dir>/fake-ffmpeg` into `<dir>/ffprobe`. A stub under any other name is
-    // simply not found, and the step silently falls back to 25 fps -- which looks like a model bug but is a
-    // missing file.
+    // Named `ffprobe`: §1 puts it beside the configured ffmpeg, and any other name falls back to 25 fps unseen.
     let probe_script = tools.join("ffprobe");
     common::write_script(&probe_script, "#!/bin/sh\necho 30000/1001\n").expect("probe stub");
     std::fs::set_permissions(&probe_script, PermissionsExt::from_mode(0o755)).expect("it runs");
@@ -793,8 +707,7 @@ fn check_a_step_moves_one_frame_of_the_probed_rate(app: &adw::Application) {
     std::env::set_var("HOME", &home);
     std::env::set_var("XDG_CONFIG_HOME", home.join(".config"));
 
-    // A footage file must exist for the rate to be asked of it: a real path on disk, which is what
-    // `cut_fps::session_fps` resolves and probes (the stub answers whatever it is asked).
+    // `cut_fps::session_fps` probes a real path on disk.
     let film = tools.join("lecture.mkv");
     std::fs::write(
         &film,
@@ -804,11 +717,9 @@ fn check_a_step_moves_one_frame_of_the_probed_rate(app: &adw::Application) {
 
     let window = cut_window(app);
     settle();
-    // Nothing in hand: this is the line's own step. An earlier check's track press took a scene in hand, and with
-    // a hold f› nudges THAT instead (F2.4 S2).
+    // Nothing in hand: with a hold f› nudges that instead (F2.4 S2).
     ui::set_held_edge(None);
     ui::set_held_clip(None);
-    // The session's footage row must point at that file: write it through the handle every page reads.
     let session = ui::session_handle();
     {
         let mut held = session.borrow_mut();
@@ -851,16 +762,12 @@ fn check_a_step_moves_one_frame_of_the_probed_rate(app: &adw::Application) {
     window.close();
 }
 
-/// S1b through the WIRES: a press on the painted band that is clear of the green takes the clip's EDGE by
-/// the wider 12 px reach, while a press INSIDE the same painted box takes the whole clip. This is the case
-/// S1b exists for -- "how to take a clip or card whose green sits on another row" -- and it can only be
-/// proved against the boxes the band actually paints, at the zoom and scroll it paints them at.
+/// S1b: a press on the painted band clear of the green takes the clip's edge by the 12 px reach; inside the box,
+/// the whole clip.
 fn check_a_real_press_clear_of_the_green_takes_the_edge_by_the_reach(app: &adw::Application) {
     use naivepost::ui::{cut_tracks, cut_view};
 
     pin_session_root("reach");
-    // The fixture's own cut (0-9.5 / 10-30 / 40-70), unseeded: its first painted box starts at second 0,
-    // so a pixel just left of that edge sits on no green at all.
     let window = cut_window(app);
     settle();
     ui::set_held_edge(None);
@@ -874,21 +781,15 @@ fn check_a_real_press_clear_of_the_green_takes_the_edge_by_the_reach(app: &adw::
         !boxes.is_empty(),
         "the band has painted boxes to press beside"
     );
-    // The target is the GAP between two kept scenes: pressing just LEFT of a later box's edge puts the
-    // pointer on a dropped stretch -- bare ground, no green -- while still landing in the picture band.
-    // That is exactly S1b's case ("how to take a clip or card whose green sits on ANOTHER row"): the hand
-    // reaches across bare ground for the edge. The fixture's spans are 0-9.5 / 10-30 / 40-70, so the
-    // 9.5-10 gap serves. A box starting at second 0 will not do: its left edge lies under the gutter,
-    // and a gutter press takes nothing (S1), as the band check above pins.
-    // The boxes as PAINTED (`cut_tracks::band_boxes`: gutter and filmed cells counted, unscrolled), which is
-    // where a hand aims; the index matches `boxes`.
+    // The 9.5-10 gap between two kept scenes: bare ground in the picture band, the edge reached across it. A box
+    // starting at second 0 will not do, its left edge lies under the gutter (S1).
     let painted = cut_tracks::band_boxes(&cut_view::band_scene_for());
     let target = boxes
         .iter()
         .find(|held| {
             let left = painted[held.index].0;
             let left_on_screen = left - origin;
-            // ...and no other box's end within 4 px of it, so the press 2 px left of it is nearest THIS edge.
+            // No other box's end within 4 px, so the press 2 px left of it is nearest this edge.
             let alone = painted
                 .iter()
                 .enumerate()
@@ -912,9 +813,7 @@ fn check_a_real_press_clear_of_the_green_takes_the_edge_by_the_reach(app: &adw::
     ));
     let row_y = bands.first_picture + bands.row_height / 2.0;
 
-    // (a) Two px LEFT of the painted edge: outside the green, inside `EDGE_REACH_PX` (12), so the reach
-    // hands over the EDGE -- not the clip, and not nothing. The target's own filter already required that
-    // much clearance from the gutter, so there is nothing further to assert about the distance here.
+    // (a) Two px left of the painted edge: outside the green, inside `EDGE_REACH_PX`.
     gesture.emit_by_name::<()>("released", &[&1i32, &(box_left - 2.0), &row_y]);
     settle();
     let edge =
@@ -925,8 +824,7 @@ fn check_a_real_press_clear_of_the_green_takes_the_edge_by_the_reach(app: &adw::
         "and it is the edge of the box the pointer was beside"
     );
 
-    // (b) Inside that SAME box: the click lands on the green, so S1 owns it and the reach must not run --
-    // the whole clip comes into hand and the edge slot goes back to empty.
+    // (b) Inside that same box S1 owns the click: the whole clip comes into hand.
     ui::set_held_edge(None);
     ui::set_held_clip(None);
     let mid_x = box_left + painted[target.index].1 / 2.0;
@@ -944,28 +842,15 @@ fn check_a_real_press_clear_of_the_green_takes_the_edge_by_the_reach(app: &adw::
     window.close();
 }
 
-/// S4's "scrolled into view" through the widget AT A ZOOM WHERE THE TAPE DOES NOT FIT. At the open zoom a
-/// short session fits and §B's revealPlayhead deliberately leaves the view alone, so the ordinary restore
-/// check can never see the origin move; one ladder step above §A's zoom floor makes the claim testable, and
-/// the scrollbar that §A says appears when things do not fit is visible with it.
+/// S4 at a zoom where the tape does not fit: one ladder step above §A's floor, so revealing moves the origin.
 fn check_a_restored_line_scrolls_into_view_on_a_zoomed_tape(app: &adw::Application) {
     use adw::prelude::*;
     use naivepost::ui::cut_view;
 
     let proj = pin_session_root("restore-zoom");
-    // The line has to sit far enough INSIDE the tape that centring it on a zoomed view overflows the head of
-    // the tape: a line near the tape's end can never push the origin off zero, because §B's `x_of` clamps the
-    // scroll to the tape's last pixel and `t*pps + view/2` lands short of it. 45 s is inside the fixture's
-    // last kept stretch (40-70), clear of its end.
+    // Far enough inside the tape that centring it overflows the head; §B clamps the scroll to the last pixel.
     cut_line::write_line(&proj, cut_line::LinePos { t: 45.0 }).expect("saved at 45 s");
-    // The tape is NOT declared here: this window's session is the `pin_session_root` folder's kept footage —
-    // the fixture's 0-9.5 / 10-30 / 40-70, 60 filmed seconds — and §A's zoom floor is computed over that, so
-    // the arithmetic below reads the spans the page itself measures rather than a number copied from the
-    // fixture (floor = view / filmed; a too-long tape would widen the floor past every zoom this session can
-    // reach on a page this wide, and §B clamps a scroll to nothing while the tape fits the view).
-    // The floor and the zoom are asked of THE WINDOW, which is the only thing that knows how wide its own view
-    // was laid out: `surface_width` reads the band's measured allocation, so it can only be asked AFTER the
-    // page exists. One step up that ladder (the step the toolbar's + fires) is where the tape stops fitting.
+    // The floor and zoom are asked of the window, the only thing that knows its laid-out view width.
     let window = cut_window(app);
     settle();
     let view = cut_view::view_px(cut_view::surface_width(&window));
@@ -983,10 +868,7 @@ fn check_a_restored_line_scrolls_into_view_on_a_zoomed_tape(app: &adw::Applicati
         !cut_view::fits(total, view),
         "at {pps} px/s a {filmed:.0} s tape is {total} px against a {view} px view, so it cannot fit"
     );
-    // The page opened with the view at the head of the tape: its own restore ran at the shallower open zoom,
-    // where everything fits and §B leaves the view alone. So the line is taken past the tape's end first — the
-    // order §D's `setPlayhead` describes (place, then reveal) — which forces §B to scroll the view to hold it,
-    // and the page then leaves it there, because the line is back inside the view.
+    // The page's own restore ran at the open zoom; the line is taken past the end first (§D: place, then reveal).
     ui::set_playhead(&window, filmed + 5.0);
     settle();
     let pulled = cut_view::origin();
@@ -1024,12 +906,7 @@ fn check_a_restored_line_scrolls_into_view_on_a_zoomed_tape(app: &adw::Applicati
     window.close();
 }
 
-/// F2.4 S3 through the real key controller: an arrow with NOTHING in hand moves no line and
-/// is not swallowed either (it goes on to whatever the focused widget would have done).
-/// gtk4-rs 0.11 exposes no list of a widget's controllers (`gtk_widget_get_controllers` has no
-/// binding, checked in `gtk4-0.11.5/src/auto/widget.rs`), so attachment is proven the way every
-/// other controller check here does it: by what emitting into `line_key_controller(&window)`
-/// changes, through the same controller the window itself hands to GTK in `wire_line_keys`.
+/// F2.4 S3: an arrow with nothing in hand moves no line and is not swallowed.
 fn check_the_arrows_reach_the_window_through_its_own_key_controller(app: &adw::Application) {
     pin_session_root("arrow-wire");
     let window = cut_window(app);
@@ -1059,8 +936,7 @@ fn check_the_arrows_reach_the_window_through_its_own_key_controller(app: &adw::A
     window.close();
 }
 
-/// F2.4 S3 with an edge and then a clip in hand: the arrow takes S2's NUDGE branch, so ONE
-/// frame (FIVE with Shift) moves the held item and `cut/line.json`'s second never budges.
+/// One frame (five with Shift) moves the held item; `cut/line.json`'s second never budges.
 fn check_a_held_edge_and_a_held_clip_are_nudged_by_the_arrows_not_the_line(app: &adw::Application) {
     use naivepost::cut::{Cut, Seg};
     pin_session_root("arrow-hold");
@@ -1078,7 +954,7 @@ fn check_a_held_edge_and_a_held_clip_are_nudged_by_the_arrows_not_the_line(app: 
     let controller = ui::line_key_controller().expect("the window has a line key controller");
     let line_before = ui::line_position().t;
 
-    // Edge first, then whole clip -- the order S3's "an edge, clip or effect held?" walks.
+    // Edge first, then whole clip, the order S3 walks.
     for held in [
         Some(Seg {
             s: 10.0,
@@ -1129,9 +1005,7 @@ fn check_a_held_edge_and_a_held_clip_are_nudged_by_the_arrows_not_the_line(app: 
     window.close();
 }
 
-/// F2.4 S3 with an EFFECT in hand: the arrows move that record by exactly the frame delta at
-/// the page's own rate, UNSNAPPED -- `window_line_step.rs`'s effect branch returns before the
-/// line branch, and `fx_band::nudged` is `effect_rules::nudge`, which consults no snap mark.
+/// The arrows move that record by exactly the frame delta, unsnapped (`fx_band::nudged`).
 fn check_a_held_effect_is_nudged_unsnapped_by_the_arrows(app: &adw::Application) {
     use naivepost::cut::{Cut, Fx, Seg};
     pin_session_root("arrow-effect");
@@ -1163,7 +1037,6 @@ fn check_a_held_effect_is_nudged_unsnapped_by_the_arrows(app: &adw::Application)
     let fps = naivepost::cut_fps::session_fps();
     assert!(fps > 0.0, "the page steps at a real rate: {fps}");
 
-    // One frame LEFT, then one frame RIGHT: the band lands on `t - 1/fps` and back on `t`.
     let mut want = 12.0;
     for (key, sign) in [
         (gtk::gdk::Key::Left, -1.0),
@@ -1194,10 +1067,7 @@ fn check_a_held_effect_is_nudged_unsnapped_by_the_arrows(app: &adw::Application)
     window.close();
 }
 
-/// F2.4 S3's other half: Space through the same controller toggles play. A text box keeps its
-/// Space, which is `cut_line::space_toggles_preview`'s answer -- the controller never passes
-/// `true` (GTK's key propagation already gives a focused entry the key first), so that half is
-/// pinned on the rule the handler asks.
+/// A text box keeps its Space, `cut_line::space_toggles_preview`'s answer, checked on the rule.
 fn check_space_still_toggles_play_from_the_key_controller(app: &adw::Application) {
     use naivepost::run::Transport;
     pin_session_root("arrow-space");
@@ -1264,10 +1134,7 @@ fn check_space_still_toggles_play_from_the_key_controller(app: &adw::Application
     window.close();
 }
 
-/// S3 through the window's own key controller, the wire the completion check asked for: a real
-/// `key-pressed` emission reaches the handler `wire_line_keys` attaches, and what it does depends
-/// only on what is in hand. Each is its own `#[test]` (named for the step) and drives the same
-/// checks `window_round` runs -- `std::sync::Once` makes the second and later calls no-ops.
+/// Each step's own `#[test]` drives `window_round`; `std::sync::Once` makes later calls no-ops.
 #[test]
 fn f2_4_s3_the_arrows_reach_the_window_through_its_own_key_controller() {
     window_round();
@@ -1341,10 +1208,7 @@ fn window_round() {
 
 #[test]
 fn f2_4_s1_placing_and_stepping_the_line_reaches_the_window_through_real_widgets() {
-    // Pin cwd to our own temp root before anything builds, as the other widget binaries do: the page resolves
-    // its session through `startup::session_dir(current_dir())`, and the FIRST check here never calls
-    // `pin_session_root`, so with cwd left at `rust/` that window opens a stray `rust/session.naivepost/`
-    // whose implied spans are empty -- which is what left F2.4 S4's restored line uncovered.
+    // Pin cwd first: the first check never calls `pin_session_root`, and rust/ would get a stray session.
     let root = std::env::temp_dir().join(format!("np-linewires-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");

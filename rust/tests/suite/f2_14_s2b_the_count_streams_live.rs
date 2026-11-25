@@ -1,6 +1,4 @@
-//! 05 S2b (2026-11-24, the person chose it): while the model's cut streams in, the live line counts the segments its
-//! answer has closed so far. Its own file: one application round per test binary file, and the reading line's own
-//! test already holds the round in `f2_14_the_model_s_progress_is_read_out_live.rs`.
+//! 05 S2b: while the model's cut streams in, the live line counts the segments its answer has closed so far.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -13,9 +11,7 @@ use crate::common;
 
 static RAN_COUNTED: AtomicBool = AtomicBool::new(false);
 
-/// 05 S2b (2026-11-24, the person chose it): once the answer streaming in has closed a segment, the live line leads with
-/// the count and where the last one ends, and the bar stands there. First rewrite: segments were counted only when the
-/// whole reply was in, so a model writing out a long list for minutes still read "thinking over the whole session".
+/// Once the streaming answer has closed a segment, the live line leads with the count and where the last one ends.
 #[test]
 fn f2_14_s2b_the_segments_an_answer_has_written_are_counted_while_it_streams() {
     common::pin_private_cwd();
@@ -25,8 +21,7 @@ fn f2_14_s2b_the_segments_an_answer_has_written_are_counted_while_it_streams() {
         window.present();
         common::settle();
         ui::cut_suggest_progress::clear_painted_for_test();
-        // The run over a one-minute session starts its line, as `run_model` does; the call thinks, then writes two
-        // segments of its list in compact JSON, a piece at a time, and is still writing when the reading is taken.
+        // A one-minute run; the call thinks, then writes two segments in compact JSON and is still writing.
         ui::cut_suggest_model_run::start_progress(60.0);
         let probe = Probe::new();
         let writing = probe.clone();

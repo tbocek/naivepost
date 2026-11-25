@@ -1,6 +1,5 @@
-//! §03 F0.6 S5: a second launch reaches the running app: its window comes forward, no second window is built, and
-//! the open folder does not move, a run least of all; a folder handed in is named for Open. First rewrite: a second
-//! window was built and the open folder moved under the first one's run.
+//! §03 F0.6 S5: a second launch brings the running window forward, builds no second one and moves no open folder;
+//! a folder handed in is named for Open.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

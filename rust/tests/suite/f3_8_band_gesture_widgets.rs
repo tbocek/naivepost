@@ -1,14 +1,6 @@
-// F3.8 Hold, move, resize, edit, remove — an effect's bar ON THE BAND (2026-11-20: the strip of bars under the preview
-// is gone; its press moved here). Driven through the band's real controllers: the left drag gesture (`cut_band_trim`)
-// and the band's click (its release opens the form through the mark). Proves:
-//   (1) a press that does not travel is a CLICK: the form opens, nothing moves;
-//   (2) a drag on the middle picks the effect up and slides it with the hand, says so, the release writes the file;
-//   (3) a slid effect snaps to a scene end within 8 px;
-//   (4) the ticks of one drag are ONE ↶;
-//   (5) the round ✕ at the bar's right end: ringed under the pointer, named, a click takes the effect out (one ↶ back).
-// The ends of a bar are `f3_8_band_effect_ends_resize`'s.
-//
-// One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared GTK state.
+// F3.8 hold, move, edit, remove on an effect's bar on the band, through its real controllers: a press without travel
+// is a click that opens the form; a drag on the middle slides it and snaps to a scene end within 8 px; one drag is
+// one ↶; the round ✕ takes it out. One application, one `#[test]`: process-shared GTK state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -93,8 +85,7 @@ fn middle(window: &adw::ApplicationWindow) -> (f64, f64) {
     (x + 30.0, y + h / 2.0)
 }
 
-/// The left button pressed at `(x, y)`, moved through `steps`, released at the last one, the way GTK fires a drag:
-/// `drag-begin` the absolute press, the others the offset from it.
+/// A drag as GTK fires it: `drag-begin` at the absolute press, the rest as offsets from it.
 fn drag(at: (f64, f64), steps: &[f64]) {
     let gesture = ui::band_left_gesture_for_test().expect("the band's left drag");
     gesture.emit_by_name::<()>("drag-begin", &[&at.0, &at.1]);
@@ -122,7 +113,7 @@ fn session_tree() -> Tree {
 }
 
 fn round(app: &adw::Application) {
-    // --- (1) a press that does not travel is a click: the form, nothing moved -------------------------------------
+    // (1) A press that does not travel is a click: the form, nothing moved.
     let window = page(app, &cut_with_zoom(None));
     let at = middle(&window);
     drag(at, &[2.0]);
@@ -138,7 +129,7 @@ fn round(app: &adw::Application) {
     assert_eq!(cut_now().fx, cut_with_zoom(None).fx, "and wrote nothing");
     common::click(&window, "cut-form-close");
 
-    // --- (2) a drag on the middle slides the effect with the hand ----------------------------------------------------
+    // (2) A drag on the middle slides the effect with the hand.
     let window = page(app, &cut_with_zoom(None));
     let pps = ui::cut_view::band_scene_for().pps;
     drag(middle(&window), &[3.0 * pps, 6.0 * pps]);
@@ -163,7 +154,7 @@ fn round(app: &adw::Application) {
         "the release wrote the moved second to cut.json"
     );
 
-    // --- (3) a slid effect snaps to a scene end within 8 px ---------------------------------------------------------
+    // (3) A slid effect snaps to a scene end within 8 px.
     let window = page(app, &cut_with_zoom(Some(24.0)));
     let pps = ui::cut_view::band_scene_for().pps;
     // The start lands 4 px short of the scene end at 24 s: inside the reach, so it lands ON it.
@@ -174,7 +165,7 @@ fn round(app: &adw::Application) {
         "the effect's start snapped onto the scene end"
     );
 
-    // --- (4) many ticks of one drag are one ↶ -----------------------------------------------------------------------
+    // (4) Many ticks of one drag are one ↶.
     let window = page(app, &cut_with_zoom(None));
     let pps = ui::cut_view::band_scene_for().pps;
     let steps: Vec<f64> = (1..=8).map(|tick| tick as f64 * pps).collect();
@@ -188,7 +179,7 @@ fn round(app: &adw::Application) {
     settle();
     assert_eq!(cut_now().fx[0].t, 20.0, "one ↶ took all eight ticks back");
 
-    // --- (5) the round ✕ at the bar's right end ---------------------------------------------------------------------
+    // (5) The round ✕ at the bar's right end.
     let window = page(app, &cut_with_zoom(None));
     let bar = placed(&window, |mark| matches!(mark, Mark::Bar(0)));
     let cross = placed(&window, |mark| matches!(mark, Mark::EffectCross(0)));

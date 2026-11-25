@@ -1,10 +1,4 @@
-//! §06-effects#9-where-recordings-overlap — `spec/06-effects.md` §9, one test per row of its table plus one per
-//! MUST-agree bullet.
-//!
-//! Everything here is plain data: no widget is built and no display is needed, because `rust/src/ui/window.rs` still
-//! renders only Prepare. Where §9 names a number or a sentence that another module already owns — the dip, the zoom's
-//! height, the audio order, whose frame `source` means — the assertion reads the owner rather than repeating a literal,
-//! so this file fails when an owner drifts and not when a literal was retyped.
+//! §06-effects §9 where recordings overlap: one test per row of its table and per MUST-agree bullet.
 
 use naivepost::cut::{Fx, Seg};
 use naivepost::cut_effects_pass::{self as pass, Call};
@@ -16,9 +10,6 @@ use naivepost::fx_record::{self};
 use naivepost::render_fx;
 use naivepost::tools::clips::Clips;
 
-// --- helpers ---------------------------------------------------------------------------------------------------------
-
-/// A footage scene of row `row` from `s` to `e`.
 fn scene(row: i32, s: f64, e: f64) -> Seg {
     Seg {
         s,
@@ -28,7 +19,7 @@ fn scene(row: i32, s: f64, e: f64) -> Seg {
     }
 }
 
-/// A spliced insert — its own picture, and no footage for an effect to sit on.
+/// A spliced insert: its own picture, no footage for an effect to sit on.
 fn card() -> Seg {
     Seg {
         s: 0.0,
@@ -63,12 +54,8 @@ fn speed(t: f64, dur: f64, rate: f64, snd: &str) -> Fx {
     }
 }
 
-/// §06-effects#7-rules — a placed zoom ends where the camera changes, and the person is told:
-/// [`overlap::trim_at_lens_switch`] shortens the band to the switch and the sentence is
-/// [`overlap::lens_switch`]'s.
 #[test]
 fn sec_06_effects_7_rules_s_lens_switch_ends_a_zoom_and_says_so() {
-    // Framed on row 1, crossing into row 0 at 10 s: the band stops at the splice.
     let framed = zoom(2.0, 8.0, 1);
     let crossed = [scene(1, 0.0, 10.0), scene(0, 10.0, 20.0)];
     assert_eq!(
@@ -83,15 +70,13 @@ fn sec_06_effects_7_rules_s_lens_switch_ends_a_zoom_and_says_so() {
         )
     );
 
-    // One camera the whole way: nothing ends the band, so nothing is trimmed.
     let single = [scene(1, 0.0, 30.0)];
     assert_eq!(
         overlap::trim_at_lens_switch(&zoom(2.0, 8.0, 1), &single),
         None
     );
 
-    // A crossing band that would be left under P.eng.effectMinSurvivingSeconds keeps its
-    // length instead of becoming a sliver nobody asked for.
+    // A crossing band that would be left under P.eng.effectMinSurvivingSeconds keeps its length.
     let tight = [scene(1, 0.0, 10.0), scene(0, 10.0, 20.0)];
     assert_eq!(
         overlap::trim_at_lens_switch(&zoom(9.5, 4.0, 1), &tight),
@@ -100,17 +85,9 @@ fn sec_06_effects_7_rules_s_lens_switch_ends_a_zoom_and_says_so() {
     );
 }
 
-// --- row 1: zoom ----------------------------------------------------------------------------------------------------
-
-// --- row 1, the lens-switch half ------------------------------------------------------------------------------------
-
-/// §06-effects#9-where-recordings-overlap — `A lens switch under a zoom says so: "the zoom at m:ss was framed on
-/// camera N — it no longer applies here". A zoom does not cross into a clip from another camera.`
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s2_a_lens_switch_under_a_zoom_is_said_and_the_zoom_stops(
 ) {
-    // The second is read off the same clock every other sentence about an effect quotes, so the minute spelling is
-    // not this file's to guess.
     assert_eq!(cut_hear::scene_clock(65.0), "1:05");
     let said = overlap::lens_switch(65.0, 2);
     assert_eq!(
@@ -120,10 +97,9 @@ fn sec_06_effects_9_where_recordings_overlap_s2_a_lens_switch_under_a_zoom_is_sa
             cut_hear::scene_clock(65.0)
         )
     );
-    // §9 writes that sentence with an em dash, and the log line is compared by people reading a transcript.
+    // §9 writes the sentence with an em dash.
     assert!(said.contains('\u{2014}'), "{said}");
 
-    // And the zoom stops where the camera changes rather than jumping across it.
     let framed = zoom(0.0, 5.0, 1);
     assert!(
         overlap::zoom_stops_at_the_cut(&framed, 1, 0),
@@ -133,7 +109,7 @@ fn sec_06_effects_9_where_recordings_overlap_s2_a_lens_switch_under_a_zoom_is_sa
         !overlap::zoom_stops_at_the_cut(&framed, 1, 1),
         "the same row is not a lens switch"
     );
-    // Nothing else is stopped: text is composed after the camera, so it has no camera to lose.
+    // Text is composed after the camera, so it has no camera to lose.
     assert!(!overlap::zoom_stops_at_the_cut(
         &kind("text", 0.0, 5.0),
         1,
@@ -141,39 +117,30 @@ fn sec_06_effects_9_where_recordings_overlap_s2_a_lens_switch_under_a_zoom_is_sa
     ));
 }
 
-// --- row 2: stop (rate 0) -------------------------------------------------------------------------------------------
-
-/// §06-effects#9-where-recordings-overlap — `A stop at a dropped second SHOULD be refused when placed`.
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s3_a_stop_at_a_dropped_second_is_refused_where_it_is_placed(
 ) {
-    // Inside footage, on the first row: held.
     assert_eq!(overlap::place_stop(5.0, &[scene(0, 0.0, 10.0)]), Ok(()));
 
-    // Over a card only: a card brings its own picture, and there is no frame of the recording to freeze on it.
+    // A card brings its own picture: no recording frame to freeze on it.
     let refused = overlap::place_stop(2.0, &[card()]);
     assert!(refused.is_err());
     let reason = refused.unwrap_err();
     assert!(reason.contains(&cut_hear::scene_clock(2.0)), "{reason}");
     assert!(reason.contains("nothing can be held on it"), "{reason}");
 
-    // In the hole between two scenes: nothing is playing at 15 s, so nothing can stand still there either.
     let dropped = overlap::place_stop(15.0, &[scene(0, 0.0, 10.0), scene(0, 20.0, 30.0)]);
     assert!(dropped.is_err());
     assert!(dropped.unwrap_err().contains(&cut_hear::scene_clock(15.0)));
 
-    // The same second on the SECOND camera is fine: §9 resolves a stop's frame from the lens of the scene holding t,
-    // so which row it comes from is not the question — the cut keeping the second is.
+    // The second camera is fine: a stop's frame comes from the lens of the scene holding t.
     assert_eq!(overlap::place_stop(5.0, &[scene(1, 0.0, 10.0)]), Ok(()));
 
-    // A stop is a speed whose rate is 0 (§06#1's table has no stop kind), which is why this row speaks of a rate.
+    // A stop is a speed whose rate is 0 (§06 §1 has no stop kind).
     let stopped = speed(5.0, 2.0, 0.0, "");
     assert!(fx_record::is_stop(&stopped));
 }
 
-// --- row 3: speed, sound "" or pitch --------------------------------------------------------------------------------
-
-/// §06-effects#9-where-recordings-overlap — `Keep. The preview MUST play "pitch" as the render does, or say it cannot.`
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s4_pitch_is_previewed_as_the_render_plays_it() {
     assert!(
@@ -182,25 +149,20 @@ fn sec_06_effects_9_where_recordings_overlap_s4_pitch_is_previewed_as_the_render
     );
     assert!(overlap::preview_plays_pitch_as_render("pitch"));
 
-    // `mute` is not a pitch question, and §9 settles it the other way round: the render joins the preview.
+    // `mute` is the other way round: the render joins the preview.
     assert!(!overlap::preview_plays_pitch_as_render("mute"));
-    // One expression over the bed — not one hush per camera, which is what silences every lane at once.
+    // One expression over the bed, not one hush per camera.
     assert_eq!(
         render_fx::mute_expr(&[(2.0, 4.0)]),
         "volume=0:enable='between(t\\,2\\,4)'"
     );
     assert!(fx_lane::mute_silences_the_preview("mute"));
 
-    // And this row needs no notice at all: the preview owes it an honest copy, not a warning.
     for snd in ["", "pitch", "mute"] {
         assert_eq!(overlap::says_render_only(snd), None, "{snd}");
     }
 }
 
-// --- row 4: speed, sound own or scene -------------------------------------------------------------------------------
-
-/// §06-effects#9-where-recordings-overlap — `Keep. The preview plays sound at picture speed here; it SHOULD say
-/// "sound at 1× in the render only".`
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s5_own_and_scene_say_the_render_only() {
     for snd in ["own", "scene"] {
@@ -211,7 +173,6 @@ fn sec_06_effects_9_where_recordings_overlap_s5_own_and_scene_say_the_render_onl
         );
     }
 
-    // The sentence and the preview's limit are the same split, read from the owner rather than hard-coded here.
     for snd in ["", "pitch", "mute"] {
         assert!(fx_lane::previewable_sound(snd), "{snd} is playable");
     }
@@ -219,8 +180,6 @@ fn sec_06_effects_9_where_recordings_overlap_s5_own_and_scene_say_the_render_onl
         assert!(!fx_lane::previewable_sound(snd), "{snd} needs two clocks");
     }
 
-    // The dip where that sound rejoins the picture is one owner's number, whole; §9's `0.15 s dip` and the half this
-    // side of the splice come from the same constant.
     assert_eq!(fx_lane::SOUND_DIP_SECONDS, 0.15); // P.eng.soundDipSeconds
     assert_eq!(
         effect_details::dip_each_side(),
@@ -228,14 +187,9 @@ fn sec_06_effects_9_where_recordings_overlap_s5_own_and_scene_say_the_render_onl
     );
 }
 
-// --- row 5: speed mute, and stop ------------------------------------------------------------------------------------
-
-/// §06-effects#9-where-recordings-overlap — `MUST: silence the whole bed, as the preview does` (the render ran its
-/// hush before the lanes were mixed in, so separate recordings and extra tracks stayed audible).
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s6_a_mute_or_a_stop_silences_the_whole_bed() {
-    // Two spans, one enable expression: a bed is silenced, so joining them inside it is what reaches every lane at
-    // once instead of hushing one camera's sound and leaving the rest running.
+    // Two spans, one enable expression: the whole bed, every lane at once.
     let expr = render_fx::mute_expr(&[(2.0, 4.0), (7.0, 9.0)]);
     assert_eq!(
         expr,
@@ -250,23 +204,14 @@ fn sec_06_effects_9_where_recordings_overlap_s6_a_mute_or_a_stop_silences_the_wh
         )
     );
 
-    // Preview and render agree on what `mute` does to the sound the person hears.
     assert!(fx_lane::mute_silences_the_preview("mute"));
     assert!(!fx_lane::mute_silences_the_preview(""));
 }
 
-// --- row 6: volume ---------------------------------------------------------------------------------------------------
-
-// --- row 7: text / svg, and row 8: label -----------------------------------------------------------------------------
-
-// --- the two MUST-agree bullets ---------------------------------------------------------------------------------------
-
-/// §06-effects#9-where-recordings-overlap — `While an effect form is open, the preview MUST show the lens camera`, and
-/// `With cameras of different shapes, both MUST use the first footage clip's frame`.
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s9_preview_and_render_agree_on_the_camera_and_on_the_frame(
 ) {
-    // A form open shows the lens, not the watched row: a zoom framed on the lens cannot be judged on another camera.
+    // A form open shows the lens, not the watched row.
     assert_eq!(overlap::preview_camera(true, Some(2), 0), 0);
     assert_eq!(
         overlap::preview_camera(false, Some(2), 0),
@@ -279,8 +224,7 @@ fn sec_06_effects_9_where_recordings_overlap_s9_preview_and_render_agree_on_the_
         "and nothing watched yet is the lens"
     );
 
-    // The output frame under aspect "source" is the first footage clip's shape, and the camera currently playing
-    // never reaches the box at all.
+    // Aspect "source" is the first footage clip's shape, never the camera playing.
     let (first, playing) = ((1920, 1080), (1080, 1920));
     assert_eq!(
         render_fx::frame_box("source", first.0, first.1),
@@ -292,11 +236,6 @@ fn sec_06_effects_9_where_recordings_overlap_s9_preview_and_render_agree_on_the_
     );
 }
 
-// --- the model passes -------------------------------------------------------------------------------------------------
-
-/// §06-effects#9-where-recordings-overlap — `The model passes know nothing of cameras and lanes: suggested scenes all
-/// take row 0, suggested zooms are always centred at height 0.6 … so a proposed volume hits the whole bed. With more
-/// than one camera row or lane the cut brief names the rows and lanes`.
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s10_the_model_passes_know_no_cameras_or_lanes() {
     assert_eq!(overlap::SUGGESTED_ROW, 0);
@@ -309,8 +248,7 @@ fn sec_06_effects_9_where_recordings_overlap_s10_the_model_passes_know_no_camera
     );
     assert_eq!(pass::ZOOM_HEIGHT, 0.6); // effects.proposedZoomHeight
 
-    // A suggestion placed the way F3.11 places one: no row named, so it lands on the first; and its volume carries no
-    // lane, which is what makes it a gain on the whole bed.
+    // No row named lands on the first; a volume with no lane is a gain on the whole bed.
     let clips = Clips::new(&[(1, 0.0, 10.0), (2, 10.0, 10.0)]);
     let suggested_zoom = pass::place(
         &clips,

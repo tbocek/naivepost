@@ -1,5 +1,5 @@
 //! §06 §9 Zoom, over inserts: none. A zoom framed on a camera is not drawn over an insert laid over that camera's
-//! footage, whose picture is its file. First rewrite: only a spliced card was left alone.
+//! footage.
 
 use naivepost::cut::{Fx, Seg};
 use naivepost::effect_overlap::acts_on_scene;

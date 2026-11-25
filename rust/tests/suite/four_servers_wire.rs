@@ -1,15 +1,5 @@
-//! §02-services#1-the-servers, over the wire.
-//!
-//! `tests/suite/four_servers.rs` pins the table a request is built from and opens no socket. These
-//! tests open one: a fake server on a loopback port answers in raw HTTP, the settings file points
-//! at it, and [`naivepost::server_leg`] dials it exactly as it dials a real audio.cpp or sd.cpp.
-//! The seam is the URL — the same one a user types into the Settings box — so nothing here injects
-//! a canned reply where the program would telephone; what comes back travelled through a socket, was
-//! parsed by the client, and left its timed row in `requests.tsv`.
-//!
-//! The fake server reports what it SAW (method, path, headers) back through a channel rather than
-//! asserting from the client's own claim: an assertion about bytes on the wire has to come from the
-//! other end of them.
+//! §02-services#1-the-servers over the wire: a loopback fake answers raw HTTP and reports what it saw, and
+//! [`naivepost::server_leg`] dials it as it dials a real server.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -34,7 +24,6 @@ fn project_dir(tag: &str) -> PathBuf {
     root
 }
 
-/// The endpoint a test points at the fake server: the shape `services::*_endpoint` returns.
 fn endpoint_at(url: &str, key: &str) -> Endpoint {
     Endpoint {
         url: services::server_url(url).expect("a loopback URL parses"),
@@ -46,7 +35,6 @@ fn never() -> bool {
     false
 }
 
-/// S15: a real request goes out over a socket, is answered, is timed, and leaves its row behind.
 #[test]
 fn sec_02_services_1_the_four_servers_s15_a_real_request_over_the_wire_is_timed_and_recorded() {
     // A working directory of its own: the app keeps `session.naivepost` there, and test files run side by side.
@@ -54,8 +42,7 @@ fn sec_02_services_1_the_four_servers_s15_a_real_request_over_the_wire_is_timed_
     let server = Fake::start(vec![r#"{"data":[{"id":"gpt-test"}]}"#]);
     let tree = Tree::new(project_dir("s15")).expect("a project folder");
     let endpoint = endpoint_at(&server.url(), "");
-    // The body's byte count is a column the CALLER fills: `finish_row` copies it from the base row
-    // rather than measuring the wire, so a request that sent something says how much.
+    // The body's byte count is the caller's: `finish_row` copies it from the base row, not from the wire.
     let mut base = server_leg::base_row(Server::Llm, "gpt-test", "chat", "", "settings", "");
     let payload = r#"{"model":"gpt-test"}"#;
     base.sent_bytes = Some(payload.len() as i64);
@@ -73,7 +60,7 @@ fn sec_02_services_1_the_four_servers_s15_a_real_request_over_the_wire_is_timed_
     );
     let reply = result.expect("the fake server answered over the wire");
 
-    // What the SERVER saw, reported back from its own thread — not the client's own claim.
+    // What the server saw, from its own thread, not the client's claim.
     let seen = server.next_seen();
     assert_eq!(seen.method, "POST", "the chat kind posts");
     assert_eq!(
@@ -85,13 +72,12 @@ fn sec_02_services_1_the_four_servers_s15_a_real_request_over_the_wire_is_timed_
         "the body arrived as sent, unframed"
     );
 
-    // The reply came off the socket and parses.
     assert_eq!(reply.status, 200);
     let parsed: serde_json::Value =
         serde_json::from_str(&reply.body).expect("the reply body is JSON the server wrote");
     assert_eq!(parsed["data"][0]["id"], "gpt-test");
 
-    // And the row was written BEFORE the body was used, so it is already on disk here.
+    // The row is written before the body is used, so it is already on disk.
     let rows = requests::read(&tree).expect("requests.tsv reads back");
     assert_eq!(rows.len(), 1, "one request, one row");
     let written = &rows[0];
@@ -122,14 +108,12 @@ fn sec_02_services_1_the_four_servers_s15_a_real_request_over_the_wire_is_timed_
     );
 }
 
-/// S16: nothing listening gives an error naming the server and the address — and still leaves its row.
 #[test]
 fn sec_02_services_1_the_four_servers_s16_a_down_server_gives_an_error_and_still_leaves_its_row() {
     crate::common::pin_private_cwd();
     let held = Fake::silent();
     let dead = held.port();
-    // `held` keeps this port number off the market for the whole test; the address dialled is the loopback
-    // beside it, which nothing in the suite can bind while it is held.
+    // `held` keeps this port taken; the address dialled is the loopback beside it, which nothing can bind meanwhile.
     let url = format!("http://127.0.0.2:{dead}");
     let tree = Tree::new(project_dir("s16")).expect("a project folder");
     let endpoint = endpoint_at(&url, "");
@@ -153,7 +137,6 @@ fn sec_02_services_1_the_four_servers_s16_a_down_server_gives_an_error_and_still
             reply.status
         ),
     };
-    // Named: which server, and which address was tried.
     assert!(
         reason.contains("audio.cpp"),
         "the error must say which of the four servers failed: {reason}"
@@ -167,8 +150,6 @@ fn sec_02_services_1_the_four_servers_s16_a_down_server_gives_an_error_and_still
         "the reason quotes the URL that was actually dialled: {reason}"
     );
 
-    // §09 §10: the line is written before the reply is used, so a step that fails still leaves
-    // its request behind. This is the whole point of writing it early.
     let rows = requests::read(&tree).expect("requests.tsv exists even after a failed call");
     assert_eq!(rows.len(), 1, "the failed request is still recorded");
     assert!(
@@ -178,10 +159,7 @@ fn sec_02_services_1_the_four_servers_s16_a_down_server_gives_an_error_and_still
     );
 }
 
-/// S17: the upload leg sends a raw body with `X-Audiocpp-Filename`, not a multipart envelope, and the body is the
-/// file's own bytes: a real WAV, whose header holds bytes no UTF-8 text can carry. The first rewrite sent a lossy
-/// text copy, and audio.cpp answered 500 "invalid WAV RIFF header" to a chunk 1.9 times its size; this test
-/// had uploaded ASCII and never saw it.
+/// The upload leg sends a raw body with `X-Audiocpp-Filename`, not multipart: the file's own bytes, a real WAV.
 #[test]
 fn sec_02_services_1_the_four_servers_s17_the_upload_leg_sends_the_filename_header() {
     crate::common::pin_private_cwd();
@@ -232,8 +210,7 @@ fn sec_02_services_1_the_four_servers_s17_the_upload_leg_sends_the_filename_head
     );
 }
 
-/// S28: a JSON body says it is JSON. A FastAPI proxy in front of a model answered 400 "Input should be a valid
-/// dictionary" to a chat body sent with no content type, which the llama.cpp router had read without complaint.
+/// A JSON body says it is JSON: a FastAPI proxy refuses a chat body with no content type (400).
 #[test]
 fn sec_02_services_1_the_four_servers_s28_a_json_body_is_sent_as_application_json() {
     crate::common::pin_private_cwd();
@@ -277,7 +254,6 @@ fn sec_02_services_1_the_four_servers_s28_a_json_body_is_sent_as_application_jso
 #[test]
 fn sec_02_services_1_the_four_servers_s18_the_unload_leg_is_bounded_at_twenty_seconds() {
     crate::common::pin_private_cwd();
-    // The rule first, straight from the table this round obeys.
     assert_eq!(
         services::timeout_for(Kind::UnloadAll),
         Some(services::UNLOAD_TIMEOUT),
@@ -292,11 +268,7 @@ fn sec_02_services_1_the_four_servers_s18_the_unload_leg_is_bounded_at_twenty_se
         );
     }
 
-    // And the ceiling really bites: a server that answers after it makes the call return within a
-    // small margin rather than hanging until the reply arrives.
-    // The reply is deliberately set FAR past the ceiling (26 s against a 20 s bound), not just over
-    // it: at 20.5 s a loaded parallel run can answer inside the client's own timeout and the test
-    // reads a success where the rule says a timeout. 26 s cannot be mistaken for on time.
+    // The reply comes far past the ceiling (26 s against 20 s) so a loaded run cannot read it as on time.
     let server = Fake::start(vec![
         Reply::ok(r#"{"unloaded":true}"#).after(Duration::from_secs(26))
     ]);
@@ -316,7 +288,6 @@ fn sec_02_services_1_the_four_servers_s18_the_unload_leg_is_bounded_at_twenty_se
         &never,
     );
     let elapsed = started.elapsed();
-    // Bounded: it gave up on its own schedule instead of waiting for the 20.5 s reply.
     assert!(
         elapsed < Duration::from_secs(30),
         "the unload returned in {elapsed:?}, well inside the ceiling plus slack"
@@ -326,7 +297,6 @@ fn sec_02_services_1_the_four_servers_s18_the_unload_leg_is_bounded_at_twenty_se
         "a reply that arrives after the ceiling is not a success: {:?}",
         result.map(|reply| reply.status)
     );
-    // Best-effort means the row says so rather than the run dying: still recorded.
     let rows = requests::read(&tree).expect("the timed-out housekeeping is still logged");
     assert_eq!(rows.len(), 1);
     assert!(
@@ -336,7 +306,6 @@ fn sec_02_services_1_the_four_servers_s18_the_unload_leg_is_bounded_at_twenty_se
     );
 }
 
-/// S19: every sd.cpp path is reachable — capabilities, submit, poll, cancel — in that order.
 #[test]
 fn sec_02_services_1_the_four_servers_s19_a_sdcpp_job_submit_poll_and_cancel_are_all_reachable() {
     crate::common::pin_private_cwd();
@@ -359,8 +328,7 @@ fn sec_02_services_1_the_four_servers_s19_a_sdcpp_job_submit_poll_and_cancel_are
         } else {
             None
         };
-        // The job id travels as an argument, not baked into the endpoint: `send_named` builds the
-        // URL as `endpoint.url + kind.path(job)`, so the path stays built in one place (§1's table).
+        // The job id is an argument: `send_named` builds `endpoint.url + kind.path(job)`, one place for the path.
         let endpoint = Endpoint {
             url: server.url(),
             key: String::new(),
@@ -382,7 +350,6 @@ fn sec_02_services_1_the_four_servers_s19_a_sdcpp_job_submit_poll_and_cancel_are
         assert_eq!(seen.path, want_path, "{label} hit the wrong path");
     }
 
-    // All four left their rows, in order, under the image service.
     let rows = requests::read(&tree).expect("requests.tsv");
     assert!(
         rows.iter().all(|row| row.service == Service::Image),
@@ -390,28 +357,15 @@ fn sec_02_services_1_the_four_servers_s19_a_sdcpp_job_submit_poll_and_cancel_are
     );
 }
 
-// S20 lives in `four_servers_widget.rs`: a Test button press is a user action and needs a GTK
-// main loop, which this binary does not run.
-
-/// S24: the live provider composes rather than overrides — a key it has no live route for keeps answering
-/// from the injected fallback, so a test's canned answer can never be replaced by a wire trip.
-///
-/// §5 grew the dialled set to EVERY Test row (the LLM's two completions, the four audio.cpp model ids,
-/// the aligner, both endpoints and sd.cpp), and §9 put "Fetch models" on the wire too — `GET /v1/models`,
-/// fifteen seconds, is what fills the dropdown. So delegation now survives only for `use-model`: adopting
-/// an id copies text between widgets and dials nothing. That is what part (b) pins. Part (a) pins the other
-/// half of the same fact — a dialled key must not leak to the fallback, which is what an earlier shape of
-/// this file asserted in reverse (`ffmpeg`/`firefox` are left alone here on purpose: each runs a real
-/// subprocess, and their verdicts belong to `details_confirmed_probes.rs` s6 and s7).
+/// The live provider composes: a dialled key never leaks to the fallback, and only `use-model` (which dials
+/// nothing) still answers from it.
 #[test]
 fn sec_02_services_1_the_four_servers_s24_a_live_provider_delegates_the_rows_it_does_not_dial() {
     crate::common::pin_private_cwd();
     let canned: Provider = std::sync::Arc::new(|key, typed| Ok(format!("canned {key}={typed}")));
     let provider = settings_probe::live_over(canned);
 
-    // A dialled key answers from the wire or not at all, never from the injected provider. The address is
-    // port 1 on loopback: nothing listens there, so the attempt fails on a refused connection immediately
-    // instead of waiting out a DNS lookup or a request timeout.
+    // Port 1 on loopback: nothing listens, so the attempt is refused at once instead of waiting out a timeout.
     for key in [
         "llm",
         "llm-vision",
@@ -429,8 +383,6 @@ fn sec_02_services_1_the_four_servers_s24_a_live_provider_delegates_the_rows_it_
             "{key} is a dialled row, so its answer must come from the leg, not the fallback: {answer:?}"
         );
     }
-    // §9's list job rides the same leg, so it must not leak to the fallback either: Fetch models is only
-    // worth a press if `GET /v1/models` actually goes out.
     let listed = provider(naivepost::ui::settings::FETCH_KEY, "http://127.0.0.1:1");
     assert!(
         !listed
@@ -439,10 +391,7 @@ fn sec_02_services_1_the_four_servers_s24_a_live_provider_delegates_the_rows_it_
         "Fetch models dials the server, so its answer cannot come from the fallback: {listed:?}"
     );
 
-    // The composition rule §5 did not remove: a key with no live route answers from the fallback verbatim,
-    // typed value kept. `use-model` goes through the same provider as the rows because it reports through
-    // the same badge and log (§5's mirroring rule), and copying an id from the dropdown into Model is not a
-    // probe: "Fetch models" asks the server, Use moves text.
+    // `use-model` copies text between widgets and is no probe, so it answers from the fallback verbatim.
     assert_eq!(
         provider("use-model", "qwen3-test"),
         Ok("canned use-model=qwen3-test".to_string()),
@@ -450,13 +399,7 @@ fn sec_02_services_1_the_four_servers_s24_a_live_provider_delegates_the_rows_it_
     );
 }
 
-/// S25: with nothing else wired, a key the live provider has no route for says out loud that nobody
-/// connected it, rather than showing a ✓ nobody probed for.
-///
-/// Every Test row and "Fetch models" are on the live route since §5 and §9, so `use-model` is the shortest
-/// honest way to reach [`crate::ui::settings::no_probe`]'s sentence through the provider a session really
-/// installs. The binary rows would not do: each runs a subprocess, and ffmpeg is installed in this image
-/// (the pipeline needs it), so an installed one legitimately passes instead of refusing.
+/// `use-model` is the one key with no live route, so it reaches [`crate::ui::settings::no_probe`]'s sentence.
 #[test]
 fn sec_02_services_1_the_four_servers_s25_the_default_live_fallback_says_nothing_is_wired() {
     crate::common::pin_private_cwd();

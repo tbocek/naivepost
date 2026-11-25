@@ -1,17 +1,5 @@
-// F3.8 Hold, move, resize, edit, remove — the wire: a press on a band of the effects lane reaches every rule
-// in `naivepost::fx_band` through real widgets, and each answer lands on the cut, the status line and the
-// buttons rather than staying inside a callback.
-//
-// `rust/tests/suite/cut_band_hold.rs` proves the rules themselves (and that `fx_band` delegates instead of
-// re-deriving); this file proves the Cut page can actually reach them. The bars and their round ✕ are on the band's
-// effects lane (2026-11-20: the strip of bars under the preview is gone). Before F3.8 there was no ✕ in a bar,
-// no band press at all, and ⌦ could not remove an effect someone was holding.
-//
-// One application, one `connect_activate`, exactly one `Application::run`: `g_application_run` refuses a
-// second claimant of the default main context, so all eleven checks live inside that single activate and each
-// drops its window before the next is built. cwd is pinned to our own temp root BEFORE the run because the
-// presses resolve the project through `startup::session_dir(current_dir())`. No sleeps: `settle()` pumps the
-// glib context instead.
+//! F3.8 Hold, move, resize, edit, remove through real widgets: a press on an effects-lane band reaches
+//! `naivepost::fx_band` and lands on the cut, the status line and the buttons. One `Application::run`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -46,8 +34,7 @@ fn click(window: &adw::ApplicationWindow, name: &str) {
     settle();
 }
 
-/// The wide record: 10 s at 4 px/s is 40 px, past BOTH `fx_band::KILL_MIN_PX` (32) and `GRIP_MIN_PX` (30).
-/// Its box fractions are set so S4's live-vs-snapshot comparison has four real numbers to disagree about.
+/// 40 px at 4 px/s, past `KILL_MIN_PX` (32) and `GRIP_MIN_PX` (30); four real box fractions for S4 to compare.
 fn wide_zoom(t: f64) -> Fx {
     Fx {
         kind: "zoom".to_string(),
@@ -72,7 +59,6 @@ fn narrow_label(t: f64) -> Fx {
     }
 }
 
-/// The two-record tape these checks work on: index 0 wide, index 1 narrow.
 fn two_records() -> Cut {
     let mut cut_ = Cut::default();
     cut_.fx.push(wide_zoom(20.0));
@@ -80,7 +66,6 @@ fn two_records() -> Cut {
     cut_
 }
 
-/// The width of record `index`'s bar on the band, if it is drawn as a bar.
 fn bar_width(window: &adw::ApplicationWindow, index: usize) -> Option<f64> {
     common::band_mark(
         window,
@@ -90,7 +75,6 @@ fn bar_width(window: &adw::ApplicationWindow, index: usize) -> Option<f64> {
     .map(|(_, _, w, _)| w)
 }
 
-/// Whether record `index`'s bar carries its round ✕ on the band.
 fn has_cross(window: &adw::ApplicationWindow, index: usize) -> bool {
     common::band_mark(
         window,
@@ -99,7 +83,7 @@ fn has_cross(window: &adw::ApplicationWindow, index: usize) -> bool {
     .is_some()
 }
 
-/// Put the red line where a band starts and say out loud that a line exists, so Insert believes it too.
+/// Puts the red line where a band starts and says a line exists, so Insert believes it too.
 fn place_line_at(window: &adw::ApplicationWindow, t: f64) {
     ui::note_place(true);
     ui::set_line_position(window, LinePos { t });
@@ -120,8 +104,7 @@ fn pick_up_bar_zero(window: &adw::ApplicationWindow) {
     settle();
 }
 
-/// Fire a key through a controller the way the toolkit does: emit its own `key-pressed` signal, which is
-/// what GTK's event delivery runs (`cut_line_place_step_widgets.rs` fires keys the same way).
+/// Emits the controller's own `key-pressed`, which is what GTK's event delivery runs.
 fn fire_key(controller: &gtk::EventControllerKey, key: gtk::gdk::Key) {
     let _ = controller.emit_by_name::<bool>(
         "key-pressed",
@@ -130,15 +113,12 @@ fn fire_key(controller: &gtk::EventControllerKey, key: gtk::gdk::Key) {
     settle();
 }
 
-/// This window's ⌦ controller, so a test can fire a real Delete through it. `None` on a page that drew none.
 fn delete_controller() -> gtk::EventControllerKey {
     ui::delete_key_controller().expect("the Cut page wired its delete keys")
 }
 
-// --- the round ----------------------------------------------------------------------------------------
-
 fn band_hold_round(app: &adw::Application) {
-    // --- (1) S1: a click on a bar opens THE FORM OF THAT KIND ------------------------------------
+    // (1) S1: a click on a bar opens the form of that kind.
     let seeded = two_records();
     let window = cut_page(app, &seeded);
     let clicked = ui::press_effect_bar(&window, 0, 20.0, 40.0, 2.0, false);
@@ -151,7 +131,6 @@ fn band_hold_round(app: &adw::Application) {
         ui::zoom_form_open().is_some(),
         "the click opened the ZOOM form: `open_effect_form` dispatched on the record's kind"
     );
-    // The other bar's click opens ITS form, not the first one again.
     let clicked_other = ui::press_effect_bar(&window, 1, 10.0, 20.0, 2.0, false);
     assert_eq!(clicked_other, Press::ClickForm);
     assert!(
@@ -162,7 +141,7 @@ fn band_hold_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (2) S1: a drag picks the band up, moves the line, relabels Insert ------------------------
+    // (2) S1: a drag picks the band up, moves the line, relabels Insert.
     let window = cut_page(app, &two_records());
     let width = ui::cut_bar_width_px(10.0);
     let answer = ui::press_effect_bar(&window, 0, width / 2.0, width, 8.0, false);
@@ -181,7 +160,7 @@ fn band_hold_round(app: &adw::Application) {
         fx_band::picked_up("Zoom"),
         "the status reads §A.9's sentence byte-exact"
     );
-    // §A.9: "Insert becomes ✎ Edit" while something is held. Read off the real button.
+    // §A.9: Insert becomes ✎ Edit while something is held.
     let insert =
         ui::line_step_button(&window, "insert-button").expect("the page has an Insert button");
     assert_eq!(
@@ -189,7 +168,6 @@ fn band_hold_round(app: &adw::Application) {
         naivepost::cut_insert::edit_verb(true),
         "the held band turned ⧉ Insert into Edit"
     );
-    // And the line landed on the band's start, which is what S1 says picking something up means.
     assert_eq!(
         ui::line_position().t,
         20.0,
@@ -199,7 +177,7 @@ fn band_hold_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (3) S1: where the hand grabbed decides grip or middle -----------------------------------
+    // (3) S1: where the hand grabbed decides grip or middle.
     let window = cut_page(app, &two_records());
     let left_edge = ui::press_effect_bar(&window, 0, 0.0, 40.0, 8.0, false);
     assert_eq!(
@@ -244,7 +222,7 @@ fn band_hold_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (4) S3: the ✕ removes the record, and ONE ↶ puts it back --------------------------------
+    // (4) S3: the ✕ removes the record, and one ↶ puts it back.
     let window = cut_page(app, &two_records());
     assert_eq!(
         ui::window_preview::newest_review_cut().fx.len(),
@@ -266,8 +244,7 @@ fn band_hold_round(app: &adw::Application) {
         ui::cut_hand::held_effect().is_none(),
         "nothing stays in hand after its record is gone"
     );
-    // The promise: the SAME undo seam F2.13's tests use. This only works because removal went through
-    // `record_edit`; a `seed_review_cut` would leave nothing to take back.
+    // Only works because removal went through `record_edit`.
     click(&window, "undo-button");
     assert_eq!(
         ui::window_preview::newest_review_cut().fx.len(),
@@ -283,7 +260,7 @@ fn band_hold_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (5) S3: a bar under 32 px offers no ✕ ---------------------------------------------------
+    // (5) S3: a bar under 32 px offers no ✕.
     let window = cut_page(app, &two_records());
     let wide = bar_width(&window, 0).expect("the zoom is a bar on the band");
     assert!(wide >= fx_band::KILL_MIN_PX, "the zoom's bar is {wide} px");
@@ -301,7 +278,7 @@ fn band_hold_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (6) S3: ⌦ with an effect held removes the EFFECT; with none it keeps deleting ------------
+    // (6) S3: ⌦ with an effect held removes the effect; with none it keeps deleting.
     let window = cut_page(app, &two_records());
     pick_up_bar_zero(&window);
     assert_eq!(
@@ -319,8 +296,7 @@ fn band_hold_round(app: &adw::Application) {
         ui::cut_hand::held_effect().is_none(),
         "and the hand is empty afterwards"
     );
-    // With NOTHING held the same key must still reach the selection-delete path: the effect count cannot
-    // drop again (there is no effect selected), so the branch that ran is the old one.
+    // With nothing held the key reaches the selection delete; the effect count cannot drop again.
     let before = ui::window_preview::newest_review_cut().fx.len();
     fire_key(&delete_controller(), gtk::gdk::Key::Delete);
     assert_eq!(
@@ -332,7 +308,7 @@ fn band_hold_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (7) S2: drag moves the whole band; an end resizes it, floored at 0.1 s ------------------
+    // (7) S2: drag moves the whole band; an end resizes it, floored at 0.1 s.
     let window = cut_page(app, &two_records());
     pick_up_bar_zero(&window);
     let pps = ui::SELECT_SURFACE_PPS;
@@ -351,9 +327,7 @@ fn band_hold_round(app: &adw::Application) {
         "an end reports 'resized'"
     );
     let resized = &ui::window_preview::newest_review_cut().fx[0];
-    // `end = false` is the LEADING end, so the start is what moves and the stop is what holds: 30 + 10 =
-    // 40 stays 40, and the band is 36 → 40. The rule lives in `fx_lane::drag_end`, clamped from the
-    // stationary end so a crossing stop cannot invert the band.
+    // `end = false` is the leading end: the start moves, the stop holds at 40 (`fx_lane::drag_end`).
     assert_eq!(resized.t, 36.0, "the dragged end moved");
     assert_eq!(
         resized.t + resized.dur,
@@ -373,7 +347,7 @@ fn band_hold_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (8) S2: the keyboard nudges a held effect UNSNAPPED -------------------------------------
+    // (8) S2: the keyboard nudges a held effect unsnapped.
     let window = cut_page(app, &two_records());
     pick_up_bar_zero(&window);
     // A mark sits 0.05 s away \u{2014} well inside the snap reach at this zoom \u{2014} and the nudge ignores it.
@@ -393,7 +367,7 @@ fn band_hold_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (9) S4: ✎ Edit re-finds the LIVE record, or says it is gone -----------------------------
+    // (9) S4: ✎ Edit re-finds the live record, or says it is gone.
     let window = cut_page(app, &two_records());
     // Prime the hold with a STALE copy of the box, then change the live record underneath it.
     let mut stale = wide_zoom(20.0);
@@ -440,7 +414,7 @@ fn band_hold_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (10) S3: Esc drops the hold and says "cancelled" ----------------------------------------
+    // (10) S3: Esc drops the hold and says "cancelled".
     let window = cut_page(app, &two_records());
     pick_up_bar_zero(&window);
     let dropped = ui::press_band_esc(&window).expect("with a hold, Esc answers");
@@ -450,8 +424,7 @@ fn band_hold_round(app: &adw::Application) {
         ui::press_band_esc(&window).is_none(),
         "with nothing held Esc is NOT claimed \u{2014} it travels on to the form/arm controllers"
     );
-    // Through the real controller too: every Esc listener on this window runs, and with no form open and no
-    // arm the band's own controller is the one left to answer (§A.9: Esc drops the hold).
+    // Through the real controller: with no form open and no arm, the band's controller answers Esc (§A.9).
     pick_up_bar_zero(&window);
     let controller = ui::band_esc_controller().expect("the page wired a band Esc controller");
     fire_key(&controller, gtk::gdk::Key::Escape);
@@ -469,7 +442,7 @@ fn band_hold_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (11) S5: the live note and the visit's one Undo entry -----------------------------------
+    // (11) S5: the live note and the visit's one Undo entry.
     let window = cut_page(app, &two_records());
     place_line_at(&window, 21.0);
     click(&window, "effect-item-volume");
@@ -482,7 +455,6 @@ fn band_hold_round(app: &adw::Application) {
         fx_band::KEPT_AS_YOU_TYPE,
         "the note the forms print IS the module's live-form sentence"
     );
-    // The visit's single entry: true once, false after, and given back by a refusal.
     assert!(
         ui::live_form_answer_is_undo(&window),
         "the first accepted answer owns the entry"
@@ -493,10 +465,7 @@ fn band_hold_round(app: &adw::Application) {
     );
     RAN_LIVE_FORM.store(true, Ordering::SeqCst);
 
-    // --- (10) S1/S3: the bar's DRAWN width is the width the thresholds measure -----------------
-    // Read off the band, so this pins the fact rather than a picture of it: F3.8 decides grips (`GRIP_MIN_PX` 30)
-    // and the ✕ (`KILL_MIN_PX` 32) against the bar's on-screen width, so that width must come from the record's
-    // own length at the band's scale (floored at `fx_lane::BAR_MIN_PX`), not a fixed number.
+    // (12) S1/S3: grips and ✕ are measured against the bar's drawn width, its length at the band's scale.
     let drawn_cut = {
         let mut c = Cut::default();
         c.fx.push(wide_zoom(5.0));
@@ -513,14 +482,12 @@ fn band_hold_round(app: &adw::Application) {
             (drawn - (dur * pps).max(naivepost::fx_lane::BAR_MIN_PX)).abs() <= 1.0,
             "bar {index} draws at its duration's width at the band's {pps} px/s: {drawn} px"
         );
-        // The ✕ follows the SAME number the bar was drawn with: present only past KILL_MIN_PX.
         assert_eq!(
             has_cross(&window, index),
             fx_band::kill_open(drawn),
             "bar {index} ({drawn} px drawn) offers a \u{2715} exactly when the kill threshold is met"
         );
-        // And the grips are read against that same drawn width: left 6 px / right 6 px are edges, the middle
-        // is a handle for moving. Below GRIP_MIN_PX nothing is an edge at all.
+        // Left 6 px / right 6 px are edges, the middle moves; below GRIP_MIN_PX nothing is an edge.
         if fx_band::grips_open(drawn) {
             assert_eq!(
                 fx_band::grab_at(0.0, drawn),

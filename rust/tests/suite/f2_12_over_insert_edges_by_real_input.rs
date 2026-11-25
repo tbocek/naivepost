@@ -1,17 +1,6 @@
-//! F2.12 S5 + F2.8 (2026-11-19) through the real pointer (`common::real_input`: xdotool on the test's X display, GTK's
-//! own event route): the user's four asks on the band.
-//!
-//! THE DATA LOSS (the user's cut, 2026-11-19: 13:31.34–13:42.2 and 13:42.2–14:44.57 of camera 1 became 13:31.34–13:34.66,
-//! the screenshot 13:39.05–13:48.97 and 14:30.33–14:44.57 — 45 s of footage gone): an insert laid OVER the footage is
-//! written as segments, and the band's trim took their outer edges as a CLIP's (`Seg::is_insert` is false for one with
-//! `s < e`). A drag of an edge inward moved the segment's own end and left the seconds it uncovered as a hole in the
-//! cut; outward it stopped at the neighbouring footage. Reproduced below on a video laid over two scenes: with the old
-//! trim the right edge dragged 3 s in drops 3 s from the cut. Now the edge RESIZES the insert — the footage it
-//! uncovers is the camera's again, the footage it covers gives way, across scene boundaries and gaps — and the cut
-//! keeps exactly its seconds.
-//!
-//! Also: the opaque still (the user's 1920 x 1080 screenshot, made here by ffmpeg as an opaque RGBA png) fills the
-//! frame as an ▨ Image bar on the effects lane, cuts no scene, spans the scene boundary, and its bar's end drags.
+//! F2.12 S5 + F2.8 through the real pointer: dragging an edge of an insert laid OVER the footage resizes it, giving
+//! back or covering footage across scene boundaries and gaps, so the cut keeps its seconds; an opaque still is a
+//! full-frame ▨ Image bar on the effects lane.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -65,7 +54,6 @@ fn project(root: &Path) -> PathBuf {
     dir
 }
 
-/// A 3 s video card with a picture of its own.
 fn sting(dir: &Path) -> PathBuf {
     let path = dir.join("assets").join("sting.mp4");
     let made = Command::new("ffmpeg")
@@ -79,7 +67,7 @@ fn sting(dir: &Path) -> PathBuf {
     path
 }
 
-/// The user's screenshot as its kind: 1920 x 1080, RGBA, every pixel opaque.
+/// A 1920 x 1080 RGBA screenshot, every pixel opaque.
 fn screenshot(dir: &Path) -> PathBuf {
     let path = dir
         .join("assets")
@@ -124,7 +112,6 @@ fn round(t: f64) -> f64 {
     (t * 10.0).round() / 10.0
 }
 
-/// The band's x for second `t`, where a press reads it back.
 fn x_of(t: f64) -> f64 {
     let scene = ui::cut_view::band_scene_for();
     ui::cut_tracks::band_x(&scene, t) - ui::cut_view::origin()
@@ -186,7 +173,6 @@ fn f2_12_an_over_insert_resizes_by_its_edges_and_no_footage_is_lost() {
         let bands = ui::cut_tracks::bands_for(naivepost::fx_lane::row_count(&cut_now().fx));
         let picture_y = bands.first_picture + bands.row_height / 2.0;
 
-        // Its outer edges are grips: the pointer says so.
         let cursor =
             |band: &gtk4::Widget| band.cursor().and_then(|c| c.name()).map(|n| n.to_string());
         real_hover(&band, x_of(25.0), picture_y);
@@ -202,8 +188,7 @@ fn f2_12_an_over_insert_resizes_by_its_edges_and_no_footage_is_lost() {
             "on its left edge"
         );
 
-        // THE DATA LOSS: the right edge dragged 3 s in. The old trim moved the piece's end and dropped 22–25 s from the
-        // cut; now the insert ends at 22 s and camera footage 22–30 s is back.
+        // The right edge dragged 3 s in: the insert ends at 22 s and camera footage 22–30 s is back.
         real_drag(&band, (x_of(25.0), picture_y), (x_of(22.0), picture_y), 1);
         let shrunk = cut_now();
         assert_eq!(
@@ -228,7 +213,7 @@ fn f2_12_an_over_insert_resizes_by_its_edges_and_no_footage_is_lost() {
             "{}",
             status(&window)
         );
-        // The left edge in too, as the user's was: 5–8 s is the camera's again.
+        // The left edge in too: 5–8 s is the camera's again.
         real_drag(&band, (x_of(5.0), picture_y), (x_of(8.0), picture_y), 1);
         let both = cut_now();
         assert_eq!(kept(&both), total, "no footage lost: {:?}", both.segs);
@@ -250,7 +235,6 @@ fn f2_12_an_over_insert_resizes_by_its_edges_and_no_footage_is_lost() {
             "it goes over sections and the gap"
         );
         assert_eq!(footage(&wide), vec![(2.0, 8.0), (40.0, 50.0)]);
-        // Its plate names it whole.
         ui::cut_view::repaint_page(&window);
         common::settle();
         let plate = marks::placed_on()
@@ -261,11 +245,10 @@ fn f2_12_an_over_insert_resizes_by_its_edges_and_no_footage_is_lost() {
             marks::tooltip_of(&ui::cut_view::band_scene_for(), &plate.mark).as_deref(),
             Some("Insert sting.mp4 00:08\u{2013}00:40 \u{2014} click to edit \u{00b7} right-click to remove")
         );
-        // One ↶ takes the whole drag back.
         common::click(&window, "undo-button");
         assert_eq!(cut_now(), both, "one ↶ per drag");
 
-        // Its end lands on a scene border within 8 px, as an effect's end does (first rewrite: it never snapped).
+        // Its end lands on a scene border within 8 px, as an effect's end does.
         real_drag(
             &band,
             (x_of(22.0), picture_y),
@@ -280,7 +263,7 @@ fn f2_12_an_over_insert_resizes_by_its_edges_and_no_footage_is_lost() {
         common::click(&window, "undo-button");
         assert_eq!(cut_now(), both);
 
-        // --- the user's opaque screenshot: a full-frame ▨ Image over a scene boundary and a gap, no scene cut ----------
+        // The opaque screenshot: a full-frame ▨ Image over a scene boundary and a gap, no scene cut.
         let before = cut_now();
         ui::note_place(true);
         ui::draw_selection(
@@ -310,8 +293,7 @@ fn f2_12_an_over_insert_resizes_by_its_edges_and_no_footage_is_lost() {
             (24.0, 14.0),
             "over the scene 22–30 s, the gap and the scene from 35 s"
         );
-        // Its bar on the band's effects lane, named as every bar is (the kind, the lane's caption of the file, its
-        // seconds); a real right-click on it takes it out, one ↶ brings it back.
+        // Its bar on the effects lane is named as every bar is; a real right-click takes it out, one ↶ brings it back.
         ui::cut_view::repaint_page(&window);
         common::settle();
         let index = now.fx.iter().position(|fx| fx.kind == "svg").unwrap();

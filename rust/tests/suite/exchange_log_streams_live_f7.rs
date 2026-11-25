@@ -1,15 +1,5 @@
-//! §7's live half, proven on the WIRE rather than on a builder: the page is written when the request goes out and
-//! then GROWS while the reply streams.
-//!
-//! The older checks in `model_exchange_log_live.rs` cover everything except the one claim this file exists for.
-//! Its stream case answers with ONE write, so that page is legitimately filed whole — it asserts exactly that.
-//! Here the fake writes its event stream in TWO flushed chunks and then STOPS until the test tells it to continue,
-//! which is the only way to look at the page while an answer is genuinely half-arrived. A recorder that files only
-//! at the end cannot pass either check below, and neither can one that opens the section but never grows it.
-//!
-//! No timing is guessed: the fake blocks on a channel between chunks and the test blocks on a channel waiting for
-//! the first word, so the mid-call read happens because the program reached that state, not because a sleep was
-//! long enough. The bounded polls are failure detectors only.
+//! §7's live half on the wire: the page is written when the request goes out, then grows while the reply streams.
+//! The fake blocks on channels between chunks, so the mid-call read needs no timing guess.
 
 use crate::common;
 use common::temp_dir_created as temp_dir;
@@ -23,13 +13,11 @@ use std::io::Write;
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// A root only this binary touches, so no other check reads these pages.
 fn tree(tag: &str) -> Tree {
     Tree::new(temp_dir(&format!("f7s-{}-{tag}", std::process::id())).join("show.naivepost"))
         .expect("a folder ending in .naivepost is a project")
 }
 
-/// The chat endpoint `fake` serves.
 fn endpoint(fake: &common::Fake) -> Endpoint {
     Endpoint {
         url: format!("{}/v1", fake.url()),
@@ -37,7 +25,6 @@ fn endpoint(fake: &common::Fake) -> Endpoint {
     }
 }
 
-/// The row every chat call carries.
 fn base(model: &str) -> Request {
     Request {
         started: String::new(),
@@ -61,8 +48,7 @@ fn base(model: &str) -> Request {
     }
 }
 
-/// A chat body in `llm_request::body`'s shape, asking for a stream — without `"stream": true` there is nothing
-/// incremental to show and §7's live section never opens (see that module's note on the switch).
+/// A chat body asking for a stream: without `"stream": true` §7's live section never opens.
 fn ask_stream(prompt: &str) -> String {
     serde_json::json!({
         "model": "qwen",
@@ -77,7 +63,6 @@ fn ask_stream(prompt: &str) -> String {
     .to_string()
 }
 
-/// One SSE `data:` line carrying `piece` as this chunk's words.
 fn sse(piece: &str) -> String {
     format!(
         "data: {}\r\n",
@@ -85,10 +70,10 @@ fn sse(piece: &str) -> String {
     )
 }
 
-/// The ONE page this run wrote, by name. Bounded: a call that produced no page must fail with a message, not hang.
+/// The one page this run wrote; bounded, so a call that produced none fails rather than hangs.
 fn only_page(dir: &std::path::Path) -> std::path::PathBuf {
     for _ in 0..400 {
-        // `read_dir` fails until the program has created `llm/`, which is exactly what the early write does.
+        // `read_dir` fails until the program has created `llm/`.
         if let Some(found) = std::fs::read_dir(dir)
             .ok()
             .and_then(|entries| entries.flatten().next())
@@ -100,8 +85,7 @@ fn only_page(dir: &std::path::Path) -> std::path::PathBuf {
     panic!("no exchange page appeared under {}", dir.display());
 }
 
-/// Read the page until it satisfies `seen`, handing back the text that did. This is the handshake, not a wait:
-/// the loop ends the moment the program writes what was asked for, and only fails after 2s of nothing happening.
+/// Reads the page until `seen` holds; fails only after 2 s of nothing.
 fn page_until(path: &std::path::Path, seen: impl Fn(&str) -> bool) -> String {
     let mut text = String::new();
     for _ in 0..200 {
@@ -114,31 +98,16 @@ fn page_until(path: &std::path::Path, seen: impl Fn(&str) -> bool) -> String {
     panic!("the page never said what §7 promises it would:\n{text}")
 }
 
-/// A fake LLM that streams its answer in two flushed chunks and holds the third until told to go on.
-///
-/// # Why it waits instead of pausing
-///
-/// The check is about a page caught mid-answer. A fixed pause makes the test read the page at a time unrelated to
-/// what the program has done; here the fake cannot write the second fragment until the test asks, so the read it
-/// forces is guaranteed to be mid-stream. Both directions are channels: `first_landed` says the first chunk is on
-/// the wire, `continue_on` releases the rest.
+/// Streams two flushed chunks and holds the third until told, so the read it forces is surely mid-stream.
 struct StalledLlm {
     fake: common::Fake,
     continue_on: mpsc::Sender<()>,
     first_landed: mpsc::Receiver<()>,
-    /// The fake keeps its socket while ANY copy of this survives. Never sent on: holding the value is the whole of
-    /// its job, and dropping it is what ends the call.
+    /// The socket stays open while any copy survives; dropping it ends the call.
     _keep_open: mpsc::Sender<()>,
 }
 
-/// A fake LLM that takes the request and then says NOTHING at all, holding the socket open until told otherwise.
-///
-/// # Why it holds rather than answering 500
-///
-/// The page's pending state only exists while the call is running, so a server that refuses immediately puts the
-/// verdict on the page before a test could look. Holding the connection is what makes "the first write is the
-/// request half" observable. `_keep_open` is the release: the acceptor keeps one receiver and the test keeps another,
-/// so the socket dies only when the test decides the answer is never coming.
+/// Takes the request and says nothing, holding the socket: the pending state only exists while the call runs.
 struct SilentLlm {
     fake: common::Fake,
     _keep_open: mpsc::Sender<()>,
@@ -150,7 +119,7 @@ impl SilentLlm {
         let (_keep_open, held) = mpsc::channel::<()>();
         let held = std::sync::Mutex::new(held);
         let fake = common::Fake::raw(move |_, mut stream| {
-            // Headers and nothing after them: no chunk ever arrives, and this holds the socket until `held` ends.
+            // Headers and nothing after them, holding the socket until `held` ends.
             let _ = stream.write_all(
                 b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n",
             );
@@ -167,8 +136,7 @@ impl SilentLlm {
 
 impl StalledLlm {
     fn stalled(first: &str, second: &str, last: &str) -> StalledLlm {
-        // One page per check: the run page is per-thread and cargo runs these two cases as threads of one process,
-        // so a check says plainly that its call starts a run of its own.
+        // The run page is per-thread and these cases run as threads of one process: each starts its own run.
         exchange_leg::reset_run_for_test();
         let (_keep_open, held) = mpsc::channel::<()>();
         let (go_tx, go_rx) = mpsc::channel::<()>();
@@ -180,7 +148,7 @@ impl StalledLlm {
         );
         let (first, second, last) = (first.to_string(), second.to_string(), last.to_string());
         let fake = common::Fake::raw(move |_, mut stream| {
-            // Chunked and content-length-free: what forces the client into many reads rather than one.
+            // Chunked, no content length: forces the client into many reads.
             let _ = stream.write_all(
             b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n",
         );
@@ -188,20 +156,17 @@ impl StalledLlm {
             let chunk = |text: &str| format!("{:x}\r\n{}\r\n", text.len(), text);
             let _ = stream.write_all(chunk(&sse(&first)).as_bytes());
             let _ = stream.flush();
-            // The first fragment is on the wire: from here the page owes §7 a growing section.
             let _ = land_tx.lock().expect("the landing").send(());
-            // And now NOTHING until the test has looked.
+            // Nothing more until the test has looked.
             let _ = go_rx.lock().expect("the go-ahead").recv();
             let _ = stream.write_all(chunk(&sse(&second)).as_bytes());
             let _ = stream.flush();
-            // `[DONE]` rides with the last word, as it does on a server that finishes when it decides it is done.
             let _ =
                 stream.write_all(chunk(&format!("{}data: [DONE]\r\n\r\n", sse(&last))).as_bytes());
             let _ = stream.flush();
             let _ = stream.write_all(b"0\r\n\r\n");
             let _ = stream.flush();
-            // Hold the connection open until the test lets go, so the client sees a finished body rather than a
-            // reset mid-read: what is being measured is WHEN words land, not whether the socket survived.
+            // Held until the test lets go, so the client sees a finished body rather than a reset mid-read.
             let _ = held.lock().expect("the hold").recv();
         });
         StalledLlm {
@@ -246,14 +211,13 @@ fn sec_09_llm_and_tools_7_exchange_log_s8_the_page_grows_while_the_reply_streams
         path.to_string_lossy().ends_with("-Narrate.html"),
         "named for its first step: {path:?}"
     );
-    // The request half is on disk before any answer: that early write is the whole point of writing early.
     let opened = std::fs::read_to_string(&path).expect("the page exists once the call went out");
     assert!(
         opened.contains("You narrate this session."),
         "the ask is on the page: {opened}"
     );
 
-    // Mid-call, with only the first fragment delivered: inside a `<pre>`, the second nowhere, no pending marker.
+    // Mid-call: only the first fragment delivered.
     fake.first_landed
         .recv_timeout(Duration::from_secs(5))
         .expect("the fake wrote its first chunk");
@@ -282,7 +246,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s8_the_page_grows_while_the_reply_streams
         "the call is not over, so no verdict line on the page:\n{mid}"
     );
 
-    // Let the answer finish, on the test's signal rather than on a timer.
     fake.continue_on
         .send(())
         .expect("the fake is still listening");
@@ -296,7 +259,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s8_the_page_grows_while_the_reply_streams
         whole.contains("Split at twelve seconds."),
         "the rewrite holds the whole reply:\n{whole}"
     );
-    // Replaced, not repeated: the fragment that grew the section appears once in the finished page.
     assert_eq!(
         whole.matches("at twelve").count(),
         1,
@@ -314,7 +276,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s8_the_page_grows_while_the_reply_streams
         whole.trim_end().ends_with("</html>"),
         "a whole document: {whole}"
     );
-    // The closed section's meta line is the OUTCOME (§7), which is what replaced `reply pending`.
     let meta = whole
         .split("<p class=\"meta\">")
         .nth(1)
@@ -330,7 +291,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s8_the_page_grows_while_the_reply_streams
         !meta.contains("is not answering"),
         "the call succeeded, so no failure wording: {meta}"
     );
-    // And the log got §7's per-call lines, send first.
     let lines = log.lock().expect("the log").clone();
     assert!(
         lines.iter().any(|line| line.contains("went to the LLM")),
@@ -349,9 +309,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s8_the_page_grows_while_the_reply_streams
 
 #[test]
 fn sec_09_llm_and_tools_7_exchange_log_s8_a_pending_section_is_on_disk_before_any_answer() {
-    // A server that takes the request and NEVER answers. Everything the page can show before an answer is what this
-    // pins: the section, the sent prompt, and `reply pending` — which together prove the first write was the
-    // request half and not the exchange. Then the socket dies, and the same page has to carry the reason.
+    // A server that takes the request and never answers: the page shows the section, the prompt, `reply pending`.
     let tree = tree("silent");
     let fake = SilentLlm::silent();
     let log: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
@@ -373,7 +331,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s8_a_pending_section_is_on_disk_before_an
         }
     });
 
-    // The request reached the server; from here the page's only possible content is the ask.
     fake.fake.next_seen();
     let path = only_page(&tree.llm_dir());
     let pending = page_until(&path, |page| {
@@ -396,7 +353,6 @@ fn sec_09_llm_and_tools_7_exchange_log_s8_a_pending_section_is_on_disk_before_an
         "and the ask itself is readable:\n{pending}"
     );
 
-    // Release the server: the read dies, so the call ends and the same page must report why it did.
     drop(fake._keep_open);
     let outcome = thread
         .join()

@@ -1,8 +1,5 @@
-//! F1.3 S5 (new): pass 1's windows are named as one recording by the speech neighbouring windows share
+//! F1.3 S5: pass 1's windows are named as one recording by the speech neighbouring windows share
 //! ([`naivepost::diarize::link`]), and only an unsure link asks pass 2 ([`naivepost::diarize::settle`]).
-//! 10-interview (2026-11-12): two men at a table for an hour; every window's turns were kept under the
-//! window's own speaker numbers beside the anchored pass's, the anchored pass heard both voices of whole windows
-//! as one, and the camera that follows the speaker showed the listener for minutes at a time.
 
 use naivepost::diarize::{self, Linked};
 use naivepost::requests::Turn;
@@ -79,8 +76,6 @@ fn f1_3_s5_windows_that_number_the_voices_differently_are_one_recording() {
     );
 }
 
-/// One of the two speaks alone through what two windows share: the other voice of the later window is the one
-/// session voice left over, not a third person.
 #[test]
 fn f1_3_s5_a_voice_the_shared_stretch_does_not_hold_is_the_one_left_over() {
     let windows = vec![(0.0, 90.0), (60.0, 150.0)];
@@ -103,8 +98,7 @@ fn f1_3_s5_a_voice_the_shared_stretch_does_not_hold_is_the_one_left_over() {
     );
 }
 
-/// Two windows that share only silence cannot be linked: a new run starts, said as unsure, and pass 2's
-/// anchored answer names the runs' voices.
+/// A new run starts, said as unsure, and pass 2's anchored answer names the runs' voices.
 #[test]
 fn f1_3_s5_windows_that_share_no_speech_are_settled_by_the_anchored_pass() {
     let windows = vec![(0.0, 90.0), (60.0, 150.0)];
@@ -139,8 +133,7 @@ fn f1_3_s5_windows_that_share_no_speech_are_settled_by_the_anchored_pass() {
     assert!(diarize::unsure_log("talk", &linked.unsure, 2).contains("1 of 2 window(s)"));
 }
 
-/// Turns written before the windows were linked are heard again once, when they name two voices or more; one
-/// voice reads the same under any numbering and is kept; the marker beside new turns ends it.
+/// One voice reads the same under any numbering and is kept; the marker beside new turns ends it.
 #[test]
 fn f1_3_s5_old_turns_with_two_voices_are_heard_again_once() {
     let dir = crate::common::temp_dir_tagged("diar-link").join("talk.naivepost");

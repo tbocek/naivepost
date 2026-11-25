@@ -1,12 +1,6 @@
-// F2.14 S3b "At most one breath at a join": "a join with an insert in it is left alone", asked of the cards of the
-// cut the suggestion lands onto, in the words arm and the model's alike.
-//
-// The cards a suggestion lands with are the cut's own (S3), so the breath rule asks those as the cut lands. First
-// rewrite: both arms asked the cards their press had read, missing one placed while the run worked.
-//
-// The sounds are made here as `tests/suite/cut_breaths.rs` makes them: speech a 150 Hz voice, a breath noise near
-// 3 kHz, 25 dB under it. One recording, the demo project's `lecture`: a sentence ending on an inhale, two seconds
-// cut out, then an inhale and the next sentence.
+// F2.14 S3b: "a join with an insert in it is left alone", asked of the cards of the cut the suggestion lands onto
+// (S3), in the words arm and the model's alike.
+// Sounds as `cut_breaths.rs` makes them: speech a 150 Hz voice, a breath noise near 3 kHz, 25 dB under it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -91,7 +85,6 @@ fn wav(samples: &[i16]) -> Vec<u8> {
     out
 }
 
-/// Where the first clip of the landed cut ends.
 fn first_end(cut: &Cut) -> f64 {
     cut.segs
         .iter()

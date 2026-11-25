@@ -1,8 +1,5 @@
-//! F2.1 S3/S4 — the recording preview's own tick, driven as data rather than through a window.
-//!
-//! `preview` holds the rules (`play_advance`, `walk_on`, `walk_fold`); [`naivepost::ui::cut_record_tick::step`]
-//! sequences them per tick over a page. A table page stands in for the window so the sequence is checkable
-//! without GTK, exactly as `cut_play_leg`'s tests drive their tick the same way.
+//! F2.1 S3/S4: the recording preview's tick, driven as data: a table page stands in for the window, so
+//! `cut_record_tick::step` is checked without GTK.
 
 use std::cell::RefCell;
 
@@ -17,7 +14,7 @@ fn tape() -> Vec<(f64, f64)> {
     vec![(0.0, 120.0)]
 }
 
-/// A page of plain data for driving `step` in a test; `folds` is written back as folds open.
+/// `folds` is written back as folds open.
 #[derive(Debug, Default)]
 pub struct TablePage {
     pub playing: bool,
@@ -39,7 +36,6 @@ impl RecordingPreviewPage for TablePage {
     fn cut(&self) -> Cut {
         self.cut.borrow().clone()
     }
-    /// The table opens its own fold, as a window page's door does.
     fn unfold_at(&self, at: f64) -> Option<String> {
         let index = self
             .cut
@@ -132,7 +128,6 @@ fn f2_1_s3_at_a_recordings_end_the_line_walks_on_to_the_next_one() {
     );
 }
 
-/// A table page's line, unwrapped for the comparisons that only need its value.
 fn page_at(page: &TablePage) -> f64 {
     page.playhead().expect("a line after one tick")
 }

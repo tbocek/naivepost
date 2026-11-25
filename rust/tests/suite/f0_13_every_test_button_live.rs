@@ -1,7 +1,5 @@
-//! F0.13 (spec/03-shell.md §5), the Test buttons the inventory found never pressed through the LIVE provider:
-//! Decision, firefox, TTS, ASR, diarization, separation and the aligner, each clicked on its real button with
-//! [`naivepost::settings_probe::live_provider`] (the one a real session runs on) against loopback fakes; Test All
-//! with that same provider, every row answering; and each section's ⓘ opening its explanation.
+//! F0.13 (§03-shell §5): every Test button pressed through the live provider against loopback fakes, Test All
+//! with the same provider, and each section's ⓘ.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -12,7 +10,6 @@ use adw::prelude::*;
 use gtk4 as gtk;
 use naivepost::{settings_probe, ui};
 
-/// Type into a row's box, press its Test, wait for the verdict; answer the badge's mark and tooltip.
 fn test_row(window: &adw::ApplicationWindow, key: &str, typed: &str) -> (String, String) {
     ui::entry(window, key)
         .unwrap_or_else(|| panic!("the {key} row has its box"))
@@ -36,8 +33,7 @@ fn test_row(window: &adw::ApplicationWindow, key: &str, typed: &str) -> (String,
 fn f0_13_every_test_button_answers_through_the_live_provider() {
     static RAN: AtomicBool = AtomicBool::new(false);
     common::pin_private_cwd();
-    // The two servers the rows dial: the LLM answers the text gate's question through judge_text; audio.cpp is
-    // healthy and serves one model per task, the aligner among them.
+    // The LLM answers the text gate's question; audio.cpp serves one model per task, the aligner among them.
     let judged = serde_json::json!({ "choices": [ { "message": { "content": "", "tool_calls": [ {
         "id": "c1", "type": "function", "function": {
             "name": "judge_text", "arguments": "{\"changed\": false, \"what\": \"a red square\"}" } } ] } } ] })
@@ -65,7 +61,6 @@ fn f0_13_every_test_button_answers_through_the_live_provider() {
         ui::open_settings(&window, settings_probe::live_provider());
         assert!(ui::dialog_open(&window), "the dialog is open");
 
-        // Each row through its own button.
         let (mark, said) = test_row(&window, "decision", "clef");
         assert_eq!(mark, "\u{2713}", "Decision: {said}");
         assert!(
@@ -135,7 +130,6 @@ fn f0_13_every_test_button_answers_through_the_live_provider() {
             );
         }
 
-        // Each section's ⓘ opens its explanation.
         let dialog = gtk::Window::list_toplevels()
             .into_iter()
             .filter_map(|widget| widget.downcast::<gtk::Window>().ok())

@@ -1,15 +1,6 @@
-// F3.10 Speeds proposed by the model — the live wire through the program's own door: `run_speeds_pass`, the
-// door `cut_suggest_passes::run_after_cut` walks after the cut, telephones
-// the address the settings hold, and what comes back lands on the cut, the lane and the status line.
-//
-// `tests/suite/speeds_pass_widgets.rs` drives the same rules through `ui::run_speeds_pass_with_reply`, which is the
-// seam WITHOUT the telephone. This file has no such seam: the reply arrives over HTTP from a loopback fake, so
-// what is proven is the wiring between the pass's door and `speeds_ask` — that the door dials, that the rates it
-// answers with are the effects that appear, and that a refusal reaches the status line instead of vanishing.
-//
-// One scenario per binary is NOT enough here (the stages share one app run), but the process-wide env still has
-// to be pinned once, before any window is built: the pass resolves "this project" through
-// `startup::session_dir(current_dir())`, and leaving cwd at `rust/` writes a stray `rust/session.naivepost/`.
+// F3.10 Speeds over the live wire, through `run_speeds_pass` (the door `run_after_cut` walks): the pass dials the
+// address the settings hold, a loopback fake answers over HTTP, its rates land on the cut, a refusal reaches the
+// status line, and one ↶ takes it back.
 
 use crate::suite::captions_wire_harness as wire;
 
@@ -28,8 +19,7 @@ static RAN_LIVE_CLICK: AtomicBool = AtomicBool::new(false);
 static RAN_REFUSED_SAID: AtomicBool = AtomicBool::new(false);
 static RAN_UNDO: AtomicBool = AtomicBool::new(false);
 
-/// Three kept runs of ten seconds each: clip 1 = 0–10, clip 2 = 10–20, clip 3 = 20–30, so every second the
-/// pass writes down is checkable by hand.
+/// Clips 1–3 at 0–10, 10–20 and 20–30, so every second the pass writes is checkable by hand.
 fn three_clips_captioned_on_clip2() -> Cut {
     let mut cut_ = common::three_clips_cut();
     cut_.fx.push(Fx {
@@ -42,21 +32,16 @@ fn three_clips_captioned_on_clip2() -> Cut {
     cut_
 }
 
-/// The SPEEDS document §`prompts/system.md`'s `speed` row specifies, in the chat envelope a real server
-/// answers with — the shape a live reply has, so the ask parses it the way it parses a server's bytes.
 fn speeds_json(speeds: &[(u32, f64)]) -> String {
     set_speeds_json(speeds)
 }
 
-/// Start the ⏩ Speeds pass through the program's own door. F3.10 has no control — it is a job of the run
-/// after the cut — so this is the door `cut_suggest_passes::run_after_cut` walks, and the live HTTP ask behind
-/// it is what the test reads.
+/// F3.10 has no control: this is the door `cut_suggest_passes::run_after_cut` walks.
 fn press_speeds(window: &adw::ApplicationWindow) {
     let _ = ui::run_speeds_pass(window);
     settle();
 }
 
-/// The speed effects on the review cut, newest first being the ones this pass added.
 fn speeds() -> Vec<Fx> {
     ui::window_preview::newest_review_cut()
         .fx
@@ -67,7 +52,7 @@ fn speeds() -> Vec<Fx> {
 }
 
 fn round(app: &adw::Application) {
-    // --- (1) the pass telephones, and the rate it answers with lands on the cut -------------------
+    // (1) The pass dials, and the rate it answers with lands on the cut.
     let llm = FakeLlm::start(vec![speeds_json(&[(2, 1.5)])]);
     point_at(&llm.url());
     let window = cut_page(app, &common::three_clips_cut());
@@ -79,8 +64,7 @@ fn round(app: &adw::Application) {
         1,
         "the answered rate became one speed effect, got {placed:?}"
     );
-    // Clip 2 sits at session second 10 and is ten seconds long: the effect covers the WHOLE clip at the
-    // rate the tool reported applying, which is the record the render will read.
+    // The effect covers the whole of clip 2 (10 s from second 10) at the rate the tool reported.
     assert_eq!(placed[0].t, 10.0, "over clip 2's own start");
     assert_eq!(placed[0].dur, 10.0, "covering the whole clip");
     assert_eq!(placed[0].rate, 1.5, "at the rate the answer asked for");
@@ -89,7 +73,6 @@ fn round(app: &adw::Application) {
         said.contains("run fast"),
         "the status says what the pass did, got {said:?}"
     );
-    // And the door really dialled: the fake saw the request the pass caused.
     let seen = llm.next_seen();
     assert_eq!(seen.method, "POST", "a chat call is a POST");
     assert_eq!(seen.path, "/v1/chat/completions", "on the LLM's chat path");
@@ -101,8 +84,7 @@ fn round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (2) a refused rate is SAID, not swallowed ------------------------------------------------
-    // A fresh fake: this stage's reply must be its own, or the cached answer from stage 1 would answer it.
+    // (2) A refused rate is said. A fresh fake, or stage 1's cached answer would answer it.
     let llm = FakeLlm::start(vec![speeds_json(&[(2, 2.0)])]);
     point_at(&llm.url());
     let window = cut_page(app, &three_clips_captioned_on_clip2());
@@ -128,7 +110,7 @@ fn round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (3) one ↶ takes the placed speed back ----------------------------------------------------
+    // (3) One ↶ takes the placed speed back.
     let llm = FakeLlm::start(vec![speeds_json(&[(2, 1.5)])]);
     point_at(&llm.url());
     let window = cut_page(app, &common::three_clips_cut());
@@ -148,8 +130,7 @@ fn round(app: &adw::Application) {
 
 #[test]
 fn f3_10_the_speeds_pass_door_dials_the_live_ask() {
-    // Pin cwd BEFORE anything builds: the pass resolves the session folder from it, and the settings folder
-    // travels with it so `point_at` rewrites an address only this scenario can read.
+    // Pin cwd before anything builds, or the pass writes `rust/session.naivepost/`; the settings folder goes with it.
     let root = std::env::temp_dir().join(format!("np-speeds-live-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("config")).expect("scenario folders created");
@@ -159,7 +140,6 @@ fn f3_10_the_speeds_pass_door_dials_the_live_ask() {
         std::env::set_var("XDG_CONFIG_HOME", root.join("config"));
         std::env::set_var("XDG_DATA_HOME", root.join("data"));
     }
-    // The address the ask must dial: written now, rewritten per stage by `point_at`.
     let paths =
         naivepost::settings::from_environment().expect("settings folder from the pinned env");
     let mut conf = naivepost::settings::Conf::default();

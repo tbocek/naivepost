@@ -1,14 +1,5 @@
-// F2.14 §S2b/§S3 — the MODEL path's rules, asked without a socket.
-//
-// spec/05-cut.md §F2.14 S2b: the model gets `add_segment`, `remove_segment`, `set_speed`, `cut_status`
-// and `finish_cut` (02-services.md §3.6), each answered by `tools::cutpass::Plan`; up
-// `P.eng.llmAttempts` = 3 attempts, then "no valid cut after 3 attempts". §S3 then walks the answer
-// back — holes closed where somebody talked, edges snapped, marks and dead air out, inserts kept — and
-// only that is a suggestion.
-//
-// Every case hands `cut_suggest_model_run` its own `ask` closure answering scripted `tool_loop::Turn`s,
-// which is the arrangement `fix_call` and `narrate_tts::speak_line` are tested behind: no case reaches
-// a socket, and no case asserts about a model reply it could not predict.
+// F2.14 §S2b/§S3: the model path's rules, asked without a socket: scripted `tool_loop::Turn`s answer the tools, up
+// to `P.eng.llmAttempts` attempts, and §S3 walks the answer back.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -26,7 +17,6 @@ use naivepost::tools::{cutpass, Tool};
 use naivepost::ui::cut_suggest_model_run as model;
 
 use crate::common;
-// the widget-case helpers stay imported so this file matches `f2_14_words_mode.rs`'s shape
 use crate::common::call;
 use common::{fixture_dir, temp_dir};
 
@@ -38,7 +28,6 @@ static RAN_EXHAUSTED: AtomicBool = AtomicBool::new(false);
 static RAN_NOTHING_WRITTEN: AtomicBool = AtomicBool::new(false);
 static RAN_WALK_BACK: AtomicBool = AtomicBool::new(false);
 
-/// A throwaway `.naivepost` plus the settings folder the press reads, both under one temp root.
 struct Scenario {
     root: std::path::PathBuf,
     tree: Tree,
@@ -59,8 +48,7 @@ impl Scenario {
             config_dir: root.join("config/naivepost"),
             data_dir: root.join("data"),
         };
-        // The wording the ask reads, through the app's own reader: what lands in the test's settings
-        // folder is the shipped text, fence stripped, exactly as the shipped build would send it.
+        // The wording the ask reads, through the app's own reader: the shipped text, fence stripped.
         for key in ["system", "cut"] {
             let shipped = naivepost::prompts::shipped_text(key).expect("shipped prompt text");
             std::fs::create_dir_all(paths.prompts_dir()).expect("the prompts folder");
@@ -74,13 +62,12 @@ impl Scenario {
         }
     }
 
-    /// `session.txt`: §S1's "there is a timeline" marker and the text the model is shown.
+    /// §S1's "there is a timeline" marker and the text the model is shown.
     fn with_timeline(self) -> Self {
         std::fs::write(self.tree.session_txt(), "0:00 hello there\n").expect("write session.txt");
         self
     }
 
-    /// Words for cam0 that the aligner answered — what `runs_of` needs to call the footage spoken.
     fn with_words(self, source: &str, spoken: &[(&str, f64)]) -> Self {
         let words: Vec<naivepost::requests::Word> = spoken
             .iter()
@@ -131,7 +118,6 @@ fn retake(s: f64, e: f64) -> Retake {
     }
 }
 
-/// A cut showing one camera's footage from `s` to `e`.
 fn cam_cut(s: f64, e: f64) -> Cut {
     Cut {
         segs: vec![Seg {
@@ -153,8 +139,7 @@ fn turn(calls: Vec<naivepost::exchanges::ToolCall>) -> Turn {
     }
 }
 
-/// An `ask` that answers each scripted turn in order and counts how often it was asked. A turn list that
-/// runs out answers a silent finish: the test asked for everything it planned to give.
+/// Answers each scripted turn in order and counts the asks; past the list it answers a silent finish.
 #[derive(Clone, Default)]
 struct Scripted {
     turns: Rc<RefCell<std::collections::VecDeque<Turn>>>,
@@ -180,8 +165,6 @@ impl Scripted {
     }
 }
 
-/// What one `add_segment` for `start`/`end` costs: the tool's own answer, so a case can read the edges
-/// back out of the JSON the model would have read.
 fn add(start: f64, end: f64) -> naivepost::exchanges::ToolCall {
     call(
         "add_segment",
@@ -212,8 +195,7 @@ fn f2_14_s2b_a_segment_lands_on_a_snap_point_not_the_models_number() {
         "the point",
         "the model's reason rides along"
     );
-    // No candidate near a stamp leaves it exactly where the model put it: `suggest::apply` later applies
-    // the same rule, so a number with nothing beside it survives unchanged rather than drifting.
+    // No candidate near a stamp leaves it where the model put it.
     let mut bare = cutpass::Plan::new(600.0, 60.0);
     model::answer_call(&mut bare, &add(20.0, 40.0));
     assert_eq!(
@@ -227,7 +209,6 @@ fn f2_14_s2b_a_segment_lands_on_a_snap_point_not_the_models_number() {
 #[test]
 fn f2_14_s2b_a_bad_request_is_answered_not_defaulted() {
     let mut plan = cutpass::Plan::new(100.0, 0.0);
-    // Past the footage: the tool's own sentence, naming the model's own number in mm:ss.
     let past = model::answer_call(&mut plan, &add(90.0, 200.0));
     assert!(past.contains("error"), "past the end is an error: {past}");
     assert!(
@@ -239,8 +220,6 @@ fn f2_14_s2b_a_bad_request_is_answered_not_defaulted() {
         plan.segments().is_empty(),
         "a refused segment is not placed"
     );
-    // A missing `start` names `start`, and nothing was placed at 0 — the default that would silently cut
-    // the head of the session.
     let missing = model::answer_call(&mut plan, &call("add_segment", r#"{"end": 30.0}"#));
     assert!(
         missing.contains("start"),
@@ -269,8 +248,6 @@ fn f2_14_s2b_a_bad_request_is_answered_not_defaulted() {
         "an unreadable blob names its arguments: {not_json}"
     );
     assert!(plan.segments().is_empty());
-    // An unknown tool name is answered too: §S2b offers five, and a model that invents a sixth must be
-    // told, not silently ignored.
     let unknown = model::answer_call(&mut plan, &call("add_perfect_cut", "{}"));
     assert!(
         unknown.contains("add_perfect_cut"),
@@ -320,8 +297,7 @@ fn f2_14_s2b_a_first_answer_that_is_not_a_cut_gets_one_correction() {
         .with_timeline()
         .with_words("cam0", &[("hi", 2.0), ("yo", 30.0)]);
     let cut = cam_cut(0.0, 60.0);
-    // Round 1 places one short stretch and calls it done; §S2 S6's complaint goes back; round 2 fills
-    // the window and finishes. The attempts are counted here, so the script must cover both.
+    // Round 1 is too short and gets §S2 S6's complaint; round 2 fills the window and finishes.
     let short = turn(vec![add(2.0, 5.0), call("finish_cut", "{}")]);
     let filled = turn(vec![
         add(2.0, 20.0),
@@ -354,8 +330,6 @@ fn f2_14_s2b_a_first_answer_that_is_not_a_cut_gets_one_correction() {
         2,
         "the repair round was asked, and only that one"
     );
-    // §S3's own pair rides on `applied.log` — the two lines the flowchart prints for a landed
-    // suggestion — which is where `landed_log` reads the status sentence from.
     assert!(
         made.applied
             .log
@@ -426,7 +400,6 @@ fn f2_14_s2b_a_failed_suggestion_touches_nothing() {
         before,
         "the project's cut file is byte-for-byte what the press was handed"
     );
-    // And the flowchart's story is in the log: the rounds, then the reason it stopped.
     assert!(
         made.log
             .last()
@@ -439,13 +412,12 @@ fn f2_14_s2b_a_failed_suggestion_touches_nothing() {
 
 #[test]
 fn f2_14_s2b_the_answer_is_walked_back_before_it_is_a_suggestion() {
-    // "mid" at 20.3 s is somebody talking in the hole the model leaves at 20-21 s (2026-11-22: the hole is asked of
-    // the words; first rewrite: of the recording from "hi" to "yo", so any hole between them read as talked in).
+    // "mid" at 20.3 s is somebody talking in the hole the model leaves at 20–21 s.
     let s = Scenario::fresh("walkback")
         .with_timeline()
         .with_words("cam0", &[("hi", 2.0), ("mid", 20.3), ("yo", 40.0)]);
     let mut cut = cam_cut(0.0, 60.0);
-    // One hand-placed card: §S3 keeps it, and says so by handing it back rather than re-proposing it.
+    // One hand-placed card: §S3 hands it back rather than re-proposing it.
     cut.segs.push(Seg {
         s: 0.0,
         e: 0.0,
@@ -454,8 +426,7 @@ fn f2_14_s2b_the_answer_is_walked_back_before_it_is_a_suggestion() {
         cam: 0,
         ..Default::default()
     });
-    // The model keeps two stretches with a 1 s hole between them, and somebody talks in that hole:
-    // §S3 joins them (P.eng.seamMaxSeconds is 1.5, so 1.0 is inside it).
+    // Two stretches with a talked-in 1 s hole: §S3 joins them (inside P.eng.seamMaxSeconds, 1.5).
     let mut scripted = Scripted::new(vec![turn(vec![
         add(2.0, 20.0),
         add(21.0, 45.0),
@@ -481,14 +452,11 @@ fn f2_14_s2b_the_answer_is_walked_back_before_it_is_a_suggestion() {
     );
     assert!(made.applied.kept_inserts[0].is_insert());
     let joined = made.segs.iter().any(|(a, b)| a <= &2.0 && b >= &45.0);
-    // The edges then move to the word edges the words path trusts, so the joined stretch is at least as
-    // wide as the model's own; a hole that was NOT talked in would still be there.
     assert!(
         joined || made.segs.len() == 1,
         "the talked-in 1 s hole closed: {:?}",
         made.segs
     );
-    // Same answer, same walk-back, spelled directly: `close_holes` is the rule the run went through.
     let walk = model::walk_of(&naivepost::cut_suggest_words_run::inputs(
         &s.tree, &s.project, &cut,
     ));
@@ -501,9 +469,7 @@ fn f2_14_s2b_the_answer_is_walked_back_before_it_is_a_suggestion() {
     RAN_WALK_BACK.store(true, Ordering::SeqCst);
 }
 
-/// §S3a: Prepare's picture changes are snap points where nobody speaks. A game that cuts from its menu to the level
-/// in a pause starts the clip on the level, not on the middle of the pause; a picture change over talk is no place
-/// to cut (the user, 2026-11-23: "yes, if there is silence").
+/// §S3a: Prepare's picture changes are snap points where nobody speaks; a picture change over talk is not.
 #[test]
 fn f2_14_s3a_a_picture_change_in_a_silence_is_where_an_edge_lands() {
     let s = Scenario::fresh("pictures")
@@ -538,8 +504,6 @@ fn f2_14_s3a_a_picture_change_in_a_silence_is_where_an_edge_lands() {
     );
 }
 
-/// `get_context` on the cut answers the project's User Context, not an empty one (09-admin: a model that asked was told
-/// there was none).
 #[test]
 fn f2_14_s2b_get_context_answers_the_user_context() {
     let mut plan = cutpass::Plan::new(60.0, 0.0)
@@ -551,8 +515,7 @@ fn f2_14_s2b_get_context_answers_the_user_context() {
     );
 }
 
-/// An attempt that never calls `finish_cut` is told so: with no target the length check has nothing to say, and the
-/// correction read "That is not a valid cut: ." (09-admin), so the model repeated the same answer.
+/// An attempt that never calls `finish_cut` is told so, even with no target for the length check to name.
 #[test]
 fn f2_14_s2b_an_attempt_without_finish_cut_is_told_to_call_it() {
     let s = Scenario::fresh("no-finish")
@@ -560,7 +523,7 @@ fn f2_14_s2b_an_attempt_without_finish_cut_is_told_to_call_it() {
         .with_words("cam0", &[("hi", 2.0), ("yo", 30.0)]);
     let cut = cam_cut(0.0, 60.0);
     let mut asked: Vec<String> = Vec::new();
-    // The first attempt places a segment and spends its rounds without finish_cut (09-admin), the second finishes.
+    // The first attempt spends its rounds without finish_cut; the second finishes.
     let mut script: Vec<Turn> = vec![turn(vec![add(2.0, 20.0)])];
     script.extend((0..8).map(|_| turn(vec![call("cut_status", "{}")])));
     script.push(turn(vec![add(2.0, 20.0), call("finish_cut", "{}")]));
@@ -596,12 +559,8 @@ fn f2_14_s2b_an_attempt_without_finish_cut_is_told_to_call_it() {
     assert!(!retry.contains("That is not a valid cut: ."), "{retry}");
 }
 
-/// §S3 "hand-placed inserts kept", asked of a RE-suggest in the model's arm: the cut on screen holds a title card
-/// spliced at 0:00 and a pasted copy taken from camera 2 (row 1), and ▶ asks the model again, twice. The run hands
-/// its cards back in the answer (`kept_inserts`) and the landing keeps the cut's own (`cut::keep_inserts`): each card
-/// lands exactly once, as it was, its row with it. First rewrite: the answer's cards were chained into the footage
-/// and the cut's cards added again, so the title played twice (▶✂ and the render alike) and twice more with each
-/// later ▶; and every card was put on §9's row 0, so the copy of camera 2 replayed camera 1.
+/// §S3 "hand-placed inserts kept" on a re-suggest: a title card and a pasted copy of camera 2 each land once, as they
+/// were, their row with them, however often ▶ asks again.
 #[test]
 fn f2_14_s3_a_resuggest_lands_each_insert_once_with_its_own_camera() {
     let s = Scenario::fresh("cards-once")

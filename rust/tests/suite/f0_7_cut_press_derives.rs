@@ -1,8 +1,4 @@
-//! F0.7's second door on the Cut page (review Shell #7): Cut's ▶ is Suggest, answered before the bar's own press,
-//! and the first rewrite returned there before the derivation every other step's ▶ runs. So a context rewritten
-//! since the last derivation was never read: the suggestion ran on the old policy. This presses Cut's ▶ over a new
-//! context and asks that the model was asked, once, before the suggestion.
-//!
+//! F0.7: Cut's ▶ (Suggest) runs the derivation first, so a context rewritten since the last one is read.
 //! One application, one `connect_activate`, one `#[test]`, as `f0_7_derive_doors.rs`.
 
 use std::sync::atomic::{AtomicBool, Ordering};

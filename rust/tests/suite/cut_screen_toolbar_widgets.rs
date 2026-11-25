@@ -1,12 +1,5 @@
-//! §05-cut#1-screen — the wire: the Cut page's toolbar groups, its history and zoom controls and its
-//! idle form column reach the window through real widgets. The logic tests (`tests/suite/cut_screen_view.rs`)
-//! prove the tables and the rules; this one proves a click arrives, that the group order on the realized
-//! page is the table's order, and that the readouts show what `cut_screen` computes.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared
-//! state (this window's cut, selection, zoom and thumbnail slots), so they run once inside a single
-//! `Application::run` and report through flags the test asserts on — the shape
-//! `tests/suite/cut_verb_widgets.rs` uses.
+//! §05-cut#1-screen — the wire: the Cut page's toolbar groups, history and zoom controls and idle form column
+//! reach the window through real widgets. One application, one `#[test]`: the checks share the window's slots.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -22,9 +15,7 @@ use common::{cut_button_carries as button, fixture_dir, seg, settle, status_text
 static RAN_ORDER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_UNDO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// A window sitting on the Cut page with a three-scene cut seeded, cwd pinned to its own temp root so
-/// nothing resolves the project through `rust/` and writes a stray `rust/session.naivepost/` into the
-/// repo (`startup::session_dir(current_dir())` is how the page finds its folder).
+/// Cwd pinned to its own temp root, so the page does not write a stray `rust/session.naivepost/`.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     let root = std::env::temp_dir().join(format!("cut-toolbar-w-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -68,10 +59,7 @@ fn find_first(widget: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     None
 }
 
-/// The toolbar's control names in the order they sit on the bar, group by group. Each group box is
-/// named `group-<name>` (`cut_tool_group`); the walk descends through any UNNAMED wrapper (the volume
-/// group holds a labelled row around the slider) and collects only the controls that carry a widget
-/// name, which is what §A actually enumerates.
+/// The toolbar's named controls, group by group (`group-<name>`), through any unnamed wrapper.
 fn toolbar_names(window: &adw::ApplicationWindow) -> Vec<String> {
     let toolbar =
         find_first(window.upcast_ref(), "cut-toolbar").expect("the Cut page has a cut-toolbar");
@@ -86,20 +74,14 @@ fn toolbar_names(window: &adw::ApplicationWindow) -> Vec<String> {
     found
 }
 
-/// Every NAMED control under `widget`, in tree order. A wrapper with no widget name (a row holding a
-/// label and a slider) contributes nothing of its own but is still descended into, so the control it
-/// wraps is reported at the group it belongs to.
+/// Every named control under `widget`, in tree order; an unnamed wrapper is descended into.
 fn collect_named(widget: &gtk::Widget, out: &mut Vec<String>) {
     let name = widget.widget_name().to_string();
-    // A control is a BUTTON (or the volume slider) that carries a widget name. The group boxes are
-    // named too -- `group-transport` etc. -- and the buttons are wrapped in labelled rows whose Labels
-    // GTK gives the type name as its widget name; neither belongs in the list §A enumerates.
+    // Group boxes are named too, and GTK names an unnamed Label by its type: neither is a control.
     let is_control = widget.downcast_ref::<gtk::Button>().is_some()
         || widget.downcast_ref::<gtk::Scale>().is_some()
         || widget.downcast_ref::<gtk::MenuButton>().is_some();
-    // A gtk::MenuButton IS-A gtk::ToggleButton IS-A gtk::Button in the C hierarchy, so a MenuButton
-    // shows up as "GtkToggleButton" when it has no widget name of its own. §A lists only controls with
-    // names, so an unnamed one is skipped; the effect-button and its popover rows carry names and pass.
+    // A MenuButton is a Button in the C hierarchy and reads "GtkToggleButton" unnamed, so it is skipped.
     let named_real = !name.is_empty() && !name.starts_with("Gtk");
     if is_control && named_real {
         out.push(name);
@@ -113,8 +95,6 @@ fn collect_named(widget: &gtk::Widget, out: &mut Vec<String>) {
     }
 }
 
-// --- the checks, each run inside the one activate ---------------------------------------------------
-
 fn check_the_group_order_is_the_table_order(app: &adw::Application) {
     let window = cut_window(app);
     settle();
@@ -125,20 +105,18 @@ fn check_the_group_order_is_the_table_order(app: &adw::Application) {
         .chain(std::iter::once("preview-volume".to_string()))
         .chain(VERB_BUTTONS.iter().map(|t| t.name.to_string()))
         .chain(std::iter::once("effect-button".to_string()))
-        // The dropdown's six rows are named and live under the MenuButton's popover, so the walk finds
-        // them right after the button that owns them -- §A lists them inside the effects group.
+        // The dropdown's six rows live under the MenuButton's popover, right after the button (§A).
         .chain(cut_screen::EFFECT_ITEMS.iter().map(|i| i.name.to_string()))
         .chain(HISTORY_BUTTONS.iter().map(|t| t.name.to_string()))
         .chain(ZOOM_BUTTONS.iter().map(|t| t.name.to_string()))
         .collect();
-    // The volume slider IS on the bar now: its labelled row sits inside `group-volume`, so the walk
-    // finds `preview-volume` right after the transport group, which is where §A puts it.
+    // The volume slider's row sits inside `group-volume`, right after the transport group (§A).
     let found = toolbar_names(&window);
     assert_eq!(
         found, expected,
         "the six groups sit on the bar in TOOLBAR_GROUPS' order, each holding its table's controls"
     );
-    // Insert sits where §1 puts it: after Paste, the last verb (⇲ Lane is gone, 2026-11-22).
+    // Insert sits where §1 puts it: after Paste, the last verb.
     let at = |n: &str| found.iter().position(|x| x == n).expect(n);
     assert!(
         at("paste-button") + 1 == at("insert-button"),
@@ -149,15 +127,10 @@ fn check_the_group_order_is_the_table_order(app: &adw::Application) {
         "no \u{21f2} Lane on the bar: {found:?}"
     );
 
-    // The effects dropdown's six rows exist by name. Asserted on their existence and order rather than
-    // on the popover being shown: popping a popover needs a mapped, focused surface, and headless that
-    // depends on the window manager rather than on anything this page owns.
+    // Asserted on the rows' existence and order: popping a popover headless depends on the window manager.
     let menu =
         find_first(window.upcast_ref(), "effect-menu").expect("effect-button has an effect-menu");
-    // `observe_children().iter::<T>()` asserts T against the container's actual element type before it
-    // yields anything, so iterating a gtk::Widget view of a Box whose elements are Buttons trips gio's
-    // own check. Iterating glib::Object and downcasting is the shape that works (and the one
-    // `find_first` above uses).
+    // `observe_children().iter::<gtk::Widget>()` trips gio's element-type check, so objects are downcast.
     let items: Vec<String> = menu
         .observe_children()
         .iter::<glib::Object>()
@@ -176,15 +149,12 @@ fn check_undo_redo_reach_the_history(app: &adw::Application) {
     let window = cut_window(app);
     settle();
 
-    // Greyed before anything has been edited: the resting answer, from the rule not a leftover.
     assert!(
         !button(&window, "undo-button").is_sensitive(),
         "an unedited page has nothing to undo"
     );
 
-    // A real edit through the F2.7 door. | Split with NO band refuses when the red line lands on an
-    // existing scene border ("nothing to split at 00:00"), so the press is given a band first -- the
-    // same shape `tests/suite/cut_verb_widgets.rs` uses -- and the split then falls inside the selection.
+    // | Split with no band refuses on an existing scene border, so the press is given a band first.
     let band = ui::draw_selection(
         &window,
         naivepost::cut_select::Surface::PictureRow(0),
@@ -203,7 +173,6 @@ fn check_undo_redo_reach_the_history(app: &adw::Application) {
         matches!(outcome, cut_verbs::Outcome::Applied { .. }),
         "Split applied: {outcome:?}"
     );
-    // Split recorded itself in the page's history (`record_edit`, every verb's door); now click Undo.
     settle();
     assert!(
         button(&window, "undo-button").is_sensitive(),
@@ -213,7 +182,7 @@ fn check_undo_redo_reach_the_history(app: &adw::Application) {
     button(&window, "undo-button").emit_by_name::<()>("clicked", &[]);
     settle();
     let said = status_text(&window);
-    // F2.13 S1: the walk sentence, spelled once in `cut::undone` and printed by the press.
+    // F2.13 S1: the walk sentence, spelled once in `cut::undone`.
     assert!(
         said.contains("undone \u{2014}") && said.ends_with("segment(s) left"),
         "the click printed the undo sentence: {said}"
@@ -225,7 +194,6 @@ fn check_undo_redo_reach_the_history(app: &adw::Application) {
     button(&window, "redo-button").emit_by_name::<()>("clicked", &[]);
     settle();
     let said = status_text(&window);
-    // F2.13 S1: Redo shares that one line -- what matters after either press is what the timeline holds.
     assert!(
         said.contains("undone \u{2014}") && said.ends_with("segment(s) left"),
         "Redo printed the same walk sentence: {said}"

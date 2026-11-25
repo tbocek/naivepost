@@ -1,10 +1,5 @@
-//! F4.5 S6, at the leg's own doors: pausing a preview FREEZES both players and a thaw walks the SAME
-//! ones on, instead of killing them and re-cueing (a re-cue is a black frame where a still belongs).
-//!
-//! No GTK and no settings here — `start_running`/`stop_running`/`hold_paused` take the spawn seam as an
-//! argument, which is the same injection point the program uses for its own player (`spawn_player`). The
-//! test hands it a real long-lived child so liveness and frozen-ness are read off `/proc`, not asserted
-//! from a flag: a fake that only records calls could not tell SIGSTOP from SIGKILL.
+//! F4.5 S6 at the leg's own doors: a pause freezes both players (SIGSTOP) and a thaw walks the same ones on, read off
+//! `/proc` of a real long-lived child handed in through the spawn seam.
 
 use std::process::{Child, Stdio};
 
@@ -13,8 +8,7 @@ use naivepost::narrate_preview_leg::{self as leg, Spawn};
 
 use crate::common;
 
-/// A session folder under /tmp: enough for `Tree::new` and for the footage check to answer "no recording",
-/// which is what makes the picture's spawn the ONLY child this scenario has to keep alive.
+/// Enough for `Tree::new`, with no recording, so the picture's spawn is the only child to keep alive.
 struct Session {
     dir: std::path::PathBuf,
     tree: naivepost::layout::Tree,
@@ -37,7 +31,6 @@ impl Drop for Session {
 }
 
 /// The state letter in `/proc/<pid>/stat`: R running, S sleeping, T stopped by a signal, Z a zombie.
-/// Read straight from the file — the whole point is what the OS says about the process.
 fn proc_state(pid: u32) -> char {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
     // The comm field is parenthesised and may itself hold spaces: the state follows the LAST ')'.
@@ -47,14 +40,11 @@ fn proc_state(pid: u32) -> char {
     }
 }
 
-/// Whether the pid is still there at all (not reaped, not gone).
 fn alive(pid: u32) -> bool {
     std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
 
-/// The state letter once a `SIGSTOP` has actually landed: a signal is queued, not applied, so reading
-/// `/proc` on the same instruction the kill returned can still show it running. Bounded — a player that
-/// never stops is the failure this test exists to catch, and it must fail rather than wait.
+/// Bounded wait for a queued `SIGSTOP` to land; a player that never stops fails.
 fn proc_state_after_stop(pid: u32) -> char {
     for _ in 0..100 {
         let state = proc_state(pid);
@@ -76,9 +66,7 @@ fn sleeper() -> Result<Child, String> {
         .map_err(|err| err.to_string())
 }
 
-/// The pids of every player this scenario spawned, so no `sleep` outlives the test whichever way it ends.
-/// Shared with the spawn closure through an `Rc` because the `Spawn` trait object it is handed lives for
-/// `'static`.
+/// Every player spawned, so no `sleep` outlives the test; an `Rc` because the `Spawn` object lives for `'static`.
 type Pids = std::rc::Rc<std::cell::RefCell<Vec<u32>>>;
 
 fn reap(pids: &Pids) {
@@ -90,8 +78,7 @@ fn reap(pids: &Pids) {
 #[test]
 fn f4_5_s6_pause_freezes_both_players_and_a_thaw_walks_them_on() {
     common::pin_private_cwd();
-    // A NAMED picture program: the freeze under test is the process one (`SIGSTOP`), which the built-in pipeline,
-    // used when no program is named, has no part in.
+    // A named picture program: the freeze under test is the process one (`SIGSTOP`), not the built-in pipeline.
     std::env::set_var("NAIVEPOST_PICTURE_PLAYER", "fake-picture-player");
     let session = session("freeze");
     let cut = leg::cut_of(
@@ -124,15 +111,13 @@ fn f4_5_s6_pause_freezes_both_players_and_a_thaw_walks_them_on() {
     };
     let spawn: &mut Spawn = &mut spawn_fn;
 
-    // Nothing running yet: the press starts one, it does not freeze an empty slot.
     assert_eq!(
         leg::hold_paused(true),
         None,
         "with no preview there is nothing to freeze"
     );
 
-    // The footage has to exist for the picture's cue to spawn at all (S1 refuses a cue onto nothing), so
-    // write what a real session has: the cut and one recording its camera row names.
+    // The cue spawns only onto footage (S1): the cut and one recording its camera row names.
     naivepost::cut::save(&cut, &session.tree).expect("cut written");
     // `footage_path` resolves a relative source against the process's cwd, so the recording lives here.
     std::fs::write(
@@ -150,7 +135,6 @@ fn f4_5_s6_pause_freezes_both_players_and_a_thaw_walks_them_on() {
     };
     naivepost::project::save(&project, session.tree.dir()).expect("project written");
 
-    // Start through the door the page's own ▶ uses.
     let said =
         leg::start_running(&session.tree, &cut, 0.0, 0.5, 1.0, spawn).expect("the preview started");
     assert!(
@@ -163,7 +147,6 @@ fn f4_5_s6_pause_freezes_both_players_and_a_thaw_walks_them_on() {
     assert!(alive(pid), "the player was spawned for real");
     assert_ne!(proc_state(pid), 'T', "it plays, it does not start frozen");
 
-    // ⏸ freezes it: SIGSTOP, so the process is still there holding its place.
     assert_eq!(
         leg::hold_paused(true),
         Some(true),
@@ -181,7 +164,6 @@ fn f4_5_s6_pause_freezes_both_players_and_a_thaw_walks_them_on() {
         "⏹ still owns the frozen player"
     );
 
-    // ▶ thaws the SAME player rather than building a new pipeline.
     assert_eq!(
         leg::hold_paused(false),
         Some(true),
@@ -205,9 +187,7 @@ fn f4_5_s6_pause_freezes_both_players_and_a_thaw_walks_them_on() {
         "nothing was held, so the next press re-cues"
     );
 
-    // ⏹ reaches a HELD player too (§F4.5 S6's ⏹ stops both players, frozen or not) — which is what makes
-    // a freeze safe rather than a leak — and ends it for real. Freeze once more first: the hold flag lives
-    // in the slot, so this is the state ⏹ must be able to end.
+    // ⏹ ends a held player too (§F4.5 S6), which makes a freeze safe rather than a leak.
     assert_eq!(
         leg::hold_paused(true),
         Some(true),
@@ -215,8 +195,7 @@ fn f4_5_s6_pause_freezes_both_players_and_a_thaw_walks_them_on() {
     );
     let (_stopped, killed) = leg::stop_running();
     assert_eq!(killed, vec![pid], "⏹ names the player it ended");
-    // The slot is empty now, and `stop` clears the held flag with it: after ⏹ there is nothing to freeze,
-    // so a ▶ on the next press starts a fresh preview rather than thawing one that no longer exists.
+    // `stop` clears the held flag: the next ▶ starts a fresh preview.
     assert_eq!(
         leg::hold_paused(true),
         None,

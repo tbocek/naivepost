@@ -1,16 +1,5 @@
-//! F0.6 Open at start — the four doors driven through a REAL launch, not through `startup::decide`.
-//!
-//! `tests/suite/open_at_start.rs` proves the precedence rule; this file proves the wire: that gio's two
-//! handlers reach [`naivepost::ui::launch::open_at_start`], that the window ends up showing the project
-//! each door names, and that the launch leaves its pair in `llm.conf` so the NEXT launch's S2 has
-//! something to find (nothing wrote `PROJECT_<n>` at startup before this wiring, so S2 could never fire
-//! on a real second start).
-//!
-//! One application for the whole binary and every scenario inside its single `activate` — the shape
-//! `f0_5_bookkeeping_live.rs` uses, and the only one GTK allows here: `g_application_run` may be entered
-//! once per process, and libadwaita refuses a window built on any thread other than the one that
-//! entered the run. So the round runs once (the first `#[test]` to ask starts it) and records what each
-//! launch showed into [`SLOTS`]; the four checks read their own slot back.
+//! F0.6 Open at start: the four doors through a real launch, and the pair each leaves in `llm.conf` for the next.
+//! One application, every scenario inside its `activate` (GTK allows one run per process); checks read [`SLOTS`].
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,20 +11,17 @@ use naivepost::project::{self, Project, Source};
 use naivepost::settings::{self, Conf, Paths};
 use naivepost::ui;
 
-/// What one launch left behind, read back by the check that asked for it.
 #[derive(Default, Clone)]
 struct Slot {
-    /// The sources the shown session holds — which project the window ended up on.
+    /// Which project the window ended up on.
     sources: Vec<String>,
-    /// The launch's own log, joined: it carries the `>>> opening …` line naming the door.
+    /// Carries the `>>> opening …` line naming the door.
     log: String,
-    /// `llm.conf`'s remembered pairs after that launch, exactly as the next launch would read them.
     projects: BTreeMap<String, String>,
     /// The conf rendered before and after, so "remembering changed nothing" can be pinned.
     conf_before: String,
     conf_after: String,
-    /// What the launch folder held right after the launch call, before the loop turned again: the
-    /// session's autosave writes it on its first beat, so only this moment shows what the launch wrote.
+    /// The launch folder right after the launch call: the autosave writes the session on its first beat.
     root_after_launch: Vec<String>,
 }
 
@@ -88,8 +74,7 @@ fn record(id: usize, fill: impl FnOnce(&mut Slot)) {
     fill(&mut slots[id - 1]);
 }
 
-/// A project folder holding ONE distinctive recording, so "which project is the window showing?" has an
-/// unambiguous answer read off the live session rather than off a path string.
+/// One distinctive recording, so which project the window shows is read off the live session.
 fn plant_project(dir: &Path, marker: &str) -> PathBuf {
     std::fs::create_dir_all(dir).expect("project folder");
     let project = Project {
@@ -101,9 +86,7 @@ fn plant_project(dir: &Path, marker: &str) -> PathBuf {
         ..Default::default()
     };
     project::save(&project, dir).expect("project written");
-    // The recording itself has to be on disk: a launch that opens this project drops a source whose
-    // file is missing (F0.9 S3), and these scenarios ask which PROJECT opened, not whether the
-    // recording survived. `sources/` stays out of S4's untouched-root check, which looks at a blank root.
+    // On disk: a launch drops a source whose file is missing (F0.9 S3).
     let sources = dir.join("sources");
     std::fs::create_dir_all(&sources).expect("sources folder");
     std::fs::write(sources.join(format!("{marker}.mkv")), "video bytes")
@@ -111,8 +94,7 @@ fn plant_project(dir: &Path, marker: &str) -> PathBuf {
     dir.to_path_buf()
 }
 
-/// A conf remembering one root → file pair, built from the default so the private `unknown` keys stay
-/// whatever the current build writes.
+/// Built from the default so the private `unknown` keys stay whatever this build writes.
 fn remembering(root: &Path, file: &Path) -> Conf {
     let mut conf = Conf::default();
     conf.projects
@@ -120,9 +102,7 @@ fn remembering(root: &Path, file: &Path) -> Conf {
     conf
 }
 
-/// This machine's config home, pointed at a temp folder: `launch::settings_paths` reads
-/// `$XDG_CONFIG_HOME`/`$XDG_DATA_HOME`, both process-wide, which is why the scenarios share one folder
-/// and run one at a time inside the round.
+/// `XDG_CONFIG_HOME`/`XDG_DATA_HOME` are process-wide, so the scenarios share one folder, one at a time.
 fn config_home() -> Paths {
     let dir = std::env::temp_dir().join(format!("np-f06-conf-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("config home");
@@ -131,20 +111,15 @@ fn config_home() -> Paths {
     settings::from_environment().expect("an absolute XDG_CONFIG_HOME is a config home")
 }
 
-/// Read `llm.conf` back the way the next launch will.
 fn conf_on_disk(paths: &Paths) -> Conf {
     settings::read(paths).expect("the conf reads back")
 }
 
-/// The conf as it would be written again: compared before/after rather than the raw bytes, because a
-/// first write also fills in every key the seed left at its default (§8), which is not what the
-/// byte-identical rule of §7 is about.
+/// Compared rendered, not raw: a first write fills in every key the seed left at its default (§8).
 fn rendered(paths: &Paths) -> String {
     settings::render(&conf_on_disk(paths))
 }
 
-/// One launch's worth of state: clear the log, pin the working folder, and take what the window shows
-/// plus what the conf now remembers.
 fn capture(id: usize, paths: &Paths) {
     let window = ui::window::window_logs();
     let _ = window;
@@ -155,9 +130,7 @@ fn capture(id: usize, paths: &Paths) {
     });
 }
 
-/// Where each scenario launched and what its launch left in `llm.conf`. `Once` runs the round on ONE
-/// thread and every check reads back its own row, so a plain mutex -- not a thread-local -- is what holds
-/// it: a check may land on a different worker than the one that ran the round.
+/// A mutex, not a thread-local: a check may land on a different worker than the one that ran the round.
 #[derive(Default)]
 struct ScenarioRecord {
     root: Option<PathBuf>,
@@ -170,7 +143,6 @@ static ROOTS: std::sync::Mutex<[ScenarioRecord; 4]> = std::sync::Mutex::new([
     ScenarioRecord { root: None },
 ]);
 
-/// Remember which folder scenario `id` launched in.
 fn note_root(id: usize, root: &Path) {
     ROOTS
         .lock()
@@ -187,32 +159,24 @@ fn root_of(id: usize) -> PathBuf {
         .unwrap_or_else(|| panic!("scenario S{id} recorded no root"))
 }
 
-/// The project file each door is expected to name in `llm.conf`: a `.naivepost` folder plus its
-/// `naivepost.json`, which is what §7's pair stores (the FOLDER, not the file, is what S2 opens).
+/// §7 stores the `naivepost.json` inside the `.naivepost` folder; the folder is what S2 opens.
 fn remembered_file(root: &Path, leaf: &str) -> String {
     root.join(leaf).join("naivepost.json").display().to_string()
 }
 
-/// Run the round: one application, one `run_with_args`, all four doors walked inside its handlers.
 fn launch_round() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        // The scenarios run on THIS thread -- the one that enters `run`, which is the only thread GTK and
-        // libadwaita allow a window to be built on. They are sequential, so the process-wide pieces
-        // (`$PWD`, `$XDG_CONFIG_HOME`) can be re-pinned between them.
+        // Windows may only be built on the thread that enters `run`; the scenarios run on it, one by one.
         let fired = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         let runner = fired.clone();
         let app = adw::Application::builder()
             .application_id(ui::APP_ID)
-            // NON_UNIQUE keeps a test run off the session bus. `main` adds HANDLES_OPEN and gets its
-            // folders through `connect_open`; here every scenario pins `$PWD` before it launches, so all
-            // four doors answer inside one `activate` -- gio may only be entered once per process.
+            // NON_UNIQUE keeps a test run off the session bus; every door answers inside one `activate`.
             .flags(gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.connect_activate(move |app| {
-            // A plain launch with nothing handed lands here, and `main`'s handler runs the same call with
-            // an empty list. S1 hands its files explicitly instead, exactly as gio's own `connect_open`
-            // would after parsing argv. Only the first `activate` does the work; later ones are idle.
+            // S1 hands its files explicitly, as gio's `connect_open` would after parsing argv.
             if !runner.load(std::sync::atomic::Ordering::SeqCst) {
                 return;
             }
@@ -222,8 +186,7 @@ fn launch_round() {
             scenario_session(app);
             scenario_blank(app);
         });
-        // The round ends on a timer rather than by closing windows: `run` returns when the last window
-        // closes, and these stay open so each scenario still has a page to read off.
+        // Ends on a timer: `run` returns when the last window closes, and these stay open to be read.
         let _ = glib::timeout_add_local(std::time::Duration::from_millis(50), {
             let app = app.clone();
             move || {
@@ -235,7 +198,6 @@ fn launch_round() {
     });
 }
 
-/// Fold what the window shows into the slot for the launch that just ran.
 fn remember_sources(id: usize, app: &adw::Application, paths: &Paths) {
     let _window = app
         .active_window()
@@ -246,11 +208,8 @@ fn remember_sources(id: usize, app: &adw::Application, paths: &Paths) {
     let sources = ui::session_sources();
     record(id, |slot| slot.sources = sources);
     capture(id, paths);
-    // The window stays open on purpose: closing it would end the round before the later scenarios run.
 }
 
-/// S1: the desktop hands two folders and only the FIRST opens — and the launch then remembers it, so
-/// the next start's S2 finds it without anything being handed again.
 fn scenario_handed(app: &adw::Application) {
     let root = temp_dir("f06-s1");
     std::fs::create_dir_all(&root).expect("root");
@@ -263,23 +222,20 @@ fn scenario_handed(app: &adw::Application) {
     note_root(1, &root);
     ui::window::clear_logs_for_test();
     fresh_start(app);
-    // What gio would hand `connect_open` after parsing the command line: the folders, in the order given.
     let handed = vec![first, root.join("second.naivepost")];
     naivepost::ui::launch::open_at_start(app, &handed);
     remember_sources(1, app, &paths);
 }
 
-/// S2: what the last launch left in `llm.conf` opens this one, over a working copy that is also there.
 fn scenario_remembered(app: &adw::Application) {
     let root = temp_dir("f06-s2");
     std::fs::create_dir_all(&root).expect("root");
     let jan = plant_project(&root.join("jan.naivepost"), "january-recording");
-    // The working copy exists too: S2 must win over S3, not fall through to it.
+    // The working copy exists too: S2 must win over S3.
     plant_project(&naivepost::startup::session_dir(&root), "working-copy");
     std::env::set_current_dir(&root).expect("cwd pinned");
     let paths = config_home();
-    // §7 stores the FILE inside the `.naivepost` folder, which is what a byte-identical rewrite needs to
-    // match: seeding the bare folder would make this launch "remember" it differently and rewrite the pair.
+    // §7 stores the file inside the folder: seeding the bare folder would make the launch rewrite the pair.
     settings::save(&paths, &remembering(&root, &jan.join("naivepost.json"))).expect("conf seeded");
     record(2, |slot| slot.conf_before = rendered(&paths));
     note_root(2, &root);
@@ -289,15 +245,10 @@ fn scenario_remembered(app: &adw::Application) {
     remember_sources(2, app, &paths);
 }
 
-/// S3: nothing remembered for this root, but `<root>/session.naivepost` is there.
 fn scenario_session(app: &adw::Application) {
     let root = temp_dir("f06-s3");
     std::fs::create_dir_all(&root).expect("root");
-    // §8's icons bullet needs a tree to find. The launch looks beside the binary, under the app root
-    // and in the working directory; this scenario pins the cwd to `root` two lines below, so an
-    // `icons/` folder planted here is the one it answers with, and the check on slot 3 reads the
-    // resulting log line back. Neither of the two folders above the test binary holds an `icons`
-    // sibling, so nothing earlier can win the search.
+    // An `icons/` folder in the cwd, where the launch searches for §8's icon tree.
     std::fs::create_dir_all(root.join("icons")).expect("icons tree");
     plant_project(&naivepost::startup::session_dir(&root), "the-working-copy");
     std::env::set_current_dir(&root).expect("cwd pinned");
@@ -310,7 +261,6 @@ fn scenario_session(app: &adw::Application) {
     remember_sources(3, app, &paths);
 }
 
-/// S4: a first launch in an empty folder — a blank session, and nothing written anywhere.
 fn scenario_blank(app: &adw::Application) {
     let root = temp_dir("f06-s4");
     std::fs::create_dir_all(&root).expect("root");
@@ -337,8 +287,7 @@ fn scenario_blank(app: &adw::Application) {
     note_root(4, &root);
 }
 
-/// S1: the desktop hands two folders and only the FIRST opens — and the launch then remembers it, so
-/// the next start's S2 finds it without anything being handed again.
+/// S1: the desktop hands two folders and only the first opens.
 #[test]
 fn f0_6_s1_a_handed_folder_opens_and_is_remembered() {
     launch_round();
@@ -354,8 +303,7 @@ fn f0_6_s1_a_handed_folder_opens_and_is_remembered() {
         "the launch says which door answered: {}",
         got.log
     );
-    // §7's state: the pair lands in `llm.conf`, keyed by the folder the launch started in — the same key
-    // S2 reads with. That write is what makes a real second launch able to answer S2 at all.
+    // §7: the pair is keyed by the folder the launch started in, the key S2 reads with.
     let root = root_of(1);
     let expected = remembered_file(&root, "first.naivepost");
     assert_eq!(
@@ -372,8 +320,7 @@ fn f0_6_s1_a_handed_folder_opens_and_is_remembered() {
     );
 }
 
-/// S2: what the LAST launch left in `llm.conf` opens this one, over a working copy that is also sitting
-/// there — and re-opening it changes no byte.
+/// Over a working copy that is also there, and re-opening it changes no byte.
 #[test]
 fn f0_6_s2_the_project_remembered_by_the_last_launch_opens() {
     launch_round();
@@ -395,7 +342,6 @@ fn f0_6_s2_the_project_remembered_by_the_last_launch_opens() {
     );
 }
 
-/// S3: nothing remembered for this root, but the working copy beside it is there — that is the session.
 #[test]
 fn f0_6_s3_the_session_beside_the_root_opens() {
     launch_round();
@@ -411,14 +357,11 @@ fn f0_6_s3_the_session_beside_the_root_opens() {
         "the launch says which door answered: {}",
         got.log
     );
-    // §8's icons bullet, read back from a real launch: the tree found beside the working directory is
-    // named once, so an icon the theme cannot look up is at least traceable to a folder that was searched.
     assert!(
         got.log.contains("icons from"),
         "the launch names the icon tree it found: {}",
         got.log
     );
-    // The working copy is a real folder, so it is worth remembering for next time too.
     let root = root_of(3);
     let expected = remembered_file(&root, "session.naivepost");
     assert_eq!(
@@ -429,8 +372,6 @@ fn f0_6_s3_the_session_beside_the_root_opens() {
     );
 }
 
-/// S4: a first launch in an empty folder — a blank session, no sources, and NOTHING written: neither
-/// the session folder nor a remembered pair for a path that does not exist.
 #[test]
 fn f0_6_s4_nothing_to_open_is_a_blank_session_and_writes_nothing() {
     launch_round();
@@ -454,9 +395,7 @@ fn f0_6_s4_nothing_to_open_is_a_blank_session_and_writes_nothing() {
         got.conf_before, got.conf_after,
         "and the conf kept its bytes"
     );
-    // S4 is a decision, not a file: the launch itself writes nothing, neither the session folder nor
-    // anything else in the folder it happened to start from. The session appears when it is first
-    // saved, which the autosave does on its beat, so the folder is read right after the launch.
+    // The autosave writes the session on its beat, so the folder is read right after the launch.
     assert!(
         got.root_after_launch.is_empty(),
         "the launch wrote into the folder it started from: {:?}",
@@ -464,8 +403,7 @@ fn f0_6_s4_nothing_to_open_is_a_blank_session_and_writes_nothing() {
     );
 }
 
-/// Each scenario is a launch of its own: no window of an earlier one is still open (a window that is would make this
-/// one a second launch, which presents it and opens nothing, F0.6 S5).
+/// No window of an earlier scenario is still open: one that is would make this a second launch (F0.6 S5).
 fn fresh_start(app: &adw::Application) {
     for window in app.windows() {
         window.close();

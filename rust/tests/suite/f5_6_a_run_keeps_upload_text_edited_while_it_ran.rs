@@ -1,6 +1,5 @@
-// F5.6 / §08: when a Produce run lands, the upload text it wrote replaces a page field only where the field still
-// stands as it did at the press; an edit the person made while the run went is kept. First rewrite: every field the
-// run wrote replaced the page's, so a description typed during a 10-minute render was lost when it finished.
+// F5.6 / §08: when a Produce run lands, its upload text replaces a page field only where the field still stands as at
+// the press; an edit made while the run went is kept.
 
 use naivepost::ui::produce_page_run::landed_text;
 

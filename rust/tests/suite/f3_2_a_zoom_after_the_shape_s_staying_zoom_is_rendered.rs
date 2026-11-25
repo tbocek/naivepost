@@ -1,8 +1,5 @@
-//! F3.2 / §06-effects#4-render (`the camera at each sample is the preview's`): picking a shape puts a staying zoom
-//! at 0:00 holding the whole frame, and every zoom drawn after it is a passing close-up. First rewrite: the render
-//! replaced every camera sample at or after ANY staying zoom's start with that zoom's rect, so on a 9:16 cut a zoom
-//! drawn at 1:00 showed in the preview and rendered as the plain frame, and a staying zoom's own glide in never
-//! reached the render either. The render's camera must be `fx_zoom::camera_at` at every sample it takes.
+//! F3.2 / §06-effects#4-render: the render's camera is `fx_zoom::camera_at` at every sample, as the preview's: a
+//! shape's staying zoom at 0:00 holds the whole frame, and every zoom drawn after it is a passing close-up.
 
 use naivepost::cut::{Cut, Fx};
 use naivepost::fx_aspect;
@@ -59,7 +56,7 @@ fn f3_2_the_render_s_camera_is_the_preview_s_with_and_without_a_staying_zoom() {
     plain.fx.push(second);
     render_is_the_preview(&plain.fx, 0.0, 60.0, "no staying zoom");
 
-    // The shape's staying zoom at 0:00, then a close-up at 1:00 (the scenario that rendered the plain frame).
+    // The shape's staying zoom at 0:00, then a close-up at 1:00.
     let mut shaped = Cut::default();
     fx_aspect::apply(&mut shaped, "9:16");
     assert!(

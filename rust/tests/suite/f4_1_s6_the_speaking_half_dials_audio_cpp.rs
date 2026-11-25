@@ -1,9 +1,5 @@
-//! F4.1 S6 over a socket: the speaking half of ▶ Write and speak really dials audio.cpp and files the
-//! takes it counts — no take on disk, no "spoken". One scenario per binary (the harness pins
-//! process-wide env), so each step of the step is its own file; this one is "the wire was used".
-//!
-//! It drives [`naivepost::ui::narrate_run_speak`], the module `run_narrate_with` calls through, whose
-//! per-line leg is the same door the row's ▶ uses (`narrate_page::press_line_speak` → `speak_leg::speak`).
+//! F4.1 S6 over a socket: the speaking half of ▶ Write and speak dials audio.cpp through
+//! [`naivepost::ui::narrate_run_speak`] and files the takes it counts. One scenario per binary.
 
 use crate::suite::speak_tts_wire_harness as harness;
 

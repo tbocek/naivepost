@@ -1,16 +1,6 @@
-// F3.4 S4 — the preview side of "fitted: the largest size where ≤ 12 lines fit, floor 7 pt · bold sans, white
-// with a dark edge · PREVIEW = RENDER".
-//
-// `fx_text::fit` is one arithmetic layout precisely so both halves can agree, and §S4 says they must be THE SAME
-// FUNCTION. The render half has had that fitter since its own round; the preview painted captions at a fixed 13 px
-// in one unwrapped line, which meant the promise had no preview side at all. These checks pin the door the painter
-// now goes through: `ui::cut_preview_caption`, whose size and lines ARE `fx_text::fit`'s, whose box is the record's
-// own output-frame fractions (LOWER_THIRD when none are stored), and whose edge is the dilation §S4 describes rather
-// than a shadow of someone's choosing.
-//
-// Logic-side on purpose: the drawing itself is looked at through `just snapshot 06-preview`, and the wire — a real
-// press on the panel reaching these doors — is `f3_4_s5_a_press_on_a_caption_toggles_play` further down, which fires
-// the page's own gesture rather than calling a rule.
+// F3.4 S4, the preview side of PREVIEW = RENDER: `ui::cut_preview_caption`'s size and lines are `fx_text::fit`'s, its
+// box the record's output-frame fractions (LOWER_THIRD when none are stored), its edge §S4's dilation. The drawing
+// itself is looked at through `just snapshot 06-preview`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,12 +16,9 @@ use common::settle;
 static RAN_TOGGLE: AtomicBool = AtomicBool::new(false);
 static RAN_CLEAR: AtomicBool = AtomicBool::new(false);
 
-/// The panel's fitted picture size. No ffprobe runs headless, so `fit_size_of` answers the panel itself — which
-/// is also what its own `set_size_request` pins it to (`window.rs`: `PREVIEW_PANEL_W`/`PREVIEW_PANEL_H`, spelled
-/// out here rather than reached through the private `ui::window` constants).
+/// The panel's fitted picture size: headless, `fit_size_of` answers the panel (`PREVIEW_PANEL_W`/`_H`).
 const FIT: (f64, f64) = (240.0, 135.0);
 
-/// A caption record: words, three seconds, and optionally a box the hand drew.
 fn caption(words: &str, box_: Option<(f64, f64, f64, f64)>) -> Fx {
     let mut effect = Fx {
         kind: "text".into(),
@@ -49,9 +36,7 @@ fn caption(words: &str, box_: Option<(f64, f64, f64, f64)>) -> Fx {
     effect
 }
 
-/// §F3.4 S4 (`preview = render`): the preview's `(size, lines)` IS `fx_text::fit`'s answer for the same box — not
-/// an equal-looking copy of it. Longer words mean smaller type in the same box, and a hopeless box still gets the
-/// 7 pt floor rather than vanishing.
+/// §F3.4 S4: longer words mean smaller type in the same box, and a hopeless box still gets the 7 pt floor.
 #[test]
 fn f3_4_s4_the_preview_uses_the_shared_fitter() {
     // A working directory of its own: the app keeps `session.naivepost` there, and test files run side by side.
@@ -73,7 +58,6 @@ fn f3_4_s4_the_preview_uses_the_shared_fitter() {
         lines.len()
     );
 
-    // The whole point of fitting: more words in the same box means smaller type, never an overflow.
     let longer = caption(
         &format!("{words}, and then a second clause that goes on for a good while"),
         None,
@@ -84,9 +68,7 @@ fn f3_4_s4_the_preview_uses_the_shared_fitter() {
         "a longer caption shrinks to fit: {long_size} vs {size}"
     );
 
-    // A box too small for the floor: `fit` clamps its search to what the box can hold at all (`lo = MIN_POINTS.min(hi)`)
-    // rather than answering 0, so a hopeless box still gets a size and overflows visibly. The panel's own height is
-    // generous, so this asks about a box measured in units where 7 pt simply cannot sit.
+    // A box too small for the floor: `fit` clamps its search (`lo = MIN_POINTS.min(hi)`), so it still gets a size.
     let tiny = caption(words, Some((0.5, 0.5, 1.0, 1.0)));
     let (_, tiny_size, _) = crate::common::caption_layout(&tiny, (6.0, 4.0));
     assert!(
@@ -104,8 +86,7 @@ fn f3_4_s4_the_preview_uses_the_shared_fitter() {
     assert!(empty_lines.is_empty());
 }
 
-/// §F3.4 S2 + S4: the words sit in the box the RECORD carries, measured against the OUTPUT frame (§06#1 gives a
-/// text `cx, cy, wf, hf` as output-frame fractions), and a record with no box gets the lower third.
+/// §F3.4 S2 + S4: the words sit in the record's box in output-frame fractions (§06#1); no box is the lower third.
 #[test]
 fn f3_4_s4_the_preview_lays_the_words_in_the_stored_box() {
     common::pin_private_cwd();
@@ -143,10 +124,7 @@ fn f3_4_s4_the_preview_lays_the_words_in_the_stored_box() {
     );
 }
 
-// --- the wire: a press on the picture ---------------------------------------------------------------------------
-
-/// The Cut page with ONE caption already on the cut, its seconds covering the placed line, plus the tape the
-/// transport needs to have something to play. Built through the page's own doors, exactly as the other wire tests.
+/// The Cut page with one caption covering the placed line, and a tape for the transport to play.
 fn page_with_a_caption(app: &adw::Application) -> adw::ApplicationWindow {
     let mut seeded = Cut::default();
     seeded.segs.push(naivepost::cut::Seg {
@@ -155,10 +133,7 @@ fn page_with_a_caption(app: &adw::Application) -> adw::ApplicationWindow {
         ..Default::default()
     });
     seeded.fx.push(caption("Ethereum in one lecture", None));
-    // Declared AFTER the window is built: `set_session_recordings` writes into the newest per-window slot, and
-    // `build_window` pushes that slot itself — declaring before it exists is what makes `cut_folds.rs` panic with
-    // "a session was declared before any window existed". The window's own rescan fills nothing for this fixture,
-    // so the list written here is what `filmed_runs` sees, which is what lets ▶ start instead of refusing.
+    // Declared after the window is built: `set_session_recordings` writes into the newest per-window slot.
     let window = common::cut_page_settled_first(app, &seeded);
     ui::set_session_recordings(&[naivepost::timeline::Recording {
         base: "session-tape".into(),
@@ -170,12 +145,9 @@ fn page_with_a_caption(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-// A GTK app needs a display — `gtk_init` aborts the process where there is none, rather than returning an error —
-// so this file's widget checks are run under xvfb exactly as `just test` runs them; a bare `cargo test --test <this>`
-// in a shell without one dies inside GTK and proves nothing.
+// GTK aborts with no display: these widget checks run under xvfb, as `just test` runs them.
 
-/// Fire the panel's OWN button-1 gesture with zero travel: the toolkit's two signals, begin at the point and end
-/// with a zero offset, which is what a click is to GTK. Nothing here calls a rule.
+/// Fire the panel's own button-1 gesture with zero travel, which is what a click is to GTK.
 fn press_the_panel(at: (f64, f64)) {
     let gesture = ui::zoom_gesture().expect("the page wired a drag onto the preview panel");
     gesture.emit_by_name::<()>("drag-begin", &[&at.0, &at.1]);
@@ -183,7 +155,6 @@ fn press_the_panel(at: (f64, f64)) {
     settle();
 }
 
-/// The middle of the caption's box in panel px — the point §S5 says must not be swallowed by the box.
 fn caption_centre() -> (f64, f64) {
     let cut_ = ui::window_preview::newest_review_cut();
     let effect = cut_
@@ -195,9 +166,7 @@ fn caption_centre() -> (f64, f64) {
     (x + w / 2.0, y + h / 2.0)
 }
 
-/// The page's gesture, fired twice inside the caption's box: play, then pause. Run inside one application; a
-/// failing check is recorded rather than allowed to abort the process from inside `connect_activate` (a panic there
-/// is a non-unwinding abort, which kills the whole test binary and hides which assertion broke).
+/// The page's gesture fired twice inside the caption's box: play, then pause.
 fn toggle_check(app: &adw::Application) -> Result<(), String> {
     let window = page_with_a_caption(app);
     if ui::preview_player().transport.playing {
@@ -211,9 +180,7 @@ fn toggle_check(app: &adw::Application) -> Result<(), String> {
             naivepost::preview::clock(ui::preview_player().playhead)
         ));
     }
-    // The tick only runs while a real player process exists (`cut_record_tick`'s own guard), and none does in here,
-    // so the line has to be put back on filmed ground by hand before the second click: the first one lands it at
-    // second 300, past the end of the tape, where §F2.1's S2 refuses to start a preview rather than pretend.
+    // No player process runs here, so the line is put back on filmed ground by hand before the second click.
     ui::set_playhead(&window, 11.0);
     press_the_panel(caption_centre());
     if ui::preview_player().transport.playing {
@@ -222,8 +189,8 @@ fn toggle_check(app: &adw::Application) -> Result<(), String> {
     Ok(())
 }
 
-/// The same press clear of every overlay box is the same click (§06 F3.1 after S5, §05 F2.1 S2): it plays, and
-/// it frames nothing. The first rewrite kept it §F3.1's framing press, so it opened a zoom form and never played.
+/// The same press clear of every overlay box is the same click (§06 F3.1 after S5, §05 F2.1 S2): it plays and frames
+/// nothing.
 fn clear_check(app: &adw::Application) -> Result<(), String> {
     let _window = page_with_a_caption(app);
     // Top-left corner: outside the lower third, so nothing here belongs to F3.4 S5.

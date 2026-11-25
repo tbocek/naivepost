@@ -1,22 +1,6 @@
-//! F5.7 S6/S7 — the two presses that write a FILE: ⤓ export and ⤓ Save video.
-//!
-//! The other F5.7 file (`produce_presses_widgets.rs`) proves the walks and the sentences. This one proves
-//! what lands on disk, which is the half the spec is actually about:
-//!
-//! - **S6** the ladder stops at the FIRST rung of 92/85/75/60/40 that fits 2 MiB, so the JPEG left on disk is
-//!   that rung's own encode (not quality 40, which is what an all-five ladder always left); when nothing fits
-//!   every rung is tried and the last attempt is still written, with [`naivepost::produce_runs::jpeg_target`]'s
-//!   reason in the log rather than the file thrown away; the name is `<project>-thumbnail.jpg` with the
-//!   extension forced, which is what the button's own save dialog would be opened on.
-//! - **S7** the copy goes to the path the save door answered (the chooser's seam — `cut_svg`'s stand-in
-//!   pattern), and with nobody answering it goes under that door's own offer, `<project>.<container>`.
-//!
-//! Real tools, no scripted bytes: ffmpeg is in this container, so the ladder really encodes and the copy really
-//! copies. Only the LLM/sd.cpp legs are scripted (`script_legs` in the other file), and none of them run here.
-//!
-//! One `adw::Application::run` for the whole binary (a second one from another thread aborts with "Default
-//! main context is already acquired by another thread!"), checks back to back inside `activate`, each failure
-//! parked in its own slot and read back by the `#[test]` that names it.
+//! F5.7 S6/S7, what lands on disk: ⤓ export's ladder stops at the first rung of 92/85/75/60/40 that fits 2 MiB (when
+//! none fits the last attempt is still written), named `<project>-thumbnail.jpg`; ⤓ Save video copies to the path the
+//! save door answered, or `<project>.<container>`. Real ffmpeg; one `adw::Application::run` for the binary.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -32,7 +16,6 @@ use naivepost::project::Container;
 use naivepost::shell::Page;
 use naivepost::{produce_runs as runs, ui};
 
-/// One slot per check, holding that block's failure text.
 static NAME_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static LADDER_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static OVER_FAIL: Mutex<Option<String>> = Mutex::new(None);
@@ -51,8 +34,7 @@ fn app_in_round() -> adw::Application {
         .expect("run_round published the application")
 }
 
-/// Park a check's failure so the `#[test]` that owns it can report it (an assert unwinding inside GTK's
-/// `extern "C"` trampoline aborts the process instead of failing a test).
+/// An assert unwinding inside GTK's `extern "C"` trampoline aborts the process, so failures are parked for the test.
 fn record(slot: &Mutex<Option<String>>, label: &str, body: impl FnOnce() + std::panic::UnwindSafe) {
     let failure = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
         Ok(()) => None,
@@ -115,8 +97,7 @@ fn seed_live_cut() {
     ui::produce_page::set_state(page);
 }
 
-/// Click a button that opens a save dialog (§08 items 6 and 10): the REAL dialog must be raised (counted by its
-/// opener), then it is answered through the door its response calls, and the walk lands before the status is read.
+/// The real dialog is raised (counted by its opener), answered through its response's door, and the walk lands.
 fn press_answering(
     window: &adw::ApplicationWindow,
     name: &str,
@@ -145,8 +126,7 @@ fn press_answering(
         .to_string()
 }
 
-/// A PNG with real high-frequency content: a flat block compresses to a few hundred bytes at every quality,
-/// which would make "which rung did the ladder stop at?" unanswerable from the file.
+/// High-frequency content: a flat block compresses to a few hundred bytes at every quality.
 fn noisy_png(path: &Path, wide: u32, high: u32) {
     let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, wide as i32, high as i32)
         .expect("surface");
@@ -167,8 +147,7 @@ fn noisy_png(path: &Path, wide: u32, high: u32) {
     surface.write_to_png(&mut file).expect("cairo writes a PNG");
 }
 
-/// ffmpeg pointed at a counter: every call appends one line to `log`, then runs the real ffmpeg. So the ladder
-/// really encodes AND the test counts how many rungs it asked for.
+/// Every ffmpeg call appends a line to `log` and runs the real ffmpeg, so the rungs can be counted.
 fn count_ffmpeg_calls(root: &Path, log: &Path) {
     let stub = root.join("counting-ffmpeg.sh");
     std::fs::write(
@@ -184,17 +163,15 @@ fn count_ffmpeg_calls(root: &Path, log: &Path) {
     std::env::set_var("NAIVEPOST_FFMPEG", &stub);
 }
 
-/// How many rungs the counting stub was asked for.
 fn rung_count(log: &Path) -> usize {
     std::fs::read_to_string(log)
         .map(|text| text.lines().count())
         .unwrap_or(0)
 }
 
-// ---- S6: the ladder, on disk ------------------------------------------------------
+// S6: the ladder, on disk.
 
-/// The rung rule on its own terms: `force_suffix` replaces whatever extension a dialog was typed with, and
-/// the export's default name is the project's own.
+/// `force_suffix` replaces whatever extension a dialog was typed with, and the export's default name is the project's.
 fn check_names() {
     assert_eq!(runs::force_suffix("pic.png", ".jpg"), "pic.jpg");
     assert_eq!(
@@ -210,8 +187,7 @@ fn check_names() {
     assert_eq!(runs::export_default("demo"), "demo-thumbnail.jpg");
 }
 
-/// The first fitting rung ENDS the ladder: one encode, and the file on disk weighs exactly the number the
-/// ladder returned. An all-five ladder would have left quality 40 here and reported its size.
+/// The first fitting rung ends the ladder: one encode, and the file weighs exactly what the ladder returned.
 fn check_ladder_stops(root: &Path) {
     let tree = session(root);
     std::fs::create_dir_all(tree.publish_dir()).expect("publish folder");
@@ -250,9 +226,8 @@ fn check_ladder_stops(root: &Path) {
     std::env::remove_var("NAIVEPOST_FFMPEG");
 }
 
-/// Nothing fits: every rung is tried, the last attempt is STILL written (spec: "last attempt written even if
-/// it still doesn't fit", never rescaled), and `jpeg_target`'s reason is what the log carries. A stub ffmpeg
-/// writes a 3 MiB file whatever the quality, so no rung can fit.
+/// Nothing fits (a stub writes 3 MiB at every quality): every rung is tried, the last attempt still written, never
+/// rescaled, and `jpeg_target`'s reason logged.
 fn check_last_attempt_written(root: &Path) {
     let tree = session(root);
     std::fs::create_dir_all(tree.publish_dir()).expect("publish folder");
@@ -306,9 +281,7 @@ fn check_last_attempt_written(root: &Path) {
     std::env::remove_var("NAIVEPOST_FFMPEG");
 }
 
-/// The export's own door, through the module that owns it: `export_path(None)` is what the press is handed
-/// when nobody answered the dialog, and it must be the §F5.7 name — `<project>-thumbnail.jpg` in the produce
-/// folder, extension forced — not the `<video>` tag's `produce/final.jpg`.
+/// `export_path(None)` is `<project>-thumbnail.jpg` in the produce folder, not the `<video>` tag's `produce/final.jpg`.
 fn check_export_button(_root: &Path) {
     let offered = ui::produce_press_wiring::offered_export_name();
     assert!(
@@ -316,7 +289,6 @@ fn check_export_button(_root: &Path) {
         "named after the project the session folder is: {offered}"
     );
     assert!(offered.contains("/produce/"), "beside the video: {offered}");
-    // A dialog that typed `pic.png` still gets a JPEG — the extension is forced, not suggested.
     assert!(
         ui::produce_press_wiring::export_path(Some("/tmp/pic.png")).ends_with("pic.jpg"),
         "a typed name keeps its path and takes the forced extension"
@@ -336,11 +308,9 @@ fn check_export_button(_root: &Path) {
     settle();
 }
 
-// ---- S7: the copy goes where the door says ---------------------------------------
+// S7: the copy goes where the door says.
 
-/// The copy's destination is the path the save dialog answered, so the copy lands OUTSIDE the project, where
-/// a person actually points a save dialog. The button raises the real dialog; its answer is given through the
-/// door the dialog's response calls (`produce_choosers::answer_save_video`).
+/// The copy lands outside the project, at the path the save dialog answered (`produce_choosers::answer_save_video`).
 fn check_save_uses_the_door(root: &Path) {
     let tree = session(root);
     let video = tree.final_video("mp4");
@@ -369,8 +339,7 @@ fn check_save_uses_the_door(root: &Path) {
     settle();
 }
 
-/// The dialog accepted as it opens: the copy goes under the page's own offer, `<project>.<container>` for
-/// whatever the Container row says.
+/// The dialog accepted as it opens: the copy goes under `<project>.<container>` for the Container row.
 fn check_save_default_name(root: &Path) {
     let tree = session(root);
     let video = tree.final_video("mp4");
@@ -407,7 +376,6 @@ fn check_save_default_name(root: &Path) {
     settle();
 }
 
-/// The checks, back to back on the one thread the application owns.
 fn run_round(app: &adw::Application) {
     CURRENT_APP.with(|held| *held.borrow_mut() = Some(app.clone()));
     record(&NAME_FAIL, "f5_7_s6 names", check_names);
@@ -438,7 +406,6 @@ fn run_round(app: &adw::Application) {
     );
 }
 
-/// Take one slot's failure and panic with it, so the failing clause names itself.
 fn report(slot: &Mutex<Option<String>>) {
     if let Some(why) = slot.lock().expect("failure slot").take() {
         panic!("{why}");

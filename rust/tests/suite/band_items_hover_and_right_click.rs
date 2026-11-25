@@ -1,14 +1,6 @@
-// §06 §2 (2026-11-19) — ONE rule for every item on the band: an effect's bar, an insert's plate (laid over or spliced)
-// and a cut lane's file are outlined white under the pointer, as a badge is ringed, and named in a tooltip "‹what› ‹name›
-// ‹when› — ‹what a click does› · right-click to remove"; a click on a bar or a plate opens its form; a right-click takes
-// the item out through the door that already removes its kind (one ↶ brings it back), closing a form open on it.
-// F2.12 S3/S5 (2026-11-19): a still picked in Insert is placed by its pixels — see-through, an ▨ Image overlay with a
-// start and a stop; opaque, the same ▨ Image filling the frame, black around it, the camera's sound playing on (second
-// rewrite: it was a scene laid OVER the footage) — and BETWEEN stays a choice. A card laid OVER the footage is a
-// violet frame with a name plate. The Insert form is live: the choice places it at once, a mode radio re-places it.
-// Everything is driven through the band's real controllers (motion, the line gesture's release, the right button).
-//
-// One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared GTK state.
+//! §06 §2: one rule for every item on the band (effect bar, insert plate, cut-lane file): outlined and named under
+//! the pointer, a click opens its form, a right-click removes it. F2.12 S3/S5: a still is placed by its pixels.
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
@@ -37,8 +29,7 @@ fn footage() -> Cut {
     }
 }
 
-/// A PNG written through cairo: `see_through` leaves its left half transparent, else every pixel is opaque (an RGBA
-/// file whose alpha says nothing, like a screenshot).
+/// `see_through` leaves the left half transparent; otherwise every pixel is opaque, alpha saying nothing.
 fn png(dir: &std::path::Path, name: &str, see_through: bool) -> std::path::PathBuf {
     let surface =
         gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, 64, 32).expect("surface");
@@ -62,7 +53,6 @@ fn cut_now() -> Cut {
     ui::window_preview::newest_review_cut()
 }
 
-/// The item on the band, where the band draws it now.
 fn item(window: &adw::ApplicationWindow, pick: impl Fn(&Mark) -> bool) -> Placed {
     ui::cut_view::repaint_page(window);
     settle();
@@ -99,8 +89,7 @@ fn white(rgb: [u8; 3]) -> bool {
     rgb.iter().all(|c| *c > 225)
 }
 
-/// Real motion over the item: it is the hovered one, its outline is painted white just above its box, and the band's
-/// tooltip names it. Motion off it clears both.
+/// Real motion over the item outlines it white and names it in the tooltip; motion off it clears both.
 fn hover_names(window: &adw::ApplicationWindow, item: &Placed, tip: &str) {
     let motion = ui::band_motion_for_test().expect("the band follows the pointer");
     let band = widget(window, "track-band");
@@ -193,7 +182,7 @@ fn round(app: &adw::Application) {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
 
-    // --- a see-through still: an ▨ Image overlay, a bar with a start and a stop -----------------------------------------
+    // A see-through still: an ▨ Image overlay, a bar with a start and a stop.
     {
         let window = cut_page(app, &footage());
         zoom_in(&window);
@@ -255,8 +244,7 @@ fn round(app: &adw::Application) {
             "the picture's preview copy was made"
         );
 
-        // On the preview, paused and playing alike: its opaque right half in the top-right corner, its see-through
-        // left half letting the frame show.
+        // Opaque right half in the top-right corner, see-through left half, paused and playing alike.
         for playing in [false, true] {
             let painted = preview_pixels(&cut_now(), 12.0, playing);
             assert!(
@@ -303,7 +291,7 @@ fn round(app: &adw::Application) {
         ui::press_undo(&window);
         settle();
         assert_eq!(cut_now().fx, placed, "one ↶ brings it back");
-        // Its round ✕ at the bar's right end (2026-11-20): ringed under the pointer, named, a click takes it out.
+        // Its round ✕ at the bar's right end: ringed, named, a click takes it out.
         let cross = item(&window, |mark| matches!(mark, Mark::EffectCross(0)));
         let motion = ui::band_motion_for_test().expect("the band follows the pointer");
         motion.emit_by_name::<()>("motion", &[&cross.x, &cross.y]);
@@ -335,7 +323,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- an opaque still: the whole frame, black around it, the camera heard; a bar like every effect's -------------
+    // An opaque still: the whole frame, black around it, the camera heard.
     {
         let window = cut_page(app, &footage());
         zoom_in(&window);
@@ -365,8 +353,7 @@ fn round(app: &adw::Application) {
         assert_eq!(laid.fx.len(), 1);
         let full = laid.fx[0].clone();
         assert!(full.fill && full.wf == Some(1.0) && full.hf == Some(1.0));
-        // The preview: the still across the frame's width, black above and below it inside the frame (64 x 32 on a
-        // 640 x 360 picture: 640 x 320 from y 20), nothing of the camera; the camera's sound plays on.
+        // 64 x 32 on a 640 x 360 picture: 640 x 320 from y 20, black above and below.
         common::settle_workers();
         settle();
         for playing in [false, true] {
@@ -404,7 +391,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- a card laid OVER the footage: a violet frame with a plate; the plate edits and removes ------------------------
+    // A card laid over the footage: a violet frame with a plate that edits and removes.
     {
         let window = cut_page(app, &footage());
         zoom_in(&window);
@@ -454,7 +441,6 @@ fn round(app: &adw::Application) {
             "Insert card.svg 00:20\u{2013}00:24 \u{2014} click to edit \u{00b7} right-click to remove",
         );
         click(&window, "cut-form-close");
-        // A click on the plate re-opens the live insert form on that card.
         release_at(plate.x, plate.y);
         assert!(
             insert_form_open(&window),
@@ -488,7 +474,7 @@ fn round(app: &adw::Application) {
         ui::press_undo(&window);
         settle();
         assert_eq!(cut_now().segs, over.segs, "one ↶ brings it back");
-        // Its round ✕ at the frame's right end (2026-11-20), as an effect's bar has: named, a click takes it out.
+        // Its round ✕ at the frame's right end, as an effect's bar has.
         let cross = item(&window, |mark| *mark == Mark::InsertCross(index));
         let (px, _, pw, _) = plate.rect.expect("a plate is a box");
         assert!(

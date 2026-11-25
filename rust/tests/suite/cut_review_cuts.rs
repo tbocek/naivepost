@@ -1,8 +1,5 @@
-//! F2.3 — Review every cut (▶✂✂).
-//!
-//! Which joins there are to hear, how much of the cut each one is heard with, where a review pressed at
-//! the red line starts and what it says while it runs. The rules live in [`naivepost::cut_review`], so
-//! none of this needs a player or a window (spec/00-principles.md §5).
+//! F2.3 — Review every cut (▶✂✂): the joins to hear, each one's window, where a review pressed at the red line
+//! starts and what it says, all in [`naivepost::cut_review`].
 
 use naivepost::cut::Cut;
 use naivepost::cut_review::{self as cut_review, Start, Window};
@@ -11,7 +8,7 @@ use naivepost::preview::Player;
 use crate::common;
 use common::seg;
 
-/// Three clips with a gap between each: the joins are at 60 and 160, their windows [50,110] and [150,210].
+/// The joins are at 60 and 160, their windows [50,110] and [150,210].
 fn three_clips() -> Cut {
     Cut {
         segs: vec![seg(0.0, 60.0), seg(100.0, 160.0), seg(200.0, 260.0)],
@@ -21,7 +18,6 @@ fn three_clips() -> Cut {
 
 #[test]
 fn f2_3_s1_a_cut_with_one_clip_has_nothing_to_review() {
-    // S1: greyed with fewer than two clips.
     assert_eq!(
         cut_review::refused(&Cut::default()),
         Some("nothing to review \u{2014} a cut needs two clips to have a join between them")
@@ -41,7 +37,6 @@ fn f2_3_s1_a_cut_with_one_clip_has_nothing_to_review() {
     };
     assert_eq!(cut_review::refused(&two), None);
 
-    // One join per pair of clips, and none for one clip or none at all.
     assert_eq!(cut_review::joins(&Cut::default()), 0);
     assert_eq!(cut_review::joins(&one), 0);
     assert_eq!(cut_review::joins(&two), 1);
@@ -49,7 +44,7 @@ fn f2_3_s1_a_cut_with_one_clip_has_nothing_to_review() {
 
 #[test]
 fn f2_3_s2_a_join_is_heard_ten_seconds_either_side_clamped_to_the_clips() {
-    // P.policy.reviewPadSeconds = 10 s either side of the join, clamped to the clips.
+    // P.policy.reviewPadSeconds
     assert_eq!(cut_review::REVIEW_PAD_SECONDS, 10.0);
 
     let two = Cut {
@@ -64,15 +59,13 @@ fn f2_3_s2_a_join_is_heard_ten_seconds_either_side_clamped_to_the_clips() {
         }
     );
 
-    // A later clip shorter than the pad: heard to its own end and no further.
     let short_after = Cut {
         segs: vec![seg(0.0, 60.0), seg(100.0, 104.0)],
         ..Default::default()
     };
     assert_eq!(cut_review::window(&short_after.segs, 0).to, 104.0);
 
-    // An earlier clip shorter than the pad: its start is where the lead starts, because what came before
-    // it was removed rather than shortened.
+    // An earlier clip shorter than the pad: what came before it was removed, not shortened.
     let short_before = Cut {
         segs: vec![seg(55.0, 60.0), seg(100.0, 200.0)],
         ..Default::default()
@@ -116,8 +109,7 @@ fn f2_3_s3_the_review_starts_where_the_red_line_stands() {
         "past the last join: start over"
     );
 
-    // Exactly on a window's edges, half-open like the rest of the timeline: its own end is the next
-    // join's business, its own start is already being heard.
+    // Half-open: a window's own end is the next join's business, its own start is already being heard.
     assert_eq!(cut_review::start_from_line(&cut, 50.0), (0, Start::PlayOn));
     assert_eq!(
         cut_review::start_from_line(&cut, 110.0),
@@ -127,7 +119,6 @@ fn f2_3_s3_the_review_starts_where_the_red_line_stands() {
 
 #[test]
 fn f2_3_s4_the_status_names_the_join_out_of_the_cut() {
-    // S4: "reviewing cut N of M — 10 s before and after the join at m:ss".
     let cut = three_clips();
     assert_eq!(
         cut_review::reviewing_status(&cut, 0),
@@ -141,10 +132,8 @@ fn f2_3_s4_the_status_names_the_join_out_of_the_cut() {
 
 #[test]
 fn f2_3_s5_the_review_waits_seeks_and_finishes() {
-    // S3, S4 and S5 in one tick function: wait, seek on, finish, or notice a hand on the line.
     let cut = three_clips();
 
-    // Heard inside the window: nothing to do, and the review is now armed for this join.
     let mut review = cut_review::Review {
         join: 0,
         armed: true,
@@ -154,7 +143,6 @@ fn f2_3_s5_the_review_waits_seeks_and_finishes() {
         cut_review::Move::Stay
     );
 
-    // Past it, with the next run-up ahead: go there, and the new window has not been seen yet.
     let mut review = cut_review::Review {
         join: 0,
         armed: true,
@@ -166,9 +154,7 @@ fn f2_3_s5_the_review_waits_seeks_and_finishes() {
     assert_eq!(review.join, 1);
     assert!(!review.armed, "join 1's window has not been heard in");
 
-    // The same place with a seek still in the air: wait, do not declare the line moved. This is join 1's
-    // own window — the review has just sought to its run-up at 150 and the player is answering the old
-    // position for a tick or two — so an unarmed line inside it stays put rather than being read as a hand.
+    // A seek still in the air: the player answers the old position for a tick or two, so an unarmed line waits.
     let mut waiting = cut_review::Review {
         join: 1,
         armed: false,
@@ -179,7 +165,6 @@ fn f2_3_s5_the_review_waits_seeks_and_finishes() {
     );
     assert_eq!(waiting.join, 1);
 
-    // Unarmed and short of the window too: still waiting, because the seek has not landed yet.
     let mut waiting = cut_review::Review {
         join: 1,
         armed: false,
@@ -203,7 +188,6 @@ fn f2_3_s5_the_review_waits_seeks_and_finishes() {
         "the line was moved \u{2014} the cut review is over; ▶✂✂ starts it again"
     );
 
-    // The last join heard out: done (S4).
     let mut last = cut_review::Review {
         join: 1,
         armed: true,
@@ -214,7 +198,6 @@ fn f2_3_s5_the_review_waits_seeks_and_finishes() {
     );
     assert_eq!(cut_review::reviewed_all(&cut), "reviewed all 2 cuts");
 
-    // Starting from the line arms a play-on and leaves a seek unarmed (S2's two answers).
     assert_eq!(
         cut_review::start(&cut, 70.0),
         cut_review::Review {
@@ -233,11 +216,9 @@ fn f2_3_s5_the_review_waits_seeks_and_finishes() {
 
 #[test]
 fn f2_3_s6_a_join_behind_the_line_is_played_into_not_rewound() {
-    // S3: "or play on into it if already behind the line" — a stretch of short clips is heard once, in
-    // order, and not rewound for every seam inside it.
+    // S3: "or play on into it if already behind the line": short clips are heard once, not rewound per seam.
     let cut = three_clips();
 
-    // The line at 160 is inside join 1's window [150,210]: play on, no seek.
     assert_eq!(cut_review::start_from_line(&cut, 160.0), (1, Start::PlayOn));
     let mut review = cut_review::start(&cut, 160.0);
     assert_eq!(
@@ -245,8 +226,7 @@ fn f2_3_s6_a_join_behind_the_line_is_played_into_not_rewound() {
         cut_review::Move::Stay
     );
 
-    // Clips close together: [0,30],[40,70],[80,120] — windows [20,50] and [60,90]. A line at 65 is
-    // already inside the second one, so the review hears it rather than rewinding to its run-up.
+    // Windows [20,50] and [60,90]: a line at 65 is already inside the second one.
     let tight = Cut {
         segs: vec![seg(0.0, 30.0), seg(40.0, 70.0), seg(80.0, 120.0)],
         ..Default::default()
@@ -259,7 +239,6 @@ fn f2_3_s6_a_join_behind_the_line_is_played_into_not_rewound() {
         join: 0,
         armed: true,
     };
-    // Past join 0's window and inside join 1's: stay where the line is, having advanced the join.
     assert_eq!(
         cut_review::tick(&tight, &mut review, 65.0),
         cut_review::Move::Stay
@@ -269,7 +248,6 @@ fn f2_3_s6_a_join_behind_the_line_is_played_into_not_rewound() {
 
 #[test]
 fn f2_3_s7_pressing_the_review_button_starts_refuses_and_ends() {
-    // S5's first half, then S1 and S2.
     let two = Cut {
         segs: vec![seg(0.0, 60.0), seg(100.0, 160.0)],
         ..Default::default()
@@ -296,7 +274,6 @@ fn f2_3_s7_pressing_the_review_button_starts_refuses_and_ends() {
     assert!(player.transport.playing && player.transport.started);
     assert_eq!(player.playhead, Some(50.0));
 
-    // One clip: refused, and nothing about the preview changed.
     let one = Cut {
         segs: vec![seg(0.0, 60.0)],
         ..Default::default()
@@ -313,7 +290,7 @@ fn f2_3_s7_pressing_the_review_button_starts_refuses_and_ends() {
     );
     assert!(!idle.reviewing && !idle.cut_only && !idle.transport.playing);
 
-    // Pressed while it is the one running: pause, and the review is over — resuming from here is ▶✂'s.
+    // Pressed while running: pause, and the review is over; resuming from here is ▶✂'s.
     let mut running = Player {
         reviewing: true,
         cut_only: true,
@@ -341,8 +318,7 @@ fn f2_3_s7_pressing_the_review_button_starts_refuses_and_ends() {
 
 #[test]
 fn f2_3_s8_the_other_two_buttons_switch_over_without_stopping() {
-    // The three-button rule: each wears ⏸ only while its own thing runs; pressing another switches the
-    // preview without stopping; exactly one is lit.
+    // Each wears ⏸ only while its own thing runs; pressing another switches the preview without stopping.
     let mut player = Player {
         reviewing: true,
         cut_only: true,
@@ -355,7 +331,6 @@ fn f2_3_s8_the_other_two_buttons_switch_over_without_stopping() {
         footage_muted: false,
     };
 
-    // ▶✂ during a review: the review ends, the cut plays on as the plain cut preview.
     assert!(cut_review::switch_over(&mut player));
     assert!(!player.reviewing);
     assert!(
@@ -364,11 +339,9 @@ fn f2_3_s8_the_other_two_buttons_switch_over_without_stopping() {
     );
     assert!(player.cut_only, "and it stays on the cut");
 
-    // Nothing was being reviewed the second time.
     assert!(!cut_review::switch_over(&mut player));
 
-    // ▶ during a review switches to the recording and carries on playing (F2.1's S1), which is that
-    // function's own doing rather than this one's.
+    // ▶ during a review switches to the recording and carries on playing (F2.1's S1), its own doing.
     let mut player = Player {
         reviewing: true,
         cut_only: true,
@@ -390,27 +363,19 @@ fn f2_3_s8_the_other_two_buttons_switch_over_without_stopping() {
     assert!(!player.reviewing && !player.cut_only && player.transport.playing);
 }
 
-// --- The review's own tick: what the page half feeds back into `cut_review::tick ---------------------
-//
-// These drive `naivepost::ui::cut_review_play::step`, the state-taking core the program's timer calls. A
-// tick advances the head by one preview interval (`P.preview.tick` = 100 ms), so every line below is given
-// as an explicit number and nothing waits on a clock.
+// `naivepost::ui::cut_review_play::step`, the core the program's timer calls, given explicit lines: no clock.
 
-/// S3: once the seconds after a join have played, the review seeks to the NEXT join's run-up — and says
-/// which join it has moved to, in the module's own sentence.
+/// S3: once the seconds after a join have played, the review seeks to the next join's run-up and says so.
 #[test]
 fn f2_3_s3_the_review_seeks_to_the_next_join_s_run_up() {
     let cut_ = three_clips();
-    // Started inside join 0's window (50..110): playing on from 70 s.
     let mut review = cut_review::start(&cut_, 70.0);
     assert!(
         review.armed,
         "a line inside the window means play-on, so the review knows it has been there"
     );
 
-    // Push the line past the window's end (110). One tick's hop is tiny, so nudge the start line up to the
-    // boundary rather than ticking a thousand times: what is under test is the reaction to a line that has
-    // left the window, not the size of the hop.
+    // Nudged up to the window's end (110) rather than ticking a thousand times.
     let outcome = naivepost::ui::cut_review_play::step(&cut_, &mut review, 109.95);
     let Window { from, .. } = cut_review::window(&cut_.segs, 1);
     match outcome {
@@ -430,12 +395,11 @@ fn f2_3_s3_the_review_seeks_to_the_next_join_s_run_up() {
     }
 }
 
-/// S4: after the last join has been heard the review is over — the caller pauses and prints `reviewed_all`.
 #[test]
 fn f2_3_s4_after_the_last_join_the_review_pauses_and_says_reviewed_all() {
     let cut_ = three_clips();
     let mut review = cut_review::start(&cut_, 70.0);
-    // Past the LAST window (join 1 spans 150..210): the second seam is done being heard.
+    // Past the last window (join 1 spans 150..210).
     let outcome = naivepost::ui::cut_review_play::step(&cut_, &mut review, 209.95);
     match outcome {
         naivepost::ui::cut_review_play::Outcome::Finished { status } => {
@@ -449,20 +413,17 @@ fn f2_3_s4_after_the_last_join_the_review_pauses_and_says_reviewed_all() {
     }
 }
 
-/// S5: a line found BEFORE a window the review had already been inside is somebody's hand on the timeline,
-/// and the review is over. A line seen only before it was ever inside is the review's OWN seek — the player
-/// answers the old position for a tick or two after a flushing seek — and waiting is the right answer.
+/// S5: a line before a window the review had been inside is a hand; before it was ever inside, the review's own
+/// seek landing late, and it waits.
 #[test]
 fn f2_3_s5_a_hand_on_the_line_after_the_review_was_inside_the_window_ends_it() {
     let cut_ = three_clips();
 
-    // Armed first: the line is inside join 0's window, so the review has demonstrably been there.
     let mut review = cut_review::start(&cut_, 70.0);
     assert!(matches!(
         naivepost::ui::cut_review_play::step(&cut_, &mut review, 70.0),
         naivepost::ui::cut_review_play::Outcome::Stay
     ));
-    // Now the same line comes back EARLIER than the window: that is a hand, not a seek.
     match naivepost::ui::cut_review_play::step(&cut_, &mut review, 20.0) {
         naivepost::ui::cut_review_play::Outcome::LineMoved { status } => {
             assert_eq!(
@@ -476,7 +437,6 @@ fn f2_3_s5_a_hand_on_the_line_after_the_review_was_inside_the_window_ends_it() {
         }
     }
 
-    // The distinction pinned: never having been inside the window, a short line is the seek landing late.
     let mut fresh = cut_review::start(&cut_, 20.0);
     assert!(
         !fresh.armed,
@@ -491,15 +451,13 @@ fn f2_3_s5_a_hand_on_the_line_after_the_review_was_inside_the_window_ends_it() {
     );
 }
 
-/// F2.2 S5 for the review's own seek: the next run-up is handed to the spare once the window's end — where the
-/// review moves on — is within the preload lead, and only when that run-up lies ahead of the window (one already
-/// behind it is played into, F2.3 S3). First rewrite re-cued at the seek, and a run-up on another recording showed
-/// that recording's first frame on the way.
+/// F2.2 S5 for the review's seek: the next run-up goes to the spare once the window's end is within the preload
+/// lead, and only when that run-up lies ahead of the window.
 #[test]
 fn f2_3_s3_the_next_run_up_is_prerolled_before_the_window_closes() {
     let cut = three_clips();
     let lead = naivepost::preview::PRELOAD_LEAD_SECONDS;
-    // Join 0's window is [50, 110]; join 1's run-up is 150, well ahead of 110.
+    // Join 0's window is [50, 110]; join 1's run-up is 150.
     let review = cut_review::Review {
         join: 0,
         armed: true,
@@ -519,13 +477,11 @@ fn f2_3_s3_the_next_run_up_is_prerolled_before_the_window_closes() {
         None,
         "short of the window"
     );
-    // On the last join there is no seek left to prepare.
     let last = cut_review::Review {
         join: 1,
         armed: true,
     };
     assert_eq!(cut_review::seek_ahead(&cut, &last, 209.0), None);
-    // A run-up already behind the next window's end is played into, never sought: nothing to preroll.
     let close = Cut {
         segs: vec![seg(0.0, 60.0), seg(70.0, 75.0), seg(100.0, 160.0)],
         ..Default::default()

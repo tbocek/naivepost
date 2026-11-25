@@ -1,8 +1,5 @@
-//! F1.5 S4 — numbers are said as words to the aligner, and folded back into the written token.
-//!
-//! Measured on 08-dex 18-41-59 against qwen3-aligner: asked with "0,81" the aligner gave the number 80 ms where it is
-//! said for 1.5 s, and "45" took the "USDC" after it; asked with "null Komma acht eins" the same window timed both
-//! to the sound. These checks hold the request text and the fold, never a server.
+//! F1.5 S4: numbers are said as words to the aligner (qwen3-aligner mistimes digits) and folded back into the
+//! written token.
 
 use std::fs;
 use std::sync::{Arc, Mutex};

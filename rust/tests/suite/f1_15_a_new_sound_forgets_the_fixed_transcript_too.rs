@@ -1,6 +1,5 @@
 // §04 F1.15: a video given another recording's sound (or taken off it) is transcribed again, and everything made from
-// its old transcript goes with it, the fixer's copies and their subtitles included. First rewrite: the fixed copies
-// stayed, so the merge read the old conversation beside the new one and `session.tsv` held it three times.
+// its old transcript goes with it, the fixer's copies and their subtitles included.
 
 #[test]
 fn f1_15_forgetting_a_transcript_takes_the_fixed_copies_too() {

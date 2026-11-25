@@ -1,7 +1,5 @@
-//! Every Prepare stage files a recording's work under the same folder: its file name less the LAST extension
-//! (`audio_task::source_lane`, which frames, ASR, retakes and the voice split use). The merge read its lanes up to the
-//! FIRST dot, so a voice split's halves (`lecture.split-voice.wav`, `lecture.split-novoice.mkv`) both read the
-//! original's `inputs/lecture`, and `talk.v2.mkv` read an empty `inputs/talk` and vanished from `session.tsv`.
+//! Every Prepare stage and the merge file a recording's work under its name less the last extension
+//! (`audio_task::source_lane`), so `talk.v2.mkv` and a voice split's halves each keep their own lane.
 
 use naivepost::project::{Project, Source};
 

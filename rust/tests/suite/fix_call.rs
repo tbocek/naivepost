@@ -1,15 +1,6 @@
-//! §02-services.md **§2 Model roles**, the "clean transcript" row: a source's ASR lines go to the LLM,
-//! **thinking off**, and the answer is the same lines respelled: times and speakers unchanged, and
-//! *enforced*.
-//!
-//! Item id: `sec_02_services_2_model_roles_which_job_asks_which_server`. These tests drive the door the
-//! Prepare walk reaches (`fix_call::run_task` → `stage_chunk`) against a loopback LLM pointed at through the
-//! Settings box. One block is ONE chat call with no tools, as the prototype asked it (`fixRows`): the User
-//! Context (a script included) over the grounding and the block's rows, and the answer is the same rows with
-//! only the text changed. The enforcement is the prototype's strict check: an answer whose count, times or
-//! speakers moved is refused, the model is told why on its one retry, and a block refused twice keeps the
-//! ASR's own lines. The first rewrite offered tools instead and sent no User Context; the model asked for an
-//! empty context and answered nothing, and the subtitles kept "my name is thomas bocek".
+//! §02-services §2 Model roles, the "clean transcript" row: a block of ASR rows is one chat call, thinking off, no
+//! tools, the User Context over it; the answer is the same rows respelled, and one whose count, times or speakers
+//! moved is refused, retried once, then the ASR's own lines kept. Driven through `fix_call::stage_chunk`.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -20,8 +11,7 @@ use crate::common;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-/// The four ASR rows every scenario starts from. Times and speakers are what must survive a fix, so
-/// they are deliberately uneven (not all `x.00`) and share one speaker label.
+/// Times and speakers must survive a fix, so they are uneven (not all `x.00`) and share one speaker label.
 const SOURCE_ROWS: [(&str, &str, &str, &str); 4] = [
     ("0.00", "1.50", "S1", "so the algorithum recieves the input"),
     ("1.50", "3.25", "S1", "and writes it down again"),
@@ -29,13 +19,10 @@ const SOURCE_ROWS: [(&str, &str, &str, &str); 4] = [
     ("5.00", "6.75", "S1", "than doing it twice"),
 ];
 
-/// A chat envelope whose content is `text`, as a model answers a call with no tools.
 fn content_answer(text: &str) -> String {
     serde_json::json!({ "choices": [ { "message": { "content": text } } ] }).to_string()
 }
 
-/// The block's four rows answered back, with `changed` texts replacing theirs (1-based line numbers): what a
-/// model that follows the job sends.
 fn rows_answer(changed: &[(usize, &str)]) -> String {
     let rows: Vec<String> = SOURCE_ROWS
         .iter()
@@ -67,12 +54,8 @@ fn moved_answer() -> String {
     content_answer(&rows.join("\n"))
 }
 
-/// One recording, its transcript on disk, and its own settings folder pointing at its own fake LLM.
-///
-/// The scene is handed to the door explicitly (`tree`/`paths`), which is how the stage is tested
-/// without pretending a thread owns the process: cargo runs these tests as threads of one binary, so a
-/// scenario that chdir'd and set `XDG_CONFIG_HOME` would move every other thread's cwd and settings
-/// with it. Nothing here touches the environment.
+/// One recording, its transcript on disk, its own settings folder and fake LLM, handed to the door explicitly: tests
+/// run as threads of one binary, so nothing here touches the environment.
 struct Scene {
     root: PathBuf,
     paths: Paths,
@@ -92,7 +75,6 @@ impl Scene {
             data_dir: root.join("data/naivepost"),
         };
         let tree = naivepost::layout::Tree::new(&session).expect("the tree");
-        // §6's transcript rows, written by the same writer the ASR step uses so the shape is real.
         let lines: Vec<naivepost::textfmt::Line> = SOURCE_ROWS
             .iter()
             .map(|(start, end, speaker, text)| naivepost::textfmt::Line {
@@ -112,9 +94,6 @@ impl Scene {
         naivepost::layout::Tree::new(self.session()).expect("the session is a project")
     }
 
-    /// Fix this scene's transcript the way the stage does, with the scene's own tree and settings
-    /// folder: [`naivepost::fix_call::stage_chunk`] is the door `run_task` opens after it resolves them
-    /// from the environment, and it is the same door.
     fn fix(&self, conf: &Conf, log: &mut impl FnMut(&str)) -> Result<usize, String> {
         naivepost::fix_call::stage_chunk(&self.tree(), &self.paths, conf, LANE, true, false, log)
     }
@@ -136,11 +115,8 @@ impl Scene {
     }
 }
 
-/// The lane name both files are filed under.
 const LANE: &str = "lecture";
 
-/// The conf a test hands the stage directly: the shipped shape with the fake's address and a model id,
-/// written to the scene's own settings folder (the file the stage re-reads per request, §1).
 fn conf_at(url: &str) -> Conf {
     let mut conf = Conf::default();
     conf.server = url.to_string();
@@ -148,7 +124,6 @@ fn conf_at(url: &str) -> Conf {
     conf
 }
 
-/// The text of the last user message of one recorded ask: what the model was shown.
 fn user_text(ask: &common::Seen) -> String {
     let sent: serde_json::Value = serde_json::from_str(&ask.body).expect("a JSON body");
     sent["messages"]
@@ -171,9 +146,8 @@ fn fields(row: &str) -> Vec<&str> {
     row.split('\t').take(4).collect()
 }
 
-/// §2's row on the wire: the block goes out as its rows with their times and speaker (no line numbers, as the
-/// job says), the model is asked for exactly that count, thinking is OFF in both places the switch is written,
-/// and no tools are offered: the answer is the rows themselves.
+/// §2's row on the wire: the block's rows with times and speaker, the count asked, thinking off in both places it is
+/// written, no tools.
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript_asks_the_llm_with_the_block_and_thinking_off(
 ) {
@@ -213,8 +187,7 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript
         sent.get("tools").is_none(),
         "no tools are offered: the answer is the rows (the prototype asked with none): {sent}"
     );
-    // P.machine.fixTemperature: a heard line has one right answer, so the fixer is asked greedily (10-api, 2026-11-22:
-    // "warrants" came back "Varints" in 6 of 8 asks at 0.6 and in 8 of 8 at 0).
+    // P.machine.fixTemperature: a heard line has one right answer, so the fixer is asked greedily.
     assert_eq!(
         sent["temperature"].as_f64(),
         Some(naivepost::fix_transcripts::FIX_TEMPERATURE),
@@ -223,9 +196,7 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript
     assert_eq!(naivepost::fix_transcripts::FIX_TEMPERATURE, 0.0);
 }
 
-/// The session note, a script included, reaches the fixer above the block: the spellings of names come from
-/// it ("Use the script's spelling for names"), as the prototype's `ctxBlockFor("fix")` sent it. The first
-/// rewrite sent no User Context, and a name the ASR wrote in lower case stayed that way in the subtitles.
+/// The session note, a script included, reaches the fixer above the block: the spellings of names come from it.
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_the_session_note_and_its_script_reach_the_fixer(
 ) {
@@ -250,10 +221,8 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_the_session_note
     assert!(note < rows, "above the block it is about: {user}");
 }
 
-/// The script between its SCRIPT START and SCRIPT STOP lines does not reach the fixer: with it in the request the
-/// model takes what was said for a mishearing of the script and rewrites the line to match (08-dex 18-40-10: said
-/// USDC, the script says DAI; 3 of 8 asks kept USDC with the script, 8 of 8 without). The rest of the note still
-/// does, and since the script is no longer part of the question, changing it asks nothing again.
+/// The script between SCRIPT START and SCRIPT STOP does not reach the fixer, which would rewrite what was said to
+/// match it; the rest of the note does, and changing the script asks nothing again.
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_the_fixer_is_not_shown_the_script()
 {
@@ -295,8 +264,7 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_the_fixer_is_not
     );
 }
 
-/// The answer lands: line 1 keeps its own times and speaker and carries the respelling, and the rows
-/// nobody fixed stand untouched. Same row count, same first three fields.
+/// Line 1 keeps its own times and speaker with the respelling; the rows nobody fixed stand untouched.
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript_rewrites_only_the_text_column(
 ) {
@@ -324,7 +292,6 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript
         first[3], respelled,
         "the model's spelling is what the row holds: {fixed}"
     );
-    // Times and speaker byte-identical to the source row: the answer's own are held against them.
     let origin = fields(before[0]);
     assert_eq!(
         first[..3],
@@ -341,9 +308,8 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript
     }
 }
 
-/// A reply cannot move a time or a speaker: an answer whose line 2 starts later and names another speaker is
-/// refused, the model is told what was wrong on its one retry, and a block refused twice keeps every field as
-/// the ASR wrote it (the prototype's strict check: same count, byte-identical start, end and speaker).
+/// A reply that moves a time or a speaker is refused and told why on its one retry; refused twice, the block keeps
+/// every field as the ASR wrote it.
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript_a_reply_cannot_move_a_time_or_a_speaker(
 ) {
@@ -375,9 +341,8 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript
     );
 }
 
-/// Out of tries is a block outcome, not a crash: an answer short of a row is refused twice,
-/// so the block keeps the ASR's own lines and says so. Every other block would still have been fixed —
-/// which is why a block, and not a source, is the unit of failure here.
+/// Out of tries is a block outcome, not a crash: an answer short of a row is refused twice and the block keeps its
+/// lines.
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript_a_block_that_runs_out_of_tries_keeps_the_asr_lines(
 ) {
@@ -405,9 +370,7 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript
     assert_eq!(scene.fixed(), source, "the originals stand, byte for byte");
 }
 
-/// An answer with no rows in it (a model that talked instead of answering) is refused with the reason, asked
-/// once more, and the block keeps its lines when the second answer has none either. The first rewrite's
-/// tool rounds read "answered nothing at all" as nothing to fix and moved on.
+/// An answer with no rows is refused with the reason, asked once more, and the block keeps its lines.
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_an_answer_with_no_rows_is_refused_and_asked_again(
 ) {
@@ -433,9 +396,8 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_an_answer_with_n
     );
 }
 
-/// §6 on this job's live path: a block's answer is filed under `cache/llm/fix/<sha256 hex>` — §6's
-/// digest over the block's rows — and the next pass over the same rows reads it back: no ask, no new row in
-/// `requests.tsv`, same fixed transcript on disk. "Only its first attempt is cached" is pinned below.
+/// §6: a block's answer is filed under `cache/llm/fix/<sha256 hex>` of its rows, and the next pass reads it back with
+/// no ask and no new `requests.tsv` row.
 #[test]
 fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_and_replays_it_without_a_socket() {
     let respelled = "so the algorithm receives the input";
@@ -504,14 +466,12 @@ fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_and_replays_it_wit
     let fixed = scene.fixed();
     assert!(fixed.contains(respelled), "{fixed}");
 
-    // The second pass: same door, same rows, same model — so the cache answers before the gate and the
-    // exchange log (§6 + §10), and the file it produces is the same file.
+    // The second pass: the cache answers before the gate and the exchange log (§6 + §10).
     let mut again = Vec::new();
     scene
         .fix(&conf, &mut |line| again.push(line.to_string()))
         .expect("the second fix ran");
     assert_eq!(fake.seen().len(), 1, "the replay made no ask: {again:?}");
-    // A recording answered from the cache says nothing: no line a recording (2026-11-20, 95 of them on a resume).
     assert!(
         !again.iter().any(|line| line.contains("from the cache")),
         "the second pass logs no cache line: {again:?}"
@@ -532,8 +492,6 @@ fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_and_replays_it_wit
     );
 }
 
-/// The names of the files filed under `cache/llm/fix/` — §6's slots for this job, at either height
-/// (`store_block`'s resume rows).
 fn slots_under(tree: &naivepost::layout::Tree) -> Vec<String> {
     let dir = tree
         .dir()
@@ -548,16 +506,10 @@ fn slots_under(tree: &naivepost::layout::Tree) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// §6's second irregularity on this job's live path: only the FIRST attempt's answer earns a cache
-/// slot. A block repaired after a refusal keeps its fix — `transcript.fixed.tsv` says the same thing
-/// either way — but the next run re-asks it and re-validates it, because that reply was only ever right
-/// given the refusal it was shown. The first-attempt half is pinned beside it so the rule reads as a
-/// pair rather than as "the fixer never caches".
 #[test]
 fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_by_input_whichever_try_earned_it() {
     let respelled = "so the algorithm receives the input";
-    // Round one moves a time, so the strict check refuses it and a second attempt actually happens; round
-    // two answers properly.
+    // Round one moves a time, so a second attempt happens; round two answers properly.
     let fake = common::Fake::start(vec![moved_answer(), rows_answer(&[(1, respelled)])]);
     let scene = Scene::new("s7-first-attempt", &fake.url());
     let conf = conf_at(&fake.url());
@@ -572,8 +524,6 @@ fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_by_input_whichever
         fixed.contains(respelled),
         "the repaired answer writes the file: {fixed}"
     );
-    // The repaired block is filed under its own rows, and the same rows cost nothing next time. The first
-    // rewrite filed only a first-try answer, so a block answered on its retry was asked twice on every run.
     let slots = slots_under(&scene.tree());
     assert_eq!(slots.len(), 1, "the repaired block is filed -- {slots:?}");
     let mut replay_log = Vec::new();
@@ -630,8 +580,7 @@ fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_by_input_whichever
     );
 }
 
-/// A block no answer reached keeps its lines for this run and files nothing: stored, its raw text was replayed as the
-/// block's answer on every later run. A ⏹ during the fix pass is the way this happens in practice (08-dex).
+/// A block no answer reached (a ⏹ during the fix pass) keeps its lines for this run and files nothing.
 #[test]
 fn sec_09_llm_and_tools_6_cache_a_block_the_server_never_answered_is_not_filed() {
     let port = common::dead_port();

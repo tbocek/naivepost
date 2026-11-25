@@ -1,5 +1,5 @@
 //! §03 F0.13 / §09 §9: Fetch models that the server refuses (401 without the key, 404) says the status and the
-//! server's words, not "answered with no models". First rewrite: every non-2xx body was read as an empty list.
+//! server's words, not "answered with no models".
 
 use crate::common::{Fake, Reply};
 use naivepost::services::{self, Endpoint};
@@ -19,7 +19,6 @@ fn f0_13_a_refused_model_list_says_why() {
         "the server's own words: {why}"
     );
     assert!(!why.contains("no models"), "{why}");
-    // A 2xx body is the list, as before.
     assert_eq!(
         naivepost::model_list::reply_answer(200, "{}"),
         Ok("{}".to_string())

@@ -1,9 +1,5 @@
-//! F3.2 Aspect ratio — `spec/06-effects.md` F3.2, checked against [`naivepost::fx_aspect`].
-//!
-//! The flow has one decision (is a zoom already staying?) and three sentences, so what these tests pin is which
-//! sentence goes with which branch, what the pick stores, and that the zoom a shape brings arrives in the same undo
-//! step as the shape. Strings are compared whole: this tree treats a reworded status line as a broken one. No
-//! widget and no display — `rust/src/ui/window.rs` still renders only Prepare, so there is no dropdown to click yet.
+//! F3.2 Aspect ratio (`spec/06-effects.md`) against [`naivepost::fx_aspect`]: which sentence goes with which branch,
+//! what the pick stores, and that a shape's zoom shares its undo step.
 
 use crate::common::params;
 use naivepost::cut::{Cut, Fx, History};
@@ -11,7 +7,6 @@ use naivepost::cut_screen;
 use naivepost::fx_aspect as aspect;
 use naivepost::fx_zoom;
 
-/// A zoom on the lane, staying or pulling back.
 fn zoom_at(t: f64, stay: bool) -> Fx {
     Fx {
         kind: "zoom".into(),
@@ -22,16 +17,12 @@ fn zoom_at(t: f64, stay: bool) -> Fx {
     }
 }
 
-/// F3.2 (`Dropdown source / 9:16 / 1:1 / 4:5 / 16:9`) — the five shapes in the dropdown's own order, and the one
-/// sentence the dropdown carries.
 #[test]
 fn f3_2_s1_the_dropdown_offers_five_shapes_and_says_what_one_is() {
     assert_eq!(aspect::ASPECTS, ["source", "9:16", "1:1", "4:5", "16:9"]);
     assert_eq!(aspect::SOURCE, "source");
-    // The list starts where the flowchart starts: `source` is the first entry, not an afterthought.
     assert_eq!(aspect::ASPECTS[0], aspect::SOURCE);
 
-    // The tooltip, whole — spec/inventory/effects.md §B spells it and F3.2 quotes it back.
     assert_eq!(
         aspect::DROPDOWN_HELP,
         concat!(
@@ -48,8 +39,7 @@ fn f3_2_s1_the_dropdown_offers_five_shapes_and_says_what_one_is() {
     }
 }
 
-/// F3.2 (`source` → "aspect: the source's own — the video comes out the shape it was filmed") — the report branch,
-/// which adds nothing and takes nothing away.
+/// F3.2 `source`: the report branch, which adds nothing and takes nothing away.
 #[test]
 fn f3_2_s2_source_is_the_footages_own_shape() {
     let chosen = aspect::choose(&Cut::default(), aspect::SOURCE);
@@ -66,8 +56,7 @@ fn f3_2_s2_source_is_the_footages_own_shape() {
         "aspect: the source's own \u{2014} the video comes out the shape it was filmed"
     );
 
-    // A cut that was shaped and framed, asked to go back to source: the aspect goes, the zooms stay. Nothing is
-    // deleted by a pick that says nothing about them (spec/00-principles.md: nothing is deleted, only marked).
+    // Back to source: the aspect goes, the zooms stay (nothing is deleted, only marked).
     let framed = Cut {
         aspect: "9:16".into(),
         fx: vec![zoom_at(0.0, true), zoom_at(40.0, false)],
@@ -81,16 +70,13 @@ fn f3_2_s2_source_is_the_footages_own_shape() {
         cut.fx, framed.fx,
         "choosing a shape is not a way to remove someone's effects"
     );
-    // And the readout falls back to the shape it prints for an unset aspect — which is a reading, not a choice.
     assert_eq!(cut_screen::ASPECT_DEFAULT, "16:9");
     assert!(!fx_zoom::aspect_is_set(&cut));
 }
 
-/// F3.2 (non-source, `a staying zoom already?` → no) — the pick brings a staying zoom at 0:00 holding the whole
-/// frame for one second, and says so.
+/// F3.2, no staying zoom yet: the pick brings a staying zoom at 0:00 holding the whole frame for one second.
 #[test]
 fn f3_2_s3_a_shape_with_no_staying_zoom_gets_one_at_0_00() {
-    // P.policy.effectDefaultSeconds is 3 s for a zoom; this hold is F3.2's own second.
     assert_eq!(aspect::HOLD_SECONDS, 1.0);
 
     let chosen = aspect::choose(&Cut::default(), "9:16");
@@ -108,7 +94,7 @@ fn f3_2_s3_a_shape_with_no_staying_zoom_gets_one_at_0_00() {
     // `stay` is what leaves it with no glides — the same rule F3.1's form greys fade-out for.
     assert_eq!((zoom.trans, zoom.tout), (0.0, 0.0));
     assert_eq!(fx_zoom::fades(true), (0.0, 0.0));
-    // The whole frame, centred: §F3.2's word `centred`, and no camera of its own (§F3.2 names none).
+    // The whole frame, centred, and no camera of its own (§F3.2 names none).
     assert_eq!(
         (zoom.cx, zoom.cy, zoom.hf),
         (Some(0.5), Some(0.5), Some(1.0))
@@ -122,7 +108,6 @@ fn f3_2_s3_a_shape_with_no_staying_zoom_gets_one_at_0_00() {
         "aspect 9:16 \u{2014} a \u{2295} zoom at 0:00 holds the whole frame, centred"
     );
 
-    // The other three shapes take the same branch with their own word in the sentence.
     for shape in ["1:1", "4:5", "16:9"] {
         let picked = aspect::choose(&Cut::default(), shape);
         assert_eq!(picked.aspect, shape);
@@ -138,7 +123,6 @@ fn f3_2_s3_a_shape_with_no_staying_zoom_gets_one_at_0_00() {
         );
     }
 
-    // `apply` is the same answer written into the cut.
     let mut cut = Cut::default();
     let status = aspect::apply(&mut cut, "9:16");
     assert_eq!(status, chosen.status);
@@ -147,8 +131,7 @@ fn f3_2_s3_a_shape_with_no_staying_zoom_gets_one_at_0_00() {
     assert_eq!(cut.fx[0], chosen.zoom.unwrap());
 }
 
-/// F3.2 (non-source, `a staying zoom already?` → yes) — the zooms on the lane decide the framing, so no second
-/// reframing is added. Only a staying ZOOM counts: the question is asked through the typed kind.
+/// F3.2, a staying zoom already there: no second reframing; only a staying zoom counts, asked by typed kind.
 #[test]
 fn f3_2_s4_a_staying_zoom_already_decides_the_framing() {
     let framed = Cut {
@@ -188,13 +171,10 @@ fn f3_2_s4_a_staying_zoom_already_decides_the_framing() {
     assert!(!fx_zoom::a_staying_zoom_exists(&staying_text.fx));
     assert!(aspect::choose(&staying_text, "9:16").zoom.is_some());
 
-    // Nothing on the lane at all is the same branch as a pull-back zoom.
     assert!(aspect::choose(&Cut::default(), "4:5").zoom.is_some());
 }
 
-/// F3.2 (`same Undo step`) — the aspect and the zoom it brings are one state of the cut, so ↶ takes both back at
-/// once. Also the seam to F3.1 S3: the zoom this flow places is the `staying zoom exists` that stops the next hand
-/// zoom staying by default.
+/// F3.2: the aspect and its zoom are one undo step, and that zoom is F3.1 S3's `staying zoom exists`.
 #[test]
 fn f3_2_s5_aspect_and_zoom_are_one_undo_step() {
     let before = Cut::default();
@@ -226,7 +206,6 @@ fn f3_2_s5_aspect_and_zoom_are_one_undo_step() {
         "and the zoom it brought went with it"
     );
 
-    // The readout says what was chosen (§05-cut#1's Aspect ratio row reads the cut, not a default).
     let rows = cut_screen::idle_readouts(&cut.aspect, 0.0, None, &cut, 0.0);
     let value = |label: &str| {
         rows.iter()
@@ -237,24 +216,19 @@ fn f3_2_s5_aspect_and_zoom_are_one_undo_step() {
     };
     assert_eq!(value("Aspect ratio"), "9:16");
 
-    // F3.1 S3's default asks two questions and this pick answers both: an aspect is set, and a staying zoom now
-    // exists — so the next zoom someone draws is a passing close-up rather than a second reframing.
+    // F3.1 S3: with an aspect set and a staying zoom, the next drawn zoom is a passing close-up.
     assert!(fx_zoom::aspect_is_set(&cut));
     assert!(fx_zoom::a_staying_zoom_exists(&cut.fx));
     assert!(!fx_zoom::stays_by_default(
         fx_zoom::aspect_is_set(&cut),
         fx_zoom::a_staying_zoom_exists(&cut.fx)
     ));
-    // Before the pick, with no shape, it was nought for the other reason; after a hand zoom that stays, again nought.
     assert!(!fx_zoom::stays_by_default(false, false));
 }
 
-/// F3.2 — the one number this flow holds is catalogued once under its bare name, beside §10's `P.` row for it.
 #[test]
 fn f3_2_s6_the_hold_is_catalogued_once() {
-    // effects.aspectHoldSeconds — F3.2's own bare name, catalogued once inside `cut()`; §10 now files the same
-    // value as `P.eng.aspectStaySeconds`, rowed beside it and reading the same constant (pinned in
-    // tests/suite/aspect_stay_length.rs). This id keeps Family::Other: the bare name has no `P.` prefix to inherit.
+    // F3.2's bare name keeps Family::Other; §10's `P.eng.aspectStaySeconds` reads the same constant beside it.
     let listed: Vec<&str> = params::cut().iter().map(|row| row.id).collect();
     assert_eq!(
         listed

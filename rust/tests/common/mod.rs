@@ -1,6 +1,4 @@
-//! Shared helpers for the integration tests. Each helper here had one byte-identical copy in every
-//! test file that used it; they live once now, so a change to how a test reads the shell's status line
-//! or walks the parameter catalogue is one edit rather than two dozen.
+//! Shared helpers for the integration tests.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -20,8 +18,6 @@ use naivepost::{
     ui,
 };
 
-/// The shell's status line as plain text — where the app says what a press did, so most widget tests
-/// end by reading this rather than reaching into the widget that was pressed.
 pub fn status_text(window: &adw::ApplicationWindow) -> String {
     ui::find_status(window.upcast_ref())
         .expect("the shell has a status line")
@@ -29,8 +25,7 @@ pub fn status_text(window: &adw::ApplicationWindow) -> String {
         .to_string()
 }
 
-/// Every list that carries rows, chained across all five pages so uniqueness is checked against the
-/// whole catalogue rather than one page (`tests/suite/hands_off.rs`'s `row()` makes the same choice).
+/// Every row of all five pages, so uniqueness is checked against the whole catalogue.
 pub fn all_rows() -> Vec<params::Param> {
     params::prepare()
         .into_iter()
@@ -41,31 +36,25 @@ pub fn all_rows() -> Vec<params::Param> {
         .collect()
 }
 
-/// A directory under the temp dir that no other test run shares; `tag` says which test made it.
-/// The copy every JSON/format test file carried, with the per-file prefix replaced by one, so two
-/// runs never read each other's leftovers and a leftover is attributable to one suite.
+/// A directory under the temp dir no other test run shares; `tag` names the test that made it.
 pub fn temp_dir(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("naivepost-test-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
 
-/// A `temp_dir` that also EXISTS on return, and is re-exported under the name a caller's tests already
-/// use it by (`use common::temp_dir_created as temp_dir;`).
 pub fn temp_dir_created(tag: &str) -> std::path::PathBuf {
     let dir = temp_dir(tag);
     std::fs::create_dir_all(&dir).expect("create temp dir");
     dir
 }
 
-/// [`temp_dir`] WITHOUT the `remove_dir_all` first — for the rare test that reads a folder another
-/// check just left behind and expects to find it.
+/// [`temp_dir`] without wiping it first, for a test that reads what another check left there.
 pub fn temp_dir_noclean(tag: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("naivepost-test-{}-{tag}", std::process::id()))
 }
 
-/// [`temp_dir`] with `tag` FIRST in the name and a per-call counter after it, so a test that asks for
-/// the same tag twice still gets a distinct folder, and the folder EXISTS on return.
+/// [`temp_dir`] with a per-call counter after `tag`, so the same tag twice gets two folders; exists on return.
 pub fn temp_dir_tagged(tag: &str) -> std::path::PathBuf {
     static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
@@ -78,15 +67,11 @@ pub fn temp_dir_tagged(tag: &str) -> std::path::PathBuf {
     dir
 }
 
-/// The project every test loads: `fixtures/demo.naivepost`, resolved from the crate root. `env!` is
-/// expanded where this module is compiled, which is the same `rust/` directory for every test binary,
-/// so moving the 42 copies here leaves each file's path exactly where it was.
 pub fn fixture_dir() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/demo.naivepost")
 }
 
-/// The demo project copied into `into`, so a test can change it without touching the fixture on disk:
-/// test files run side by side, and one that writes into `fixtures/` changes what the others load.
+/// The demo project copied into `into`: tests run side by side, so none may write into `fixtures/`.
 pub fn copy_fixture(into: &std::path::Path) {
     copy_dir(&fixture_dir(), into);
 }
@@ -104,14 +89,11 @@ fn copy_dir(from: &std::path::Path, into: &std::path::Path) {
     }
 }
 
-/// How long a live watchdog check lets the watcher wait before it calls a hang: shorter than §1's 3 s,
-/// since a suite may not sleep three seconds; the door is the program's own.
+/// Shorter than §1's 3 s, since a suite may not sleep three seconds.
 pub const WATCHDOG_TEST_LIMIT: std::time::Duration = std::time::Duration::from_millis(300);
 
-/// A settings folder of the caller's own for a watchdog check, installed as `$XDG_CONFIG_HOME` and
-/// `$XDG_DATA_HOME`. Both are process-wide and the watcher starts once per process, so a check that needs
-/// a watcher of its own sits in a test file of its own. The `config_dir` is made up front:
-/// `settings::write_hang_dump` only forces 0700 on a folder it creates itself.
+/// `$XDG_CONFIG_HOME` and `$XDG_DATA_HOME` of the caller's own: process-wide, and the watcher starts once per process.
+/// `config_dir` is made first: `settings::write_hang_dump` only forces 0700 on a folder it creates itself.
 pub fn watchdog_paths(tag: &str) -> naivepost::settings::Paths {
     let dir = temp_dir_tagged(&format!("sec03wd-{tag}"));
     std::env::set_var("XDG_CONFIG_HOME", &dir);
@@ -119,7 +101,6 @@ pub fn watchdog_paths(tag: &str) -> naivepost::settings::Paths {
     naivepost::settings::from_environment().expect("an absolute XDG_CONFIG_HOME is a config home")
 }
 
-/// Every `hang-*` file in `paths.config_dir`, sorted. Empty while nothing has hung.
 pub fn hang_dumps(paths: &naivepost::settings::Paths) -> Vec<std::path::PathBuf> {
     let Ok(entries) = std::fs::read_dir(&paths.config_dir) else {
         return Vec::new();
@@ -127,7 +108,7 @@ pub fn hang_dumps(paths: &naivepost::settings::Paths) -> Vec<std::path::PathBuf>
     let mut files: Vec<std::path::PathBuf> = entries
         .flatten()
         .map(|entry| entry.path())
-        // A dump still being written is a `.part` beside its name (settings files are written whole): not one yet.
+        // A `.part` is a dump still being written.
         .filter(|path| {
             path.file_name()
                 .map(|name| {
@@ -141,14 +122,9 @@ pub fn hang_dumps(paths: &naivepost::settings::Paths) -> Vec<std::path::PathBuf>
     files
 }
 
-/// Let the main context run what the widget emissions queued. Bounded and NON-blocking:
-/// `iteration(false)` returns immediately when nothing is ready, where a blocking wait would park the
-/// test thread forever. Three files keep their own `settle` because theirs pumps `while pending()`
-/// instead of a fixed 64 turns — converting those would change how many turns run, not just where the
-/// code lives.
+/// At most 64 ready turns of the main context, never blocking.
 pub fn settle() {
-    // A Settings Test runs on a thread of its own and lands its verdict through the loop: a settle after a
-    // press waits for it, so "pressed, then settled" still means "answered". Nothing in flight returns at once.
+    // A Settings Test lands its verdict through the loop, so a settle after a press waits for it.
     assert!(
         naivepost::ui::settings::wait_for_tests(WAIT_LIMIT),
         "a Settings Test did not answer within {WAIT_LIMIT:?}"
@@ -161,14 +137,9 @@ pub fn settle() {
     }
 }
 
-/// How long [`wait_until`] waits before it fails. Generous on purpose: on a busy machine, or with test
-/// programs running side by side, a timer, a thread or a child process takes longer than on a quiet one.
+/// Generous: on a busy machine a timer, a thread or a child process takes longer.
 pub const WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Runs the main loop until `done` holds, and fails after [`WAIT_LIMIT`] naming `what` never happened.
-/// The wait for anything that happens later (a timer, a thread, a child process, a file another part
-/// writes): a fixed number of turns or [`settle`]'s "until nothing is pending" runs out before such work
-/// is done on a busy machine.
 pub fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let context = glib::MainContext::default();
     let deadline = std::time::Instant::now() + WAIT_LIMIT;
@@ -183,18 +154,15 @@ pub fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-/// The window log's last line other than the two background savers': the autosave's "saved — autosave"
-/// on its 2 s beat and the settings dialog's "settings saved to …" 600 ms after a keystroke. Both land on
-/// real time, so on a busy machine they sit after the line a check is about.
+/// The window log's last line other than the autosave's and the settings dialog's, which land on real time.
 pub fn last_log() -> Option<String> {
     ui::window_logs().into_iter().rev().find(|line| {
         line != naivepost::project_autosave::SAVED_STATUS && !line.contains("settings saved to ")
     })
 }
 
-/// Writes an executable script (a fake player, a fake ffmpeg) by way of a child process, so this process
-/// never holds a write handle on it. Tests run on parallel threads: a fork on another thread inherits an
-/// open handle for a moment, and running the script then fails with "Text file busy".
+/// Writes an executable script through a child process: a write handle that a fork on another thread inherits
+/// makes running it fail with "Text file busy".
 pub fn write_script(
     path: impl AsRef<std::path::Path>,
     body: impl AsRef<[u8]>,
@@ -222,9 +190,7 @@ pub fn write_script(
     }
 }
 
-/// Moves this test program into a working directory of its own, once. The program keeps its working
-/// copy in `session.naivepost` beside the working directory, and every test program starts in `rust/`:
-/// running side by side, they would read and overwrite one shared `cut.json`.
+/// Moves this program into a working directory of its own, once: programs side by side would share one `cut.json`.
 pub fn pin_private_cwd() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -233,18 +199,15 @@ pub fn pin_private_cwd() {
 }
 
 thread_local! {
-    /// Strong handle on the window last built, so the next check drops it first: a closed GTK window is not
-    /// destroyed and its names stay parented, which would send a lookup to the wrong tree.
+    /// Dropped before the next check: a closed GTK window is not destroyed and its names stay parented.
     pub static LAST_WINDOW: std::cell::RefCell<Option<adw::ApplicationWindow>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// Remember the window a check is about to work in, so the next check can release it first.
 pub fn hold_last_window(window: adw::ApplicationWindow) {
     LAST_WINDOW.with(|cell| *cell.borrow_mut() = Some(window));
 }
 
-/// Close the window the previous check left standing, then let the close's own emissions run.
 pub fn release_last_window() {
     LAST_WINDOW.with(|cell| {
         if let Some(old) = cell.borrow_mut().take() {
@@ -254,9 +217,6 @@ pub fn release_last_window() {
     settle();
 }
 
-/// Find a widget by the name its builder gave it, walking the whole tree below the window. Several
-/// widget tests need this and none of them reached for `gtk::WidgetExt::child` chains, so the walk lives
-/// here once; the files whose version differs keep their own.
 pub fn find_named(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Widget> {
     fn walk(widget: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
         if widget.widget_name() == name {
@@ -276,9 +236,6 @@ pub fn find_named(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Wi
     walk(window.upcast_ref(), name)
 }
 
-/// Find a widget by the name its builder gave it, walking the whole tree below the window. Several
-/// widget tests need this and none of them reached for `gtk::WidgetExt::child` chains, so the walk lives
-/// here once; the three files whose version differs keep their own.
 pub fn widget_in(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Widget> {
     fn walk(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
         if node.widget_name() == name {
@@ -298,7 +255,6 @@ pub fn widget_in(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Wid
     walk(window.upcast_ref(), name)
 }
 
-/// One kept clip of the cut. The plain form — every other field at its default.
 pub fn seg(s: f64, e: f64) -> Seg {
     Seg {
         s,
@@ -307,7 +263,6 @@ pub fn seg(s: f64, e: f64) -> Seg {
     }
 }
 
-/// The same clip on an explicit camera row — the shape the lane and verb tests state a shot with.
 pub fn seg_cam(s: f64, e: f64, cam: i32) -> naivepost::cut::Seg {
     naivepost::cut::Seg {
         s,
@@ -317,15 +272,13 @@ pub fn seg_cam(s: f64, e: f64, cam: i32) -> naivepost::cut::Seg {
     }
 }
 
-/// Held while a scenario re-points the process-wide settings env and `cwd`. Poisoned means a check
-/// panicked mid-scenario; the env is still ours to set, so the guard is taken anyway rather than
-/// unwrapping into a second panic.
+/// Held while a scenario re-points the process-wide settings env and `cwd`; a poisoned lock is taken anyway.
 pub fn scenario_lock() -> &'static std::sync::Mutex<()> {
     static SCENARIO: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
     SCENARIO.get_or_init(|| std::sync::Mutex::new(()))
 }
 
-/// The same clip with the camera layer explicitly down, which is how the lane tests state "no drawing".
+/// A clip with the camera layer down (no drawing).
 pub fn clip(s: f64, e: f64) -> Seg {
     Seg {
         s,
@@ -335,7 +288,6 @@ pub fn clip(s: f64, e: f64) -> Seg {
     }
 }
 
-/// One effect on the lane — every field but kind, start and length at its default.
 pub fn fx(kind: &str, t: f64, dur: f64) -> Fx {
     Fx {
         kind: kind.into(),
@@ -354,7 +306,6 @@ pub fn tape() -> Vec<Recording> {
     }]
 }
 
-/// A footage source by path — the shape §F1's gates and joins read, with no narrator and no split voice.
 pub fn footage(path: &str) -> Source {
     Source {
         path: path.to_string(),
@@ -369,7 +320,6 @@ pub fn footage(path: &str) -> Source {
     }
 }
 
-/// Fire a named button the way a press does: the `clicked` signal, then let the queued handler run.
 pub fn click(window: &adw::ApplicationWindow, name: &str) {
     ui::line_step_button(window, name)
         .unwrap_or_else(|| panic!("the Cut page drew no clickable {name}"))
@@ -377,14 +327,12 @@ pub fn click(window: &adw::ApplicationWindow, name: &str) {
     settle();
 }
 
-/// Three clips of 20 s each: every sum built on them is exact in binary, so a wrong total cannot hide
-/// inside a rounding error.
+/// Three 20 s clips: every sum on them is exact in binary.
 pub fn three_clips() -> Vec<(u32, f64)> {
     vec![(1u32, 20.0), (2u32, 20.0), (3u32, 20.0)]
 }
 
-/// Three kept runs of ten seconds each — clip 1 = 0–10, clip 2 = 10–20, clip 3 = 20–30 — so every second a
-/// pass writes down is checkable by hand.
+/// Clip 1 = 0–10, clip 2 = 10–20, clip 3 = 20–30.
 pub fn three_clips_cut() -> naivepost::cut::Cut {
     naivepost::cut::Cut {
         segs: vec![
@@ -410,8 +358,7 @@ pub fn three_clips_cut() -> naivepost::cut::Cut {
         ..Default::default()
     }
 }
-/// A parameter row from the PREPARE and CUT pages only — where a test wants to prove an id is catalogued
-/// on exactly one of those two lists rather than anywhere in the catalogue.
+/// A row from the Prepare and Cut lists only.
 pub fn row(id: &str) -> params::Param {
     let mut found = params::prepare()
         .into_iter()
@@ -422,20 +369,17 @@ pub fn row(id: &str) -> params::Param {
     found.pop().unwrap()
 }
 
-/// The Cut page's source widget by name, panicking with the page's own words when it was never drawn.
 pub fn widget(window: &adw::ApplicationWindow, name: &str) -> gtk::Widget {
     ui::find_source_widget(window, name).unwrap_or_else(|| panic!("the Cut page drew no {name}"))
 }
 
-/// That widget narrowed to an editable entry.
 pub fn entry(window: &adw::ApplicationWindow, name: &str) -> gtk::Entry {
     widget(window, name)
         .downcast::<gtk::Entry>()
         .unwrap_or_else(|_| panic!("`{name}` is an Entry"))
 }
 
-/// A window sitting on the Cut page with `seeded` as its review cut and history open over it — the shape
-/// every lane/effect widget test starts from, so the seeding order lives once.
+/// A window on the Cut page with `seeded` as its review cut and history open over it.
 pub fn cut_page(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -456,7 +400,6 @@ pub fn cut_page(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow 
     window
 }
 
-/// One aligned word, as the aligner's file prints it.
 pub fn word(text: &str, s: f64, e: f64) -> AlignedWord {
     AlignedWord {
         word: text.into(),
@@ -465,8 +408,6 @@ pub fn word(text: &str, s: f64, e: f64) -> AlignedWord {
     }
 }
 
-/// The parameter row with this id, from whichever page catalogues it — `all_rows()` first, so an id that
-/// appears on two pages is caught by those rows' own uniqueness check rather than by this one.
 pub fn anywhere(id: &str) -> params::Param {
     let found = all_rows()
         .into_iter()
@@ -476,16 +417,12 @@ pub fn anywhere(id: &str) -> params::Param {
     found.into_iter().next().unwrap()
 }
 
-/// Floats from arithmetic, never `assert_eq!` on a difference. One copy for the seven files whose local
-/// version read a file-local `const EPS: f64 = 1e-9`; the tolerance is the constant below now.
 pub const EPS: f64 = 1e-9;
 
-/// [`EPS`] spelled out where a test wants the bound in its own words.
 pub fn assert_close(asked: &str, got: f64, want: f64) {
     assert!((got - want).abs() < EPS, "{asked}: got {got}, want {want}");
 }
 
-/// The same check with the tolerance in the message, which is how the floor tests print it.
 pub fn assert_close_nano(what: &str, got: f64, want: f64) {
     assert!(
         (got - want).abs() < 1e-9,
@@ -493,24 +430,20 @@ pub fn assert_close_nano(what: &str, got: f64, want: f64) {
     );
 }
 
-/// A Cut-page step button by name, panicking with the page's own words when it was never drawn.
 pub fn cut_button(window: &adw::ApplicationWindow, name: &str) -> gtk::Button {
     ui::line_step_button(window, name).unwrap_or_else(|| panic!("the Cut page drew no {name}"))
 }
 
-/// [`cut_button`] where the file's panic says "carries" rather than "drew no".
 pub fn cut_button_carries(window: &adw::ApplicationWindow, name: &str) -> gtk::Button {
     ui::line_step_button(window, name).unwrap_or_else(|| panic!("the Cut page carries {name}"))
 }
 
-/// A Narrate-page widget narrowed to a button, panicking with the page's own words.
 pub fn narrate_button(window: &adw::ApplicationWindow, name: &str) -> gtk::Button {
     widget_in(window, name)
         .and_then(|w| w.downcast::<gtk::Button>().ok())
         .unwrap_or_else(|| panic!("the Narrate page carries {name}"))
 }
 
-/// A project folder inside a throwaway root.
 pub fn project_tree(tag: &str) -> (std::path::PathBuf, naivepost::layout::Tree) {
     let root = temp_dir(tag);
     let dir = root.join("demo.naivepost");
@@ -518,7 +451,6 @@ pub fn project_tree(tag: &str) -> (std::path::PathBuf, naivepost::layout::Tree) 
     (root, naivepost::layout::Tree::new(&dir).unwrap())
 }
 
-/// A session project with one footage row, the shape the produce flows start from.
 pub fn produce_project() -> naivepost::project::Project {
     naivepost::project::Project {
         sources: vec![naivepost::project::Source {
@@ -530,17 +462,14 @@ pub fn produce_project() -> naivepost::project::Project {
     }
 }
 
-/// A project file's text — the two files that read the whole tree's own file.
 pub fn read_tree(t: &naivepost::layout::Tree) -> String {
     std::fs::read_to_string(t.dir().join(naivepost::project::PROJECT_FILE)).unwrap()
 }
 
-/// A file's text as written, for the sidecar tests.
 pub fn read_file_text(path: &std::path::Path) -> String {
     std::fs::read_to_string(path).unwrap()
 }
 
-/// A source row as §B stores it.
 pub fn source_row(path: &str, footage: bool, narrator: u32) -> naivepost::project::Source {
     naivepost::project::Source {
         path: path.into(),
@@ -550,7 +479,6 @@ pub fn source_row(path: &str, footage: bool, narrator: u32) -> naivepost::projec
     }
 }
 
-/// One session-timeline line, as `textfmt` prints it.
 pub fn session_row(
     start: f64,
     end: f64,
@@ -567,9 +495,6 @@ pub fn session_row(
     }
 }
 
-/// A cue sheet holding only the ticked languages: a TEST seam for a check that owns the settings but not the
-/// cut. The program's own door is `ui::produce_snapshot`, which fills `languages` and `session_language` from
-/// the live project, because the cues themselves are cut from the plan.
 pub fn produce_cues_for_test(languages: Vec<String>) -> naivepost::produce_exec::Cues {
     naivepost::produce_exec::Cues {
         languages,
@@ -577,7 +502,6 @@ pub fn produce_cues_for_test(languages: Vec<String>) -> naivepost::produce_exec:
     }
 }
 
-/// A Produce row's spelled label, from §10's catalogue.
 pub fn produce_row(id: &str) -> String {
     params::produce()
         .into_iter()
@@ -586,7 +510,6 @@ pub fn produce_row(id: &str) -> String {
         .spelled
 }
 
-/// A narration line with only its span and text.
 pub fn entry_span(s: f64, e: f64, text: &str) -> naivepost::narration::Entry {
     naivepost::narration::Entry {
         s,
@@ -596,7 +519,6 @@ pub fn entry_span(s: f64, e: f64, text: &str) -> naivepost::narration::Entry {
     }
 }
 
-/// [`entry_span`] built through `default()` so every other field is whatever the type starts at.
 pub fn entry_span_default(s: f64, e: f64, text: &str) -> naivepost::narration::Entry {
     naivepost::narration::Entry {
         s,
@@ -606,7 +528,6 @@ pub fn entry_span_default(s: f64, e: f64, text: &str) -> naivepost::narration::E
     }
 }
 
-/// A narration line with its spoken position set as well.
 pub fn entry_at(s: f64, e: f64, at: f64, text: &str) -> naivepost::narration::Entry {
     naivepost::narration::Entry {
         s,
@@ -617,8 +538,7 @@ pub fn entry_at(s: f64, e: f64, at: f64, text: &str) -> naivepost::narration::En
     }
 }
 
-/// A window sitting on the Cut page with `seeded` as its review cut and history open over it, without the
-/// effects-lane repaint [`cut_page`] does — the shape the form tests seed to.
+/// [`cut_page`] without the effects-lane repaint.
 pub fn cut_page_unpainted(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -638,7 +558,7 @@ pub fn cut_page_unpainted(app: &adw::Application, seeded: &Cut) -> adw::Applicat
     window
 }
 
-/// [`cut_page_unpainted`] with one settle before the seeding as well — the drawing-flow tests' order.
+/// [`cut_page_unpainted`] with a settle before the seeding too.
 pub fn cut_page_settled_first(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -659,7 +579,6 @@ pub fn cut_page_settled_first(app: &adw::Application, seeded: &Cut) -> adw::Appl
     window
 }
 
-/// A readout label's text, by the name its builder gave it.
 pub fn label_text(window: &adw::ApplicationWindow, name: &str) -> String {
     widget(window, name)
         .downcast::<gtk::Label>()
@@ -668,7 +587,6 @@ pub fn label_text(window: &adw::ApplicationWindow, name: &str) -> String {
         .to_string()
 }
 
-/// Find a named widget inside a subtree we already hold (a form row), without walking the whole window.
 pub fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     if node.widget_name() == name {
         return Some(node.clone());
@@ -683,9 +601,8 @@ pub fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     None
 }
 
-/// The fake audio.cpp of this process: `/v1/models` names the ASR and diarization models Prepare needs, any other
-/// path answers `{}`. §S5 is a real door — the ▶ press asks the server before any stage runs — so a test that
-/// presses ▶ has to have something to answer.
+/// The fake audio.cpp of this process: `/v1/models` names the models Prepare needs, any other path answers `{}`.
+/// §S5: ▶ asks the server before any stage runs.
 pub fn fake_audio_server() -> String {
     audio_fake().url()
 }
@@ -703,11 +620,10 @@ fn audio_fake() -> &'static Fake {
     })
 }
 
-/// The ASR and diarization models a Prepare run asks audio.cpp for.
 pub const AUDIO_MODELS: &str =
     r#"{"data":[{"id":"qwen3-asr","task":"asr"},{"id":"sortformer-diar","task":"diar"}]}"#;
 
-/// Rewrite the settings' LLM address and hand it back. This is the seam: the next ask dials what the file says now.
+/// Rewrites the settings' LLM address: the next ask dials what the file says now.
 pub fn point_llm_at(url: &str) -> String {
     let paths = naivepost::settings::from_environment().expect("settings folder");
     let mut conf = naivepost::settings::read(&paths).expect("settings read back");
@@ -716,8 +632,6 @@ pub fn point_llm_at(url: &str) -> String {
     url.to_string()
 }
 
-/// Point this process's settings at [`fake_audio_server`]: a conf of its own installed as `$XDG_CONFIG_HOME`, the
-/// environment's audio overrides cleared so the conf is what every press reads.
 pub fn serve_fake_audio() {
     unsafe {
         std::env::remove_var("AUDIOCPP_SERVER");
@@ -735,7 +649,6 @@ pub fn serve_fake_audio() {
     unsafe { std::env::set_var("XDG_CONFIG_HOME", &config) };
 }
 
-/// Whether this process's [`fake_audio_server`] was asked for `path`.
 pub fn audio_asked(path: &str) -> bool {
     audio_fake()
         .seen()
@@ -743,7 +656,6 @@ pub fn audio_asked(path: &str) -> bool {
         .any(|seen| seen.path.contains(path))
 }
 
-/// A project folder under a throwaway root of its own: (root, tree).
 pub fn tree_in(tag: &str) -> (std::path::PathBuf, naivepost::layout::Tree) {
     let root = temp_root(tag);
     let dir = root.join("demo.naivepost");
@@ -751,8 +663,7 @@ pub fn tree_in(tag: &str) -> (std::path::PathBuf, naivepost::layout::Tree) {
     (root, naivepost::layout::Tree::new(&dir).unwrap())
 }
 
-/// A throwaway root for one test's own files, distinct per call: tests of one program run on parallel
-/// threads, and a root shared by tag was wiped by a sibling while a test still wrote into it.
+/// Distinct per call: a root shared by tag would be wiped by a sibling test while another still writes into it.
 pub fn temp_root(tag: &str) -> std::path::PathBuf {
     static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -762,8 +673,6 @@ pub fn temp_root(tag: &str) -> std::path::PathBuf {
     dir
 }
 
-/// The Cut page opened on the fixture with an empty history, for the tests that stage or read the
-/// effect menu rather than drive a seeded cut. Three test files each carried one byte-identical copy.
 pub fn cut_page_empty(app: &adw::Application) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -778,9 +687,8 @@ pub fn cut_page_empty(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// One GTK application for this test binary: `gio` refuses a second `run_with_args`, so every widget
-/// test walks its own checks inside this single main loop. `checks` runs once, then the app quits; a
-/// second call from the same binary finds `ONCE` used and returns with the checks already recorded.
+/// One GTK application per test binary (`gio` refuses a second `run_with_args`): `checks` runs once, then the
+/// app quits; a later call finds `ONCE` used and returns.
 pub fn one_app_round(checks: impl FnOnce(&adw::Application) + 'static) {
     // A test run by hand gets what `just test` sets: nothing it starts may be heard.
     unsafe {
@@ -807,19 +715,13 @@ pub fn one_app_round(checks: impl FnOnce(&adw::Application) + 'static) {
     });
 }
 
-/// The session folder of a temp root, created: what a Produce test points the app at.
-///
-/// Seven files spelled this identically; `Tree::new` is what makes the folder a project.
 pub fn session_tree_of(root: &std::path::Path) -> naivepost::layout::Tree {
     let dir = naivepost::startup::session_dir(root);
     std::fs::create_dir_all(&dir).expect("session folder created");
     naivepost::layout::Tree::new(&dir).expect("the session folder is a project tree")
 }
 
-/// A Cut-page window over the shipped fixture, with the footage row the Cut tab needs asserted.
-///
-/// Two widget files spelled this identically. The assert is part of the helper on purpose: without a
-/// footage row `shell::lock` keeps the Cut tab closed and such a test would drive the wrong page.
+/// A Cut-page window over the fixture; asserts its footage row, without which `shell::lock` keeps the Cut tab shut.
 pub fn cut_window_with_footage(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     assert!(
@@ -841,12 +743,8 @@ pub fn cut_window_with_footage(app: &adw::Application) -> adw::ApplicationWindow
     window
 }
 
-/// Give a window §1's minimum size for real and wait until GTK has laid it out at that size.
-///
-/// The window manager-less X server sizes the window to its default size, and the size request moves the X
-/// window; nothing here allocates boxes by hand. A box forced with `size_allocate` is undone at GTK's next
-/// frame, so a check read it or the real layout depending on timing, and a layout bug the program has (a
-/// divider that never opens) passed in the tests and showed in the shots.
+/// Gives a window §1's minimum size for real and waits for GTK's layout at it (a `size_allocate` box is undone at
+/// the next frame).
 pub fn size_to_minimum(window: &adw::ApplicationWindow) {
     let (w, h) = (
         naivepost::shell::WINDOW_MIN_W,
@@ -855,8 +753,7 @@ pub fn size_to_minimum(window: &adw::ApplicationWindow) {
     window.set_default_size(w, h);
     window.present();
     wait_for_stable_layout(window);
-    // The X window is checked, not `window.width()`: without a window manager GTK keeps a 5 px resize border
-    // inside it on every side, so the content box of a 1240×900 window is 1230×890.
+    // The X window is checked: without a window manager GTK keeps a 5 px resize border inside it on every side.
     let surface = window.surface().expect("a presented window has a surface");
     assert_eq!(
         (surface.width(), surface.height()),
@@ -865,13 +762,10 @@ pub fn size_to_minimum(window: &adw::ApplicationWindow) {
     );
 }
 
-/// How many paints in a row must show every widget in the same place before the layout counts as settled.
-/// Measured on Xvfb: a fresh window settles in two to three frames, a paned's resting ask (an idle) included.
+/// Paints in a row with every widget unmoved before a layout counts as settled (Xvfb takes two to three).
 const STABLE_PAINTS: u32 = 3;
 
-/// Runs the main loop until the window has been painted [`STABLE_PAINTS`] times in a row with every widget's
-/// box unchanged: the layout GTK settled on, the one a person would see, read after its frames rather than
-/// guessed with a number of loop turns. Fails after [`WAIT_LIMIT`] when the layout keeps moving.
+/// Runs the main loop until [`STABLE_PAINTS`] paints in a row leave every box unchanged; fails after [`WAIT_LIMIT`].
 pub fn wait_for_stable_layout(window: &adw::ApplicationWindow) {
     let clock = window
         .frame_clock()
@@ -900,7 +794,6 @@ pub fn wait_for_stable_layout(window: &adw::ApplicationWindow) {
     clock.disconnect(handler);
 }
 
-/// Every mapped widget's box in window coordinates, in tree order.
 fn boxes(root: &gtk::Widget, widget: &gtk::Widget, mut out: Vec<[i32; 4]>) -> Vec<[i32; 4]> {
     if widget.is_mapped() {
         if let Some(r) = widget.compute_bounds(root) {
@@ -915,7 +808,7 @@ fn boxes(root: &gtk::Widget, widget: &gtk::Widget, mut out: Vec<[i32; 4]>) -> Ve
     out
 }
 
-/// One narration entry starting halfway through its span — the shape a frozen preview reads back.
+/// A narration entry spoken from halfway through its span.
 pub fn entry_at_mid(s: f64, e: f64, text: &str) -> naivepost::narration::Entry {
     naivepost::narration::Entry {
         s,
@@ -938,7 +831,6 @@ pub fn wave(total: f64, spans: &[(f64, f64, u8)], hz: f64, room: u8) -> naivepos
     }
 }
 
-/// One model tool call with no result yet — the shape every tool-loop test hands to `tool_loop`.
 pub fn call(name: &str, args: &str) -> naivepost::exchanges::ToolCall {
     naivepost::exchanges::ToolCall {
         name: name.to_string(),
@@ -947,16 +839,14 @@ pub fn call(name: &str, args: &str) -> naivepost::exchanges::ToolCall {
     }
 }
 
-/// The Firefox this machine has, found the way the program finds it with an empty box. The web checks are
-/// about the real browser, so a machine without one fails here rather than passing on a stand-in.
+/// The Firefox the program would find with an empty box; a machine without one fails here.
 pub fn firefox() -> std::path::PathBuf {
     naivepost::web_browser::firefox_path("")
         .expect("a firefox to drive (firefox-esr in the build container)")
 }
 
-/// A local web server for the browser checks: pages by path (changeable while it runs), `/slow` answering
-/// nothing for 30 s, anything else 404. Each connection is served on its own thread, so a browser's parallel
-/// requests never queue behind each other.
+/// A local web server for the browser checks: pages by path (changeable while it runs), `/slow` silent for 30 s,
+/// anything else 404; one thread per connection.
 pub struct Site {
     fake: Fake,
     pages: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>,
@@ -986,28 +876,24 @@ impl Site {
         Site { fake, pages }
     }
 
-    /// Serve `body` at `path` from now on.
     pub fn set(&self, path: &str, body: impl Into<String>) {
         let mut pages = self.pages.lock().expect("the page table");
         pages.retain(|(at, _)| at != path);
         pages.push((path.to_string(), body.into()));
     }
 
-    /// The address of `path` on this server.
     pub fn url(&self, path: &str) -> String {
         format!("{}{path}", self.fake.url())
     }
 }
 
-/// `stop_legs`' describe flags (in the stage, a restart armed) are process-wide, so the tests that arm, take
-/// or read them take turns on this lock instead of racing each other inside one test binary.
+/// Turns on `stop_legs`' process-wide describe flags (in the stage, a restart armed).
 pub fn describe_flags_turn() -> std::sync::MutexGuard<'static, ()> {
     static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
     TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Let every worker the window handed work to land (§03-shell §1: readouts, probes, copies run off the window
-/// thread), so what a test reads next is the landed answer.
+/// Lets every worker the window handed work to land (§03-shell §1).
 pub fn settle_workers() {
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(60)),
@@ -1015,8 +901,7 @@ pub fn settle_workers() {
     );
 }
 
-/// A real, silent mono 16 kHz wav of `seconds`: what a stub ffmpeg "decodes" to, and what a test plants as a
-/// recording's `voice16k.wav`, because §F1.11's envelope reader parses the file for real.
+/// A silent mono 16 kHz wav of `seconds`, real enough for §F1.11's envelope reader.
 pub fn silent_wav_bytes(seconds: f64) -> Vec<u8> {
     let data = vec![0u8; (seconds * 16_000.0) as usize * 2];
     let mut out: Vec<u8> = Vec::new();
@@ -1036,14 +921,11 @@ pub fn silent_wav_bytes(seconds: f64) -> Vec<u8> {
     out
 }
 
-/// A fake LLM answering every fix ask with [`respelled_rows_answer`].
 pub fn respelling_llm() -> Fake {
     Fake::answering(|seen| respelled_rows_answer(&seen.body).into())
 }
 
-/// What a model that follows the job answers a fix ask with: the block's own rows (read off the request, as
-/// the model reads them), each text replaced by "respelled line n". Any other ask (one with no rows) gets an
-/// empty answer.
+/// A fix ask's own rows, each text replaced by "respelled line n"; an ask with no rows gets an empty answer.
 pub fn respelled_rows_answer(body: &str) -> String {
     let sent: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
     let user: String = sent["messages"]
@@ -1079,10 +961,8 @@ pub fn respelled_rows_answer(body: &str) -> String {
     serde_json::json!({ "choices": [ { "message": { "content": rows.join("\n") } } ] }).to_string()
 }
 
-/// Put a folder variable back to a place that is never the person's own: the run's private folder when `just test`
-/// named one (`NAIVEPOST_TEST_<NAME>`), else a folder under the temp dir. Tests used to `remove_var` these, and a
-/// parallel test then resolved `$HOME/.config/naivepost` and wrote its fake audio server (`127.0.0.1:<port>`) into
-/// the real `llm.conf` and `servers.json`.
+/// Points a folder variable at a place never the person's own: `NAIVEPOST_TEST_<NAME>` when `just test` set it,
+/// else a folder under the temp dir.
 pub fn park_env(name: &str) {
     let own = std::env::var(format!("NAIVEPOST_TEST_{name}"))
         .ok()
@@ -1098,7 +978,7 @@ pub fn park_env(name: &str) {
     std::env::set_var(name, own);
 }
 
-/// Where the band draws the first mark `pick` accepts, in the band's own pixels, the page repainted first.
+/// Where the band draws the first mark `pick` accepts, in the band's pixels, after a repaint.
 pub fn band_mark(
     window: &adw::ApplicationWindow,
     pick: impl Fn(&naivepost::ui::cut_band_marks::Mark) -> bool,
@@ -1110,14 +990,13 @@ pub fn band_mark(
         .find(|placed| pick(&placed.mark))
 }
 
-/// A click on the band at `(x, y)` through its own click gesture (its release answers a mark's press).
+/// A click on the band through its own click gesture (its release answers a mark's press).
 pub fn band_click(x: f64, y: f64) {
     let gesture = ui::window::band_line_gesture_for_test().expect("the band takes clicks");
     gesture.emit_by_name::<()>("released", &[&1i32, &x, &y]);
     settle();
 }
 
-/// A click on the round ✕ at the right end of effect `index`'s bar on the band (§06 §2, 2026-11-20).
 pub fn click_effect_cross(window: &adw::ApplicationWindow, index: usize) {
     let cross = band_mark(
         window,
@@ -1132,8 +1011,7 @@ pub fn click_effect_cross(window: &adw::ApplicationWindow, index: usize) {
     band_click(cross.x, cross.y);
 }
 
-/// The effects the band's effects lane shows, as a bar or a badge: their indices in the cut's `fx`, in the band's
-/// order (2026-11-20: the strip of bars under the preview, where tests used to count them, is gone).
+/// The effects the band's lane shows as a bar or a badge: their indices in the cut's `fx`, in band order.
 pub fn effects_on_band(window: &adw::ApplicationWindow) -> Vec<usize> {
     use naivepost::ui::cut_band_marks::Mark;
     ui::cut_view::repaint_page(window);
@@ -1147,11 +1025,10 @@ pub fn effects_on_band(window: &adw::ApplicationWindow) -> Vec<usize> {
         .collect()
 }
 
-/// A render stamp's input for one camera that never moved: no rows, no shifts, no placements.
+/// A render stamp's input for one camera that never moved.
 pub static NO_ROWS: std::collections::BTreeMap<String, i32> = std::collections::BTreeMap::new();
 pub static NO_SHIFT: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
 
-/// A step's call for one model, the way a test looks one up (the app only ever walks the whole list).
 pub trait CallOf {
     fn of(&self, model: &str) -> Option<&naivepost::model_calls::Call>;
 }
@@ -1162,7 +1039,6 @@ impl CallOf for naivepost::model_calls::Summary {
     }
 }
 
-/// A line's take as a test asks for it (the app matches `Outcome::Take` itself): its path, or none.
 pub trait TakeWav {
     fn wav(&self) -> Option<&std::path::Path>;
 }
@@ -1176,8 +1052,7 @@ impl TakeWav for naivepost::narrate_tts::Outcome {
     }
 }
 
-/// `scenes.tsv` read the way describe reads it (`describe::read_pixel_changes_scored`): each change's second and
-/// score, nothing for no file.
+/// `scenes.tsv` as describe reads it: each change's second and score; nothing for no file.
 pub fn read_scenes(
     tree: &naivepost::layout::Tree,
     source: &str,
@@ -1188,8 +1063,7 @@ pub fn read_scenes(
         .collect()
 }
 
-/// The band's scene for `segs` over one camera's tape filmed from 0 to 1000 s, nothing folded, unscrolled: what
-/// a pure test hands `cut_tracks::band_boxes` / `band_x`.
+/// The band's scene for `segs` over one tape filmed 0–1000 s, nothing folded, unscrolled.
 pub fn band_scene(
     segs: Vec<naivepost::cut::Seg>,
     shift: std::collections::BTreeMap<String, f64>,
@@ -1217,9 +1091,7 @@ pub fn band_scene(
     }
 }
 
-/// A render's run the way a test hands one over: the page's cut (else `cut.json`), the cut's clip count, and
-/// "written" whenever a publish state is given. The page builds its own from what it shows
-/// (`ui::produce_page_run::snapshot_run`); this is the fixture the render tests share.
+/// A render's run: the page's cut (else `cut.json`), its clip count, and "written" whenever a publish state is given.
 #[allow(clippy::too_many_arguments)]
 pub fn produce_run(
     page_cut: Option<naivepost::cut::Cut>,
@@ -1245,9 +1117,8 @@ pub fn produce_run(
     }
 }
 
-/// The lane picture a test measures: `cut` painted by the band's own painter (`cut_tracks::paint_at`) at 1240 px and
-/// `snapshot_lane::PPS`, over one 400 s take with one staged frame and its wave envelope, into `out`. (The app's
-/// `06-lane` shot paints the window's own band instead, `snapshot_lane::paint_track_area`.) Returns the log sentence.
+/// `cut` painted by the band's own painter at 1240 px and `snapshot_lane::PPS`, over one 400 s take with one staged
+/// frame and its envelope, into `out`. Returns the log sentence.
 pub fn lane_png(
     cut: &naivepost::cut::Cut,
     dir: &std::path::Path,
@@ -1308,7 +1179,6 @@ pub fn lane_png(
     ))
 }
 
-/// One extracted frame staged where Prepare would put it, so the lane picture's row has film to show.
 pub fn stage_lane_frame(
     dir: &std::path::Path,
     base: &str,
@@ -1318,8 +1188,7 @@ pub fn stage_lane_frame(
     naivepost::snapshot_face::seed_structured_frame(tree.dir(), base, second)
 }
 
-/// What the Add press does with a pick, without its worker, chooser or repair: each file copied in
-/// (`add_sources::copy_one`, the press's own copy) when `copy`, then the rows (`add_rows_grouped`, no group).
+/// The Add press without its worker, chooser or repair: each file copied in when `copy`, then the rows (no group).
 pub fn add_sources(
     project: &mut naivepost::project::Project,
     root: &std::path::Path,
@@ -1340,8 +1209,7 @@ pub fn add_sources(
     ))
 }
 
-/// The speed ask's message for `clips` as the page builds it (`ui::cut_speeds_pass`): each clip's length, the clips
-/// that carry captions, the footage total, no camera rows — handed to `speeds_ask::user_message_over`.
+/// The speed ask's message as `ui::cut_speeds_pass` builds it, with no camera rows.
 pub fn speed_brief(clips: &naivepost::tools::clips::Clips) -> String {
     let lengths: Vec<(u32, f64)> = clips
         .clips()
@@ -1358,8 +1226,7 @@ pub fn speed_brief(clips: &naivepost::tools::clips::Clips) -> String {
     naivepost::speeds_ask::user_message_over(&lengths, &captioned, total, &[])
 }
 
-/// A caption's `(box_px, size, lines)` the way the preview draws it: its box (`cut_preview_caption::box_of`) and the
-/// shared fitter over that box's size (`fx_text::fit`), the call the thumbnail's words make too.
+/// A caption's `(box_px, size, lines)` as the preview draws it: its box and the shared fitter over its size.
 pub fn caption_layout(
     effect: &naivepost::cut::Fx,
     fit: (f64, f64),
@@ -1369,7 +1236,6 @@ pub fn caption_layout(
     (box_px, size, lines)
 }
 
-/// `events.tsv` staged as describe writes its rows (`textfmt::event_row`), for a test that needs one on disk.
 pub fn write_events(
     events: &[naivepost::textfmt::FrameEvent],
     path: &std::path::Path,
@@ -1389,7 +1255,6 @@ pub fn write_events(
     std::fs::write(path, rows).map_err(|why| why.to_string())
 }
 
-/// The folders a session grows as its steps run, made up front for a test that writes into them.
 pub fn project_dirs(tree: &naivepost::layout::Tree) {
     for rel in [
         "sources",
@@ -1412,8 +1277,7 @@ pub fn project_dirs(tree: &naivepost::layout::Tree) {
     }
 }
 
-/// The filter graph a clip's real encode sends (`-filter_complex` of [`naivepost::produce_render::encode_command_with`]):
-/// what a test of the render's sound reads, since the app builds no other.
+/// The `-filter_complex` a clip's real encode sends.
 pub fn audio_graph(
     clip: &naivepost::produce_render::Clip,
     settings: &naivepost::project::Produce,
@@ -1433,9 +1297,7 @@ pub fn audio_graph(
         .collect()
 }
 
-/// A fake sd.cpp: `POST /sdcpp/v1/img_gen` answers a job id, any other request (the poll of `/sdcpp/v1/jobs/<id>`)
-/// answers it done with `png` as `result.images[0].b64_json` (the shape `produce_upload_draw::state_of` reads), so a
-/// check proves the REAL submit and poll went out.
+/// A fake sd.cpp: `POST /sdcpp/v1/img_gen` answers a job id, any other request answers it done with `png`.
 pub fn fake_sd(png: Vec<u8>) -> Fake {
     let done = serde_json::json!({
         "id": "job-7",

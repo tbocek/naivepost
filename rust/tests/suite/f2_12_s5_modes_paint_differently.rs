@@ -1,7 +1,4 @@
-// F2.12 S5 (Placed: spliced / overwriting / a lane of its own) — the three modes must be told apart ON THE
-// PAINTED BAND, not only in the status line. Every check paints a `Scene` onto an `ImageSurface` and reads
-// bytes back, in the harness `tests/suite/sec_05_cut_1_band_paints.rs` established: a rule that changes what is
-// drawn changes a number here, and a mode that draws nothing changes none.
+// F2.12 S5: the three insert modes are told apart on the painted band: each check paints a `Scene` and reads bytes.
 
 use naivepost::{
     cut::Seg,
@@ -13,7 +10,6 @@ use naivepost::{
 const PPS: f64 = 2.0;
 const WIDTH: i32 = 300;
 
-/// The band's fixed rows above the pictures, as the painter lays them.
 /// Where second `t` is painted: after the 30 px gutter (§B), at the scene's zoom.
 fn x_at(t: f64) -> i32 {
     (cut_screen::GUTTER_PX + t * PPS) as i32
@@ -93,7 +89,6 @@ fn over_card(from: f64, to: f64, path: &str) -> Seg {
     }
 }
 
-/// A spliced card: `s == e` with a `dur`.
 fn spliced(at: f64, dur: f64, path: &str) -> Seg {
     Seg {
         s: at,
@@ -104,10 +99,8 @@ fn spliced(at: f64, dur: f64, path: &str) -> Seg {
     }
 }
 
-/// F2.12 S5 (2026-11-19, the user: "make only the box around the text, not the whole violet"): a card laid OVER the
-/// footage is drawn as a violet FRAME round its seconds with its name plate along the top — nothing is filled inside
-/// it, so the thumbnails it stands over show through. One laid over two scenes is ONE frame across both, with no
-/// edge where the scenes meet. (First rewrite: a violet block over a dark "eaten" ground hid the pictures.)
+/// A card laid OVER footage is a violet frame round its seconds with its plate on top, nothing filled inside; one over
+/// two scenes is one frame with no edge where the scenes meet.
 #[test]
 fn f2_12_s5_an_over_card_is_a_frame_with_its_name_not_a_filled_block() {
     let plain = scene();
@@ -142,8 +135,7 @@ fn f2_12_s5_an_over_card_is_a_frame_with_its_name_not_a_filled_block() {
     let body_y = top + 30;
     assert!(body_y < height, "the sample sits on the picture row");
     let violet = |(r, g, b): (u8, u8, u8)| r > g + 30 && b > g + 50;
-    // Inside the frame, away from its edges and under its plate: the picture row itself — not filled, not tinted as
-    // the camera's kept footage (it is not a section), and no scene edge where its two pieces meet at 50 s.
+    // Inside the frame: the picture row itself, untinted, with no scene edge where its pieces meet at 50 s.
     for t in [43.0, 45.0, 50.0, 55.0, 57.0] {
         let inside = rgb(&over_px, over_stride, x_at(t), body_y);
         let bare = rgb(&bare_px, bare_stride, x_at(t), body_y);
@@ -163,7 +155,6 @@ fn f2_12_s5_an_over_card_is_a_frame_with_its_name_not_a_filled_block() {
         !violet(middle),
         "one frame across the two scenes: {middle:?}"
     );
-    // The name plate along the top: violet, from its start, with the file's name in white on it.
     let plate = rgb(&over_px, over_stride, x_at(40.0) + 30, plate_y - 4);
     assert!(violet(plate), "the plate is violet: {plate:?}");
     let lettered = (x_at(40.0) + 4..x_at(40.0) + 40)
@@ -174,8 +165,7 @@ fn f2_12_s5_an_over_card_is_a_frame_with_its_name_not_a_filled_block() {
         })
         .count();
     assert!(lettered > 10, "white letters on the plate: {lettered} px");
-    // On the kept bar its seconds are one violet bar, not a green section of their own, and no grip where its two
-    // pieces meet ("the violet part has a green marking, but this is not a section").
+    // On the kept bar its seconds are one violet bar, not a green section, with no grip where its pieces meet.
     let bar_y = (naivepost::cut_trim::RULER_H + tracks::SELECTION_BAND_PX / 2.0) as i32;
     let green = |(r, g, b): (u8, u8, u8)| g > r + 20 && g > b + 20;
     assert!(
@@ -189,7 +179,6 @@ fn f2_12_s5_an_over_card_is_a_frame_with_its_name_not_a_filled_block() {
             "violet on the bar at {t} s: {bar:?}"
         );
     }
-    // Footage outside the frame is untouched by it.
     assert_eq!(
         rgb(&over_px, over_stride, x_at(10.0), body_y),
         rgb(&plain_px, plain_stride, x_at(10.0), body_y),
@@ -197,9 +186,7 @@ fn f2_12_s5_an_over_card_is_a_frame_with_its_name_not_a_filled_block() {
     );
 }
 
-/// F2.12 S5 (`spliced → s == e with dur`): a spliced card costs no session time and leaves the footage under
-/// it alone, so at the SAME x a spliced cut and an over cut differ — which is what makes the two modes tellable
-/// apart on the surface rather than only in the sentence the Apply press prints.
+/// A spliced card costs no session time, so at the same x a spliced cut and an over cut differ.
 #[test]
 fn f2_12_s5_a_spliced_card_leaves_the_footage_intact() {
     let mut spliced_scene = scene();
@@ -227,8 +214,7 @@ fn f2_12_s5_a_spliced_card_leaves_the_footage_intact() {
         splice_px, over_px,
         "the same second must read differently for the two modes: splice {splice_px:?} over {over_px:?}"
     );
-    // And beside a spliced card the footage is exactly what it was with no card at all: the video grew by the
-    // card's own seconds, the tape did not lose anything.
+    // Beside a spliced card the footage is exactly as with no card: the video grew by the card's seconds.
     let plain = scene();
     let beside = rgb(
         &painted(&spliced_scene).0,

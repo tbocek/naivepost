@@ -1,6 +1,5 @@
-//! F1.12 Hand-edit the text (spec/04-prepare.md) — final.txt edited by hand in any text editor; when it
-//! is newer than retakes.tsv the marks are remade from it with no model asked, never-said words are
-//! dropped with a warning and more than 40 % removed is refused.
+//! F1.12 Hand-edit the text (04-prepare): a final.txt newer than retakes.tsv remakes the marks with no model;
+//! never-said words drop with a warning and more than 40 % removed is refused.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -13,7 +12,7 @@ use naivepost::wave::Wave;
 
 const HZ: f64 = 200.0;
 
-/// How many words of the text were never said, as the app says it: in its log line, none when it says nothing.
+/// Never-said words, as the app's log line counts them (none when it says nothing).
 fn never_said(outcome: &edit::Outcome) -> usize {
     outcome
         .logs
@@ -45,20 +44,16 @@ fn tree(tag: &str) -> Tree {
     Tree::new(temp(tag)).unwrap()
 }
 
-/// `final.txt` and `retakes.tsv` sit in the transcript folder, which is the app's to create — a test
-/// writing one directly makes its folder first.
 fn transcript(dir: &Path) -> PathBuf {
     let folder = dir.join("prepare/transcript");
     std::fs::create_dir_all(&folder).unwrap();
     folder
 }
 
-/// Write `final.txt` and hand back the tree, which is what a user's editor effectively does.
 fn write_final(tree: &Tree, text: &str) {
     edit::write_final(tree, text).unwrap();
 }
 
-/// Ten spoken words, one second each.
 const WORDS: [&str; 10] = [
     "so", "we", "take", "the", "clip", "and", "cut", "it", "there", "twice",
 ];
@@ -72,19 +67,15 @@ fn times(count: usize) -> Vec<(f64, f64)> {
     (0..count).map(|n| (n as f64, n as f64 + 0.9)).collect()
 }
 
-/// The file as Prepare writes it, then as any text editor hands it back after words were deleted: one
-/// sentence per line (so the word list is whitespace-separated), and a trailing newline that is not a word.
+/// The file as an editor hands it back: one sentence per line, and a trailing newline that is not a word.
 fn text(list: &[&str]) -> String {
     format!("{}\n", list.join(" "))
 }
 
-// --- S1: the user edits prepare/transcript/final.txt in any text editor ----------------------------
-
 #[test]
 fn f1_12_s1_the_edited_file_is_read_back_as_words_and_joins() {
     let tree = tree("read");
-    // Two words deleted, a `|cut 3|` join kept where three went, and the prototype's whole-take spelling,
-    // which carries no words at all.
+    // Two words deleted, a `|cut 3|` join kept, and the prototype's whole-take spelling, which carries no words.
     let written = "so we take |cut 3| and cut |cut|whole take| there twice\n";
     write_final(&tree, written);
 
@@ -122,19 +113,11 @@ fn f1_12_s1_the_file_round_trips_through_the_writer() {
     assert_eq!(joins.len(), 6);
 }
 
-// --- S1: the next Cut ▶ reads that same file, markers and all -------------------------------------
-
-/// The edited file with its join marks LEFT IN — the spelling `f1_12_s1_the_edited_file_is_read_back_as_words_and_joins`
-/// writes. Kept as a constant so all three tests here read the very same bytes a text editor would hand back.
 const MARKED: &str = "so we take |cut 3| and cut |cut|whole take| there twice\n";
 
 #[test]
 fn f1_12_s1_join_marks_left_in_the_text_are_not_read_as_words() {
-    // Derivation of the expected count. `read_final` strips every marker and contributes NO word for
-    // it (proven at line 79: `joins == [3, 0]`), so the words this text leaves are
-    //   so, we, take, and, cut, there, twice  = 7 of the 10 spoken.
-    // What goes is therefore 3 -- exactly what `|cut 3|` names; the whole-take field carries no number
-    // of its own and adds nothing to the count. P.machine.retakeCeil = 0.4 keeps 3/10 an edit.
+    // Markers give no words, so 7 of the 10 stay and 3 go, as `|cut 3|` names; 3/10 is under retakeCeil 0.4.
     let marked = edit::remake(MARKED, &words(&WORDS), &times(10), |_| None);
     assert_eq!(marked.dropped, 3, "the three the |cut 3| marker stands for");
     assert_eq!(
@@ -152,8 +135,6 @@ fn f1_12_s1_join_marks_left_in_the_text_are_not_read_as_words() {
 
 #[test]
 fn f1_12_s1_join_marks_removed_leaves_the_same_marks_as_keeping_them() {
-    // The spec's clause "join marks may stay or go": whether the user left them in cannot change what
-    // the cut reads, because the markers name the deletion rather than add to it.
     let marked = edit::remake(MARKED, &words(&WORDS), &times(10), |_| None);
     let plain = edit::remake(
         &text(&["so", "we", "take", "and", "cut", "there", "twice"]),
@@ -201,12 +182,9 @@ fn f1_12_s1_before_cut_reads_a_marked_final_txt() {
         assert_eq!((row.s, row.e, row.to), (mark.s, mark.e, mark.to));
         assert!(!row.text.contains('|'), "{row:?}");
     }
-    // The remake writes `retakes.tsv` only: the user's edited file is left byte-for-byte alone,
-    // markers still in it, so re-opening it in an editor shows what they typed.
+    // The remake writes `retakes.tsv` only: the edited file stays byte-for-byte as the user typed it.
     assert_eq!(std::fs::read(tree.final_txt()).unwrap(), written);
 }
-
-// --- S2: the next Cut ▶ notices, and remakes the marks from the text ------------------------------
 
 fn stamp(seconds_ago: u64) -> SystemTime {
     SystemTime::now() - Duration::from_secs(seconds_ago)
@@ -250,7 +228,6 @@ fn f1_12_s2_the_files_own_times_are_what_count() {
     let mtime = |path: &Path| std::fs::metadata(path).unwrap().modified().ok();
     assert!(!edit::edited(mtime(&final_txt), mtime(&retakes)));
 
-    // The user saves the file from their editor and it is newer than both.
     let later = SystemTime::now() + Duration::from_secs(2);
     std::fs::File::open(&final_txt)
         .unwrap()
@@ -262,8 +239,7 @@ fn f1_12_s2_the_files_own_times_are_what_count() {
 #[test]
 fn f1_12_s2_two_words_deleted_become_one_stretch_with_no_model() {
     let outcome = edit::remake(
-        // "cut" and "it" deleted; neither word appears anywhere else in the sentence, so the backwards
-        // match cannot borrow one for the other and both drop out where they were said.
+        // "cut" and "it" deleted; neither appears elsewhere, so the backwards match cannot borrow one.
         &text(&["so", "we", "take", "the", "clip", "and", "there", "twice"]),
         &words(&WORDS),
         &times(10),
@@ -276,7 +252,6 @@ fn f1_12_s2_two_words_deleted_become_one_stretch_with_no_model() {
     assert_eq!(outcome.marks.len(), 1);
     let mark = &outcome.marks[0];
     assert_eq!((mark.s, mark.e), (6.0, 7.9));
-    // Hand-editing has no second take to read instead: the words are all that goes.
     assert_eq!(mark.again, 0.0);
     assert_eq!(mark.to, mark.e);
     assert_eq!(mark.text, "cut it");
@@ -298,7 +273,6 @@ fn f1_12_s2_two_words_deleted_become_one_stretch_with_no_model() {
 #[test]
 fn f1_12_s2_two_separate_deletions_are_two_stretches() {
     let outcome = edit::remake(
-        // "we" and "there" deleted: two runs, two marks.
         &text(&["so", "take", "the", "clip", "and", "cut", "it", "twice"]),
         &words(&WORDS),
         &times(10),
@@ -317,8 +291,7 @@ fn f1_12_s2_two_separate_deletions_are_two_stretches() {
 #[test]
 fn f1_12_s2_a_word_that_was_never_said_is_left_out_with_a_warning() {
     let outcome = edit::remake(
-        // A word nobody spoke, spelled like nothing else in the sentence: the match runs backwards and
-        // cannot borrow an earlier word for it, so it is left out rather than shifting anything.
+        // A word nobody spoke, spelled like nothing else: left out rather than shifting anything.
         &text(&[
             "so", "we", "take", "the", "clip", "and", "cut", "it", "typo", "there", "twice",
         ]),
@@ -335,7 +308,6 @@ fn f1_12_s2_a_word_that_was_never_said_is_left_out_with_a_warning() {
 
 #[test]
 fn f1_12_s2_more_than_the_ceiling_is_refused_and_nothing_is_marked() {
-    // P.machine.retakeCeil = 0.4: more than 40 % removed is refused, 40 % is an edit.
     assert_eq!(RETAKE_CEIL, 0.4);
 
     let five = text(&["we", "the", "and", "it", "there"]);
@@ -354,7 +326,6 @@ fn f1_12_s2_more_than_the_ceiling_is_refused_and_nothing_is_marked() {
     assert!(!outcome.refused);
     assert_eq!(outcome.dropped, 4, "exactly the ceiling is an edit");
 
-    // And with nothing spoken at all there is neither an edit nor a refusal.
     let outcome = edit::remake(&text(&[]), &words(&WORDS), &[], |_| None);
     assert!(!outcome.refused);
     assert!(outcome.marks.is_empty());
@@ -362,11 +333,9 @@ fn f1_12_s2_more_than_the_ceiling_is_refused_and_nothing_is_marked() {
 
 #[test]
 fn f1_12_s2_a_word_only_matching_far_back_was_not_said() {
-    // KEEP_REACH: 260 words, and the text's tail word exists only at the very start — past the reach, so
-    // it is a typing rather than that word.
+    // 260 words, and the text's tail word exists only at the very start: past KEEP_REACH, so it is a typing.
     assert_eq!(edit::KEEP_REACH, 200);
     let spoken: Vec<String> = (0..260).map(|n| format!("w{n}")).collect();
-    // The text is the whole recording minus its last word, with that word's earlier twin glued on the end.
     let typed: Vec<String> = spoken[..259]
         .iter()
         .cloned()
@@ -374,14 +343,10 @@ fn f1_12_s2_a_word_only_matching_far_back_was_not_said() {
         .collect();
     let (kept, extra) = edit::keep_mask(&spoken, &typed);
     assert_eq!(extra, 1, "no match across the whole recording");
-    // The text's tail is matched first and finds no copy within the reach, so exactly one word goes
-    // unmatched and nothing else is shifted out of place.
     assert_eq!(kept.iter().filter(|keep| !**keep).count(), 1);
     assert!(!kept[259], "the last word is the one nothing matched");
 
-    // Within the reach it is the same word, and nothing is extra.
-    // The same text one step shorter: now every word has its own copy within the reach, and nothing is
-    // extra — which is what makes the reach a reach rather than a refusal to match at all.
+    // One word shorter, every word has its copy within the reach and nothing is extra.
     let near: Vec<String> = spoken[..258]
         .iter()
         .cloned()
@@ -412,8 +377,7 @@ fn f1_12_s2_writing_the_marks_once_stops_the_remake() {
     assert_eq!(marks.len(), 1);
     assert_eq!((marks[0].s, marks[0].to), (6.0, 7.9));
 
-    // The fresh file is newer than the text it was made from, so the next Cut ▶ reads the marks and does
-    // not ask the model or remake the edit a second time.
+    // The fresh file is newer than the text, so the next Cut ▶ reads the marks without remaking them.
     let mtime = |path: &PathBuf| std::fs::metadata(path).unwrap().modified().ok();
     assert!(!edit::edited(
         mtime(&tree.final_txt()),
@@ -434,7 +398,6 @@ fn f1_12_s2_the_sound_moves_an_edge_when_there_is_one_to_ask() {
     let when = times(10);
     let edited = text(&["so", "we", "take", "the", "clip", "and", "there", "twice"]);
 
-    // No envelope: the edges stay on the word times.
     let plain = edit::remake(&edited, &spoken, &when, |_| None);
     assert_eq!((plain.marks[0].s, plain.marks[0].to), (6.0, 7.9));
     assert!(plain
@@ -442,11 +405,9 @@ fn f1_12_s2_the_sound_moves_an_edge_when_there_is_one_to_ask() {
         .iter()
         .all(|line| !line.contains("the sound before it stops")));
 
-    // An envelope with quiet before the dropped run ends the cut there instead, and says so. A bucket is
-    // 5 ms at this rate; the word levels are what F1.11's tests use.
+    // Quiet before the dropped run ends the cut there instead, and says so (a bucket is 5 ms at this rate).
     let mut peaks = vec![8u8; (20.0 * HZ) as usize];
-    // Sound up to 5.9 s, quiet from there to past the deleted run: the cut ends where the sound stops and
-    // nothing offers a resume edge, since hand-editing has no second take to reach back to.
+    // Sound up to 5.9 s, quiet past the deleted run; no resume edge, as hand-editing has no second take.
     for peak in &mut peaks[(5.0 * HZ) as usize..(5.9 * HZ) as usize] {
         *peak = 120;
     }
@@ -469,12 +430,9 @@ fn f1_12_s2_the_sound_moves_an_edge_when_there_is_one_to_ask() {
         "{:?}",
         placed.logs
     );
-    // Both runs report the same edit; only the placement differs.
     assert_eq!(placed.dropped, plain.dropped);
     assert_eq!(placed.logs.last(), plain.logs.last());
 }
-
-// --- S2 through the disk: what the next Cut ▶ finds when it asks -------------------------------
 
 /// A source's `words.json` with one word per second, as ASR writes it at 16 kHz.
 fn write_words(tree: &Tree, list: &[&str]) {
@@ -502,7 +460,6 @@ fn write_words(tree: &Tree, list: &[&str]) {
     .unwrap();
 }
 
-/// The marks that stand before the edit: one old stretch nobody is about to keep.
 fn seed_marks(tree: &Tree) -> String {
     std::fs::write(tree.retakes_tsv(), "1.0\t2.0\t0.0\t2.0\tthe old mark\n").unwrap();
     std::fs::read_to_string(tree.retakes_tsv()).unwrap()
@@ -521,7 +478,6 @@ const SRC: &str = "lecture.mkv";
 fn f1_12_s2_before_cut_remakes_and_writes_the_marks() {
     let tree = tree("disk-remake");
     transcript(tree.dir());
-    // P.machine.retakeCeil = 0.4: two of ten words removed is an edit, not a refusal.
     write_words(&tree, &WORDS);
     let before = seed_marks(&tree);
     write_final(
@@ -543,8 +499,7 @@ fn f1_12_s2_before_cut_remakes_and_writes_the_marks() {
         on_disk[0].text, "the old mark",
         "what is on disk now came from the edited text"
     );
-    // The marks file now answers S2's question with "no": stamped ahead of the text so the tie a
-    // coarse filesystem clock could leave cannot stand in for the rule being proved.
+    // Stamped ahead of the text, so a coarse filesystem clock's tie cannot stand in for the rule.
     set_stamp(&tree.retakes_tsv(), 0);
     assert!(
         !edit::edited(
@@ -561,7 +516,6 @@ fn f1_12_s2_before_cut_remakes_and_writes_the_marks() {
         before,
         "the seeded marks are gone"
     );
-    // Asking again changes nothing: no second remake, no second note.
     assert!(edit::before_cut(&tree, &[SRC.to_string()]).is_none());
 }
 
@@ -571,7 +525,6 @@ fn f1_12_s2_before_cut_refuses_and_leaves_the_marks_alone() {
     transcript(tree.dir());
     write_words(&tree, &WORDS);
     let before = seed_marks(&tree);
-    // Six of ten gone is over P.machine.retakeCeil (0.4), so nothing is marked.
     write_final(&tree, &text(&["so", "we", "take", "the"]));
     set_stamp(&tree.retakes_tsv(), 60);
     set_stamp(&tree.final_txt(), 0);
@@ -598,7 +551,7 @@ fn f1_12_s2_before_cut_says_the_marks_stand_when_nothing_was_edited() {
     write_words(&tree, &WORDS);
     let before = seed_marks(&tree);
     write_final(&tree, &text(&WORDS));
-    // final.txt older than retakes.tsv: the N --no branch, the model's marks stand.
+    // final.txt older than retakes.tsv: the model's marks stand.
     set_stamp(&tree.final_txt(), 120);
     set_stamp(&tree.retakes_tsv(), 0);
 
@@ -613,8 +566,6 @@ fn f1_12_s2_before_cut_says_the_marks_stand_when_nothing_was_edited() {
 fn f1_12_s2_no_model_is_asked_and_nothing_is_exchanged() {
     let tree = tree("no-model");
     transcript(tree.dir());
-    // P.machine.retakeCeil = 0.4: two of ten removed, so this is an edit that gets marked rather
-    // than refused -- and the marking happens without a single request leaving the machine.
     write_words(&tree, &WORDS);
     seed_marks(&tree);
     write_final(
@@ -624,9 +575,7 @@ fn f1_12_s2_no_model_is_asked_and_nothing_is_exchanged() {
     set_stamp(&tree.retakes_tsv(), 60);
     set_stamp(&tree.final_txt(), 0);
 
-    // The two artefacts a model would leave behind, snapshotted BEFORE the remake: `llm/` holds the
-    // exchange pages (layout::llm_dir -> exchanges::LLM_DIR) and requests.tsv logs every call made
-    // outside. Neither may move.
+    // What a model would leave behind, snapshotted before the remake: `llm/` exchange pages and requests.tsv.
     fn listing(path: &std::path::Path) -> Vec<String> {
         match std::fs::read_dir(path) {
             Ok(entries) => {
@@ -636,8 +585,7 @@ fn f1_12_s2_no_model_is_asked_and_nothing_is_exchanged() {
                 names.sort();
                 names
             }
-            // Absent is its own state, kept distinct from "present but empty" so a directory created
-            // by the remake would show up as a change.
+            // Absent is its own state, so a directory the remake creates shows up as a change.
             Err(_) => vec!["<absent>".to_string()],
         }
     }
@@ -663,7 +611,6 @@ fn f1_12_s2_no_model_is_asked_and_nothing_is_exchanged() {
         requests_before,
         listing(&tree.requests_tsv())
     );
-    // And it did do its job locally: the marks are on disk.
     assert_eq!(textfmt::read_retakes(&tree.retakes_tsv()).unwrap().len(), 1);
 }
 
@@ -673,8 +620,7 @@ fn f1_12_s2_a_never_said_word_survives_the_disk_path() {
     transcript(tree.dir());
     write_words(&tree, &WORDS);
     seed_marks(&tree);
-    // One invented word among the survivors. Through before_cut, not remake: the NS -- yes branch has
-    // only ever been proven against the pure function, never through the door the ▶ uses.
+    // One invented word among the survivors, through `before_cut`, the door the ▶ uses.
     write_final(
         &tree,
         &text(&[
@@ -686,7 +632,6 @@ fn f1_12_s2_a_never_said_word_survives_the_disk_path() {
 
     let outcome = edit::before_cut(&tree, &[SRC.to_string()]).expect("the edited text is newer");
     assert_eq!(never_said(&outcome), 1, "one word nobody spoke");
-    // P.machine.retakeCeil = 0.4: with the typo left out, one of ten went, nowhere near the ceiling.
     assert!(
         !outcome.refused,
         "an invented word is dropped, not a reason to refuse: {:?}",
@@ -705,7 +650,6 @@ fn f1_12_s2_a_never_said_word_survives_the_disk_path() {
         "no refusal line: {:?}",
         outcome.logs
     );
-    // The remaining deletion was still marked, and the typo is in no mark's text.
     let on_disk = textfmt::read_retakes(&tree.retakes_tsv()).unwrap();
     assert_eq!(on_disk.len(), 1, "the real deletion is still marked");
     assert!(
@@ -718,15 +662,8 @@ fn f1_12_s2_a_never_said_word_survives_the_disk_path() {
     );
 }
 
-// --- F1.11 through this door: does the Cut ▶ actually consult `cache/waves`? ---------------------
-
-/// The source file the project names, written for real so `stat_recording` has something to stat.
-/// Returns the path and the stored form to hand `before_cut`.
-///
-/// The base name carries NO timestamp on purpose: an unstamped take sits at the session's start, offset
-/// 0.0, which is where this test's word times already run from. A stamp in the file name would place
-/// the lane on a different second than the words are counted from, and the envelope would be asked
-/// about audio that is not under the mark.
+/// The project's source file, written for real so `stat_recording` can stat it; returns it and its stored form.
+/// Unstamped on purpose: it sits at offset 0.0, where the word times run from.
 fn make_source(tree: &Tree) -> (PathBuf, String) {
     let dir = tree.dir().join("sources");
     std::fs::create_dir_all(&dir).unwrap();
@@ -735,8 +672,7 @@ fn make_source(tree: &Tree) -> (PathBuf, String) {
     (path, "project:sources/lecture.mkv".to_string())
 }
 
-/// The recording's own `(size, mtime)` read back the way the app reads them — whole seconds since the
-/// epoch — so a cache written with these matches the file instead of matching by luck.
+/// The recording's `(size, mtime)` in whole seconds, as the app reads them, so the cache matches the file.
 fn stat_like_the_app(path: &Path) -> (i64, i64) {
     let meta = std::fs::metadata(path).unwrap();
     let mtime = meta
@@ -761,11 +697,9 @@ fn f1_11_s6_before_cut_asks_the_wave_cache_and_the_sound_moves_the_edge() {
     set_stamp(&tree.retakes_tsv(), 60);
     set_stamp(&tree.final_txt(), 0);
 
-    // The recording on disk, then a cache written against THAT file's own size/mtime.
     let (src, stored) = make_source(&tree);
     let (size, mtime) = stat_like_the_app(&src);
     let mut peaks = vec![8u8; (20.0 * HZ) as usize];
-    // Sound up to 5.9 s, quiet after: the cut ends where the sound stops instead of at the word time.
     for peak in &mut peaks[(5.0 * HZ) as usize..(5.9 * HZ) as usize] {
         *peak = 120;
     }
@@ -784,8 +718,7 @@ fn f1_11_s6_before_cut_asks_the_wave_cache_and_the_sound_moves_the_edge() {
     let outcome =
         edit::before_cut(&tree, &[stored]).expect("the text is newer, so the marks are remade");
     assert_eq!(outcome.marks.len(), 1);
-    // WITHOUT the cache this edge would sit on the word time 6.0; the envelope put it at 5.95. That
-    // difference is the proof the live path read `cache/waves/lecture.wave`.
+    // Without the cache this edge would sit on the word time 6.0; 5.95 proves `cache/waves` was read.
     assert_eq!(
         outcome.marks[0].s, 5.95,
         "the cached envelope placed the edge, not the word time"
@@ -811,8 +744,7 @@ fn f1_11_s6_before_cut_without_a_cache_still_places_on_the_word_times() {
     set_stamp(&tree.retakes_tsv(), 60);
     set_stamp(&tree.final_txt(), 0);
 
-    // The recording exists, but NOTHING was ever cached for it — the state every session is in today,
-    // since no code in src/ writes the wave cache yet. The run must carry on, not fail.
+    // Nothing was ever cached for this recording: the run must carry on, not fail.
     let (_src, _stored) = make_source(&tree);
     assert!(!tree.wave("lecture").exists());
 

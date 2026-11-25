@@ -1,16 +1,7 @@
-// F3.8 S5 (2026-11-19): every effect form is LIVE. Apply and Cancel are gone — a form opened on an effect appended
-// a copy at Apply (two badges for one shift), and nothing was heard or seen until then. Proved here on the real
-// page, for all seven forms (zoom, speed, text, svg, volume, label, audio shift):
-//
-// - no Apply or Cancel button is drawn, the note "Kept as you type — ↶ Undo takes the whole edit back." ends it;
-// - a typed field lands IN THE CUT after the pause, and a form opened on a placed effect changes THAT record in
-//   place (the effect count never moves);
-// - a refused answer writes nothing and says why inside the form (and on the status line); the form stays open;
-// - ✕ closes the form and the record stays as last written; ONE ↶ restores the record as it was before the form
-//   opened, however many answers landed;
-// - a form for a NEW effect creates the record on its first valid answer and rewrites that same record after.
-//
-// One application, one `connect_activate`, one `run`: the checks run in sequence inside that single activate.
+// F3.8 S5: every effect form is live, for all seven kinds: no Apply or Cancel, a typed field lands in the cut after the
+// pause and changes that record in place, a refusal writes nothing and says why inside the form, ✕ keeps the record,
+// one ↶ restores it; a form for a new effect creates the record on its first valid answer and rewrites it after.
+// One application, one `run`: the checks run in sequence inside that single activate.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -90,8 +81,7 @@ fn page(app: &adw::Application, cut_: &Cut) -> adw::ApplicationWindow {
     window
 }
 
-/// Open the form of the record at `index` the way a person does: a click on its bar or its badge on the band's effects
-/// lane (F3.8 S1; the strip of bars under the preview is gone, 2026-11-20).
+/// The way a person does: a click on its bar or its badge on the band's effects lane (F3.8 S1).
 fn open_form(window: &adw::ApplicationWindow, index: usize, kind: &str) {
     ui::cut_view::repaint_page(window);
     settle();
@@ -137,7 +127,6 @@ fn field(kind: &str) -> &'static str {
     }
 }
 
-/// The answer typed, as the field takes it, and the value the record must then hold.
 fn answer(kind: &str, n: f64) -> (String, f64) {
     if kind == "audioshift" {
         (format!("{}ms", (n * 100.0) as i64), n / 10.0)
@@ -154,9 +143,8 @@ fn reads(kind: &str, fx: &Fx) -> f64 {
     }
 }
 
-/// The typed answer each form refuses, where one exists (the speed form's lone refusal is a stop at a dropped
-/// second, checked on its own below; the audio shift's field takes every value it reads, 0 included since
-/// 2026-11-20, and its one refusal — a start with no scene of its camera after it — is `audio_shift_form_widgets`').
+/// The typed answer each form refuses, where one exists; the speed form's and the audio shift's refusals are checked
+/// elsewhere.
 fn refused(kind: &str) -> Option<&'static str> {
     match kind {
         "speed" | "audioshift" => None,
@@ -172,7 +160,6 @@ fn count() -> usize {
     ui::window_preview::newest_review_cut().fx.len()
 }
 
-/// Every form opened on a placed record: live, in place, refusals inside the form, ✕ keeps, one ↶ restores.
 fn every_form_edits_its_record_in_place(app: &adw::Application) {
     let window = page(app, &seven_bands());
     for (index, kind) in KINDS.iter().enumerate() {
@@ -213,7 +200,7 @@ fn every_form_edits_its_record_in_place(app: &adw::Application) {
             "{kind}: opening the form wrote nothing"
         );
 
-        // A typed answer lands in the cut after the pause, on THIS record.
+        // A typed answer lands in the cut after the pause, on this record.
         let (typed, wanted) = answer(kind, 6.0);
         entry(&window, field(kind)).set_text(&typed);
         wait_until(
@@ -235,7 +222,6 @@ fn every_form_edits_its_record_in_place(app: &adw::Application) {
             "{kind}: the landed answer says so on the status line"
         );
 
-        // A second answer rewrites the same record.
         let (typed, wanted) = answer(kind, 7.0);
         entry(&window, field(kind)).set_text(&typed);
         wait_until(
@@ -245,7 +231,7 @@ fn every_form_edits_its_record_in_place(app: &adw::Application) {
         assert_eq!(count(), had, "{kind}: still one record after two answers");
         let kept = record(index);
 
-        // A refusal writes nothing and says why INSIDE the form; the form stays open.
+        // A refusal writes nothing and says why inside the form; the form stays open.
         if let Some(bad) = refused(kind) {
             entry(&window, field(kind)).set_text(bad);
             wait_until(
@@ -284,7 +270,7 @@ fn every_form_edits_its_record_in_place(app: &adw::Application) {
             "{kind}: closing kept the record as written ({said})"
         );
 
-        // ONE ↶ takes the whole edit back: the record as it was before the form opened.
+        // One ↶ takes the whole edit back: the record as it was before the form opened.
         ui::press_undo(&window);
         settle();
         assert_eq!(
@@ -303,8 +289,8 @@ fn every_form_edits_its_record_in_place(app: &adw::Application) {
     settle();
 }
 
-/// A new effect from ✚ Effect: nothing on opening, the record on the first valid answer, the same record after;
-/// and a drawn zoom box is itself the first answer. Esc closes; one ↶ takes the new record away.
+/// Nothing on opening, the record on the first valid answer, the same record after; a drawn zoom box is itself the
+/// first answer. Esc closes; one ↶ takes the new record away.
 fn a_new_form_creates_once_then_updates(app: &adw::Application) {
     let mut cut_ = seven_bands();
     cut_.fx.clear();

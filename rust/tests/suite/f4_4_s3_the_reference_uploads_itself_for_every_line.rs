@@ -1,6 +1,5 @@
-//! F4.4 S3 over a socket: the reference goes up again for EVERY line, because a server path dies
-//! with a restart — so nothing may be remembered between speaks. One scenario per binary; see the
-//! harness.
+//! F4.4 S3 over a socket: the reference goes up again for every line, since a server path dies with a restart. One
+//! scenario per binary.
 
 use crate::common::TakeWav;
 use crate::suite::speak_tts_wire_harness as harness;
@@ -13,14 +12,13 @@ use harness::*;
 #[test]
 fn f4_4_s3_the_reference_uploads_itself_for_every_line() {
     let fixture = fixture("s3");
-    // A real WAV, whose header holds bytes no UTF-8 text can carry: the leg once sent a lossy text copy of the
-    // reference, which an ASCII stand-in here could never show.
+    // A real WAV, whose header holds bytes no UTF-8 text can carry, so a lossy text copy would show.
     let reference = common::silent_wav_bytes(0.1);
     write_reference(&fixture, &reference);
     let audio = fake_audio(Script::healthy());
     point_at(&audio.url());
 
-    // Two lines, two speaks. Each must put the reference up on its own.
+    // Two lines, two speaks, each putting the reference up on its own.
     let first = speak_tagged(&fixture, "calm", "en", "one");
     assert!(
         first.wav().is_some(),
@@ -34,7 +32,7 @@ fn f4_4_s3_the_reference_uploads_itself_for_every_line() {
         second.refused()
     );
 
-    // Wait on the CONDITION: both lines' uploads actually reached the server.
+    // Wait for both lines' uploads to reach the server.
     wait_until("both lines' uploads reaching the fake server", || {
         audio
             .seen()
@@ -67,8 +65,7 @@ fn f4_4_s3_the_reference_uploads_itself_for_every_line() {
             "the body is the reference's own bytes, not a path and not a text copy"
         );
     }
-    // And each line asked for speech after its own upload — the path used was the one that upload
-    // answered, not one carried over from before.
+    // Each line's speech uses the path its own upload answered.
     let speeches: Vec<&Seen> = seen
         .iter()
         .filter(|seen| seen.path == "/v1/audio/speech")

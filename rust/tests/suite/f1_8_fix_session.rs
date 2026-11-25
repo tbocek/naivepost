@@ -1,13 +1,5 @@
-//! F1.8 Fix the transcripts — the session halves, walked as ▶ walks them, spec/04-prepare.md.
-//!
-//! `tests/suite/fix_transcripts.rs` proves [`naivepost::fix_transcripts`]'s rules with closures and no
-//! server, and `tests/suite/fix_call.rs` proves one source's request leg through `fix_call::stage_chunk`.
-//! Neither could see the two rows this round added to the same stage: S1's placement (offsets before any
-//! block goes out) and S5–S7's merge (session.tsv, the marking pass, session.txt). This file drives
-//! `run_stages::plan(Step::Prepare)` filtered to the `fix` stage through `run_stages::drive_walk`, so
-//! what is asserted is the files a run leaves behind — read off the tree, never from a plan line.
-//!
-//! The parameter the flow runs on is pinned after its token too: `P.machine.fixBlockLines`.
+//! F1.8 Fix the transcripts, the session halves walked as ▶ walks them (spec/04-prepare.md): the files a run of the
+//! `fix` stage leaves behind, read off the tree, and `P.machine.fixBlockLines`.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -22,30 +14,22 @@ use naivepost::settings::{self, Conf, Paths};
 use naivepost::textfmt::{self, FrameEvent, Line, Retake};
 use naivepost::{fix_transcripts, run, run_stages};
 
-/// The env and the working folder belong to the PROCESS and cargo runs these tests as threads, so the
-/// tests that move them take them one at a time and put them back before asserting.
+/// The env and working folder are process-wide and tests run as threads, so the checks that move them take turns.
 static ENV: Mutex<()> = Mutex::new(());
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-/// The two recordings' stamped names, 90 s apart, so `placement` has real seconds to report and
-/// `offsets.tsv` has a non-zero row to hold.
+/// 90 s apart, so `placement` has real seconds to report and `offsets.tsv` a non-zero row.
 const VIDEO: &str = "2026-05-01 10-00-00_deck.mkv";
 const AUDIO: &str = "2026-05-01 10-01-30_mic.wav";
-/// The lanes those names file under: the stem of each name, which is what names every folder here.
 const DECK: &str = "2026-05-01 10-00-00_deck";
 const MIC: &str = "2026-05-01 10-01-30_mic";
 
-/// The §3 patience ladder divided by 1000 (5 s → 5 ms). A walk that dials a server which never answers
-/// sits through the whole ladder on every ask, which is minutes of sleeping inside a test whose subject
-/// is the FILE the walk writes afterwards. `llm_retry_leg::nap_duration` reads this from the process env,
-/// and the env is exactly what this file's `ENV` guard already serialises — so every walk here takes it
-/// through `enter`, and no case can hang for four minutes on a wait nobody is testing.
+/// The §3 patience ladder divided by 1000, so a walk dialling a server that never answers sleeps no minutes.
 fn scale_the_waits() {
     std::env::set_var("NAIVEPOST_RETRY_SCALE", "1000");
 }
 
-/// One scene: a session whose project holds the deck and the microphone, transcripts planted for both,
-/// events for the deck, and a settings folder naming its own fake LLM.
+/// The deck and the microphone, transcripts for both, events for the deck, and a settings folder naming a fake LLM.
 struct Scene {
     root: PathBuf,
     tree: Tree,
@@ -111,7 +95,6 @@ impl Scene {
                 .collect();
             textfmt::write_lines(&rows, &tree.transcript_tsv(lane)).expect("the transcript");
         }
-        // The deck's event log: two picture events, which become EVENT rows on the timeline (S5).
         let events = vec![
             FrameEvent {
                 start: 1.0,
@@ -128,17 +111,14 @@ impl Scene {
         Scene { root, tree }
     }
 
-    /// Name the microphone the narrator's row: its words go to `commentary.fixed.tsv` (S4) and its lane
-    /// is the label `session.txt` prints (§S7's narrator).
+    /// The microphone as narrator: its words go to `commentary.fixed.tsv` (S4), its lane labels `session.txt` (S7).
     fn make_narrator(&mut self) {
         let mut project = self.project();
         project.sources[1].narrator = 1;
         naivepost::project::save(&project, self.tree.dir()).expect("the session saves");
     }
 
-    /// Plant marks by hand — `retakes.tsv` is where both marking passes leave their stretches, and this
-    /// is how a case puts one there without a model proposing it. A walk under a NAMED retake pass
-    /// overwrites the file with whatever that pass answers, so only a `none`-policy walk keeps them.
+    /// Marks by hand in `retakes.tsv`; a walk under a named pass overwrites them, so only a `none` walk keeps them.
     fn plant_marks(&self, marks: &[Retake]) {
         textfmt::write_retakes(marks, &self.tree.retakes_tsv()).expect("retakes.tsv");
     }
@@ -147,7 +127,6 @@ impl Scene {
         naivepost::project::load(self.tree.dir()).expect("the session")
     }
 
-    /// Point the process at this scene exactly as the app resolves both.
     fn enter(&self) {
         scale_the_waits();
         std::env::set_var("XDG_CONFIG_HOME", self.root.join("cfg"));
@@ -161,14 +140,11 @@ impl Scene {
         std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("back to the crate folder");
     }
 
-    /// The fix stage only, planned from the project file the way ▶ plans it: placement row, one row per
-    /// source, merge row — the order §F1.8's flowchart draws.
+    /// Placement row, one row per source, merge row: the order §F1.8's flowchart draws.
     fn stages(&self) -> Vec<run_stages::Stage> {
         self.stages_named(MarkingPass::None)
     }
 
-    /// The fix stage under a named marking policy, planned the way ▶ plans it: placement row, one row per
-    /// source, merge row — the order §F1.8's flowchart draws.
     fn stages_named(&self, pass: MarkingPass) -> Vec<run_stages::Stage> {
         let mut project = self.project();
         project.policy.marking_pass = naivepost::project::Field {
@@ -183,23 +159,17 @@ impl Scene {
             .collect()
     }
 
-    /// Walk it, naming the marking pass the policy should carry (§P.policy.markingPass).
-    ///
-    /// NO ENV guard here or in [`Scene::walk`]: the env is one process-wide resource and the guard belongs
-    /// to the FREE helpers below, which take it exactly once per test. A method that locked it too would
-    /// re-lock a `std::sync::Mutex` the same thread already holds — which blocks forever, not an error.
+    /// No ENV guard here or in [`Scene::walk`]: the free helpers take it, and a re-lock on one thread blocks forever.
     fn walk_in(&self, pass: MarkingPass) -> (run_stages::Drive, Vec<String>) {
         self.enter();
-        // The pass and its inputs must be SEEN by the run being walked: `plan` reads the project it is
-        // handed, and a stage list built before the pass was named would carry the old policy.
+        // Planned after the pass is named: `plan` reads the project it is handed.
         let stages = self.stages_named(pass);
         let drive = self.drive(&stages);
         self.leave();
         drive
     }
 
-    /// Walk it under no marking policy: these cases pin the fix rows and the merge, and the policy stays
-    /// `none`, which keeps the retake job's THREE pooled runs off a fake that only answers the fixer.
+    /// Under no marking policy, which keeps the retake job's three pooled runs off a fake that only answers the fixer.
     fn walk(&self) -> (run_stages::Drive, Vec<String>) {
         self.enter();
         let stages = self.stages();
@@ -208,7 +178,6 @@ impl Scene {
         drive
     }
 
-    /// One walk of the given stages, collecting every line it speaks. Shared by both walkers above.
     fn drive(&self, stages: &[run_stages::Stage]) -> (run_stages::Drive, Vec<String>) {
         let mut queue = naivepost::runqueue::Queue::new();
         let mut procs = run::Subprocesses::default();
@@ -250,24 +219,18 @@ impl Scene {
     }
 }
 
-/// Walk a scene under the one guard the env needs, and hand back what the walk came to. THE ONLY OWNER
-/// of the ENV guard for an unmarked walk: `Scene::walk` assumes the caller holds it.
+/// The only owner of the ENV guard for an unmarked walk: `Scene::walk` assumes the caller holds it.
 fn walk(scene: &Scene) -> (run_stages::Drive, Vec<String>) {
     let _guard = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     scene.walk()
 }
 
-/// The same guard for a walk that NAMES a marking pass (§P.policy.markingPass), which is the one that
-/// dials the retake job and so must hold the env for its whole walk.
 fn walk_marked(scene: &Scene, pass: MarkingPass) -> (run_stages::Drive, Vec<String>) {
     let _guard = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     scene.walk_in(pass)
 }
 
-// ---- S1 ---------------------------------------------------------------------
-
-/// S1: every source is placed on the session clock and `offsets.tsv` is written BEFORE any block goes
-/// out — the seconds a block's context names have to be ones the timeline on disk already agrees with.
+/// The seconds a block's context names must be ones the timeline on disk already agrees with.
 #[test]
 fn f1_8_s1_offsets_tsv_is_written_before_any_block() {
     let fake = common::respelling_llm();
@@ -284,13 +247,11 @@ fn f1_8_s1_offsets_tsv_is_written_before_any_block() {
     assert_eq!(fields.len(), 3, "video, audio, offset: {offsets}");
     assert_eq!(fields[0], DECK, "the video is named by its base: {offsets}");
     assert_eq!(fields[1], MIC, "and so is the audio: {offsets}");
-    // The names are 90 s apart, and the row says how far the video starts into the audio.
     assert_eq!(
         fields[2].parse::<f64>().expect("the offset is a number"),
         -90.0,
         "the deck starts 90 s BEFORE the mic: {offsets}"
     );
-    // Order: the offset sentence lands before the first block's checkpoint.
     let offset_line = log
         .iter()
         .position(|line| line.starts_with(">>> offset:"))
@@ -306,20 +267,12 @@ fn f1_8_s1_offsets_tsv_is_written_before_any_block() {
     fake.wait_for(1);
 }
 
-// ---- S2 ---------------------------------------------------------------------
-
-/// S2: a block is `P.machine.fixBlockLines` lines and the message says so, with the grounding around it.
 #[test]
 fn f1_8_s2_a_block_is_25_lines_and_the_message_names_its_context() {
     let fake = common::respelling_llm();
     let scene = Scene::new(30, &fake.url());
     let (_drive, log) = walk(&scene);
-    // Thirty lines at twenty-five a block is two blocks per source. The second source's two blocks are the
-    // identical questions -- same times, same words -- so §S3's cache answers both and only two FIX asks go
-    // out; what this test pins is the BLOCKING and the message, which the four checkpoints show.
-    // A Prepare press now dials other jobs too (§F1.9's pooled retake runs ask the same server), so the
-    // count is taken over the fix job's own asks only — recognisable by the wording only §3.3's message
-    // carries — rather than over everything that reached the socket.
+    // The second source's blocks are identical questions §S3's cache answers; only the fix job's asks are counted.
     let fix_asks: Vec<common::Seen> = fake
         .wait_for(6)
         .into_iter()
@@ -356,7 +309,6 @@ fn f1_8_s2_a_block_is_25_lines_and_the_message_names_its_context() {
         "25",
         "P.machine.fixBlockLines"
     );
-    // The tail block of the same source is the short one, and it says ITS count, not the first's.
     let second = &fix_asks[1].body;
     assert!(
         second.contains("Transcript lines to clean (5 lines, return exactly 5)"),
@@ -365,9 +317,6 @@ fn f1_8_s2_a_block_is_25_lines_and_the_message_names_its_context() {
     );
 }
 
-// ---- S3 ---------------------------------------------------------------------
-
-/// S3: a valid answer lands — the fixed file holds the respelling while every time and speaker stands.
 #[test]
 fn f1_8_s3_a_fix_lands_on_disk() {
     let fake = common::respelling_llm();
@@ -397,13 +346,9 @@ fn f1_8_s3_a_fix_lands_on_disk() {
     );
 }
 
-/// S3's other branch, through the real wire: a fixer that is DOWN. A refusal of an answer is retried,
-/// but a server that does not answer is reported per source rather than re-asked -- and either way the
-/// block keeps the ASR's own lines (originals kept on failure) instead of losing its words.
+/// A refusal is retried, but a server that does not answer is reported per source; the block keeps the ASR's lines.
 #[test]
 fn f1_8_s3_a_refused_block_keeps_the_original_lines() {
-    // Nothing listens on this port: every ask fails at the socket (§Failure-is-specific: name the
-    // reason where it failed, carry on elsewhere).
     let dead = "http://127.0.0.1:1".to_string();
     let scene = Scene::new(4, &dead);
     let (_drive, log) = walk(&scene);
@@ -427,10 +372,6 @@ fn f1_8_s3_a_refused_block_keeps_the_original_lines() {
     );
 }
 
-// ---- S4 ---------------------------------------------------------------------
-
-/// S4: a video gets `transcript.fixed.tsv` AND `subtitles.srt` showing the fixed text; a narrator's
-/// microphone gets `commentary.fixed.tsv` and no subtitles, since there is nothing to caption over it.
 #[test]
 fn f1_8_s4_a_video_gets_subtitles_and_a_commentator_gets_none() {
     let fake = common::respelling_llm();
@@ -442,7 +383,6 @@ fn f1_8_s4_a_video_gets_subtitles_and_a_commentator_gets_none() {
         matches!(drive, run_stages::Drive::Done { .. }),
         "the stage walked: {drive:?} / {log:?}"
     );
-    // The deck: both files, and the srt carries the respelling rather than the ASR's guess.
     assert!(
         scene.tree.transcript_fixed_tsv(DECK).exists(),
         "the video's fixed transcript"
@@ -454,7 +394,6 @@ fn f1_8_s4_a_video_gets_subtitles_and_a_commentator_gets_none() {
         "subtitles show the FIXED text: {srt}"
     );
     assert!(!srt.contains("mispelled"), "not the ASR's words: {srt}");
-    // The narrator: commentary instead, and no subtitles at all.
     assert_eq!(
         scene.commentary(MIC).len(),
         4,
@@ -470,10 +409,6 @@ fn f1_8_s4_a_video_gets_subtitles_and_a_commentator_gets_none() {
     );
 }
 
-// ---- S5 ---------------------------------------------------------------------
-
-/// S5: everything lands on one timeline — both sources' rows plus the deck's events labelled EVENT,
-/// sorted by start — and the log counts what it merged.
 #[test]
 fn f1_8_s5_session_tsv_merges_both_sources_and_the_log_counts_them() {
     let fake = common::respelling_llm();
@@ -481,7 +416,6 @@ fn f1_8_s5_session_tsv_merges_both_sources_and_the_log_counts_them() {
     let (_drive, log) = walk(&scene);
     fake.wait_for(2);
     let rows = scene.session_rows();
-    // Four + four lines + two events.
     assert_eq!(rows.len(), 10, "both transcripts and the events: {rows:?}");
     let mut starts: Vec<f64> = rows.iter().map(|row| row.start).collect();
     let sorted = {
@@ -512,16 +446,11 @@ fn f1_8_s5_session_tsv_merges_both_sources_and_the_log_counts_them() {
     );
 }
 
-// ---- S6 ---------------------------------------------------------------------
-
-/// S6 with the policy saying none: nothing is asked of any marking pass and nothing is folded away.
 #[test]
 fn f1_8_s6_marking_none_leaves_the_timeline_unmarked() {
     let fake = common::respelling_llm();
     let scene = Scene::new(4, &fake.url());
-    // A mark sitting there unclaimed, written in by hand: `none` means the fold asks for nothing, so it
-    // stays unfolded. Planting it is honest here — the case is about the FOLD ignoring a file, and no
-    // pass is dialled to have to agree with it.
+    // A hand-planted mark: `none` means the fold asks for nothing, so it stays unfolded.
     scene.plant_marks(&[Retake {
         s: 1.0,
         e: 2.5,
@@ -549,22 +478,12 @@ fn f1_8_s6_marking_none_leaves_the_timeline_unmarked() {
     assert!(!text.is_empty(), "and the text is still written: {text:?}");
 }
 
-/// S6's other branch: the pass runs and marks nothing, and the timeline still pays nothing for it. A
-/// three-line session is below §S1's floor on the PASS's side too — `retakes_ask::run_pass` counts the
-/// spoken lines itself and writes an empty `retakes.tsv` before anyone is dialled, so no ask goes out and
-/// the fold reads an empty mark list. What this pins is that the timeline is written FIRST and stands
-/// complete: losing the fixes to a marking pass that found nothing would be the worse error.
-///
-/// The "-- the timeline stands unmarked" sentence belongs to `fix_transcripts::marking_log` and is pinned
-/// verbatim in `tests/suite/fix_transcripts.rs`, where the failing pass is a closure; a real pass cannot be made
-/// to fail here without taking the LLM's address away from the fix rows that share the stage.
+/// Three lines are below §S1's floor, so the pass writes an empty `retakes.tsv` without dialling; the timeline stands.
 #[test]
 fn f1_8_s6_a_marking_pass_trouble_never_costs_the_timeline() {
     let fake = common::respelling_llm();
     let scene = Scene::new(3, &fake.url());
     let (_drive, log) = walk_marked(&scene, MarkingPass::Retakes);
-    // The fixes are not lost to a pass that marked nothing, and the pass said so out loud (§S1's own
-    // "nothing to mark" sentence).
     assert!(
         scene.tree.session_tsv().exists(),
         "the fixes are not lost to a marking problem: {log:?}"
@@ -580,10 +499,6 @@ fn f1_8_s6_a_marking_pass_trouble_never_costs_the_timeline() {
     );
 }
 
-// ---- S7 ---------------------------------------------------------------------
-
-/// S7: `session.txt` is the text the cut reads — one line per row when nothing is marked, stamped the
-/// way `labelled` stamps, and the narrator's lane named as the narrator.
 #[test]
 fn f1_8_s7_session_txt_is_the_text_the_cut_reads() {
     let fake = common::respelling_llm();
@@ -617,11 +532,7 @@ fn f1_8_s7_session_txt_is_the_text_the_cut_reads() {
     );
 }
 
-/// S7's fold: a stretch a marking pass left in `retakes.tsv` contributes ONE line to the text the cut
-/// reads, however many rows fall inside it. Reading the stored marks back is all §S6 does with them, so
-/// this calls that read-and-fold pair (`fix_session::marks_to_fix` into `fix_transcripts::labelled`)
-/// over the rows a real walk wrote. Where a mark COMES FROM is §F1.9's own question and belongs to
-/// `tests/suite/retakes_flow.rs`, not here.
+/// The stored marks read back (`fix_session::marks_to_fix`) and folded by `fix_transcripts::labelled`.
 #[test]
 fn f1_8_s7_a_marked_stretch_folds_into_one_line() {
     let fake = common::respelling_llm();
@@ -652,7 +563,7 @@ fn f1_8_s7_a_marked_stretch_folds_into_one_line() {
     );
 }
 
-/// A recording nobody spoke in has no transcript and never gets a fixed file; it must not send the whole session through the fixer again.
+/// A recording with no transcript gets no fixed file and must not send the session through the fixer again.
 #[test]
 fn f1_8_a_silent_recording_owes_the_fixer_nothing() {
     use naivepost::fix_transcripts::{owes_the_fixer, Source};
@@ -679,23 +590,18 @@ fn f1_8_a_silent_recording_owes_the_fixer_nothing() {
     );
 }
 
-// ---- §09 §2 S8: a server that gives the fixer no answer ---------------------------------------
-
 /// A fake LLM that answers every request 503: a server up enough to refuse, not to answer.
 fn refusing_server() -> common::Fake {
     common::Fake::start(vec![common::Reply::status(503, "")])
 }
 
-/// §09 §2 S8 on the per-recording rows: a block no answer reached keeps its heard text and ends the recording's
-/// asks, one line says the server's fault, and nothing is filed, so the next run asks again. First rewrite: the wire
-/// error went back to the model as an unreadable answer, so every try of every block dialled the dead server (here 2
-/// tries × 2 blocks × 2 recordings, each with its retry), and the log said the fixer's answer "was refused".
+/// §09 §2 S8: a block no answer reached keeps its heard text and ends the recording's asks; nothing is filed.
 #[test]
 fn f1_8_s3_a_server_with_no_answer_is_asked_once_a_recording_and_nothing_is_filed() {
     let llm = refusing_server();
     let scene = Scene::new(30, &llm.url());
     let (_, log) = walk(&scene);
-    // One ask a recording, each with §3's one retry for a 5xx: four requests, where the first rewrite made sixteen.
+    // One ask a recording, each with §3's one retry for a 5xx: four requests.
     let asks = llm
         .seen()
         .iter()
@@ -734,9 +640,6 @@ fn f1_8_s3_a_server_with_no_answer_is_asked_once_a_recording_and_nothing_is_file
     );
 }
 
-/// The session-wide walk keeps the same rule: a block no answer reached is not filed, and the recording's later
-/// blocks are not asked. First rewrite: this walk filed every block's heard text as its fix, so a later run with the
-/// server back replayed the unfixed text and never asked.
 #[test]
 fn f1_8_s3_the_session_walk_files_nothing_no_answer_reached() {
     let _guard = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

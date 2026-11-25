@@ -1,5 +1,5 @@
 //! §06 F3.1 S3/S4: a staying zoom has no glide, so its form greys Fade in as it greys Fade out, with the reason in
-//! the tooltip. First rewrite: Fade in took any answer and the record kept 0.
+//! the tooltip.
 
 use adw::prelude::*;
 use naivepost::cut::{Cut, Fx, Seg};

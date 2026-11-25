@@ -1,6 +1,5 @@
-//! Review Narrate #7: ▶ Write-and-speak reads the row boxes back (`window_narrate::pull_half_typed`) with the
-//! one parse typing uses (`narrate_edit::parsed_text`). First rewrite: a parser of its own filed every caption at
-//! the bottom, a `[top]` too, and read an unknown tag such as `[Applause]` as an emotion where typing kept it as words.
+//! ▶ Write-and-speak reads the row boxes back (`window_narrate::pull_half_typed`) with the one parse typing uses
+//! (`narrate_edit::parsed_text`).
 
 use adw::prelude::*;
 use gtk4 as gtk;

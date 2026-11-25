@@ -1,14 +1,5 @@
-//! F1.2 Voice separation — the media legs around the model call: `src/separate_media.rs`, plus the
-//! reply shape [`naivepost::audio_task::chunk_stems`] reads.
-//!
-//! These are RULE tests: no socket, no project file, no fake server (the wire round trip is
-//! `tests/suite/separation_run.rs`'s job). What is proven here is the SHAPE of each ffmpeg command and what
-//! each leg does with its answer, read back from a stub tool that logs its own argv — because "the run
-//! called ffmpeg" says nothing if it called ffmpeg with the wrong arguments, and a stub that only
-//! succeeds would let a leg report work it never did.
-//!
-//! Item ids follow §04-prepare.md's step numbers: **s1** decode, **s2** silences, **s3** cut/mix,
-//! **s4** join and mux, plus the scratch folder's rules and the reply parse.
+//! F1.2 Voice separation — the media legs around the model call (`src/separate_media.rs`) and the reply shape
+//! `audio_task::chunk_stems` reads, checked on the argv a logging stub ffmpeg records. Items follow §04's steps.
 
 use std::path::{Path, PathBuf};
 
@@ -18,16 +9,7 @@ use naivepost::layout::Tree;
 use naivepost::separate::{self, CHUNK_MAX_SECONDS};
 use naivepost::separate_media as media;
 
-/// A stub ffmpeg that behaves like the tool where a rule depends on it AND records every invocation,
-/// one line per call, into `argv.log` next to it. `body` is what the script does after logging.
-///
-/// The behaviours are chosen by what the argv asks for, exactly as the real tool branches on them;
-/// `exit 0` with no output file is how a leg's "it made nothing" branch gets exercised.
-///
-/// ONE folder per call, never one per tag: this binary runs its tests in threads over the same
-/// `/tmp`, and two stubs sharing a folder both append to one `argv.log` (so `calls()` sees the other
-/// test's command) and both write the same output path — which is how one run got `Text file busy`
-/// and the next got a clean pass.
+/// A stub ffmpeg logging each argv to `argv.log`; one folder per call, since tests share `/tmp` in threads.
 fn stub(tag: &str, body: &str) -> PathBuf {
     let dir = unique_dir(&format!("f12-media-{tag}"));
     let script = dir.join("ffmpeg");
@@ -44,21 +26,17 @@ fn stub(tag: &str, body: &str) -> PathBuf {
     dir
 }
 
-/// A temp folder no other test in this binary can be using: the tag says who made it, and the pid plus
-/// a per-call counter say which call made it.
 fn unique_dir(tag: &str) -> PathBuf {
     static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     common::temp_dir_created(&format!("{tag}-{}-{n}", std::process::id()))
 }
 
-/// The stub's recorded calls, oldest first, one argv per line.
 fn calls(dir: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(dir.join("argv.log")).unwrap_or_default();
     text.lines().map(str::to_string).collect()
 }
 
-/// A file with recognisable bytes, so a copy can be told from a fresh empty file.
 fn write(path: &Path, bytes: &[u8]) {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).expect("the parent folder");
@@ -66,12 +44,7 @@ fn write(path: &Path, bytes: &[u8]) {
     std::fs::write(path, bytes).expect("the file is written");
 }
 
-/// Copy-the-input stub: creates its output from the first `-i`.
-///
-/// Written beside the target and renamed onto it rather than `cp`'d straight onto it: ETXTBSY (the
-/// "Text file busy" that made this suite flaky) is what writing to an already-existing file returns
-/// while another process still holds it open, and a rename replaces the entry instead of writing
-/// through it, so it cannot meet that error.
+/// Copy-the-input stub; writes beside the target and renames onto it, so it cannot meet ETXTBSY.
 const COPY: &str = r#"last=""
 for a in "$@"; do last="$a"; done
 first=""
@@ -87,9 +60,7 @@ if [ -f "$first" ]; then
 fi
 "#;
 
-/// S1: the decode goes to 44.1 kHz stereo pcm — `separate::decode_plan`'s own arguments, in the order
-/// the rule states them, with the output path the caller named. Asserted from the logged argv rather
-/// than from a re-derived string, so a change to either side shows up here.
+/// Asserted from the logged argv, not a re-derived string.
 #[test]
 fn f1_2_s1_the_decode_runs_the_configured_ffmpeg_at_44_1khz_stereo() {
     let dir = stub("decode", COPY);
@@ -113,7 +84,6 @@ fn f1_2_s1_the_decode_runs_the_configured_ffmpeg_at_44_1khz_stereo() {
     );
     let argv = calls(&dir);
     assert_eq!(argv.len(), 1, "one command for one decode: {argv:?}");
-    // The plan's own tail, in order: no video, the rate, the channels, the raw format.
     assert!(
         argv[0].contains("-vn -af aresample=async=1:first_pts=0 -ar 44100 -ac 2 -f s16le"),
         "the decode carries decode_plan()'s arguments verbatim: {}",
@@ -129,7 +99,6 @@ fn f1_2_s1_the_decode_runs_the_configured_ffmpeg_at_44_1khz_stereo() {
         "the recording is an input: {}",
         argv[0]
     );
-    // §8: the command line is logged before it starts, so a slow or hung tool is identifiable in the log.
     assert!(
         log.iter().any(|line| line.contains("44100")),
         "the run's log carries the command: {log:?}"
@@ -154,7 +123,6 @@ fn f1_2_s1_the_decode_runs_the_configured_ffmpeg_at_44_1khz_stereo() {
     );
 }
 
-/// S1's failure branch: a tool that exits 0 without producing the file is an error naming the path.
 /// Silence here would put an empty half through the rest of the split and blame the model later.
 #[test]
 fn f1_2_s1_a_decode_that_writes_nothing_is_an_error_naming_the_file() {
@@ -176,15 +144,10 @@ fn f1_2_s1_a_decode_that_writes_nothing_is_an_error_naming_the_file() {
     );
 }
 
-/// S2: each quiet stretch is folded to its MIDPOINT — the point farthest from either edge, which is
-/// what makes a cut there safe — using [`naivepost::asr::Silence`]'s own rule. Unrelated chatter is
-/// ignored, several pairs keep their order, and a gap that never ends (the recording went quiet in its
-/// last seconds) folds to its start.
+/// The midpoint is farthest from either edge; a gap that never ends (quiet last seconds) folds to its start.
 #[test]
 fn f1_2_s2_each_silence_folds_to_its_midpoint() {
-    // The folding is asserted on ffmpeg's own text, because that is what the leg reads: `subprocess::run`
-    // hands back stdout on success, and the detector writes to stderr, so a stub could not otherwise be
-    // trusted to have shown the same lines the real tool would.
+    // Asserted on ffmpeg's own stderr text, because that is what the leg reads.
     let found = media::midpoints(concat!(
         "size=N/A time=00:00:05.00 speed=9.1x\n",
         "[silencedetect @ 0x1] silence_start: 10\n",
@@ -208,7 +171,6 @@ fn f1_2_s2_each_silence_folds_to_its_midpoint() {
         "chatter alone is no silence"
     );
 
-    // And the leg that runs it asks for the app's own threshold, read off the module that owns it.
     let dir = stub("silences", COPY);
     let decoded = dir.join("lecture.pcm");
     write(&decoded, b"pcm");
@@ -222,9 +184,7 @@ fn f1_2_s2_each_silence_folds_to_its_midpoint() {
     );
 }
 
-/// S2: a recording with nothing long enough to be quiet is a normal answer — an empty list, meaning
-/// the cuts land on the clock — while a silencedetect that fails outright is reported, because a
-/// silent-looking file whose measurement failed would otherwise be cut mid-word with no trace why.
+/// An empty list means the cuts land on the clock; a failed measurement would cut mid-word with no trace.
 #[test]
 fn f1_2_s2_no_silence_is_an_answer_and_a_failed_measurement_is_an_error() {
     let dir = stub("quiet-none", "echo frame=  100 fps=30\n");
@@ -246,9 +206,7 @@ fn f1_2_s2_no_silence_is_an_answer_and_a_failed_measurement_is_an_error() {
     );
 }
 
-/// S3: a rest made of several stems is mixed with [`separate::amix`], `normalize=0` included, because
-/// those stems were one recording a moment ago and must sum back to it. Asserted as the whole filter
-/// string once, built through the rule that owns it.
+/// `normalize=0`: those stems were one recording and must sum back to it.
 #[test]
 fn f1_2_s3_several_stems_become_one_amix_filter_per_input() {
     assert_eq!(media::mix_filter(1), "[0:a]amix=inputs=1:normalize=0");
@@ -263,9 +221,7 @@ fn f1_2_s3_several_stems_become_one_amix_filter_per_input() {
     );
 }
 
-/// S3: a chunk is cut from the decode with [`naivepost::asr::cut_plan`]'s `-ss`/`-t` numbers (seek
-/// before the input, length after), and its name carries the recording, since that name is what lands
-/// in `requests.tsv`'s job column and the upload's filename header.
+/// Seek before the input, length after; the name lands in `requests.tsv`'s job column and the upload header.
 #[test]
 fn f1_2_s3_a_chunk_is_cut_at_the_plan_times_and_named_after_its_recording() {
     let dir = stub("cut", COPY);
@@ -302,8 +258,6 @@ fn f1_2_s3_a_chunk_is_cut_at_the_plan_times_and_named_after_its_recording() {
     );
 }
 
-/// S4: one part needs no ffmpeg at all — copying it is the same bytes the server sent — so the log
-/// stays empty and the tool is never started.
 #[test]
 fn f1_2_s4_one_part_is_copied_without_calling_ffmpeg() {
     let dir = stub("join-one", COPY);
@@ -333,8 +287,7 @@ fn f1_2_s4_one_part_is_copied_without_calling_ffmpeg() {
     assert!(log.is_empty(), "and nothing was logged about one: {log:?}");
 }
 
-/// S4: several parts go through the concat DEMUXER (no re-encode: they came off the same model), which
-/// means a list file of `file '<path>'` lines in the work dir and one command reading it.
+/// The concat demuxer, no re-encode: the parts came off the same model.
 #[test]
 fn f1_2_s4_several_parts_join_through_a_concat_list_in_the_work_dir() {
     let dir = stub("join-two", COPY);
@@ -374,9 +327,7 @@ fn f1_2_s4_several_parts_join_through_a_concat_list_in_the_work_dir() {
     );
 }
 
-/// S4/S5: a video's rest is muxed with the ORIGINAL picture copied and FLAC sound — the frames are
-/// untouched (a re-encode costs minutes and quality for nothing) and the audio stays lossless because
-/// Cut splices on it later.
+/// Frames untouched (a re-encode costs minutes and quality); the audio stays lossless because Cut splices on it.
 #[test]
 fn f1_2_s4_a_videos_rest_is_muxed_with_the_picture_copied_and_flac_sound() {
     let dir = stub("mux", COPY);
@@ -410,9 +361,7 @@ fn f1_2_s4_a_videos_rest_is_muxed_with_the_picture_copied_and_flac_sound() {
     );
 }
 
-/// §inventory/prepare.md B.1: the scratch lives in `stems/<base>.work` beside the products, and it is
-// cleared on entry (junk from a killed run must not be joined into this one) but kept after a failure
-/// (the parts are what a person can look at, and what the resume rule reads).
+/// §inventory/prepare.md B.1: cleared on entry (no junk joined from a killed run), kept after a failure.
 #[test]
 fn f1_2_s4_the_work_dir_sits_beside_the_products_and_clears_on_entry_only() {
     let root = unique_dir("f12-work").join("talk.naivepost");
@@ -431,7 +380,6 @@ fn f1_2_s4_the_work_dir_sits_beside_the_products_and_clears_on_entry_only() {
         "beside the halves, so one folder holds everything a split made"
     );
 
-    // Absent is the normal case, not a warning.
     media::clear_work(&work).expect("nothing to clear is fine");
 
     write(&work.join("lecture.pcm"), b"pcm");
@@ -444,7 +392,6 @@ fn f1_2_s4_the_work_dir_sits_beside_the_products_and_clears_on_entry_only() {
     );
 }
 
-/// The two-way answer: one voice, one rest, and the voice index points at the only voice there is.
 #[test]
 fn f1_2_s3_a_two_way_reply_names_its_voice_and_its_rest() {
     let reply: serde_json::Value = serde_json::from_str(
@@ -459,8 +406,7 @@ fn f1_2_s3_a_two_way_reply_names_its_voice_and_its_rest() {
     assert_eq!(stems.rests[0].as_str(), "/uploads/lecture/rest.wav");
 }
 
-/// A RoFormer's named set arrives in whatever order the server chose: the voice index must point at the
-/// VOCALS entry wherever it sits, and the rests keep the non-voice order they came in.
+/// The rests keep the non-voice order they came in.
 #[test]
 fn f1_2_s3_a_named_stem_set_finds_the_voice_wherever_it_sits() {
     let reply: serde_json::Value = serde_json::from_str(
@@ -482,9 +428,6 @@ fn f1_2_s3_a_named_stem_set_finds_the_voice_wherever_it_sits() {
     assert_eq!(stems.rests[0].as_str(), "/u/inst.wav");
 }
 
-/// An HTDemucs answer is four instruments with no names field: one of them is the voice and the other
-/// three are the rest, in the order the reply gave them, because the app mixes them and a shuffle would
-/// be audible.
 #[test]
 fn f1_2_s3_a_flat_four_stem_answer_keeps_three_as_the_rest_in_order() {
     let reply: serde_json::Value = serde_json::from_str(
@@ -501,8 +444,7 @@ fn f1_2_s3_a_flat_four_stem_answer_keeps_three_as_the_rest_in_order() {
     assert_eq!(stems.voices[0].as_str(), "/u/v.wav");
     assert_eq!(stems.voice, Some(0));
     let rests: Vec<&str> = stems.rests.iter().map(|path| path.as_str()).collect();
-    // serde_json keeps an object's insertion order only behind its preserve_order feature, so what is
-    // pinned here is the rule (every non-voice stem, none lost or duplicated), not the reply's order.
+    // serde_json keeps insertion order only with preserve_order, so the rule is pinned, not the reply's order.
     assert_eq!(rests.len(), 3, "three rests: {rests:?}");
     for want in ["/u/d.wav", "/u/b.wav", "/u/o.wav"] {
         assert!(
@@ -512,8 +454,7 @@ fn f1_2_s3_a_flat_four_stem_answer_keeps_three_as_the_rest_in_order() {
     }
 }
 
-/// A chunk of pure silence answers with no paths at all. That is NOT an error — the recording has gaps,
-/// and treating one as a failure would fail a whole take for having a pause in it.
+/// The recording has gaps; failing one would fail a whole take for having a pause in it.
 #[test]
 fn f1_2_s3_a_silent_chunk_is_not_an_error() {
     let reply: serde_json::Value =
@@ -526,8 +467,7 @@ fn f1_2_s3_a_silent_chunk_is_not_an_error() {
     );
 }
 
-/// A reply with no paths and no sign of meaning silence is a mistake, and it is shown: an empty answer
-/// quietly accepted is how a wrong guess gets filed as work (the same rule `asr_answer` applies).
+/// An empty answer quietly accepted is how a wrong guess gets filed as work (the rule `asr_answer` applies).
 #[test]
 fn f1_2_s3_a_reply_with_no_paths_at_all_is_refused_showing_the_reply() {
     let reply: serde_json::Value = serde_json::from_str(r#"{"result":"busy"}"#).expect("a reply");
@@ -542,12 +482,9 @@ fn f1_2_s3_a_reply_with_no_paths_at_all_is_refused_showing_the_reply() {
     );
 }
 
-/// The ceiling the plan is sized by, pinned here so a chunk count asserted anywhere else is anchored to
-/// the same number.
 #[test]
 fn f1_2_s2_the_ceiling_the_chunks_are_cut_to_is_the_model_s_own() {
     assert_eq!(CHUNK_MAX_SECONDS, 300.0, "P.machine.separationChunkSeconds");
-    // A silence nearer the nominal edge moves the cut onto itself; the plan still covers the whole file.
     let moved = separate::chunk_plan(640.0, &[298.0]);
     assert_eq!(
         moved.first().expect("a first piece").1,
@@ -559,7 +496,6 @@ fn f1_2_s2_the_ceiling_the_chunks_are_cut_to_is_the_model_s_own() {
         640.0,
         "and it ends where the file does"
     );
-    // No silences at all: the edges stay on the clock, and no piece breaks the ceiling.
     let plain = separate::chunk_plan(640.0, &[]);
     assert_eq!(plain, vec![(0.0, 300.0), (300.0, 600.0), (600.0, 640.0)]);
     for (from, to) in &plain {

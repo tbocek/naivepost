@@ -185,7 +185,6 @@ fn brightest(file: &std::path::Path, at: f64) -> u8 {
     out.stdout.into_iter().max().unwrap_or(0)
 }
 
-/// Real encodes, measured off their frames.
 #[test]
 fn the_encoded_clips_show_the_words_only_while_the_band_runs() {
     let dir = std::env::temp_dir().join(format!("fx-across-{}", std::process::id()));
@@ -547,8 +546,7 @@ fn a_muted_stretch_is_silent_and_one_keeping_its_own_sound_is_heard_late_in_the_
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// §06 F3.4 / F3.8: on a clip played at ×2 a caption's fades run on the clip's clock, half as long as the record
-/// says, as its window and a volume's fades do. First rewrite: the record's seconds, so it faded twice as long.
+/// §06 F3.4 / F3.8: on a clip played at ×2 a caption's fades run on the clip's clock, half the record's seconds.
 #[test]
 fn a_caption_s_fades_run_at_the_clip_s_rate() {
     let text = Fx {

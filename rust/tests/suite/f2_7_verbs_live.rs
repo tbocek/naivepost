@@ -1,14 +1,6 @@
-//! F2.7 (Add, Split, Remove, ⌦) — the page's half of the flow, through real widgets: what a press WRITES,
-//! what the live snap list carries, how a multi-row Add is named, and what each ✕ badge does.
-//!
-//! `tests/suite/cut_verbs.rs` pins the rules and every sentence; `tests/suite/cut_verb_widgets.rs` pins that a click
-//! reaches a door. What lives here is what only the page can get wrong: cut.json actually changing, the
-//! snap candidates actually being gathered from this window's state, the split's right half actually
-//! landing in the hand, and a ✕ actually removing the thing it sits on.
-//!
-//! One application, one `connect_activate`, one `#[test]` per concern, results through flags — the shape
-//! tests/suite/cut_select_widgets.rs uses, because these checks mutate process-shared state (this window's
-//! selection, cut, cwd and history).
+//! F2.7 through real widgets, what only the page can get wrong: cut.json changing, the live snap list gathered from
+//! this window, a multi-row Add's sentence, the split's right half in the hand, the ⌦ order.
+//! One application, one `#[test]`: these checks mutate process-shared state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -30,8 +22,7 @@ static RAN_SPLIT_HAND: AtomicBool = AtomicBool::new(false);
 static RAN_DELETE_ORDER: AtomicBool = AtomicBool::new(false);
 static RAN_DELETE_OVER: AtomicBool = AtomicBool::new(false);
 
-/// A project folder of our own, with the `session.naivepost` layout the doors write into. The verb doors
-/// save through `std::env::current_dir()`, so the check pins the cwd here and reads the same file back.
+/// A project folder of our own; the verb doors save through `current_dir()`, so the cwd is pinned here.
 fn stage(tag: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("naivepost-f27-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -42,7 +33,6 @@ fn stage(tag: &str) -> std::path::PathBuf {
     root
 }
 
-/// What the doors wrote: read cut.json back through the same loader the app uses at open.
 fn saved_cut() -> Cut {
     let tree = naivepost::layout::Tree::new(naivepost::startup::session_dir(
         &std::env::current_dir().expect("a cwd"),
@@ -71,7 +61,6 @@ fn footage(s: f64, e: f64, cam: i32) -> Seg {
     }
 }
 
-/// A window on the Cut page over a staged project, with `seeded` as its live cut.
 fn cut_window(app: &adw::Application, tag: &str, seeded: &Cut) -> adw::ApplicationWindow {
     stage(tag);
     release_last_window();
@@ -91,16 +80,13 @@ fn button(window: &adw::ApplicationWindow, name: &str) -> gtk::Button {
     ui::line_step_button(window, name).unwrap_or_else(|| panic!("the Cut page carries {name}"))
 }
 
-/// Put the red line where a press should find it. `set_line_position` stores the LINE; the page's verb doors
-/// read `preview_playhead`, which is the player's own playhead when one exists — so both are set, exactly as
-/// a real click on the track leaves them.
+/// The verb doors read `preview_playhead`, not the line, so both are set as a real click leaves them.
 fn put_line(window: &adw::ApplicationWindow, at: f64) {
     ui::set_line_position(window, naivepost::cut_line::LinePos { t: at });
     ui::set_playhead(window, at);
 }
 
-/// S1/S2/S3 PERSISTENCE: every verb that changes the segment list writes cut.json, and a refusal writes
-/// nothing at all. Fired through the real buttons, read back through the loader the app opens with.
+/// S1/S2/S3: a refusal writes nothing at all.
 fn f2_7_s1_a_verb_press_writes_cut_json(_app: &adw::Application) {
     let seeded = Cut {
         segs: vec![footage(0.0, 30.0, 0), footage(40.0, 70.0, 0)],
@@ -108,8 +94,7 @@ fn f2_7_s1_a_verb_press_writes_cut_json(_app: &adw::Application) {
     };
     let window = cut_window(_app, "persist", &seeded);
 
-    // Start from a file the doors have already written once, so "changed" is compared against a real file
-    // rather than against an absent one.
+    // Start from a file already written, so "changed" compares against a real file.
     ui::window_insert::save_insert_cut(&seeded);
     let before = cut_bytes();
     assert!(
@@ -117,7 +102,6 @@ fn f2_7_s1_a_verb_press_writes_cut_json(_app: &adw::Application) {
         "the staged project has a cut.json to compare against"
     );
 
-    // ＋ Add over 10..25: one more kept scene, and the file says so.
     ui::draw_selection(&window, Surface::Ruler, None, 10.0, 25.0);
     settle();
     button(&window, "add-button").emit_by_name::<()>("clicked", &[]);
@@ -135,7 +119,6 @@ fn f2_7_s1_a_verb_press_writes_cut_json(_app: &adw::Application) {
         "the file's bytes moved, not just the in-memory cut"
     );
 
-    // | Split at the line: two more borders, and again the file follows.
     put_line(&window, 45.0);
     let before_split = cut_bytes();
     button(&window, "split-button").emit_by_name::<()>("clicked", &[]);
@@ -146,8 +129,7 @@ fn f2_7_s1_a_verb_press_writes_cut_json(_app: &adw::Application) {
         "| Split's borders reached cut.json"
     );
 
-    // － Remove of a band: fewer segments on disk than there were. The band is drawn WIDE enough that the
-    // cut really loses a whole scene (0..30 goes), not just a slice that leaves two remainders behind.
+    // － Remove of a band wide enough that a whole scene (0..30) goes.
     let was = saved_cut().segs.len();
     ui::draw_selection(&window, Surface::Ruler, None, 0.0, 29.0);
     settle();
@@ -186,9 +168,7 @@ fn before_segs(bytes: &[u8]) -> usize {
         .unwrap_or(usize::MAX)
 }
 
-/// S1's wiring: the live snap list carries THIS cut's borders, the red line and whatever the waveform seam
-/// answers, and ＋ Add moves a drawn end onto a border within 5 s (`P.policy.snapToleranceSeconds`) while
-/// leaving a far end exactly where it was drawn.
+/// ＋ Add moves a drawn end onto a border within 5 s (`P.policy.snapToleranceSeconds`), a far end staying put.
 fn f2_7_s1_the_live_snap_list_carries_borders_the_line_and_wave_edges(_app: &adw::Application) {
     let seeded = Cut {
         segs: vec![footage(0.0, 30.0, 0), footage(40.0, 70.0, 0)],
@@ -251,19 +231,15 @@ fn f2_7_s1_the_live_snap_list_carries_borders_the_line_and_wave_edges(_app: &adw
     window.close();
 }
 
-/// S1's other two sentences, through the live door: more rows touched names the camera, and coverage lost
-/// on another row admits it. Neither is reachable on a one-row cut, which is why the placeholder band could
-/// never print them.
+/// S1's other two sentences, unreachable on a one-row cut.
 fn f2_7_s1_a_multi_row_add_names_the_camera_and_admits_the_steal(_app: &adw::Application) {
-    // Two cameras' worth of footage, overlapping in the middle: cam 0 across 0..70, cam 1 across 20..50.
     let two = Cut {
         segs: vec![footage(0.0, 70.0, 0), footage(20.0, 50.0, 1)],
         ..Default::default()
     };
     let window = cut_window(_app, "multi", &two);
 
-    // A ruler band covers EVERY row the cut shows, so more than one row is touched and nothing is stolen:
-    // the sentence names the camera the pictures came from.
+    // A ruler band covers every row, so more than one is touched and nothing stolen: the camera is named.
     ui::draw_selection(&window, Surface::Ruler, None, 5.0, 15.0);
     settle();
     button(&window, "add-button").emit_by_name::<()>("clicked", &[]);
@@ -275,8 +251,7 @@ fn f2_7_s1_a_multi_row_add_names_the_camera_and_admits_the_steal(_app: &adw::App
         "a multi-row add names the camera and admits nothing: {said}"
     );
 
-    // Now a band on row 0 alone, lying inside cam 1's footage: those seconds are taken OFF the other
-    // camera, and the status must say so rather than reporting a quiet theft.
+    // A band on row 0 alone inside cam 1's footage takes those seconds off cam 1, and the status says so.
     let window2 = cut_window(_app, "steal", &two);
     ui::draw_selection(&window2, Surface::PictureRow(0), None, 25.0, 40.0);
     settle();
@@ -296,8 +271,7 @@ fn f2_7_s1_a_multi_row_add_names_the_camera_and_admits_the_steal(_app: &adw::App
     window2.close();
 }
 
-/// S2's hand: a band-less | Split at the line hands over the RIGHT HALF, read off the new segment list,
-/// and ⧉ Copy takes exactly that half.
+/// S2: ⧉ Copy then takes exactly that half.
 fn f2_7_s2_a_split_at_the_line_hands_over_the_right_half(_app: &adw::Application) {
     let seeded = Cut {
         segs: vec![footage(0.0, 60.0, 0)],
@@ -330,8 +304,7 @@ fn f2_7_s2_a_split_at_the_line_hands_over_the_right_half(_app: &adw::Application
         "scoped to the row it was cut on"
     );
 
-    // The hand is what makes "split, then take the second half" one gesture: with no band up, ⧉ Copy
-    // answers the hand instead of refusing for want of a selection.
+    // With no band up, ⧉ Copy answers the hand instead of refusing for want of a selection.
     let said = ui::press_copy(&window);
     println!("COPY FROM HAND: {said}");
     assert!(
@@ -346,8 +319,7 @@ fn f2_7_s2_a_split_at_the_line_hands_over_the_right_half(_app: &adw::Application
     window.close();
 }
 
-/// S4's order through the page: with a held effect nothing else is even asked, and with nothing at all in
-/// hand or on screen the key refuses with the spec's own words.
+/// S4: a held effect is asked first; with nothing in hand or on screen the key refuses with the spec's words.
 fn f2_7_s4_the_delete_order_runs_from_the_page(_app: &adw::Application) {
     let seeded = Cut {
         segs: vec![footage(0.0, 30.0, 0)],
@@ -355,7 +327,6 @@ fn f2_7_s4_the_delete_order_runs_from_the_page(_app: &adw::Application) {
     };
     let window = cut_window(_app, "delete", &seeded);
 
-    // Nothing held, no band, and the line off the footage: the refusal, in full.
     put_line(&window, 99.0);
     let outcome = cut_verb_press::press_delete_key(&window);
     assert_eq!(
@@ -383,9 +354,7 @@ fn f2_7_s4_the_delete_order_runs_from_the_page(_app: &adw::Application) {
     window.close();
 }
 
-/// F2.8 S3 through ⌦: a piece of an insert laid OVER the footage, under the line with nothing in hand, takes the whole
-/// insert out and gives the footage under it back, as right-click does. First rewrite: ⌦ removed the one piece, the
-/// footage under it did not come back and the other piece stayed.
+/// F2.8 S3: ⌦ on a piece of an insert laid over the footage takes the whole insert out, as right-click does.
 fn f2_8_s3_delete_on_a_laid_over_insert_gives_the_footage_back(_app: &adw::Application) {
     let piece = |s: f64, e: f64| Seg {
         s,
@@ -465,5 +434,4 @@ fn f2_7_s1_s2_and_s4_the_verb_doors_write_the_file_the_snap_list_and_the_hand() 
     );
 }
 
-// Keep the imports honest: `ANY_ROW` documents the shape the checks avoid inventing.
 const _: usize = ANY_ROW;

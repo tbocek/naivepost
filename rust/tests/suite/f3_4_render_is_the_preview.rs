@@ -1,15 +1,6 @@
-// F3.4 S4 (`same function for preview and render`) — the RENDER half of that bargain.
-//
-// The preview side has had it since its own round: `ui::cut_preview_caption` asks `fx_text` for the size, the lines,
-// the baselines and the edge's thickness. The render side did not: `render_fx::title_svg` invented `font-size = h/12`,
-// one unwrapped `<text>` and a fixed 12-px stroke, so a caption that wrapped to three lines on the panel came out of
-// the video as one unscaled line with a halo nobody chose. These checks pin the sheet against the same doors the
-// preview reads, so the two halves cannot drift apart again without one of them failing.
-//
-// The last check is the wire: this item opens on a click (Effect ▾ → ❝ Text), so it places a caption through the real
-// dropdown row, the preview's zero-travel press and the form's typed words, then renders THAT record and compares the
-// sheet with what the preview would paint. One application, one entry `#[test]`, no sleeps — the shape
-// `f3_4_text_box_preview_widgets.rs` uses.
+// F3.4 S4, the render half of `same function for preview and render`: `render_fx::title_svg`'s sheet takes its size,
+// lines, baselines and edge from the `fx_text` doors the preview reads. The last check places a caption through the
+// real widgets and renders that record.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::LazyLock;
@@ -25,14 +16,13 @@ use naivepost::ui;
 use crate::common;
 use common::{release_last_window, settle};
 
-/// The output frame these checks render at — the pair `sec_06_effects_4_render.rs` builds its clips at too.
+/// The output frame, as `sec_06_effects_4_render.rs` builds its clips.
 const FRAME: (i32, i32) = (1920, 1080);
 
-/// Words long enough that the lower third cannot hold them in one line: exactly the case the old render got wrong.
+/// Too long for one line in the lower third.
 const WORDS: &str = "Ethereum in one lecture, covering gas, wallets and Layer 2 rollups";
 
-/// A longer paragraph for the smaller box: the same words only break into two lines across a wide lower third, so the
-/// narrow box's check has to say more of them to be a wrapped case too.
+/// Enough words to wrap in the narrow box too.
 const MANY_WORDS: &str =
     "Ethereum in one lecture, covering gas, wallets, seed phrases, rollups, bridges, \
                           audits and why mainnet still matters to anyone who sends money";
@@ -44,7 +34,6 @@ static RAN_WIRE: AtomicBool = AtomicBool::new(false);
 static STOP_REASON: LazyLock<std::sync::Arc<std::sync::Mutex<Option<String>>>> =
     LazyLock::new(|| std::sync::Arc::new(std::sync::Mutex::new(None)));
 
-/// Run one widget check and remember why it stopped, rather than letting a panic take the binary down silently.
 macro_rules! step {
     ($which:expr, $body:expr) => {{
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| $body)).is_err() {
@@ -58,7 +47,7 @@ fn stopped_early() -> Option<String> {
     STOP_REASON.lock().unwrap().clone()
 }
 
-/// Pull an attribute's value out of the sheet — read back off the document, never recomputed from the builder.
+/// Read back off the document, never recomputed from the builder.
 fn attr(svg: &str, name: &str) -> String {
     let key = format!("{name}=\"");
     let from = svg
@@ -68,7 +57,6 @@ fn attr(svg: &str, name: &str) -> String {
     rest.split('"').next().unwrap_or_default().to_string()
 }
 
-/// Every baseline the sheet draws, in order.
 fn text_lines(svg: &str) -> Vec<(String, f64)> {
     svg.split("<text ")
         .skip(1)
@@ -82,7 +70,6 @@ fn text_lines(svg: &str) -> Vec<(String, f64)> {
         .collect()
 }
 
-/// A caption record: words, four seconds, and optionally the box a hand drew.
 fn caption(words: &str, box_: Option<(f64, f64, f64, f64)>) -> Fx {
     let mut effect = Fx {
         kind: "text".into(),
@@ -102,8 +89,7 @@ fn caption(words: &str, box_: Option<(f64, f64, f64, f64)>) -> Fx {
     effect
 }
 
-/// S4 (`preview = render`): the sheet's size, its line count and every baseline ARE `fx_text`'s answers for the box,
-/// not a near-duplicate of them. More than one line here — one unscaled line was the bug.
+/// S4: the sheet's size, line count and every baseline are `fx_text`'s answers for the box.
 fn f3_4_s4_the_render_sheet_uses_the_shared_fitter() {
     // The lower third of an HD frame, spelled the way the render spells it: through its own box door.
     let (bw, bh) = {
@@ -145,8 +131,7 @@ fn f3_4_s4_the_render_sheet_uses_the_shared_fitter() {
     );
 }
 
-/// S4 (`a dark dilated edge`, `bold sans-serif`): the stroke is the shared constant scaled to the type, never a fixed
-/// 12; the face is the one the preview selects; and user words are escaped, because they are user words.
+/// S4: the stroke is the shared constant scaled to the type, the face the preview's, and user words are escaped.
 fn f3_4_s4_the_render_edge_scales_with_the_type() {
     let big = (1536i32, 173i32); // about the lower third of an HD frame
     let (big_size, big_lines) = fx_text::fit(MANY_WORDS, big.0 as f64, big.1 as f64);
@@ -161,7 +146,7 @@ fn f3_4_s4_the_render_edge_scales_with_the_type() {
     );
     assert_ne!(attr(&sheet, "stroke-width"), "12", "the fixed halo is gone");
 
-    // A hopeless box lands on the 7 pt floor, and its edge shrinks with it — the tell the fixed 12 could never pass.
+    // A hopeless box lands on the 7 pt floor, and its edge shrinks with it.
     let tiny = (60i32, 24i32);
     let (small_size, small_lines) = fx_text::fit(MANY_WORDS, tiny.0 as f64, tiny.1 as f64);
     assert_eq!(
@@ -204,15 +189,13 @@ fn f3_4_s4_the_render_edge_scales_with_the_type() {
         "transparent, no background plate: {sheet}"
     );
 
-    // Words are typed by a person: `&` and `<` go in escaped, never as markup.
     let quoted = render_fx::title_svg("gas & <rollups>", 1536, 173);
     assert!(quoted.contains("gas &amp; &lt;rollups&gt;"), "{quoted}");
     let bare = quoted.split("<text").nth(1).expect("one line");
     assert!(!bare.contains(" & "), "a bare ampersand survived: {quoted}");
 }
 
-/// S4 + §4's looped input: empty words still get a sheet. ffmpeg has to be handed a file it can open, so the box is
-/// there and transparent rather than missing — but nothing is printed on it.
+/// Empty words still get a transparent sheet: ffmpeg's looped input must have a file to open.
 fn f3_4_s4_no_words_is_a_blank_sheet_not_a_missing_one() {
     let sheet = render_fx::title_svg("   ", 1536, 173);
     assert!(sheet.starts_with("<svg"), "{sheet}");
@@ -223,9 +206,6 @@ fn f3_4_s4_no_words_is_a_blank_sheet_not_a_missing_one() {
     );
 }
 
-// --- the wire ------------------------------------------------------------------------------------------------------
-
-/// A cut with one scene long enough to hold a caption at [`LINE`], so the placement door finds its ground.
 fn tape_cut() -> Cut {
     Cut {
         segs: vec![Seg {
@@ -238,8 +218,7 @@ fn tape_cut() -> Cut {
     }
 }
 
-/// Declare the take the way the page declares one, so the preview has footage (§F2.1's "nothing was filmed" refusal
-/// otherwise stops the transport and the placement).
+/// Declare the take as the page does, or §F2.1's "nothing was filmed" stops the transport and the placement.
 fn declare_tape() {
     ui::set_session_recordings(&[Recording {
         base: "session-tape".to_string(),
@@ -248,9 +227,7 @@ fn declare_tape() {
     }]);
 }
 
-/// Place a caption the way a person does — arm ❝ Text through the dropdown row, land a box with a zero-travel press
-/// (that IS the click, so it takes the lower third), type into the form, and wait for the typed words to land in the
-/// cut after the form's pause (F3.8 S5: no Apply) — and hand back the record they wrote.
+/// Place a caption as a person does: arm ❝ Text, press with zero travel, type, wait out the form's pause.
 fn place_caption(window: &adw::ApplicationWindow, words: &str) -> Fx {
     ui::note_place(true);
     ui::set_line_position(window, naivepost::cut_line::LinePos { t: LINE });
@@ -264,7 +241,6 @@ fn place_caption(window: &adw::ApplicationWindow, words: &str) -> Fx {
     );
     settle();
     ui::text_type_words(window, words);
-    // The form's own wire, not the door behind it: the typed words land after the pause.
     common::wait_until("the typed words landed in the cut", || {
         ui::window_preview::newest_review_cut()
             .fx
@@ -283,10 +259,8 @@ fn place_caption(window: &adw::ApplicationWindow, words: &str) -> Fx {
     placed
 }
 
-/// S4 through the user's path: the caption the click-and-form produced is rendered, and the sheet comes back fitted by
-/// the same fitter the preview paints from. The preview measures its box against the PANEL and the render against the
-/// OUTPUT FRAME — what §S4 pins is the one function, so what is compared is the size each side asks `fx_text` for over
-/// its own box, and the number of lines both agree the words break into.
+/// S4 through the user's path: the preview fits against the panel and the render against the output frame, so each
+/// side's `fx_text` size over its own box is compared, and the line count both agree on.
 fn f3_4_s4_a_caption_placed_by_the_widgets_renders_fitted(app: &adw::Application) {
     let window = common::cut_page(app, &tape_cut());
     declare_tape();
@@ -322,8 +296,7 @@ fn f3_4_s4_a_caption_placed_by_the_widgets_renders_fitted(app: &adw::Application
     let read_back =
         std::fs::read_to_string(scratch.join("title.svg")).expect("and is really there");
 
-    // The box the render measured: its own door, the frame's fractions of the lower third. `fx_text::fit` over THAT
-    // box is the one layout both halves ask — same module as `fx_text::MIN_POINTS`, same answer as the preview's.
+    // The box the render measured, through its own door: `fx_text::fit` over it is the layout both halves ask.
     let (bw, bh) = {
         let (_x, _y, w, h) = naivepost::produce_fx_chain::box_px(&placed, FRAME);
         (w, h)
@@ -348,7 +321,6 @@ fn f3_4_s4_a_caption_placed_by_the_widgets_renders_fitted(app: &adw::Application
         format!("{:.3}", fx_text::render_stroke_width(size))
     );
 
-    // The preview side, over ITS box: same fitter, same break of the same words.
     let fit_panel = ui::cut_preview_frame::fit_size_of(
         naivepost::ui::window::PREVIEW_PANEL_W,
         naivepost::ui::window::PREVIEW_PANEL_H,
@@ -376,8 +348,6 @@ fn round(app: &adw::Application) {
     release_last_window();
 }
 
-/// The one entry test: the widget check runs inside this single `Application::run`
-/// (`common::one_app_round` quits as soon as the round returns), and the logic checks above ran beside it.
 #[test]
 fn f3_4_s4_the_render_lays_words_as_the_preview_does() {
     let root = std::env::temp_dir().join(format!("np-f34-render-{}", std::process::id()));

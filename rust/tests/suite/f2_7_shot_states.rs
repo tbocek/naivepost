@@ -1,15 +1,6 @@
-//! F2.7's three pictures, pinned by state instead of by eye.
-//!
-//! `spec/img/05-add.png`, `05-split.png` and `05-remove.png` each show ONE state of this flow. The completion
-//! check that reopened this item found all three rendering byte-identical PNGs — the staging arm in
-//! `snapshot_verbs` is what fixes that, and this file is what keeps it fixed: every test calls the same
-//! `stage` the snapshot recipe calls and asserts on the cut, the selection and the status row the stage left
-//! behind. A staging arm that quietly fell back to the bare fixture would fail here rather than ship three
-//! copies of the same picture again.
-//!
-//! One application, one `connect_activate`, one `#[test]` (`tests/suite/f2_7_verb_badges.rs`'s shape): a second
-//! fixture in one binary races the process-wide slots this page stores its cut in, so the four checks below
-//! run inside the single activation, each in its own temp folder.
+//! F2.7's three pictures (`05-add.png`, `05-split.png`, `05-remove.png`), pinned by state: each check calls the
+//! snapshot recipe's own `stage` and asserts on the cut, selection and status row it left.
+//! One application, one `#[test]`: a second fixture in one binary races the page's process-wide slots.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -27,8 +18,6 @@ static RAN_SPLIT: AtomicBool = AtomicBool::new(false);
 static RAN_REMOVE: AtomicBool = AtomicBool::new(false);
 static RAN_DISTINCT: AtomicBool = AtomicBool::new(false);
 
-/// The cut this window is living on right now, through the page's public door (`ui::newest_review_cut` is
-/// crate-private, and a test reads what a widget would read).
 fn live_segs() -> Vec<naivepost::cut::Seg> {
     ui::window_preview::newest_review_cut().segs
 }
@@ -37,8 +26,7 @@ fn live_segs() -> Vec<naivepost::cut::Seg> {
 const FIRST: (f64, f64) = (10.0, 30.0);
 const SECOND: (f64, f64) = (40.0, 60.0);
 
-/// A Cut-page window whose session and cut are the ones the three shots share, in its own temp folder so the
-/// verb presses have a real `cut/cut.json` to write.
+/// A Cut-page window in its own temp folder, so the verb presses have a real `cut/cut.json` to write.
 fn shot_window(app: &adw::Application, slug: &str) -> adw::ApplicationWindow {
     let root =
         std::env::temp_dir().join(format!("naivepost-f27-shots-{}-{slug}", std::process::id()));
@@ -55,8 +43,7 @@ fn shot_window(app: &adw::Application, slug: &str) -> adw::ApplicationWindow {
     ui::tab_button(&window, Page::Cut)
         .expect("the shell has a Cut tab")
         .emit_by_name::<()>("clicked", &[]);
-    // The stage seeds its own session and cut; seeding the same figure first is what lets a check say what
-    // changed against the fixture rather than against an empty page.
+    // Seeding the fixture first lets a check say what changed against it rather than against an empty page.
     ui::reopen_history_on(&fixture_cut());
     ui::seed_review_cut(&fixture_cut());
     ui::refresh_camera_rows(&window);
@@ -64,7 +51,6 @@ fn shot_window(app: &adw::Application, slug: &str) -> adw::ApplicationWindow {
     window
 }
 
-/// The fixture the stage starts from, spelled here so an assertion can name what changed against it.
 fn fixture_cut() -> Cut {
     Cut {
         segs: vec![
@@ -85,8 +71,7 @@ fn fixture_cut() -> Cut {
     }
 }
 
-/// Footage spans kept, in list order: comparing coverage rather than segment lists, because a verb may split
-/// a clip into pieces and still keep exactly the same footage.
+/// Footage spans kept: a verb may split a clip into pieces and keep the same footage.
 fn kept(segs: &[naivepost::cut::Seg]) -> Vec<(f64, f64)> {
     segs.iter()
         .filter(|seg| seg.ins.is_empty() && seg.e > seg.s)
@@ -94,14 +79,11 @@ fn kept(segs: &[naivepost::cut::Seg]) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// Total kept seconds — Split must not change this number whatever else it does.
 fn total(segs: &[naivepost::cut::Seg]) -> f64 {
     kept(segs).iter().map(|(s, e)| e - s).sum()
 }
 
-/// The per-gap fold badges currently drawn over the band, by their widget names. `fold_gaps` answers every
-/// dropped gap of the whole tape (head, holes, tail), which says nothing about THIS hole; the badges are what
-/// §B actually put on screen, one `fold-button-<i>` per gap wide enough to carry a −.
+/// The fold badges drawn over the band, one `fold-button-<i>` per gap wide enough to carry a −.
 fn fold_badges(window: &adw::ApplicationWindow) -> Vec<String> {
     let Some(band) = ui::fold_overlay(window) else {
         return Vec::new();
@@ -115,7 +97,6 @@ fn fold_badges(window: &adw::ApplicationWindow) -> Vec<String> {
         .collect()
 }
 
-/// A named button anywhere in this window's tree.
 fn button(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Button> {
     let content = window.content()?;
     find_named(content.upcast_ref(), name)?
@@ -137,9 +118,7 @@ fn find_named(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     None
 }
 
-/// S1 / the ＋ Add picture: the band lying in the 30–40 hole becomes kept footage, and the status row says
-/// the plain one-row sentence the spec quotes. Asserted on the app's own state after the SAME call the
-/// snapshot recipe makes, so the picture cannot drift from the rule. Returns which check ran.
+/// S1: the band in the 30–40 hole becomes kept footage, and the status row says the one-row sentence.
 fn check_add_shot(app: &adw::Application) {
     let window = shot_window(app, "add");
     let before = live_segs();
@@ -169,9 +148,8 @@ fn check_add_shot(app: &adw::Application) {
         total(&before),
         total(&after)
     );
-    // The wire, not just the rule: the toolbar's own ＋ Add button, fired the way GTK does. Its band is gone
-    // (Add spends the selection), so the honest answer here is §F2.7's no-band refusal — which is itself the
-    // proof the click reached the verb rather than a no-op.
+    // The toolbar's own ＋ Add, fired as GTK does: Add spent the band, so §F2.7's no-band refusal proves the click
+    // reached the verb.
     let add = button(&window, "add-button").expect("the Cut page carries add-button");
     add.emit_by_name::<()>("clicked", &[]);
     println!("ADD button status: {}", status_text(&window));
@@ -183,8 +161,7 @@ fn check_add_shot(app: &adw::Application) {
     window.close();
 }
 
-/// S2 / the | Split picture: borders at BOTH ends of the band, nothing removed, and the selection still up
-/// (that is how the person sees which borders they asked for).
+/// S2: borders at both ends of the band, nothing removed, the selection still up.
 fn check_split_shot(app: &adw::Application) {
     let window = shot_window(app, "split");
     let before = live_segs();
@@ -226,8 +203,7 @@ fn check_split_shot(app: &adw::Application) {
     window.close();
 }
 
-/// S3 / the － Remove picture: exactly the band goes, both remainders survive around the hole, the selection
-/// clears, and the new gap is wide enough to wear a fold badge.
+/// S3: exactly the band goes, both remainders survive, the selection clears, the new gap wears a fold badge.
 fn check_remove_shot(app: &adw::Application) {
     let window = shot_window(app, "remove");
     let before = live_segs();
@@ -239,9 +215,8 @@ fn check_remove_shot(app: &adw::Application) {
         line.starts_with("removed") && line.contains('\u{21b6}'),
         "the shot's status row is §F2.7's remove sentence, got {line:?}"
     );
-    // The spec's wording has two branches and this fixture earns the second one: dropping 20–26 out of the
-    // 10–30 clip leaves TWO pieces where there was one, so the sentence says "the scene it went through is two
-    // now" instead of counting scenes (`cut_verbs::remove`, S3). Both branches carry the dropped seconds.
+    // Dropping 20–26 out of the 10–30 clip leaves two pieces, so the sentence says "the scene it went through is two
+    // now" (`cut_verbs::remove`, S3).
     assert!(
         line.contains("6.0 s") && line.contains("two now") && line.contains('\u{21b6}'),
         "it names the six seconds that went and says the clip became two: {line:?}"
@@ -274,9 +249,7 @@ fn check_remove_shot(app: &adw::Application) {
         total(&before),
         now
     );
-    // The gap the shot shows is foldable, read off the BADGES themselves rather than a guessed span: §B draws
-    // one `fold-button-<i>` per gap wide enough to fold, so counting them in the band's own holder is the
-    // badge's presence as a number (`refresh_fold_badges` ran inside the verb's report).
+    // The gap is foldable, read off the badges §B drew.
     let badges = fold_badges(&window);
     println!("REMOVE shot fold badges = {}", badges.join(","));
     assert!(
@@ -286,15 +259,13 @@ fn check_remove_shot(app: &adw::Application) {
     window.close();
 }
 
-/// The defect in one assertion: three screens, three different results. Stated at state level because that is
-/// what made the PNGs identical — the same segments, the same selection, the same status row.
+/// Three screens, three different states: the same segments, selection and status row made the PNGs identical.
 fn check_the_three_shots_differ(app: &adw::Application) {
     let dir = fixture_dir();
     let mut lines: Vec<String> = Vec::new();
     let mut segs: Vec<Vec<(f64, f64)>> = Vec::new();
     for screen in ["05-add", "05-split", "05-remove"] {
-        // Fresh fixture each time: staged in sequence on one window, shot 2 would inherit shot 1's edit and
-        // differ for the wrong reason.
+        // A fresh fixture each time, or shot 2 would inherit shot 1's edit.
         let window = shot_window(app, &screen.replace('0', "z"));
         let said = naivepost::snapshot_verbs::stage(&window, screen, &dir);
         lines.push(said.last().cloned().unwrap_or_default());
@@ -316,10 +287,8 @@ fn check_the_three_shots_differ(app: &adw::Application) {
     }
 }
 
-/// The four checks, all inside ONE activation of ONE application: a second `adw::Application` in a process is
-/// refused (`g_application_run: assertion !must_quit_now failed`), GTK must be initialized before libadwaita
-/// windows exist, and a window may only be added after the application started. A failure therefore surfaces
-/// as an assertion message collected here rather than as a panic that escapes into GTK's C loop and aborts.
+/// The four checks inside one activation: a second `adw::Application` in a process is refused, and a failure is
+/// collected as a message rather than a panic into GTK's C loop.
 fn round() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     let failures = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));

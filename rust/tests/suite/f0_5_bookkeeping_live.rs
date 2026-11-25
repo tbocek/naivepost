@@ -1,10 +1,5 @@
-//! F0.5 A run's bookkeeping — the four things `run_bookkeeping.rs` could not pin because they only
-//! exist once a press is involved: that a single-step ▶ closes what it opened (§S4), that the queue's
-//! joined line reaches the status row over whatever stood there (§2 / S2), that the close hands the
-//! audio unload over (S4), and that the close takes the idle pulse down with the run (§2).
-//!
-//! The rules themselves stay proved in `run_bookkeeping.rs` against `naivepost::runqueue`; these are
-//! the wires (spec/00-principles.md §5).
+//! F0.5 a run's bookkeeping through the press: a single-step ▶ closes what it opened, the queue's joined line
+//! reaches the status row, and the close hands the audio unload over and takes the idle pulse down (§2, S2, S4).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -16,8 +11,7 @@ use naivepost::run::{self, RunBar};
 use naivepost::runqueue::{self, Queue, TRACK_FRAMES};
 use naivepost::ui;
 
-/// Whether GTK has a display to build widgets against; `gtk4::init` may only be called once, and the
-/// widget round's application already did it when that round ran first.
+/// `gtk4::init` may only be called once, and the widget round's application may already have done it.
 static GTK_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn ensure_gtk() {
@@ -25,17 +19,13 @@ fn ensure_gtk() {
     if GTK_UP.load(SeqCst) {
         return;
     }
-    // Safe either way: `is_initialized` says whether anything has brought GTK up yet.
     if !gtk4::is_initialized() {
         let _ = gtk4::init();
     }
     GTK_UP.store(true, SeqCst);
 }
 
-/// Stand a server that answers §S5 up for the whole round and remember it -- WITHOUT writing a conf or
-/// touching `XDG_CONFIG_HOME`, both of which belong to whichever scenario pins them. A scenario that
-/// presses ▶ calls [`point_presses_at_the_answering_server`] after its own pinning, and can read
-/// [`press_server_hits`] to see what that press dialled.
+/// Stands the §S5-answering server up for the round, without writing a conf or touching `XDG_CONFIG_HOME`.
 fn pressable_audio_server() -> String {
     let fake = common::Fake::answering(|seen| {
         if seen.path.contains("/v1/models") {
@@ -53,14 +43,12 @@ thread_local! {
     static PRESS_SERVER: std::cell::RefCell<Option<common::Fake>> = const { std::cell::RefCell::new(None) };
 }
 
-/// How many requests the answering server has taken: the close's unload is one more request on it, so a test can
-/// prove the hand-off left this process without naming an address it does not own.
+/// Requests the answering server has taken: the close's unload is one more.
 fn press_server_hits() -> usize {
     PRESS_SERVER.with(|slot| slot.borrow().as_ref().map_or(0, |fake| fake.seen().len()))
 }
 
-/// Write the conf that makes a ▶ press answerable: the §S5 server, into whatever root `XDG_CONFIG_HOME`
-/// names at the moment it is called -- so it never fights another scenario's pin, it just fills it.
+/// Writes the conf into whatever root `XDG_CONFIG_HOME` names now, so it never fights another scenario's pin.
 fn point_presses_at_the_answering_server() {
     let Some(url) = PRESS_SERVER.with(|slot| slot.borrow().as_ref().map(common::Fake::url)) else {
         return;
@@ -71,16 +59,10 @@ fn point_presses_at_the_answering_server() {
     conf.audio_server = url;
     naivepost::settings::save(&paths, &conf).expect("the press dials a server that answers §S5");
 }
-/// One GTK application for the whole binary (`gio` refuses a second `run_with_args`), every scenario
-/// inside one `activate` — the shape every widget test here uses. It also brings GTK up for the two
-/// window-free checks below, which is why they call `window_round()` before building any widget. The
-/// application the round runs under is handed to each scenario by `connect_activate`; nothing here needs
-/// a global copy of it.
+/// One application for every scenario (`gio` refuses a second `run_with_args`); it also brings GTK up.
 fn window_round() {
     common::one_app_round(|app| {
-        // §S5 asks audio.cpp before any stage runs, so the round's presses need a server that
-        // answers. It is stood up here; each scenario points at it AFTER its own pinning, so no
-        // scenario loses the conf it asserts against.
+        // §S5 asks audio.cpp before any stage runs; each scenario points at this server after its own pinning.
         pressable_audio_server();
         point_presses_at_the_answering_server();
         single_step_closes(app);
@@ -93,27 +75,18 @@ fn window_round() {
 
 static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// S4 through the widget: the run a single-step ▶ opened is CLOSED by the time the press is over —
-/// `running` off, nothing left holding the bar busy. Before this wiring a ▶ left the bar showing a
-/// finished run forever, so the next press answered as though work were still going.
+/// S4: the run a single-step ▶ opened is closed by the time the press is over.
 fn single_step_closes(app: &adw::Application) {
     let project = footage_project();
     let dir = scratch("close");
     std::env::set_current_dir(&dir).expect("cwd pinned to the temp root");
-    // Re-point AFTER this scenario pins its own cwd: `window_round` wrote the conf into whatever root
-    // stood there BEFORE any scenario moved, so on a busy machine the press could dial an address that
-    // is not the answering server's and take a different leg of the handler.
+    // Re-point after this scenario pinned its own cwd: the round wrote its conf into the root before that.
     point_presses_at_the_answering_server();
     let window = ui::build_window(app, &project, "Prepare");
     window.present();
 
     let play = ui::play_button(&window).expect("the run bar has a ▶");
-    // The one door to every live bar (`shell_beats::run_bar` answers `WINDOW_BAR`'s newest), and THIS
-    // window's bar IS the newest: `single_step_closes` built it last, so waiting on it is waiting on the
-    // bar this press will act for. A ▶ over a run that is still standing PAUSES (F1.12/S1) instead of
-    // starting-and-closing, so if an earlier scenario's close were still in flight this press would be a
-    // pause and S4's assertion below would be measuring the wrong press. Wait for the condition instead
-    // of assuming the previous scenario is done: same helper as everywhere else here, wall-clock ceiling.
+    // A ▶ over a run still standing pauses (F1.12 S1), so wait for an earlier scenario's close to land first.
     assert!(
         wait_until(
             || ui::run_bar(&window).is_some_and(|b| b.borrow().running.is_none()),
@@ -129,9 +102,7 @@ fn single_step_closes(app: &adw::Application) {
     );
 
     let bar = ui::run_bar(&window).expect("the window carries a run bar");
-    // The close runs inside the press, but the unload it hands over is a thread and the repaint lands on
-    // the main context: wait for `running` to actually go off rather than reading it once, at whatever
-    // point the scheduler happened to deliver the emission.
+    // The unload is a thread and the repaint lands on the main context: wait for `running` to go off.
     assert!(
         wait_until(
             || bar.borrow().running.is_none(),
@@ -139,9 +110,7 @@ fn single_step_closes(app: &adw::Application) {
         ),
         "S4: the step's own run closed when the press ended"
     );
-    // A bar with no open run cannot answer the next press as busy: ▶'s S1 pause sentence is impossible.
-    // Wait for the row to settle rather than reading it the instant after the emission: on a loaded
-    // machine the refusal and the queue's line land on the main context, not inside `emit_by_name`.
+    // The refusal and the queue's line land on the main context, not inside `emit_by_name`: wait for the row.
     play.emit_by_name::<()>("clicked", &[]);
     assert!(
         wait_until(
@@ -150,7 +119,6 @@ fn single_step_closes(app: &adw::Application) {
         ),
         "nothing was under way, so the second press is not a pause"
     );
-    // Prepare's ▶ hands its walk to a worker (§03-shell §1); the close lands when the window takes its answer.
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(120)),
         "the press's worker answered"
@@ -158,9 +126,7 @@ fn single_step_closes(app: &adw::Application) {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// §2 / S2: the queue's JOINED track line lands on the status row and overwrites whatever was last
-/// there — asserted against the very string `Queue::text_and_tip().0` returns, so the row and the
-/// joined line cannot drift into two different values.
+/// §2 / S2: the queue's joined track line overwrites the status row, checked against `Queue::text_and_tip().0`.
 fn line_overwrites(app: &adw::Application) {
     let project = footage_project();
     let dir = scratch("line");
@@ -187,9 +153,7 @@ fn line_overwrites(app: &adw::Application) {
         "a reported track has a line to show: {joined:?}"
     );
 
-    // The program's own close door puts it there: same call the shell makes when a run ends. The log
-    // body is read through `ui::log_view`, the shell's own door for it (the expander keeps its body
-    // behind the log's scroller, so the test must not re-derive the walk).
+    // The log body is read through `ui::log_view`: the expander keeps it behind the log's scroller.
     let progress = ui::progress_bar(&window).expect("the run bar has a progress widget");
     let log = ui::log_expander(&window).expect("the shell has a log expander");
     use gtk4::prelude::*;
@@ -208,17 +172,13 @@ fn line_overwrites(app: &adw::Application) {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// §2: the idle pulse belongs to the press — ▶ stands it while the run holds nothing countable, and
-/// the close takes it down rather than leaving a timer ticking on an idle bar. Nothing pumps the main
-/// loop between the two assertions, so a standing timer can only be the press's doing.
+/// Every scenario runs inside this one round.
 #[test]
 fn f0_5_s2_the_press_stands_a_pulse() {
     window_round();
 }
 
-/// §2's idle pulse, also inside the round: arming stands a timer while the run holds nothing
-/// countable, and the close takes it down rather than leaving one ticking on an idle bar. Nothing
-/// pumps the loop between the two reads, so a standing timer can only be the arming's doing.
+/// Nothing pumps the loop between the two reads, so a standing timer can only be the arming's doing.
 fn the_pulse_belongs_to_the_run() {
     let handles = handles();
     assert!(
@@ -230,7 +190,6 @@ fn the_pulse_belongs_to_the_run() {
         ui::shell_beats::pulse_standing_for_test(),
         "§2: a run with nothing countable pulses the bar"
     );
-    // The rule the timer runs on, and the close that ends it.
     assert!(
         ui::shell_beats::should_pulse(true, 0.0),
         "a thinking model pulses"
@@ -261,26 +220,13 @@ fn f0_5_s4_the_close_hands_over_the_unload() {
     window_round();
 }
 
-/// §S4's "audio models unloaded off-thread", at the door every run closes through, over a REAL socket.
-/// The seam is the settings file: `fire_unload` reads audio.cpp's address out of it on every run (§1's
-/// re-read-per-request rule), so pointing that one box at a loopback fake makes the check about bytes
-/// that crossed a socket rather than about a stub. `close_step_run` hands the unload over when a run
-/// closes; the program's own bounded wait (`settings_probe::drain_unload`) then retires the leg, and
-/// the thread's report — written by nothing else in the program — lands in the log.
+/// §S4 "audio models unloaded off-thread" over a real socket: `fire_unload` re-reads audio.cpp's address per run.
 fn unload_handed_over(app: &adw::Application) {
-    // FIRST in the round: this is the one scenario that pins `XDG_CONFIG_HOME` (process-wide), and it
-    // has to write its conf before any other scenario's press dials the default loopback address.
-    // A loopback audio.cpp answering 200 to everything.
+    // First in the round: the one scenario that pins `XDG_CONFIG_HOME`, before any press dials the default.
     let fake = common::Fake::start(vec![r#"{"ok":true}"#]);
-    // Its `/v1/models` answers `{"ok":true}` -- no model list -- so §S5 would refuse a ▶ press pointed
-    // here. The presses in this binary need models named; they go to the dedicated fake instead, whose
-    // conf lives in its own root (`serve_audio_for_the_presses`). This conf stays the one the unload
-    // assertions are made against.
+    // This fake lists no models, so ▶ presses go to the answering server; this conf is the unload's.
     point_settings_at(&fake.url());
-    // §S5 now asks this same address before a ▶ press may run, and this fake declares no models, so a
-    // press made while its conf stands would be refused. The press below belongs to the UNLOAD check,
-    // which wants exactly this address dialled -- so the answering server is pointed at for the length
-    // of the press and this conf written back before the unload is waited on.
+    // The press below points at the answering server, and this conf is written back before the unload.
     naivepost::ui::window::clear_logs_for_test();
     let handles = handles();
     handles.bar.borrow_mut().running = Some(run::Run {
@@ -290,13 +236,10 @@ fn unload_handed_over(app: &adw::Application) {
         sources: run::Snapshot::default(),
     });
 
-    // §2 at the close: what the close writes on the row is the step's own track line and NOT whatever
-    // stood there before.
     handles.status.set_text("a sentence from before the run");
     report_frames(&handles.queue);
     let joined = handles.queue.borrow().text_and_tip().0;
     close(&handles);
-    // The hand-off is counted while it dials (`cancel_leg::leg_started` inside `fire_unload`'s thread).
     naivepost::settings_probe::drain_unload(std::time::Duration::from_secs(5));
     let dialed = wait_until(|| !fake.seen().is_empty(), "the unload reached audio.cpp");
     assert!(dialed, "S4: the unload really telephoned audio.cpp");
@@ -305,7 +248,6 @@ fn unload_handed_over(app: &adw::Application) {
         Some("/v1/tasks/unload_all_models"),
         "and asked the endpoint Kind::UnloadAll names, not some other route"
     );
-    // §2 at the close: the row carries the step's own line, not the sentence that was there before.
     assert_eq!(
         handles.status.text().as_str(),
         joined.as_str(),
@@ -315,7 +257,6 @@ fn unload_handed_over(app: &adw::Application) {
         handles.bar.borrow().running.is_none(),
         "S4: the close ends the run"
     );
-    // The other close door, on the same socket: a single-step ▶ must hand the unload over too.
     single_step_close_dials(app);
 }
 
@@ -324,21 +265,13 @@ fn f0_5_s4_the_single_step_close_dials_the_unload() {
     window_round();
 }
 
-/// §S4's unload at the OTHER door: a single-step ▶. Same fake, same settings seam as
-/// [`unload_handed_over`] (one scenario per binary may pin `XDG_CONFIG_HOME`, so this runs inside it and
-/// shares its fake), but reached through the real button: `ui::play_button(...).emit_by_name("clicked")`
-/// walks Prepare's step and closes what it opened, and the close must hand the audio unload over exactly
-/// as the bare close does — which before this wiring it never did at all.
+/// §S4's unload at the other door, a single-step ▶; runs inside [`unload_handed_over`], which alone pins the conf.
 fn single_step_close_dials(app: &adw::Application) {
     let project = footage_project();
     let window = ui::build_window(app, &project, "Prepare");
     window.present();
     naivepost::ui::window::clear_logs_for_test();
-    // §S5 asks audio.cpp before the step may run, and this scenario's fake declares no models -- a press
-    // pointed at it would be refused and nothing would open, close or unload. So THIS press dials the
-    // answering server (same re-read-per-request conf seam), and its own close hands the unload over to
-    // THAT address: `hits` counts every route it serves, including the unload, so the assertions below
-    // are made against the server the press really used.
+    // This fake lists no models, so the press dials the answering server, whose `hits` count the unload too.
     point_presses_at_the_answering_server();
     let dialled = press_server_hits();
 
@@ -351,12 +284,7 @@ fn single_step_close_dials(app: &adw::Application) {
         "the press's worker answered"
     );
 
-    // The press closed its own bookkeeping (§S4), so the bar is idle again -- the same state the logic
-    // check in `single_step_closes` asserts, read here off the widget press rather than off a call.
-    // Waited for, not read once: an earlier scenario's close can still be in flight when this press runs
-    // (one process-wide bar list), and then this press is a pause whose close lands on the main context
-    // later than the emission returns -- which is how this assert went red on one machine and green on
-    // another. The condition is what S4 claims; the deadline keeps a genuinely stuck run loud.
+    // Waited for: an earlier scenario's close can still be in flight (one process-wide bar list).
     let bar = ui::run_bar(&window).expect("the window carries a run bar");
     assert!(
         wait_until(
@@ -376,9 +304,7 @@ fn single_step_close_dials(app: &adw::Application) {
     window.close();
 }
 
-/// Poll `ask` until it answers true, or fail with `what` after ~5 s. The unload runs on its own thread
-/// by design (§S4 "off-thread"), so a check for its effect must wait for a thread rather than assume
-/// one has finished; the ceiling is well under §1's 20 s so a hung leg still fails the test loudly.
+/// Polls `ask` for up to ~5 s, well under §1's 20 s: the unload runs on its own thread (§S4).
 fn wait_until(ask: impl Fn() -> bool, what: &str) -> bool {
     for _ in 0..100 {
         if ask() {
@@ -390,8 +316,7 @@ fn wait_until(ask: impl Fn() -> bool, what: &str) -> bool {
     false
 }
 
-/// Write the audio.cpp address the way the Settings dialog does — into the conf file the program re-reads
-/// per request. `XDG_CONFIG_HOME` and cwd are process-wide, so this runs in exactly one scenario here.
+/// Writes audio.cpp's address into the conf as the Settings dialog does; process-wide, so one scenario only.
 fn point_settings_at(url: &str) {
     let root = scratch("unload");
     std::fs::create_dir_all(root.join("config")).expect("config home");
@@ -434,7 +359,6 @@ fn scratch(tag: &str) -> std::path::PathBuf {
     dir
 }
 
-/// The widgets and state a run's close repaints, held together for the window-free scenarios.
 struct Handles {
     bar: Rc<RefCell<RunBar>>,
     status: gtk4::Label,
@@ -444,7 +368,6 @@ struct Handles {
     queue: Rc<RefCell<Queue>>,
 }
 
-/// Close the run these handles hold through the program's one close door (§S4).
 fn close(handles: &Handles) {
     naivepost::ui::run_close::close_step_run(
         &handles.bar,
@@ -456,9 +379,7 @@ fn close(handles: &Handles) {
     );
 }
 
-/// The driver's handles. GTK is initialised by the application the widget round runs, so these tests
-/// only build widgets -- calling `gtk4::init()` a second time after `adw::Application::run` crashes
-/// GDK, which is why the round runs first and `ensure_gtk` only fills in when there was no app.
+/// GTK comes from the round's application: a second `gtk4::init()` after `adw::Application::run` crashes GDK.
 fn handles() -> Handles {
     ensure_gtk();
     Handles {

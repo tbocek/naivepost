@@ -1,15 +1,6 @@
-// F3.5 S5 — the preview raster is MADE, cached per file, shown, and complained about once.
-//
-// The earlier S5 check (`tests/suite/svg_drawing_widgets.rs`) proves the RULE halves: 512 in the vector, rgba in the
-// vector, one cache entry per file, one failure line per file. This file proves the OTHER half, the half codehalter
-// found missing: that choosing a drawing actually runs ffmpeg, that the png it writes is the one the cache hands
-// back, that a png already on disk is not remade, that the form shows the picture, and that the preview paints the
-// drawing's ink inside the box it was given.
-//
-// The ffmpeg seam is the program's own: `audio_task::ffmpeg_program` reads the FFMPEG key out of the settings file
-// this test writes into a temp XDG_CONFIG_HOME (the same door `speak_leg` and `audio_task` use for every other ffmpeg
-// job — nothing here asks a for-test helper for an answer). The stub records its argv, counts its calls, and copies
-// a png the test pre-wrote with cairo, so the transparency and the file are real bytes rather than a claim.
+// F3.5 S5: the preview raster is made by ffmpeg, cached per file, shown in the form, painted inside its box, and a
+// failure is said once. ffmpeg is a stub the settings' FFMPEG key points at (`audio_task::ffmpeg_program`), copying a
+// png the test wrote with cairo.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,23 +26,19 @@ static RAN_PICTURE: AtomicBool = AtomicBool::new(false);
 static RAN_PAINT: AtomicBool = AtomicBool::new(false);
 static RAN_DASHED: AtomicBool = AtomicBool::new(false);
 
-/// The fitted picture the preview measures everything against: `preview_picture_px` answers the panel's own
-/// declaration (no ffprobe runs headless), which is 240 x 135, and `fit_size_of` never shrinks below it.
+/// The panel's own declaration: no ffprobe runs headless.
 const FIT: (f64, f64) = (240.0, 135.0);
-/// The surface this file paints into, and the source size of the fake raster.
 const SURF_W: i32 = 240;
 const SURF_H: i32 = 170;
 const RASTER_PX: i32 = 512;
 
-/// A real png: transparent everywhere except one opaque red block. Cairo writes it, gdk-pixbuf reads it, so the
-/// alpha the preview has to preserve is a real alpha channel and not a description of one.
+/// Transparent except one opaque red block, written by cairo so the alpha is a real channel.
 fn write_red_png(path: &Path) {
     let surface =
         cairo::ImageSurface::create(cairo::Format::ARgb32, RASTER_PX, RASTER_PX).expect("surface");
     {
         let cr = cairo::Context::new(&surface).expect("context");
-        // Transparent ground: ARgb32 starts zeroed, and premultiplied zero IS transparent, so nothing is painted
-        // for the background — the drawing's own ink is the only opaque thing here.
+        // ARgb32 starts zeroed, which is transparent: the drawing's ink is the only opaque thing.
         let _ = cr;
         let cr = cairo::Context::new(&surface).expect("second context");
         cr.set_source_rgba(1.0, 0.0, 0.0, 1.0);
@@ -67,16 +54,10 @@ fn write_red_png(path: &Path) {
     surface.write_to_png(&mut file).expect("a real png");
 }
 
-/// The stub ffmpeg. `argv` receives the settings' FFMPEG key; the script appends its argv to `log`, counts its
-/// calls in `count`, and copies the pre-written png to the last argument (the output path), the way the other
-/// fake-ffmpeg scripts in this suite answer an output. `succeed` false makes it fail with a reason instead, which
-/// is how §A.5's "said once" branch gets a real non-zero exit rather than a scripted refusal.
+/// Appends its argv to `log`, counts its calls, and copies the pre-written png to its last argument; `succeed` false
+/// exits non-zero with a reason.
 fn write_stub(root: &Path, argv_out: &Path, log: &Path, count: &Path, succeed: bool) -> PathBuf {
-    // The image the stub answers with is COPIED into a folder SHARED by every block of this check, and the script
-    // copies THAT file to ffmpeg's output. Each block moves `XDG_CONFIG_HOME` (and so `Paths::cache_dir`) on to a
-    // fresh folder, so a png left behind in an earlier block's folder would be gone by the time a later stub was
-    // asked for it — and a stub that writes nothing is a raster failure, which is a different story from the one
-    // this block tells.
+    // Copied into a folder every block shares: each block moves `XDG_CONFIG_HOME`, and with it the cache folder.
     let share = std::env::temp_dir().join("naivepost-f35");
     std::fs::create_dir_all(&share).expect("the shared scratch folder");
     let image = share.join(
@@ -86,8 +67,7 @@ fn write_stub(root: &Path, argv_out: &Path, log: &Path, count: &Path, succeed: b
     );
     write_red_png(&image);
     let body = if succeed {
-        // The output path is ffmpeg's LAST argument — the same reading the other fake-ffmpeg scripts in this suite
-        // use. `-y` (and the `-` of `-hide_banner`) must NOT be treated as an output: only the final word is.
+        // The output path is ffmpeg's last argument; `-y` and `-hide_banner` are not outputs.
         format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\nn=$(cat '{}' 2>/dev/null || echo 0); printf '%s' \"$((n+1))\" > '{}'\nfor a in \"$@\"; do out=\"$a\"; done\ncp '{}' \"$out\"\n",
             log.display(),
@@ -103,8 +83,6 @@ fn write_stub(root: &Path, argv_out: &Path, log: &Path, count: &Path, succeed: b
             count.display()
         )
     };
-    // One stub per check, named for it: the failure check re-points the settings half-way through the round, and a
-    // later check that reused this path would find the failing script sitting there.
     let script = root.join(format!(
         "fake-ffmpeg-{}.sh",
         log.file_name().unwrap_or_default().to_string_lossy()
@@ -116,14 +94,10 @@ fn write_stub(root: &Path, argv_out: &Path, log: &Path, count: &Path, succeed: b
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("+x");
     }
-    // Hand the script's path back: the caller points the SETTINGS at exactly this file, so no check ever runs a
-    // stub that belongs to another one.
     script
 }
 
-/// Point the PROGRAM's settings at the stub. `settings::from_environment()` is the door `make_here` reads, so
-/// writing XDG_CONFIG_HOME here is what makes `audio_task::ffmpeg_program` answer our script — no test-only
-/// channel exists or is needed.
+/// `settings::from_environment()` is the door `make_here` reads, so `XDG_CONFIG_HOME` points it here.
 fn point_settings_at(root: &Path, stub: &Path) {
     std::env::set_var("XDG_CONFIG_HOME", root.join("config"));
     let paths = Paths {
@@ -135,15 +109,13 @@ fn point_settings_at(root: &Path, stub: &Path) {
     settings::save(&paths, &conf).expect("the settings file writes");
 }
 
-/// This session's project folder. `narrate_session_tree` (which `make_here` uses for the cache dir) resolves it
-/// through `current_dir()`, so cwd is pinned to this test's own root before anything asks.
+/// `narrate_session_tree` resolves it through `current_dir()`, so the cwd is pinned to this root.
 fn project_tree(root: &Path) -> Tree {
     let dir = naivepost::startup::session_dir(root);
     std::fs::create_dir_all(&dir).expect("the session folder");
     Tree::new(&dir).expect("a project tree")
 }
 
-/// How many times the stub ran.
 fn calls(count: &Path) -> usize {
     std::fs::read_to_string(count)
         .ok()
@@ -151,14 +123,11 @@ fn calls(count: &Path) -> usize {
         .unwrap_or(0)
 }
 
-/// The stub's recorded argv, one argument per line.
 fn argv_of(log: &Path) -> String {
     std::fs::read_to_string(log).unwrap_or_default()
 }
 
-/// The drawing's path under this root, so the label and the record name a file that exists. One file per CHECK:
-/// the raster cache is process-wide and never re-asks a file it has already seen, so two checks sharing a name
-/// would have the second one silently measure the first one's work.
+/// One file per check: the raster cache is process-wide and never re-asks a file it has seen.
 fn drawing(root: &Path, name: &str) -> String {
     let assets = root.join("assets");
     std::fs::create_dir_all(&assets).expect("assets/");
@@ -171,12 +140,8 @@ fn drawing(root: &Path, name: &str) -> String {
     file.display().to_string()
 }
 
-/// The box an effect carries, in the fitted picture's px — read through the same doors the painter reads it
-/// through ([`fx_svg`] exposes the box shape, and an effect's fractions come from `Fx::centre` plus its stored
-/// `wf`/`hf`), so the assertion measures what the rule measures instead of restating its arithmetic.
 fn effect_box_px(effect: &naivepost::cut::Fx, fit: (f64, f64)) -> (f64, f64, f64, f64) {
     let (cx, cy) = effect.centre();
-    // §F3.5's default is `MIDDLE`, and its fields are `pub`, so the same four numbers the painter builds are here.
     let wf = effect.wf.unwrap_or(fx_svg::MIDDLE.wf);
     let hf = effect.hf.unwrap_or(fx_svg::MIDDLE.hf);
     let w = wf * fit.0;
@@ -184,8 +149,6 @@ fn effect_box_px(effect: &naivepost::cut::Fx, fit: (f64, f64)) -> (f64, f64, f64
     (cx * fit.0 - w / 2.0, cy * fit.1 - h / 2.0, w, h)
 }
 
-/// The cairo surface a transparent png turns into on the way to the preview: the program's own conversion
-/// (`cut_preview_frame`'s RGBA -> premultiplied ARgb32 step), reached through the one public door it offers.
 #[allow(clippy::wildcard_imports)] // the door is one function; naming it needs no types
 fn raster_surface_for_test(path: &Path) -> Option<cairo::ImageSurface> {
     naivepost::ui::cut_preview_frame::raster_surface_for_test(path)
@@ -197,8 +160,6 @@ fn rgb(data: &[u8], stride: usize, x: i32, y: i32) -> (u8, u8, u8) {
     (data[base + 2], data[base + 1], data[base])
 }
 
-/// Paint this window's OWN cut at the second its red line stands on, into a fresh surface, and hand back the pixels
-/// plus the surface size. Everything the painter needs comes from the live window through `describe`.
 fn paint_window() -> (Vec<u8>, usize) {
     let mut surface =
         cairo::ImageSurface::create(cairo::Format::ARgb32, SURF_W, SURF_H).expect("a surface");
@@ -228,7 +189,7 @@ fn round(app: &adw::Application) {
     std::env::set_current_dir(&root).expect("cwd pinned to this root");
     let tree = project_tree(&root);
 
-    // --- 1 + 2 + 5: a cold file is rasterised once, really, and the form shows it -------------------------------
+    // 1, 2, 5: a cold file is rasterised once, really, and the form shows it.
     {
         let png = root.join("red.png");
         let log = root.join("argv.log");
@@ -292,9 +253,7 @@ fn round(app: &adw::Application) {
         );
         RAN_ONCE.store(true, Ordering::SeqCst);
 
-        // --- 5: the REAL widget shows the picture. A form opened BEFORE the raster arrived is pushed the picture
-        // through the door a re-Choose uses (`svg_chosen` -> `paint_svg_raster`), which is what "the row updates
-        // when the raster arrives" means for a widget already on screen.
+        // 5: a form opened before the raster arrived is pushed the picture through `svg_chosen` -> `paint_svg_raster`.
         ui::svg_drag_ended(&window, (24.0, 24.0), (150.0, 96.0));
         settle();
         ui::svg_chosen(&window, Some(&file));
@@ -315,8 +274,6 @@ fn round(app: &adw::Application) {
             ui::raster_of(&file).is_some(),
             decodes
         );
-        // The bytes behind it: gdk-pixbuf read the raster the stub copied, and cairo accepted it as a surface —
-        // which is the pair of facts "it is a real image" is made of, checked on the same file the row shows.
         let pixbuf =
             gtk::gdk_pixbuf::Pixbuf::from_file(&out).expect("the raster decodes as an image");
         assert_eq!(
@@ -334,15 +291,10 @@ fn round(app: &adw::Application) {
         );
         RAN_PICTURE.store(true, Ordering::SeqCst);
 
-        // --- 6 + 7: the preview paints the ink inside the box, and dashes an unfinished one. ---------------------
-        // The SAME window's placed drawing: chosen and landed through the real doors, so the record's
-        // seconds and box are the app's arithmetic, not a fixture handed to the painter.
+        // 6, 7: the preview paints the ink inside the box of a drawing placed through the real doors.
         ui::land_svg_form(&window);
         settle();
-        // The painted second is the LINE, and a placed drawing fades in over `trans` (§06#1's table): at the line
-        // itself its alpha is nought, so the line moves just past the fade before anything is asked of the pixels.
-        // That is the same fact `fx_lane::visibility_at` states, and the check reads it from the record rather than
-        // guessing a number.
+        // A placed drawing fades in over `trans` (§06#1), so the line moves just past the fade before pixels are read.
         let held_cut = ui::window_preview::newest_review_cut();
         let placed = held_cut
             .fx
@@ -358,8 +310,6 @@ fn round(app: &adw::Application) {
         settle();
         let (data, stride) = paint_window();
         let box_ = effect_box_px(placed, FIT);
-        // The png is SQUARE, so `fit_inside` keeps its shape inside the box the record carries; measuring with the
-        // same door the painter uses is what keeps this a check of the rule, not of a lucky pixel.
         let (dx, dy, dw, dh) = fx_svg::fit_inside(box_.2, box_.3, 1.0);
         let inside = rgb(
             &data,
@@ -371,7 +321,6 @@ fn round(app: &adw::Application) {
             inside.0 > 120 && inside.1 < 90 && inside.2 < 90,
             "the drawing's red is painted inside its box: {inside:?}"
         );
-        // Far outside the box nothing of the drawing leaked — the ink is clipped to its own rectangle.
         let outside = rgb(&data, stride, 6, 6);
         assert!(
             outside.0 > 200 && outside.1 > 200 && outside.2 > 200,
@@ -379,8 +328,7 @@ fn round(app: &adw::Application) {
         );
         RAN_PAINT.store(true, Ordering::SeqCst);
 
-        // --- 7: §2's "a box being drawn dashed", for a drawing. Asserted through the state the painter reads
-        // rather than through pixels, because the dash list is a property of the answer `observe` gives.
+        // 7: §2's "a box being drawn dashed", asserted through the state the painter reads.
         let pending = (20.0, 20.0, 100.0, 60.0);
         ui::cut_preview_frame::note_box(Some(pending), &window);
         ui::release_svg_arm_only();
@@ -424,7 +372,7 @@ fn round(app: &adw::Application) {
         settle();
     }
 
-    // --- 3: a raster already on disk is not remade (the output file is the resume marker). ------------------------
+    // 3: a raster already on disk is not remade (the output file is the resume marker).
     {
         let png = root.join("red2.png");
         let log = root.join("argv2.log");
@@ -433,7 +381,6 @@ fn round(app: &adw::Application) {
         let stub = write_stub(&root, &png, &log, &count, true);
         point_settings_at(&root, &stub);
         let file = drawing(&root, "warm.svg");
-        // Pre-place the raster where the program would put it.
         let out = tree.svg_raster_dir().join(fx_svg::raster_file_name(&file));
         std::fs::create_dir_all(tree.svg_raster_dir()).expect("cache/svg");
         std::fs::copy(&png, &out).expect("the png is already there");
@@ -458,7 +405,7 @@ fn round(app: &adw::Application) {
         settle();
     }
 
-    // --- 4: a failed raster is SAID ONCE and the drawing still places. ------------------------------------------
+    // 4: a failed raster is said once, and the drawing still places.
     {
         let log = root.join("argv3.log");
         let count = root.join("calls3");
@@ -508,7 +455,6 @@ fn round(app: &adw::Application) {
             ui::svg_armed(),
             "a drawing that cannot be previewed is still a drawing"
         );
-        // And it still places: the box lands and writes the record, the form opens on it.
         let before = ui::window_preview::newest_review_cut().fx.len();
         ui::svg_drag_ended(&window, (30.0, 30.0), (140.0, 100.0));
         settle();

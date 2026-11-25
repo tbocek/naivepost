@@ -1,7 +1,5 @@
-// F5.4 S3 / §09 §2 S8: a translation no answer reached is said once, with its reason, and the server is not asked
-// again, not as "missing lines" and not for the batches or languages after it; the untranslated lines keep their
-// original text. First rewrite: the reason was dropped, the batch re-asked as "came back missing line 1…150", and
-// every later batch and language dialled the same dead server.
+// F5.4 S3 / §09 §2 S8: a translation no answer reached is said once with its reason, and the server is not asked again
+// for later batches or languages; the untranslated lines keep their original text.
 
 use naivepost::produce_subtitles as subs;
 

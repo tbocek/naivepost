@@ -1,14 +1,9 @@
-// §06-effects#1-record — spec/06-effects.md §1, the effect record's field table.
-//
-// §1 is a table with six columns, so most of this file walks it: for each kind, exactly its own fields are read
-// and nothing else. The rest are the readings the table states outright — which frame a box is measured against,
-// what an empty `ease`/`snd`/`lane` answers, when a rate is a stop and when a gain is silence — plus the legacy
-// spellings §1's last paragraph settles. Everything is plain data; no widget and no display.
+// §06-effects#1-record — the effect record's field table (spec/06-effects.md §1): each kind reads exactly its own
+// fields, plus the readings the table states outright and the legacy spellings its last paragraph settles.
 
 use naivepost::cut::{EffectKind, Fx};
 use naivepost::fx_record as rec;
 
-/// Every kind this build knows — the six columns of §1's table.
 const KINDS: [EffectKind; 6] = [
     EffectKind::Zoom,
     EffectKind::Speed,
@@ -18,8 +13,7 @@ const KINDS: [EffectKind; 6] = [
     EffectKind::Label,
 ];
 
-/// §06-effects#1-record — every row of §1's table except `t`, which needs no row: an effect that happens at no
-/// second is not an effect. Walked by s11 below, so the table cannot lose a column unnoticed.
+/// Every row of §1's table except `t`, which needs no row.
 const FIELDS: [rec::Field; 15] = [
     rec::Field::Dur,
     rec::Field::Trans,
@@ -46,14 +40,12 @@ fn fx(kind: &str, t: f64) -> Fx {
     }
 }
 
-/// §06-effects#1-record — the table's first row: `t, dur` for all six kinds, `dur` being the total length
-/// including the fades, i.e. the width of the bar.
+/// The first row: `t, dur` for all six kinds, `dur` being the whole bar including the fades.
 #[test]
 fn sec_06_effects_1_record_s1_time_and_length() {
     for kind in KINDS {
         assert!(rec::uses(kind, rec::Field::Dur), "{kind:?} has a length");
     }
-    // The bar is `dur` wide and `dur` alone — the fades are inside it, not added to it.
     let glide = Fx {
         kind: "zoom".into(),
         t: 30.0,
@@ -70,11 +62,10 @@ fn sec_06_effects_1_record_s1_time_and_length() {
         ..Default::default()
     };
     assert_eq!(hard.spans(), (4.0, 6.0), "a label has a length too");
-    // And an effect with no length covers no time at all — a moment, not a stretch.
     assert_eq!(fx("label", 9.0).spans(), (9.0, 9.0));
 }
 
-/// §06-effects#1-record — `stay`: pull back (false) or reframe until the next zoom (true), on a zoom only.
+/// `stay`: pull back (false) or reframe until the next zoom (true), on a zoom only.
 #[test]
 fn sec_06_effects_1_record_s4_stay() {
     for kind in KINDS {
@@ -84,7 +75,6 @@ fn sec_06_effects_1_record_s4_stay() {
             "{kind:?}"
         );
     }
-    // The default is the pull-back: an effect that says nothing about holding returns the frame afterwards.
     assert!(!fx("zoom", 3.0).stay);
     assert!(
         Fx {
@@ -95,8 +85,7 @@ fn sec_06_effects_1_record_s4_stay() {
     );
 }
 
-/// §06-effects#1-record — `text / src`: the words of a caption and the name of a label share one key; an svg's
-/// file has its own.
+/// `text / src`: a caption's words and a label's name share one key; an svg's file has its own.
 #[test]
 fn sec_06_effects_1_record_s7_words_and_drawing() {
     use rec::Field;
@@ -110,7 +99,6 @@ fn sec_06_effects_1_record_s7_words_and_drawing() {
         );
     }
 
-    // One key, two meanings — the kind says which.
     let caption = Fx {
         text: "the reveal".into(),
         ..fx("text", 2.0)
@@ -121,7 +109,6 @@ fn sec_06_effects_1_record_s7_words_and_drawing() {
     };
     assert_eq!(caption.text.as_str(), "the reveal");
     assert_eq!(marked.text.as_str(), "boss fight");
-    // A path is a path only on a drawing, so a caption that looks like one stays words.
     let lookalike = Fx {
         text: "assets/tier.svg".into(),
         ..fx("text", 2.0)
@@ -139,7 +126,6 @@ fn sec_06_effects_1_record_s7_words_and_drawing() {
     assert_eq!(drawn.src.as_str(), "assets/tier.svg");
 }
 
-/// §06-effects#1-record — a volume rides the whole bed; another kind rides nothing.
 #[test]
 fn sec_06_effects_1_record_s9_a_volume_rides_the_whole_bed() {
     let bed = Fx {
@@ -151,12 +137,9 @@ fn sec_06_effects_1_record_s9_a_volume_rides_the_whole_bed() {
     assert!(!rec::rides_whole_bed(&fx("text", 6.0)));
 }
 
-/// §06-effects#1-record — the table as a whole: six kinds by fifteen rows (the two ends of `trans, tout, ease`
-/// and of `rate, snd` are one answer each), so a kind cannot gain or lose a field without this noticing. The
-/// per-row assertions above say *which* answer is right; this one says there are no others.
+/// Six kinds by fifteen rows (the two ends of `trans, tout, ease` and of `rate, snd` are one answer each).
 #[test]
 fn sec_06_effects_1_record_s11_the_table_has_no_other_answers() {
-    // What each kind reads, written out as the table's own columns.
     let expected: [(EffectKind, &[rec::Field]); 6] = [
         (
             EffectKind::Zoom,

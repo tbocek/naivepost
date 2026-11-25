@@ -1,9 +1,5 @@
-// §06-effects#2-the-lane-and-the-preview — spec/06-effects.md §2.
-//
-// §2 is a list of things the lane and the preview do, and every one of them is a number or a yes/no, so each is
-// pinned against the function that answers it: colours, the menu's order, first-fit rows, what is drawn paused
-// versus playing, why the preview runs a rate flat, and when a delayed sound earns a dashed tail and a plate.
-// Plain data throughout — no widget, no display, no cairo.
+// §06-effects#2-the-lane-and-the-preview — §2's lane and preview rules, each a number or a yes/no pinned against
+// the function that answers it.
 
 use naivepost::cut::{EffectKind, Fx};
 use naivepost::fx_lane as lane;
@@ -27,7 +23,7 @@ fn fx(kind: EffectKind, t: f64, dur: f64) -> Fx {
     }
 }
 
-/// The file's key for a kind — the record stores a string and §06#1 is what types it.
+/// The file's key for a kind: the record stores a string and §06#1 types it.
 fn name(kind: EffectKind) -> &'static str {
     match kind {
         EffectKind::Zoom => "zoom",
@@ -40,8 +36,7 @@ fn name(kind: EffectKind) -> &'static str {
     }
 }
 
-/// §06-effects#2-the-lane-and-the-preview — `Colours`: every kind's bar colour, the staying zoom's own colour,
-/// and that staying changes nothing else.
+/// `Colours`: every kind's bar colour, the staying zoom's own colour, and that staying changes nothing else.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s1_colours() {
     assert_eq!(
@@ -59,7 +54,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s1_colours() {
         lane::bar_colour(EffectKind::Volume, false),
         (0.95, 0.85, 0.2)
     );
-    // "grey-white" — §2 gives no number; this near-white is ours and only has to separate from the lane.
+    // "grey-white": §2 gives no number; this near-white only has to separate from the lane.
     let label = lane::bar_colour(EffectKind::Label, false);
     assert_eq!(label, (0.92, 0.92, 0.92));
     assert!(
@@ -67,7 +62,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s1_colours() {
         "grey-white, not blue-grey: {label:?}"
     );
 
-    // Staying is a zoom's question (§06#1's table gives no other kind a `stay`), so no other colour moves.
+    // Staying is a zoom's question (§06#1), so no other colour moves.
     for kind in KINDS {
         let changes = lane::staying_is_a_different_effect(kind);
         assert_eq!(changes, matches!(kind, EffectKind::Zoom), "{kind:?}");
@@ -77,7 +72,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s1_colours() {
             "{kind:?}'s staying form must match its own answer"
         );
     }
-    // A stop shares the speed's colour — §2 lists them together as one entry.
+    // A stop shares the speed's colour: §2 lists them together as one entry.
     let mut stop = fx(EffectKind::Speed, 4.0, 2.0);
     stop.rate = 0.0;
     assert!(fx_record::is_stop(&stop));
@@ -87,8 +82,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s1_colours() {
     );
 }
 
-/// §06-effects#2-the-lane-and-the-preview — the Effect menu's order, which `spec/img/06-effect-menu.png` is
-/// normative for and which is NOT `EffectKind`'s declaration order.
+/// `spec/img/06-effect-menu.png` is normative for the menu's order, which is not `EffectKind`'s order.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s2_menu_order() {
     assert_eq!(
@@ -101,7 +95,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_menu_order() {
         EffectKind::Label,
         "the image ends with 🏷 Label, and F3.13's ⇆ Audio shift (new) comes under it"
     );
-    // Every kind once: the menu cannot gain a row or lose one.
     for kind in KINDS {
         assert_eq!(
             lane::MENU_ORDER
@@ -112,7 +105,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_menu_order() {
             "{kind:?} appears exactly once"
         );
     }
-    // Deliberately not the enum's order — a menu built by iterating EffectKind would put Speed third.
+    // A menu built by iterating EffectKind would put Speed third.
     assert_ne!(lane::MENU_ORDER.to_vec(), KINDS.to_vec());
     assert_eq!(
         lane::MENU_ORDER,
@@ -128,11 +121,9 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_menu_order() {
     );
 }
 
-/// §06-effects#2-the-lane-and-the-preview — `Rows: first-fit by seconds (span floor 0.4 s)`: an effect takes the
-/// first row its seconds are free on, and a bar under the floor is drawn without claiming one.
+/// `Rows: first-fit by seconds (span floor 0.4 s)`: a bar under the floor is drawn without claiming a row.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s3_rows_pack_by_seconds() {
-    // Two over the top of each other: two rows.
     let overlap = vec![
         fx(EffectKind::Zoom, 0.0, 5.0),
         fx(EffectKind::Text, 2.0, 5.0),
@@ -140,7 +131,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_rows_pack_by_seconds() {
     assert_eq!(lane::rows_for_effects(&overlap), vec![0, 1]);
     assert_eq!(lane::row_count(&overlap), 2);
 
-    // One after the other: one row, however many of them there are.
     let queue = vec![
         fx(EffectKind::Text, 0.0, 3.0),
         fx(EffectKind::Text, 3.0, 3.0),
@@ -157,7 +147,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_rows_pack_by_seconds() {
     ];
     assert_eq!(lane::rows_for_effects(&fits), vec![0, 1, 0]);
 
-    // The floor: a bar under it is drawn at the lane's top and reserves nothing.
     // effects.packMinSeconds
     assert_eq!(lane::PACK_MIN_SECONDS, 0.4);
     let short = vec![
@@ -166,28 +155,25 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_rows_pack_by_seconds() {
     ];
     assert_eq!(lane::rows_for_effects(&short), vec![0, 0], "both are drawn");
     assert_eq!(lane::row_count(&short), 1, "and neither grew the lane");
-    // Exactly the floor is not under it.
     let at_floor = vec![
         fx(EffectKind::Label, 0.0, lane::PACK_MIN_SECONDS),
         fx(EffectKind::Label, 0.1, 1.0),
     ];
     assert_eq!(lane::rows_for_effects(&at_floor), vec![0, 1]);
 
-    // Packed by seconds, so zooming the timeline cannot change it: same shape at any pps.
+    // Packed by seconds, so zooming the timeline cannot change it.
     assert_eq!(lane::row_count(&fits), 2);
 }
 
-/// §06-effects#2-the-lane-and-the-preview — `lane one row deep even when empty`, and the height that follows
-/// from the timeline's own row constant.
+/// `lane one row deep even when empty`, at the timeline's own row height.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s4_lane_is_never_empty() {
     assert_eq!(lane::row_count(&[]), 1, "an emptied lane keeps its row");
-    // layout.effectRowPx — the row height is the timeline's number, so an empty lane is one row tall.
+    // layout.effectRowPx
     assert_eq!(lane::lane_height_px(0), 26.0);
     assert_eq!(lane::lane_height_px(1), 26.0);
     assert_eq!(lane::lane_height_px(3), 78.0);
 
-    // And the row count never reports nought, so nothing downstream has to guard against it.
     let one = vec![fx(EffectKind::Text, 0.0, 2.0)];
     assert_eq!(
         lane::row_count(&one),
@@ -196,8 +182,8 @@ fn sec_06_effects_2_the_lane_and_the_preview_s4_lane_is_never_empty() {
     assert!(lane::lane_height_px(lane::row_count(&[])) > 0.0);
 }
 
-/// §06-effects#2-the-lane-and-the-preview — the paused preview: the dim, the rect's stroke, the held overlay at
-/// full alpha with a dashed violet outline, a box in the hand dashed, and every overlay at its real alpha.
+/// The paused preview: the dim, the rect's stroke, the held overlay full with a dashed violet outline, a box in the
+/// hand dashed, and every overlay at its real alpha.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s5_paused_preview() {
     assert_eq!(
@@ -213,7 +199,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s5_paused_preview() {
         "a violet, not a blue: {violet:?}"
     );
 
-    // Overlays are drawn at their real alpha when paused; the rest is either a guide or inaudible-but-seen-nowhere.
     for kind in KINDS {
         assert_eq!(
             lane::drawn_paused(kind),
@@ -222,12 +207,10 @@ fn sec_06_effects_2_the_lane_and_the_preview_s5_paused_preview() {
         );
     }
 
-    // The held one: full alpha, and the dashed outline is its signal — an outline on everything is none.
     assert!(lane::held_drawn_full(true));
     assert!(!lane::held_drawn_full(false));
     assert!(lane::held_outline_dashed(true));
     assert!(!lane::held_outline_dashed(false));
-    // A box under the hand is dashed, so an unfinished one cannot read as placed.
     assert!(lane::box_being_drawn_dashed(true));
     assert!(!lane::box_being_drawn_dashed(false));
 
@@ -252,11 +235,10 @@ fn sec_06_effects_2_the_lane_and_the_preview_s5_paused_preview() {
         (lane::visibility_at(&caption, 19.0) - 0.5).abs() < 1e-9,
         "half way through the fade out"
     );
-    // A fade of nought either side is a hard cut: there from its first frame.
     let hard = fx(EffectKind::Text, 10.0, 4.0);
     assert_eq!(lane::visibility_at(&hard, 10.0), 1.0);
     assert_eq!(lane::visibility_at(&hard, 13.9), 1.0);
-    // A label has no fades to read (§06#1's table), so it is simply there for its seconds.
+    // A label has no fades to read (§06#1's table).
     let marked = Fx {
         trans: 1.0,
         tout: 1.0,
@@ -270,11 +252,11 @@ fn sec_06_effects_2_the_lane_and_the_preview_s5_paused_preview() {
     assert_eq!(lane::visibility_at(&marked, 6.0), 0.0);
 }
 
-/// §06-effects#2-the-lane-and-the-preview — the playing preview: only the black mask and the titles, the camera
-/// layer on the smoothed live clock, and a stop's still borrowed from the scene's own camera.
+/// The playing preview: only the black mask and the titles, the camera layer on the smoothed live clock, and a
+/// stop's still borrowed from the scene's own camera.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s6_playing_preview() {
-    // Only the mask over what the finished frame hides (a zoom's, from its camera: `playing_mask_px`), plus titles.
+    // The mask is what the finished frame hides (a zoom's, from its camera: `playing_mask_px`).
     for kind in KINDS {
         assert_eq!(
             lane::drawn_while_playing(kind),
@@ -282,19 +264,17 @@ fn sec_06_effects_2_the_lane_and_the_preview_s6_playing_preview() {
             "{kind:?}"
         );
     }
-    // A label is a marker for the narration brief and never rendered, so it does not survive into playing either.
+    // A label is a marker for the narration brief and never rendered.
     assert!(!lane::drawn_while_playing(EffectKind::Label));
     assert!(
         !lane::drawn_while_playing(EffectKind::Volume),
         "a volume has no visual"
     );
 
-    // The camera layer rides the smoothed clock, not the once-a-tick playhead.
     assert!(lane::camera_clock_is_smoothed());
     let tick = naivepost::preview::TICK_MS;
     assert!(tick >= 10, "the tick is slow enough that this matters");
 
-    // A stop's still is rendered from the scene's own camera: it borrows its framing, never invents one.
     let mut stop = fx(EffectKind::Speed, 6.0, 2.0);
     stop.rate = 0.0;
     assert!(fx_record::is_stop(&stop));
@@ -315,15 +295,14 @@ fn sec_06_effects_2_the_lane_and_the_preview_s6_playing_preview() {
     }
 }
 
-/// §06-effects#2-the-lane-and-the-preview — `the two 1× sound answers cannot be previewed`, and `mute` can.
+/// `the two 1× sound answers cannot be previewed`, and `mute` can.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s8_two_one_x_answers_cannot_be_previewed() {
-    // §06#1's answers.
     for answer in ["pitch", "own", "scene", "mute"] {
         let can = lane::previewable_sound(answer);
         assert_eq!(can, !matches!(answer, "own" | "scene"), "{answer}");
     }
-    // The empty answer is the clip's own sound at the new rate — one clock, so it previews.
+    // The empty answer is the clip's own sound at the new rate: one clock, so it previews.
     assert!(lane::previewable_sound(""));
     assert!(lane::mute_silences_the_preview("mute"));
     for answer in ["", "pitch", "own", "scene"] {
@@ -331,8 +310,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s8_two_one_x_answers_cannot_be_prev
     }
 }
 
-/// §06-effects#2-the-lane-and-the-preview — the dashed debt tail and its plate: only `scene` draws a tail, only
-/// past 0.05 s of debt and only while the scene runs on; the plate waits for 60 px of room.
+/// Only `scene` draws a tail, only past 0.05 s of debt and while the scene runs on; the plate waits for 60 px.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s9_debt_tail_and_plate() {
     // Debt = dur − Σ on-screen seconds, positive when the sound is behind.
@@ -361,7 +339,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s9_debt_tail_and_plate() {
         "a tail past the cut points at nothing"
     );
 
-    // The plate's words.
     assert_eq!(lane::plate_text(2.0), "sound 2.0 s behind");
     assert_eq!(lane::plate_text(-1.5), "sound 1.5 s ahead");
     assert_eq!(
@@ -370,15 +347,14 @@ fn sec_06_effects_2_the_lane_and_the_preview_s9_debt_tail_and_plate() {
         "a plate saying nothing is no plate"
     );
 
-    // effects.plateMinPx — §2 says "once wider than 60 px" (the inventory writes "≥ 60"), so the edge is above.
+    // effects.plateMinPx — §2 says "once wider than 60 px" (the inventory "≥ 60"), so the edge is above.
     assert_eq!(lane::PLATE_MIN_PX, 60.0);
     assert!(!lane::plate_shown(59.9));
     assert!(!lane::plate_shown(60.0), "wider than, not as wide as");
     assert!(lane::plate_shown(60.1));
 }
 
-/// §06-effects#2-the-lane-and-the-preview — the debt the plate speaks of is measured AT THE RED LINE: the
-/// covering record's length less the seconds it has run by then, and the same earliest-answer winner s10 pins.
+/// The debt is measured at the red line: the covering record's length less the seconds it has run by then.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s11_plate_debt_at_the_line() {
     let held = Fx {
@@ -386,7 +362,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s11_plate_debt_at_the_line() {
         ..fx(EffectKind::Speed, 10.0, 5.0)
     };
 
-    // Three of its five seconds gone by the line at 13 → two seconds of sound still behind.
     let held_one = std::slice::from_ref(&held);
     assert_eq!(lane::plate_debt_at(held_one, 13.0), 2.0);
     assert_eq!(
@@ -394,14 +369,10 @@ fn sec_06_effects_2_the_lane_and_the_preview_s11_plate_debt_at_the_line() {
         "sound 2.0 s behind"
     );
 
-    // Before the record starts there is nothing to be late for, so no plate.
     assert_eq!(lane::plate_debt_at(held_one, 9.0), 0.0);
     assert!(lane::plate_for(lane::plate_debt_at(held_one, 9.0), 100.0).is_none());
 
-    // Past its end nothing covers the line, so no record owes anything. The last covered second is where the
-    // debt tops out — at 14.9 s of a 5.0 s bar only 0.1 s is still owed, which is what `plate_text` reads as
-    // "sound 0.1 s behind", never an inflated figure. Compared with a tolerance: the seconds are floats and the
-    // subtraction carries their representation error, which is not what this rule is about.
+    // At 14.9 s of a 5.0 s bar only 0.1 s is still owed; compared with a tolerance for the float subtraction.
     let near_end = lane::plate_debt_at(std::slice::from_ref(&held), 14.9);
     assert!(
         (near_end - 0.1).abs() < 1e-6,
@@ -419,7 +390,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s11_plate_debt_at_the_line() {
         "at its start, all of it is owed"
     );
 
-    // The EARLIER covering record answers, matching s10's ordering rule — not whichever has the bigger debt.
+    // The earlier covering record answers (s10's ordering rule), not whichever has the bigger debt.
     let later = Fx {
         snd: "pitch".into(),
         ..fx(EffectKind::Speed, 12.0, 9.0)
@@ -436,24 +407,17 @@ fn sec_06_effects_2_the_lane_and_the_preview_s11_plate_debt_at_the_line() {
     };
     assert_eq!(lane::plate_debt_at(&[caption], 13.0), 0.0);
 
-    // No records at all.
     assert_eq!(lane::plate_debt_at(&[], 13.0), 0.0);
 }
 
-/// §06-effects#2-the-lane-and-the-preview — an unrealized panel reports width 0, which is "not measured yet",
-/// not "no room"; the width it asked for stands in until the layout says otherwise.
+/// An unrealized panel reports width 0, "not measured yet": the width it asked for stands in.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s12_room_px_before_allocation() {
-    // Not laid out yet: the request is the room.
     assert_eq!(lane::room_px(0.0, 240.0), 240.0);
-    // Laid out wider than requested: the allocation wins.
     assert_eq!(lane::room_px(900.0, 240.0), 900.0);
-    // And a real allocation smaller than a big request never grows past what was actually got... it takes the
-    // larger of the two numbers it is handed, nothing more.
     assert_eq!(lane::room_px(70.0, 60.0), 70.0);
 
-    // Fed through `plate_shown`, the unrealized 240 px panel has room while a 40 px one does not — which is
-    // what makes the plate provable headless instead of only on a real window.
+    // So the plate is provable headless.
     assert!(lane::plate_shown(lane::room_px(0.0, 240.0)));
     assert!(!lane::plate_shown(lane::room_px(0.0, 40.0)));
     assert!(lane::plate_for(2.0, lane::room_px(0.0, 240.0)).is_some());

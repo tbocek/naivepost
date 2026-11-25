@@ -57,8 +57,7 @@ fn at(start: f64, end: f64, text: &str) -> Line {
     }
 }
 
-/// 11-scaling, 2026-11-20 09-50-00: a two-line block, answered first with this one paragraph (refused, "no lines")
-/// and then with the lines exactly as asked (refused, raw), so the recording kept its ASR text.
+/// A two-line block from 11-scaling, once answered as one paragraph and once with the lines exactly as asked.
 fn scaling_block() -> [Line; 2] {
     [
         at(0.93, 12.21, "die fraud proofs mit der challenge periode die sind einfacher und diese rollups sind auch mit der ethereum kompatibel und so können sie smart contracts praktisch"),

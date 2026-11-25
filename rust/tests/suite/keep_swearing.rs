@@ -1,10 +1,4 @@
-//! P.policy.keepSwearing — the captions pass's cleaning rule about the speaker's own words.
-//! `spec/10-parameters.md` row `P.policy.keepSwearing` (default true, "caption cleaning rule (from
-//! the prompt)", prototype `captionSystem`). The rule is wording the model reads, not arithmetic the
-//! app applies ([`naivepost::cut_captions`], F3.9).
-//!
-//! S1 the default · S2 on keeps the words · S3 off drops only that promise · S4 the constant matches
-//! the shipped prompt · S5 one catalogue row · S6 the user's own words still reach the model.
+//! P.policy.keepSwearing (10-parameters): the captions cleaning rule is prompt wording the model reads (F3.9).
 
 use std::path::Path;
 
@@ -12,26 +6,16 @@ use crate::common::params::{self, Family};
 use naivepost::cut_captions;
 use naivepost::project;
 
-// --- S1: the default --------------------------------------------------------------------------
-
 #[test]
 fn p_policy_keepswearing_s1_kept_by_default() {
-    // P.policy.keepSwearing = true: the speaker's words stay as spoken.
     let policy = project::Policy::default();
     assert!(policy.keep_swearing.value);
     assert_eq!(policy.keep_swearing.origin, project::Origin::Default);
     assert_eq!(params::family("P.policy.keepSwearing"), Family::Policy);
 }
 
-// --- S2: on, the rule says the swearing stays --------------------------------------------------
-
-// --- S3: off, only that promise goes ----------------------------------------------------------
-
-// --- S4: the constant cannot drift from the shipped prompt -------------------------------------
-
 #[test]
 fn p_policy_keepswearing_s4_the_rule_is_the_shipped_captions_prompt() {
-    // The prompt key whose wording this policy rides in.
     let key = "captions";
     assert!(params::family("P.policy.keepSwearing") == Family::Policy);
     let file = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -40,17 +24,13 @@ fn p_policy_keepswearing_s4_the_rule_is_the_shipped_captions_prompt() {
         // `shipped_file` answers relative to the spec tree root, hence the `spec/` above.
         .join(naivepost::prompts::shipped_file(key).expect("captions has a shipped file"));
     let shipped = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{file:?}: {e}"));
-    // Both halves of the sentence appear in the shipped prompt the model reads.
     for clause in ["the swearing kept", "no repeated words, sentence case"] {
         assert!(shipped.contains(clause), "shipped prompt lacks {clause:?}");
     }
 }
 
-// --- S5: one row, one home --------------------------------------------------------------------
-
 #[test]
 fn p_policy_keepswearing_s5_catalogued_once_spelled_true() {
-    // Same shape as effect_parameters.rs's `anywhere`: across the three lists, exactly one match.
     let mut found = params::prepare()
         .into_iter()
         .chain(params::cut())
@@ -64,17 +44,13 @@ fn p_policy_keepswearing_s5_catalogued_once_spelled_true() {
         found.len()
     );
     let row = found.pop().unwrap();
-    // Spelled as §10 spells its booleans, read from the project's own default rather than retyped.
     assert_eq!(row.spelled, "true");
     assert!(row.from.contains("keep_swearing"), "{}", row.from);
 }
 
-// --- S6: what the model actually reads --------------------------------------------------------
-
 #[test]
 fn p_policy_keepswearing_s6_the_context_reaches_the_request() {
-    // The policy form records the choice; the User Context is what the captions request carries. Both
-    // paths have to agree, so the context line must survive into the message verbatim.
+    // The User Context is what the captions request carries; it must reach the message verbatim.
     let msg = cut_captions::message(
         "keep the swearing",
         &[(1, 10.0)],

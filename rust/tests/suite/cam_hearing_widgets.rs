@@ -1,17 +1,5 @@
-// F2.10 — the wire: the camera rows on the Cut page are real widgets, and a click on each one reaches
-// `cut_cam`'s / `cut_hear`'s rule rather than a copy of it. The logic tests (tests/suite/cut_cam_hearing.rs)
-// prove the rules; this proves a press arrives at the named widget and lands in the same state.
-//
-// What is fired by name: `watch-row-<n>` (S3, watch a row — and S3's proof that the WATCH reaches the
-// preview, read off `cut_picture::preview_asked_for_test` rather than a pixel), `scene-lens-<n>` (S1, pick which row a
-// scene's picture comes from — the 🔍 belongs to the SCENE, not to a row header),
-// `speaker-badge-<lane>` and `gutter-switch-<lane>` (S2, hear or not),
-// and `play-cut-button`, which is what takes the preview back off a watched row.
-//
-// One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared
-// state (this window's cut slot, its watch, its line position and the status line), so they run once in
-// sequence and report through flags the test asserts on — the shape tests/suite/cut_copy_paste_lane_widgets.rs
-// uses. A test binary gets exactly ONE `Application::run`, so every check lives inside that activate.
+//! F2.10 through the widgets: a click on each camera-row control (`watch-row-<n>`, `scene-lens-<n>`,
+//! `speaker-badge-<lane>`, `gutter-switch-<lane>`, `play-cut-button`) reaches `cut_cam`'s / `cut_hear`'s rule.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -32,7 +20,6 @@ static RAN_PREVIEW: AtomicBool = AtomicBool::new(false);
 static RAN_HANDED_BACK: AtomicBool = AtomicBool::new(false);
 static RAN_ROW_SWITCH: AtomicBool = AtomicBool::new(false);
 
-/// Kept footage on camera `row`.
 fn film(s: f64, e: f64, row: i32) -> Seg {
     Seg {
         s,
@@ -42,9 +29,7 @@ fn film(s: f64, e: f64, row: i32) -> Seg {
     }
 }
 
-/// The two-camera fixture of `spec/img/05-rows.png`: camera 0 for 0–37 and a second recording that
-/// starts at 20, which is what puts them on two rows; `cam1` carries the shift the name plate shows
-/// (`shift["cam1"] = -19.0`, **2**'s "−19.00 s").
+/// `spec/img/05-rows.png`'s two cameras: camera 0 for 0–37, a second from 20, `shift["cam1"] = -19.0`.
 fn seeded_cut() -> cut::Cut {
     let mut fresh = cut::Cut {
         segs: vec![film(0.0, 37.0, 0), film(20.0, 37.0, 1)],
@@ -54,7 +39,6 @@ fn seeded_cut() -> cut::Cut {
     fresh
 }
 
-/// This window's cut as a whole, read back through the same accessors the page draws from.
 fn cut_of() -> cut::Cut {
     cut::Cut {
         segs: ui::review_cut_segs(),
@@ -62,8 +46,7 @@ fn cut_of() -> cut::Cut {
     }
 }
 
-/// A widget by its stable name, whatever its type -- used where the accessor's downcast is too narrow (the
-/// row boxes are `gtk::Box`, not buttons). Same walk the page's own finders use.
+/// Any widget type by name (the row boxes are `gtk::Box`, not buttons).
 fn find_named_panic(window: &adw::ApplicationWindow, name: &str) -> gtk::Widget {
     fn walk(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
         if root.widget_name() == name {
@@ -84,8 +67,7 @@ fn find_named_panic(window: &adw::ApplicationWindow, name: &str) -> gtk::Widget 
         .unwrap_or_else(|| panic!("no widget named `{name}` on the page"))
 }
 
-/// A Cut-page window with the two-camera cut seeded and the red line inside the overlap (t = 25), so the
-/// scene under the line is the one shown from camera 0 while camera 1 filmed the same seconds.
+/// The two-camera cut with the red line at 25 s, inside the overlap, in a scene shown from camera 0.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     assert!(
@@ -101,24 +83,19 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     assert_eq!(ui::state(&window).page, Page::Cut);
     common::wait_for_stable_layout(&window);
     ui::seed_review_cut(&seeded_cut());
-    // The line sits at 25 s: inside BOTH recordings' span, and inside the scene whose picture comes
-    // from camera 0 — which is what makes S3's "the cut shows camera 1 here" sentence owed.
     ui::set_line_position(&window, LinePos { t: 25.0 });
-    // Nothing watched before the first check: the thread-local outlives a window, so a leftover watch
-    // would make the next check's outline wrong rather than today's answer.
+    // The watch is thread-local and outlives a window.
     ui::set_watched_row(None);
     ui::refresh_camera_rows(&window);
     settle();
     window
 }
 
-/// S3 + S1: the row list is really drawn, and clicking a row's name plate watches it, moves the dashed
-/// outline onto that row alone, and prints the **7** sentence.
+/// S3 + S1: clicking a row's name plate watches it, outlines that row alone, and prints the **7** sentence.
 fn check_a_row_click_watches_it_and_says_what_the_cut_shows(app: &adw::Application) {
     let window = cut_window(app);
 
-    // §1: the rows are the band's own (one picture row per camera, each with its pinned plate); the row list's
-    // named controls stay in the tree, unseen, as the doors the band's marks fire.
+    // §1: the rows are the band's own; the row list's named controls stay in the tree as the doors marks fire.
     ui::camera_rows_box(&window).expect("the Cut page keeps `camera-rows`");
     assert_eq!(
         ui::cut_view::band_scene_for().row_count,
@@ -126,9 +103,7 @@ fn check_a_row_click_watches_it_and_says_what_the_cut_shows(app: &adw::Applicati
         "the band draws a row per camera"
     );
     let plate_one = ui::line_step_button(&window, "watch-row-1").expect("`watch-row-1` exists");
-    // The plate spells a signed shift on the row that HAS one: `cut_cam::name_plate` writes `{:+.2} s`,
-    // so row 2's plate carries "−19.00 s" (**2** in `spec/img/05-rows.png`). Row 1 is unshifted and
-    // its plate is the bare base name -- which is why the check reads the shifted row, not any row.
+    // Row 2's plate spells its shift ("−19.00 s", `{:+.2} s`); row 1's is the bare name, so the shifted row is read.
     let plate_two = ui::line_step_button(&window, "watch-row-2").expect("`watch-row-2` exists");
     let plate_label = plate_two.label().unwrap_or_default().to_string();
     assert!(
@@ -149,8 +124,7 @@ fn check_a_row_click_watches_it_and_says_what_the_cut_shows(app: &adw::Applicati
         Some(1),
         "and the window's own watch agrees"
     );
-    // The class lives on the ROW (`camera-row-<n>`), not on its name plate: `refresh_camera_rows` puts it
-    // there and the plate only carries the label, so the outline is read off the holder.
+    // The class lives on the row (`camera-row-<n>`), not its plate.
     let row_two = find_named_panic(&window, "camera-row-2");
     let row_one = find_named_panic(&window, "camera-row-1");
     assert!(
@@ -161,7 +135,7 @@ fn check_a_row_click_watches_it_and_says_what_the_cut_shows(app: &adw::Applicati
         !row_one.has_css_class("watched-row"),
         "and only that row's box"
     );
-    // **7**: the line at 25 s lies in a kept scene shown from camera 1(row 0), so watching row 2 says so.
+    // **7**: the line at 25 s lies in a scene shown from camera 1 (row 0).
     let printed = status_text(&window);
     assert!(
         printed.starts_with("watching camera 2"),
@@ -174,13 +148,10 @@ fn check_a_row_click_watches_it_and_says_what_the_cut_shows(app: &adw::Applicati
     window.close();
 }
 
-/// S1: the 🔍 on the SCENE retakes that scene's picture from the next camera that filmed it, leaving its
-/// seconds where they were, and the status reads the seam's own sentence. The button sits in the row list
-/// beside the scene's ✕ (`scene-lens-0`), not on a row header — the question is about one scene.
+/// S1: the scene's 🔍 (`scene-lens-0`) retakes its picture from the next camera that filmed it, seconds unchanged.
 fn check_the_lens_badge_moves_the_picture_to_that_row(app: &adw::Application) {
     let window = cut_window(app);
-    // A hold from an earlier check would win over the line (S1's "the scene under the line, OR THE HELD
-    // ONE"), so this check starts from no hold — otherwise it edits whatever a previous click picked up.
+    // A hold would win over the line (S1), so start from none.
     ui::set_held_clip(None);
     let before = ui::review_cut_segs();
     assert_eq!(
@@ -211,8 +182,7 @@ fn check_the_lens_badge_moves_the_picture_to_that_row(app: &adw::Application) {
     window.close();
 }
 
-/// S3: ▶✂ takes the preview back off the watched row — both slots cleared, and the status says the cut
-/// is playing rather than the row.
+/// S3: ▶✂ takes the preview off the watched row: both slots cleared, and the status says the cut plays.
 fn check_play_takes_the_preview_back(app: &adw::Application) {
     let window = cut_window(app);
     let plate_two = ui::line_step_button(&window, "watch-row-2").expect("`watch-row-2` exists");
@@ -221,14 +191,7 @@ fn check_play_takes_the_preview_back(app: &adw::Application) {
     assert_eq!(ui::watched_row(), Some(1), "a row is watched before ▶");
 
     let play = ui::play_cut_button(&window).expect("the Cut page has ▶ Play the cut");
-    // The click, fired the way the toolkit fires it. The "no longer watched" sentence is read from the
-    // door that PRODUCED it (`hand_preview_back`, what ▶'s handler puts on the row) rather than off the
-    // shared status line after a `settle()`: §2 lets any later line take that row -- the clock repaint
-    // does exactly that once the preview is playing -- and reading the row back was the race this check
-    // flaked on. Calling the door again AFTER the click would return None (the watch already released), so
-    // the value asserted is the one the press itself printed, captured by reading the row at the moment
-    // the release answers: the button's own handler is what calls the door, and its return is what went
-    // on the row, so the seam below reads the row BEFORE anything else can speak over it.
+    // Read as the press printed it: §2 lets a later line (the clock repaint) take the status row.
     let before = status_text(&window);
     play.emit_by_name::<()>("clicked", &[]);
     let said = status_text(&window);
@@ -253,8 +216,7 @@ fn check_play_takes_the_preview_back(app: &adw::Application) {
         "and the click put its own sentence on the row"
     );
     assert!(
-        // F2.2 S2: the switch also starts the cut from the line, and this fixture's footage is not on disk,
-        // so the start fails and its §05-cut#8 sentence is the one the press leaves.
+        // F2.2 S2: the switch starts the cut too, and this footage is not on disk, so §05-cut#8's sentence stays.
         said.contains("no longer watched")
             || said.contains("plays the cut")
             || said == naivepost::preview::playback_status("Cut"),
@@ -263,11 +225,7 @@ fn check_play_takes_the_preview_back(app: &adw::Application) {
     window.close();
 }
 
-/// S3: watching a row moves the PREVIEW, not only the outline and the sentence. The panel's frame is asked
-/// for by `cut_picture::refresh`, which picks the watched row's recording and converts the line's session
-/// second into a second of THAT FILE (`§B`'s `at(t)`), so the ask is what proves the picture followed the
-/// click. Read through `preview_asked_for_test`, because a frame on disk would need Prepare's extraction — the ask
-/// is the observable half that exists in a headless container.
+/// S3: a watch moves the preview: `cut_picture::refresh` asks for that row's file at the line's second in it.
 fn check_a_row_watch_moves_the_preview_frame(app: &adw::Application) {
     let window = cut_window(app);
     ui::set_held_clip(None);
@@ -291,11 +249,7 @@ fn check_a_row_watch_moves_the_preview_frame(app: &adw::Application) {
         watched.0, unwatched.0,
         "the panel asks a DIFFERENT camera now: {watched:?}"
     );
-    // The second camera runs from 20 s of the session clock, so the same 25 s line is 5 s into ITS file;
-    // asking the first row's file again would show a frame from the wrong part of the tape.
-    // The second row's tape carries the hand correction (**2**'s "−19.00 s", `cut.shift["cam1"] = -19.0`),
-    // so its FILE second is the line's session second MINUS that shift: 25 s on the clock is −14 s into
-    // cam1's own file, which is exactly why a watch cannot ask every recording for the same number.
+    // Camera 2 runs from 20 s with a −19 s shift, so 25 s on the clock asks −14 s into its own file.
     assert!(
         (watched.1 - (-14.0)).abs() < 0.001,
         "and it converts the line's second through the watched recording's own start and shift: {watched:?}"
@@ -334,8 +288,7 @@ fn window_round() {
     });
 }
 
-/// §05-cut §1's per-row sound switch through the widget: OFF silences every kept scene shown from that row
-/// (`Seg::mute`), says so, and one ↶ brings it back.
+/// §05-cut §1's per-row sound switch: OFF mutes every scene shown from that row, says so, and one ↶ undoes it.
 fn check_the_row_switch_speaks_for_the_whole_row(app: &adw::Application) {
     let window = cut_window(app);
     ui::reopen_history_on(&seeded_cut());
@@ -374,9 +327,7 @@ fn check_the_row_switch_speaks_for_the_whole_row(app: &adw::Application) {
 
 #[test]
 fn f2_10_wire_the_camera_row_widgets_reach_the_rules_through_real_clicks() {
-    // Pin cwd to our own temp root before anything builds: the press resolves the project through
-    // `startup::session_dir(current_dir())`, and leaving cwd at `rust/` writes a stray
-    // `rust/session.naivepost/` into the repo.
+    // Pin cwd before anything builds: the press resolves the project from the working directory.
     let root = std::env::temp_dir().join(format!("np-camrows-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");

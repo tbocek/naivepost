@@ -9,8 +9,6 @@ mod align_clip_max;
 mod align_cut_seek;
 mod align_sound_pad;
 mod align_spoken_numbers;
-/// §1's page-fitting rule (all of it on screen at 1280×900, nothing clipped, a spilling column scrolls
-/// inside itself) stated once and measured on all five pages.
 mod all_pages_fit;
 mod anchor_overlap_claim;
 mod aspect_choice_widgets;
@@ -135,8 +133,6 @@ mod f0_12_where_it_runs_the_copy_returns_with_the_run_open;
 mod f0_13_every_test_button_live;
 mod f0_13_health_line;
 mod f0_14_profile_carried_in_the_project;
-/// F0.7's one door (the next ▶) — the widget paths that
-/// demand a derivation; what a derivation set is said in the log, since F0.7 has no form.
 mod f0_14_profiles;
 mod f0_14_profiles_cut_stutters_option;
 mod f0_14_profiles_dialog_every_press;
@@ -690,8 +686,7 @@ mod wire;
 mod word_pad_room;
 mod zoom_drag_widgets;
 
-// Helpers shared by several test files: `pub(crate) mod`, so the runner (which runs every `mod <name>;`
-// line as a test file of its own) does not start a process for them.
+// Helpers shared by several test files: `pub(crate) mod`, so the runner does not start a process for them.
 pub(crate) mod _f2_14_press_fixture;
 pub(crate) mod _sec_12_walk_back_fixture;
 pub(crate) mod captions_wire_harness;

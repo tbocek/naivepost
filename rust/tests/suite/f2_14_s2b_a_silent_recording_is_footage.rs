@@ -1,7 +1,5 @@
-//! Review Cut logic #7: the model cut's footage is every filmed run, spoken in or not. A recording nobody spoke in (a
-//! demo, a slide shown in silence) is footage a segment may sit on: not a gap, and its end is the footage's end
-//! (first rewrite: only the runs with words were footage, so such a recording was "no footage" to the gaps, the end
-//! and every refusal that names them).
+//! F2.14 §S2b: the model cut's footage is every filmed run, spoken in or not: a recording nobody spoke in is footage a
+//! segment may sit on, not a gap, and its end is the footage's end.
 
 use naivepost::cut_suggest_words_run::Inputs;
 use naivepost::suggest::SpokenRun;

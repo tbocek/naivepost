@@ -1,15 +1,10 @@
-//! §05-cut#2-model-summary-full-schema-in-01-project-and-filesmd-3 — undo snapshots, their depth, and the base.
-//!
-//! What a snapshot holds, what it must not hold, how long the stack gets and where Revert goes: §2's
-//! one sentence about the history, held by [`naivepost::cut::History`] so that F2.13's buttons have a
-//! rule to forward to rather than a rule of their own (spec/00-principles.md §5).
+//! §05-cut#2 model summary: undo snapshots, their depth and the base, held by [`naivepost::cut::History`].
 
 use std::collections::BTreeMap;
 
 use naivepost::cut::{self as cut, Cut, Fx, History, Seg, Snapshot};
 
-/// A cut with one of every editable thing in it, plus a fold: the view that must not travel with a
-/// snapshot (§B: folds are "a view, not an edit").
+/// One of every editable thing, plus a fold: the view that must not travel with a snapshot (§B).
 fn full_cut(segs: usize) -> Cut {
     Cut {
         segs: (0..segs)
@@ -52,7 +47,7 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s6_a_snaps
     assert_eq!(target.nrows, 2, "nrows");
     assert_eq!(target.placed, source.placed, "the clips' placement");
 
-    // The view is not part of a snapshot: undoing an Add must not unfold the page.
+    // Undoing an Add must not unfold the page.
     assert!(
         target.folds.is_empty(),
         "the view came from the target, not the snapshot"
@@ -63,7 +58,6 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s6_a_snaps
         "and the source kept its fold to draw from"
     );
 
-    // A cut that was already folded stays folded across a restore.
     let mut watching = Cut {
         folds: vec![[44.0, 50.0]],
         ..Default::default()
@@ -112,30 +106,23 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s7_undo_wa
     );
     assert_eq!(back_two.segs.len(), 1);
 
-    // Redo walks forward again while the branch is intact.
     assert!(history.can_redo());
     assert_eq!(
         history.redo().expect("the edit just undone"),
         Snapshot::of(&two)
     );
 
-    // A new edit here kills that branch: redoing into a past the person left behind would re-apply
-    // something they undid, and nothing would say so.
+    // A new edit kills the redo branch, which would re-apply something undone.
     let other = full_cut(9);
     history.push(&other);
     assert!(!history.can_redo(), "the redo branch is gone");
-    // `push` records what was handed it and leaves it on screen, so the state before this edit — which
-    // is what an undo now returns — is `two`: the edit that was on screen when it was pushed. What the
-    // new edit did kill is the redo branch, asserted just above; had `three` survived there, a redo
-    // would have re-applied it after an edit that already replaced it.
+    // The undo now returns `two`, the state on screen when the new edit was pushed.
     assert_eq!(
         history.undo().expect("back to what was on screen"),
         Snapshot::of(&two)
     );
     assert_eq!(history.undo().expect("and one further"), Snapshot::of(&one));
 
-    // And at the bottom there is simply nothing to undo: the stack still holds [opened, one], so one
-    // more walk back reaches what the page opened with and the next ask is refused.
     assert_eq!(
         history.undo().expect("back to what the page opened with"),
         Snapshot::of(&opened)
@@ -159,8 +146,7 @@ fn sec_05_cut_2_model_summary_full_schema_in_01_project_and_filesmd_3_s8_fifty_s
         history.depth()
     );
 
-    // The oldest states are unreachable: exactly UNDO_DEPTH undos and there is nothing left to undo,
-    // which it could only be true of if the stack had dropped the first ten.
+    // Exactly UNDO_DEPTH undos, then nothing: the first ten were dropped.
     for _ in 0..cut::UNDO_DEPTH {
         assert!(history.undo().is_some(), "walk {} back", cut::UNDO_DEPTH);
     }

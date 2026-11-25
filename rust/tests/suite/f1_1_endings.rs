@@ -1,13 +1,5 @@
-//! F1.1 §S7 and §S8 — how a ▶ Prepare press ENDS (spec/04-prepare.md §F1.1 S7/S8).
-//!
-//! §S7 gives the three endings their exact words and §S8 says what the window does after them: refresh
-//! the page, the gates and the Cut page, and hand the audio unload over. The rules live in
-//! [`naivepost::prepare_run`] (`Ending`, `ending_of`, `ending_lines`, `ending_status`) and the window
-//! half in [`naivepost::ui::prepare_guard`] — so each case here asks the same question the person at the
-//! screen asks: what the log says, what the status row ends with, and how far the bar got.
-//!
-//! No case here writes a fake sentence: every expected string is either quoted from §S7 or read back
-//! from the door that produced it, which is what makes a wording change fail here rather than silently.
+//! F1.1 §S7/§S8 (spec/04-prepare.md) — how a ▶ Prepare press ends: the log, the status row, the bar, the refresh.
+//! Every expected string is quoted from §S7 or read back from the door that produced it.
 
 use std::fs;
 use std::path::PathBuf;
@@ -22,10 +14,7 @@ use naivepost::ui;
 use crate::common;
 use common::{fixture_dir, status_text};
 
-/// A scratch project folder with `prepare/` filled by `files`, each path relative to the project root.
-/// The files are real because §S7's count is a count OF DISK, taken through the same door the Outputs
-/// row uses (`prepare::outputs_count`) — an invented number here would pass against a rule that counts
-/// something else.
+/// Files are real: §S7's count is taken off disk through `prepare::outputs_count`, as the Outputs row's is.
 fn planted(tag: &str, files: &[&str]) -> (PathBuf, Tree) {
     let root = std::env::temp_dir().join(format!("naivepost-f11-s7-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -57,8 +46,6 @@ fn project() -> Project {
     }
 }
 
-/// §S7: the log names the three folders and the status counts what is on disk — the same number the
-/// Outputs row shows, because `ending_of` takes it from `prepare::outputs_count`.
 #[test]
 fn f1_1_s7_a_finished_run_says_prepared_with_the_file_count() {
     common::pin_private_cwd();
@@ -80,7 +67,6 @@ fn f1_1_s7_a_finished_run_says_prepared_with_the_file_count() {
         "five files under prepare/"
     );
 
-    // The log: §S7's ">>> prepare wrote:" plus one line per folder. Three folders, four lines.
     let lines = prepare_run::ending_lines(&ending);
     assert_eq!(
         lines,
@@ -92,7 +78,6 @@ fn f1_1_s7_a_finished_run_says_prepared_with_the_file_count() {
         ],
         "the three folders §S7 names, verbatim"
     );
-    // The status: the count, in the same sentence `finished_status` writes.
     assert_eq!(
         prepare_run::ending_status(&ending),
         "prepared \u{2014} 5 files",
@@ -106,8 +91,7 @@ fn f1_1_s7_a_finished_run_says_prepared_with_the_file_count() {
     );
 }
 
-/// §S7: a run that counted nothing still finishes. `prepared — 0 files` is the honest sentence, and
-/// the log is unchanged: what the run wrote does not depend on how much it wrote.
+/// The log is unchanged: what the run wrote does not depend on how much it wrote.
 #[test]
 fn f1_1_s7_a_finished_run_with_nothing_on_disk_says_zero() {
     common::pin_private_cwd();
@@ -120,8 +104,7 @@ fn f1_1_s7_a_finished_run_with_nothing_on_disk_says_zero() {
     );
 }
 
-/// §S7: ⏹ is neither a failure nor a success. The status says the finished work is kept, and the log
-/// gets no new line: `run_stages::say_outcome` already wrote where the walk stopped.
+/// The log gets no new line: `run_stages::say_outcome` already wrote where the walk stopped.
 #[test]
 fn f1_1_s7_a_stopped_run_says_finished_work_is_kept() {
     common::pin_private_cwd();
@@ -143,8 +126,6 @@ fn f1_1_s7_a_stopped_run_says_finished_work_is_kept() {
     );
 }
 
-/// §S7: a failed run names its reason in the log and points at the log on the status row. The reason
-/// is the walk's own (§Failure-is-specific), so the sentence is `failed_status`'s, not a new one.
 #[test]
 fn f1_1_s7_a_failed_run_names_the_reason_and_points_at_the_log() {
     common::pin_private_cwd();
@@ -170,7 +151,6 @@ fn f1_1_s7_a_failed_run_names_the_reason_and_points_at_the_log() {
         prepare_run::ending_status(&ending),
         "prepare FAILED: audio.cpp went away mid-take"
     );
-    // And the reason the test insists on: a failure that names nothing still says where to look.
     let blank = Ending::Failed {
         reason: "  ".to_string(),
     };
@@ -181,15 +161,7 @@ fn f1_1_s7_a_failed_run_names_the_reason_and_points_at_the_log() {
     );
 }
 
-// ---- the window half: §S7 on screen, §S8's refresh ---------------------------------------------
-
-/// One application, one window, then the three endings driven through the window's own doors.
-///
-/// `drive_page` runs inside the ▶ handler, so a test cannot hand it a Drive; what it CAN do is call
-/// the door the handler calls, with each of the three outcomes — which is how the bar's fraction, the
-/// status row and the log are all reached for real.
-/// One application for this binary: `g_application_run` refuses a second claimant of the default main
-/// context, so every window case below runs inside ONE `activate`, in order.
+/// `g_application_run` runs once per process, so every window case runs inside one `activate`, in order.
 fn window_round() {
     common::one_app_round(|app| {
         check_finished_run_on_screen(app);
@@ -205,8 +177,7 @@ static RAN_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 static RAN_STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_UNLOAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// §S7 + §S8 on the real window: the ending's lines reach the log, its sentence ends the status row,
-/// the bar finishes at 1, and the Outputs readout has moved to the count the run wrote.
+/// The bar finishes at 1 and the Outputs readout moves to the count the run wrote.
 fn check_finished_run_on_screen(app: &adw::Application) {
     let (root, tree) = planted(
         "window-done",
@@ -221,8 +192,6 @@ fn check_finished_run_on_screen(app: &adw::Application) {
     window.set_default_size(1400, 900);
     window.present();
     common::settle();
-    // The window's own folder for this ending: the door takes the tree it counts from, so the number
-    // below and the readout are about ONE folder.
     naivepost::ui::prepare_guard::say_ending_in_for_test(
         &Drive::Done { ran: 4 },
         &window,
@@ -248,10 +217,7 @@ fn check_finished_run_on_screen(app: &adw::Application) {
         1.0,
         "§S7: a finished run leaves the bar at 1"
     );
-    // §S8: the readout the run was supposed to refresh shows the new count, not the launch's. The row is
-    // `Shell::outputs`' (§04 #1 badge 7), which carries §6's "N files, size" after §1's label, so what is
-    // pinned here is the NUMBER and that it moved with the run — the sentence shape belongs to the shell's
-    // test.
+    // §S8: the readout shows the new count, not the launch's; the sentence shape belongs to the shell's test.
     crate::common::settle_workers();
     let readout = ui::outputs_sentence(&window).expect("the shell carries the Outputs readout");
     let body = readout
@@ -275,8 +241,7 @@ fn check_finished_run_on_screen(app: &adw::Application) {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// §S7 through the window: a stopped run's sentence lands on the row and leaves the bar short of 1 —
-/// only a finished run is allowed to fill it.
+/// Only a finished run fills the bar.
 fn check_stopped_run_on_screen(app: &adw::Application) {
     let (root, tree) = planted("window-stopped", &["prepare/inputs/lecture/meta.env"]);
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -313,8 +278,7 @@ fn f1_1_s7_the_endings_reach_the_status_row_and_the_log() {
     assert!(RAN_STOPPED.load(std::sync::atomic::Ordering::SeqCst));
 }
 
-/// §S8's second half, on the real window: closing the run hands the audio unload over to the audio.cpp the
-/// settings name (§S4, which §S8 reuses).
+/// §S8: closing the run hands the audio unload to the audio.cpp the settings name (§S4).
 fn check_the_close_hands_the_unload_over(app: &adw::Application) {
     unsafe {
         std::env::remove_var("AUDIOCPP_SERVER");
@@ -345,7 +309,6 @@ fn check_the_close_hands_the_unload_over(app: &adw::Application) {
     let status = ui::find_status(window.upcast_ref()).expect("the shell has a status line");
     let progress = ui::progress_bar(&window).expect("the window carries a progress bar");
     let log = ui::log_expander(&window).expect("the window carries the log expander");
-    // The view is the shell's own log door (`close_step_run` repaints exactly that text view).
     let view: gtk4::TextView = ui::log_view(&window).expect("the log expander holds its text view");
     naivepost::ui::run_close::close_step_run(&bar, &queue, &status, &progress, &log, &view);
     // The unload is off-thread by design (20 s ceiling, never fails the run), so it is waited for.

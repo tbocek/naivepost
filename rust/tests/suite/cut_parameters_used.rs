@@ -1,9 +1,5 @@
-// §05-cut#6-parameters-used — spec/05-cut.md §6, checked against crate::common::params::cut().
-//
-// §6 is a list of ids, not of numbers, so what these tests pin is that the two cannot drift: every id §6 names
-// either has a row built from the constant its rule reads, or is absent because no rule in this tree reads it
-// yet — and the second case is asserted too, so a number appearing with nothing behind it is caught here rather
-// than shipping.
+// §05-cut#6-parameters-used — §6's ids checked against crate::common::params::cut(): each has a row built from the
+// constant its rule reads, or is asserted absent because no rule reads it yet.
 
 use crate::common::params;
 use naivepost::cut;
@@ -11,17 +7,14 @@ use naivepost::tools::cutpass;
 use naivepost::ui::cut_colours;
 use naivepost::wave;
 
-/// §6's rows, in §6's order.
 fn rows() -> Vec<params::Param> {
     params::cut()
 }
 
-/// The list as ids only.
 fn ids() -> Vec<String> {
     rows().into_iter().map(|row| row.id.to_string()).collect()
 }
 
-/// One row by its §6 id.
 fn row(id: &str) -> params::Param {
     rows()
         .into_iter()
@@ -29,8 +22,7 @@ fn row(id: &str) -> params::Param {
         .unwrap_or_else(|| panic!("{id} is in §6's list and so must be catalogued"))
 }
 
-/// A number §6 writes with a decimal point (`1.0`, `5.0`) compared as a number: `params::num` trims the trailing
-/// zero, so comparing strings would pin a spelling neither side chose.
+/// `params::num` trims the trailing zero, so comparing strings would pin a spelling neither side chose.
 fn number(id: &str) -> f64 {
     row(id)
         .spelled
@@ -38,11 +30,7 @@ fn number(id: &str) -> f64 {
         .unwrap_or_else(|_| panic!("{id} spells a number"))
 }
 
-// --- S1: what bounds an edit -----------------------------------------------------------------------------
-
-/// §05-cut#6-parameters-used — `minSceneSeconds (1.0), minPieceSeconds (0.04), snapToleranceSeconds (5.0) …
-/// reviewPadSeconds (10)`: the four bounds a hand meets on the band, each holding §6's value and naming the
-/// constant that holds it.
+/// The four bounds a hand meets on the band, each holding §6's value and naming its constant.
 #[test]
 fn sec_05_cut_6_parameters_used_s1_what_bounds_an_edit_is_catalogued_with_its_value() {
     assert_eq!(number("P.policy.minSceneSeconds"), 1.0);
@@ -50,7 +38,6 @@ fn sec_05_cut_6_parameters_used_s1_what_bounds_an_edit_is_catalogued_with_its_va
     assert_eq!(number("P.policy.snapToleranceSeconds"), 5.0);
     assert_eq!(number("P.policy.reviewPadSeconds"), 10.0);
 
-    // A row that names no constant is a row nobody can follow back to its rule.
     assert_eq!(
         row("P.policy.minSceneSeconds").from,
         "cut_select::MIN_SCENE_SECONDS"
@@ -65,16 +52,11 @@ fn sec_05_cut_6_parameters_used_s1_what_bounds_an_edit_is_catalogued_with_its_va
         "cut_review::REVIEW_PAD_SECONDS"
     );
 
-    // §6's `targetLengthSeconds (0 = none)` in §10's own spelling — the default is not a very short video.
+    // §6's `targetLengthSeconds (0 = none)` in §10's own spelling.
     assert_eq!(row("P.policy.targetLengthSeconds").spelled, "0 (none)");
 }
 
-// --- S2: what the target arithmetic computes on -----------------------------------------------------------
-
-/// §05-cut#6-parameters-used — `suggestMinSegments/maxSegments formulas, footageWindow factors`: three rows with
-/// no single number to spell, so they carry §10's formula text and name the function that computes it. The
-/// values computed are checked against those functions, which is what keeps a formula row honest: a row quoting
-/// `⌊target/5⌋` beside a function doing `/3` would read fine and mean something else.
+/// Formula rows carry §10's text and name the function; the values are checked against those functions.
 #[test]
 fn sec_05_cut_6_parameters_used_s2_the_target_arithmetic_rows_spell_the_formulas() {
     assert_eq!(
@@ -103,7 +85,6 @@ fn sec_05_cut_6_parameters_used_s2_the_target_arithmetic_rows_spell_the_formulas
         "tools::cutpass::footage_window"
     );
 
-    // The formulas as the functions work them: a 30 s target is a format, a 120 s one is a wish.
     assert_eq!(cutpass::min_segments(30.0), 2);
     assert_eq!(cutpass::max_segments(30.0), 40);
     assert_eq!(cutpass::footage_window(30.0), (18.0, 144.0));
@@ -113,21 +94,19 @@ fn sec_05_cut_6_parameters_used_s2_the_target_arithmetic_rows_spell_the_formulas
         "the ceiling is × maxSpeedRate"
     );
 
-    // The factors and the ceiling the formulas are built from.
     assert_eq!(number("P.policy.shortTargetSeconds"), 60.0);
-    // P.policy.maxSpeedRate = 4: footage over the ceiling could not be squeezed into the target at any rate.
+    // P.policy.maxSpeedRate
     assert_eq!(cutpass::MAX_RATE, 4.0);
     assert_eq!(number("P.policy.maxSpeedRate"), cutpass::MAX_RATE);
 
-    // P.policy.targetLengthSeconds = 0 (none): no target collapses the window rather than aiming at nothing.
+    // P.policy.targetLengthSeconds = 0 (none): no target collapses the window.
     assert_eq!(cutpass::footage_window(0.0), (0.0, 0.0));
 
-    // The dead-air pair and the seam bound, read by suggest's S2a/S3 walk-back from src/suggest.rs.
     assert_eq!(number("P.policy.deadAirMaxSeconds"), 8.0);
     assert_eq!(number("P.policy.deadAirKeepSeconds"), 0.5);
     assert_eq!(number("P.eng.seamMaxSeconds"), 1.5);
 
-    // P.policy.insertDefaultSeconds = 4: a card with no length of its own.
+    // P.policy.insertDefaultSeconds
     assert_eq!(naivepost::cut_insert::DEFAULT_SECONDS, 4.0);
     assert_eq!(
         number("P.policy.insertDefaultSeconds"),
@@ -135,11 +114,7 @@ fn sec_05_cut_6_parameters_used_s2_the_target_arithmetic_rows_spell_the_formulas
     );
 }
 
-// --- S3: what the preview does ----------------------------------------------------------------------------
-
-/// §05-cut#6-parameters-used — `P.preview: playTick 100 ms … card fps 8`. §6 heads these `P.preview` and §10 has
-/// no such family (they are `spec/inventory/cut.md` §D's numbers), so the rows take a bare prefix exactly as
-/// `machine.jpegQuality` does rather than inventing ids §10 does not carry.
+/// §6 heads these `P.preview`, which §10 has no family for (inventory/cut.md §D), so the rows take a bare prefix.
 #[test]
 fn sec_05_cut_6_parameters_used_s3_the_preview_numbers_are_catalogued_without_inventing_a_family() {
     assert_eq!(row("preview.playTickMs").spelled, "100 ms");
@@ -157,19 +132,13 @@ fn sec_05_cut_6_parameters_used_s3_the_preview_numbers_are_catalogued_without_in
     );
 }
 
-// --- S4: the engineering group ------------------------------------------------------------------------------
-
-/// §05-cut#6-parameters-used — `Engineering: pixel reaches (6, 8, 10, 12 px), band heights, zoom limits, undo
-/// depth, waveform cache format`: what the page draws with, catalogued from the same constants its drawing reads.
 #[test]
 fn sec_05_cut_6_parameters_used_s4_the_engineering_group_is_the_constants_the_page_draws_with() {
-    // Three of §6's four pixel reaches: grab a border, snap to an edge, reach for the red line. The fourth (§I's
-    // 10 px hit radius) is named in s5 as absent — no rule in this tree owns it yet.
+    // Three of §6's four pixel reaches; the fourth (§I's 10 px hit radius) is absent, see s5.
     assert_eq!(number("layout.edgeGrabPx"), 6.0);
     assert_eq!(number("layout.snapPx"), 8.0);
     assert_eq!(number("layout.lineReachPx"), 12.0);
 
-    // Band heights, top to bottom.
     let bands: Vec<(String, f64)> = ["layout.rulerPx", "layout.selBandPx", "layout.effectRowPx"]
         .iter()
         .map(|id| (id.to_string(), number(id)))
@@ -183,13 +152,11 @@ fn sec_05_cut_6_parameters_used_s4_the_engineering_group_is_the_constants_the_pa
         ]
     );
 
-    // Zoom limits: where the page opens, how deep it goes, what one step of the wheel is.
     assert_eq!(number("layout.zoomAtOpen"), 4.0);
     assert_eq!(number("layout.zoomMaxPps"), 240.0);
     assert_eq!(number("layout.zoomStep"), 1.25);
 
-    // Undo depth, and the waveform cache's format — its magic, because a file not starting with these four bytes
-    // is decoded again rather than trusted, which is why it was renamed AWV2 → AWV3 → AWV4.
+    // The cache's magic: a file not starting with these four bytes is decoded again rather than trusted.
     assert_eq!(row("layout.undoDepth").spelled, "50");
     assert_eq!(row("layout.undoDepth").spelled, cut::UNDO_DEPTH.to_string());
     assert_eq!(row("layout.waveCacheMagic").spelled, "AWV4");
@@ -198,10 +165,7 @@ fn sec_05_cut_6_parameters_used_s4_the_engineering_group_is_the_constants_the_pa
         std::str::from_utf8(wave::MAGIC).unwrap()
     );
 
-    // §6's last engineering item is its colour list, and each row answers with the tuple the painter uses — so a
-    // row that drifted from `cut_colours`, or from what `spec/inventory/cut.md` §D names, shows up here as a
-    // number rather than as a wrong pixel. The kept tint is the one the inventory spells in full (RGBA(0.2,0.8,
-    // 0.3,0.3)), which pins both halves of it: the ink and the alpha it is laid down at.
+    // §6's colour list: each row answers with the tuple the painter uses (inventory/cut.md §D).
     assert_eq!(row("cut.colour.keptTint").spelled, "0.2 0.8 0.3");
     assert_eq!(cut_colours::KEPT_TINT_ALPHA, 0.3);
     for (id, rgb) in [
@@ -227,16 +191,7 @@ fn sec_05_cut_6_parameters_used_s4_the_engineering_group_is_the_constants_the_pa
     }
 }
 
-// --- S5: what is deferred ------------------------------------------------------------------------------------
-
-/// §05-cut#6-parameters-used — what is still deferred, and the two that are NOT any more. A number nothing
-/// reads has no module to live in, which is the rule this catalogue exists to keep; each of the two below
-/// has a row built from the constant its rule reads — asserting that (with the value §6 states) is what keeps
-/// a row from being a decoration: `P.eng.talkPadSeconds` (0.2) by [`naivepost::suggest::hole_has_speech`],
-/// which decides whether a hole the model dropped had speech in it; and `preview.thumbBatch` (6) by the band's
-/// own frame window. (`preview.rateSeekGapMs` is gone: the built-in player takes each speed change at once.) (`deadAirMaxSeconds`, `deadAirKeepSeconds` and `seamMaxSeconds` left the deferred list when F2.14
-/// wrote the walk-back that reads them; §10's colour list left it when `ui::cut_colours` gave every tint a
-/// constant the painter reads, so they are catalogued under `cut.colour.*`.)
+/// What is still deferred, and `P.eng.talkPadSeconds` / `preview.thumbBatch`, which now have rows.
 #[test]
 fn sec_05_cut_6_parameters_used_s5_what_is_deferred_is_absent_and_said_so() {
     let listed = ids();
@@ -256,9 +211,7 @@ fn sec_05_cut_6_parameters_used_s5_what_is_deferred_is_absent_and_said_so() {
         !listed.iter().any(|id| id.contains("hit")),
         "no rule owns the 10 px hit radius"
     );
-    // Its colours DO have rows now, because `ui::cut_colours` holds each one and the painters read it: §10 lists
-    // them among the timeline's engineering values, so a tuning pass can move a tint from one place. Every colour
-    // row must name the constant it came from, not merely repeat a tuple nobody consults.
+    // Every colour row names the `ui::cut_colours` constant the painters read.
     let colours: Vec<String> = listed
         .iter()
         .filter(|id| id.starts_with("cut.colour."))
@@ -281,10 +234,7 @@ fn sec_05_cut_6_parameters_used_s5_what_is_deferred_is_absent_and_said_so() {
     }
 }
 
-// --- S6: housekeeping ------------------------------------------------------------------------------------------
-
-/// §05-cut#6-parameters-used — the list's own shape: no id twice (one row, one home), every row naming where its
-/// value lives, and each prefix answering to the family §10 files it under.
+/// No id twice, every row naming where its value lives, and each prefix answering to §10's family.
 #[test]
 fn sec_05_cut_6_parameters_used_s6_every_row_names_where_its_value_lives() {
     let listed = ids();
@@ -306,7 +256,7 @@ fn sec_05_cut_6_parameters_used_s6_every_row_names_where_its_value_lives() {
         assert!(!param.spelled.is_empty(), "{} spells nothing", param.id);
     }
 
-    // Families by prefix — including that §6's preview and layout rows claim no `P.` prefix they have not earned.
+    // §6's preview and layout rows claim no `P.` prefix.
     assert_eq!(
         params::family("P.policy.minSceneSeconds"),
         params::Family::Policy
@@ -319,8 +269,7 @@ fn sec_05_cut_6_parameters_used_s6_every_row_names_where_its_value_lives() {
     assert_eq!(params::family("preview.playTickMs"), params::Family::Other);
     assert_eq!(params::family("layout.undoDepth"), params::Family::Other);
 
-    // §6's own order is kept: the edit bounds come first, the cache format ends the engineering group, and only
-    // §6's colours follow it (they are the last thing §6's sentence lists).
+    // §6's own order: the edit bounds first, the cache format ending the engineering group, then the colours.
     assert_eq!(listed.first().unwrap(), "P.policy.minSceneSeconds");
     assert_eq!(
         listed.last().unwrap(),
@@ -328,7 +277,6 @@ fn sec_05_cut_6_parameters_used_s6_every_row_names_where_its_value_lives() {
         "the colour rows go last, after the engineering group"
     );
     let at = |id: &str| listed.iter().position(|row| row == id).unwrap();
-    // §6's groups in order: the bounds it starts with, then the target arithmetic, then preview, then drawing.
     assert!(at("P.policy.reviewPadSeconds") < at("P.machine.footageWindow"));
     assert!(at("preview.playTickMs") < at("layout.edgeGrabPx"));
     assert!(at("layout.edgeGrabPx") < at("layout.waveCacheMagic"));

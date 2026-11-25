@@ -1,5 +1,5 @@
 //! §05 F2.7: ＋ Add's silence snap reads the sound of the recording the band stands over on its row, not the nth
-//! footage source. First rewrite: row 0 always read the first source, whatever take the band was on.
+//! footage source.
 
 use naivepost::cut_wave_edges::lane_for_band;
 use naivepost::timeline::Recording;

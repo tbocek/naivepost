@@ -1,10 +1,5 @@
-//! F5.7 "Where it runs" (spec/08-produce.md): a page press that asks a model walks on a worker. The press
-//! comes back at once with its button greyed (its busy face), a second press while it walks is ignored, and
-//! the model's answer lands on the status line when the walk does (§03-shell §1). The first rewrite waited
-//! for the model inside the click.
-//!
-//! The model is a loopback fake the settings name, slow on purpose: a press that waited for it inline could
-//! not come back in time.
+//! F5.7 "Where it runs": a page press that asks a model walks on a worker: it comes back at once greyed, a second
+//! press while it walks is ignored, and the answer lands on the status line (§03-shell §1). The fake model is slow.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -27,10 +22,8 @@ const MODEL: &str = "f57-where-model";
 const THREE_ANSWERS: &str = "TITLE: a title from the model\nTHUMBNAIL: an instruction from the \
 model\nThe model also wrote this paragraph about the video.";
 
-/// How long the fake model takes to answer: long beside a press's own work.
 const SLOW: Duration = Duration::from_millis(1500);
 
-/// How long the press may take to come back.
 const PRESS_LIMIT: Duration = Duration::from_millis(600);
 
 /// A loopback chat server that answers every request with [`THREE_ANSWERS`] after [`SLOW`].
@@ -47,8 +40,7 @@ fn dead_address() -> String {
     "http://127.0.0.1:1".to_string()
 }
 
-/// Pin cwd into a folder of our own, point the settings at `server`, and lay down the plain picture a
-/// re-word prints onto.
+/// Pin cwd into a folder of our own, point the settings at `server`, and lay down the picture a re-word prints on.
 fn scenario(server: &str) -> Tree {
     let root = common::temp_dir_created("f57-where");
     std::env::set_current_dir(&root).expect("cwd pinned to the scenario");

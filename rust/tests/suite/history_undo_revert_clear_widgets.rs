@@ -1,15 +1,5 @@
-// F2.13 (Undo, Redo, Revert, Clear) — THE WIRE. The rules and the four sentences live in
-// `naivepost::cut` and are proven by tests/suite/history_flow_rules.rs; this file proves the Cut page's real
-// buttons reach them. Every check fires a named widget the way GTK does (`emit_by_name("clicked")`) or a
-// key through the window's own controller, then asserts the SAME state the logic test asserts — segment
-// counts, lane/shift/row survival, the exact message string — never a painted pixel.
-//
-// The point of the file: no check calls `ui::note_edit`. Each one makes a REAL edit (＋ Add, ✗ Clear) and
-// expects Undo/Redo/Revert to light up because the app recorded it, which is what was missing before.
-//
-// One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared
-// state (this window's cut slot, its history and the status line), so they run once in sequence and
-// report through flags the test asserts on at the end.
+// F2.13 Undo, Redo, Revert and Clear reached through the Cut page's real buttons and keys, each after a real edit.
+// One app, one `#[test]`: the checks share process state (cut slot, history, status line), so they run in sequence.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,9 +24,7 @@ static RAN_REVERT: AtomicBool = AtomicBool::new(false);
 static RAN_CLEAR: AtomicBool = AtomicBool::new(false);
 static RAN_KEYS: AtomicBool = AtomicBool::new(false);
 
-/// A footage scene on camera 0.
-/// Build a window sitting on the Cut tab with the given tape and cut, dropping the previous check's
-/// window first.
+/// A window on the Cut tab with the given tape and cut, dropping the previous check's window first.
 fn cut_page(app: &adw::Application, tape: &[Recording], seeded: &Cut) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -52,13 +40,9 @@ fn cut_page(app: &adw::Application, tape: &[Recording], seeded: &Cut) -> adw::Ap
         .emit_clicked();
     assert_eq!(ui::state(&window).page, Page::Cut);
     ui::set_session_recordings(tape);
-    // Re-open the history on THIS cut before publishing it. `cut_history` opens lazily against whatever
-    // is newest at the time, so seeding first would have opened the base on the previous check's cut and
-    // left Revert live on a page that has changed nothing. This is the same order `build_window` uses:
-    // open the history on what the page opens with, then show it (§2).
+    // Re-open the history on this cut before seeding: seeding first opens the base on the previous cut (§2).
     ui::reopen_history_on(seeded);
     ui::seed_review_cut(seeded);
-    // Nothing left over from the previous check that would answer S1/S2 where this one wants "no".
     ui::set_held_clip(None);
     ui::clear_selection(&window);
     settle();
@@ -80,14 +64,12 @@ fn seed_band(window: &adw::ApplicationWindow, from: f64, to: f64) {
     settle();
 }
 
-/// S1: a real ＋ Add lights Undo with no help from the test, and a real ↶ says what is left.
 fn f2_13_s1_a_real_add_makes_undo_live_and_a_real_undo_says_what_is_left(app: &adw::Application) {
     let seeded = Cut {
         segs: vec![clip(0.0, 30.0)],
         ..Default::default()
     };
     let window = cut_page(app, &tape(), &seeded);
-    // At rest nothing is undoable, redoable, revertible or clearable.
     for name in [
         "undo-button",
         "redo-button",
@@ -100,7 +82,6 @@ fn f2_13_s1_a_real_add_makes_undo_live_and_a_real_undo_says_what_is_left(app: &a
         );
     }
 
-    // A real edit through the real verb button.
     seed_band(&window, 40.0, 50.0);
     click(&window, "add-button");
     let after_add = ui::review_cut_segs();
@@ -114,7 +95,6 @@ fn f2_13_s1_a_real_add_makes_undo_live_and_a_real_undo_says_what_is_left(app: &a
         "Undo lit because the APP recorded the edit -- the test pushed nothing"
     );
 
-    // And a real Undo walks back to the seeded state, printing the S1 sentence.
     click(&window, "undo-button");
     let back = ui::review_cut_segs();
     assert_eq!(back.len(), 1, "back to the one scene the page opened with");
@@ -131,7 +111,6 @@ fn f2_13_s1_a_real_add_makes_undo_live_and_a_real_undo_says_what_is_left(app: &a
     window.close();
 }
 
-/// S1: ↷ Redo puts the added scene back and shares the same walk sentence.
 fn f2_13_s1_redo_puts_it_back(app: &adw::Application) {
     let seeded = Cut {
         segs: vec![clip(0.0, 30.0)],
@@ -158,7 +137,6 @@ fn f2_13_s1_redo_puts_it_back(app: &adw::Application) {
     window.close();
 }
 
-/// S2: Revert refuses while nothing changed since the base, then goes back to the base, then refuses again.
 fn f2_13_s2_revert_refuses_then_returns_to_the_base(app: &adw::Application) {
     let seeded = Cut {
         segs: vec![clip(0.0, 30.0)],
@@ -177,7 +155,6 @@ fn f2_13_s2_revert_refuses_then_returns_to_the_base(app: &adw::Application) {
     );
     assert_eq!(ui::review_cut_segs_count(), 1, "and the cut is untouched");
 
-    // A real edit, then the real Revert button.
     seed_band(&window, 60.0, 70.0);
     click(&window, "add-button");
     let edited = ui::review_cut_segs_count();
@@ -211,13 +188,8 @@ fn f2_13_s2_revert_refuses_then_returns_to_the_base(app: &adw::Application) {
     window.close();
 }
 
-/// S3: ✗ Clear takes every scene and every effect off in one step and leaves shift, rows and the
-/// row-count floor exactly where they were.
 fn f2_13_s3_clear_takes_scenes_and_effects_and_keeps_the_recordings(app: &adw::Application) {
-    // DECISION (spec silent): a cut that arrives from OUTSIDE — a suggestion, or a project reopened with
-    // one saved — is not "an edit of this session", so it does not light Revert or Clear. Those two ask
-    // whether *this page* has work to lose; the way to have three scenes on the page as your own work is
-    // to keep them with ＋ Add, which is what the check below does before clearing.
+    // Spec silent: a cut handed in from outside lights neither Revert nor Clear, so the scenes are kept with ＋ Add.
     let seeded = Cut {
         segs: vec![clip(0.0, 20.0)],
         ..Default::default()
@@ -238,8 +210,7 @@ fn f2_13_s3_clear_takes_scenes_and_effects_and_keeps_the_recordings(app: &adw::A
     with_fx.shift.insert("cam2".to_string(), -1.25);
     with_fx.rows.insert("cam2".to_string(), 1);
     with_fx.nrows = 2;
-    // Hand-laid, not handed in from outside: seed the state, then say it is an edit, the way a door that
-    // changed one of the seven things does through `record_edit`.
+    // Hand-laid, not handed in: record it as an edit, as a door that changed one of the seven things does.
     ui::record_edit(&window, &with_fx);
     settle();
 
@@ -278,7 +249,6 @@ fn f2_13_s3_clear_takes_scenes_and_effects_and_keeps_the_recordings(app: &adw::A
         "S3's sentence, verbatim"
     );
 
-    // With nothing left, Clear refuses with the timeline's own reason.
     assert_eq!(
         ui::press_clear_cut(&window),
         cut::NOTHING_TO_CLEAR,
@@ -287,7 +257,6 @@ fn f2_13_s3_clear_takes_scenes_and_effects_and_keeps_the_recordings(app: &adw::A
     window.close();
 }
 
-/// S4/the chord: Ctrl+Z reaches the same rule the button does, so the keyboard and the toolbar cannot drift.
 fn f2_13_s4_the_keyboard_reaches_the_same_rules(app: &adw::Application) {
     let seeded = Cut {
         segs: vec![clip(0.0, 30.0)],
@@ -299,7 +268,6 @@ fn f2_13_s4_the_keyboard_reaches_the_same_rules(app: &adw::Application) {
     let added = ui::review_cut_segs_count();
 
     let controller = ui::history_key_controller().expect("the page has a history key controller");
-    // Ctrl+Z: the same undo the button performs.
     let _ = controller.emit_by_name::<bool>(
         "key-pressed",
         &[
@@ -320,7 +288,6 @@ fn f2_13_s4_the_keyboard_reaches_the_same_rules(app: &adw::Application) {
         "and printed the same sentence"
     );
 
-    // Ctrl+Shift+Z puts it back through the same pair of rules.
     let _ = controller.emit_by_name::<bool>(
         "key-pressed",
         &[
@@ -358,9 +325,7 @@ fn window_round() {
 
 #[test]
 fn f2_13_wire_undo_redo_revert_and_clear_reach_the_rules_through_real_widgets() {
-    // Pin cwd to our own temp root BEFORE anything builds: the presses resolve the project through
-    // `startup::session_dir(current_dir())`, and leaving it at rust/ writes a stray
-    // `rust/session.naivepost/` into the repo.
+    // Pin cwd to a temp root before anything builds, or the presses write `rust/session.naivepost/` into the repo.
     let root = std::env::temp_dir().join(format!("np-history-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");

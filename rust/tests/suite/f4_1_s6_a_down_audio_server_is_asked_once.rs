@@ -1,6 +1,5 @@
-//! F4.1 S6 / §09 §2 S8: the speaking pass stops asking an audio.cpp no request reached: the first line says the
-//! server is down, the lines after it are not dialled, and one line says how many wait for the next ▶. First
-//! rewrite: every line dialled the same dead address and logged its own "not answering". One scenario per binary.
+//! F4.1 S6 / §09 §2 S8: the speaking pass stops asking an audio.cpp no request reached: the first line says the server
+//! is down, the rest are not dialled, and one line says how many wait for the next ▶. One scenario per binary.
 
 use crate::suite::speak_tts_wire_harness as harness;
 

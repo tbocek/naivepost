@@ -1,6 +1,5 @@
-//! §03-shell F0.1 "Where it runs (new)": a tab switch paints the page at once and the Inputs/Outputs readouts
-//! when a worker has counted the page's folders. The first rewrite walked Prepare's outputs twice and every
-//! source's frame folder on the window thread at each switch. The last readout stays up until the new one lands.
+//! §03-shell F0.1 "Where it runs": a tab switch paints at once; the Inputs/Outputs readouts land when a worker
+//! has counted the folders, the last one staying up until then.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,7 +31,7 @@ fn f0_1_where_it_runs_a_switch_never_walks() {
     static RAN: AtomicBool = AtomicBool::new(false);
     common::one_app_round(|app| {
         let root = scratch_root();
-        // One footage source: Cut is open, and its readout reads differently from Prepare's.
+        // One footage source: Cut is open, and its readout differs from Prepare's.
         let model = Project {
             sources: vec![Source {
                 path: "project:sources/lecture.mkv".into(),

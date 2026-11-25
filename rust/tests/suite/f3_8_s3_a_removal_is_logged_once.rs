@@ -1,7 +1,6 @@
 //! §06 F3.8 S3: ⌦ on an effect in hand, and its bar's ✕, say "removed ‹Kind›" once in the log; picking an effect up
-//! says so on the status line only. First rewrite: every ⌦ logged the removal twice, and a drag logged its pick-up.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared GTK state.
+//! says so on the status line only.
+//! One application, one `#[test]`: process-shared GTK state.
 
 use adw::prelude::*;
 

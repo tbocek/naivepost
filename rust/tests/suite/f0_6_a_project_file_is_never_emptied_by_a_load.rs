@@ -1,7 +1,5 @@
-//! A project file one word of which this build does not know is read for everything it can be, and one it cannot read
-//! at all is never written over by the autosave. The first rewrite answered a stale word ANYWHERE in the file with a
-//! project holding the produce rows alone (sources, context, policy and profile dropped, the load reported as a
-//! success), and a launch that could not read the file opened empty and autosaved that over it two seconds later.
+//! F0.6: a project file with a word this build does not know is read for everything it can be, and one it cannot
+//! read at all is never written over by the autosave.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -44,7 +42,6 @@ fn f0_6_a_stale_produce_word_costs_only_its_row() {
     );
 }
 
-/// The policy reads its own stale words leniently: the field keeps its default and the rest of the file stands.
 #[test]
 fn f0_6_a_stale_policy_word_costs_only_its_field() {
     let dir = folder(

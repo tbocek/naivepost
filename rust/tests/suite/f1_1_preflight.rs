@@ -1,36 +1,26 @@
-//! F1.1 S5 over a socket: the ▶ Prepare preflight dials audio.cpp for real.
-//!
-//! Item id: `f1_1`. §S5 asks the run to check the audio server and that its models are served BEFORE
-//! it starts anything, so what these cases assert is what a press would be told when the server is not
-//! there or does not serve what Prepare needs — through [`naivepost::prepare_run::preflight`], which
-//! makes both calls itself (`GET /health`, then `GET /v1/models`). Nothing here hands the door a
-//! boolean: the fake servers answer on loopback and the refusal has to come out of what they said.
-//!
-//! One scenario per binary: `settings::from_environment` reads `XDG_CONFIG_HOME`, which belongs to the
-//! whole process and cargo runs these as threads of one.
+//! F1.1 S5 over a socket: the ▶ Prepare preflight dials audio.cpp (`/health`, then `/v1/models`) and refuses
+//! with what the loopback fakes said.
 
 use naivepost::layout::Tree;
 use naivepost::prepare_run;
 use naivepost::project::{Project, Source};
 use naivepost::settings::{self, Conf, Paths};
 
-/// The catalogue a healthy-enough server answers with: the shipped ASR id declared `asr`, and nothing
-/// else — so diarization is the first thing missing, which is the order §S5 names.
+/// Only the ASR model: diarization is the first thing missing, in §S5's order.
 const ASR_ONLY: &str = r#"{"data":[{"id":"qwen3-asr","family":"qwen3","task":"asr"}]}"#;
 
-/// Every model Prepare needs, each declared for its own task.
 const ALL_SERVED: &str = r#"{"data":[
   {"id":"qwen3-asr","family":"qwen3","task":"asr"},
   {"id":"sortformer-diar","family":"qwen3","task":"diar"},
   {"id":"bs-roformer","family":"bs","task":"sep"}]}"#;
 
-/// ASR and diarization both served, separation not: the case where the tick is the whole question.
+/// ASR and diarization served, separation not.
 const ASR_ONLY_DUAL: &str = r#"{"data":[
   {"id":"qwen3-asr","family":"qwen3","task":"asr"},
   {"id":"sortformer-diar","family":"qwen3","task":"diar"}]}"#;
 
 struct Dirs {
-    // the folder is what keeps each scenario's settings apart; nothing reads the path back
+    // Keeps each scenario's settings apart; nothing reads it back.
     paths: Paths,
 }
 
@@ -46,8 +36,6 @@ impl Dirs {
         Dirs { paths }
     }
 
-    /// Point the conf's audio address at `url`. This is the seam §1 names ("the settings file is
-    /// re-read per request"), and the same one every other audio test uses.
     fn point_audio_at(&self, url: &str) {
         let mut conf = Conf::default();
         conf.audio_server = url.to_string();
@@ -55,7 +43,7 @@ impl Dirs {
     }
 }
 
-/// A project with one footage source: enough for S1 to pass, so a refusal below can only be S5's.
+/// One footage source: enough for S1 to pass, so a refusal below can only be S5's.
 fn project() -> Project {
     Project {
         sources: vec![Source {
@@ -73,18 +61,14 @@ fn project() -> Project {
     }
 }
 
-/// A fake audio.cpp on loopback: healthy, and `/v1/models` answers `models`.
 fn server(models: &'static str) -> String {
     crate::common::Fake::routes(&[("/health", "{}"), ("/v1/models", models)]).url()
 }
 
-/// A port nothing listens on: every dial to it is refused.
 fn dead_url() -> String {
     "http://127.0.0.1:1".to_string()
 }
 
-/// S5: a server that answers nothing refuses with §S5's first sentence — the server itself, because
-/// nothing else can be known while it is down.
 #[test]
 fn f1_1_s5_a_dead_audio_server_refuses_the_press() {
     let dirs = Dirs::new("dead");
@@ -102,16 +86,13 @@ fn f1_1_s5_a_dead_audio_server_refuses_the_press() {
         why.contains("audio.cpp") && why.contains("not answering"),
         "it names the server that is down: {why}"
     );
-    // The dial went to THIS address: a healthy server on another port would have answered, so the
-    // refusal below is about the address the conf names rather than about a default.
+    // A healthy server on another port would answer, so the refusal is about the conf's address.
     assert!(
         url.starts_with("http://127.0.0.1:"),
         "the conf's address is the loopback port being asked: {url}"
     );
 }
 
-/// S5: healthy, but serving only the ASR model — the next thing §S5 checks is diarization, and that
-/// is what the refusal names.
 #[test]
 fn f1_1_s5_a_server_without_the_diarization_model_is_refused_by_name() {
     let dirs = Dirs::new("no-diar");
@@ -132,8 +113,6 @@ fn f1_1_s5_a_server_without_the_diarization_model_is_refused_by_name() {
     );
 }
 
-/// S5: everything served answers `None` — the press may go through. Also the proof that a healthy
-/// server with the right catalogue is NOT refused, which the two cases above cannot show alone.
 #[test]
 fn f1_1_s5_a_server_serving_everything_needed_does_not_refuse() {
     let dirs = Dirs::new("served");
@@ -147,8 +126,6 @@ fn f1_1_s5_a_server_serving_everything_needed_does_not_refuse() {
     );
 }
 
-/// S5: separation is checked only when a row carries 🗣 — and when one does, a server without the
-/// separation model is refused by name.
 #[test]
 fn f1_1_s5_separation_is_only_asked_of_a_row_that_ticked_it() {
     let dirs = Dirs::new("sep");

@@ -1,9 +1,5 @@
-// F2.12 S7 (Preview: cards render at 8 fps via ffmpeg, nearest rendered frame shown; a spliced card holds
-// the footage while it plays on the wall clock; card sound is its own pipeline) — the RULES, run for real.
-//
-// The ffmpeg half runs the machine's actual ffmpeg over a file this test generates with it, in a throwaway
-// folder, and reads back what it wrote. Nothing here is scripted: the frame ladder, the still's single frame,
-// the 8 fps rate and the ≤960 cap are all read off the command that ran and the files that appeared.
+// F2.12 S7: the card preview rules, on the machine's real ffmpeg: cards render at 8 fps, the nearest rendered frame
+// is shown, a spliced card holds the footage on the wall clock, a card's sound is its own pipeline.
 
 use std::path::{Path, PathBuf};
 
@@ -14,7 +10,6 @@ use naivepost::cut_insert as ins;
 use naivepost::subprocess;
 use naivepost::ui::cut_card_preview as cards;
 
-/// A spliced card: `s == e` with a `dur`, which is what makes it one.
 fn card(at: f64, dur: f64, path: &str) -> Seg {
     Seg {
         s: at,
@@ -33,8 +28,6 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// Ask the real ffmpeg to draw a moving picture, and hand back its path. The rate is the render's own rate so
-/// the ladder this test expects is the ladder ffmpeg has to answer.
 fn make_video(dir: &Path, name: &str, seconds: f64, fps: u32) -> PathBuf {
     let file = dir.join(name);
     let source = format!("testsrc=size=160x120:rate={fps}");
@@ -62,8 +55,7 @@ fn make_video(dir: &Path, name: &str, seconds: f64, fps: u32) -> PathBuf {
     file
 }
 
-/// F2.12 S7 (`cards render at 8 fps ... via ffmpeg`): a two-second sting at §I's `insPreviewFPS` is sixteen
-/// frames on disk, and the command that made them asks for 8 and for a width capped at 960.
+/// A two-second sting is sixteen frames on disk, from a command asking for 8 fps and a width capped at 960.
 #[test]
 fn f2_12_s7_a_card_renders_its_frames_at_eight_fps() {
     let dir = scratch("eight-fps");
@@ -80,7 +72,6 @@ fn f2_12_s7_a_card_renders_its_frames_at_eight_fps() {
         &mut |line| log.push(line.to_string()),
     )
     .expect("the render runs");
-    // `frame_times` at 8 fps over 2 s is 16 seconds, and 16 files came back — none invented, none missing.
     assert_eq!(frames.len(), 16, "sixteen frames for two seconds at 8 fps");
     assert_eq!(
         frames.len(),
@@ -90,20 +81,18 @@ fn f2_12_s7_a_card_renders_its_frames_at_eight_fps() {
     for frame in &frames {
         assert!(frame.exists(), "{} was not written", frame.display());
     }
-    // The rate and the cap are in the command, and they are §I's numbers.
     let vf = log
         .iter()
         .find_map(|line| line.split("-vf ").nth(1))
         .expect("the log carries the ffmpeg command");
     assert!(vf.contains("fps=8.000000"), "asked at 8 fps: {vf}");
     assert!(vf.contains("960"), "capped at 960 px: {vf}");
-    // The ladder each frame stands at, at that rate: 0, 1/8, 2/8 …
     assert_eq!(cards::frame_second(&frames[0], 8.0), Some(0.0));
     assert_eq!(cards::frame_second(&frames[1], 8.0), Some(0.125));
     assert_eq!(cards::frame_second(&frames[15], 8.0), Some(15.0 / 8.0));
 }
 
-/// F2.12 S7 (`one frame for stills`): a PNG has no clock, so the pass asks for one frame and writes one.
+/// A PNG has no clock: the pass asks for one frame and writes one.
 #[test]
 fn f2_12_s7_a_still_renders_one_frame() {
     assert_eq!(
@@ -153,7 +142,7 @@ fn f2_12_s7_a_still_renders_one_frame() {
     assert!(pixbuf.height() > 0, "the aspect is kept, not flattened");
 }
 
-/// F2.12 S7 (`nearest rendered frame shown`): the ladder on disk decides, and nothing from the future is shown.
+/// The ladder on disk decides, and nothing from the future is shown.
 #[test]
 fn f2_12_s7_the_nearest_rendered_frame_is_the_one_shown() {
     let ladder: Vec<f64> = ins::frame_times(2.0, 8.0);
@@ -168,8 +157,7 @@ fn f2_12_s7_the_nearest_rendered_frame_is_the_one_shown() {
     assert_eq!(ins::nearest_rendered(&ladder, 99.0), Some(1.875));
 }
 
-/// F2.12 S7 (`a spliced card holds the footage while it plays on the wall clock`): the line may not move
-/// while a card with no session seconds of its own is up, and the page says so.
+/// The line may not move while a spliced card is up, and the page says so.
 #[test]
 fn f2_12_s7_a_spliced_card_holds_the_footage() {
     let cut_ = Cut {
@@ -188,7 +176,6 @@ fn f2_12_s7_a_spliced_card_holds_the_footage() {
         "held: the footage waits"
     );
     assert_eq!(cards::card_hold_advance(Some(held), 3.5, 2.0), 0.0);
-    // Footage under the line is not held, and runs at the player's own rate.
     let footage = cards::card_under(&cut_, 10.0);
     assert!(footage.is_none(), "a plain clip is not a card");
     assert_eq!(cards::card_hold_advance(None, 3.5, 1.0), 3.5);
@@ -197,16 +184,13 @@ fn f2_12_s7_a_spliced_card_holds_the_footage() {
         1.75,
         "half speed, half the ground"
     );
-    // And the sentence the page prints while it waits.
     assert_eq!(
         ins::held_status("assets/tier.svg?S=Dust%20II"),
         "tier.svg \u{2014} the footage is held while it plays"
     );
 }
 
-/// F2.12 S7 (`card sound is its own pipeline`): a card with a sound has a pipeline the app answers for, and
-/// the tick's own sound is held while a spliced card plays; a ticked-off card is silent, and a card laid OVER
-/// leaves the footage's sound alone.
+/// A card's sound is its own pipeline, the footage's held only under a spliced card; a ticked-off card is silent.
 #[test]
 fn f2_12_s7_the_card_sound_is_its_own_pipeline() {
     let spliced = card(30.0, 4.0, "assets/sting.mp4");
@@ -234,13 +218,11 @@ fn f2_12_s7_the_card_sound_is_its_own_pipeline() {
         ..Default::default()
     };
     assert!(cards::card_sound(&laid), "a sound insert is the sound");
-    // The footage's own pipeline is held only for a SPLICED card: an over card replaced the picture and,
-    // with the tick off, nothing else.
     assert!(cards::footage_held_while_card(&spliced));
     assert!(!cards::footage_held_while_card(&laid));
 }
 
-/// F2.12 S7: the resume rule — a card's own frames are its marker, so a second pass costs no ffmpeg run.
+/// A card's own frames are its marker, so a second pass costs no ffmpeg run.
 #[test]
 fn f2_12_s7_a_rendered_card_is_not_rendered_twice() {
     let dir = scratch("resume");
@@ -274,8 +256,7 @@ fn f2_12_s7_a_rendered_card_is_not_rendered_twice() {
     );
 }
 
-/// F2.12 S7: a card that cannot be rendered says so and names the card, rather than showing a frame from
-/// somewhere else. (Failure is specific and local.)
+/// A card that cannot be rendered says so and names the card, rather than showing another frame.
 #[test]
 fn f2_12_s7_a_card_that_will_not_render_names_itself() {
     let dir = scratch("broken");
@@ -297,8 +278,7 @@ fn f2_12_s7_a_card_that_will_not_render_names_itself() {
     );
 }
 
-/// The preview panel's frame for a card: `show_card_frame` needs a window, and its rule is proven by the
-/// widget test; what the logic half can prove is that the CARD LOOKUP and the folder rule agree with it.
+/// The card lookup and the folder rule agree with the panel's `show_card_frame`.
 #[test]
 fn f2_12_s7_the_frame_folder_is_named_for_the_card_itself() {
     let root = Path::new("/projects/one.naivepost");

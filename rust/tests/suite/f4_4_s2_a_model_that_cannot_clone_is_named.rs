@@ -1,6 +1,5 @@
-//! F4.4 S2 over a socket, case B: the server answers and is healthy but serves no model that can
-//! clone a voice — refused in the verdict's own words, with no upload and no speech call. One
-//! scenario per binary; see the harness.
+//! F4.4 S2 over a socket, case B: a healthy server serving no model that can clone a voice is refused in the verdict's
+//! own words, with no upload and no speech call. One scenario per binary.
 
 use crate::suite::speak_tts_wire_harness as harness;
 
@@ -10,8 +9,7 @@ use harness::*;
 fn f4_4_s2_a_model_that_cannot_clone_is_named_and_no_line_is_asked_of_it() {
     let fixture = fixture("s2-noclone");
     write_reference(&fixture, b"RIFF fake reference");
-    // Healthy, answering, serving only models with no cloning ability: exactly the case S2
-    // distinguishes from "is there a model on that port".
+    // Healthy and answering, but only models with no cloning ability.
     let audio = fake_audio(Script::healthy().models_with(vec![Reply::status(
         200,
         r#"{"data":[{"id":"whisper-large","family":"whisper","task":"asr"}]}"#,
@@ -27,8 +25,7 @@ fn f4_4_s2_a_model_that_cannot_clone_is_named_and_no_line_is_asked_of_it() {
         "the refusal says why in the verdict's own words: {refused}"
     );
 
-    // The wire: health and models were asked (that is how it found out), the upload and the speech
-    // call never were.
+    // Health and models were asked; the upload and the speech call never were.
     let paths: Vec<String> = audio
         .rest()
         .into_iter()

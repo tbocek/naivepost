@@ -1,17 +1,11 @@
-//! §02-services.md **§2 Model roles**, the diarization row: speaker turns come "per window (90 → 45 → 25 s
-//! ladder)". The arithmetic of a window is [`naivepost::diarize`]'s and is pinned in
-//! `tests/suite/diar_anchored_pass.rs`; what nothing else could pin was that anyone **walks** the ladder at all —
-//! a session whose biggest window cannot hold its own anchor has to move on rather than fail. That walk is
-//! [`naivepost::diar_scan::run`], and these tests drive it with a fake ask, so no socket is dialled.
-//!
-//! Item id: `sec_02_services_2_model_roles`. **s3** is this row's ladder.
+//! §02-services.md §2 Model roles, the diarization row (s3): [`naivepost::diar_scan::run`] walks the 90 → 45 → 25 s
+//! ladder when a window cannot hold its own anchor, driven here by a fake ask.
 
 use naivepost::diar_scan::{self, Rung};
 use naivepost::diarize;
 use naivepost::requests::Turn;
 use naivepost::transcribe::SAMPLE_RATE;
 
-/// A turn in seconds, which is how a test thinks.
 fn turn(slot: u32, from: f64, to: f64) -> Turn {
     Turn {
         start_sample: (from * SAMPLE_RATE as f64) as u64,
@@ -20,8 +14,7 @@ fn turn(slot: u32, from: f64, to: f64) -> Turn {
     }
 }
 
-/// One voice speaking `seconds` every `every` seconds from `from` — long enough turns to count as a voice
-/// (`diarize::ANCHOR_MIN_SECONDS`) rather than a flicker.
+/// Turns long enough to count as a voice (`diarize::ANCHOR_MIN_SECONDS`) rather than a flicker.
 fn speaks(slot: u32, from: f64, every: f64, seconds: f64, times: usize) -> Vec<Turn> {
     (0..times)
         .map(|at| {
@@ -34,9 +27,7 @@ fn speaks(slot: u32, from: f64, every: f64, seconds: f64, times: usize) -> Vec<T
         .collect()
 }
 
-/// A room no rung can hold: seven voices, each contributing a quarter of whatever window is in use
-/// (`diarize::anchor_per`) — 21 s each at 90 s, so the anchor leaves only 5 s to place there and less than
-/// nothing on the smaller rungs. `plan` therefore refuses all three.
+/// Seven voices, each a quarter of the window (`diarize::anchor_per`): the anchor leaves nothing on any rung.
 fn crowded_room() -> Vec<Turn> {
     let mut turns = speaks(0, 1.0, 8.0, 6.0, 4);
     for slot in 1..7 {
@@ -45,9 +36,6 @@ fn crowded_room() -> Vec<Turn> {
     turns
 }
 
-/// The same room answered as if the recording were longer than it is: pass 1 strides further, so the window
-/// `plan` picks holds fewer voices and its anchor fits. That is what makes a refusal on one rung a success on
-/// the next — a bigger window covers more clock per ask and therefore hears fewer voices inside any one of them.
 /// A two-voice room any rung can hold.
 fn quiet_room() -> Vec<Turn> {
     let mut turns = speaks(0, 1.0, 8.0, 6.0, 4);
@@ -55,11 +43,10 @@ fn quiet_room() -> Vec<Turn> {
     turns
 }
 
-/// What the fake recorded: one entry per ask, each the size of window that ask was about.
+/// One entry per ask, each the size of window that ask was about.
 #[derive(Default)]
 struct Recorder {
     asked: std::sync::Arc<std::sync::Mutex<Vec<f64>>>,
-    /// How many times the fake has been asked, so a scenario can answer differently down the ladder.
     calls: std::sync::Arc<std::sync::Mutex<usize>>,
 }
 
@@ -68,9 +55,7 @@ impl Recorder {
         Self::default()
     }
 
-    /// The rungs the fake was asked about, in order — the walk's own trail. Rounded because a rung is
-    /// recovered from the spans the caller was sent, and the last window of a recording ends at e.g.
-    /// 25.000…4 rather than exactly 25.
+    /// The rungs asked about, in order; rounded, as a recording's last window ends at e.g. 25.000…4.
     fn trail(&self) -> Vec<u32> {
         self.asked
             .lock()
@@ -80,7 +65,6 @@ impl Recorder {
             .collect()
     }
 
-    /// Which ask this is, counting from 0 — how a scenario says "the first rung refused, the next served".
     fn call(&self) -> usize {
         let mut calls = self.calls.lock().expect("the counter");
         *calls += 1;
@@ -88,12 +72,9 @@ impl Recorder {
     }
 }
 
-/// A fake ask that answers the rungs named in `refuse` with the room no such window can anchor, and every
-/// other rung with `turns`. The refusal is arithmetic on the answer, never something a server says — which is
-/// why the fake only changes what it "heard".
-/// A scan's answer: each window's turns, or a refusal.
 type Scanned = Result<Vec<Vec<Turn>>, String>;
 
+/// Answers the rungs in `refuse` with the room no such window can anchor, every other rung with `turns`.
 fn fake<'a>(
     turns: Vec<Turn>,
     refuse: Vec<u32>,
@@ -107,18 +88,13 @@ fn fake<'a>(
             .fold(0.0f64, f64::max);
         asked.lock().expect("the recorder").push(width);
         if refuse.contains(&(width.round() as u32)) {
-            // Every window of this rung answers with the same crowded room, so pass 1 has one candidate
-            // window and its anchor is that room's worth of it.
             return Ok(windows.iter().map(|_| crowded_room()).collect());
         }
         Ok(windows.iter().map(|_| turns.clone()).collect())
     }
 }
 
-/// A fake whose refusals are scripted by ORDER of ask rather than by window size: the first `refusals` asks
-/// come back as the room nothing can anchor, after that as `turns`. This is how a test pins "the walk moved on"
-/// without depending on which real room happens to overflow which rung — the ladder order and the stopping
-/// rule are what is being asserted, and `diar_anchored_pass` already pins the anchor arithmetic itself.
+/// Refusals by order of ask rather than window size: the first `refusals` asks get the room nothing can anchor.
 fn fake_by_order<'a>(
     turns: Vec<Turn>,
     refusals: usize,
@@ -139,20 +115,15 @@ fn fake_by_order<'a>(
     }
 }
 
-/// A fake pass-2 ask that answers every span with no turns: these tests are about which rung served, and
-/// pass 2 is the serving rung's own work — the line counts and the anchored turns are pinned in
-/// `tests/suite/diar_anchored_pass.rs`.
 fn no_placements() -> impl FnMut((f64, f64), &diarize::Anchor) -> Result<Vec<Turn>, String> {
     |_, _: &diarize::Anchor| Ok(vec![])
 }
 
-/// (d) the walk uses the shipped ladder, biggest first, read straight off `diarize::ladder()`.
 #[test]
 fn sec_02_services_2_model_roles_s3_ladder_is_the_shipped_three_rungs_biggest_first() {
     assert_eq!(diarize::ladder(), &[90.0, 45.0, 25.0]);
 }
 
-/// (b) a recording the biggest window handles is asked about once, at 90 s, and nothing smaller is tried.
 #[test]
 fn sec_02_services_2_model_roles_s3_ladder_a_fitting_room_is_asked_about_once_at_the_top_rung() {
     let recorder = Recorder::new();
@@ -168,8 +139,7 @@ fn sec_02_services_2_model_roles_s3_ladder_a_fitting_room_is_asked_about_once_at
 
     assert_eq!(recorder.trail(), vec![90], "one ask, at the biggest window");
     assert_eq!(rung.window, 90.0);
-    // Pass 1 strides two thirds of the window (`P.machine.diarHopShare`), so 600 s of recording is ten
-    // 90 s windows, the last one ending at the end rather than padded out.
+    // Pass 1 strides two thirds of the window (`P.machine.diarHopShare`): 600 s is ten 90 s windows.
     assert_eq!(
         rung.scan.len(),
         10,
@@ -181,13 +151,9 @@ fn sec_02_services_2_model_roles_s3_ladder_a_fitting_room_is_asked_about_once_at
     );
 }
 
-/// (a) the top rung refuses and the next serves: the walk asks twice in ladder order and hands back the
-/// serving rung's turns — the ladder moving on instead of the step failing.
 #[test]
 fn sec_02_services_2_model_roles_s3_ladder_moves_on_past_a_rung_whose_anchor_eats_the_window() {
     let recorder = Recorder::new();
-    // The first ask refuses (a room no 90 s window can anchor), the second serves: what is pinned is that a
-    // refusal moves the walk on rather than ending it, and that it stops at the rung that answered.
     let rung = diar_scan::run(
         600.0,
         "sortformer-diar",
@@ -213,13 +179,10 @@ fn sec_02_services_2_model_roles_s3_ladder_moves_on_past_a_rung_whose_anchor_eat
     );
 }
 
-/// (c) every rung refusing fails, and the sentence names the model and both numbers of the last refusal.
 #[test]
 fn sec_02_services_2_model_roles_s3_ladder_refused_everywhere_names_the_model_and_the_numbers() {
     let recorder = Recorder::new();
-    // Six voices fit nowhere on the ladder: every rung answers with the crowded room, and the plan refuses
-    // at 45 and 25 — which is enough to prove the walk tries the rest before failing, since it starts at
-    // the rung that would serve them thinly.
+    // The plan refuses at every rung the walk tries before failing.
     let why = diar_scan::run(
         600.0,
         "sortformer-diar",
@@ -236,20 +199,16 @@ fn sec_02_services_2_model_roles_s3_ladder_refused_everywhere_names_the_model_an
         "every rung was tried before failing"
     );
     assert!(why.contains("sortformer-diar"), "the model is named: {why}");
-    // `diarize::anchor_too_long` spells "anchor too long (X s of Y s window)" — the last refusal's numbers.
     assert!(
         why.contains("anchor too long (") && why.ends_with(" s of 25 s window)"),
         "both numbers of the last refusal are in it: {why}"
     );
 }
 
-/// The turns returned are the serving rung's own, not the first rung's: a walk that asked twice and then
-/// served must hand over what the third ask answered.
 #[test]
 fn sec_02_services_2_model_roles_s3_ladder_returns_the_serving_rungs_answers() {
     let recorder = Recorder::new();
     let served = speaks(7, 2.0, 8.0, 6.0, 3);
-    // Only the top rung is refused here, so the walk must stop at the second rather than carry on to 25.
     let rung: Rung = diar_scan::run(
         600.0,
         "sortformer-diar",
@@ -267,10 +226,7 @@ fn sec_02_services_2_model_roles_s3_ladder_returns_the_serving_rungs_answers() {
     );
 
     assert_eq!(rung.window, 45.0, "the 90 s rung refused");
-    // Every window of the serving rung answers with the same room, so the turns are that answer repeated
-    // across the rung's windows — never the refusing rung's crowded-room turns.
-    // One voice (the server's slot 7 is the session's first voice, 0), and its three turns once: the rung's
-    // windows are linked into one recording, not laid on top of one another.
+    // One voice (the server's slot 7 is the session's first voice, 0): the rung's windows are linked, not stacked.
     assert!(
         rung.turns.iter().all(|turn| turn.speaker_id == 0),
         "every turn came from the serving rung's answer: {:?}",

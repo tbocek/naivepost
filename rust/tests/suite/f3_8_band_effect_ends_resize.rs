@@ -1,10 +1,6 @@
-// F3.8 S2 on the PAINTED band (2026-11-20): the two ends of an effect's bar on the band's effects lane resize it, as
-// they do on its bar under the preview. The user's full-frame ▨ Image (an opaque screenshot over 13:39–13:48) showed
-// a bar on the band whose ends could not be dragged. An effect does not touch the scenes: the bar runs over a section
-// boundary, and the sections stay exactly as they were. One ↶ takes one drag back; a press on an end opens no form.
-// Driven through the band's real controllers (motion for the pointer's shape, the left drag gesture).
-//
-// One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared GTK state.
+// F3.8 S2 on the painted band: the two ends of an effect's bar on the effects lane resize it, across a section
+// boundary that stays as it was; one ↶ per drag, and a press on an end opens no form. Through the band's real
+// controllers. One application, one `#[test]`: process-shared GTK state.
 use adw::prelude::*;
 use gtk4 as gtk;
 
@@ -37,7 +33,6 @@ fn footage() -> Cut {
     }
 }
 
-/// An opaque PNG (every pixel's alpha 255), as a screenshot is.
 fn opaque_png(dir: &std::path::Path) -> std::path::PathBuf {
     let surface =
         gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, 64, 32).expect("surface");
@@ -65,7 +60,6 @@ fn bar(window: &adw::ApplicationWindow) -> Placed {
         .unwrap_or_else(|| panic!("no image bar on the band: {:?}", marks::placed_on()))
 }
 
-/// The left button pressed at band `(x, y)`, moved `dx`, let go.
 fn drag(x: f64, y: f64, dx: f64) {
     let gesture = ui::band_left_gesture_for_test().expect("the band's left drag");
     gesture.emit_by_name::<()>("drag-begin", &[&x, &y]);
@@ -171,7 +165,6 @@ fn round(app: &adw::Application) {
     );
     assert_eq!(longer.segs, footage().segs);
 
-    // One ↶ per drag.
     ui::press_undo(&window);
     settle();
     assert_eq!(cut_now().fx, wider.fx, "one ↶ takes the start drag back");
@@ -179,7 +172,7 @@ fn round(app: &adw::Application) {
     settle();
     assert_eq!(cut_now().fx, placed.fx, "a second ↶ the end drag");
 
-    // Snapping (2026-11-20): an end let go within 8 px of a scene border lands ON it.
+    // An end let go within 8 px of a scene border lands on it.
     let (x, _, w, _) = bar(&window).rect.expect("a bar is a box");
     drag(x + w - 2.0, mid, 1.0 * pps - 3.0);
     assert_eq!(

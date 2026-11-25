@@ -1,7 +1,5 @@
-// §06 §4 (2026-11-20, the person: "The zoom is actually crap, I can see the picture going left right / shaking
-// horizontally, which I cannot see in the preview. It only happens during zoom … why is it going slowly up/down like
-// staircases? why not smooth?"). A gliding zoom is drawn by `perspective` on the clip's frame grid, between pixels;
-// `zoompan` placed its window on whole source pixels, so the glide stalled on every fifth frame and jumped.
+// §06 §4: a gliding zoom is drawn by `perspective` on the clip's frame grid, between pixels, not on whole source
+// pixels as `zoompan` does, so it neither stalls nor jumps.
 
 use naivepost::cut::Fx;
 use naivepost::produce_render::{self as render, Clip};
@@ -54,7 +52,7 @@ fn f3_1_a_gliding_zoom_on_a_known_grid_is_one_perspective_warp() {
         "on the clip's 30-a-second grid: {video}"
     );
     assert!(!video.contains("zoompan"), "{video}");
-    // Off the picture's edge the black padding stays, with the old window.
+    // Off the picture's edge: the black padding and `zoompan`.
     let off = render_fx::camera_chain_on(
         &[
             Sample {
@@ -79,7 +77,7 @@ fn f3_1_a_gliding_zoom_on_a_known_grid_is_one_perspective_warp() {
         off.contains("color=black") && off.contains("zoompan"),
         "{off}"
     );
-    // A grid not known: as before.
+    // A grid not known: `zoompan`.
     assert!(
         render_fx::camera_chain_on(&push_in(), (1920, 1080), (1920, 1080), 0.0)
             .join(",")
@@ -153,9 +151,7 @@ fn f3_1_the_push_in_moves_the_picture_smoothly() {
     );
 }
 
-/// A box stored to six places, the top kept (the interview's `cy` 0.384615, `hf` 0.769231), reaches 0.0005 px above
-/// the picture: that is inside it, and the zoom is the smooth warp, not the padded `zoompan` (2026-11-20: every such
-/// push-in in the interview fell back to the path that shakes).
+/// A box stored to six places with the top kept reaches 0.0005 px above the picture: inside it, so the smooth warp.
 #[test]
 fn f3_1_a_box_on_the_edge_to_six_places_is_inside_the_picture() {
     let at = |t: f64, cx: f64, cy: f64, hf: f64| Sample { t, cx, cy, hf };

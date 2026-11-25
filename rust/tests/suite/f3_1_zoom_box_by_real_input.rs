@@ -1,12 +1,6 @@
-//! §06-effects F3.1 S2 and F3.8 S3 by real input (2026-11-19): a zoom's box is set on the preview only, and the
-//! pointer is measured on the PICTURE, not on the panel around it. The first build divided the panel's px by a
-//! pinned 240 x 135 picture, so a box drawn with a real drag on a 650 px preview stored `cx` 2.0 — off the picture.
-//!
-//! Here, through xdotool on a preview with letterbox bars: a drawn box is stored as the fractions of the rectangle
-//! drawn; moving and sizing a placed box move and size it by the hand's travel on the picture; a box pushed past
-//! the picture's edge stays inside it (its height at most the picture's); with the zoom form open every gesture
-//! lands through the form's door (the form holds the new box at once, one ↶ takes the whole visit back), and with
-//! no form open each gesture is its own ↶.
+//! §06-effects F3.1 S2 and F3.8 S3 by real input (xdotool, a letterboxed preview): a zoom's box is measured on the
+//! picture, not the panel; moving and sizing follow the hand's travel on the picture and stay inside it; with the
+//! zoom form open each gesture lands through its door and one ↶ takes the visit back, without it each is its own ↶.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -99,7 +93,6 @@ fn inside(what: &str, fx: &Fx) {
     }
 }
 
-/// The open zoom form holds the record's box: the form is the door the gesture landed through.
 fn form_holds(what: &str, fx: &Fx) {
     let form = ui::zoom_form_open().unwrap_or_else(|| panic!("{what}: the zoom form is open"));
     assert_eq!(
@@ -109,8 +102,7 @@ fn form_holds(what: &str, fx: &Fx) {
     );
 }
 
-/// The panel's size, and where the picture stands on it (top-left past the letterbox bars, displayed size), as the
-/// window lays it out now; a point on the picture is then `origin + share * size` in the panel's px.
+/// The panel's size and the picture's origin and size on it, as laid out now: a point is `origin + share * size`.
 fn geometry(
     window: &adw::ApplicationWindow,
     preview: &gtk4::Widget,
@@ -135,7 +127,7 @@ fn f3_1_a_zoom_box_drawn_moved_and_sized_by_real_input_is_measured_on_the_pictur
         common::settle_workers();
         let preview = common::widget_in(&window, "preview-panel").expect("the preview panel");
 
-        // --- F3.1 S2: draw a box with ⊕ Zoom armed --------------------------------------------------------
+        // F3.1 S2: draw a box with ⊕ Zoom armed.
         ui::note_place(true);
         ui::note_zoom_place(true);
         ui::set_playhead(&window, 4.0);
@@ -176,8 +168,7 @@ fn f3_1_a_zoom_box_drawn_moved_and_sized_by_real_input_is_measured_on_the_pictur
             "the preview is paused"
         );
 
-        // --- F3.8 S3: the interior slides it, through the open form --------------------------------------
-        // The form column opened, so the panel may have been laid out again: measure where the picture is now.
+        // F3.8 S3: the interior slides it, through the open form; the panel may have been laid out again.
         let (panel, (ox, oy), (fw, fh)) = geometry(&window, &preview);
         let at = |x: f64, y: f64| (ox + x * fw, oy + y * fh);
         let (cx, cy, hf) = boxed(&drawn);
@@ -195,7 +186,6 @@ fn f3_1_a_zoom_box_drawn_moved_and_sized_by_real_input_is_measured_on_the_pictur
         assert_eq!(moved.hf.unwrap(), hf, "a slide never sizes the box");
         form_holds("moved", &moved);
 
-        // --- the bottom edge sizes its height, the top edge staying put -----------------------------------
         let (cx, cy, hf) = boxed(&moved);
         let top = cy - hf / 2.0;
         let bottom = (cy + hf / 2.0) * fh - 2.0;
@@ -218,7 +208,7 @@ fn f3_1_a_zoom_box_drawn_moved_and_sized_by_real_input_is_measured_on_the_pictur
         );
         form_holds("sized", &sized);
 
-        // --- past the picture: dragged off its right and bottom, the box stays inside ---------------------
+        // Dragged off the picture's right and bottom, the box stays inside.
         let (cx, cy, _) = boxed(&sized);
         real_drag(&preview, at(cx, cy), (panel.0 - 2.0, panel.1 - 2.0), 1);
         common::settle();
@@ -248,7 +238,6 @@ fn f3_1_a_zoom_box_drawn_moved_and_sized_by_real_input_is_measured_on_the_pictur
         inside("the top edge pulled past the picture", &tall);
         form_holds("tall", &tall);
 
-        // ONE ↶ takes the whole visit back: the drawn zoom and every gesture on it.
         ui::press_undo(&window);
         common::settle();
         assert!(
@@ -257,7 +246,7 @@ fn f3_1_a_zoom_box_drawn_moved_and_sized_by_real_input_is_measured_on_the_pictur
             zooms()
         );
 
-        // --- with no form open, each gesture is its own ↶ ----------------------------------------------------
+        // With no form open, each gesture is its own ↶.
         ui::line_step_button(&window, "redo-button")
             .expect("the Cut page has ↷ Redo")
             .emit_clicked();
@@ -289,7 +278,6 @@ fn f3_1_a_zoom_box_drawn_moved_and_sized_by_real_input_is_measured_on_the_pictur
             0.0,
             fh,
         );
-        // Then its interior slid right and down.
         let (cx, cy, _) = boxed(&halved);
         real_drag(&preview, at(cx, cy), at(cx + 0.2, cy + 0.1), 1);
         common::settle();

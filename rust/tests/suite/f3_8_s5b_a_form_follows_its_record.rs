@@ -1,9 +1,6 @@
 //! §06 F3.8 S5: an open form follows its record. A drag of the bar re-draws the form on the record where it now
-//! stands, ⌦ on it closes the form, and opening another kind's form closes the first one, landing what it had
-//! typed. First rewrite: the form kept the old record, so its next answer added a second zoom at the old start
-//! or brought a removed one back, and a second kind's form left the first on screen with its answers lost.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared GTK state.
+//! stands, ⌦ on it closes the form, and opening another kind's form closes the first one, landing what it had typed.
+//! One application, one `#[test]`: process-shared GTK state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

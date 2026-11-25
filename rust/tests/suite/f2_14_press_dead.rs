@@ -1,7 +1,5 @@
-// F2.14 §S2b's failure half: the model mode's ▶ dialled a server that is not there.
-//
-// The rules module answers with a sentence; this proves the press path shows it and touches nothing:
-// no cut written, no run left open, and a status line that claims no cut.
+// F2.14 §S2b's failure half: the model mode's ▶ dials a server that is not there: the sentence shows, no cut is
+// written and no run is left open.
 
 use adw::prelude::*;
 use naivepost::project::Origin;
@@ -37,7 +35,7 @@ fn round(app: &adw::Application) {
     ui::play_button(&window)
         .expect("the run bar has a ▶")
         .emit_by_name::<()>("clicked", &[]);
-    // Suggest asks on a worker (§03-shell §1, F2.14 "Where it runs"): the press lands when it answers.
+    // Suggest asks on a worker (§03-shell §1): the press lands when it answers.
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(60)),
         "the suggest workers answered"

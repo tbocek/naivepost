@@ -1,6 +1,5 @@
-//! §07 F4.3 / §1 fit warning: a clip's lines are fitted into its seconds ON SCREEN, the clip split where its speed
-//! effects change the rate, as the render fits them. First rewrite: the footage length at 1×, so a sped-up clip said
-//! a line fitted that the render then had to squeeze.
+//! §07 F4.3 / §1 fit warning: a clip's lines are fitted into its seconds on screen, the clip split where its speed
+//! effects change the rate, as the render fits them.
 
 use naivepost::cut::{Fx, Seg};
 use naivepost::narrate_screen::{fit_through_speeds, Fit};

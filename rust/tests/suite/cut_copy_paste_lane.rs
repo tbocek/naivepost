@@ -1,7 +1,5 @@
-// F2.9 (Copy, Paste) — spec/05-cut.md F2.9.
-// One test per step: what ⧉ Copy takes and refuses (S1), where ⧉ Paste puts the seconds and what it says about
-// them (S2), and what ⇲ Lane makes of a footage copy (S3). Every rule is a plain function in
-// naivepost::cut_copy, so nothing here needs a widget or a display.
+//! F2.9 Copy, Paste (spec/05-cut.md) against `naivepost::cut_copy`: what ⧉ Copy takes and refuses, and where ⧉ Paste
+//! puts the seconds.
 
 use naivepost::cut::{Cut, Seg};
 use naivepost::cut_copy as cp;
@@ -32,8 +30,7 @@ fn sound_selection(start: f64, end: f64) -> Selection {
     }
 }
 
-/// The hand after a copy that was allowed, panicking with the refusal when it was not — most cases below are
-/// about what a hand then does, not about whether it exists.
+/// The hand after an allowed copy, panicking with the refusal otherwise.
 fn taken(selection: &Selection) -> cp::Hand {
     match cp::copy(Some(selection)) {
         cp::Take::Taken(hand) => hand,
@@ -42,7 +39,6 @@ fn taken(selection: &Selection) -> cp::Hand {
     }
 }
 
-/// Kept footage at these spans — filmed pictures, so `ins` stays empty.
 fn kept(spans: &[(f64, f64)]) -> Cut {
     let mut cut = Cut::default();
     for (s, e) in spans {
@@ -56,8 +52,7 @@ fn kept(spans: &[(f64, f64)]) -> Cut {
     cut
 }
 
-/// The seconds of every piece of footage the cut keeps, sorted — how these cases check a paste left the
-/// picture alone.
+/// Every kept footage span, sorted: how a paste is checked to leave the picture alone.
 fn film(cut: &Cut) -> Vec<(f64, f64)> {
     let mut spans: Vec<(f64, f64)> = cut
         .segs
@@ -69,8 +64,7 @@ fn film(cut: &Cut) -> Vec<(f64, f64)> {
     spans
 }
 
-/// The laid pieces: each names the recording it stands in for and reads a file second, which is what tells a
-/// laid sound apart from a pasted card (both carry `ins`).
+/// Laid pieces: each names a recording and reads a file second, unlike a pasted card (both carry `ins`).
 fn pieces(cut: &Cut) -> Vec<(f64, f64, f64)> {
     let mut found: Vec<(f64, f64, f64)> = cut
         .segs
@@ -82,17 +76,11 @@ fn pieces(cut: &Cut) -> Vec<(f64, f64, f64)> {
     found
 }
 
-/// f64 comparisons in this file go through a tolerance: the seconds come from arithmetic on the selection and
-/// on the cut's own spans, and an exact match would be luck rather than a rule.
 fn is_close(got: f64, want: f64) -> bool {
     (got - want).abs() < 1e-9
 }
 
-// --- S1: taking it in hand -------------------------------------------------------------------------------
-
-/// F2.9 (Copy, Paste) S1 — `⧉ Copy takes the selection in hand (≥ 1 s …)`; the floor is
-/// `P.policy.minSceneSeconds`, read from cut_select where §10 catalogues it. Eight seconds of the pictures are
-/// taken whole, and a drag that ran right-to-left normalises to the same seconds.
+/// S1: ⧉ Copy takes ≥ 1 s (`P.policy.minSceneSeconds`) whole, and a right-to-left drag gives the same seconds.
 #[test]
 fn f2_9_s1_a_second_of_selection_is_taken_in_hand() {
     let hand = taken(&footage_selection(12.0, 20.0));
@@ -122,7 +110,7 @@ fn f2_9_s1_a_second_of_selection_is_taken_in_hand() {
         "and is still eight seconds of them"
     );
 
-    // Both sides of the floor: exactly a second is the shortest thing that can be taken.
+    // Exactly a second is the shortest thing that can be taken.
     assert!(
         matches!(
             cp::copy(Some(&footage_selection(4.0, 5.0))),
@@ -139,9 +127,7 @@ fn f2_9_s1_a_second_of_selection_is_taken_in_hand() {
     );
 }
 
-/// F2.9 (Copy, Paste) S1 — the two refusals are said in words: a stretch under the floor says what was
-/// offered to two decimals (half a second must not read as "under 1 s" with a number that rounds to it), and an
-/// empty band says where to draw rather than failing quietly.
+/// S1: the refusals in words: an under-floor stretch to two decimals, and an empty band says where to draw.
 #[test]
 fn f2_9_s1_under_a_second_there_is_nothing_worth_copying() {
     let cp::Take::TooShort(why) = cp::copy(Some(&footage_selection(4.0, 4.5))) else {
@@ -161,8 +147,6 @@ fn f2_9_s1_under_a_second_there_is_nothing_worth_copying() {
     );
 }
 
-/// F2.9 (Copy, Paste) S1 — `the selection stays visible`: taking a copy is READING and not editing, so
-/// nothing is cleared and the band keeps what it showed. A pure borrow, checked on both kinds of band.
 #[test]
 fn f2_9_s1_taking_a_copy_leaves_the_selection_on_the_band() {
     let film = footage_selection(12.0, 20.0);
@@ -184,8 +168,6 @@ fn f2_9_s1_taking_a_copy_leaves_the_selection_on_the_band() {
     );
 }
 
-/// F2.9 (Copy, Paste) S1 — what the page says once seconds are in hand, and where to take them next. A
-/// sound names its recording, because "the footage at 00:12" is not what a lane's seconds are.
 #[test]
 fn f2_9_s1_the_hand_says_what_it_holds() {
     let hand = taken(&footage_selection(12.0, 20.0));
@@ -200,19 +182,13 @@ fn f2_9_s1_the_hand_says_what_it_holds() {
         format!("copied 8.0 s of {REC} (00:12 \u{2013} 00:20) \u{2014} click where it goes, then \u{29c9} Paste")
     );
 
-    // Both readings are built from the hand's own seconds through the app's formatters, so a paste asked later
-    // cannot quote different ones.
     assert!(
         cp::copied_status(&hand).contains(&tools::mm_ss(hand.from)),
         "the status quotes the hand"
     );
 }
 
-// --- S2: footage is spliced -------------------------------------------------------------------------------
-
-/// F2.9 (Copy, Paste) S2 — `footage → spliced insert copy:<seconds>`: the card a footage paste puts in
-/// the cut. `s == e` with a `dur` is what makes it spliced, and the `copy:<seconds>` name round-trips through
-/// the same reader `cut.rs` documents.
+/// S2: a footage paste is a spliced insert `copy:<seconds>` (`s == e` with a `dur`), its name round-tripping.
 #[test]
 fn f2_9_s2_a_footage_paste_is_a_spliced_copy_card() {
     let hand = taken(&footage_selection(12.0, 20.0));
@@ -234,8 +210,6 @@ fn f2_9_s2_a_footage_paste_is_a_spliced_copy_card() {
     );
 }
 
-/// F2.9 (Copy, Paste) S2 — `⧉ Paste puts those seconds at the red line · the video gets longer`: both
-/// totals are reported so "it got longer" is checkable against what it was.
 #[test]
 fn f2_9_s2_pasting_footage_lengthens_the_cut_and_names_both_totals() {
     let mut cut = kept(&[(0.0, 30.0), (40.0, 70.0)]);
@@ -273,8 +247,6 @@ fn f2_9_s2_pasting_footage_lengthens_the_cut_and_names_both_totals() {
     );
 }
 
-/// F2.9 (Copy, Paste) S2 — `⧉ Paste puts those seconds at the red line`: with no line yet there is
-/// nowhere to put them. The page asks for the click instead of pasting at zero, and waiting costs nothing.
 #[test]
 fn f2_9_s2_a_paste_needs_a_line_first() {
     let mut cut = kept(&[(0.0, 30.0)]);
@@ -290,15 +262,11 @@ fn f2_9_s2_a_paste_needs_a_line_first() {
     assert_eq!(cut.segs.len(), 1, "and nothing was placed at zero");
 }
 
-/// F2.9 (Copy, Paste) S2 — `sound → laid over the kept footage at the line, one piece per kept stretch`:
-/// a copy crossing a hole becomes two pieces, each carrying its own part of the file (`ss` walks, so they are
-/// two parts of one sound and not its opening seconds twice) and naming the recording it replaces.
+/// S2: a sound copy crossing a hole becomes one piece per kept stretch, each reading its own part of the file.
 #[test]
 fn f2_9_s2_sound_is_laid_over_the_kept_footage_in_pieces() {
     let mut cut = kept(&[(0.0, 20.0), (30.0, 40.0)]);
-    // A twenty-second copy laid at 14 runs to 34 and stands over both stretches. The hole from 20 to 30 is
-    // covered by nothing at all — a span reaching into it does not invent footage — so the pieces are six
-    // seconds and four, with the seconds over the hole simply never played.
+    // Twenty seconds laid at 14 run to 34: six seconds and four, the hole from 20 to 30 never played.
     let hand = taken(&sound_selection(50.0, 70.0));
     assert_eq!(
         cp::footage_stretches(&cut, 14.0, 22.0),
@@ -316,8 +284,6 @@ fn f2_9_s2_sound_is_laid_over_the_kept_footage_in_pieces() {
 
     let pieces = pieces(&cut);
     assert_eq!(pieces.len(), 2);
-    // The hole is bridged by nothing: each piece carries its own part of the file, so the sound resumes where
-    // the footage did rather than replaying its opening seconds.
     assert!(
         is_close(pieces[0].0, 14.0) && is_close(pieces[0].1, 20.0),
         "the first piece runs to the hole"
@@ -339,13 +305,10 @@ fn f2_9_s2_sound_is_laid_over_the_kept_footage_in_pieces() {
         .iter()
         .filter(|seg| seg.lane == REC && !seg.ins.is_empty())
     {
-        // One name for the whole span, however many pieces it became: a hole in the footage is no reason to
-        // change what is being replaced.
+        // One lane name for the whole span, however many pieces.
         assert_eq!(seg.lane, REC);
     }
 
-    // The picture was kept exactly as it was — the footage before the first piece and after the second survive,
-    // and the seconds between the stretches were never filmed to begin with.
     assert_eq!(film(&cut), vec![(0.0, 14.0), (34.0, 40.0)]);
     assert_eq!(
         cp::laid_status(20.0, REC, 2, 14.0),
@@ -353,9 +316,6 @@ fn f2_9_s2_sound_is_laid_over_the_kept_footage_in_pieces() {
     );
 }
 
-/// F2.9 (Copy, Paste) S2 — `the picture is kept exactly as it was and the video does not get longer`: a
-/// copy lying over one unbroken stretch becomes one piece inside it, and its status says "the footage" rather
-/// than counting a single stretch.
 #[test]
 fn f2_9_s2_one_stretch_says_the_footage_not_stretches() {
     let mut cut = kept(&[(10.0, 24.0)]);
@@ -368,7 +328,6 @@ fn f2_9_s2_one_stretch_says_the_footage_not_stretches() {
         is_close(pieces[0].0, 14.0) && is_close(pieces[0].1, 22.0),
         "one piece inside the stretch"
     );
-    // The film before and after the piece are still filmed from the same file second they started at.
     assert_eq!(film(&cut), vec![(10.0, 14.0), (22.0, 24.0)]);
 
     let before = kept(&[(10.0, 24.0)]);
@@ -382,8 +341,6 @@ fn f2_9_s2_one_stretch_says_the_footage_not_stretches() {
     );
 }
 
-/// F2.9 (Copy, Paste) S2 — `refused: "the cut keeps no footage at m:ss — a sound needs a picture under
-/// it"`. A miss is not a failure: the copy stays in hand so the line can move and ⧉ Paste be pressed again.
 #[test]
 fn f2_9_s2_a_sound_with_no_picture_under_it_is_refused_and_stays_in_hand() {
     let mut cut = kept(&[(0.0, 20.0)]);
@@ -411,8 +368,6 @@ fn f2_9_s2_a_sound_with_no_picture_under_it_is_refused_and_stays_in_hand() {
     assert_eq!(cut.segs, before, "and the miss changed nothing");
 }
 
-/// F2.9 (Copy, Paste) S2 — only footage is a picture under a sound: a card covers none of its own, so a
-/// cut holding just an insert at the line has nothing to lay a copy over and the paste is refused.
 #[test]
 fn f2_9_s2_an_insert_is_not_a_picture_under_a_sound() {
     let mut cut = Cut::default();
@@ -445,8 +400,6 @@ fn f2_9_s2_an_insert_is_not_a_picture_under_a_sound() {
     assert_eq!(cut.segs.len(), 1, "nothing was laid over the card");
 }
 
-/// F2.9 (Copy, Paste) S2 — `Pasting consumes the copy`: one paste places one card, a second press with
-/// nothing in hand places no second one, and there is nothing left for Esc to drop.
 #[test]
 fn f2_9_s2_pasting_consumes_the_copy_once() {
     let mut cut = kept(&[(0.0, 30.0)]);

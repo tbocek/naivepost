@@ -1,6 +1,5 @@
 //! §03 F0.9 S4 at launch: a project opened when the app starts has its old folder names moved, as Open moves them,
-//! before anything is read. First rewrite: only Open migrated, so a project handed in at launch kept `step1/` and
-//! read its inputs from where they no longer were looked for.
+//! before anything is read.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

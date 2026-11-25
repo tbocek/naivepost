@@ -1,6 +1,5 @@
-//! F4.4 S6 over a socket: an emotion name this client does not know is not an error — it goes to the
-//! server's judge as words, at alpha 0.85, and the line is still spoken. One scenario per binary;
-//! see the harness.
+//! F4.4 S6 over a socket: an emotion name this client does not know goes to the server's judge as words at alpha
+//! 0.85, and the line is still spoken. One scenario per binary.
 
 use crate::common::TakeWav;
 use crate::suite::speak_tts_wire_harness as harness;
@@ -31,9 +30,7 @@ fn f4_4_s6_an_unknown_name_goes_to_the_judge_rather_than_an_error() {
         landed.display()
     );
 
-    // Wait on the CONDITION -- the speech POST having reached the fake -- not on `rest`'s 900 ms socket gap,
-    // which can close before the request is handed over on a busy machine. Arrivals accumulate, because `rest`
-    // empties what it returns.
+    // Wait for the speech POST to reach the fake, not `rest`'s 900 ms gap; arrivals accumulate as `rest` empties them.
     let mut seen: Vec<Seen> = Vec::new();
     wait_until("the speech POST reaching the fake server", || {
         seen.extend(audio.rest());
