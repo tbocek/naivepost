@@ -137,10 +137,7 @@ fn the_row_draws_the_symbols_in_order(window: &adw::ApplicationWindow) {
         "{ITEM} §4: \"the file name takes the free width\", so it must be the expander"
     );
 
-    // Every face the row wears must be one the theme can actually draw: an unresolved name renders as the
-    // broken-image picture, which is how this row once showed a torn box where §4 draws 🎥. The proof is the
-    // same rule `icons::missing_in_for_test` applies to a shipped tree — the file has to sit in a folder the
-    // installed theme's own `index.theme` lists.
+    // The faces are the names `source_rows` spells; `icon_theme_symbols` checks the theme draws them.
     for (name_, icon) in [
         ("footage-0", naivepost::ui::source_rows::FOOTAGE_ICON),
         ("separate-0", naivepost::ui::source_rows::SEPARATE_ICON),
@@ -153,48 +150,7 @@ fn the_row_draws_the_symbols_in_order(window: &adw::ApplicationWindow) {
             icon,
             "{ITEM} §4: {name_} wears the face `source_rows` spells"
         );
-        assert!(
-            theme_holds(icon),
-            "{ITEM} §4: {name_} asks for {icon}, which no installed theme resolves — it would draw the \
-             broken-image picture instead of a symbol"
-        );
     }
-}
-
-/// Does an installed icon theme list a folder that actually holds `{icon}.svg`? That is GTK's own lookup
-/// rule (`icons::missing_in_for_test` applies it to the tree a build ships); here the system themes under
-/// `/usr/share/icons` are asked, because that is what the app draws from on a desktop.
-fn theme_holds(icon: &str) -> bool {
-    let root = std::path::Path::new("/usr/share/icons");
-    naivepost::icons::themes(root).into_iter().any(|theme| {
-        std::fs::read_to_string(theme.join("index.theme"))
-            .map(|text| {
-                text.lines()
-                    .filter(|line| {
-                        line.starts_with("Directories=")
-                            || !(line.starts_with('[') || line.contains('='))
-                    })
-                    .flat_map(|line| {
-                        line.split_once('=')
-                            .map(|(_, rest)| rest)
-                            .unwrap_or(line)
-                            .split([';', ','])
-                    })
-                    .filter(|part| !part.trim().is_empty())
-                    .any(|part| {
-                        let dir = theme.join(part.trim());
-                        // A theme's `Directories=` entries end in the size and context (`48x48/actions`,
-                        // Adwaita's `symbolic/actions`), while hicolor-style themes keep their files one
-                        // level deeper (`scalable/apps`).
-                        ["", "actions", "apps", "devices", "status", "legacy"]
-                            .into_iter()
-                            .any(|extra| dir.join(extra).join(format!("{icon}.svg")).is_file())
-                    })
-            })
-            // `Directories=` is one long comma-separated line in Adwaita's index.theme; the entries are
-            // also written one per line, so both spellings have to be read before a theme is called blind.
-            .unwrap_or(false)
-    })
 }
 
 /// The fact the render review flagged: the split-the-voice toggle wore the narrator's microphone, so the
