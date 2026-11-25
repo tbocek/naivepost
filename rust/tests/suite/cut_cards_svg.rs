@@ -122,6 +122,25 @@ fn sec_06_effects_5_cards_svg_inserts_s3_holes_are_filled_or_left_outside_commen
 
 // --- S4: the two shipped cards ---------------------------------------------------------------------------------------
 
+/// S4 (`2.2 s stillness at the end. Every animation starts at 0 and waits inside keyTimes`): a shipped card holds its
+/// finished picture before the cut moves on, and an arrival is hidden until it lands, never the board around it.
+#[test]
+fn sec_06_effects_5_cards_svg_inserts_s4_a_shipped_card_ends_still() {
+    let badge = naivepost::produce_cards::arrive("assets/s.svg", &cards::badge_svg("S", "top"));
+    assert_eq!(badge.length, Some(1.0 + 2.2));
+
+    let board =
+        naivepost::produce_cards::arrive("assets/tier.svg?new=Rust,Go", &cards::tier_svg(&[], &[]));
+    assert_eq!(board.length, Some(2.0 + 0.5 + 2.2), "Go lands at 2.5 s");
+    let first = &board.frames[0].1;
+    let last = &board.frames.last().expect("a baked board").1;
+    let root = |frame: &str| frame[..frame.find('>').unwrap()].to_string();
+    assert!(!root(first).contains("opacity"), "{first}");
+    assert!(first.contains("opacity=\"0\">Rust<"), "{first}");
+    assert!(last.contains("opacity=\"1\">Rust<"), "{last}");
+    assert!(last.contains("opacity=\"1\">Go<"), "{last}");
+}
+
 // --- S5: the seeds ---------------------------------------------------------------------------------------------------
 
 /// S5 (`seeds s a b c d f .svg, tier.svg and CARDS.md written into assets/ on first use, never overwriting`): badges
@@ -177,8 +196,6 @@ fn sec_06_effects_5_cards_svg_inserts_s5_the_seeds_are_badges_then_the_board_the
 
     let _ = std::fs::remove_dir_all(&dir);
 }
-
-// --- S6: the static file is the finished card --------------------------------------------------------------------------
 
 // --- S7a: the bake reads SMIL and CSS ---------------------------------------------------------------------------------
 

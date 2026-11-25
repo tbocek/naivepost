@@ -241,6 +241,9 @@ pub const CANVAS: (i32, i32) = (1920, 1080);
 /// white text at maximum contrast without the flat dead look of pure black on a bright display.
 pub const BACKGROUND: &str = "#0d1117";
 
+/// S4 (`2.2 s stillness at the end`): how long a shipped card holds its finished picture after the last thing moves.
+pub const STILLNESS_SECONDS: f64 = 2.2;
+
 /// S4: the two cards that ship with the app, named as `data-naivepost` spells them.
 pub const BADGE: &str = "badge";
 pub const TIER: &str = "tier";
@@ -318,15 +321,17 @@ pub fn badge_svg(letter: &str, caption: &str) -> String {
     let cx = w / 2;
     let letter_y = h * 3 / 4;
     let args = format!("letter={}&caption={}", esc(letter), esc(caption));
+    let end = 1.0 + STILLNESS_SECONDS;
     format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" data-naivepost=\"{BADGE}\" data-naivepost-args=\"{args}\">\
          <rect width=\"{w}\" height=\"{h}\" fill=\"{BACKGROUND}\"/>\
          <g transform=\"translate(0,0)\"><text x=\"{cx}\" y=\"{letter_y}\" font-size=\"640\" text-anchor=\"middle\" fill=\"#ffffff\">{letter}</text>\
-         <animateTransform attributeName=\"transform\" type=\"translate\" values=\"0 40;0 0\" keyTimes=\"0;1\" dur=\"1s\" fill=\"freeze\" additive=\"sum\"/></g>\
+         <animateTransform attributeName=\"transform\" type=\"translate\" values=\"0 40;0 0;0 0\" keyTimes=\"0;{landed};1\" dur=\"{end}s\" fill=\"freeze\" additive=\"sum\"/></g>\
          <text x=\"{cx}\" y=\"{caption_y}\" font-size=\"72\" text-anchor=\"middle\" fill=\"#c9d1d9\">{caption}</text></svg>",
         letter = xml_escape(letter),
         caption = xml_escape(caption),
         caption_y = h - 80,
+        landed = 1.0 / end,
     )
 }
 
@@ -374,13 +379,18 @@ pub fn tier_svg(rows: &[Item], new: &[Arrival]) -> String {
             items.join(", ")
         ));
     }
-    for (n, arrival) in new.iter().enumerate() {
-        let delay = arrival.delay.unwrap_or(1.0 + n as f64);
+    let delays: Vec<f64> = (0..new.len())
+        .map(|n| new[n].delay.unwrap_or(1.0 + n as f64))
+        .collect();
+    let end = delays.iter().fold(0.0_f64, |last, d| last.max(d + 0.5)) + STILLNESS_SECONDS;
+    for (n, (arrival, delay)) in new.iter().zip(&delays).enumerate() {
         body.push_str(&format!(
-            "<text x=\"{}\" y=\"900\" font-size=\"56\" fill=\"#ffffff\">{}</text>\
-             <animate attributeName=\"opacity\" values=\"0;1\" keyTimes=\"0;1\" begin=\"{delay}s\" dur=\"0.5s\" fill=\"freeze\"/>",
+            "<text x=\"{}\" y=\"900\" font-size=\"56\" fill=\"#ffffff\">{}\
+             <animate attributeName=\"opacity\" values=\"0;0;1;1\" keyTimes=\"0;{};{};1\" dur=\"{end}s\" fill=\"freeze\"/></text>",
             320 + n as i32 * 240,
-            xml_escape(&arrival.label)
+            xml_escape(&arrival.label),
+            delay / end,
+            (delay + 0.5) / end,
         ));
     }
     format!(
