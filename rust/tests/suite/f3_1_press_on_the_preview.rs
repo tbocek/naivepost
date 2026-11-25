@@ -1,5 +1,5 @@
 // F3.1 (the paragraph after S5) and §2's plate, logic-side: `fx_zoom::preview_press`, `re_frame_status` and
-// `zoom_plate` answer the page's presses; the window side is driven in `zoom_drag_widgets.rs`.
+// `zoom_plate` answer the page's presses.
 
 use naivepost::cut::{Cut, Fx};
 use naivepost::fx_zoom as zoom;
