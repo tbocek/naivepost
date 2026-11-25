@@ -1,8 +1,8 @@
 //! §07-narrate, every press through its REAL widget to its real effect, for the controls the button inventory
 //! found tested only below the widget or not at all. One window round (one GTK main loop per test process):
 //!
-//! - F4.1 ▶ on the Narrate page asks the LIVE writer (a fake LLM over HTTP at the Settings address, no
-//!   `set_narrate_script`) and the lines it wrote land in `narration.json` and on the page;
+//! - F4.1 ▶ on the Narrate page asks the LIVE writer (a fake LLM over HTTP at the Settings address) and the
+//!   lines it wrote land in `narration.json` and on the page;
 //! - F4.5 S5 selecting a line in `narrate-lines` jumps the preview to that line's lead-in;
 //! - F4.5 S1 a click on the picture goes through its own gesture to the same press ▶ makes;
 //! - §1 the wheel over the paused picture steps one frame, through the real scroll controller;

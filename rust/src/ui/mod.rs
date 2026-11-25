@@ -527,8 +527,6 @@ pub use window::note_zoom_place;
 pub use window::press_zoom_esc;
 pub use window::refresh_effects_lane;
 pub use window::set_decorations_pass_for_test;
-pub use window::set_narrate_script;
-pub use window::set_narrate_script_slow;
 pub use window::set_zoom_armed;
 pub use window::zoom_armed;
 pub use window::zoom_form_open;

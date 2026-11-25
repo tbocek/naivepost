@@ -55,8 +55,6 @@ pub(crate) struct WindowPage {
     pub(crate) logs: std::cell::RefCell<Vec<String>>,
     /// The narration run's own view of the bar: `narration 1/2` then `speaking 2/2`, each owning half (§F4.1 S3/S6).
     pub(crate) narrate_queue: std::cell::RefCell<crate::runqueue::Queue>,
-    pub(crate) narrate_script: std::cell::RefCell<Vec<crate::ui::window_narrate::ScriptedLine>>,
-    pub(crate) slow_narrate_script: std::cell::RefCell<crate::ui::window_narrate::SlowScript>,
     pub(crate) narrate_stage: std::cell::RefCell<String>,
     /// Whether the last run reached its speaking job; ⏹ reads it to say `narration stopped` or `speaking stopped`.
     pub(crate) narrate_wrote: std::cell::Cell<bool>,
@@ -137,8 +135,6 @@ thread_local! {
         line_keys: std::cell::RefCell::new(None),
         logs: std::cell::RefCell::new(Vec::new()),
         narrate_queue: std::cell::RefCell::new(crate::runqueue::Queue::new()),
-        narrate_script: std::cell::RefCell::new(Vec::new()),
-        slow_narrate_script: std::cell::RefCell::new(None),
         narrate_stage: std::cell::RefCell::new(String::new()),
         narrate_wrote: std::cell::Cell::new(false),
         policy_senders: std::cell::RefCell::new(Vec::new()),

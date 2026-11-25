@@ -1,6 +1,5 @@
 //! F4.1 ▶ Write and speak — the window seam of one narration run: what a press is refused, the bar it
-//! paints, and the status lines it leaves. The run's decisions and sentences are `crate::narrate_run`'s;
-//! the narration call arrives through a closure so a test drives the real route with a scripted answer.
+//! paints, and the status lines it leaves. The run's decisions and sentences are `crate::narrate_run`'s.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -63,147 +62,9 @@ pub fn narrate_session_tree() -> Option<layout::Tree> {
     crate::narrate_preview_media::session_tree()
 }
 
-/// What the narration call is, handed to the run's worker: the session's folder, the clips, and a way to
-/// report streamed progress (§F4.2). `Send` because it runs on the worker (§03-shell §1).
-pub(crate) type NarrateReply = Box<
-    dyn FnMut(
-            &layout::Tree,
-            &[(f64, f64)],
-            &dyn Fn(u32, usize),
-        ) -> Result<Vec<narrate_run::Written>, String>
-        + Send,
->;
-
-/// F4.1 S1–S7 on this window. With no scripted reply this is the LIVE path (real HTTP, three attempts at
-/// most, §F4.2). The call, the save and the speaking pass run on a worker; this returns the sentence of a
-/// refusal, or empty when the run goes on.
+/// F4.1 S1–S7 on this window (real HTTP, three attempts at most, §F4.2). The call, the save and the speaking
+/// pass run on a worker; this returns the sentence of a refusal, or empty when the run goes on.
 pub fn press_narrate_run(window: &adw::ApplicationWindow) -> String {
-    // The scripted reply is thread-local so the shell's own ▶ reaches it too. Empty means "ask for real".
-    // Both are read HERE, on the window thread, and travel to the worker as values.
-    let reply = WINDOW_PAGE.with(
-        |WindowPage {
-             narrate_script: cell,
-             ..
-         }| cell.borrow().clone(),
-    );
-    let slow = WINDOW_PAGE.with(
-        |WindowPage {
-             slow_narrate_script: cell,
-             ..
-         }| cell.borrow().clone(),
-    );
-    if reply.is_empty() || slow.is_some() {
-        let project = live_project();
-        return run_narrate_on(
-            window,
-            Box::new(move |tree, bounds, progress| {
-                live_narrate_reply(tree, &project, slow.clone(), bounds, progress)
-            }),
-        );
-    }
-    run_narrate_on(
-        window,
-        Box::new(move |_tree, clips, _progress| {
-            Ok(reply
-                .iter()
-                .filter_map(|(clip, at, text, emotion)| {
-                    let (start, end) = *clips.get((*clip as usize).checked_sub(1)?)?;
-                    Some(narrate_run::Written {
-                        start,
-                        end,
-                        at: *at,
-                        text: text.clone(),
-                        emotion: emotion.clone(),
-                    })
-                })
-                .collect())
-        }),
-    )
-}
-
-/// The live narration leg: with no scripted reply, ▶ comes here (§F4.2's call over real HTTP). Runs on the
-/// worker; streamed progress goes out through `progress`.
-pub(crate) fn live_narrate_reply(
-    tree: &layout::Tree,
-    project: &Project,
-    slow: SlowScript,
-    bounds: &[(f64, f64)],
-    progress: &dyn Fn(u32, usize),
-) -> Result<Vec<narrate_run::Written>, String> {
-    if let Some((reply, per_clip)) = slow {
-        // A scripted answer that closes one clip at a time, so ⏹ during "thinking" is seen by the next answer.
-        let mut written = Vec::new();
-        for (clip, at, text, emotion) in reply {
-            std::thread::sleep(per_clip);
-            if crate::cancel_leg::cancelled() {
-                return Err("stopped while writing".into());
-            }
-            let Some((start, end)) = bounds.get(clip.saturating_sub(1) as usize).copied() else {
-                continue;
-            };
-            written.push(narrate_run::Written {
-                start,
-                end,
-                at,
-                text,
-                emotion,
-            });
-        }
-        return Ok(written);
-    }
-    crate::narrate_ask::run(tree, project, bounds, &mut |written, total| {
-        progress(written, total as usize)
-    })
-}
-
-/// A scripted reply slow enough for a ⏹ press to land inside it: `per_clip` is spent before each clip's
-/// line, and the live cancel switch is re-read between them.
-///
-/// An EMPTY list does not disarm it: the door stores an `Option`, so `&[]` still leaves an empty slow
-/// script armed and [`narrate_script_loaded`] keeps answering true.
-pub fn set_narrate_script_slow(reply: &[(u32, f64, &str, &str)], per_clip: std::time::Duration) {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             slow_narrate_script: cell,
-             ..
-         }| {
-            *cell.borrow_mut() = Some((
-                reply
-                    .iter()
-                    .map(|(clip, at, text, emotion)| {
-                        (*clip, *at, text.to_string(), emotion.to_string())
-                    })
-                    .collect(),
-                per_clip,
-            ))
-        },
-    );
-}
-
-/// One narration reply handed to the shell's ▶ by a test: `(clip number from 1, clip-relative second, text,
-/// emotion)`. The handler reads it instead of telephoning F4.2's endpoint; an empty slice restores the
-/// no-model behaviour.
-pub fn set_narrate_script(reply: &[(u32, f64, &str, &str)]) {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             narrate_script: cell,
-             ..
-         }| {
-            cell.replace(
-                reply
-                    .iter()
-                    .map(|(clip, at, text, emotion)| {
-                        (*clip, *at, text.to_string(), emotion.to_string())
-                    })
-                    .collect(),
-            )
-        },
-    );
-}
-
-/// F4.1's body for THIS window and the live session's project; both doors come through here. The run's
-/// ending is applied when its worker answers ([`run_narrate_with`]); this returns a refusal's sentence, or empty.
-pub(crate) fn run_narrate_on(window: &adw::ApplicationWindow, reply: NarrateReply) -> String {
     let project = live_project();
     // A bar already holding a run means this press opened it (shell's ▶ forwards after `start_run`): not "busy".
     let opened_by_this_press = bar_is_running();
@@ -224,7 +85,7 @@ pub(crate) fn run_narrate_on(window: &adw::ApplicationWindow, reply: NarrateRepl
     // here. Three writes follow, because the handler paints from the bar AFTER the press returned and `end_run`
     // leaves `running` and `status` empty: restore the label, repaint ▶ from the idle bar, redraw the progress area.
     let held = window.clone();
-    run_narrate_with(window, &project, reply, move |said: String| {
+    run_narrate_with(window, &project, move |said: String| {
         if opened_by_this_press {
             crate::ui::run_close::close_window_run();
         }
@@ -311,7 +172,6 @@ impl NarrateEnd {
 pub(crate) fn run_narrate_with(
     window: &adw::ApplicationWindow,
     project: &Project,
-    mut reply: NarrateReply,
     finish: impl FnOnce(String) + 'static,
 ) -> String {
     let Some(tree) = narrate_session_tree() else {
@@ -458,20 +318,14 @@ pub(crate) fn run_narrate_with(
             finish(end.said);
         }
     };
+    let project = project.clone();
     crate::ui::background::run_with_notes(
         "narrate",
         move |note: &dyn Fn(NarrateNote)| {
             // The run's `llm/` page is this thread's (§7 keeps one per thread).
             crate::exchange_leg::note_run_started();
-            let end = narrate_on_worker(
-                &tree,
-                record,
-                &mut reply,
-                &clips,
-                captions_only,
-                &voice,
-                note,
-            );
+            let end =
+                narrate_on_worker(&tree, &project, record, &clips, captions_only, &voice, note);
             crate::exchange_leg::note_run_ended();
             end
         },
@@ -483,11 +337,10 @@ pub(crate) fn run_narrate_with(
 
 /// S4 to S7 on the run's worker. Reads no window state: inputs arrive as values, and what the window must
 /// show leaves as [`NarrateNote`]s.
-#[allow(clippy::too_many_arguments)] // the run's whole hand-over: folder, record, call, clips, flag, voice, notes
 fn narrate_on_worker(
     tree: &layout::Tree,
+    project: &Project,
     record: Narration,
-    reply: &mut NarrateReply,
     clips: &[(f64, f64)],
     captions_only: bool,
     voice: &str,
@@ -499,8 +352,8 @@ fn narrate_on_worker(
         note(NarrateNote::Written(record.clone(), 0, 0));
         return speak_record(tree, &record, &[], captions_only, voice, note);
     }
-    let written = match reply(tree, clips, &|written, of| {
-        note(NarrateNote::Streaming(written, of))
+    let written = match crate::narrate_ask::run(tree, project, clips, &mut |written, of| {
+        note(NarrateNote::Streaming(written, of as usize))
     }) {
         Ok(lines) => lines,
         Err(error) => {
@@ -784,10 +637,6 @@ pub fn show_narrate_progress(window: &adw::ApplicationWindow, written: u32, of: 
     );
     set_narrate_stage(window, &stage, false);
 }
-
-pub type ScriptedLine = (u32, f64, String, String);
-
-pub type SlowScript = Option<(Vec<ScriptedLine>, std::time::Duration)>;
 
 /// Put a sentence on this window's status line, the widget every other door writes, and log it too.
 pub(crate) fn say_on_status(window: &adw::ApplicationWindow, said: &str) {

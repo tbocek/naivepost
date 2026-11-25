@@ -8,11 +8,8 @@
 //! state (cwd, the window's session slots), so they run in one ordered round and each sets a flag the
 //! test asserts at the end.
 //!
-//! Every step goes through the shell's real ▶ (`play-button`, `emit_clicked`) — the seam
-//! `ui::press_narrate_run_with_reply` exists for the logic tests, not for this file. A written reply
-//! is handed to the button through `ui::set_narrate_script`, which stands in for F4.2's endpoint
-//! (headless there is none); the CLICK itself is real, and so is the refusal path, which is answered
-//! before the bar opens.
+//! Every step goes through the shell's real ▶ (`play-button`, `emit_clicked`), and the narration call goes
+//! over HTTP to a fake writer at the Settings address.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -27,6 +24,7 @@ use naivepost::shell::Page;
 use naivepost::ui;
 
 use crate::common;
+use crate::suite::narrate_live_harness as harness;
 use common::{fake_audio_server, hold_last_window, release_last_window, settle, status_text};
 
 static RAN_NO_TIMELINE: AtomicBool = AtomicBool::new(false);
@@ -40,7 +38,6 @@ static RAN_STOPPED: AtomicBool = AtomicBool::new(false);
 static RAN_ON_A_WORKER: AtomicBool = AtomicBool::new(false);
 
 static HALF: std::time::Duration = std::time::Duration::from_millis(600);
-static SHORT: std::time::Duration = std::time::Duration::from_millis(1);
 
 /// The project folder the run resolves: `startup::session_dir(current_dir())`. The test pins cwd to its
 /// own temp root first, so this never points into `rust/`.
@@ -176,27 +173,49 @@ fn click_play(window: &adw::ApplicationWindow) -> String {
     status_text(window)
 }
 
-/// Feed the narration reply the run would otherwise ask F4.2 for, then click ▶. Headless there is no
-/// endpoint to call, so `set_narrate_script` stands in for the model; the CLICK itself is real.
+/// Click ▶ with a fake writer answering `reply`.
 fn click_play_with_reply(
     window: &adw::ApplicationWindow,
     reply: &[(u32, f64, &str, &str)],
 ) -> String {
-    ui::set_narrate_script(reply);
+    let _writer = writer(reply, std::time::Duration::ZERO);
     click_play(window)
+}
+
+/// A fake writer at the Settings address: `(clip, at, text, emotion)` through `write_line`, then `finish`, each
+/// answer held back `delay`.
+fn writer(reply: &[(u32, f64, &str, &str)], delay: std::time::Duration) -> harness::FakeLlm {
+    let lines: Vec<(&str, serde_json::Value)> = reply
+        .iter()
+        .map(|(clip, at, text, emotion)| {
+            let args =
+                serde_json::json!({"clip": clip, "at": at, "text": text, "emotion": emotion});
+            ("write_line", args)
+        })
+        .collect();
+    let llm = harness::FakeLlm::start_slow(
+        vec![
+            harness::tool_calls_answer(&lines),
+            harness::tool_calls_answer(&[("finish", serde_json::json!({}))]),
+        ],
+        delay,
+    );
+    unsafe {
+        std::env::remove_var("LLM_SERVER");
+        std::env::remove_var("NAIVEPOST_LLM_URL");
+    }
+    let paths = naivepost::settings::from_environment().expect("a settings folder");
+    let mut conf = naivepost::settings::read(&paths).unwrap_or_default();
+    conf.server = llm.url();
+    conf.model = "narrate-model".to_string();
+    naivepost::settings::save(&paths, &conf).expect("the conf points at the fake writer");
+    llm
 }
 
 /// Point the Settings conf at `url` as audio.cpp's address, the seam `services::audio_endpoint` reads
 /// first (§02-services#1 re-reads the conf per request, which is what makes this live). The env
-/// overrides are cleared so a box-level `AUDIOCPP_SERVER` cannot answer for every press here.
-/// Point the Settings conf at audio.cpp's address, leaving the LLM at an unused loopback port.
-///
-/// This is the seam the program itself uses — `services::audio_endpoint` re-reads `llm.conf` per request
-/// (§02-services#1), so nothing here hands an answer to the code; S6 really telephones this address. The
-/// env overrides are cleared first so a box-level `AUDIOCPP_SERVER` cannot answer for every press here,
-/// and the audio address matters because S6 really dials the synth: pointed at the loopback fake it
-/// refuses locally instead of hanging on an unreachable host. The LLM half goes to a dead port because
-/// these blocks never telephone a writer (they use `ui::set_narrate_script`).
+/// overrides are cleared so a box-level `AUDIOCPP_SERVER` cannot answer for every press here. Pointed at
+/// the loopback fake, S6 refuses locally instead of hanging on an unreachable host.
 fn point_audio_at(url: &str) {
     unsafe {
         std::env::remove_var("LLM_SERVER");
@@ -551,8 +570,7 @@ fn run_round(app: &adw::Application) {
         // when the thread below raises the switch HALF/2 after the press: `narration` is the stage ⏹
         // catches. The margin is what keeps this deterministic — if it ever mis-times, raise HALF; the
         // sentence asserted below is fixed and must not be relaxed.
-        ui::set_narrate_script_slow(&[(1, 0.0, "one line", ""), (2, 0.0, "two line", "")], HALF);
-        ui::set_narrate_script(&[]);
+        let _writer = writer(&[(1, 0.0, "one line", ""), (2, 0.0, "two line", "")], HALF);
         // ⏹ cannot be pressed from inside this thread: the ▶ handler runs on the main thread to its end,
         // so a GTK emission queued here would only fire once the run had already finished (which is what
         // an earlier cut of this check did -- it read `narration ready and spoken`). The cross-thread door
@@ -583,8 +601,6 @@ fn run_round(app: &adw::Application) {
         // `stopped_status(JOB_SPEAKING)` are pinned in tests/suite/narrate_write_and_speak.rs's
         // f4_1_s7_stopped_ends_name_the_stage, which raises the same switch between two lines.
         // Clear everything this block armed, so a later block sees a clean switch and no slow script.
-        ui::set_narrate_script(&[]);
-        ui::set_narrate_script_slow(&[], SHORT);
         naivepost::cancel_leg::clear();
         RAN_STOPPED.store(true, Ordering::SeqCst);
     }
@@ -606,8 +622,7 @@ fn run_round(app: &adw::Application) {
             true,
         );
         let window = narrate_window(app, &project, Vec::new());
-        ui::set_narrate_script_slow(&[(1, 0.0, "one line", ""), (2, 0.0, "two line", "")], HALF);
-        ui::set_narrate_script(&[]);
+        let _writer = writer(&[(1, 0.0, "one line", ""), (2, 0.0, "two line", "")], HALF);
         naivepost::cancel_leg::clear();
         let began = std::time::Instant::now();
         ui::play_button(&window)
@@ -644,8 +659,6 @@ fn run_round(app: &adw::Application) {
             None,
             "and the run closed when its worker answered"
         );
-        ui::set_narrate_script(&[]);
-        ui::set_narrate_script_slow(&[], SHORT);
         naivepost::cancel_leg::clear();
         RAN_ON_A_WORKER.store(true, Ordering::SeqCst);
     }

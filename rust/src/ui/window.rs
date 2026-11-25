@@ -957,7 +957,7 @@ pub const STRIP_WIDTH: i32 = 480;
 pub(crate) use crate::ui::window_narrate::live_project;
 pub use crate::ui::window_narrate::{
     narrate_session_tree, narrate_stage, narrate_wrote, press_narrate_run, pull_half_typed,
-    refuse_narrate_run, set_narrate_script, set_narrate_script_slow, set_status_line,
+    refuse_narrate_run, set_status_line,
 };
 
 fn wire_review_cuts(button: &gtk::Button, window: &adw::ApplicationWindow) {
