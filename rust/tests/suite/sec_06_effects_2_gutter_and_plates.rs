@@ -1,11 +1,5 @@
-// §06-effects#2, 06-lane's gutter and plates. §05-cut §1 puts the per-row sound switches in the gutter, and the
-// lane picture shows the tape row's round 🔊 at its lower left. A camera row's own sound is the scene's `mute`
-// property (F2.5 S2), so the row's switch moves `mute` on every kept scene shown from that row. And a row's name
-// plate reads on its own light backing, one line under the other: dark ink straight on the pictures read as
-// clipped letters.
-//
-// One `#[test]` drives the widget half: the checks share this window's cut slot and status line, so they run
-// in sequence inside one application round (tests/suite/cam_hearing_widgets.rs has the same shape).
+// §06-effects §2, 06-lane's gutter and plates: a row's sound switch moves `mute` on every kept scene shown from
+// that row (F2.5 S2), and a name plate reads on its own backing, one line under the other.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -32,8 +26,7 @@ fn film(s: f64, e: f64, row: i32) -> Seg {
     }
 }
 
-/// The row's switch silences its own sound in every kept scene shown from it, and brings it back; scenes from
-/// another row and inserts keep their `mute`, and both directions say how many scenes moved.
+/// The row's switch silences every kept scene shown from it and brings them back; other rows and inserts keep `mute`.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s22_the_row_switch_speaks_for_the_rows_own_sound() {
     let mut cut = Cut {
@@ -83,7 +76,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s22_the_row_switch_speaks_for_the_r
     );
 }
 
-/// A Cut-page window over the fixture, with one camera row of two kept scenes.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -102,8 +94,7 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// The row's sound switch (§1 badge 29): drawn in the gutter at row 1's sound strip, ON at first, and a real
-/// press on the band there mutes both scenes and says so on the status line.
+/// §1 badge 29: the switch is drawn in the gutter at row 1's sound strip, and a real press there mutes both scenes.
 fn check_the_row_switch_is_pressed_in_the_gutter(app: &adw::Application) {
     let window = cut_window(app);
     let switch = || {
@@ -130,7 +121,6 @@ fn check_the_row_switch_is_pressed_in_the_gutter(app: &adw::Application) {
         strip + ui::cut_tracks::ROW_WAVE_PX
     );
 
-    // A real press on the band where the switch is drawn, through the band's own click gesture.
     let gesture = ui::window::band_line_gesture_for_test().expect("the band takes clicks");
     gesture.emit_by_name::<()>("released", &[&1i32, &at.x, &at.y]);
     settle();
@@ -167,10 +157,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s22_the_row_switch_is_pressed_on_th
     );
 }
 
-/// The plate of a row with a hand correction has two lines (`take-a`, `+1.23 s`), each on a dark backing of its
-/// own: down the column just right of the gutter, where every line starts, the line a one-line plate does not
-/// have sits under the name. With the lines inked at one y and no backing, that column was the row's ground all
-/// the way down.
+/// A corrected row's plate has two lines (`take-a`, `+1.23 s`), each on its own backing, one under the other.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s23_a_name_plate_reads_on_its_own_backing() {
     common::pin_private_cwd();
@@ -216,8 +203,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s23_a_name_plate_reads_on_its_own_b
         let data = surface.data().expect("the pixels").to_vec();
         (data, stride)
     };
-    // The same row with a one-line plate (no correction): what the second line adds, on its own backing, is the
-    // difference between the two down the column where every line begins.
+    // Against a one-line plate, the second line's backing is what differs down the first column.
     let mut one_line = scene.clone();
     one_line.shift.clear();
     assert_eq!(tracks::plates(&one_line, &one_line.recordings[0]).len(), 1);
@@ -227,7 +213,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s23_a_name_plate_reads_on_its_own_b
         (data[at], data[at + 1], data[at + 2])
     };
     let column = naivepost::cut_screen::GUTTER_PX as i32 + 1;
-    // The picture row only.
     let pictures = naivepost::ui::cut_band_rows::pictures_top_px(
         naivepost::ui::cut_band_rows::lane_top_px(
             naivepost::cut_trim::RULER_H,
@@ -240,7 +225,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s23_a_name_plate_reads_on_its_own_b
     let differs: Vec<i32> = (pictures..row_end)
         .filter(|y| pixel(&two, column, *y) != pixel(&one, column, *y))
         .collect();
-    // The longest run of rows that differ, and where it starts.
     let (mut run, mut start, mut now, mut from) = (0, 0, 0, 0);
     for (i, y) in differs.iter().enumerate() {
         if i > 0 && *y == differs[i - 1] + 1 {

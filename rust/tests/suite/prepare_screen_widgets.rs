@@ -1,9 +1,5 @@
-//! §04-prepare#1-screen — the Prepare page through the widgets.
-//!
-//! The page decides nothing: Freq, Language, the row picker and Reset each forward to
-//! [`naivepost::prepare`] and [`naivepost::bench`], so what these checks assert is that a press or a
-//! keystroke reached the plain module and that the heading says what §1 says it says — never that a
-//! model was called or a file described (spec/00-principles.md §5).
+//! §04-prepare#1-screen through the widgets: each press or keystroke reaches [`naivepost::prepare`] or
+//! [`naivepost::bench`], and the heading says what §1 says.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,27 +10,19 @@ use common::{fixture_dir, settle};
 use gtk4 as gtk;
 use naivepost::ui;
 
-/// The bench writes through the settings folder, so this binary points the app at its own: the same
-/// `XDG_CONFIG_HOME` every settings test uses, set before GTK starts and never read from `$HOME`.
-/// Pid-scoped like [`session_root`]: both tests of this binary call `window_round` and the bench WRITES here.
+/// Its own `XDG_CONFIG_HOME`, set before GTK starts; pid-scoped because the bench writes here.
 fn config_home() -> PathBuf {
     let dir = common::temp_dir_noclean("np-prepare-screen-widgets");
     std::fs::create_dir_all(&dir).expect("a settings folder for the bench to write into");
     dir
 }
 
-/// One running GTK application for this binary, its environment already pointing at a private
-/// settings folder. Each check records that it ran, so a check that never happened fails rather than
-/// passing quietly; GTK's main loop may only be started by the thread that runs it, which is why all
-/// three checks share one application.
+/// One GTK application for the binary (only its own thread may run the main loop); each check records it ran.
 fn window_round() {
     static ONCE: std::sync::Once = std::sync::Once::new();
 
-    // §1's badges **2**-**5** and **8**: what the bench and the frame controls say.
     std::env::set_var("XDG_CONFIG_HOME", config_home());
-    // The readouts count files under `<cwd>/session.naivepost` (that is what `session_reads`
-    // resolves, the same stand-in Rescan/New/Save use), so the seed below has to sit where the page
-    // will look. Pointed at before GTK starts, exactly as `XDG_CONFIG_HOME` is above.
+    // The readouts count files under `<cwd>/session.naivepost`, so the seed must sit there before GTK starts.
     std::fs::create_dir_all(session_root()).expect("the session root exists to be cwd");
     std::env::set_current_dir(session_root()).expect("the session root is usable as cwd");
     seed_session_files();
@@ -72,27 +60,15 @@ fn window_round() {
     });
 }
 
-/// The root the window treats as "this project": `<root>/session.naivepost`.
-///
-/// `temp_dir_noclean`, NOT a per-call fresh folder: this binary's tests are THREADS of one process and both
-/// call [`window_round`], whose seed clears the session folder. A name shared with other processes (or a
-/// `remove_dir_all` of the live cwd) is how one run failed with "naivepost.json: No such file or directory"
-/// while the next passed; the pid keeps other runs out, and the seed below still makes the session itself
-/// fresh each time.
+/// Pid-scoped and not fresh per call: both tests share it as threads of one process.
 fn session_root() -> PathBuf {
     common::temp_dir_noclean("np-prepare-screen-session")
 }
 
-/// A session folder with one footage source that HAS frames and a transcript, so the Inputs row
-/// has something real to count and the per-file tooltip has a line to print. Written fresh each
-/// run: a leftover tree from an earlier run would make the counts wrong in the other direction.
+/// One footage source with frames and a transcript, written fresh so a leftover tree cannot skew the counts.
 fn seed_session_files() {
     let folder = naivepost::startup::session_dir(&session_root());
-    // Written fresh, but NOT by deleting the root: this file's own `window_round` has already made `/tmp/…-session`
-    // the process's CWD, and removing a live cwd takes it away from every later path resolution in this program —
-    // which is how one run of this binary failed with "naivepost.json: No such file or directory" while another
-    // passed. The session folder itself is what has to be fresh (stale frames would make the readouts wrong), and
-    // clearing THAT leaves the cwd standing.
+    // Clear the session folder, not the root: the root is the live cwd, and removing it breaks later paths.
     std::fs::create_dir_all(session_root()).expect("session root");
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("session folder");
@@ -124,11 +100,7 @@ fn seed_session_files() {
     std::fs::write(&tsv, text).expect("transcript");
 }
 
-/// Lets the emissions a `set_selected` / `emit_clicked` queued actually run, so the handler's
-/// repaint has happened by the time the assertions read the widgets. (`common::settle`.)
-/// §6 badge 5 through the widget, on a window of its own: with nothing stored on this machine yet, the
-/// picker opens on row 0 (the User Context) and already carries that row's description — the tooltip is
-/// there before anyone touches the dropdown, not only after a selection changes.
+/// §6 badge 5: on a fresh machine the picker opens on row 0 and already carries that row's tooltip.
 fn check_picker_tooltip_follows_the_row(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -145,15 +117,14 @@ fn check_picker_tooltip_follows_the_row(app: &adw::Application) {
     );
 }
 
-/// §1 badges **4**, **6** and **7** through the widgets: Reset pressed on a stored edit, and the
-/// two bottom-bar readouts showing the same strings the plain modules compute.
+/// §1 badges 4, 6 and 7: Reset on a stored edit, and the bottom-bar readouts as the plain modules compute them.
 fn check_readouts_and_reset(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
     settle();
 
-    // ---- badge 4: Reset restores the shipped wording and takes the mark with it ----
+    // Badge 4: Reset restores the shipped wording and takes the mark with it.
     let picker = find(&window, "bench-picker")
         .expect("the bench has its row picker")
         .downcast::<gtk::DropDown>()
@@ -161,9 +132,7 @@ fn check_readouts_and_reset(app: &adw::Application) {
     picker.set_selected(6);
     settle();
     let row = &naivepost::bench::ROWS[6];
-    // §6 badge 5: the picker itself says what the row it names does — the job it gets and what it
-    // answers — so its tooltip is the SELECTED row's, read through `bench::tooltip` rather than a literal
-    // (the Describe row embeds the frames-per-request constant in its sentence).
+    // §6 badge 5: the picker's tooltip is the selected row's, via `bench::tooltip` (Describe's embeds a constant).
     assert_eq!(
         picker.tooltip_text().as_deref(),
         Some(naivepost::bench::tooltip(row).as_str()),
@@ -180,11 +149,8 @@ fn check_readouts_and_reset(app: &adw::Application) {
         naivepost::bench::edited(&settings_paths(), row),
         "the keystroke left an override on this machine"
     );
-    // §6: while something IS stored, Reset's tooltip is the live one — the button sits beside a box that
-    // may hold an hour of the editor's own tuning, so it has to say what the click gives back. The mark's
-    // visibility is repainted by the keystroke handler directly (it does not go through `paint_bench`),
-    // and this window's row picker was moved after its own paint, so the tooltip is asked of the rule the
-    // same way the handler asks — through `bench::edited`, which says the override really is held now.
+    // While an edit is stored, Reset's tooltip is the live one. The picker moved after its own paint, so the
+    // rule is asked through `bench::edited`, the way the keystroke handler asks it.
     assert!(
         naivepost::bench::edited(&settings_paths(), row),
         "and the rule agrees the override is on this machine"
@@ -199,7 +165,6 @@ fn check_readouts_and_reset(app: &adw::Application) {
         find(&window, "bench-mark").expect("mark").is_visible(),
         "and the ✎ was drawn with it"
     );
-    // §6's mark tooltip: the sentence about where the kept wording lives and what Reset does to it.
     assert_eq!(
         find(&window, "bench-mark")
             .expect("mark")
@@ -209,8 +174,7 @@ fn check_readouts_and_reset(app: &adw::Application) {
         "the mark's tooltip is \"{}\"",
         naivepost::bench::KEPT_TIP
     );
-    // §1's badge 2 has to READ as words at window scale: a lone U+270E is a barely visible outline in
-    // DejaVu, which is why the face carries the word next to the pencil.
+    // A lone U+270E is a barely visible outline in DejaVu, so the face carries the word next to the pencil.
     let mark_face = find(&window, "bench-mark")
         .expect("mark")
         .downcast::<gtk::Label>()
@@ -241,9 +205,7 @@ fn check_readouts_and_reset(app: &adw::Application) {
         !find(&window, "bench-reset").expect("reset").is_visible(),
         "and so did Reset, which has nothing left to restore"
     );
-    // §6's two Reset tooltips follow the button's liveness, and `paint_bench_marks` — which Reset's own
-    // handler runs — is what swaps them. With the override gone the button says so instead of promising a
-    // restore.
+    // `paint_bench_marks`, run by Reset's own handler, swaps the two Reset tooltips.
     let reset = find(&window, "bench-reset")
         .expect("Reset is drawn")
         .downcast::<gtk::Button>()
@@ -259,8 +221,7 @@ fn check_readouts_and_reset(app: &adw::Application) {
         naivepost::bench::UNCHANGED_TIP,
         "the rule behind the widget: no edit, the idle sentence"
     );
-    // The box shows what `bench::reset` handed back. Read the shipped wording through a fresh
-    // reset's return value rather than a literal, so retuning the shipped wording cannot leave this stale.
+    // The shipped wording read through a fresh reset, not a literal, so retuning it cannot leave this stale.
     let restored = naivepost::bench::reset(&settings_paths(), row)
         .expect("a second reset still answers")
         .expect("a prompt row always has shipped wording to restore");
@@ -270,7 +231,7 @@ fn check_readouts_and_reset(app: &adw::Application) {
         "the box shows the shipped wording again"
     );
 
-    // ---- badge 6: the Inputs readout says the sentence AND carries the per-file tooltip ----
+    // Badge 6: the Inputs readout and its per-file tooltip.
     let inputs = ui::inputs_readout(&window).expect("the bar has an Inputs readout");
     let tree = naivepost::layout::Tree::new(naivepost::startup::session_dir(&session_root()))
         .expect("the seeded session is a project");
@@ -293,7 +254,7 @@ fn check_readouts_and_reset(app: &adw::Application) {
         "and it names the file, not just numbers"
     );
 
-    // ---- badge 7: Outputs reads "Prepare: N files, size" and its button names three subfolders ----
+    // Badge 7: "Prepare: N files, size", and a button naming three subfolders.
     let outputs_label = ui::outputs_readout(&window).expect("the bar has an Outputs readout");
     let shown = ui::outputs_sentence(&window).expect("the bar has an Outputs readout");
     let body = shown.strip_prefix("Outputs: ").unwrap_or(shown.as_str());
@@ -301,7 +262,6 @@ fn check_readouts_and_reset(app: &adw::Application) {
         body.starts_with(naivepost::prepare::OUTPUTS_LABEL),
         "§1 spells the label \"Prepare:\" and it leads: {body:?}"
     );
-    // §6's shape after the label, so the count is read as the leading number of "N files, size".
     let count: usize = body
         .trim_start_matches(naivepost::prepare::OUTPUTS_LABEL)
         .split_whitespace()
@@ -312,8 +272,7 @@ fn check_readouts_and_reset(app: &adw::Application) {
         count >= 10,
         "the count covers the whole prepare/ tree we seeded: {body:?}"
     );
-    // The row draws exactly what the plain helpers compute for this folder — round-tripped through them,
-    // never a literal — and §6's second half ("newest <ago>") reaches the row as its tooltip.
+    // Exactly what the plain helpers compute for this folder, and "newest <ago>" as the row's tooltip.
     let (bytes, newest) = naivepost::prepare::outputs_size(&tree);
     let (line, tip) = naivepost::prepare::outputs_readout(
         naivepost::prepare::outputs_count(&tree),
@@ -363,8 +322,7 @@ fn check_readouts_and_reset(app: &adw::Application) {
     );
 }
 
-/// §1's badges **2**, **3**, **4** and **5**: the row title, the picker in pipeline order, Reset only
-/// while this machine holds an edit, and a keystroke stored rather than left on screen.
+/// §1 badges 2-5: the row title, the picker in pipeline order, Reset only while an edit is held, keystrokes stored.
 fn check_the_bench_and_frame_controls(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -398,8 +356,7 @@ fn check_the_bench_and_frame_controls(app: &adw::Application) {
         "no Reset on row 0"
     );
 
-    // **1** §4's row controls, on the Prepare page: the 🗣 split toggle is there and a press lands on
-    // the same field the logic test checks (`sources::set_sepvoice` writes `Source::sepvoice`).
+    // **1** the 🗣 split toggle lands on `Source::sepvoice`, the field the logic test checks.
     let separate = find(&window, "separate-0")
         .expect("the row carries its \u{1f5e3} split control")
         .downcast::<gtk::ToggleButton>()
@@ -429,8 +386,7 @@ fn check_the_bench_and_frame_controls(app: &adw::Application) {
         "the language is said in the User Context, not typed into a box on Prepare"
     );
 
-    // **3** the picker: the prompt rows in pipeline order and nothing else — F0.7 has no policy form, so
-    // the menu carries no non-prompt row. See `bench::picker_rows`.
+    // **3** only the prompt rows, in pipeline order: F0.7 has no policy form.
     let picker = find(&window, "bench-picker")
         .expect("the bench has its row picker")
         .downcast::<gtk::DropDown>()
@@ -439,8 +395,7 @@ fn check_the_bench_and_frame_controls(app: &adw::Application) {
     assert_eq!(rows.len(), naivepost::bench::ROWS.len());
     assert_eq!(rows[0].1, "User Context");
 
-    // §1's own picture is this page with the DESCRIBE prompt open, so the shipped wording has to be
-    // what the box draws when nothing on this machine overrides it.
+    // §1's picture has the Describe prompt open, so the box draws the shipped wording when nothing overrides it.
     picker.set_selected(2);
     settle();
     assert_eq!(
@@ -449,9 +404,7 @@ fn check_the_bench_and_frame_controls(app: &adw::Application) {
         "the heading reads \u{2039}Describe\u{203a} prompt: {}",
         title.text()
     );
-    // §6 badge 5: the picker itself says what the row it names does — the job it gets and what it
-    // answers — so its tooltip is the SELECTED row's, read through `bench::tooltip` rather than a literal
-    // (the Describe row embeds the frames-per-request constant in its sentence).
+    // §6 badge 5: the picker's tooltip is the selected row's, via `bench::tooltip` (Describe's embeds a constant).
     assert_eq!(
         picker.tooltip_text().as_deref(),
         Some(naivepost::bench::tooltip(&naivepost::bench::ROWS[2]).as_str()),
@@ -485,8 +438,7 @@ fn check_the_bench_and_frame_controls(app: &adw::Application) {
         "the row title names the chosen prompt"
     );
 
-    // **5** every keystroke is stored: the text lands in this machine's prompts folder, and with it
-    // comes the ✎ mark and a live Reset.
+    // **5** every keystroke is stored, and the ✎ mark and a live Reset come with it.
     buffer.set_text("cut on the sentence boundary");
     let key = naivepost::bench::ROWS[4].key;
     let saved = std::fs::read_to_string(settings_paths().prompt_file(key))
@@ -524,10 +476,7 @@ fn check_the_bench_and_frame_controls(app: &adw::Application) {
         "the mark goes with the edit"
     );
 
-    // Back to row 0: typing there edits the project's note and writes no file at all. A keystroke
-    // changes only the box; §1 asks for storage, and `bench::store` is what stores it — so this
-    // asserts that the prompts folder stayed empty of anything for row 0 while the mark and Reset
-    // stayed off, which is exactly what a row with no file of its own looks like.
+    // Row 0 edits the project's note and writes no file: no prompts file, no mark, no Reset.
     picker.set_selected(0);
     buffer.set_text("a lecture about special relativity");
     assert!(
@@ -550,11 +499,7 @@ fn check_the_bench_and_frame_controls(app: &adw::Application) {
     );
 }
 
-/// §1's badges **2**–**5** on a machine that holds NO edit: the box opens on the wording this build
-/// ships (not an empty box), and Reset — pressed through the widget — puts those same words back after
-/// an edit and takes the ✎ with it. `check_readouts_and_reset` drives the same button too, but only
-/// after typing: what nothing proved before is the OPENING state of a fresh machine, which is exactly
-/// what §1's picture shows (the Describe prompt filling the box).
+/// With no edit held, the box opens on the shipped wording, and Reset puts those words back after an edit.
 fn check_shipped_wording_and_reset(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -591,7 +536,6 @@ fn check_shipped_wording_and_reset(app: &adw::Application) {
         naivepost::bench::text(&paths, &model, row),
         "the box and the rule behind it cannot disagree about what a row shows"
     );
-    // The idle pair: no mark, no live Reset, and Reset says "unchanged" rather than promising a restore.
     assert!(
         !find(&window, "bench-mark").expect("mark").is_visible(),
         "no ✎ without an edit"
@@ -605,7 +549,6 @@ fn check_shipped_wording_and_reset(app: &adw::Application) {
         naivepost::bench::UNCHANGED_TIP,
         "and the rule says so too"
     );
-    // Type something: every keystroke is stored, and the mark and Reset come up with it.
     buffer.set_text("cut where the speaker pauses");
     settle();
     assert!(
@@ -635,7 +578,6 @@ fn check_shipped_wording_and_reset(app: &adw::Application) {
         naivepost::bench::RESET_TIP,
         "while an edit is held the tooltip offers to put the built-in wording back"
     );
-    // The press itself, fired the way the toolkit fires it.
     reset.emit_clicked();
     settle();
     assert_eq!(
@@ -665,8 +607,6 @@ fn check_shipped_wording_and_reset(app: &adw::Application) {
     settle();
 }
 
-/// §1 badge **5** through the widget: a prompt row holds the wording the build ships, and Reset goes
-/// back to THAT rather than to an empty box. The machine starts with no override anywhere.
 #[test]
 fn sec_04_prepare_1_screen_s_the_box_holds_the_shipped_wording_and_reset_returns_to_it() {
     let paths = settings_paths();
@@ -684,7 +624,6 @@ fn sec_04_prepare_1_screen_s_the_box_holds_the_shipped_wording_and_reset_returns
         describe,
         "with no edit on this machine the bench draws the shipped wording"
     );
-    // Typing something else makes it this machine's edit; resetting gives the built-in words back.
     naivepost::bench::store(
         &paths,
         &mut naivepost::project::Project::default(),
@@ -722,12 +661,10 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
     window_round();
 }
 
-/// The window's own session — the state every row press writes through.
 fn session_of() -> std::rc::Rc<std::cell::RefCell<naivepost::project::Project>> {
     ui::session_handle()
 }
 
-/// The window's own settings folder, the one its bench writes into.
 fn settings_paths() -> naivepost::settings::Paths {
     naivepost::settings::from_environment().expect("the test set XDG_CONFIG_HOME")
 }

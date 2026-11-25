@@ -1,6 +1,5 @@
 //! §03-shell §1: the log keeps its newest line in view while the person is at its end, keeps their place when
-//! they scroll up to read, and follows again once they are back at the end. The first rewrite asked for the end
-//! right after replacing the text, before GTK had measured it, so the newest lines ran off the bottom.
+//! they scroll up, and follows again once they are back at the end.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -19,7 +18,6 @@ fn turn(for_: Duration) {
     }
 }
 
-/// Write `n` lines and repaint the log through the program's own live door.
 fn say(n: usize, tag: &str) {
     let lines: Vec<String> = (0..n).map(|i| format!("{tag} line {i}")).collect();
     naivepost::ui::window::note_startup(&lines);
@@ -54,7 +52,6 @@ fn sec_03_shell_1_the_log_follows_its_newest_line() {
             adj.upper()
         );
 
-        // The person scrolls up to read, with a real wheel: their place is kept while lines keep coming.
         let scroller = view.parent().expect("the log's scroller");
         crate::common::real_input::real_scroll(&scroller, 20.0, 20.0, -5, &[]);
         turn(Duration::from_millis(100));
@@ -72,7 +69,6 @@ fn sec_03_shell_1_the_log_follows_its_newest_line() {
         );
         assert!(!naivepost::ui::log_paint::follows_end_for_test(&view));
 
-        // Back at the end: it follows again.
         adj.set_value(adj.upper() - adj.page_size());
         turn(Duration::from_millis(100));
         say(50, "third");
@@ -84,8 +80,7 @@ fn sec_03_shell_1_the_log_follows_its_newest_line() {
             adj.upper()
         );
 
-        // Folded while a run writes, then opened with a real click on its header: the newest line is what it
-        // shows. The first rewrite did not repaint a folded log, and opening it showed the old text (or none).
+        // Folded while a run writes, then opened with a real click on its header: the newest line is what it shows.
         let expander = ui::window::log_expander(&window).expect("the log expander");
         expander.set_expanded(false);
         turn(Duration::from_millis(100));
@@ -107,9 +102,7 @@ fn sec_03_shell_1_the_log_follows_its_newest_line() {
             adj.upper()
         );
 
-        // §1: a log that has only grown is appended to, the lines on screen left alone. Emptying and refilling
-        // the buffer at every repaint made the view move itself back near the top a moment after the follow put it
-        // at the end (traced on the user's machine, 2026-10-26: 57 jumps, never unpinned).
+        // §1: a log that has only grown is appended to; refilling the buffer made the view jump back near the top.
         naivepost::ui::window::clear_logs_for_test();
         say(20, "first");
         let buffer = view.buffer();

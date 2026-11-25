@@ -1,6 +1,5 @@
-//! §07-narrate through the pointer: the picture's frame wheel and click, a line row, the slider and the take
-//! band pressed, dragged and wheeled with REAL input (`common::real_input`: xdotool on the test's X display,
-//! GTK's own event route), each effect asserted on the page's state.
+//! §07-narrate through the pointer: picture, line row, slider and take band pressed, dragged and wheeled with
+//! real input (`common::real_input`), each effect asserted on the page's state.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -180,8 +179,7 @@ fn sec_07_narrate_every_surface_answers_real_input() {
             "a second click paused it"
         );
 
-        // §03-shell §2 on this page: with the preview paused, ▶ belongs to it (§11 §2, "the preview's transport
-        // until ⏹") and plays on; ⏹ then ends the preview and hands ▶ back to the step.
+        // §03-shell §2: with the preview paused ▶ belongs to it and plays on; ⏹ ends it and hands ▶ back.
         real_click_centre(&ui::play_button(&window).expect("the run bar's \u{25b6}"));
         assert!(
             ui::narrate_page::read_state().playing,

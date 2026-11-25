@@ -1,16 +1,5 @@
-// §07-narrate#1-screen, the **Page** bullet: "split left and right by a draggable divider (opened with the left
-// column 560 px wide; extra window width goes to the right). Left column, split top and bottom by a second
-// draggable divider (opened with the upper part 420 px tall): above it, top to bottom, the game audio row, the
-// preview, the transport row; below it, the voice picker."
-//
-// All three checks measure the REAL page — a shell window on the Narrate tab, widgets found by name, geometry from
-// `compute_bounds` — because every one of those clauses is about where a widget sits, which no state test can see.
-// No constant from `narrate_page` is imported: the opening is asserted as §A.1's own number (420) so the page cannot
-// pass by agreeing with itself. No sleeps: `common::wait_until` waits for the layout fact itself.
-//
-// One application, one `connect_activate`, one `run`: GTK and libadwaita bind to the first thread that initialises
-// them and cargo runs a binary's tests on different threads, so the three checks are stages of the same activate
-// (the shape `sec_07_narrate_1_screen_widgets.rs` uses and explains).
+// §07-narrate#1-screen, the **Page** bullet, measured on a real window: a left/right divider opened at 560 px with
+// extra width going right, and a top/bottom divider in the left column opened at 420 px.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -27,19 +16,13 @@ static RAN_SPLIT: AtomicBool = AtomicBool::new(false);
 static RAN_TRANSPORT: AtomicBool = AtomicBool::new(false);
 static RAN_GROWTH: AtomicBool = AtomicBool::new(false);
 
-/// How far a measured edge may miss §A.1's number before it stops being "opened at" it. A paned position is a
-/// request GTK may answer within its children's minimums, so this pins the clause without pinning GTK's rounding.
+/// A paned position is a request GTK answers within its children's minimums.
 const OPEN_TOLERANCE_PX: f32 = 8.0;
 /// The column's own margin inside the 560 px the divider gives it.
 const COLUMN_MARGIN_PX: f32 = 12.0;
 
-/// The scratch session folder, so nothing this file writes lands in a real project or another test's.
 fn scratch_root(tag: &str) -> std::path::PathBuf {
-    // The ROOT is the cwd and `session.naivepost` sits inside it. Pinning cwd to a folder that already IS
-    // `session.naivepost` makes every window built here take on `<...>/session.naivepost/session.naivepost`
-    // as its project (see `build_window`: `startup::session_dir(cwd)`), so a sibling test in this process
-    // reads a project file nobody wrote — which is how `narrate_surface_widgets` once failed on "the tick
-    // wrote its flag" while this file's windows were alive.
+    // The root holds `session.naivepost`; pinning cwd to that folder itself would nest a second project in it.
     let root = std::env::temp_dir().join(format!("np-sec07-wire-{}-{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("scratch session folder");
@@ -74,15 +57,12 @@ fn base_state() -> ui::NarrateState {
     }
 }
 
-/// The Narrate page in a window `width` px wide, sized BEFORE `present()` so the paneds lay out both columns,
-/// published through the page's own door (`set_state` + `refresh`) the way every flow does.
+/// Sized before `present()` so the paneds lay out both columns.
 fn narrate_page(app: &adw::Application, width: i32) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
     hold_last_window(window.clone());
-    // §1 now fixes the window's minimum HEIGHT at 900 px, so a shorter ask cannot be honoured; the width is
-    // what this file varies.
     window.set_default_size(width, 900);
     window.present();
     ui::tab_button(&window, Page::Narrate)
@@ -91,9 +71,7 @@ fn narrate_page(app: &adw::Application, width: i32) -> adw::ApplicationWindow {
     settle();
     ui::set_state(base_state());
     ui::refresh(&window);
-    // The page lays out on an idle, not inside `settle()`'s pending-only drain, so wait for the fact itself:
-    // the lines column having an allocation. Without this a measurement reads 0 px and every bound below passes
-    // by accident.
+    // The page lays out on an idle: wait for an allocation, or every bound below reads 0 px and passes.
     let probe = found(&window, "narrate-lines");
     wait_until(
         "the Narrate page laid its two columns out (`narrate-lines` still 0 px wide)",
@@ -112,14 +90,12 @@ fn found(window: &adw::ApplicationWindow, name: &str) -> gtk::Widget {
         .unwrap_or_else(|| panic!("the Narrate page drew no `{name}`"))
 }
 
-/// A widget's bounds in the window's own coordinates.
 fn bounds(window: &adw::ApplicationWindow, name: &str) -> gtk::graphene::Rect {
     found(window, name)
         .compute_bounds(window.upcast_ref::<gtk::Widget>())
         .unwrap_or_else(|| panic!("`{name}` answers no bounds on a presented window"))
 }
 
-/// Whether `leaf` sits under `ancestor` somewhere in the parent chain.
 fn inside(window: &adw::ApplicationWindow, ancestor: &str, leaf: &str) -> bool {
     let stop = found(window, ancestor);
     let mut node = found(window, leaf).parent();
@@ -132,8 +108,7 @@ fn inside(window: &adw::ApplicationWindow, ancestor: &str, leaf: &str) -> bool {
     false
 }
 
-/// §A.1's second divider: a draggable vertical paned in the left column, opened at 420 px, with the game audio row, the
-/// preview and the transport ABOVE it and the voice picker below.
+/// §A.1's second divider: a vertical paned in the left column opened at 420 px, the voice picker below it.
 fn check_the_second_divider(app: &adw::Application) {
     let window = narrate_page(app, 1280);
     let split = found(&window, "narrate-left-split");
@@ -141,10 +116,7 @@ fn check_the_second_divider(app: &adw::Application) {
         .clone()
         .downcast::<gtk::Paned>()
         .expect("`narrate-left-split` is a GtkPaned");
-    // A GtkPaned's handle is a `separator` accessible child, and that is the widget GTK drags: it exists only while
-    // the paned is draggable, so its presence IS the draggable-ness §A.1 asks for.
-    // Being a `gtk::Paned` is what makes the divider draggable (§A.1's "draggable divider"), and being VERTICAL is
-    // what makes it the top/bottom one rather than a second copy of the left/right pair.
+    // Being a vertical `gtk::Paned` is what makes it the draggable top/bottom divider.
     assert_eq!(
         paned.orientation(),
         gtk::Orientation::Vertical,
@@ -170,10 +142,8 @@ fn check_the_second_divider(app: &adw::Application) {
         "narrate-lower",
         "the LOWER half is the paned's end child"
     );
-    // §A.1's opening: the handle sits at the bottom of the upper half, just under the transport row. The page builds
-    // that opening from the rows it must clear (game audio row + gap + the 16:9 frame + gap + transport + gap = 400) instead of
-    // typing 420, because a headless window never reaches 420 px of room for the left column; read off the widget
-    // here so the shot and this test agree on one number rather than each trusting its own constant.
+    // The page builds the opening from the rows it must clear rather than typing 420 (a headless window never has
+    // 420 px of room), so this reads it off the widget.
     let upper = bounds(&window, "narrate-upper");
     println!(
         "left-split position={}, upper half measured {:.1} px tall (§A.1 opens it at 420)",
@@ -190,7 +160,6 @@ fn check_the_second_divider(app: &adw::Application) {
         upper.height() > 300.0,
         "the upper half holds more than the preview alone"
     );
-    // Above it, top to bottom: the game audio row, the preview, the transport row.
     for name in ["narrate-game-row", "narrate-preview", "narrate-transport"] {
         assert!(
             inside(&window, "narrate-upper", name),
@@ -210,7 +179,6 @@ fn check_the_second_divider(app: &adw::Application) {
         top.y() < frame.y() && frame.y() < transport.y(),
         "§A.1's order above the divider is game audio, preview, transport: {top:?} {frame:?} {transport:?}"
     );
-    // Below it: the voice picker (and what follows it down the column).
     for name in [
         "voice-picker",
         "take-band",
@@ -222,8 +190,7 @@ fn check_the_second_divider(app: &adw::Application) {
             "`{name}` belongs BELOW the second divider (§A.1)"
         );
     }
-    // Measured, not just parented: the picker's top is under the transport's bottom, which is what "below it" means
-    // on screen and what a wrong append order would break.
+    // Measured, not just parented: a wrong append order breaks this.
     let picker = bounds(&window, "voice-picker");
     println!(
         "divider at y={:.1}; transport bottom {:.1}; picker top {:.1}",
@@ -237,7 +204,6 @@ fn check_the_second_divider(app: &adw::Application) {
         picker.y(),
         transport.y() + transport.height()
     );
-    // And neither row sits on the divider's line: each keeps a gap of page between itself and the handle.
     let divider = upper.y() + upper.height() + ui::margins::DIVIDER_GAP_PX as f32;
     assert!(
         divider - (transport.y() + transport.height()) >= 6.0 && picker.y() - divider >= 6.0,
@@ -251,8 +217,7 @@ fn check_the_second_divider(app: &adw::Application) {
     settle();
 }
 
-/// §A.1's Preview bullet: the transport is ONE row under the preview holding, left to right, back 3 s, ▶/⏸,
-/// forward 3 s, ＋ new line, the slider, the clock and the shared volume.
+/// §A.1's Preview bullet: the transport is one row under the preview, in §A.1's left-to-right order.
 fn check_the_transport_is_one_row(app: &adw::Application) {
     let window = narrate_page(app, 1280);
     let names = [
@@ -292,7 +257,6 @@ fn check_the_transport_is_one_row(app: &adw::Application) {
             y_end
         );
     }
-    // LEFT TO RIGHT in §A.1's order.
     for index in 1..left_to_right.len() {
         assert!(
             left_to_right[index] > left_to_right[index - 1],
@@ -303,7 +267,6 @@ fn check_the_transport_is_one_row(app: &adw::Application) {
             left_to_right[index - 1]
         );
     }
-    // The slider keeps §A.4's sentence and the clock keeps "session · cut/length".
     let tip = found(&window, "narrate-slider")
         .tooltip_text()
         .unwrap_or_default()
@@ -327,9 +290,8 @@ fn check_the_transport_is_one_row(app: &adw::Application) {
     settle();
 }
 
-/// §A.1's first clause, proved from two windows sized BEFORE `present()` — the only way a headless GTK window ever
-/// takes a new size (`set_default_size` after `present()` moves nothing). The proof is the one §A.1 asks for: the
-/// left column keeps its 560 px opening and EVERY extra pixel goes to the lines column on the right.
+/// §A.1's first clause: the left column keeps its 560 px and every extra pixel goes right. Windows are sized
+/// before `present()`: after it a headless window never resizes.
 fn check_extra_width_goes_right(app: &adw::Application) {
     let narrow = narrate_page(app, 1600);
     let narrow_left = bounds(&narrow, "narrate-upper").width();
@@ -342,12 +304,8 @@ fn check_extra_width_goes_right(app: &adw::Application) {
     narrow.close();
     settle();
 
-    // 1240 rather than narrower: §1 now fixes the window's MINIMUM at 1240×900 (`build_window` requests it and
-    // GTK will not go under), so the minimum IS the tight case — the size at which there is no extra width to
-    // send anywhere, and the page's own ask (560 + its scroller's) is already over what the shell can give.
-    // `shrink_start_child(false)` plus
-    // `resize_start_child(false)` is the pair being proved here: even with nothing to spare, the LEFT column
-    // keeps its §A.1 opening and the RIGHT one is what gives ground.
+    // 1240 is §1's minimum width, so nothing is spare: `shrink_start_child(false)` with `resize_start_child(false)`
+    // must still keep the left column's opening.
     let tight = narrate_page(app, 1240);
     let tight_left = bounds(&tight, "narrate-upper").width();
     let tight_lines = bounds(&tight, "narrate-lines").width();
@@ -362,8 +320,7 @@ fn check_extra_width_goes_right(app: &adw::Application) {
         tight_lines,
         narrow_lines
     );
-    // …and the right column pays it down to its own floor, never past it: at the minimum width it still keeps
-    // a usable band rather than being crushed (the lines scroller's 240 px content height is that floor).
+    // The right column gives ground only down to its floor (the lines scroller's 240 px).
     assert!(
         tight_lines >= 240.0,
         "\u{a7}A.1 lets the RIGHT column pay, but not below what it asks for: measured {tight_lines:.1} px"
@@ -386,8 +343,7 @@ fn sec_07_narrate_1_screen_the_page_splits_left_right_and_top_bottom() {
         check_the_transport_is_one_row(app);
         check_extra_width_goes_right(app);
     });
-    // `adw::Application::run` returns when the last window closes and each check closes its own; never call
-    // `quit()` from inside `activate` — it fires before the main loop starts.
+    // `run` returns when the last window closes; `quit()` inside `activate` would fire before the main loop starts.
     app.run_with_args::<&str>(&[]);
     assert!(
         RAN_SPLIT.load(Ordering::SeqCst),

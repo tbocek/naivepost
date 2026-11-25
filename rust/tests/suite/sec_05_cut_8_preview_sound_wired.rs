@@ -1,14 +1,5 @@
-//! §05-cut#8 bullet 2, the WIRE — `each change of the footage's own mute logs one line naming the reason`,
-//! `… stream volume … is reset to full once at build`, and `a failing pipeline says so (… status "<page>
-//! would not play — see log")`.
-//!
-//! tests/suite/cut_hear_mix.rs pins the WORDING of these sentences. What it could not pin, because nothing called
-//! them, is that the program ever says them. This file drives the same doors the page drives — the tick's mix
-//! seam, a real window build, a cue against a player that is not there — and asserts the line reaches the log
-//! and the status row, which is the difference between a rule and a constant.
-//!
-//! One application, one `connect_activate`, one `#[test]`: these checks read the newest-window player slot,
-//! so they run together and report through flags (the shape tests/suite/cut_hear_mix_widgets.rs uses).
+//! §05-cut §8 bullet 2, the wire: a mute change logs one line naming its reason, the stream volume is reset to
+//! full once at build, and a failing pipeline says so. One `#[test]`: the checks read the newest-window player.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -24,8 +15,7 @@ static RAN_MUTE: AtomicBool = AtomicBool::new(false);
 static RAN_RESET: AtomicBool = AtomicBool::new(false);
 static RAN_FAILURE: AtomicBool = AtomicBool::new(false);
 
-/// A window on the Cut page: the page that owns `preview-volume`, whose build therefore performs the
-/// stream-volume reset this file checks, and whose mix seam is the door the tick drives.
+/// A window on the Cut page, whose build resets the stream volume and whose mix seam the tick drives.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -37,17 +27,14 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Lines the shell's log holds right now.
 fn log() -> Vec<String> {
     ui::window_logs()
 }
 
-/// The mute half: two ticks under a scene that does not hear the footage print ONE line, and the tick that
-/// changes the cause prints the other one.
+/// Ticks under a scene that does not hear the footage print one line; a change of cause prints the next.
 fn check_the_mute_change_logs_one_line_naming_its_reason(app: &adw::Application) {
     let window = cut_window(app);
-    // A footage scene with the footage's own sound off: `cut_hear::footage_sound_heard` says `!mute`, so
-    // this is the page's own answer for "the scene under the line does not hear it", not a scripted one.
+    // `footage_sound_heard` says `!mute`, so this is the page's own answer, not a scripted one.
     let silent = vec![Seg {
         s: 0.0,
         e: 60.0,
@@ -61,8 +48,6 @@ fn check_the_mute_change_logs_one_line_naming_its_reason(app: &adw::Application)
     }];
     ui::window::clear_logs_for_test();
 
-    // Tick 1: the line moves under the silent scene. That is a CHANGE — the player started unmuted — so
-    // exactly one line, and it names the scene as the cause.
     let first = ui::apply_mix(&silent, &[], 1.0);
     assert!(
         first.footage_muted,
@@ -83,8 +68,7 @@ fn check_the_mute_change_logs_one_line_naming_its_reason(app: &adw::Application)
         "the line names WHICH cause silenced it"
     );
 
-    // Ticks 2..6 under the SAME answer: nothing changed, so the log must not grow. This is the half that
-    // makes it "one line per change" rather than one per 100 ms tick.
+    // Steady ticks must not grow the log: one line per change, not per 100 ms tick.
     for tick in 2..=6 {
         ui::apply_mix(&silent, &[], tick as f64);
     }
@@ -98,10 +82,8 @@ fn check_the_mute_change_logs_one_line_naming_its_reason(app: &adw::Application)
         "five ticks under the same mute printed nothing more, got {after_steady:?}"
     );
 
-    // The card over the picture is the OTHER reason, and it outranks the scene's own hearing because it is
-    // the cause a person can see on the band: an OVERWRITING card (s == e) is heard but holds the footage,
-    // so the scene under it says "heard" and only the card mutes — which is exactly the reason §8 makes it
-    // name first.
+    // An overwriting card (s == e) holds the footage while the scene under it is heard, so only the card mutes,
+    // the reason §8 names first.
     let card = vec![
         Seg {
             s: 0.0,
@@ -129,7 +111,6 @@ fn check_the_mute_change_logs_one_line_naming_its_reason(app: &adw::Application)
         !ui::preview_player().footage_muted,
         "a plain scene hears the footage, so the next mute has to name a cause"
     );
-    // The card line must be counted on its own: the log already holds the scene line from further up.
     let said_before_card: usize = log()
         .iter()
         .filter(|line| line.contains("a card or a stop"))
@@ -157,8 +138,6 @@ fn check_the_mute_change_logs_one_line_naming_its_reason(app: &adw::Application)
         vec![">>> preview: the footage's own sound is muted -- a card or a stop stands over the picture".to_string()],
         "the card names itself as the reason, and it outranks the scene's own hearing"
     );
-    // Back to a plain heard scene with no card: that un-mute is announced too, and once only — the same
-    // rule that kept five steady ticks silent, read from the other side.
     ui::apply_mix(&heard, &[], 3.0);
     let heard_again: Vec<String> = log()
         .into_iter()
@@ -177,7 +156,6 @@ fn check_the_mute_change_logs_one_line_naming_its_reason(app: &adw::Application)
     RAN_MUTE.store(true, Ordering::SeqCst);
 }
 
-/// The build half: opening a window put the stream volume to full on the element this app owns.
 fn check_the_build_reset_the_stream_volume(app: &adw::Application) {
     let window = cut_window(app);
     assert!(
@@ -189,15 +167,13 @@ fn check_the_build_reset_the_stream_volume(app: &adw::Application) {
         Some(preview::STREAM_VOLUME),
         "the reset landed on the app's own gain slot, at full"
     );
-    // And it is ONCE: a second window's build does not re-write it (§8: `reset to full once at build`, not
-    // per play — a preview that set it every ▶ would leave last session's loudness behind for the desktop).
+    // Once: a second build does not re-write it (§8: "reset to full once at build").
     let second = cut_window(app);
     assert_eq!(
         naivepost::ui::preview_sound::stream_gain_for_test(),
         Some(preview::STREAM_VOLUME),
         "a later window still reads full"
     );
-    // The player's slot is the app's element: nothing here reaches a sound-server stream volume.
     assert!(
         preview::reset_stream_volume(true).is_none(),
         "the rule itself says the reset has already been made"
@@ -207,8 +183,7 @@ fn check_the_build_reset_the_stream_volume(app: &adw::Application) {
     RAN_RESET.store(true, Ordering::SeqCst);
 }
 
-/// The failing-pipeline half: a cue the built-in player cannot make (the fixture's footage is not on disk here)
-/// logs the reason and the status row says where to find it.
+/// A cue the player cannot make (footage not on disk) logs the reason, and the status row says where to find it.
 fn check_a_failing_pipeline_says_so(app: &adw::Application) {
     let window = cut_window(app);
     ui::window::clear_logs_for_test();
@@ -258,7 +233,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s2_the_prev
     );
 }
 
-/// The `Seg` import is what the card segments above are built from; this keeps the card-reason door honest
-/// while it is at it.
+/// Pins the card-reason door's signature.
 const _: fn(&adw::ApplicationWindow, &[Seg], f64) -> bool =
     |window, segs, t| naivepost::ui::preview_sound::card_holds_for_test(window, segs, t);

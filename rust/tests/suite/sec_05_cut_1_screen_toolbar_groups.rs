@@ -1,7 +1,5 @@
-//! §05-cut#1-screen "Toolbar groups", read against inventory §A: each group is `linked(...)`, the groups stand
-//! `cut_screen::TOOLBAR_GAP_PX` apart (the prototype's bar spacing), a separator follows the preview volume, the
-//! verbs, history and zoom wear the prototype's icons, and of ▶, ▶✂, ▶✂✂ exactly the one in use is lit (§D's
-//! "exactly one lit"). The first port packed every button flush against the next with no group visible.
+//! §05-cut §1 Screen "Toolbar groups" (inventory §A): linked groups `TOOLBAR_GAP_PX` apart, a separator after the
+//! volume, the prototype's icons, and exactly one of ▶, ▶✂, ▶✂✂ lit (§D).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -53,7 +51,6 @@ fn check_the_groups_are_linked_and_spaced(window: &adw::ApplicationWindow) {
             cut_screen::TRANSPORT_MIN_WIDTH_PX
         );
     }
-    // Inventory §A item 3: the separator between the volume and the verbs.
     let order: Vec<String> = bar
         .observe_children()
         .iter::<glib::Object>()
@@ -81,7 +78,6 @@ fn check_the_groups_are_linked_and_spaced(window: &adw::ApplicationWindow) {
         named(window, "toolbar-rule").is::<gtk::Separator>(),
         "a real separator"
     );
-    // The prototype's icons on the verbs, the history and the zoom.
     for name in [
         "add-button",
         "split-button",
@@ -147,8 +143,7 @@ fn check_exactly_one_preview_is_lit(window: &adw::ApplicationWindow) {
     assert_eq!(all(), [true, false, false], "and back");
 }
 
-/// ▶ and ⏸ are drawn from different fonts and ⏸ stands taller: each button is sized for both faces, so a press
-/// that swaps them never moves the bar (the first rewrite's button grew a pixel on every ▶).
+/// ▶ and ⏸ come from different fonts (⏸ taller): each button is sized for both, so a swap never moves the bar.
 fn check_play_and_pause_faces_are_one_size(window: &adw::ApplicationWindow) {
     let size = |name: &str| {
         let button = named(window, name);
@@ -164,9 +159,7 @@ fn check_play_and_pause_faces_are_one_size(window: &adw::ApplicationWindow) {
             .unwrap_or_default()
             .to_string()
     };
-    // No turn of the loop between the paint and the reading: "playing" is set by hand with nothing to play, and
-    // ▶✂'s 100 ms tick, given a turn, pauses a cut that has nothing to play and puts ▶ back, as it should (a
-    // settle here failed half the runs on a busy machine). A measure needs no turn: it asks the label as it is.
+    // No loop turn between paint and reading: ▶✂'s 100 ms tick would pause a cut with nothing to play.
     let paint = || {
         ui::cut_record_play::paint_button(window);
         ui::cut_cut_play::paint(window);
@@ -196,8 +189,7 @@ fn check_play_and_pause_faces_are_one_size(window: &adw::ApplicationWindow) {
             resting,
             "`{name}` keeps its size when \u{25b6} turns into \u{23f8}"
         );
-        // This box's fonts may draw both faces the same height, so the size check alone cannot see the pixel a
-        // desktop's fallback font adds: the label must RESERVE room for the larger face, whichever it shows.
+        // This box's fonts may draw both faces alike, so the label must reserve room for the larger face.
         let label = named(window, name)
             .downcast::<gtk::Button>()
             .expect("a button")

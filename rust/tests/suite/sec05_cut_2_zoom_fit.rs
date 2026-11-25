@@ -1,14 +1,5 @@
-//! §05-cut#2 §2 — "zoom 4 px/s at open, floor = fit the filmed length, ceiling 240 px/s".
-//!
-//! The two halves §2's zoom sentence needs, both through real widgets:
-//! * the FLOOR is the filmed-length fit of THIS session in THIS view (`timeline::floor_pps` /
-//!   `cut_screen::fit_pps`), not the constant the placeholder strip was sized with — so pressing − until
-//!   it stops lands on `view / filmed`, whatever that is for a 120 s tape;
-//! * the STORED zoom drives the layout: press − or + and the clip boxes the page paints and grabs come
-//!   out of `cut_trim::clip_boxes(&segs, live_pps)` at the new number, so a pixel the hand travels means
-//!   the seconds the paint used.
-//!
-//! One application, one `connect_activate`, one `#[test]`: these checks move process-shared zoom state.
+//! §05-cut#2 §2 — "zoom 4 px/s at open, floor = fit the filmed length, ceiling 240 px/s": − stops at this
+//! session's fit, and the stored zoom is what `cut_trim::clip_boxes` lays the boxes out at.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -25,8 +16,7 @@ use common::{fixture_dir, hold_last_window, release_last_window, settle};
 static RAN_FLOOR: AtomicBool = AtomicBool::new(false);
 static RAN_LAYOUT: AtomicBool = AtomicBool::new(false);
 
-/// A two-minute take: at the opening 4 px/s it is 480 px of tape, so its fit is NOT 4 in any ordinary
-/// view — which is what makes this a check of the rule rather than of the constant.
+/// A two-minute take: its fit is not 4 px/s in any ordinary view, so the check is of the rule, not the constant.
 fn tape() -> Vec<Recording> {
     vec![Recording {
         base: "session-tape".into(),
@@ -73,12 +63,10 @@ fn button(window: &adw::ApplicationWindow, name: &str) -> gtk::Button {
     ui::line_step_button(window, name).unwrap_or_else(|| panic!("the toolbar carries {name}"))
 }
 
-/// S1: pressing − to the bottom of the ladder stops at the filmed-length fit, not at the constant.
 fn check_the_floor_is_the_fit(app: &adw::Application) {
     let window = cut_page(app);
     let zoom_out = button(&window, "zoom-out-button");
-    // The band's own view, which is what the ladder's floor is worked out over (`press_zoom` measures the band
-    // as the wheel does, `wheel_gestures_view`): §A's "all of it on screen" is on the band the person sees.
+    // The floor is worked out over the band's own view, measured as the wheel does.
     let view = ui::cut_view::wheel_gestures_view(&window);
     let want = timeline::floor_pps(&timeline::filmed_runs(&tape()), view);
     assert_ne!(
@@ -86,8 +74,7 @@ fn check_the_floor_is_the_fit(app: &adw::Application) {
         naivepost::cut_screen::ZOOM_AT_OPEN,
         "this tape's fit is not the open zoom: {want}"
     );
-    // In first: this two-minute tape's fit is above the open zoom, and − never widens a band already showing
-    // the whole session, so the walk down to the floor starts from deeper in.
+    // In first: − never widens a band already showing the whole session.
     let zoom_in = button(&window, "zoom-in-button");
     for _ in 0..6 {
         zoom_in.emit_by_name::<()>("clicked", &[]);
@@ -110,8 +97,6 @@ fn check_the_floor_is_the_fit(app: &adw::Application) {
     RAN_FLOOR.store(true, Ordering::SeqCst);
 }
 
-/// S2: the stored zoom moves the drawn geometry. Two presses of the toolbar's + give two different box
-/// widths, each exactly what `cut_trim::clip_boxes` computes at the zoom now stored.
 fn check_the_stored_zoom_moves_the_layout(app: &adw::Application) {
     let window = cut_page(app);
     let view = ui::cut_view::view_px(f64::from(ui::window::STRIP_WIDTH));
@@ -136,7 +121,6 @@ fn check_the_stored_zoom_moves_the_layout(app: &adw::Application) {
         boxes_before[0].w,
         boxes_after[0].w
     );
-    // And the boxes ARE the stored zoom's arithmetic — no second, private pps anywhere on this path.
     let expected = naivepost::cut_trim::clip_boxes(&painted(), ui::cut_view::live_pps(view));
     assert_eq!(
         boxes_after, expected,

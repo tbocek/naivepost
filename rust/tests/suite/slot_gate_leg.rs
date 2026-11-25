@@ -1,13 +1,5 @@
-//! §02-services.md **§1 The four servers**, its first sentence: "each server is given one of this app's
-//! requests at a time; requests to different servers run side by side ([09 §4](spec/09-llm-and-tools.md#4-liveness-and-the-gate-f63))".
-//!
-//! Item id: `sec_02_services_1_the_four_servers`. These drive the real dial
-//! ([`naivepost::audio_task::dial`]) against a loopback server that holds the connection open until the
-//! test lets it go, so the gate is proven where §1 puts it — around the HTTP call — rather than on the
-//! gate alone. **s6** is this item's slot sentence.
-//!
-//! Each test uses its own fake server, because the registry is process-wide by design (one app, one gate
-//! per server) and cargo runs these as threads of one binary.
+//! §02-services §1 S6: each server takes one request at a time, different servers run side by side (09 §4) —
+//! proven around the real HTTP dial. Each test has its own fake server, since the gate registry is process-wide.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,7 +12,6 @@ use naivepost::slot_gate;
 
 use crate::common;
 
-/// A temp config folder pointing the audio box at a fake server.
 struct Dirs {
     paths: Paths,
 }
@@ -46,17 +37,12 @@ impl Dirs {
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-/// A fake audio.cpp that answers each request only when the test releases it.
-///
-/// Every accepted connection lives until its release handle fires, so a dial in flight is a dial holding
-/// a slot — which is the only state the slot rule is about. The reply body is an ASR answer, so the door
-/// reports success.
+/// A fake audio.cpp whose connections live until released, so a dial in flight holds a slot.
 fn held_server() -> (String, Releaser) {
     let gate = Arc::new(Mutex::new(false));
     let shared = gate.clone();
     let fake = common::Fake::raw(move |_, stream| {
-        // The request is read: whoever dialed it is on the wire now. It stays unanswered until the test says so,
-        // exactly as a busy model's does.
+        // Read and left unanswered until the test says so, as a busy model's request is.
         let deadline = Instant::now() + Duration::from_secs(20);
         while !*shared.lock().expect("the release flag") && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
@@ -69,7 +55,6 @@ fn held_server() -> (String, Releaser) {
     (fake.url(), Releaser { gate, fake })
 }
 
-/// Lets the held connections answer, and reports whether a request has been fully read yet.
 struct Releaser {
     gate: Arc<Mutex<bool>>,
     fake: common::Fake,
@@ -80,7 +65,7 @@ impl Releaser {
         *self.gate.lock().expect("the release flag") = true;
     }
 
-    /// True once a request has arrived and been read — the honest signal that a dial is on the wire.
+    /// True once a request has arrived and been read: the dial is on the wire.
     fn arrived(&self) -> bool {
         !self.fake.seen().is_empty()
     }
@@ -92,18 +77,12 @@ impl Drop for Releaser {
     }
 }
 
-/// One dial of the real door, with the env pinned under the lock like every other test here.
 fn dial(dirs: &Dirs, step: &str, model: &str) -> Result<String, String> {
     dial_at(&dirs.paths, None, step, model)
 }
 
-/// [`dial`] with the session tree that makes the timed row land: same door, same env pinning, and the
-/// only difference is whether there is a project folder to append `requests.tsv` to.
-///
-/// The env is process-wide, so it is pinned once for the whole binary (`main`) rather than per dial:
-/// these dials block on purpose, and a lock held across one would starve every other test here. Each
-/// test points its own conf at its own fake server; clearing the two audio variables once means nothing
-/// inherited from the shell outranks that box.
+/// [`dial`] with a session tree, so the timed row lands in `requests.tsv`. The env is pinned once in `main`, not
+/// per dial: these dials block on purpose, and a lock held across one would starve the other tests.
 fn dial_at(
     paths: &Paths,
     tree: Option<naivepost::layout::Tree>,
@@ -124,13 +103,11 @@ fn dial_at(
     )
 }
 
-/// Clear the audio env once, before any dial resolves an endpoint.
 fn pin_env() {
     std::env::remove_var("NAIVEPOST_TTS_URL");
     std::env::remove_var("AUDIOCPP_SERVER");
 }
 
-/// Dial from a thread and report when it finished, so a blocked dial is observable.
 fn dial_async(
     dirs: &'static Dirs,
     step: &'static str,
@@ -139,7 +116,6 @@ fn dial_async(
     std::thread::spawn(move || dial(dirs, step, model).is_ok())
 }
 
-/// One request on the wire holds the only slot; a second waits and goes through exactly when the first ends.
 #[test]
 fn sec_02_services_1_the_four_servers_s6_one_slot_admits_one_request_at_a_time() {
     let (url, releaser) = held_server();
@@ -148,15 +124,12 @@ fn sec_02_services_1_the_four_servers_s6_one_slot_admits_one_request_at_a_time()
     let model = "gate-one-slot";
 
     let first = dial_async(dirs, "Prepare", model);
-    // Wait for the server to have read a request: that is when the first dial holds its slot and is on
-    // the wire, which is the state the second ask has to queue behind.
+    // The first dial holds its slot once the server has read its request.
     wait_until(|| releaser.arrived(), "the first dial reached the server");
-    // The gate is keyed by the URL the door resolved, which is the conf's box verbatim; `server_url`
-    // trims a trailing slash, so compare against what the door itself sees.
+    // The gate is keyed by the URL the door resolved (`server_url` trims a trailing slash).
     let seen = slot_gate::holders(&url);
     assert_eq!(seen.len(), 1);
 
-    // A second ask arrives while the only slot is busy: it must not reach the wire.
     let second = dial_async(dirs, "Marking", model);
     std::thread::sleep(Duration::from_millis(120));
     assert!(
@@ -169,7 +142,6 @@ fn sec_02_services_1_the_four_servers_s6_one_slot_admits_one_request_at_a_time()
         first.join().expect("the first dial ends"),
         "the first succeeded"
     );
-    // The hand-off is automatic on release, so the waiter goes in without asking again.
     wait_until(
         || second.is_finished(),
         "the released slot went to whoever waited",
@@ -185,7 +157,6 @@ fn sec_02_services_1_the_four_servers_s6_one_slot_admits_one_request_at_a_time()
     );
 }
 
-/// One request at a time per SERVER, not per model: a second model on the same server still waits its turn.
 #[test]
 fn sec_02_services_1_the_four_servers_s6_two_models_on_one_server_take_turns() {
     let (url, releaser) = held_server();
@@ -212,8 +183,7 @@ fn sec_02_services_1_the_four_servers_s6_two_models_on_one_server_take_turns() {
     assert!(second.join().expect("second done"));
 }
 
-/// The wait is not swallowed: §09 §10 gives `requests.tsv` a "how long it waited for its server" column, so a
-/// row written after a wait carries a number.
+/// §09 §10's `requests.tsv` "how long it waited for its server" column.
 #[test]
 fn sec_02_services_1_the_four_servers_s6_a_row_written_after_a_wait_carries_the_wait() {
     let (url, releaser) = held_server();
@@ -226,7 +196,6 @@ fn sec_02_services_1_the_four_servers_s6_a_row_written_after_a_wait_carries_the_
     let tree = naivepost::layout::Tree::new(&project).expect("a session tree");
     let model = "gate-wait-column";
 
-    // First dial takes the slot and blocks; the second writes its row only after waiting for it.
     let held = std::thread::spawn({
         let paths = dirs.paths.clone();
         move || dial_at(&paths, None, "Prepare", model)
@@ -248,7 +217,7 @@ fn sec_02_services_1_the_four_servers_s6_a_row_written_after_a_wait_carries_the_
     let rows = std::fs::read_to_string(tree.requests_tsv()).expect("requests.tsv");
     let row = rows.lines().last().expect("a row");
     let fields: Vec<&str> = row.split('\t').collect();
-    // Column 12 is `wait_s`; empty means "never queued", which would be a lie about this request.
+    // Column 12 is `wait_s`; empty means "never queued".
     let wait_field = fields.get(12).copied().unwrap_or_default();
     assert!(
         !wait_field.is_empty(),
@@ -263,7 +232,6 @@ fn sec_02_services_1_the_four_servers_s6_a_row_written_after_a_wait_carries_the_
     );
 }
 
-/// Poll `check` until it holds, failing loudly rather than hanging the suite when it never does.
 fn wait_until(check: impl Fn() -> bool, why: &str) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !check() {

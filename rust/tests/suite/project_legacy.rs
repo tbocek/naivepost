@@ -16,7 +16,6 @@ fn with_file(tag: &str, text: &str) -> (PathBuf, Tree) {
     (root, Tree::new(&dir).unwrap())
 }
 
-/// Every report line mentioning one of these strings.
 fn mentions(report: &[String], word: &str) -> bool {
     report.iter().any(|line| line.contains(word))
 }
@@ -36,7 +35,7 @@ fn sec_01_project_and_files_2_naivepostjson_legacy_videos_and_audios_become_sour
     assert_eq!(p.sources[0].path, "project:sources/a.mkv");
     assert!(p.sources[0].footage, "videos are footage");
     assert!(!p.sources[1].footage, "audios are recordings");
-    // Every recording is voice 1, the voice the narration is spoken in: there is no "no voice".
+    // Every recording is voice 1: there is no "no voice".
     assert_eq!(p.sources[1].narrator, 1);
     assert_eq!(p.sources[2].narrator, 1);
 
@@ -45,7 +44,6 @@ fn sec_01_project_and_files_2_naivepostjson_legacy_videos_and_audios_become_sour
     assert!(!text.contains("\"videos\""), "{text}");
     assert!(!text.contains("\"audios\""), "{text}");
 
-    // A file that already has sources keeps them.
     let (_root, t) = with_file(
         "videos-kept",
         r#"{"sources":[{"path":"project:sources/keep.mkv","footage":true}],
@@ -58,8 +56,7 @@ fn sec_01_project_and_files_2_naivepostjson_legacy_videos_and_audios_become_sour
 
 #[test]
 fn sec_01_project_and_files_2_naivepostjson_old_chooser_folders_are_read_past_and_never_written() {
-    // The one Add chooser starts where New project last chose (F0.12 S1), so no folder per kind is kept: the old
-    // keys and the later `vid_dir`/`aud_dir` load as nothing and a save writes none of them.
+    // One Add chooser starts where New project last chose (F0.12 S1): no per-kind folder is kept or written.
     let (_root, t) = with_file(
         "dirs",
         r#"{"in_dir":"/old/in","out_dir":"/old/out","vid_dir":"new/in","aud_dir":"new/au"}"#,
@@ -75,23 +72,20 @@ fn sec_01_project_and_files_2_naivepostjson_old_chooser_folders_are_read_past_an
 #[test]
 fn sec_01_project_and_files_2_naivepostjson_legacy_style_sets_the_policy_as_a_default_the_context_can_override(
 ) {
-    // P.policy.markingPass and P.policy.cutMode: "read" is a lecture, where the
-    // mistakes sit at the joins and the cut comes from the marked text.
+    // "read" is a lecture: the mistakes sit at the joins and the cut comes from the marked text.
     let (_root, t) = with_file("style-read", r#"{"style":"read"}"#);
     let p = project::load(t.dir()).unwrap();
     assert_eq!(p.policy.marking_pass.value, project::MarkingPass::Joins);
     assert_eq!(p.policy.cut_mode.value, project::CutMode::Words);
-    // As a source: default, so the User Context can still override both.
     assert_eq!(p.policy.marking_pass.origin, project::Origin::Default);
     assert_eq!(p.policy.cut_mode.origin, project::Origin::Default);
 
-    // "" is the other prototype style: retakes marked, the cut from a model.
+    // "" is the other old style: retakes marked, the cut from a model.
     let (_root, t) = with_file("style-empty", r#"{"style":""}"#);
     let p = project::load(t.dir()).unwrap();
     assert_eq!(p.policy.marking_pass.value, project::MarkingPass::Retakes);
     assert_eq!(p.policy.cut_mode.value, project::CutMode::Model);
 
-    // A file that carries a policy needs no style: the policy is the answer.
     let (_root, t) = with_file(
         "style-and-policy",
         r#"{"style":"read","policy":{"markingPass":{"value":"none","source":"user"}}}"#,
@@ -101,13 +95,11 @@ fn sec_01_project_and_files_2_naivepostjson_legacy_style_sets_the_policy_as_a_de
     assert_eq!(p.policy.marking_pass.origin, project::Origin::User);
     assert!(mentions(&report, "style"), "{report:?}");
 
-    // An unknown style leaves the defaults and says so.
     let (_root, t) = with_file("style-unknown", r#"{"style":"cinematic"}"#);
     let (p, report) = project::load_report(t.dir()).unwrap();
     assert_eq!(p.policy.marking_pass.value, project::MarkingPass::Retakes);
     assert!(mentions(&report, "style"), "{report:?}");
 
-    // Never written again.
     let (_root, t) = with_file("style-save", r#"{"style":"read"}"#);
     let p = project::load(t.dir()).unwrap();
     project::save(&p, t.dir()).unwrap();
@@ -125,9 +117,7 @@ fn sec_01_project_and_files_2_naivepostjson_legacy_hints_fold_into_prompts_with_
     );
     let (_p, report) = project::load_report(t.dir()).unwrap();
 
-    // The lead-ins are the runners' own wording, so the model reads what it read
-    // before; the folds are reported rather than applied because the prompt store is
-    // machine-level and arrives with its own item — there is nothing to append to yet.
+    // The folds are reported, not applied: the prompt store is machine-level.
     for (prompt, lead_in) in [
         (
             "describe",
@@ -150,12 +140,10 @@ fn sec_01_project_and_files_2_naivepostjson_legacy_hints_fold_into_prompts_with_
         );
     }
 
-    // Whitespace folds nothing.
     let (_root, t) = with_file("hints-blank", r#"{"describe_hints":"   "}"#);
     let (_p, report) = project::load_report(t.dir()).unwrap();
     assert!(!mentions(&report, "hints"), "{report:?}");
 
-    // And a hint key never comes back.
     let (_root, t) = with_file("hints-save", r#"{"cut_hints":"keep it short"}"#);
     let p = project::load(t.dir()).unwrap();
     project::save(&p, t.dir()).unwrap();
@@ -182,11 +170,9 @@ fn sec_01_project_and_files_2_naivepostjson_legacy_prompts_are_adopted_not_store
 #[test]
 fn sec_01_project_and_files_2_naivepostjson_legacy_publish_base_and_title_off_migrate() {
     for (base, want) in [
-        // The old radio named a frame by its 0-based list index; the front of the list
-        // is the base now, so index 2 of [f0,f1,f2] names f2.jpg and that becomes it.
+        // The old radio named a frame by its 0-based index; the front of the list is the base now.
         (2usize, ["f2.jpg", "f0.jpg", "f1.jpg"]),
-        // An index naming no other frame leaves the list alone: 0 names the frame
-        // already at the front, and an index past the end names nothing.
+        // 0 names the frame already at the front, and an index past the end names nothing.
         (0, ["f0.jpg", "f1.jpg", "f2.jpg"]),
         (9, ["f0.jpg", "f1.jpg", "f2.jpg"]),
     ] {
@@ -203,9 +189,7 @@ fn sec_01_project_and_files_2_naivepostjson_legacy_publish_base_and_title_off_mi
         );
     }
 
-    // title_off is the old spelling of today's "not printed" checkbox. It clears the
-    // printed line and counts the title as answered, then retires: that is what the
-    // flag said, and no other value in a current file says it.
+    // `title_off` is the old "not printed" checkbox: it clears the printed line and counts the title as answered.
     let (_root, t) = with_file(
         "title-off",
         r#"{"publish":{"title":"a name","title_off":true,"thumb_title":"a name"}}"#,
@@ -215,16 +199,13 @@ fn sec_01_project_and_files_2_naivepostjson_legacy_publish_base_and_title_off_mi
     assert_eq!(publish.thumb_title, "");
     assert!(publish.title_seeded);
 
-    // `title_off` is read and dropped, never guessed at: it is the old spelling of
-    // today's "not printed" checkbox, whose state the Produce page owns (08 §2, F5.6).
-    // A bare title is left as it is, so a fresh save cannot disagree with what loaded.
+    // Without it a bare title is left as it is, so a fresh save cannot disagree with what loaded.
     let (_root, t) = with_file("title-on", r#"{"publish":{"title":"a name"}}"#);
     let p = project::load(t.dir()).unwrap();
     let publish = p.publish.clone().unwrap();
     assert_eq!(publish.thumb_title, "");
     assert!(!publish.title_seeded);
 
-    // A printed line is the current spelling of "printed", and stands untouched.
     let (_root, t) = with_file(
         "title-printed",
         r#"{"publish":{"title":"a name","thumb_title":"a name"}}"#,
@@ -233,8 +214,7 @@ fn sec_01_project_and_files_2_naivepostjson_legacy_publish_base_and_title_off_mi
     let publish = p.publish.clone().unwrap();
     assert_eq!(publish.thumb_title, "a name");
 
-    // The frame named by the index comes back at the front, which is what "the first
-    // frame is the base" (§5) needs.
+    // The indexed frame comes back at the front: "the first frame is the base" (§5).
     let (_root, t) = with_file(
         "base-two",
         r#"{"publish":{"frames":["f0.jpg","f1.jpg","f2.jpg"],"base":2}}"#,
@@ -242,7 +222,6 @@ fn sec_01_project_and_files_2_naivepostjson_legacy_publish_base_and_title_off_mi
     let p = project::load(t.dir()).unwrap();
     assert_eq!(p.publish.clone().unwrap().frames[0], "f2.jpg");
 
-    // Neither legacy key survives a save.
     project::save(&p, t.dir()).unwrap();
     let text = read(&t);
     assert!(!text.contains("title_off"), "{text}");
@@ -267,17 +246,14 @@ fn sec_01_project_and_files_2_naivepostjson_autosave_writes_only_when_the_bytes_
     let mut model = project::Project::default();
     let file = dir.join(project::PROJECT_FILE);
 
-    // A fresh Autosave knows nothing, so the first tick writes.
     let mut autosave = Autosave::new();
     assert!(
         autosave.save_if_changed(&model, &dir).unwrap(),
         "first tick writes"
     );
-    // An Autosave seeded by a write holds those bytes: the next comparison is against
-    // what is on disk, not against what the model held when it was opened.
+    // Seeded by a write: the next comparison is against what is on disk, not what the model held when opened.
     let first = std::fs::read_to_string(&file).unwrap();
 
-    // Same bytes: nothing to write, and the file is left alone.
     assert!(!autosave.save_if_changed(&model, &dir).unwrap());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), first);
 
@@ -287,27 +263,23 @@ fn sec_01_project_and_files_2_naivepostjson_autosave_writes_only_when_the_bytes_
     assert_ne!(second, first);
     assert!(second.contains("a lecture"));
 
-    // Changed and changed back to what the file already holds: the bytes match the
-    // last write once they are marshalled again, so nothing more is written.
+    // Changed and changed back: the bytes match the last write again, so nothing more is written.
     model.context.clear();
     assert!(
         autosave.save_if_changed(&model, &dir).unwrap(),
         "a lecture -> \"\" differs"
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), first);
-    // The file still holds the last thing that WAS different; only the write is
-    // skipped once the bytes match again.
     assert!(read_in(&file) == first);
     assert!(!autosave.save_if_changed(&model, &dir).unwrap());
 
-    // Window close: same rule, and it must not be skippable when something changed.
+    // Window close: same rule.
     model.context = "written on close".to_string();
     assert!(autosave.save_if_changed(&model, &dir).unwrap());
     assert!(read_in(&file).contains("written on close"));
     assert!(!autosave.save_if_changed(&model, &dir).unwrap());
 
-    // A project just opened has had no write yet, so its first tick writes it: an older file is on disk in
-    // today's format from then on.
+    // A project just opened has had no write yet, so its first tick puts it on disk in today's format.
     let loaded = project::load(&dir).unwrap();
     assert!(Autosave::new().save_if_changed(&loaded, &dir).unwrap());
 }
@@ -319,7 +291,6 @@ fn read_in(file: &Path) -> String {
 #[test]
 fn sec_01_project_and_files_2_naivepostjson_autosave_interval_is_two_seconds() {
     use std::time::Duration;
-    // The shell's tick reads this constant, so "every 2 s" is not a UI detail.
     assert_eq!(project::AUTOSAVE_INTERVAL, Duration::from_secs(2));
 }
 
@@ -343,8 +314,7 @@ fn sec_01_project_and_files_2_naivepostjson_a_legacy_file_loads_and_its_report_i
 
     let (p, report) = project::load_report(t.dir()).unwrap();
 
-    // Every migration is in the report — nothing was folded in silently. The chooser folders are read past with
-    // nothing to say, except an `out_dir` that wrote outside the project, which is said by its folder (§2).
+    // The chooser folders are read past silently, except an `out_dir` outside the project, said by its folder (§2).
     for word in [
         "videos",
         "/old/out",
@@ -359,7 +329,6 @@ fn sec_01_project_and_files_2_naivepostjson_a_legacy_file_loads_and_its_report_i
     assert_eq!(p.policy.marking_pass.value, project::MarkingPass::Joins);
     assert_eq!(p.publish.clone().unwrap().frames[0], "f2.jpg");
 
-    // Migrated once: saving drops every legacy key, so a reload has nothing left to do.
     project::save(&p, t.dir()).unwrap();
     let (again, report) = project::load_report(t.dir()).unwrap();
     assert!(report.is_empty(), "still migrating: {report:?}");

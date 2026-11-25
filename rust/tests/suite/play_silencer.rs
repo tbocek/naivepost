@@ -1,7 +1,5 @@
-//! F2.2 S5 — ▶✂ silences the sound past a kept stretch's end in the stream itself, so what the output already holds
-//! past the end is silence however far ahead it runs. 09-account, "Ethereum," | "wie": the jump came after the output
-//! had been handed the start of the dropped word. Real GStreamer: a playbin with the app's own sound filter, its sound
-//! captured on the file's own clock after a seek.
+//! F2.2 S5: ▶✂ silences past a kept stretch's end in the stream itself, so what the output already holds is
+//! silence. Real GStreamer: a playbin with the app's sound filter, captured on the file's clock after a seek.
 
 use std::sync::{Arc, Mutex};
 
@@ -116,7 +114,6 @@ fn f2_2_s5_the_sound_past_a_stretchs_end_is_silenced_in_the_stream() {
         "nothing past its end is heard: {:?}",
         &after[..after.len().min(5)]
     );
-    // The buffer that straddles the end keeps its sound up to the end and no further.
     assert!(
         heard.iter().any(|(at, _)| *at >= 2.9 && *at < 3.0),
         "a buffer runs up to the end"

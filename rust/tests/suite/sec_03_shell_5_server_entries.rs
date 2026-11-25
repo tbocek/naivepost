@@ -1,10 +1,5 @@
-//! §03-shell.md §5 and §6: the Settings dialog's named server entries. Writing, Audio and Drawing each carry a
-//! dropdown of entries with ＋ New and 🗑 under their heading, kept in `servers.json` beside `llm.conf`.
-//!
-//! One application round drives the real dialog through every statement in order: the first open migrates
-//! `llm.conf`, ＋ New refuses and creates, a typed box writes through, a pick fills the boxes and `llm.conf`,
-//! 🗑 asks and deletes, and an unreadable file is put aside. Each `#[test]` asserts its own flag, so a check that
-//! never ran fails by name. The config home is this process's own throwaway folder.
+//! §03-shell §5 and §6: the Settings dialog's named server entries, kept in `servers.json` beside `llm.conf`.
+//! One application round drives every statement in order; each `#[test]` asserts its own flag.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -54,7 +49,6 @@ fn round() {
         RAN_EDIT.store(true, Ordering::SeqCst);
         close_dialog();
 
-        // A second machine's entry put in the file by hand, its voices folder (no box) its own.
         add_gpu2_entry(&paths);
         ui::open_settings(&window, silent());
         drain(Duration::from_millis(30), Duration::from_millis(500));
@@ -103,7 +97,6 @@ fn round() {
     });
 }
 
-/// The llm.conf the round starts from: one server per section, keys set.
 fn first_conf() -> Conf {
     let mut conf = Conf::default();
     conf.server = "http://alpha.lan:8080/v1".to_string();
@@ -116,10 +109,7 @@ fn first_conf() -> Conf {
     conf
 }
 
-// ---------------------------------------------------------------------------
-// §6: with no servers.json, llm.conf becomes one entry per section, named after the server host or "default".
-// ---------------------------------------------------------------------------
-
+/// §6: with no servers.json, llm.conf becomes one entry per section, named after the server host or "default".
 fn check_the_first_open_migrates_llm_conf(paths: &Paths) {
     let on_disk = read_file(paths);
     let names = |section: Section| -> Vec<String> {
@@ -171,10 +161,6 @@ fn check_the_first_open_migrates_llm_conf(paths: &Paths) {
         );
     }
 }
-
-// ---------------------------------------------------------------------------
-// §5: ＋ New asks for a name, refuses an empty one and a duplicate in words, and creates from the boxes.
-// ---------------------------------------------------------------------------
 
 fn check_new_refuses_then_creates(paths: &Paths) {
     let new = need::<gtk::MenuButton>("servers-audio-new");
@@ -250,14 +236,10 @@ fn check_new_refuses_then_creates(paths: &Paths) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// §5: editing a box writes through to the selected entry and to llm.conf, on the 600 ms beat.
-// ---------------------------------------------------------------------------
-
+/// §5: a typed box writes through to the selected entry and to llm.conf, on the 600 ms beat.
 fn check_a_typed_box_writes_through(paths: &Paths) {
     box_of("audio").set_text("http://spare:9200");
-    // The second box is typed into inside the first one's beat, which moves the write back: the timer armed
-    // by the first keystroke finds nothing due yet and has to wait out the rest.
+    // Typing the second box inside the first one's beat moves the write back: the first timer finds nothing due.
     turn(Duration::from_millis(300));
     box_of("audio-key").set_text(SPARE_AUDIO_KEY);
     let held =
@@ -270,7 +252,6 @@ fn check_a_typed_box_writes_through(paths: &Paths) {
         held.audio.entries["audio1"]["AUDIOCPP_SERVER"], "http://audio1:9100",
         "{ITEM} edit: the other entry keeps its own server"
     );
-    // The beat lands both files, 600 ms after the last keystroke.
     turn(Duration::from_millis(1000));
     let on_disk = read_file(paths);
     assert_eq!(
@@ -298,10 +279,6 @@ fn add_gpu2_entry(paths: &Paths) {
     servers.audio.entries.insert("gpu2".into(), gpu2);
     server_entries::save(paths, &servers).expect("the hand-made entry writes");
 }
-
-// ---------------------------------------------------------------------------
-// §5: picking an entry fills the section's boxes and makes its values the ones llm.conf holds.
-// ---------------------------------------------------------------------------
 
 fn check_a_pick_fills_the_boxes_and_llm_conf(paths: &Paths) {
     let (names, selected) = shown(Section::Audio);
@@ -365,10 +342,7 @@ fn check_a_pick_fills_the_boxes_and_llm_conf(paths: &Paths) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// §5: 🗑 asks with Cancel as the default; Delete removes and selects the next; greyed at one entry.
-// ---------------------------------------------------------------------------
-
+/// §5: 🗑 asks with Cancel as the default; Delete removes and selects the next; greyed at one entry.
 fn check_delete_asks_and_keeps_one(paths: &Paths) {
     let trash = delete_button(Section::Audio);
     real_click_centre(&trash);
@@ -441,10 +415,6 @@ fn check_delete_asks_and_keeps_one(paths: &Paths) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// §6: servers.json is written atomically at 0600, and no key reaches a log line.
-// ---------------------------------------------------------------------------
-
 fn check_the_file_is_private_and_no_key_is_logged(paths: &Paths) {
     use std::os::unix::fs::PermissionsExt;
     let file = server_entries::path(paths);
@@ -478,10 +448,6 @@ fn check_the_file_is_private_and_no_key_is_logged(paths: &Paths) {
         );
     }
 }
-
-// ---------------------------------------------------------------------------
-// §6: an unparseable servers.json is said, kept as servers.json.bad, and the entries come from llm.conf.
-// ---------------------------------------------------------------------------
 
 fn check_an_unreadable_file_is_kept_as_bad(paths: &Paths) {
     let bad = server_entries::bad_path(paths);
@@ -573,10 +539,6 @@ fn sec_03_shell_6_an_unreadable_servers_json_is_kept_as_bad_and_said() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Helpers.
-// ---------------------------------------------------------------------------
-
 /// This process's own config home, so nothing here reads or writes the real `~/.config/naivepost`.
 fn pin_config_home() -> Paths {
     let root: PathBuf = common::temp_dir_created("server-entries");
@@ -652,8 +614,7 @@ fn close_dialog() {
     }
 }
 
-/// §03 §5: an llm.conf that cannot be read is said, and opening Settings writes no server entry from it. First rewrite:
-/// the dialog copied the DEFAULT conf into every active entry and saved, wiping the server entries, silently.
+/// §03 §5: an unreadable llm.conf is said, and opening Settings writes no server entry from it.
 #[test]
 fn sec_03_shell_5_an_unreadable_llm_conf_wipes_no_server_entry() {
     round();

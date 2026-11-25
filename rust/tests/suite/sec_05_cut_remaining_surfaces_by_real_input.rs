@@ -1,8 +1,5 @@
-//! §05-cut through the pointer and the keyboard, the surfaces `sec_05_cut_every_surface_by_real_input` leaves:
-//! a card held by a double or a right click (F2.12 S6), the zoom box drawn on the preview (F3.1 S2), the
-//! scrollbar's gear at high zoom (§1, "one screenful is always 40 px of drag"), the wheel over the transport
-//! bar (§1), and every toolbar verb and the run bar's ▶ pressed by a real click (F2.5-F2.9, F2.12 S1, F2.14),
-//! so an overlay, an insensitive face or the wrong widget under the pointer cannot hide behind `emit_clicked`.
+//! §05-cut by real input, the surfaces the every-surface file leaves: holding a card, the preview's zoom box, the
+//! scrollbar's gear, the wheel over the transport, and every toolbar verb and the run bar's ▶ by a real click.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -131,7 +128,6 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
         common::settle();
         common::settle_workers();
         let band = common::widget_in(&window, "track-band").expect("the tracks band");
-        // Zoomed so a second is wide enough to aim at, scrolled back to the start.
         for _ in 0..4 {
             button(&window, "zoom-in-button").emit_clicked();
             common::settle_workers();
@@ -143,8 +139,7 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
         let picture_y = bands.first_picture + bands.row_height / 2.0;
         let ruler_y = (bands.ruler.0 + bands.ruler.1) / 2.0;
 
-        // F2.12 S6: a double left click on the card holds it, and Insert becomes Edit. A spliced card is drawn as a
-        // marker at its second (13 s), so the click lands there, not in the seconds after it.
+        // F2.12 S6: a double click holds the card and Insert becomes Edit; a spliced card is a marker at 13 s.
         real_double_click(&band, x_of(13.0) + 1.0, picture_y, 1);
         let held = ui::cut_hand::held_clip().unwrap_or_else(|| {
             panic!(
@@ -160,8 +155,7 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
         );
         real_key(&window, "Escape");
         assert!(ui::cut_hand::held_kind().is_none(), "Esc put the card down");
-        // ...and a right click holds nothing: the right button takes an insert out from its plate (§06 §2), and
-        // here, on the pictures, it does neither.
+        // A right click on the pictures holds nothing (the right button takes an insert out from its plate, §06 §2).
         real_click(&band, x_of(13.0) + 1.0, picture_y, 3);
         assert_eq!(
             ui::cut_hand::held_clip(),
@@ -200,8 +194,7 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
             line()
         );
 
-        // F3.1 S1-S2: ⊕ Zoom picked from the Effect menu by real clicks arms the zoom; a left drag on the preview,
-        // the line on a clip, then draws the box and opens its form.
+        // F3.1 S1-S2: ⊕ Zoom from the Effect menu arms the zoom; a drag on the preview draws the box, opens its form.
         let menu = common::widget_in(&window, "effect-button").expect("the Effect menu button");
         real_click_centre(&menu);
         let item = common::widget_in(&window, "effect-item-zoom")
@@ -232,7 +225,6 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
             "a real drag on the preview opened the zoom form (status \"{}\")",
             status(&window)
         );
-        // §A: the column's scroller holds EITHER the idle rows OR a form body.
         assert!(
             !common::widget_in(&window, "cut-form").is_some_and(|rows| rows.is_visible()),
             "the open zoom form stood in for the idle readings"
@@ -242,8 +234,7 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
         real_click_centre(&close);
         assert!(ui::zoom_form_open().is_none(), "✕ closed the form");
 
-        // The verbs, each by a real click on its button.
-        // F2.7 Split at the line (3 s, inside clip 1).
+        // The verbs, each by a real click. F2.7 Split at the line (3 s, inside clip 1).
         to_start(&window);
         real_click(&band, x_of(3.0), picture_y, 1);
         real_key(&window, "Escape");
@@ -258,8 +249,7 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
         real_key(&window, "ctrl+z");
         assert_eq!(segs(), before, "Ctrl+Z joined it again");
 
-        // F2.7 Remove over a selection inside clip 2.
-        // The view can follow the line between two presses; the drag is measured on a view at its start.
+        // F2.7 Remove over a selection inside clip 2; the view can follow the line, so each drag starts from the start.
         to_start(&window);
         real_drag(&band, (x_of(9.5), ruler_y), (x_of(11.0), ruler_y), 1);
         assert!(ui::selection().is_some(), "the drag drew a selection");
@@ -276,7 +266,6 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
         assert_eq!(segs(), before, "Ctrl+Z put it back");
 
         // F2.7 Add over a selection on footage the cut left out (6.5..7.5 s).
-        // The view can follow the line between two presses; the drag is measured on a view at its start.
         to_start(&window);
         real_drag(&band, (x_of(6.5), ruler_y), (x_of(7.5), ruler_y), 1);
         assert!(ui::selection().is_some(), "the drag drew a selection");
@@ -294,7 +283,6 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
         assert_eq!(segs(), before, "Ctrl+Z took it out again");
 
         // F2.9 Copy, then Paste at the line.
-        // The view can follow the line between two presses; the drag is measured on a view at its start.
         to_start(&window);
         real_drag(&band, (x_of(9.0), ruler_y), (x_of(11.0), ruler_y), 1);
         real_click_centre(&button(&window, "copy-button"));
@@ -340,8 +328,7 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
         drain(Duration::from_millis(50), Duration::from_millis(300));
         assert!(!chooser.is_visible(), "Escape closed the chooser");
 
-        // §1 gear: zoomed all the way in on 324 s of tape the bar is far shorter than the band, and one
-        // screenful is 40 px of drag rather than a few pixels.
+        // §1 gear: zoomed all the way in on 324 s of tape, one screenful is 40 px of drag.
         for _ in 0..20 {
             button(&window, "zoom-in-button").emit_clicked();
         }
@@ -375,8 +362,7 @@ fn sec_05_cut_the_remaining_surfaces_answer_real_input() {
         );
         common::settle();
 
-        // §11 §2: once a preview started, the bar's ▶ is that preview's transport until ⏹. The page's ▶ plays the
-        // recording; the bar's ▶ then pauses what plays (the line AND the player), plays it on, and ⏹ ends it.
+        // §11 §2: after a preview starts, the bar's ▶ pauses and resumes it (line and player), and ⏹ ends it.
         let record = ui::play_recording_button(&window).expect("the page's \u{25b6}");
         real_click_centre(&record);
         drain(Duration::from_millis(100), Duration::from_millis(600));

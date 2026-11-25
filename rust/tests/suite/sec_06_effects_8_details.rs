@@ -1,9 +1,5 @@
-//! §06-effects#8-details-confirmed-against-the-code-verification-pass — the details §8 states as
-//! already true, checked against the code that has to print or apply them.
-//!
-//! Bullet 1 is the two preview-failure lines: a drawing the preview cannot rasterise and a stop
-//! whose held frame it cannot find. Both are SAID and neither stops the effect, so what a test can
-//! pin is the exact line, that it is said once per file, and that the record survives.
+//! §06-effects#8 Details confirmed against the code, bullet 1: the two preview-failure lines (an unrasterisable
+//! drawing, a stop with no held frame) are said verbatim, once per file, and neither stops the effect.
 
 use adw::prelude::*;
 use naivepost::cut::{Cut, EffectKind, Fx};
@@ -29,8 +25,7 @@ fn sec_06_effects_8_details_confirmed_against_the_code_verification_pass_s1_svg_
     let mut rasters = fx_svg::Rasters::default();
     assert_eq!(rasters.request("/x/assets/map.svg"), Slot::NeedsRaster);
 
-    // The line carries §D's `>>> ` prefix itself: §8 quotes the log line, not a body a caller
-    // is expected to decorate, so a caller that forgets cannot print an unprefixed one.
+    // The line carries §D's `>>> ` prefix itself, so a caller that forgets cannot print an unprefixed one.
     let first = rasters.failure_line("/x/assets/map.svg", "ffmpeg drew nothing");
     assert_eq!(
         first.as_deref(),
@@ -43,7 +38,6 @@ fn sec_06_effects_8_details_confirmed_against_the_code_verification_pass_s1_svg_
     );
     assert_eq!(rasters.request("/x/assets/map.svg"), Slot::Failed);
 
-    // A different file is a different question and gets its own line.
     assert_eq!(
         rasters
             .failure_line("/y/assets/sting.svg", "no such file")
@@ -60,27 +54,23 @@ fn sec_06_effects_8_details_confirmed_against_the_code_verification_pass_s1b_no_
         fx_svg::NO_LINE,
         "click a track first \u{2014} the drawing needs a moment to appear at"
     );
-    // 2026-11-19: ▨ Image takes a picture as well as a drawing, and says so.
+    // ▨ Image takes a picture as well as a drawing, and says so.
     assert_eq!(
         fx_svg::NO_FILE,
         "choose a picture or drawing and it goes on the video"
     );
-    // A cancelled chooser answers `Refused(NO_FILE)` — nothing armed, nothing placed; the enum
-    // has no third variant, so a refusal always carries its own sentence.
+    // A cancelled chooser answers `Refused(NO_FILE)`: nothing armed, nothing placed.
     assert!(matches!(
         fx_svg::Chose::Refused(fx_svg::NO_FILE),
         fx_svg::Chose::Refused(reason) if reason == fx_svg::NO_FILE
     ));
 }
 
-/// §8 bullet 1 (`unrenderable still ">>> the stop frame at m:ss cannot be shown in the preview:
-/// <err>"; neither stops the effect`), through the door the preview panel calls.
+/// §8 bullet 1's still line, through the door the preview panel calls.
 #[test]
 fn sec_06_effects_8_details_confirmed_against_the_code_verification_pass_s1c_a_stop_with_no_frame_logs_the_still_line_and_stays_placed(
 ) {
-    // GTK has to be initialised before any widget can exist, and only an application run does that.
-    // `activate` never fires for a NON_UNIQUE app with no window held open, so the checks are made
-    // against a window built straight after `gtk::init` — the same page helper every lane test uses.
+    // `activate` never fires for a NON_UNIQUE app with no window held, so the window is built after `gtk::init`.
     let _ = gtk4::init();
     let app = adw::Application::builder()
         .application_id(naivepost::ui::APP_ID)
@@ -89,7 +79,6 @@ fn sec_06_effects_8_details_confirmed_against_the_code_verification_pass_s1c_a_s
     round(&app);
 }
 
-/// The widget-side half: a real Cut page, then the door the preview panel calls.
 fn round(app: &adw::Application) {
     let root = naivepost::startup::session_dir(&std::env::temp_dir().join("np-sec06-8-still"));
     let _ = std::fs::remove_dir_all(&root);
@@ -99,7 +88,6 @@ fn round(app: &adw::Application) {
     naivepost::ui::window::clear_logs_for_test();
     let held = stop(40.0, 3.0);
     let stops = [held];
-    // No frame found under the stop: the sentence is said, verbatim as the rule spells it.
     let said = naivepost::ui::cut_stop_frame::say_missing_still(&window, &stops, 41.0, false)
         .expect("a stop with no frame owes the line");
     assert_eq!(said, effect_details::still_failure(41.0, NO_FRAME));
@@ -114,18 +102,16 @@ fn round(app: &adw::Application) {
         "and to the status line"
     );
 
-    // A frame found: nothing to say. And a second press with none says it again only because the
-    // preview asked again — §8's once-only rule belongs to the raster cache, not to this line.
+    // A frame found: nothing to say. A second press says it again: §8's once-only rule belongs to the raster cache.
     assert!(
         naivepost::ui::cut_stop_frame::say_missing_still(&window, &stops, 41.0, true).is_none(),
         "a stop whose frame was found is silent"
     );
-    // Nothing outside the seconds of a stop asks for the line.
     assert!(
         naivepost::ui::cut_stop_frame::say_missing_still(&window, &stops, 50.0, false).is_none(),
         "no stop over the line means no sentence"
     );
-    // Neither stops the effect: the record is untouched by being unshowable.
+    // The record is untouched by being unshowable.
     assert_eq!(stops[0].effect_kind(), Some(EffectKind::Speed));
     assert_eq!(
         stops[0].rate, 0.0,
@@ -133,6 +119,5 @@ fn round(app: &adw::Application) {
     );
 }
 
-/// The reason text the door uses, spelled once in the module and read back here rather than
-/// retyped: if the two ever drift, this fails.
+/// Spelled once in the module and read back here, so a drift fails.
 const NO_FRAME: &str = "no extracted frame for that recording at that second";

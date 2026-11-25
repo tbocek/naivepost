@@ -1,13 +1,5 @@
-//! F6.1 S5 over the wire: a server that refuses the `tools` field, dialled for real.
-//!
-//! `tests/suite/tool_protocol_f6_1.rs` proves §2's rules with two closures. What it cannot prove is that a chat flow
-//! ever honours them — and until this round none did: every ask built its body with `Some(tools)` and failed on
-//! the first error. These tests point the SETTINGS address (the seam the program itself reads) at a loopback
-//! fake that answers 400 to a request carrying a `tools` key, and assert what actually went out.
-//!
-//! One scenario per binary would be needed if the settings env were re-pointed here; instead the flows take the
-//! endpoint from the settings file written once per fixture, so all three checks share this binary by using
-//! three different ports and re-writing the settings between them (`point_at`, as `produce_upload_wire` does).
+//! F6.1 S5 over the wire: a server that refuses the `tools` field, dialled for real through the settings address.
+//! The checks share this binary on three ports, re-writing the settings between them.
 
 use std::path::PathBuf;
 
@@ -19,28 +11,21 @@ use crate::common;
 
 const MODEL: &str = "refusing-model";
 
-/// The wording a real llama.cpp-style server answers with. It has to contain "tool" because that is
-/// [`naivepost::degraded::tools_refused`]'s test, and must not contain "stop"/"end of turn", which say the model
-/// finished rather than that the field was refused.
+/// Must contain "tool" ([`naivepost::degraded::tools_refused`]'s test) and not "stop"/"end of turn".
 const REFUSAL: &str = "the requested tools field is not supported by this server";
 
-/// A §3.9 prose answer in the shape `produce_upload::peel` reads: a `TITLE:` label, then the description body.
-/// ("Title:" is not a label -- `produce_details::labelled_value` wants >= 4 uppercase characters.)
+/// A §3.9 answer `produce_upload::peel` reads ("Title:" is no label: `labelled_value` wants ≥ 4 uppercase).
 const TITLE_ANSWER: &str = "TITLE: a win nobody expected\nA loss everybody saw coming.";
 const TITLE_FIRST: &str = "TITLE: first attempt\nThe first description.";
 
-/// Wrap one answer's content in the chat envelope.
 fn envelope(content: &str) -> String {
     serde_json::json!({ "choices": [ { "message": { "content": content } } ] }).to_string()
 }
 
-/// The 400 body a schema-refusing server sends: an `error.message` naming the field.
 fn refusal_body() -> String {
     serde_json::json!({ "error": { "message": REFUSAL, "type": "invalid_request_error" } })
         .to_string()
 }
-
-// ---- the scenario -------------------------------------------------------------------------------
 
 struct Fixture {
     root: PathBuf,
@@ -54,7 +39,6 @@ impl Drop for Fixture {
     }
 }
 
-/// Settings + data + project under one temp root, with the LLM address pointed at `address`.
 fn fixture(tag: &str, address: &str) -> Fixture {
     let scenario = common::scenario_lock()
         .lock()
@@ -74,8 +58,7 @@ fn fixture(tag: &str, address: &str) -> Fixture {
     let mut conf = Conf::default();
     conf.model = MODEL.to_string();
     conf.server = address.to_string();
-    // No drawing server in any of these scenarios: left empty it falls back to the loopback default and a poll
-    // would sit in that connect timeout for the whole binary.
+    // Left empty, a drawing poll would sit in the loopback default's connect timeout for the whole binary.
     conf.sd_server = "http://127.0.0.1:1".to_string();
     settings::save(&paths, &conf).expect("settings written");
     let tree = naivepost::layout::Tree::new(&session).expect("a .naivepost folder is a project");
@@ -103,14 +86,12 @@ fn frames<'a>(moments: &'a [f64], starts: &'a [f64]) -> call::Frames<'a> {
     }
 }
 
-/// Does this request body carry a `tools` field?
 fn offers_tools(body: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(body)
         .ok()
         .is_some_and(|value| value.get("tools").is_some())
 }
 
-/// The messages array of a request body, as text, so two requests can be compared apart from their `tools` key.
 fn messages_of(body: &str) -> String {
     serde_json::from_str::<serde_json::Value>(body)
         .ok()
@@ -119,10 +100,7 @@ fn messages_of(body: &str) -> String {
         .unwrap_or_default()
 }
 
-// ---- S5 over the wire ---------------------------------------------------------------------------
-
-/// Every refusal line this process has logged. §2's memory is per server, so the count is what proves it held
-/// across two separate calls of the same flow.
+/// §2's memory is per server, so the count proves it held across two calls of the same flow.
 fn window_refusals() -> Vec<String> {
     naivepost::ui::window::window_logs()
         .into_iter()
@@ -130,12 +108,9 @@ fn window_refusals() -> Vec<String> {
         .collect()
 }
 
-/// S5: a server that answers the tool-bearing request with a refusal gets the IDENTICAL request again without
-/// the field, and the step says the refusal once.
 #[test]
 fn f6_1_s5_a_server_that_refuses_tools_is_asked_again_without_them() {
-    // Two connections for one refused round, and then the loop's own quiet-round nudge (§2 S3) makes a third --
-    // the script repeats its last answer from there on. The claim this check makes is about the FIRST TWO.
+    // One refused round, its resend, then the loop's quiet-round nudge (§2 S3); the check is on the first two.
     let llm = common::Fake::start(vec![
         common::Reply::status(400, refusal_body()),
         common::Reply::status(200, envelope(TITLE_ANSWER)),
@@ -153,7 +128,6 @@ fn f6_1_s5_a_server_that_refuses_tools_is_asked_again_without_them() {
         &cancelled(),
         silent,
     );
-    // The second answer is prose, so the flow ends with what it heard rather than failing.
     let got = collected.expect("the resend without tools answered");
     assert!(
         got.publish.thumb_title.contains("a win nobody expected"),
@@ -171,7 +145,7 @@ fn f6_1_s5_a_server_that_refuses_tools_is_asked_again_without_them() {
         offers_tools(&asked[0]),
         "the first request offered the job's tools"
     );
-    // §09 §4: every chat call is streamed, the upload text's included (its body is only built inside the dial).
+    // §09 §4: every chat call is streamed, the upload text's included.
     for body in &asked {
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(body).expect("a JSON body")["stream"],
@@ -189,7 +163,7 @@ fn f6_1_s5_a_server_that_refuses_tools_is_asked_again_without_them() {
         "S5 resends the IDENTICAL request minus the field"
     );
 
-    // And the refusal was said exactly once, in §2's own words, on the log sink every headless flow writes to.
+    // Said exactly once, on the log sink every headless flow writes to.
     let lines = window_refusals();
     assert_eq!(
         lines.len(),
@@ -208,12 +182,10 @@ fn f6_1_s5_a_server_that_refuses_tools_is_asked_again_without_them() {
     );
 }
 
-/// S5's memory: once this server has refused, the NEXT call asks without the field and says nothing more. That
-/// is what stops narrate's three attempts logging the same refusal three times.
+/// This is what stops narrate's three attempts logging the same refusal three times.
 #[test]
 fn f6_1_s5_a_refusal_is_remembered_so_the_next_attempt_sends_no_tools_field() {
-    // The refused request is answered, and EVERY later round of this call gets the prose answer -- including the
-    // loop's quiet-round nudge (§2 S3), whose reply is what the flow finally peels. Same title either way.
+    // Every later round, the loop's quiet-round nudge (§2 S3) included, gets the prose answer.
     let llm = common::Fake::start(vec![
         common::Reply::status(400, refusal_body()),
         common::Reply::status(200, envelope(TITLE_FIRST)),
@@ -248,8 +220,6 @@ fn f6_1_s5_a_refusal_is_remembered_so_the_next_attempt_sends_no_tools_field() {
         "the remembered-refusal call still got its title: {:?}",
         second.publish.thumb_title
     );
-    // The refused call made two requests (refused + resend); this one makes ONE, and it carries no `tools`
-    // field at all, because the refusal is remembered per server rather than re-offered and re-logged.
     let asked: Vec<String> = llm.rest().into_iter().map(|seen| seen.body).collect();
     assert!(
         asked.len() >= 3,
@@ -268,8 +238,6 @@ fn f6_1_s5_a_refusal_is_remembered_so_the_next_attempt_sends_no_tools_field() {
     );
 }
 
-/// S5's other half, which the prototype got wrong: a transport death or a 500 on the first round is NOT a
-/// refusal, so nothing is resent and no refusal line is logged.
 #[test]
 fn f6_1_s5_a_dead_server_is_not_read_as_a_refusal() {
     // A 500 whose message says nothing about tools: `degraded::tools_refused` must not read it as a refusal.
@@ -299,9 +267,7 @@ fn f6_1_s5_a_dead_server_is_not_read_as_a_refusal() {
         offers_tools(&asked),
         "the request went out with its tools: {asked}"
     );
-    // §3 (F6.2) now gives an answered-but-unusable 500 its one short retry, so the fake sees that second,
-    // identical request. What this check is about is unchanged and still holds: none of them was a
-    // resend-WITHOUT-tools, and no refusal was claimed for a server that merely died.
+    // §3 (F6.2) gives an unusable 500 one short retry; neither request is a resend without tools.
     let rest: Vec<String> = llm.rest().into_iter().map(|seen| seen.body).collect();
     assert!(
         rest.iter().all(|body| offers_tools(body)),

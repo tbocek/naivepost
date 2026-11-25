@@ -1,8 +1,5 @@
-//! §03-shell §7: a write a person's action asks for never fails silently. Each check makes the write fail for real
-//! (the file it writes is a folder) and drives the real widget: the `!!!` line reaches the log, and where the
-//! action reports on the status line, the failure is the status line's last word. The first rewrite dropped
-//! these results with `let _ =`: a fold, an insert or a suggestion that could not be saved, a prompt edit, and the
-//! narration flushed on a tab leave or on close all looked written and were not.
+//! §03-shell §7: a write a person's action asks for never fails silently. Each check makes the write fail for
+//! real (the file is a folder) and drives the real widget: the `!!!` line reaches the log and the status line.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,8 +17,7 @@ use naivepost::ui;
 
 use common::{clip, settle, status_text};
 
-/// A session folder of its own for one check, with cwd and the open folder pointed at it, so every door that
-/// resolves "the session" (cwd or the open folder) writes into THIS folder.
+/// A session folder for one check, with cwd and the open folder pointed at it.
 fn session(tag: &str) -> Tree {
     let root = common::temp_dir_created(&format!("write-said-{tag}"));
     std::env::set_current_dir(&root).expect("cwd pinned");
@@ -37,7 +33,6 @@ fn block(file: &Path) {
     std::fs::write(file.join("keep"), b"x").expect("the folder is not empty");
 }
 
-/// The log lines said since `before`.
 fn said_since(before: usize) -> Vec<String> {
     ui::window_logs()[before..].to_vec()
 }
@@ -55,7 +50,7 @@ fn project_in(tree: &Tree) -> Project {
     project
 }
 
-/// F2.11's fold, through its real badge: the fold lands on the page, and the cut.json it writes cannot be written.
+/// F2.11's fold, through its real badge.
 fn check_a_fold_that_cannot_be_saved_says_so(app: &adw::Application) {
     let tree = session("fold");
     let project = project_in(&tree);
@@ -103,8 +98,7 @@ fn check_a_fold_that_cannot_be_saved_says_so(app: &adw::Application) {
     settle();
 }
 
-/// §04-prepare #6's prompt bench: every keystroke stores, and a prompt file that cannot be written is said once
-/// for the run of failing keystrokes, not once per key.
+/// §04-prepare #6's prompt bench: said once for a run of failing keystrokes, not once per key.
 fn check_a_prompt_that_cannot_be_saved_says_so_once(app: &adw::Application) {
     let tree = session("prompt");
     let project = project_in(&tree);
@@ -147,8 +141,7 @@ fn check_a_prompt_that_cannot_be_saved_says_so_once(app: &adw::Application) {
     settle();
 }
 
-/// §F4.7's flushes: a half-typed line is written when the tab is left and when the window closes; a narration.json
-/// that cannot be written is said both times.
+/// §F4.7: a half-typed line is flushed on a tab leave and on close; each failed write is said.
 fn check_a_narration_that_cannot_be_saved_says_so(app: &adw::Application) {
     let tree = session("narration");
     let project = project_in(&tree);
@@ -219,7 +212,6 @@ fn check_a_narration_that_cannot_be_saved_says_so(app: &adw::Application) {
         ),
         "the tab leave's failed write is said: {said:?}"
     );
-    // And the close.
     ui::tab_button(&window, Page::Narrate)
         .expect("the Narrate tab")
         .emit_clicked();
@@ -238,7 +230,6 @@ fn check_a_narration_that_cannot_be_saved_says_so(app: &adw::Application) {
     );
 }
 
-/// A button by name anywhere under `root`.
 fn find_button(root: &gtk::Widget, name: &str) -> Option<gtk::Button> {
     if root.widget_name() == name {
         return root.clone().downcast::<gtk::Button>().ok();

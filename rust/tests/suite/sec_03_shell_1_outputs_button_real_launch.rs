@@ -1,7 +1,5 @@
-//! §03-shell §1 badge 15, the Outputs folder button: no seam, no forced sensitivity. A project opened the way the
-//! program opens one, the readouts left to land, then a click that puts up the in-app file dialog in the shown page's
-//! output folder, the same dialog Open uses (first rewrite: the folder went to the desktop's launcher, and in the dev
-//! container that did nothing). Nothing is handed to the desktop.
+//! §03-shell §1 badge 15, the Outputs folder button, unseamed: a click on an opened project puts up the in-app
+//! file dialog in the shown page's output folder (the dialog Open uses); nothing is handed to the desktop.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};

@@ -1,10 +1,5 @@
-//! §03-shell.md F0.6 Open at start — which project a launch opens.
-//!
-//! Four questions in order, and the first yes wins: S1 a file handed by the desktop (the first
-//! only), S2 the project this root last had open if it is still on disk, S3 `<root>/session.naivepost`
-//! if it exists, S4 a blank session at that path. All of it is [`naivepost::startup`]'s decision;
-//! `main` only opens what it returns, so every step is testable without a window or a display
-//! (spec/00-principles.md §5).
+//! §03-shell.md F0.6 Open at start: [`naivepost::startup`] decides which project a launch opens; the first of
+//! S1 handed file, S2 remembered project, S3 `<root>/session.naivepost`, S4 blank session wins.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,16 +10,14 @@ use naivepost::project::{self, Project};
 use naivepost::settings::{self, Conf};
 use naivepost::startup::{self, Opened};
 
-/// A project folder on disk — what S2's "still on disk" and S3's "exists" both mean: the folder is
-/// there, since a project is a folder holding `naivepost.json`.
+/// A project folder on disk: a folder holding `naivepost.json`.
 fn project_folder(dir: &Path) -> PathBuf {
     fs::create_dir_all(dir).unwrap();
     project::save(&Project::default(), dir).unwrap();
     dir.to_path_buf()
 }
 
-/// A conf remembering one root → file pair. Built from `Conf::default()` rather than by literal
-/// because `unknown` (the keys a newer build left behind) is private to settings.rs.
+/// A conf remembering one root → file pair (from `Conf::default()`: `unknown` is private).
 fn remembering(root: &Path, file: &Path) -> Conf {
     let mut conf = Conf::default();
     conf.projects
@@ -34,9 +27,7 @@ fn remembering(root: &Path, file: &Path) -> Conf {
 
 #[test]
 fn f0_6_s1_the_first_handed_file_is_the_one() {
-    // S1: the desktop hands over one or more files and only the first is opened — one window, one
-    // project. Nothing on disk sways it: the second path being a whole session beside the root
-    // would be enough to open had nothing been handed over.
+    // Only the first handed file opens, even when the second is a whole session beside the root.
     let root = temp_dir("first");
     fs::create_dir_all(&root).unwrap();
     let first = project_folder(&root.join("first.naivepost"));
@@ -50,8 +41,6 @@ fn f0_6_s1_the_first_handed_file_is_the_one() {
 
 #[test]
 fn f0_6_s1_a_handed_file_beats_what_was_remembered() {
-    // A double-click is somebody asking for THAT project, not for whatever was open last — so S1
-    // answers before either of the fallbacks is even asked.
     let root = temp_dir("handed-wins");
     fs::create_dir_all(&root).unwrap();
     let remembered = project_folder(&root.join("jan.naivepost"));
@@ -68,9 +57,7 @@ fn f0_6_s1_a_handed_file_beats_what_was_remembered() {
 
 #[test]
 fn f0_6_s1_a_handed_file_wins_even_when_it_is_not_there() {
-    // No fallback here on purpose: opening last night's project because the one that was named
-    // cannot be read is worse than an opener that says it could not read it. Reporting the failure
-    // is the caller's, and reading the file is F0.9's round.
+    // No fallback: opening last night's project instead of the named one is worse than saying it failed.
     let root = temp_dir("handed-missing");
     fs::create_dir_all(&root).unwrap();
     let remembered = project_folder(&root.join("jan.naivepost"));
@@ -91,8 +78,7 @@ fn f0_6_s1_a_handed_file_wins_even_when_it_is_not_there() {
 
 #[test]
 fn f0_6_s2_the_project_remembered_for_this_root_opens() {
-    // S2: the setting is keyed by root, because every path inside a project is relative to it — so
-    // starting from another folder opens that folder's own last project, not this one's.
+    // Keyed by root, since every path in a project is relative to it.
     let root = temp_dir("remembered");
     fs::create_dir_all(&root).unwrap();
     let here = project_folder(&root.join("jan.naivepost"));
@@ -126,9 +112,7 @@ fn f0_6_s2_the_project_remembered_for_this_root_opens() {
 
 #[test]
 fn f0_6_s2_a_remembered_project_no_longer_on_disk_falls_through() {
-    // S2's "if still on disk": gone means fall through to the working copy, and fall through
-    // WITHOUT forgetting. An external drive that is not mounted this morning looks exactly like a
-    // deletion, and dropping the name would make that absence permanent — so `decide` cannot write.
+    // Gone falls through without forgetting: an unmounted drive looks like a deletion, so `decide` cannot write.
     let root = temp_dir("remembered-gone");
     fs::create_dir_all(&root).unwrap();
     let gone = root.join("jan.naivepost");
@@ -149,8 +133,7 @@ fn f0_6_s2_a_remembered_project_no_longer_on_disk_falls_through() {
 
 #[test]
 fn f0_6_s2_a_root_remembered_without_a_file_is_no_project() {
-    // `parse` keeps a lone `PROJECT_<n>_ROOT` as a folder whose last file is unknown rather than
-    // throwing the entry away, so S2 has to read an empty value as "nothing to open".
+    // `parse` keeps a lone `PROJECT_<n>_ROOT` with no file, so S2 reads an empty value as nothing to open.
     let root = temp_dir("remembered-no-file");
     fs::create_dir_all(&root).unwrap();
 
@@ -166,7 +149,6 @@ fn f0_6_s2_a_root_remembered_without_a_file_is_no_project() {
 
 #[test]
 fn f0_6_s3_the_session_folder_beside_the_root_opens() {
-    // S3: nothing remembered for this root, but the working copy is there — that is this session.
     let root = temp_dir("session");
     fs::create_dir_all(&root).unwrap();
     let session = project_folder(&startup::session_dir(&root));
@@ -180,9 +162,7 @@ fn f0_6_s3_the_session_folder_beside_the_root_opens() {
 
 #[test]
 fn f0_6_s4_a_session_that_is_not_there_is_a_blank_session() {
-    // S4: a first launch. The blank session is the same path S3 looked for and found missing, and
-    // opening it writes nothing — the folder appears when the session is first saved, so a launch
-    // that is abandoned leaves no project behind in whatever folder it happened to start from.
+    // Opening the blank session writes nothing: an abandoned launch leaves no project behind.
     let root = temp_dir("blank");
     fs::create_dir_all(&root).unwrap();
 
@@ -209,8 +189,7 @@ fn f0_6_s4_a_session_that_is_not_there_is_a_blank_session() {
 
 #[test]
 fn f0_6_s2_the_remembered_project_comes_from_the_settings_file() {
-    // S2 read the way it happens at startup: `llm.conf`'s `PROJECT_<n>_ROOT`/`_FILE` pairs (§7) in,
-    // and the remembered folder out — while a different root falls through to a blank session.
+    // S2 at startup: `llm.conf`'s `PROJECT_<n>_ROOT`/`_FILE` pairs (§7) in, the remembered folder out.
     let root = temp_dir("conf-root");
     let cfg = temp_dir("conf-config");
     fs::create_dir_all(&root).unwrap();

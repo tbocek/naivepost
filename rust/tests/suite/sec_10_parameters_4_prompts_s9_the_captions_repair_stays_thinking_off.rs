@@ -7,18 +7,13 @@ use harness::*;
 
 use naivepost::captions_ask;
 
-/// §3's repair of a captions answer that was ALL reasoning. The first request is thinking-OFF like any other
-/// captions ask (§4 does not list `captions` among the prompts that think), and the second — the one carrying
-/// the correction — must be thinking-off too. `thinkAgain` turns thinking off for an empty answer, which is a
-/// no-op here precisely because the ask never thought: before this round the repair leg was handed `true` and
-/// the retry went out as a THINKING request, a mode §4 never gives this prompt.
+/// §3's repair of an all-reasoning captions answer goes out thinking-off, like the first ask (§4).
 #[test]
 fn sec_10_parameters_4_prompts_s9_the_captions_repair_stays_thinking_off() {
     unsafe { std::env::set_var("NAIVEPOST_RETRY_SCALE", "1000") };
     let fixture = fixture("repair_off");
     let (clips, words) = two_clips_with_words();
-    // In order, then holding its LAST reply: the first answer is §3's `noAnswer` (reasoning, no content) and
-    // the second is a real CAPTIONS document, so exactly one repair goes out.
+    // §3's `noAnswer` (reasoning, no content), then a real CAPTIONS document: exactly one repair goes out.
     let llm = FakeLlm::start(vec![
         "{\"choices\":[{\"message\":{\"reasoning_content\":\"Let me weigh every line.\",\"content\":\"\"}}]}".to_string(),
         add_captions_json(&[(1, 0.4, 1.6, "the network")]),

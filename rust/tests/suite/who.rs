@@ -1,5 +1,5 @@
-//! spec/04-prepare.md F1.16: who is who — each speaker's name and camera, from the User Context, a frame
-//! of each camera and the talk.
+//! 04-prepare F1.16: who is who — each speaker's name and camera, from the User Context, a frame of each
+//! camera and the talk.
 
 use std::fs;
 use std::path::Path;
@@ -49,7 +49,7 @@ fn cameras() -> Vec<String> {
     vec!["cam2".to_string(), "cam1".to_string()]
 }
 
-/// S2: the speakers in the order of their first word, with how long each talks and how often they ask.
+/// S2: in the order of their first word, with how long each talks and how often they ask.
 #[test]
 fn f1_16_s2_the_speakers_are_counted_from_the_session() {
     let found = who::speakers(&talk());
@@ -61,7 +61,7 @@ fn f1_16_s2_the_speakers_are_counted_from_the_session() {
     assert!((found[1].seconds - 82.0).abs() < 1e-9);
 }
 
-/// S2: the ask carries the context, the cameras by name, the speakers' tallies and the first lines.
+/// S2: the context, the cameras by name, the speakers' tallies and the first lines.
 #[test]
 fn f1_16_s2_the_brief_holds_what_the_model_needs() {
     let brief = who::brief("I am the host, in the grey hoodie.", &cameras(), &talk());
@@ -82,8 +82,7 @@ fn f1_16_s2_the_brief_holds_what_the_model_needs() {
     );
 }
 
-/// S3: a good answer is taken, fenced or not; every way it can be wrong is refused with the sentence the
-/// model is sent back.
+/// S3: a good answer is taken, fenced or not; a wrong one is refused with the sentence the model is sent back.
 #[test]
 fn f1_16_s3_the_answer_is_checked_against_the_session() {
     let heard = who::speakers(&talk());
@@ -173,8 +172,7 @@ fn session(tag: &str) -> (Tree, Project) {
     (tree, project)
 }
 
-/// S1–S4 through the door with the model answered for: it is shown one frame of each camera by name, a
-/// refused answer goes back with its sentence, the good one is written and said, and a second ▶ keeps it.
+/// S1–S4 with the model answered for: one frame per camera, a refused answer goes back, a second ▶ keeps the file.
 #[test]
 fn f1_16_the_pass_asks_once_writes_who_json_and_keeps_it() {
     let (tree, project) = session("who_pass");
@@ -247,7 +245,6 @@ fn f1_16_the_pass_asks_once_writes_who_json_and_keeps_it() {
     assert_eq!(again, [">>> who: already settled -- kept as it is"]);
 }
 
-/// S4: a model that never gives a valid answer leaves no file, says what that means, and Prepare goes on.
 #[test]
 fn f1_16_s4_no_valid_answer_is_said_and_is_not_a_failure() {
     let (tree, project) = session("who_none");
@@ -268,7 +265,6 @@ fn f1_16_s4_no_valid_answer_is_said_and_is_not_a_failure() {
     assert!(who::read(&tree).is_none());
 }
 
-/// S1: the row is Prepare's last and only for a session of two cameras or more.
 #[test]
 fn f1_16_s1_the_stage_is_prepares_last_and_needs_two_cameras() {
     let (_, project) = session("who_plan");

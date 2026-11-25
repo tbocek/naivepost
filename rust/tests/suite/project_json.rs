@@ -8,7 +8,6 @@ use common::{read_tree as read, temp_dir};
 use naivepost::layout::Tree;
 use naivepost::project::{self, Crop, Publish, Source, TextMark};
 
-/// A project folder holding the given file text; returns its tree and the root.
 fn with_file(tag: &str, text: &str) -> (PathBuf, Tree) {
     let root = temp_dir(tag);
     let dir = root.join("demo.naivepost");
@@ -28,8 +27,7 @@ fn sec_01_project_and_files_2_naivepostjson_empty_file_holds_the_table_defaults(
     assert!(!p.reference_sources);
     assert_eq!(p.context, "");
 
-    // P.policy.markingPass defaults to retakes, P.policy.cutMode to model, both
-    // with origin default so the User Context can still override them.
+    // Both with origin default, so the User Context can still override them.
     assert_eq!(p.policy.marking_pass.value, project::MarkingPass::Retakes);
     assert_eq!(p.policy.marking_pass.origin, project::Origin::Default);
     assert_eq!(p.policy.cut_mode.value, project::CutMode::Model);
@@ -38,7 +36,7 @@ fn sec_01_project_and_files_2_naivepostjson_empty_file_holds_the_table_defaults(
     let want = project::Produce::default();
     assert_eq!(p.produce.container, want.container);
     assert_eq!(p.produce.codec, want.codec);
-    // The spec's preset default is slow, not the prototype's veryslow.
+    // The preset defaults to slow, not veryslow.
     assert_eq!(p.produce.preset, project::Preset::Slow);
     assert_eq!(p.produce.resolution, project::Resolution::P1080);
     assert_eq!(p.produce.frame_rate, project::FrameRate::F30);
@@ -51,7 +49,6 @@ fn sec_01_project_and_files_2_naivepostjson_empty_file_holds_the_table_defaults(
     assert!(!p.produce.mono);
     assert!(p.produce.blurred_edges);
 
-    // Upload text is absent until it is written.
     assert_eq!(p.publish, None);
 }
 
@@ -83,8 +80,7 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
                 origin: project::Origin::User,
                 because: None,
             },
-            // F0.7 S3: a derived field carries the model's reason; this test round-trips it so the
-            // stored shape is pinned, not just the value and source.
+            // F0.7 S3: a derived field carries the model's reason, round-tripped here too.
             cut_mode: project::Field {
                 value: project::CutMode::Words,
                 origin: project::Origin::Model,
@@ -105,8 +101,7 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
             translate: vec!["de".to_string()],
             game_volume: 0.5,
             crf: 18,
-            // §A's two ticks, both away from their defaults so a round trip proves they are stored:
-            // mono off -> on, blurred edges on -> off.
+            // Both away from their defaults, so a round trip proves they are stored.
             mono: true,
             blurred_edges: false,
         },
@@ -130,7 +125,7 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
             description: "the description".to_string(),
             images_cleared: false,
         }),
-        // F0.14: the profile this context is filled in from, and this project's own values.
+        // F0.14: the profile the context is filled in from.
         profile: Some(project::ProfileUse {
             name: "News show".to_string(),
             values: [("title".to_string(), "In the News HS26#6".to_string())]
@@ -195,11 +190,10 @@ fn sec_01_project_and_files_2_naivepostjson_policy_default_field_origin_is_defau
     let p = project::load(t.dir()).unwrap();
     assert_eq!(p.policy.marking_pass.value, project::MarkingPass::Joins);
     assert_eq!(p.policy.marking_pass.origin, project::Origin::User);
-    // Untouched fields keep their default and its origin.
     assert_eq!(p.policy.cut_mode.value, project::CutMode::Model);
     assert_eq!(p.policy.cut_mode.origin, project::Origin::Default);
 
-    // The form shows each value's origin, so a save has to carry it.
+    // The form shows each value's origin, so a save carries it.
     project::save(&p, t.dir()).unwrap();
     let text = read(&t);
     assert!(text.contains("\"source\": \"user\""), "{text}");
@@ -235,9 +229,7 @@ fn sec_01_project_and_files_2_naivepostjson_publish_absent_by_default_and_presen
     assert!(!publish.own);
 }
 
-/// §2's `language`, from before it moved into the policy: an old file's top-level key lands in
-/// `policy.language` once, said in the load report, and is never written back at the top level. A file whose
-/// policy already holds a language keeps that one.
+/// Said in the load report and never written back at the top level; a policy that already holds one keeps it.
 #[test]
 fn sec_01_project_and_files_2_naivepostjson_an_old_top_level_language_moves_into_the_policy() {
     let (_root, t) = with_file("language-moves", r#"{"language": "de"}"#);
@@ -270,8 +262,7 @@ fn sec_01_project_and_files_2_naivepostjson_an_old_top_level_language_moves_into
     );
 }
 
-/// §01 §2: `no_narration` (the first rewrite's Narration tick) is gone. An older file that still carries it
-/// loads as any other, and a save never writes it back: there is no narration switch (§07 §1).
+/// There is no narration switch (§07 §1).
 #[test]
 fn sec_01_project_and_files_2_naivepostjson_an_older_no_narration_is_ignored_and_never_written() {
     let (root, t) = with_file(
@@ -289,8 +280,7 @@ fn sec_01_project_and_files_2_naivepostjson_an_older_no_narration_is_ignored_and
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// §01 §2 `produce`: `vfr` (the first rewrite's peak-rate tick, dropped in §08 §1) is gone. An older file with
-/// it, on or off, loads without a word about it, keeps every row beside it, and a save never writes it back.
+/// Dropped in §08 §1: it loads without a word about it and keeps every row beside it.
 #[test]
 fn sec_01_project_and_files_2_naivepostjson_an_older_vfr_is_ignored_and_never_written() {
     for stored in ["true", "false"] {
@@ -325,9 +315,7 @@ fn sec_01_project_and_files_2_naivepostjson_an_older_vfr_is_ignored_and_never_wr
     }
 }
 
-/// §08 §A's Resolution option `original` is written as §A spells it and read back as itself, and a project the
-/// first rewrite saved with `Original` keeps its choice. That rewrite wrote `Original`, which the row reader did
-/// not know, so choosing "original" on the Produce page was lost the next time the project opened.
+/// §08 §A's `original` is written as §A spells it; a file with the old spelling `Original` keeps its choice.
 #[test]
 fn sec_01_project_and_files_2_naivepostjson_resolution_original_survives_a_save_and_the_old_spelling(
 ) {

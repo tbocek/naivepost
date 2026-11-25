@@ -1,6 +1,5 @@
-//! §03-shell.md F0.11 Rescan — through the widgets. The header bar's ⟳ decides nothing: it calls
-//! [`naivepost::rescan`] and draws the answer, so what this check asserts is that a click named the
-//! row it dropped and said "rescanned", never that anything was re-rendered (spec/00-principles.md §5).
+//! §03-shell F0.11 Rescan through the widgets — the header bar's ⟳ only calls [`naivepost::rescan`] and draws the
+//! answer: a click names the dropped row and says "rescanned".
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -10,9 +9,7 @@ use common::fixture_dir;
 use naivepost::rescan;
 use naivepost::ui;
 
-/// One running GTK application for this test binary — the same single-main-loop arrangement
-/// `tests/suite/save_as_widgets.rs` needs for the same reason. The check records that it ran, so one that
-/// never happened is a failure rather than a quiet pass.
+/// One GTK application per test binary; the check records that it ran, so one that never ran fails.
 fn window_round() {
     common::one_app_round(|app| {
         check_rescan(app);
@@ -24,8 +21,7 @@ static RAN: AtomicBool = AtomicBool::new(false);
 static OK: AtomicBool = AtomicBool::new(false);
 
 fn check_rescan(app: &adw::Application) {
-    // The fixture names one source and ships no file for it, so a scan of this window really
-    // does have something to drop.
+    // The fixture names one source and ships no file for it, so the scan has something to drop.
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
@@ -40,8 +36,7 @@ fn check_rescan(app: &adw::Application) {
     button.emit_clicked();
 
     assert_eq!(ui::state(&window).status, rescan::RESCANNED);
-    // `window_logs` accumulates across checks in this binary, so the line is looked for rather
-    // than counted.
+    // `window_logs` accumulates across checks in this binary, so the line is looked for, not counted.
     assert!(
         ui::window_logs()
             .iter()

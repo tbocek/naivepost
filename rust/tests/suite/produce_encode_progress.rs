@@ -1,6 +1,4 @@
-//! F5.2 — the bar while the clips encode. First rewrite: it moved by clip count only, reported before each clip, so
-//! "encoding clip 1 of 64" took the pulse away and painted 0 % for the whole first clip, and every later clip added a
-//! 64th: the bar looked gone. Now each clip's share is its time on screen, filled by the stats ffmpeg prints as it goes.
+//! F5.2 — the bar while the clips encode: each clip's share is its time on screen, filled by ffmpeg's stats.
 
 use naivepost::run_stages;
 use naivepost::subprocess::{run_listed_timed, stats_time};

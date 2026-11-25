@@ -1,9 +1,5 @@
-//! §08-produce#1-screen, the encoder settings, through their REAL widgets: every dropdown (Codec, Preset,
-//! Resolution, Frame rate, Audio, Subtitles) set with `set_selected` and every tick (Channels, Frame edges)
-//! toggled with `set_active` on the widget the page drew. Each change must land in the project file
-//! (`naivepost.json`'s `produce`, what the next opening and the render read) and move the render's up-to-date
-//! stamp (§F5.3), and where the render's own argv builder reads it, show up in what ffmpeg is told. Before this,
-//! only Container and the CRF slider were driven through a widget; the rest were tested on `set_setting` alone.
+//! §08-produce#1-screen, the encoder settings through their real widgets: each change lands in `naivepost.json`'s
+//! `produce`, moves the render's up-to-date stamp (§F5.3), and shows up in ffmpeg's argv where the render reads it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -12,7 +8,6 @@ use adw::prelude::*;
 use naivepost::project::Produce;
 use naivepost::ui;
 
-/// The stamp the render would compute for these settings and nothing else, so a change shows.
 fn stamp_of(tree: &naivepost::layout::Tree, settings: &Produce) -> String {
     naivepost::produce_stamp::Input {
         settings,
@@ -30,7 +25,6 @@ fn stamp_of(tree: &naivepost::layout::Tree, settings: &Produce) -> String {
     .stamp_rolled(tree, None)
 }
 
-/// The produce settings as the project file holds them right now.
 fn kept(session: &std::path::Path) -> Produce {
     naivepost::project::load(session)
         .expect("the project file reads")
@@ -105,8 +99,7 @@ fn sec_08_produce_1_screen_every_setting_reaches_the_project_and_the_render() {
                     );
                 }
                 "Frame rate" => {
-                    // The whole encode: a rate reaches ffmpeg as the `fps` filter in the graph plus
-                    // `-fps_mode cfr`, never `-fpsmax` (the VFR tick is gone, 08 §1).
+                    // A rate reaches ffmpeg as the `fps` filter plus `-fps_mode cfr`, never `-fpsmax` (08 §1).
                     let rate = |p: &Produce| {
                         naivepost::produce_render::encode_command_with(
                             &naivepost::produce_render::Clip::default(),
@@ -152,10 +145,7 @@ fn sec_08_produce_1_screen_every_setting_reaches_the_project_and_the_render() {
                 "{tick}: the render's up-to-date stamp moved"
             );
         }
-        // The Translate row's tick, and the record SURVIVING the project's own autosave: the window's
-        // session is saved whole whenever anything in it changes, so a setting kept only on disk was written
-        // back over with what the session held at opening (the first rewrite's German tick, lost before the
-        // run and never translated).
+        // The Translate tick must survive the window's autosave, which writes the whole session back on change.
         let german = common::widget_in(&window, "translate-tick-German")
             .and_then(|widget| widget.downcast::<gtk4::CheckButton>().ok())
             .expect("the page drew the German tick");

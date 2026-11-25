@@ -1,7 +1,5 @@
-//! §02-services §3, the tool catalogue: each tool is offered WITH its arguments as a JSON schema. A llama.cpp
-//! server builds the reply grammar from the offer, and a tool offered by name alone comes back with `{}`
-//! (probed on the user's server 2026-10-25: `judge_text` answered `{}` bare and `{"changed":true,…}` with a
-//! schema), so every tool the first rewrite offered reached its executor with no arguments.
+//! §02-services §3, the tool catalogue: each tool is offered with its arguments as a JSON schema, since llama.cpp
+//! builds the reply grammar from the offer and a tool offered by name alone comes back with `{}`.
 
 use naivepost::exchanges::{Message, Mode, Part};
 use naivepost::roles::Job;
@@ -58,7 +56,6 @@ fn sec_02_services_3_every_tool_is_offered_with_its_arguments() {
     );
     assert_eq!(props(Tool::JudgeText), ["changed", "what"]);
 
-    // And the body carries it.
     let messages = vec![Message {
         role: "user".to_string(),
         parts: vec![Part::Text("hello".to_string())],

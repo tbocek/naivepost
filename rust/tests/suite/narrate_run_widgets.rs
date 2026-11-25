@@ -1,15 +1,5 @@
-//! F4.1 ▶ Write and speak — the WIRE. The rules live in `naivepost::narrate_run` and are pinned by
-//! `tests/suite/narrate_write_and_speak.rs`; this file proves the run bar's ▶ on a real Narrate page reaches
-//! them: the four refusals land on the status line without touching a file, and a scripted narration
-//! reply lands in `narrate/narration.json` with the previous generation kept, the log lines spoken and
-//! the bar's stage sequence moved.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared
-//! state (cwd, the window's session slots), so they run in one ordered round and each sets a flag the
-//! test asserts at the end.
-//!
-//! Every step goes through the shell's real ▶ (`play-button`, `emit_clicked`), and the narration call goes
-//! over HTTP to a fake writer at the Settings address.
+//! F4.1 ▶ Write and speak through the run bar's real ▶ on a Narrate page: refusals, a scripted reply landing in
+//! `narrate/narration.json`, and the bar's stages. One `#[test]`: the blocks share cwd and session slots.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -39,15 +29,13 @@ static RAN_ON_A_WORKER: AtomicBool = AtomicBool::new(false);
 
 static HALF: std::time::Duration = std::time::Duration::from_millis(600);
 
-/// The project folder the run resolves: `startup::session_dir(current_dir())`. The test pins cwd to its
-/// own temp root first, so this never points into `rust/`.
+/// The project folder the run resolves from cwd (pinned to the test's temp root).
 fn session_tree() -> Tree {
     let dir = naivepost::startup::session_dir(&std::env::current_dir().unwrap());
     Tree::new(&dir).expect("the seeded session folder ends in .naivepost")
 }
 
-/// A project with one footage source, so no tab is locked (`shell::lock`) and the cut has something to
-/// be laid out from.
+/// One footage source, so no tab is locked and the cut has something to lay out.
 fn base_project() -> Project {
     let mut project = Project::default();
     project.sources.push(Source {
@@ -76,11 +64,7 @@ fn two_clips() -> Vec<Seg> {
     ]
 }
 
-/// Seed the session folder: `naivepost.json`, the cut, and optionally `transcript/session.tsv`. Written
-/// through the same writers the app uses, so paths and modes match a real project.
-/// Seed the session folder. Every block starts from a clean slate: files left by the block before would
-/// otherwise satisfy a gate this block means to prove closed (a kept `session.tsv` hides the missing-
-/// timeline refusal, a kept `narration.prev.json` hides whether THIS run made one).
+/// Seed the session folder from a clean slate, so files from the block before cannot satisfy a gate.
 fn seed(project: &Project, cut: &Cut, with_timeline: bool) -> Tree {
     let tree = session_tree();
     let _ = std::fs::remove_dir_all(tree.dir());
@@ -97,9 +81,7 @@ fn seed(project: &Project, cut: &Cut, with_timeline: bool) -> Tree {
     tree
 }
 
-/// The lines block 4 starts with: clip 1 already written, clip 2 not. With `narrationRewrite` off (the
-/// default) that leaves exactly ONE clip for the run, which is what makes its reply numbering testable --
-/// a batch of one, where clip 1 means the unwritten clip rather than the first of the cut.
+/// Clip 1 written, clip 2 not: with rewrite off the run gets a batch of one, so reply numbering is testable.
 fn old_entry() -> Vec<Entry> {
     vec![Entry {
         s: 0.0,
@@ -110,10 +92,7 @@ fn old_entry() -> Vec<Entry> {
     }]
 }
 
-/// Build a window on the Narrate page whose live session is `project`, with `entries` as the lines the
-/// page shows. The entries are passed in rather than read back from disk because blocks 2 and 3 seed no
-/// record at all — reading there would publish an empty list and clip 2's line would have no row to fold
-/// into. Then drop any earlier window.
+/// A window on the Narrate page showing `entries` (passed in: blocks 2 and 3 seed no record).
 fn narrate_window(
     app: &adw::Application,
     project: &Project,
@@ -127,8 +106,7 @@ fn narrate_window(
         .expect("the shell has a Narrate tab")
         .emit_by_name::<()>("clicked", &[]);
     settle();
-    // The rows have to exist for S2's pull to read them: publish the page's state and refresh, which is
-    // what a flow does when it pushes what the page shows.
+    // S2's pull reads the rows, so publish the page's state and refresh as a flow does.
     ui::set_state(ui::NarrateState {
         entries,
         segs: two_clips(),
@@ -150,7 +128,6 @@ fn narrate_window(
         started: false,
         busy: false,
         sample_busy: false,
-        // F4.4's inputs, left at "nothing checked": this file drives the F4.1 run, not the speak flow.
         language: String::new(),
         // F4.5's coverage spans: unpublished, read as full coverage of the cut.
         covered_spans: Vec::new(),
@@ -173,7 +150,6 @@ fn click_play(window: &adw::ApplicationWindow) -> String {
     status_text(window)
 }
 
-/// Click ▶ with a fake writer answering `reply`.
 fn click_play_with_reply(
     window: &adw::ApplicationWindow,
     reply: &[(u32, f64, &str, &str)],
@@ -182,8 +158,7 @@ fn click_play_with_reply(
     click_play(window)
 }
 
-/// A fake writer at the Settings address: `(clip, at, text, emotion)` through `write_line`, then `finish`, each
-/// answer held back `delay`.
+/// A fake writer at the Settings address answering `(clip, at, text, emotion)` lines, each held back `delay`.
 fn writer(reply: &[(u32, f64, &str, &str)], delay: std::time::Duration) -> harness::FakeLlm {
     let lines: Vec<(&str, serde_json::Value)> = reply
         .iter()
@@ -212,10 +187,7 @@ fn writer(reply: &[(u32, f64, &str, &str)], delay: std::time::Duration) -> harne
     llm
 }
 
-/// Point the Settings conf at `url` as audio.cpp's address, the seam `services::audio_endpoint` reads
-/// first (§02-services#1 re-reads the conf per request, which is what makes this live). The env
-/// overrides are cleared so a box-level `AUDIOCPP_SERVER` cannot answer for every press here. Pointed at
-/// the loopback fake, S6 refuses locally instead of hanging on an unreachable host.
+/// Point the Settings conf's audio.cpp address at `url`, clearing env overrides so a box-level one can't answer.
 fn point_audio_at(url: &str) {
     unsafe {
         std::env::remove_var("LLM_SERVER");
@@ -225,18 +197,14 @@ fn point_audio_at(url: &str) {
     }
     let config = std::env::temp_dir().join(format!("np-f41run-cfg-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&config);
-    // `XDG_CONFIG_HOME` is set BEFORE the save: `settings::from_environment()` resolves it at the moment
-    // of the call and `paths_from` prefers it over `$HOME/.config`, so the file written here is the one
-    // the run reads. Nothing under `$HOME/.config` or `/etc/xdg` is touched — sibling test binaries in
-    // this folder legitimately point `$HOME/.config` at their own fakes, and overwriting that file would
-    // steal the endpoint from a test that names its address on purpose.
+    // XDG_CONFIG_HOME before the save, so the conf written is the one the run reads; `$HOME/.config` is left to
+    // sibling test binaries that point it at their own fakes.
     unsafe { std::env::set_var("XDG_CONFIG_HOME", &config) };
     let paths = naivepost::settings::Paths {
         config_dir: config.join("naivepost"),
         data_dir: config.join("data"),
     };
-    // Built through `Conf::default()` + field writes: `render` is line-ordered by key and `parse` keeps
-    // what it sees last, so a `..Default::default()` struct literal can silently drop a value.
+    // Built by field writes: a `..Default::default()` literal can silently drop a value.
     let mut conf = naivepost::settings::Conf::default();
     conf.server = "http://127.0.0.1:1".to_string();
     conf.audio_server = url.to_string();
@@ -244,12 +212,10 @@ fn point_audio_at(url: &str) {
 }
 
 fn run_round(app: &adw::Application) {
-    // Each block reports where it starts, so a stall is visible in the log rather than looking like a
-    // silent pass. (A GTK window whose activate handler never returns leaves `app.run()` holding the
-    // main loop; closing every window is what lets it quit.)
+    // Each block logs its start, so a stall shows in the log rather than as a silent pass.
     eprintln!("f41-block 1 start");
     eprintln!("f41-block 2 start");
-    // --- (2) no session timeline -------------------------------------------------------------
+    // (2) no session timeline
     {
         let project = base_project();
         seed(
@@ -268,7 +234,7 @@ fn run_round(app: &adw::Application) {
     }
 
     eprintln!("f41-block 3 start");
-    // --- (3) no cut --------------------------------------------------------------------------
+    // (3) no cut
     {
         let project = base_project();
         seed(&project, &Cut::default(), true);
@@ -280,7 +246,7 @@ fn run_round(app: &adw::Application) {
     }
 
     eprintln!("f41-block 4 start");
-    // --- (4) everything present: written, prev kept, spoken -----------------------------------
+    // (4) everything present: written, prev kept, spoken
     {
         let project = base_project();
         let tree = seed(
@@ -304,9 +270,7 @@ fn run_round(app: &adw::Application) {
         narration::save(&old, &tree).expect("an old record exists");
         let old_bytes = std::fs::read(tree.narration_json()).unwrap();
 
-        // Toggle rewriting on, so the run covers every clip (§F4.1 S4's "every clip when P.policy.narrationRewrite")
-        // but clip 2, which the person left silent on purpose (12 §3.24, 2026-11-22: "Both A"): the model is asked
-        // about clip 1 alone, and the reply's clip 1 is clip 1.
+        // Rewrite on: every clip but clip 2, left silent (12 §3.24), so the model is asked about clip 1 alone.
         let mut project = project;
         project.policy.narration_rewrite.value = true;
         naivepost::project::save(&project, tree.dir()).expect("toggle saved");
@@ -319,7 +283,6 @@ fn run_round(app: &adw::Application) {
         );
         assert_eq!(status_text(&window), narrate_run::DONE_SPOKEN);
 
-        // S2: the previous generation holds the old bytes, untouched.
         let prev_bytes = std::fs::read(tree.narration_prev_json()).expect("prev kept");
         assert_eq!(
             prev_bytes, old_bytes,
@@ -347,7 +310,6 @@ fn run_round(app: &adw::Application) {
             "clip 2 was not asked about, so it keeps its silence (12 §3.24)"
         );
 
-        // S3/S4: the log carries the reason line and the written count.
         let logs = ui::window_logs().join("\n");
         assert!(
             logs.contains(">>> narrate:"),
@@ -361,7 +323,7 @@ fn run_round(app: &adw::Application) {
     }
 
     eprintln!("f41-block 5 start");
-    // --- (5) captions-only voice: written, none spoken ---------------------------------------
+    // (5) captions-only voice: written, none spoken
     {
         let project = base_project();
         let tree = seed(
@@ -387,13 +349,12 @@ fn run_round(app: &adw::Application) {
             !logs.contains("    narrate:"),
             "captions only speaks nothing, so no speaking summary:\n{logs}"
         );
-        // (A "synthesizing line N" line may still sit in the log from an earlier block's warm-up; what
-        // this run must not do is report any speaking of its own.)
+        // A "synthesizing line N" from an earlier block may remain; this run must report no speaking of its own.
         RAN_CAPTIONS_ONLY.store(true, Ordering::SeqCst);
     }
 
     eprintln!("f41-block 6 start");
-    // --- (6) the bar's stage sequence ran ----------------------------------------------------
+    // (6) the bar's stage sequence ran
     {
         let project = base_project();
         let _tree = seed(
@@ -414,7 +375,6 @@ fn run_round(app: &adw::Application) {
             narrate_run::writing(2, 2),
             "the bar finished on \"writing 2/2 clips\""
         );
-        // And the progress widget itself carries that text -- proof it was painted, not just stored.
         let bar = find_named(&window, "run-progress")
             .and_then(|w| w.downcast::<gtk::ProgressBar>().ok())
             .expect("the run bar has a progress widget");
@@ -427,7 +387,7 @@ fn run_round(app: &adw::Application) {
     }
 
     eprintln!("f41-block 8 start");
-    // --- (8) S3's pulse: the bar moves while the model thinks, then shows the count -------------
+    // (8) S3's pulse: the bar moves while the model thinks, then shows the count
     {
         let project = base_project();
         let tree = seed(
@@ -438,18 +398,13 @@ fn run_round(app: &adw::Application) {
             },
             true,
         );
-        // Toggle rewriting on so the reply covers BOTH clips: off, only the clip with no line yet
-        // would be asked about (§F4.1 S4), and the second reply line would land nowhere — the bar would
-        // then honestly read `writing 1/2`, which is what the first cut of this check tripped on.
+        // Rewrite on so the reply covers both clips; off, only the unlined clip is asked and the bar reads 1/2.
         let mut project = project;
         project.policy.narration_rewrite.value = true;
         naivepost::project::save(&project, tree.dir()).expect("toggle saved");
         let window = narrate_window(app, &project, Vec::new());
-        // The shell's ▶ stood a pulse for the run it opened (`window_run_press.rs`), so one is
-        // already on the timer when the press reaches the narrate door. The thinking stage must keep
-        // the bar moving, not set a fraction it does not have: `should_pulse` is still true here
-        // because nothing has closed, which is exactly §F4.1 S3's "pulses every 150 ms until the
-        // first clip closes".
+        // The shell's ▶ already stood a pulse; the thinking stage keeps it moving, so `should_pulse` holds until the
+        // first clip closes (§F4.1 S3).
         assert!(
             ui::should_pulse(true, 0.0),
             "a thinking run has nothing countable, so the pulse is the only face it can have"
@@ -464,10 +419,7 @@ fn run_round(app: &adw::Application) {
             "the run still finished: {said}"
         );
 
-        // And the timer is gone once there was a countable reading: `should_pulse` answers false at
-        // the fraction the writing stage carries, so `arm_pulse`'s beat breaks itself.
-        // The run closes its bar when its worker answers (§03-shell §1), and a close resets the queue; the
-        // needle keeps the fraction the queue earned, so that is where the countable reading is read.
+        // The close resets the queue; the needle keeps the fraction it earned, so the reading is taken there.
         let fraction = find_named(&window, "run-progress")
             .and_then(|w| w.downcast::<gtk::ProgressBar>().ok())
             .expect("the run bar has a progress widget")
@@ -476,20 +428,16 @@ fn run_round(app: &adw::Application) {
             fraction > 0.0,
             "the run left a countable fraction on the bar: {fraction}"
         );
-        // The countable reading exists, so `arm_pulse`'s beat ends itself on its next tick — that is
-        // the timer's own rule (`should_pulse`), which the check asks rather than waiting on the clock.
+        // With a countable reading `arm_pulse`'s beat ends itself; ask its rule rather than wait on the clock.
         assert!(
             !ui::should_pulse(true, fraction),
             "countable work needs no pulse, so the timer ends itself: {fraction}"
         );
-        // A pulse never outlives the run that stood it: the close hands the bar back through
-        // `shell_beats::stop_pulse`, the same door ⏹ uses (F0.1's rule that an idle bar holds no timer).
+        // A pulse never outlives its run: the close hands the bar back through `shell_beats::stop_pulse` (F0.1).
         assert!(
             !ui::pulse_standing_for_test(),
             "no pulse timer outlives the run that stood it"
         );
-        // The bar itself carries the count as its text — proof the second stage was painted, not just
-        // stored, and that the needle was handed back to fractions.
         let bar = find_named(&window, "run-progress")
             .and_then(|w| w.downcast::<gtk::ProgressBar>().ok())
             .expect("the run bar has a progress widget");
@@ -497,7 +445,6 @@ fn run_round(app: &adw::Application) {
             bar.text().as_deref(),
             Some(narrate_run::writing(2, 2).as_str())
         );
-        // Proof the count landed on the record this press wrote, not only on the bar.
         let after = narration::load(&tree).expect("the run saved the record");
         assert_eq!(
             after.entries.len(),
@@ -508,7 +455,7 @@ fn run_round(app: &adw::Application) {
     }
 
     eprintln!("f41-block 7 start");
-    // --- (7) a blank written line counts as neither spoken nor cached ------------------------
+    // (7) a blank written line counts as neither spoken nor cached
     {
         let project = base_project();
         let tree = seed(
@@ -519,17 +466,13 @@ fn run_round(app: &adw::Application) {
             },
             true,
         );
-        // F4.4 S1 asks whether a reference exists to clone before anything else, and S6 really asks it
-        // now that the run dials the synth — so plant one (the way `sample_play_wire_widgets` does) and
-        // let this run speak over an audio.cpp that cannot be reached. The refusal is logged per line;
-        // what this block pins is the COUNTING: the blank line is neither spoken nor cached.
+        // S6 asks for a voice reference before dialling the synth, so plant one; the synth refuses per line, and
+        // this block checks only the counting.
         let reference = tree.voice_ref_wav();
         std::fs::create_dir_all(reference.parent().expect("narrate/ has a parent"))
             .expect("narrate/ made");
         std::fs::write(&reference, b"RIFF fake voice reference").expect("reference written");
-        // And an audio.cpp to answer it: the shared loopback fake, served over the Settings conf — the
-        // seam `services::audio_endpoint` reads per request. It answers /health and /v1/models but has
-        // no speech route, so the one real line is refused and named, and the blank stays uncounted.
+        // The loopback fake has no speech route, so the real line is refused and named; the blank stays uncounted.
         point_audio_at(&fake_audio_server());
         let window = narrate_window(app, &project, Vec::new());
         let before = ui::window_logs().len();
@@ -554,7 +497,7 @@ fn run_round(app: &adw::Application) {
     }
 
     eprintln!("f41-block 9 start");
-    // --- (9) ⏹ mid-run names the stage it caught (S7's `<stage> stopped`) --------------------------
+    // (9) ⏹ mid-run names the stage it caught (S7's `<stage> stopped`)
     {
         let project = base_project();
         let tree = seed(
@@ -566,27 +509,16 @@ fn run_round(app: &adw::Application) {
             true,
         );
         let window = narrate_window(app, &project, Vec::new());
-        // A reply that spends HALF per clip, so with two clips the run is still inside its FIRST one
-        // when the thread below raises the switch HALF/2 after the press: `narration` is the stage ⏹
-        // catches. The margin is what keeps this deterministic — if it ever mis-times, raise HALF; the
-        // sentence asserted below is fixed and must not be relaxed.
+        // HALF per clip, the stop at HALF/2, so ⏹ catches `narration`. If it mis-times, raise HALF; keep the sentence.
         let _writer = writer(&[(1, 0.0, "one line", ""), (2, 0.0, "two line", "")], HALF);
-        // ⏹ cannot be pressed from inside this thread: the ▶ handler runs on the main thread to its end,
-        // so a GTK emission queued here would only fire once the run had already finished (which is what
-        // an earlier cut of this check did -- it read `narration ready and spoken`). The cross-thread door
-        // is the cancel switch itself, which is exactly what `RunBar::press_stop` raises (`src/run.rs:347`)
-        // for legs already in flight; `start_run` has just cleared it for THIS run's generation, so a stop
-        // left over from an earlier block cannot answer for this one.
+        // ⏹ cannot be pressed from this thread (the ▶ handler runs to its end first), so the watcher raises the cancel
+        // switch as `RunBar::press_stop` does; `start_run` clears it per run, so no earlier stop answers.
         naivepost::cancel_leg::clear();
         std::thread::spawn(|| {
             std::thread::sleep(HALF / 2);
             naivepost::cancel_leg::cancel_now();
         });
-        // The door cannot be entered before the shell has opened this run's cancel context, so waiting
-        // for the watcher to report that opening is what makes the timing deterministic rather than a
-        // race against whatever the previous block left on the switch.
-        // The run is honestly still writing: HALF per clip with two clips, and the watcher raises the
-        // switch HALF/2 after this run's own context opened, so `narration` is the stage ⏹ catches.
+        // Waiting for the watcher to see this run's cancel context open keeps the timing deterministic.
         let said = click_play(&window);
         assert_eq!(
             said, "narration stopped",
@@ -597,20 +529,13 @@ fn run_round(app: &adw::Application) {
             !tree.narration_json().is_file(),
             "a run stopped before its first line wrote nothing to narration.json"
         );
-        // The `speaking stopped` ending needs no widget scenario of its own: `SpeakRun::stopped` and
-        // `stopped_status(JOB_SPEAKING)` are pinned in tests/suite/narrate_write_and_speak.rs's
-        // f4_1_s7_stopped_ends_name_the_stage, which raises the same switch between two lines.
-        // Clear everything this block armed, so a later block sees a clean switch and no slow script.
+        // Clear what this block armed, so a later block sees a clean switch and no slow script.
         naivepost::cancel_leg::clear();
         RAN_STOPPED.store(true, Ordering::SeqCst);
     }
 
     eprintln!("f41-block 10 start");
-    // --- (10) F4.1 runs on a worker: ▶ returns while the model writes, and the real ⏹ reaches the run ---
-    // §07-narrate F4.1 "Where it runs" (§03-shell §1): the call and the speaking pass are the run's worker's,
-    // so the press is back before the first clip is answered, the bar shows the run, and ⏹ pressed on the
-    // window lands between two clips. The first rewrite ran the call inside the handler, so ⏹ could only be
-    // simulated from a side thread (block 9).
+    // (10) F4.1 on a worker (§03-shell §1): ▶ returns while the model writes, and the real ⏹ reaches the run.
     {
         let project = base_project();
         let tree = seed(
@@ -663,14 +588,7 @@ fn run_round(app: &adw::Application) {
         RAN_ON_A_WORKER.store(true, Ordering::SeqCst);
     }
 
-    // Block 11 used to live here: ▶ pressed over a real socket, watched through the run bar. It is gone
-    // on purpose — driving a live HTTP call through the shell's button needs the window, the bar and the
-    // scripted-reply doors all in step, and it could not be made deterministic. The same claim (the call
-    // really dials the Settings address) is pinned headlessly by tests/f4_2_s3_a_live_narration_call_
-    // goes_over_http.rs, and the bar's stages by blocks 6 and 8 above.
-
-    // Every block ran: hand the main loop back so `app.run()` returns and the test finishes. Without
-    // this the activate handler never returns and the harness waits forever on a loop with no work in it.
+    // Every block ran: hand the main loop back so `app.run()` returns.
     eprintln!("f41-round done, quitting app");
     let app = app.clone();
     glib::idle_add_local(move || {
@@ -700,9 +618,7 @@ fn find_named(root: &adw::ApplicationWindow, name: &str) -> Option<gtk::Widget> 
 
 #[test]
 fn f4_1_run_bar_press_reaches_the_narrate_run() {
-    // Pin cwd BEFORE anything builds: the press resolves the project through
-    // `startup::session_dir(current_dir())`, and leaving it at rust/ writes a stray
-    // `rust/session.naivepost/` into the repo.
+    // Pin cwd before anything builds: the press resolves the project from cwd and would litter rust/.
     let root = std::env::temp_dir().join(format!("np-f41-run-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("temp root created");
@@ -715,10 +631,7 @@ fn f4_1_run_bar_press_reaches_the_narrate_run() {
             .flags(gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.connect_activate(run_round);
-        // An explicit argv: `run()` would hand the harness's own flags (`--exact`, `--nocapture`) to
-        // libgio, which treats an option it does not know as fatal and aborts before the activate
-        // callback runs -- which reads as "the block never ran". Passing our own one-argument list
-        // keeps the two argument lists apart for good.
+        // Our own argv: libgio aborts on the harness's flags (`--exact`, `--nocapture`) before activate runs.
         app.run_with_args(&["naivepost"]);
     });
 

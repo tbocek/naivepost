@@ -1,13 +1,5 @@
-//! §11-flow-index#4 Model calls at a glance — the program asks its own bill.
-//!
-//! `tests/suite/model_calls.rs` checks the table's arithmetic. What passes there proves nothing about the app:
-//! §4 is only true of a running naivepost if the program computes the bill from the session it has, and
-//! prints it where a person sees what a press costs. That is [`naivepost::ui::run_bill`], called from the
-//! ▶ handler and from the policy derivation, and it is what these wire cases press.
-//!
-//! One application, one `connect_activate`, one `#[test]` per case gated by an `AtomicBool` — the shape
-//! `tests/suite/sec_11_flow_index_2_tab_states_wire.rs` uses, because every window here shares process state
-//! (the settings file, the log, the LLM address).
+//! §11-flow-index#4 Model calls at a glance: the program computes its bill from the session it has
+//! (`naivepost::ui::run_bill`), and the ▶ press and the policy derivation log it.
 
 use crate::common::CallOf;
 use crate::suite::captions_wire_harness as harness;
@@ -28,8 +20,7 @@ static RAN_OTHER_ROWS: AtomicBool = AtomicBool::new(false);
 static RAN_PREPARE_WIRE: AtomicBool = AtomicBool::new(false);
 static RAN_SETUP_WIRE: AtomicBool = AtomicBool::new(false);
 
-/// A `set_policy` tool call in the shape a real server answers with — the same arguments
-/// `tool:set_policy` validates, so the derivation accepts it and the bill line lands after it.
+/// A `set_policy` tool call the derivation accepts, so the bill line lands after it.
 fn set_policy_call(field: &str, value: &str) -> String {
     json!({
         "choices": [{"message": {"content": null, "tool_calls": [{
@@ -47,10 +38,7 @@ fn button(window: &adw::ApplicationWindow, name: &str) -> gtk::Button {
     ui::line_step_button(window, name).unwrap_or_else(|| panic!("the shell carries {name}"))
 }
 
-/// S1 Prepare: the bill divides by the modules that build the requests, never by a number written in
-/// the bill itself. Each divisor is read through its owner (`roles::vision_batches` at
-/// `P.machine.describeFramesPerReq`, `prepare::fixer_calls` at `P.machine.fixBlockLines`,
-/// `roles::RETAKE_RUNS_POOLED`) so a retuned parameter moves the request builder and the bill together.
+/// S1 Prepare: each divisor is read through its owner, so a retuned parameter moves builder and bill together.
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s1_prepare_divides_by_its_owners_numbers() {
     let frames = 40;
@@ -78,11 +66,9 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s1_prepare_divides_by_its_owners_
         s.of("textedit").is_none(),
         "the table says \"or\": one marking pass"
     );
-    // The other half of the "or".
     let joined = model_calls::prepare(8, 50, MarkingPass::Joins, 7);
     assert_eq!(joined.of("textedit").expect("joins runs textedit").calls, 7);
     assert!(joined.of("retake").is_none());
-    // The line a person reads, and the divisors the bill names.
     let line = s.one_line();
     assert!(line.contains("describe \u{d7}10"), "{line}");
     assert!(line.contains("fix \u{d7}4"), "{line}");
@@ -90,8 +76,7 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s1_prepare_divides_by_its_owners_
     RAN_PREPARE_BILL.store(true, Ordering::SeqCst);
 }
 
-/// S2 Cut: `cut ×1 (+web) · captions ×(clips/5) · speed ×1 · effects ×1`, "cutMode model only", "each
-/// pass only when the policy switches it on".
+/// S2 Cut: `cut ×1 (+web) · captions ×(clips/5) · speed ×1 · effects ×1`.
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s2_cut_asks_the_model_only_under_cutmode_and_per_switch(
 ) {
@@ -111,7 +96,7 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s2_cut_asks_the_model_only_under_
     assert_eq!(all_on.of("speed").expect("speedPass on").calls, 1);
     assert_eq!(all_on.of("effects").expect("decorationsPass on").calls, 1);
 
-    // "cutMode model only": under Words the timeline comes from the marked text and nobody is asked.
+    // Under Words the timeline comes from the marked text: nobody is asked.
     let words = model_calls::cut(clips, CutMode::Words, true, true, true);
     assert!(
         words.of("cut").is_none(),
@@ -122,7 +107,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s2_cut_asks_the_model_only_under_
         "the passes are their own decision"
     );
 
-    // Each pass only when its switch is on — one row disappears per switch, no more.
     for (off, model) in [
         ("captionsPass", "captions"),
         ("speedPass", "speed"),
@@ -143,8 +127,7 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s2_cut_asks_the_model_only_under_
     RAN_CUT_BILL.store(true, Ordering::SeqCst);
 }
 
-/// S3 Narrate, Produce and Setup rows: narrate ×1 (+web) with TTS counted separately, youtube ×1 (+web),
-/// sd.cpp only when a thumbnail is wanted, translate ×(languages × batches), setup `policy ×1` exactly.
+/// S3: TTS counted separately, sd.cpp only for a wanted thumbnail, translate ×(languages × batches), setup ×1.
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s3_narrate_produce_and_setup_rows() {
     let narrate = model_calls::narrate(6);
@@ -181,7 +164,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s3_narrate_produce_and_setup_rows
         produce_subtitles::batches(30).len() * 2,
         "translate \u{d7}(languages \u{d7} batches)"
     );
-    // No instruction, or a named frame instead: nothing to draw (§2's rule, restated nowhere else).
     assert!(
         model_calls::produce("", false, 30, 2)
             .of("sd.cpp")
@@ -194,8 +176,7 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s3_narrate_produce_and_setup_rows
             .is_none(),
         "a named frame needs no server"
     );
-    // With no ticked language the translate row carries ZERO calls, and `Call::line` renders a zero row
-    // as nothing — so it is absent from what a person reads, which is the claim §4 supports.
+    // No ticked language: a zero translate row, which `Call::line` renders as nothing.
     let none = model_calls::produce("card", false, 30, 0);
     assert_eq!(
         none.of("translate").map(|call| call.calls),
@@ -220,28 +201,18 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s3_narrate_produce_and_setup_rows
     RAN_OTHER_ROWS.store(true, Ordering::SeqCst);
 }
 
-/// S4 through the widget: pressing the run bar's ▶ on Prepare logs the step's bill before the stages
-/// run. The line is the program's — nothing here writes it — so its presence proves `run_bill::line_for`
-/// is on the press path, and its content proves the bill was read off THIS session.
-///
-/// One scenario per binary (the harness counts them), so BOTH checks share this process-wide root:
-/// `serve_fake_audio` pins `XDG_CONFIG_HOME`/data/cwd once here, and the Setup check adds the LLM address to
-/// the same settings file afterwards (`point_at` rewrites one field rather than the whole conf).
+/// S4: the run bar's ▶ on Prepare logs this session's bill before the stages run.
+/// One scenario per binary, so both checks share this process-wide root.
 fn check_prepare_press_logs_its_bill(app: &adw::Application) {
     let _scenario = scenario("s4-bill-wire");
-    // §F1.1's preflight runs before any stage, so a ▶ press needs an audio.cpp that serves ASR and
-    // diarization; the shared loopback fake answers both, through the settings address the program reads.
+    // F1.1's preflight runs first, so the press needs an audio.cpp serving ASR and diarization.
     crate::common::serve_fake_audio();
     let project = naivepost::project::load(&fixture_dir()).expect("the fixture loads");
     assert!(
         !project.sources.is_empty(),
         "the fixture must carry sources or Prepare refuses before the bar opens"
     );
-    // Give the session something to count: two frames and 26 transcript lines for the footage lane, so
-    // the bill cannot be read as a row of zeros. Written where `prepare::count` looks (frames folder +
-    // `transcript.tsv`), through the same lane rule the page uses (file name minus extension). The
-    // working folder is the one `common::pin_private_cwd` gave this process, which `serve_fake_audio`'s
-    // settings also belong to — one scenario per binary, as the harness requires.
+    // Two frames and 26 transcript lines where `prepare::count` looks, so the bill is not a row of zeros.
     let dir = naivepost::startup::session_dir(&std::env::current_dir().expect("a cwd"));
     std::fs::create_dir_all(&dir).expect("the session folder");
     let tree = naivepost::layout::Tree::new(&dir).expect("a .naivepost folder");
@@ -278,8 +249,6 @@ fn check_prepare_press_logs_its_bill(app: &adw::Application) {
     settle();
     let play = ui::play_button(&window).expect("the run bar has a \u{25b6}");
     play.emit_by_name::<()>("clicked", &[]);
-    // The bill is logged inside the press, so waiting on the condition (the line appearing in the log)
-    // rather than on time is both the honest check and the one that survives a loaded machine.
     wait_until("the Prepare bill line reached the log", || {
         ui::window_logs()
             .iter()
@@ -289,8 +258,7 @@ fn check_prepare_press_logs_its_bill(app: &adw::Application) {
         .into_iter()
         .find(|line| line.starts_with("Prepare: "))
         .expect("the bill line");
-    // Read off this session, not invented: 2 frames over 4 a call is one vision request, 26 lines over
-    // 25 a block is two fixer requests — the divisors' arithmetic on the files just written.
+    // 2 frames at 4 a call is one vision request; 26 lines at 25 a block is two fixer requests.
     assert!(line.contains("describe \u{d7}1"), "{line}");
     assert!(line.contains("fix \u{d7}2"), "{line}");
     assert!(
@@ -303,21 +271,16 @@ fn check_prepare_press_logs_its_bill(app: &adw::Application) {
     RAN_PREPARE_WIRE.store(true, Ordering::SeqCst);
 }
 
-/// S5 through the widget: §4's Setup row (`policy \u{d7}1`) reaches the log of a live window. The derivation
-/// itself runs from its own door (the next ▶ after the User Context changed), so what is pinned here is the
-/// bill line — a bill naming a call that never went out would be decoration.
+/// S5: §4's Setup row (`policy ×1`) reaches the log of a live window.
 fn check_info_button_logs_the_setup_row(app: &adw::Application) {
-    // Same scenario root as the Prepare press above (one per binary): only the LLM address is added,
-    // through `common::point_llm_at`, which leaves the audio.cpp that press needed standing.
+    // Same root as the Prepare press: only the LLM address is added, leaving its audio.cpp standing.
     let llm = common::Fake::start(vec![set_policy_call("cutMode", "words")]);
     common::point_llm_at(&llm.url());
     let project = naivepost::project::load(&fixture_dir()).expect("the fixture loads");
     let window = ui::build_window(app, &project, "Prepare");
     window.present();
     settle();
-    // The Setup row's bill is said by the derivation a typed context sets off (F0.7's debounce), not by
-    // the ⓘ: that button is a tooltip and nothing else (F0.7 "There is no policy form"), so a press on it
-    // adds no line. The first version of this check pressed ⓘ and credited it with the debounce's line.
+    // The Setup bill is said by the derivation a typed context sets off (F0.7's debounce); ⓘ adds no line.
     let before = ui::window_logs().len();
     button(&window, "tab-info-button").emit_by_name::<()>("clicked", &[]);
     settle();
@@ -338,12 +301,8 @@ fn check_info_button_logs_the_setup_row(app: &adw::Application) {
             .iter()
             .any(|line| line.contains("policy \u{d7}1"))
     });
-    // The bill claims ONE policy call. Whether one went out is not guessable from here — the derivation
-    // may be answered from `cache/llm` (the same context asked before in this scenario root answers
-    // without a socket, §6), and it may be refused for a reason the log names. So the bill line is the
-    // assertion (it is what this item is about) and the request count is REPORTED alongside the log's own
-    // last lines, which name any refusal: a wrong claim would show up as 0 with no cache hit to explain
-    // it, and the failure message says which.
+    // The bill line is the assertion; the request count is only reported, since a `cache/llm` hit (§6) or a
+    // refusal the log names can leave it at 0.
     let asks = llm.seen().len();
     let tail: Vec<String> = ui::window_logs().iter().rev().take(4).cloned().collect();
     assert!(
@@ -382,16 +341,12 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s4_pressing_play_logs_the_steps_b
     );
 }
 
-/// The three pure row checks need no window, so they run outside the application round.
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_rows_are_computed_by_the_program_too() {
-    // The doors `run_bill` exposes are what the ▶ press and the derivation call; asserting they answer
-    // for a project handed in (no window) is what keeps them program doors rather than test helpers.
     let project = Project::default();
     let prepare = ui::run_bill::bill_for(run::Step::Prepare, &project, None);
     assert_eq!(prepare.stage, model_calls::Stage::Prepare);
-    // With no session folder there are no frames and no transcript to count, so the only row that can be
-    // non-zero is the marking pass — which is why the bill prints nothing rather than "describe ×0".
+    // No session folder: only the marking pass can be non-zero, so the bill prints nothing, not "describe ×0".
     assert_eq!(
         ui::run_bill::models_of_for_test(prepare).unwrap(),
         vec!["retake"]

@@ -1,6 +1,5 @@
-//! §03-shell.md F0.10 Save as — through the widgets. The header bar's Save decides nothing: it asks
-//! [`naivepost::save_as`] and forwards the chooser's answer, so what these checks assert is that a
-//! click either opened the dialog or was refused, never that it saved (spec/00-principles.md §5).
+//! §03-shell F0.10 Save as through the widgets — Save only asks [`naivepost::save_as`]: a click opens the
+//! dialog or is refused, never saves.
 
 use crate::common;
 use adw::prelude::*;
@@ -8,9 +7,7 @@ use common::fixture_dir;
 use naivepost::save_as;
 use naivepost::ui;
 
-/// One running GTK application for this test binary, taken in turn by the two checks below — the
-/// same single-main-loop arrangement tests/suite/smoke.rs needs for the same reason. Each check records
-/// that it ran, so one that never happened is a failure rather than a quiet pass.
+/// One GTK application per test binary; each check records that it ran, so one that never ran fails.
 fn window_round() {
     common::one_app_round(|app| {
         check_save_offers_the_project(app);
@@ -23,8 +20,7 @@ fn window_round() {
 static RAN_OFFER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// S2 through the button: it is there with §1's tooltip, and pressing it opens the chooser — which a
-/// headless test never answers — so nothing is saved and the status line stays quiet.
+/// S2: the button carries §1's tooltip and opens the chooser, which a headless test never answers.
 #[test]
 fn f0_10_s2_the_save_button_offers_the_project_for_naming() {
     common::pin_private_cwd();
@@ -35,7 +31,6 @@ fn f0_10_s2_the_save_button_offers_the_project_for_naming() {
     );
 }
 
-/// S1 through the widgets: ▶ starts a run (F0.2), and Save then says why it will not go ahead.
 #[test]
 fn f0_10_s1_save_is_refused_while_a_run_is_on() {
     common::pin_private_cwd();
@@ -59,8 +54,6 @@ fn check_save_offers_the_project(app: &adw::Application) {
     );
 
     save_.emit_clicked();
-    // The chooser is the desktop's and was never answered, so no branch of S3/S4 ran: nothing was
-    // saved, nothing was refused.
     assert_eq!(
         ui::state(&window).status,
         "",
@@ -73,8 +66,7 @@ fn check_refused_during_a_run(app: &adw::Application) {
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
 
-    // A run under way, started the way a user starts one. F0.5 S4 closes what a single-step press
-    // opens, so the busy state is stood up as an open run -- `start_run`, the call ▶ itself makes.
+    // F0.5 S4 closes what a single-step press opens, so the busy state is stood up with `start_run`.
     ui::play_button(&window)
         .expect("the run bar has a ▶")
         .emit_clicked();

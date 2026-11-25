@@ -1,14 +1,5 @@
-//! §05-cut#7-rules bullet 7 — `cut.json is written by ONE function`, from every edit: the WIRE.
-//!
-//! `rust/tests/suite/cut_rules.rs` proves the sentences inside [`naivepost::cut_rules`]; this file proves the file
-//! on disk follows the page. Two of its checks:
-//!
-//! * **s7_a** — a － Remove through the real widget leaves a `cut.json` whose `segs` are the ones on screen,
-//!   read back with [`naivepost::cut::load`] rather than trusted from memory.
-//! * **s7_c** — `cut.json` is absent before the first edit and there after it.
-//!
-//! Everything runs in ONE application round against a temp `.naivepost` folder pinned as the process working
-//! directory, because `startup::session_dir(current_dir())` is where every write lands (§1's working copy).
+//! §05-cut §7 bullet 7, "cut.json is written by ONE function", the wire: the file on disk follows the page.
+//! One application round in a temp session pinned as the cwd, where every write lands.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,7 +17,6 @@ static RAN_REMOVE: AtomicBool = AtomicBool::new(false);
 static RAN_EXISTS: AtomicBool = AtomicBool::new(false);
 static RAN_NOT_A_SEAM: AtomicBool = AtomicBool::new(false);
 
-/// A footage scene from `s` to `e` on camera row `cam`.
 fn seg(s: f64, e: f64) -> Seg {
     Seg {
         s,
@@ -62,7 +52,7 @@ fn fire_remove_over(window: &adw::ApplicationWindow, from: f64, to: f64) {
 }
 
 fn round(app: &adw::Application) {
-    // --- (a) a Remove's file matches the screen ---------------------------------------------------------
+    // (a) a Remove's file matches the screen.
     {
         let window = cut_page(app, &three_clips());
         fire_remove_over(&window, 20.0, 30.0);
@@ -81,7 +71,6 @@ fn round(app: &adw::Application) {
              on reopen: disk={:?} screen={:?}",
             on_disk.segs, on_screen.segs
         );
-        // And the file is there now, where the writer's own resolution put it.
         assert!(
             tree().cut_json().is_file(),
             "an edit that wrote nothing would be an edit lost on reopen"
@@ -90,12 +79,9 @@ fn round(app: &adw::Application) {
         release_last_window();
     }
 
-    // --- (c) the gate: false before an edit, true after ---------------------------------------------------
+    // (c) the gate: false before an edit, true after.
     {
-        // A cut already on disk is overwritten by the edit; what §7 gates on is the file BEING there, so this
-        // check asks the question at the moment the file is absent — planted empty of cuts is not possible (no
-        // tree without a folder), so the absence is taken from a folder that has never been written: the
-        // session's own `cut/` is removed here, which is safe because nothing but this check reads it.
+        // The session's own `cut/` is removed so the question is asked while the file is absent; nothing else reads it.
         let cut_dir = tree()
             .cut_json()
             .parent()
@@ -114,7 +100,7 @@ fn round(app: &adw::Application) {
         RAN_EXISTS.store(true, Ordering::Relaxed);
     }
 
-    // --- (d) the writer resolves the session itself; it is not a seam a check fills -------------------
+    // (d) the writer resolves the session itself; it is not a seam a check fills.
     {
         let before_cwd = std::env::current_dir().expect("cwd readable");
         crate::suite::sec_05_cut_7_rules_cut_json::cut_save::write_cut(&three_clips())
@@ -137,11 +123,9 @@ fn round(app: &adw::Application) {
     }
 }
 
-/// The test's own name carries §7 bullet 7 and its `s7` case; the checks inside are labelled (a), (c) and (d) ((b), the right-drag's mid-drag write gate, went with the right-drag on 2026-11-19).
 #[test]
 fn sec_05_cut_7_rules_s7_cut_json_written_by_one_function() {
-    // Pin cwd BEFORE anything builds: `startup::session_dir(current_dir())` is where every write lands, and
-    // leaving it at rust/ writes a stray `rust/session.naivepost/` into the repo.
+    // Pin cwd before anything builds, or the writes land in `rust/session.naivepost/`.
     let root = std::env::temp_dir().join(format!("np-cut-json-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");
@@ -154,8 +138,7 @@ fn sec_05_cut_7_rules_s7_cut_json_written_by_one_function() {
             .build();
         app.connect_activate(|app| {
             round(app);
-            // The round must END the loop it ran in: `app.run()` otherwise waits for a window that was already
-            // released, and the test hangs (this file's earlier 10-minute stall).
+            // The round must end its loop, or `app.run()` waits for a released window and the test hangs.
             app.quit();
         });
         app.run_with_args::<String>(&[]);

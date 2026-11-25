@@ -1,18 +1,5 @@
-//! `P.machine.describeFrameWidth` — spec/01-project-and-files.md §6, the row
-//! `describe/<source>/events.tsv … state.txt; .llmframes/ (the frames sent, scaled to
-//! P.machine.describeFrameWidth)`.
-//!
-//! The catalogued number is only worth having if a live run actually makes those copies and sends
-//! them, so every case here goes through the doors the Prepare walk uses:
-//! [`naivepost::describe_scale::ensure`] (the ffmpeg leg `describe_call::stage_chunk` calls) and
-//! [`naivepost::describe_call::stage_chunk`] itself against a loopback LLM pointed at through the
-//! Settings address — the seam every live job in this crate uses. The three artifacts of the row
-//! (the scaled copies, `events.tsv`, `state.txt`) are read back off disk afterwards, and the
-//! pictures the fake received are compared byte for byte against the files on disk, so a stage that
-//! sent the native-size frames instead of the scaled ones fails here rather than quietly.
-//!
-//! The frames are REAL pictures: ffmpeg's own `testsrc` at 1280x720, and the width of what came
-//! back is measured with ffprobe rather than trusted to the arguments we passed.
+//! `P.machine.describeFrameWidth` (§01-project-and-files §6): a live describe run writes `.llmframes/`
+//! scaled to that width, sends those copies byte for byte, and writes `events.tsv` and `state.txt` beside them.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -24,25 +11,18 @@ use naivepost::layout::Tree;
 use naivepost::project::{Project, Source};
 use naivepost::settings::{self, Conf, Paths};
 
-/// The lane every scene here uses: the stem of the one footage row's name, which names `events.tsv`,
-/// `state.txt` and `.llmframes/`.
+/// The footage row's stem, which names `events.tsv`, `state.txt` and `.llmframes/`.
 const LANE: &str = "lecture";
-/// The native width the source frames are made at: anything wider than 896, so "scaled" is visible
-/// as a difference rather than as ffmpeg agreeing with whatever it was asked for.
+/// Wider than 896, so scaling shows as a difference.
 const SOURCE_WIDTH: u32 = 1280;
-/// The step the scenes space their frames on: describe's heartbeat. `describe::pick_frames` walks one frame
-/// every heartbeat inside a scene and `is_every_frame` refuses a folder spaced at the extraction grid, so this
-/// is the one spacing that sends every planted frame (the same reason `tests/suite/describe_call.rs` gives).
+/// Describe's heartbeat: the one spacing at which every planted frame is sent.
 const INTERVAL: f64 = naivepost::text_gate::HEARTBEAT_S;
 
-/// The env and the working folder belong to the PROCESS and cargo runs these tests as threads of one
-/// process, so whoever moves them takes them one at a time.
+/// Env and cwd belong to the process and tests run as its threads, so they are taken one at a time.
 static ENV: Mutex<()> = Mutex::new(());
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-/// The §3.2 answer for a batch of ANY size: one `record_event` per frame, a `set_state`, then
-/// `finish`. A batch of ONE (the last chunk of five frames at four a call) has to be answerable too,
-/// which is why this is a builder and not a constant.
+/// One `record_event` per frame, `set_state`, `finish`; built per size since the last batch can be one frame.
 fn events_answer(frames: usize) -> String {
     let mut calls = String::new();
     for frame in 1..=frames {
@@ -55,8 +35,7 @@ fn events_answer(frames: usize) -> String {
     format!("{{\"choices\":[{{\"message\":{{\"content\":\"\",\"tool_calls\":[{calls}]}}}}]}}")
 }
 
-/// A fake LLM answering each request with exactly the pictures THAT request carried: a chunk of five and a
-/// chunk of one arrive at the same fake, and an answer written for four would report the second as incomplete.
+/// Answers each request with exactly the pictures it carried, so a short last batch is answered complete.
 fn by_size() -> crate::common::Fake {
     crate::common::Fake::answering(|seen| {
         events_answer(seen.body.matches("\"image_url\"").count()).into()
@@ -77,8 +56,7 @@ fn env_lock() -> std::sync::MutexGuard<'static, ()> {
     }
 }
 
-/// A real JPEG at [`SOURCE_WIDTH`] px wide, made by ffmpeg itself. The scaled copy is only a proof if
-/// its input had a different width to be scaled down from.
+/// A real JPEG at [`SOURCE_WIDTH`] px, so the copy has a width to be scaled down from.
 fn write_real_frame(dir: &Path, name: &str) {
     std::fs::create_dir_all(dir).expect("the frames folder");
     let out = dir.join(name);
@@ -104,8 +82,7 @@ fn write_real_frame(dir: &Path, name: &str) {
     assert!(out.exists(), "ffmpeg wrote {}", out.display());
 }
 
-/// The width ffprobe reads for a picture. The measurement the item is about: the number on disk, not
-/// the number in the arguments we passed.
+/// The width ffprobe reads: the number on disk, not the one in the arguments.
 fn width_of(path: &Path) -> u32 {
     let probe = std::process::Command::new("ffprobe")
         .args([
@@ -131,9 +108,7 @@ fn seconds(count: usize) -> Vec<f64> {
     (0..count).map(|index| index as f64 * INTERVAL).collect()
 }
 
-/// The clock names F1.6 writes frames under: `frame_name(start + at)`, and `describe_scale::ensure`
-/// looks each one up that way. `clock_start` for a single unstamped source is 0.0 (§8: an unstamped
-/// file sits at the session's start), so `start` is 0.0 here — the same assumption in one place.
+/// Frames are named `frame_name(start + at)`; a single unstamped source starts at 0.0 (§8).
 fn seed_real_frames(tree: &Tree, count: usize) -> Vec<f64> {
     let dir = tree.frames_dir(LANE);
     for at in seconds(count) {
@@ -142,10 +117,7 @@ fn seed_real_frames(tree: &Tree, count: usize) -> Vec<f64> {
     seconds(count)
 }
 
-/// One footage source with real frames on disk, its own settings folder pointing at its own fake LLM.
-///
-/// `.llmframes/` is deliberately NOT created: a test that wants it there seeds it itself, and a stage
-/// that failed to make it must fail rather than find a stranger's copy.
+/// One footage source with real frames and its own fake LLM; `.llmframes/` is left for the stage to make.
 struct Scene {
     root: PathBuf,
     paths: Paths,
@@ -200,10 +172,8 @@ impl Scene {
         Tree::new(self.session()).expect("the session is a project")
     }
 
-    /// Move the process into this scene: the settings folder through `XDG_CONFIG_HOME` and the session
-    /// by cwd, which is how `describe_call::run_task` resolves both. The conf is written AGAIN here
-    /// because a sibling binary moves the same process-wide variable (`just test` runs test programs
-    /// concurrently) and `ask` re-reads the settings folder at send time (§1's seam).
+    /// Settings via `XDG_CONFIG_HOME`, session via cwd. The conf is written again because a concurrent test
+    /// binary moves the same variable and `ask` re-reads the settings folder at send time.
     fn enter(&self) {
         std::env::set_var("XDG_CONFIG_HOME", self.root.join("cfg"));
         std::env::set_var("XDG_DATA_HOME", self.root.join("data"));
@@ -235,9 +205,7 @@ impl Scene {
         std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("back to the crate folder");
     }
 
-    /// The conf the leg will actually dial, read back from this scene's own settings folder — `ask`
-    /// throws away the `conf` argument it is handed and re-reads at send time, so the file and the dial
-    /// have to be one fact.
+    /// Read back from this scene's settings folder: `ask` re-reads it at send time and ignores its argument.
     fn leg_conf(&self) -> Conf {
         let mut conf = conf_at(&self.server);
         if let Ok(read) = settings::read(&self.paths) {
@@ -250,7 +218,6 @@ impl Scene {
         conf
     }
 
-    /// The stage's own door — the one `run_task` opens after resolving the tree and the settings folder.
     fn describe(&self, conf: &Conf, log: &mut impl FnMut(&str)) -> Result<usize, String> {
         naivepost::describe_call::stage_chunk_reached(
             &self.tree(),
@@ -272,7 +239,6 @@ fn walk(scene: &Scene, log: &mut impl FnMut(&str)) -> Result<usize, String> {
     outcome
 }
 
-/// The scaled copy's path for a second, as the stage names it.
 fn copy_path(tree: &Tree, at: f64) -> PathBuf {
     tree.llm_frames_dir(LANE).join(describe::scaled_name(
         naivepost::describe_scale::name_base(tree, LANE),
@@ -280,7 +246,6 @@ fn copy_path(tree: &Tree, at: f64) -> PathBuf {
     ))
 }
 
-/// How many files `.llmframes/` holds.
 fn copy_count(tree: &Tree) -> usize {
     match std::fs::read_dir(tree.llm_frames_dir(LANE)) {
         Ok(entries) => entries.filter_map(|entry| entry.ok()).count(),
@@ -288,9 +253,7 @@ fn copy_count(tree: &Tree) -> usize {
     }
 }
 
-/// s1: ffmpeg really runs, really writes `.llmframes/`, and the copy really is 896 px — the same
-/// number `describe::FRAME_WIDTH`, `frames::LLM_FRAME_WIDTH` and `params`' `P.machine.describeFrameWidth`
-/// row carry. The STORED frame keeps its own size, and a second pass pays for nothing.
+/// The stored frame keeps its own size, and a second pass pays for nothing.
 #[test]
 fn p_machine_describeframewidth_s1_the_scaled_copies_are_made_at_the_catalogued_width() {
     let fake = by_size();
@@ -306,8 +269,7 @@ fn p_machine_describeframewidth_s1_the_scaled_copies_are_made_at_the_catalogued_
         !tree.llm_frames_dir(LANE).exists(),
         "the scene plants no scaled copies: the stage has to make them"
     );
-    // The one value, in its three spellings: the constant F1.6 owns, the alias F1.7 reads, and the
-    // §10 catalogue row's answer. All three must be what ffmpeg produced.
+    // The constant F1.6 owns, the alias F1.7 reads, and the §10 catalogue row: all must match ffmpeg's output.
     assert_eq!(
         naivepost::frames::LLM_FRAME_WIDTH,
         896,
@@ -353,16 +315,14 @@ fn p_machine_describeframewidth_s1_the_scaled_copies_are_made_at_the_catalogued_
             "the STORED frame keeps the video's own size: only the copies sent are scaled"
         );
     }
-    // "Scaled ONCE": a copy already on disk is not paid for twice, which is also S2's resume marker.
+    // A copy already on disk is not paid for twice (also S2's resume marker).
     let again = naivepost::describe_scale::ensure(&tree, &conf, LANE, 0.0, &taken, &mut |_| {})
         .expect("a second pass completes");
     assert_eq!(again, 0, "an existing copy is never made twice");
     assert_eq!(copy_count(&tree), 3, "and nothing extra was written");
 }
 
-/// s1, a LATER recording: its frames are named on the session clock from where it starts (F1.6 S4, `start + t`),
-/// so a take placed 219 s in holds `1970-01-01_00-03-39.000.jpg` onwards. The copies are still made: the first
-/// rewrite looked its frames up from the session's zero and refused every recording but the first.
+/// Frames are named on the session clock from the recording's own start (F1.6 S4, `start + t`).
 #[test]
 fn p_machine_describeframewidth_s1_a_later_recordings_frames_are_found_by_its_own_start() {
     let fake = by_size();
@@ -396,13 +356,11 @@ fn p_machine_describeframewidth_s1_a_later_recordings_frames_are_found_by_its_ow
     );
 }
 
-/// s2: what reaches the model IS the scaled copy. Byte for byte: the `image_url` data URL of every
-/// request is compared with `checks::base64` of the file on disk and against the stored frame, so the
-/// two are told apart and a regression to sending native-size frames fails.
+/// Every request's `image_url` is compared with the scaled file on disk and with the stored frame.
 #[test]
 fn p_machine_describeframewidth_s2_the_bytes_sent_are_the_scaled_copies_not_the_stored_ones() {
     let fake = by_size();
-    // Five frames at four a call: two asks, and the second batch is a single frame.
+    // Five frames at four a call: two asks, the second a single frame.
     let scene = Scene::new("s2-sent", FRAMES_PER_REQ + 1, &fake.url());
     let tree = scene.tree();
     assert!(
@@ -454,8 +412,7 @@ fn p_machine_describeframewidth_s2_the_bytes_sent_are_the_scaled_copies_not_the_
         FRAMES_PER_REQ + 1,
         "every frame of the walk travelled as a picture"
     );
-    // The set of pictures sent must be exactly the set of scaled copies on disk — and must NOT be the
-    // stored frames. Compare on the encoded bytes, which is what the model was handed.
+    // Exactly the scaled copies, not the stored frames, compared on the encoded bytes.
     let taken = seconds(FRAMES_PER_REQ + 1);
     let copies: Vec<String> = taken
         .iter()
@@ -494,8 +451,6 @@ fn p_machine_describeframewidth_s2_the_bytes_sent_are_the_scaled_copies_not_the_
     );
 }
 
-/// s3: the row's three artifacts, together and after one live walk: the scaled copies beside
-/// `events.tsv` (one row per frame asked) and `state.txt` (the state the model set).
 #[test]
 fn p_machine_describeframewidth_s3_the_run_writes_events_tsv_and_state_next_to_the_frames_it_sent()
 {

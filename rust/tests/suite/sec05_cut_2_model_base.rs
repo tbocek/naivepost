@@ -1,14 +1,5 @@
-// §05-cut#2 §2 — "base = the last suggestion or what the page opened with".
-//
-// Two halves, as every other Cut-page flow file splits them:
-// * the LOGIC half drives `History::suggested` and `History::revert` directly and pins what each keeps;
-// * the WIRE half presses the Cut page's real Revert button (`revert-button`, `emit_by_name("clicked")`)
-//   after the suggestion was landed through the program's own door
-//   (`ui::cut_suggest_land::land`, the seam `build_window` installs over the page's edit doors), and then
-//   asserts the same state the logic half asserts: the segments on screen, the sentence Revert printed.
-//
-// One application, one `connect_activate`, one `#[test]`: these checks mutate process-shared state (the
-// window's cut slot, its history, the status line), so they run once in sequence and report through flags.
+// §05-cut#2 §2 — "base = the last suggestion or what the page opened with": `History` directly, then the Cut
+// page's real Revert button after a suggestion landed through `ui::cut_suggest_land::land`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -25,7 +16,6 @@ use common::{fixture_dir, hold_last_window, release_last_window, settle, status_
 static RAN_LOGIC: AtomicBool = AtomicBool::new(false);
 static RAN_WIRE: AtomicBool = AtomicBool::new(false);
 
-/// Two kept scenes: what a suggestion proposes.
 fn suggested_cut() -> Cut {
     Cut {
         segs: vec![
@@ -44,7 +34,6 @@ fn suggested_cut() -> Cut {
     }
 }
 
-/// The walk-back's answer in the shape the program's door takes: the same two scenes, no cards, no effects.
 fn answer() -> Applied {
     Applied {
         segs: vec![(0.0, 30.0), (40.0, 60.0)],
@@ -54,10 +43,8 @@ fn answer() -> Applied {
     }
 }
 
-/// S1+S2 logic: a suggestion BECOMES the base, so Revert goes back to the suggestion and drops only what a
-/// hand did afterwards — never the model's work, and never the cut from before the model spoke.
+/// S1+S2: Revert drops only what a hand did after the suggestion, never the model's work.
 fn check_the_suggestion_is_the_base() {
-    // The page opened on one long take: that was the base before anything happened.
     let opened = Cut {
         segs: vec![Seg {
             s: 0.0,
@@ -72,7 +59,7 @@ fn check_the_suggestion_is_the_base() {
         "the page opens on its own cut"
     );
 
-    // A hand edit before the suggestion: the model's answer lands, and the base moves WITH it (§2).
+    // The model's answer lands, and the base moves with it (§2).
     let landed = suggested_cut();
     history.note_change(&landed);
     history.suggested(&landed);
@@ -85,7 +72,6 @@ fn check_the_suggestion_is_the_base() {
         "the cut from before the model spoke is no longer the base"
     );
 
-    // A hand edit AFTER the suggestion: one clip trimmed by hand.
     let mut after_hand = suggested_cut();
     after_hand.segs[1].e = 55.0;
     history.note_change(&after_hand);
@@ -94,7 +80,6 @@ fn check_the_suggestion_is_the_base() {
         "the hand edit is not the base"
     );
 
-    // Revert: the hand edit disappears, the suggestion stands.
     let back = history.revert();
     assert_eq!(
         back.segs, landed.segs,
@@ -105,7 +90,7 @@ fn check_the_suggestion_is_the_base() {
     RAN_LOGIC.store(true, Ordering::SeqCst);
 }
 
-/// A tape long enough that the Cut tab unlocks and the page has something to cut.
+/// Long enough that the Cut tab unlocks.
 fn tape() -> Vec<Recording> {
     vec![Recording {
         base: "session-tape".into(),
@@ -131,20 +116,14 @@ fn cut_page(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow {
     window
 }
 
-/// A suggestion's answer landed as a cut, with a hand trim of its second clip on top: the state a Revert
-/// is asked about in the wire check.
 fn hand_trimmed() -> Cut {
     let mut hand = suggested_cut();
     hand.segs[1].e = 55.0;
     hand
 }
 
-/// S2 wire: land a suggestion through the program's door, then press the page's Revert. The suggested
-/// scenes must still be on screen afterwards — that is the whole of §2's sentence, checked through a click.
-///
-/// The landing goes through `ui::cut_suggest_land::land_breathed`, the door both arms of the §8 suggest press land
-/// through, driven here with the answer the walk-back rule produces, because a test cannot dial a model it is not
-/// pointed at.
+/// S2 wire: the landing uses `land_breathed`, the door both arms of the §8 suggest press use, since a test
+/// cannot dial a model.
 fn check_revert_after_a_suggestion_keeps_the_suggestion(app: &adw::Application) {
     let opened = Cut {
         segs: vec![Seg {
@@ -163,7 +142,7 @@ fn check_revert_after_a_suggestion_keeps_the_suggestion(app: &adw::Application) 
         2,
         "the landed suggestion is what the page shows"
     );
-    // The suggestion IS the base, so there is nothing to revert until a hand edit.
+    // The suggestion is the base, so there is nothing to revert until a hand edit.
     let revert =
         ui::line_step_button(&window, "revert-button").expect("the toolbar carries revert-button");
     assert!(
@@ -171,7 +150,6 @@ fn check_revert_after_a_suggestion_keeps_the_suggestion(app: &adw::Application) 
         "Revert is greyed on the suggestion itself"
     );
 
-    // A hand edit on top of it, through the same door every hand edit uses (a trim of the second clip).
     let hand = hand_trimmed();
     ui::record_edit(&window, &hand);
     assert!(revert.is_sensitive(), "and live after one");
@@ -185,8 +163,7 @@ fn check_revert_after_a_suggestion_keeps_the_suggestion(app: &adw::Application) 
         suggested_cut().segs,
         "Revert kept the suggested scenes and dropped only the hand edit"
     );
-    // The sentence is the history's own (§A item 20), built by `press_revert` from the two counts, so the
-    // check asks the rule for it rather than re-typing a string here.
+    // The sentence is the history's own (§A item 20), so the rule is asked for it.
     assert_eq!(
         status_text(&window),
         cut::reverted(suggested_cut().segs.len(), hand.segs.len()),

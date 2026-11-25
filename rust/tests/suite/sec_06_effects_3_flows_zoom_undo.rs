@@ -1,18 +1,5 @@
-// §06-effects#3-flows — a zoom answer that is REFUSED must not spend an undo entry (F3.8 S5, 2026-11-19: no Apply,
-// no Cancel; the drawn box lands the zoom and every later answer of its form rewrites that same record).
-//
-// `zoom_drag_widgets.rs` drives the F3.1 path through the real widgets and pins its fields and sentences. The gap
-// this file pins is §F3.8 S5's rule as it applies to THIS door: the box is the visit's ONE Undo step; an answer
-// refused for a Length under `fx_zoom::MIN_SECONDS` writes nothing and takes no step; the correction rewrites the
-// same zoom on the same step — so ONE ↶ takes the whole visit back and leaves nothing behind it.
-//
-// The depth of the history is never read: there is no seam for it and none is added. "Nothing behind ↶" is asked
-// through the app's own verb, whose refusal is §F2.13's sentence (and which therefore UNDOES when there is a step).
-//
-// One application, one `connect_activate`, exactly one `Application::run` — `rust/justfile`'s `_files` recipe runs
-// this file as a process of its own (`"$bin" "suite::<file>::"`), so nothing else competes for the main context.
-// cwd is pinned per check before anything builds, because the page resolves its session through
-// `startup::session_dir(current_dir())` and every answer saves through it.
+//! §06-effects#3-flows, F3.8 S5: a zoom answer refused for its Length writes nothing and spends no undo step; the
+//! box and every accepted correction share one step. One application per file process, cwd pinned per check.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,12 +13,11 @@ use common::{cut_page_settled_first as cut_page, settle, wait_until, widget_in};
 
 static RAN_REFUSED: AtomicBool = AtomicBool::new(false);
 static RAN_APPLIED: AtomicBool = AtomicBool::new(false);
-/// Why the activation stopped, if it did: a panic inside GTK's activate is non-unwinding (an abort with nothing
-/// worth reading), so the reason is carried into the entry test instead of vanishing.
+/// Why the activation stopped: a panic inside GTK's activate aborts, so the reason is carried out instead.
 static STOP_REASON: std::sync::LazyLock<std::sync::Arc<std::sync::Mutex<Option<String>>>> =
     std::sync::LazyLock::new(|| std::sync::Arc::new(std::sync::Mutex::new(None)));
 
-/// Run one check and remember why it stopped rather than taking the whole binary down with an unhelpful "never ran".
+/// Run one check, keeping its panic message in [`STOP_REASON`].
 macro_rules! step {
     ($which:expr, $body:expr) => {{
         if let Err(why) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| $body)) {
@@ -46,15 +32,13 @@ macro_rules! step {
     }};
 }
 
-/// Its own cwd, so this check's save cannot land in another check's directory. `temp_dir()` already carries the
-/// process id, so the tag alone keeps the checks apart.
+/// Its own cwd, so this check's save cannot land in another check's directory.
 fn pin_cwd(tag: &str) {
     let root = std::env::temp_dir().join(format!("np-s06e3undo-{tag}"));
     std::fs::create_dir_all(&root).expect("per-check temp root");
     std::env::set_current_dir(&root).expect("cwd pinned per check");
 }
 
-/// How many zoom records the page's cut holds right now.
 fn zoom_count() -> usize {
     ui::window_preview::newest_review_cut()
         .fx
@@ -68,9 +52,7 @@ fn nothing_behind_undo(window: &adw::ApplicationWindow) -> bool {
     ui::press_undo(window).contains("nothing to undo")
 }
 
-/// Fire the preview panel's own drag the way the toolkit does (`zoom_drag_widgets.rs`'s recipe): begin at the
-/// press position, then release with the OFFSET that signal carries — GTK's state machine has no event sequence
-/// behind an emitted signal, so both go in one go with no `settle()` between them.
+/// Fire the panel's drag as GTK does: begin at the press, end with the offset, no `settle()` between them.
 fn drag_panel(from: (f64, f64), to: (f64, f64)) {
     let gesture = ui::zoom_gesture().expect("the page wired a drag onto the preview panel");
     gesture.emit_by_name::<()>("drag-begin", &[&from.0, &from.1]);
@@ -78,8 +60,7 @@ fn drag_panel(from: (f64, f64), to: (f64, f64)) {
     settle();
 }
 
-/// Is this window's zoom form on screen? The holder's name is tab-scoped (`page_box` builds one per tab), and it
-/// is found from THIS window because a closed window survives with its tree intact.
+/// The holder's name is tab-scoped and looked up from this window, because a closed window survives intact.
 fn form_visible(window: &adw::ApplicationWindow) -> bool {
     widget_in(window, &format!("zoom-form-{}", Page::Cut.label()))
         .expect("the page drew no zoom-form holder")
@@ -99,8 +80,7 @@ fn seeded() -> Cut {
     }
 }
 
-/// Arm ⊕ Zoom and draw a box, so the form that opens is the one a hand gets. The page has ONE notion of "a line
-/// exists" (`press_zoom_item` consults both seams), so both are told before arming.
+/// Arm ⊕ Zoom and draw a box; both "a line exists" seams are told first (`press_zoom_item` consults both).
 fn open_zoom_form(app: &adw::Application, tag: &str) -> adw::ApplicationWindow {
     pin_cwd(tag);
     let window = cut_page(app, &seeded());
@@ -122,7 +102,7 @@ fn open_zoom_form(app: &adw::Application, tag: &str) -> adw::ApplicationWindow {
     window
 }
 
-/// Type into one of the form's fields through the door `land_zoom_form` itself reads.
+/// Type into a form field through the door `land_zoom_form` reads.
 fn set_entry(name: &str, value: &str) {
     naivepost::ui::cut_zoom_hand::zoom_entry(name)
         .unwrap_or_else(|| panic!("the form drew no {name}"))
@@ -187,8 +167,7 @@ fn a_refused_apply_spends_no_undo_entry(app: &adw::Application) {
     settle();
 }
 
-/// The mirror image, which is what makes the check above mean something: the drawn zoom does put a snapshot
-/// behind ↶, so "nothing behind ↶" in the refusal case is a verdict about the refusal, not a dead assertion.
+/// The mirror: the drawn zoom does put a snapshot behind ↶, so the refusal case's verdict is not a dead assertion.
 fn an_accepted_apply_earns_the_undo_it_promises(app: &adw::Application) {
     let window = open_zoom_form(app, "accepted");
     assert_eq!(zoom_count(), 1, "the drawn box landed one zoom");
@@ -199,9 +178,7 @@ fn an_accepted_apply_earns_the_undo_it_promises(app: &adw::Application) {
         1,
         "an answer that changes nothing adds nothing ({applied})"
     );
-    // The promise is in the sentence the answer RETURNS. The label is not asserted here: a second window on the
-    // same shell leaves more than one `status-line` in this process (a closed window survives) and
-    // `common::status_text` finds the first, which need not be ours.
+    // The promise is in the returned sentence: `common::status_text` may find a closed window's status line.
     assert!(
         applied.contains("Undo takes it back"),
         "the status sentence promises the undo it owes: {applied}"

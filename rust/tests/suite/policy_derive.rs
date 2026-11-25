@@ -1,15 +1,9 @@
-//! F0.7 (Derive the editing policy) — the rules, with no window and no server in sight.
-//!
-//! What is pinned here is the SHAPE of what gets stored, not only which value won: a derived field has
-//! to arrive with `source: model` AND its `because`, because S4's log line is what makes a proposal
-//! judgeable rather than merely readable. Every assertion below therefore round-trips the real
-//! [`project::Policy`] through `serde_json` and reads the JSON back, so a reason dropped on the way to
-//! disk fails this test even when the in-memory value looks right.
+//! F0.7 Derive the editing policy, with no window and no server. Assertions read the stored JSON of
+//! [`project::Policy`], so a `because` dropped on the way to disk fails even when the in-memory value is right.
 
 use naivepost::policy::{self, Applied, DerivationRequest, Pass, Proposal};
 use naivepost::project::{self, CutMode, MarkingPass, Origin, Policy};
 
-/// A proposal as it arrives over `tool:set_policy`: three strings, unvalidated.
 fn proposal(field: &str, value: &str, because: &str) -> Proposal {
     Proposal {
         field: field.to_string(),
@@ -18,7 +12,6 @@ fn proposal(field: &str, value: &str, because: &str) -> Proposal {
     }
 }
 
-/// Serialise a policy and hand back the JSON for one field, so assertions read the STORED shape.
 fn stored(policy: &Policy, field: &str) -> serde_json::Value {
     let all = serde_json::to_value(policy).expect("a Policy serialises");
     all.get("policy")
@@ -29,12 +22,9 @@ fn stored(policy: &Policy, field: &str) -> serde_json::Value {
         .unwrap_or(serde_json::Value::Null)
 }
 
-// ---- S1: empty context → every field default -------------------------------------------------
-
 #[test]
 fn f0_7_s1_an_empty_context_leaves_every_field_at_its_default() {
-    // The prototype's blank-project behaviour: retakes marking, model cut, every pass on. Returned as a
-    // whole Policy because with no context there is nothing to derive — the caller stops here.
+    // No context: nothing to derive, and the caller stops here with the whole default Policy.
     let defaults = Policy::default();
     assert_eq!(defaults.marking_pass.value, MarkingPass::Retakes); // P.policy.markingPass
     assert_eq!(defaults.cut_mode.value, CutMode::Model); // P.policy.cutMode
@@ -42,8 +32,7 @@ fn f0_7_s1_an_empty_context_leaves_every_field_at_its_default() {
     assert!(defaults.speed_pass.value); // P.policy.speedPass
     assert!(defaults.decorations_pass.value); // P.policy.decorationsPass
 
-    // And each carries `default` as its source, not `model`: nothing was derived, so nothing may claim
-    // to have been. This is what lets a later derivation still write them.
+    // Source `default`, not `model`: nothing was derived, so a later derivation may still write them.
     for origin in [
         defaults.marking_pass.origin,
         defaults.cut_mode.origin,
@@ -61,8 +50,6 @@ fn f0_7_s1_an_empty_context_leaves_every_field_at_its_default() {
 
 #[test]
 fn f0_7_s1_whitespace_counts_as_no_context_so_the_derivation_is_skipped() {
-    // A context of spaces is the same absence of information; asking a model to derive a style from it
-    // invents one out of nothing.
     assert!(policy::is_empty(""));
     assert!(policy::is_empty("   \n\t "));
     assert!(
@@ -70,8 +57,6 @@ fn f0_7_s1_whitespace_counts_as_no_context_so_the_derivation_is_skipped() {
         "real prose is not empty"
     );
 }
-
-// ---- S2: the request shape -------------------------------------------------------------------
 
 #[test]
 fn f0_7_s2_the_request_offers_only_get_context_and_set_policy_with_thinking_off() {
@@ -82,7 +67,7 @@ fn f0_7_s2_the_request_offers_only_get_context_and_set_policy_with_thinking_off(
         "thinking off — read from prompts::thinking, the one table of the thirteen keys' flags"
     );
 
-    // Exactly the two tools §3.11 gives this flow: the context and the fields it may set, then the setter.
+    // Exactly the two tools §3.11 gives this flow.
     let names: Vec<String> = request
         .tools
         .iter()
@@ -115,8 +100,6 @@ fn f0_7_s2_the_tool_schemas_come_from_the_loops_own_builder() {
     }
 }
 
-// ---- S3: validation, storage with the reason --------------------------------------------------
-
 #[test]
 fn f0_7_s3_a_valid_proposal_is_stored_as_model_with_its_because() {
     let mut policy = Policy::default();
@@ -132,7 +115,7 @@ fn f0_7_s3_a_valid_proposal_is_stored_as_model_with_its_because() {
     assert_eq!(policy.marking_pass.value, MarkingPass::Joins); // P.policy.markingPass
     assert_eq!(policy.marking_pass.origin, Origin::Model);
 
-    // The stored shape, camelCase key + value/source/because, exactly what the log reads back.
+    // camelCase key + value/source/because, what the log reads back.
     let json = serde_json::to_string(&policy).expect("serialises");
     assert!(json.contains("\"markingPass\""), "{json}");
     let stored = stored(&policy, "markingPass");
@@ -146,8 +129,7 @@ fn f0_7_s3_a_valid_proposal_is_stored_as_model_with_its_because() {
 
 #[test]
 fn f0_7_s3_a_switch_takes_on_or_off_and_either_json_spelling() {
-    // P.policy.captionsPass / speedPass / decorationsPass accept both spellings: an unquoted JSON
-    // boolean reaching the tool call is not the model's mistake.
+    // An unquoted JSON boolean reaching the tool call is not the model's mistake.
     for (field, expected) in [
         ("captionsPass", false),    // P.policy.captionsPass
         ("speedPass", true),        // P.policy.speedPass
@@ -231,7 +213,6 @@ fn f0_7_s3_an_out_of_range_value_is_refused_naming_the_field_and_its_range() {
 
 #[test]
 fn f0_7_s3_one_bad_proposal_does_not_undo_the_good_ones_in_the_same_batch() {
-    // Failure is specific and local: three land, one does not, and exactly three are landed afterwards.
     let mut policy = Policy::default();
     let batch = [
         proposal(
@@ -254,13 +235,9 @@ fn f0_7_s3_one_bad_proposal_does_not_undo_the_good_ones_in_the_same_batch() {
     assert!(!policy.captions_pass.value);
 }
 
-// ---- the catalogue: what a proposal may name ---------------------------------------------------
-
 #[test]
 fn f0_7_s4_a_valid_proposal_stores_over_the_value_already_there() {
-    // §F0.7 now ends "There is no policy form: a value changes when the User Context says otherwise", so a
-    // valid proposal always lands — even on a field an OLD project file marked `"source": "user"`, which is
-    // still loadable but holds nothing back any more.
+    // No policy form (§F0.7): a valid proposal lands even on a field an old file marked `"source": "user"`.
     let mut policy = Policy {
         marking_pass: project_field_joins_user(), // P.policy.markingPass, from a pre-F0.7 file
         ..Policy::default()
@@ -284,9 +261,7 @@ fn f0_7_s4_a_valid_proposal_stores_over_the_value_already_there() {
     );
 }
 
-// ---- the seven fields a proposal may name ---------------------------------------
-
-/// A markingPass field set by hand, built through the real type so this file never fakes the shape.
+/// A markingPass field set by hand, built through the real type.
 fn project_field_joins_user() -> naivepost::project::Field<MarkingPass> {
     naivepost::project::Field {
         value: MarkingPass::Joins,
@@ -307,14 +282,12 @@ fn f0_7_the_catalogue_is_exactly_the_seven_settable_fields() {
             "captionsPass",
             "speedPass",
             "decorationsPass",
-            // §12 entry 21: a number row, settable and shown like the rest.
+            // §12 entry 21: a number row.
             "targetLengthSeconds",
-            // The language the recordings are spoken in, read from the User Context.
             "language"
         ],
         "one list drives validation and what may be set, so nothing is settable-but-unsayable"
     );
-    // Each row answers to its own P.policy id, which is what the log names beside the field.
     let ids: Vec<&str> = rows.iter().map(|row| row.id).collect();
     assert_eq!(
         ids,
@@ -328,7 +301,7 @@ fn f0_7_the_catalogue_is_exactly_the_seven_settable_fields() {
             "P.policy.language"
         ]
     );
-    // And every row's value list matches what `apply` accepts — re-checking through apply, not by eye.
+    // Every row's value list matches what `apply` accepts.
     for row in rows {
         for value in row.values {
             let mut probe = Policy::default();
@@ -342,8 +315,6 @@ fn f0_7_the_catalogue_is_exactly_the_seven_settable_fields() {
         }
     }
 }
-
-// ---- the consequences: which flows the policy turns on ---------------------------------------
 
 #[test]
 fn f0_7_the_pipeline_fields_decide_which_flows_run() {
@@ -378,9 +349,8 @@ fn f0_7_the_pipeline_fields_decide_which_flows_run() {
 
 #[test]
 fn f0_7_a_changed_marking_pass_invalidates_the_marks_only_when_it_actually_changes() {
-    // The marks are `retakes.tsv` and `final.txt` (layout::Tree::final_txt / ::retakes_tsv): they hold
-    // what the previous pass decided, so a DIFFERENT pass would read them as its own output and skip its
-    // work. Same value ⇒ nothing goes stale, and a re-derive that agrees must not throw away good work.
+    // The marks (`retakes.tsv`, `final.txt`) hold the previous pass's output, which a different pass would
+    // take as its own; a re-derive that agrees must not throw that work away.
     assert!(policy::invalidated_by_marking_change(
         MarkingPass::Retakes,
         MarkingPass::Joins
@@ -399,14 +369,9 @@ fn f0_7_a_changed_marking_pass_invalidates_the_marks_only_when_it_actually_chang
     ));
 }
 
-// ---- the derivation flow: S1's stop, S3's retry loop, S4's protection -------------------------
-//
-// `derive` takes its model as an argument, so these tests never touch a server: each installs a stub
-// that answers a fixed script and counts how many rounds it was asked. The count is what makes S1's
-// "stop" checkable — an empty context that quietly asked anyway would show up here.
+// `derive` takes its model as an argument: each test installs a script and counts the rounds asked.
 
-/// A scripted model. `asked` counts the rounds; each round pops one answer, and an exhausted script
-/// answers nothing so a test only sees the rounds it planned.
+/// Each round pops one answer; an exhausted script answers nothing.
 struct Scripted {
     asked: std::cell::Cell<usize>,
     rounds: std::cell::RefCell<std::vec::IntoIter<Vec<Proposal>>>,
@@ -419,14 +384,13 @@ impl Scripted {
             rounds: std::cell::RefCell::new(rounds.into_iter()),
         }
     }
-    /// Always refuses the same way — the stubborn-model case.
     fn stubborn() -> Self {
         Self::new(Vec::new())
     }
     fn call(&mut self, req: &policy::DerivationRequest, refusals: &[String]) -> Vec<Proposal> {
         self.asked.set(self.asked.get() + 1);
         if self.rounds.borrow().len() == 0 {
-            // No script left: keep refusing with the same bad value so the cap is what ends it.
+            // No script left: keep refusing the same way so the cap is what ends it.
             return vec![proposal("markingPass", "sideways", "I insist")];
         }
         let _ = (req, refusals);
@@ -453,7 +417,6 @@ fn f0_7_s1_an_empty_context_never_calls_the_model() {
         "S1 reports the defaults were used: {out:?}"
     );
     assert!(out.applied.is_empty() && out.refusals.is_empty(), "{out:?}");
-    // What stands is the whole default set, field by field.
     assert_eq!(policy.marking_pass.value, MarkingPass::Retakes); // P.policy.markingPass
     assert_eq!(policy.cut_mode.value, CutMode::Model); // P.policy.cutMode
     assert!(!policy.captions_pass.value); // P.policy.captionsPass: off unless the context asks
@@ -486,7 +449,6 @@ fn f0_7_s3_a_refusal_is_handed_back_and_the_model_gets_another_round() {
         "the refusal names the bad value: {:?}",
         out.refusals[0]
     );
-    // The corrected proposal landed, with the model as its source. // P.policy.markingPass
     assert_eq!(policy.marking_pass.value, MarkingPass::Joins);
     assert_eq!(policy.marking_pass.origin, Origin::Model);
     assert!(out.applied.contains(&("markingPass", Applied::Set)));
@@ -513,8 +475,6 @@ fn f0_7_s3_refusals_stop_at_the_round_cap() {
 
 #[test]
 fn f0_7_s4_a_derivation_replaces_whatever_the_field_held() {
-    // No hand-set precedence survives the spec change: the context is what decides, whatever the field
-    // carried before, and the replacement is what the log reports.
     let mut policy = Policy {
         cut_mode: project::Field {
             value: CutMode::Words,
@@ -550,16 +510,12 @@ fn f0_7_s4_a_derivation_replaces_whatever_the_field_held() {
 
 #[test]
 fn f0_7_s4_no_hand_set_field_is_privileged_over_the_context() {
-    // §F0.7 has no form and no precedence rule: "a value changes when the User Context says otherwise",
-    // so NO field is out of the derivation's reach — including one whose project file recorded
-    // `"source": "user"`, the shape the deleted form used to write. Checked over every row of the
-    // catalogue, because a privilege left on any single field would be invisible in a two-field test.
+    // Checked over every catalogue row: a privilege left on one field would be invisible in a two-field test.
     for row in policy::derived_fields() {
         let mut policy = Policy::default();
         stamp_user(&mut policy, row.field);
         let before = policy::stored_word(&policy, row.field);
-        // A value the row accepts that differs from what the default holds, so "it landed" cannot be
-        // satisfied by a default that happened to agree.
+        // A value differing from the current one, so a default that happened to agree cannot pass.
         let value = pick_a_value(&row, &before);
         let reason = format!("the context speaks to {}", row.field);
         let mut model = Scripted::new(vec![vec![proposal(row.field, value, &reason)]]);
@@ -606,7 +562,6 @@ fn stamp_user(policy: &mut Policy, field: &str) {
     }
 }
 
-/// The `because` a policy holds for one field, read off the stored JSON through this file's `stored`.
 fn because_of(policy: &Policy, field: &str) -> Option<String> {
     stored(policy, field)
         .get("because")
@@ -614,10 +569,8 @@ fn because_of(policy: &Policy, field: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// A value this row accepts that is not the one its field now holds, taken from the row itself so a new
-/// spelling in the catalogue needs no change here.
+/// Taken from the row itself, so a new spelling in the catalogue needs no change here.
 fn pick_a_value(row: &policy::CatalogueRow, held: &str) -> &'static str {
-    // The open-ended language row: German differs from the English default.
     if row.field == "language" {
         return "de";
     }
@@ -670,10 +623,7 @@ fn f0_7_tracker_a_never_derived_context_needs_a_derivation() {
     );
 }
 
-/// `P.policy.language`: the language the recordings are spoken in comes from the User Context through F0.7,
-/// as Style does; there is no Language box on Prepare any more. A code is stored with its reason; anything that
-/// is not a lower-case language code is refused with a sentence the model can act on, and the policy keeps
-/// what it had. The field is offered to the model with the others.
+/// Anything not a lower-case language code is refused with a sentence, and the policy keeps what it had.
 #[test]
 fn f0_7_s3_the_language_is_derived_from_the_context_as_a_code() {
     let mut policy = Policy::default();

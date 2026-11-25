@@ -2,7 +2,7 @@
 
 use naivepost::{bench, prompts, settings};
 
-/// A config home that exists only for this test, so nothing here reads or writes `$HOME`.
+/// So nothing here reads or writes `$HOME`.
 struct Dirs {
     root: std::path::PathBuf,
     paths: settings::Paths,
@@ -10,10 +10,7 @@ struct Dirs {
 
 impl Dirs {
     fn new(name: &str) -> Self {
-        // Unique per process AND per call, the way tests/suite/machine_files.rs does it. A fixed path here is a
-        // race: two binaries (or two threads) that both call `new("store")` hit one directory, and one's
-        // `remove_dir_all` lands between the other's `write_prompt` and its `read_prompt`, which reads
-        // back empty -- exactly the "this machine's wording wins" failure with left: "".
+        // Unique per process and per call: a shared path lets one test's `remove_dir_all` race another's read.
         static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let root = std::env::temp_dir().join(format!(
             "np-prompts-{name}-{pid}-{n}",
@@ -41,13 +38,9 @@ impl Drop for Dirs {
     }
 }
 
-// ---- S1: the thirteen keys, in the spec's order -------------------------------------------
-
 #[test]
 fn sec_10_parameters_4_prompts_s1_the_thirteen_keys_are_exactly_the_specs_list() {
-    // §4 verbatim: "system, describe, fix, retake, textedit, cut, captions, speed, effects,
-    // narrate, translate, youtube (prompts/); new: policy, textgate." The first twelve are the shipped
-    // set; `policy` and `textgate` (F1.6 S6) are the ones this rewrite adds.
+    // §4's list: the twelve shipped under prompts/, then `policy` and `textgate` (F1.6 S6).
     assert_eq!(
         prompts::KEYS,
         [
@@ -67,7 +60,6 @@ fn sec_10_parameters_4_prompts_s1_the_thirteen_keys_are_exactly_the_specs_list()
             "textgate",
         ]
     );
-    // The new row is known, and the file that shares `prompts/` but is not a prompt is not.
     assert!(
         prompts::is_known("policy"),
         "F0.7's policy prompt must be known"
@@ -82,13 +74,10 @@ fn sec_10_parameters_4_prompts_s1_the_thirteen_keys_are_exactly_the_specs_list()
     );
 }
 
-// ---- S2: every key is a storable per-machine override -------------------------------------
-
 #[test]
 fn sec_10_parameters_4_prompts_s2_every_key_stores_as_a_per_machine_override() {
     let d = Dirs::new("store");
     for key in prompts::KEYS {
-        // A key names a file under `prompts/`, so each of the thirteen is a legal name.
         settings::prompt_file_ok(key)
             .unwrap_or_else(|err| panic!("{key}: not a usable prompt key: {err}"));
         assert_eq!(
@@ -98,7 +87,6 @@ fn sec_10_parameters_4_prompts_s2_every_key_stores_as_a_per_machine_override() {
         );
     }
 
-    // The new key round-trips through the same storage as the twelve before it.
     let shipped = "Read the context, set only the fields it speaks to.";
     assert_eq!(
         settings::prompt_text(&d.paths, "policy", shipped).unwrap(),
@@ -120,10 +108,7 @@ fn sec_10_parameters_4_prompts_s2_every_key_stores_as_a_per_machine_override() {
         shipped,
         "a machine's file no longer steers the request: a profile's section does (§03-shell §5b)"
     );
-    // Typing the shipped text back is how an edit is undone: `write_prompt` reports it stored
-    // nothing, and the file on disk keeps the last real edit until Reset deletes it. The undo
-    // lands at the read path rather than the write path — `stored_prompt` skips a file that trims
-    // to nothing, so only an empty override reads as "use the shipped wording".
+    // Typing the shipped text back undoes an edit: nothing is stored, and the file keeps the last edit until Reset.
     assert!(
         !settings::write_prompt(&d.paths, "policy", shipped, shipped).unwrap(),
         "the shipped wording written back stores nothing"
@@ -139,8 +124,6 @@ fn sec_10_parameters_4_prompts_s2_every_key_stores_as_a_per_machine_override() {
         shipped
     );
 }
-
-// ---- S3: thinking on for exactly four ------------------------------------------------------
 
 #[test]
 fn sec_10_parameters_4_prompts_s3_thinking_is_on_for_exactly_the_four_named() {
@@ -173,17 +156,14 @@ fn sec_10_parameters_4_prompts_s3_thinking_is_on_for_exactly_the_four_named() {
         ],
         "ten stay off — an eleventh would have to be added to THINKING_ON on purpose"
     );
-    // F0.7 asks with thinking off, which is why `policy` is in the off list rather than missing.
+    // F0.7 asks with thinking off, so `policy` is in the off list rather than missing.
     assert!(
         !prompts::thinking("policy"),
         "F0.7 S2: the policy call runs with thinking off"
     );
 }
 
-// ---- S5: the shipped wording exists for all thirteen --------------------------------------
-
-/// The tree this build ships its wording from, when `spec/` is beside the crate. An installed
-/// tree without it skips rather than invents (same rule as `tests/suite/web_tools_f6_1.rs`).
+/// `None` when `spec/` is not beside the crate: an installed tree skips rather than invents.
 fn shipped_spec_dir() -> Option<std::path::PathBuf> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()?
@@ -208,18 +188,14 @@ fn sec_10_parameters_4_prompts_s5_each_key_has_shipped_wording_in_the_prompts_fo
             "{key} ships an empty file — a prompt that says nothing is not a prompt"
         );
     }
-    // tools.md sits in the same folder and is not a key: the web tools' descriptions travel with
-    // the tool schemas (`web_tools` copies them), not with a system prompt.
+    // tools.md is not a key: the web tools' descriptions travel with the tool schemas.
     assert!(dir.join("tools.md").is_file(), "tools.md is in prompts/ …");
     assert!(!prompts::is_known("tools"), "… and is not a prompt key");
 }
 
-// ---- S6: the bench carries the twelve, and not the thirteenth ------------------------------
-
 #[test]
 fn sec_10_parameters_4_prompts_s6_the_bench_rows_are_the_twelve_in_order_and_policy_is_absent() {
-    // Row 0 is the User Context; rows 1..=12 are §4's first twelve keys, in order, so the page
-    // a person edits and the catalogue a request is built from cannot drift apart.
+    // Rows 1..=12 are §4's first twelve keys in order, so the page and the catalogue cannot drift apart.
     assert!(bench::ROWS[0].key.is_empty(), "row 0 is the User Context");
     let bench_keys: Vec<&str> = bench::ROWS[1..].iter().map(|row| row.key).collect();
     assert_eq!(
@@ -227,9 +203,7 @@ fn sec_10_parameters_4_prompts_s6_the_bench_rows_are_the_twelve_in_order_and_pol
         prompts::KEYS[..12],
         "the bench lists §4's twelve in order"
     );
-    // `policy` is deliberately NOT a bench row: §04-prepare#1 keeps "Editing policy" as a
-    // REVIEW note, and F0.7 has no form — the derived values are SAID in the log (field, value, because),
-    // not edited in a box of wording. This assertion is what makes adding it later a deliberate change.
+    // `policy` is no bench row: F0.7 has no form, its values are said in the log (§04-prepare#1).
     assert!(
         !bench::ROWS.iter().any(|row| row.key == "policy"),
         "policy has no bench row while §04 leaves it a REVIEW note"
@@ -237,10 +211,7 @@ fn sec_10_parameters_4_prompts_s6_the_bench_rows_are_the_twelve_in_order_and_pol
     assert_eq!(bench::ROWS.len(), 13, "User Context + twelve prompts");
 }
 
-// ---- S7: the flag reaches the wire, not just the catalogue ----------------------------------
-
-/// The thirteen keys that are actually sent (every one but the `system` preamble), with what §4 says
-/// about thinking for each. `policy` is included: F0.7 sends it, and §4 leaves it off.
+/// Every key but the `system` preamble, with §4's thinking flag; F0.7 sends `policy` with it off.
 const LIVE_KEYS: [(&str, bool); 13] = [
     ("describe", false),
     ("fix", false),
@@ -257,9 +228,7 @@ const LIVE_KEYS: [(&str, bool); 13] = [
     ("textgate", false),
 ];
 
-/// S7: for every live prompt key, the chat body built through the app's one body door carries the
-/// thinking flag §4 gives that key — in BOTH spellings a server reads (`enable_thinking` at the top
-/// level and inside `chat_template_kwargs`), which is what `llm_request::body` merges in.
+/// In both spellings a server reads: `enable_thinking` at the top level and inside `chat_template_kwargs`.
 #[test]
 fn sec_10_parameters_4_prompts_s7_the_wire_carries_the_thinking_flag_4_gives_each_prompt() {
     let messages = [naivepost::exchanges::Message {
@@ -293,7 +262,6 @@ fn sec_10_parameters_4_prompts_s7_the_wire_carries_the_thinking_flag_4_gives_eac
             "{key}: the catalogue and §4 must say the same thing"
         );
     }
-    // And exactly the four §4 names are on: nothing crept in beside them.
     let on: Vec<&str> = LIVE_KEYS
         .iter()
         .filter(|(_, t)| *t)
@@ -302,13 +270,10 @@ fn sec_10_parameters_4_prompts_s7_the_wire_carries_the_thinking_flag_4_gives_eac
     assert_eq!(on, vec!["textedit", "cut", "narrate", "youtube"]);
 }
 
-/// S8: no ask module names a `Mode` for its own request any more — every one reads the table. A
-/// hard-coded mode is how the captions ask ended up thinking for a job §4 lists as thinking-off, so
-/// this pins the absence of the mistake rather than its one instance.
+/// Every ask reads the table, so no job can think against §4.
 #[test]
 fn sec_10_parameters_4_prompts_s8_no_live_ask_module_names_a_mode_of_its_own() {
-    // Each file and the prompt key it asks with. A file may still mention `Mode` in prose (a doc
-    // comment explaining §1's two modes) but must not build a body from a named variant.
+    // A file may mention `Mode` in prose but must not build a body from a named variant.
     let ask_modules: [(&str, &str); 10] = [
         ("src/clip_pass_ask.rs", "the passes' shared round"),
         ("src/captions_ask.rs", "captions"),

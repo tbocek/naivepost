@@ -1,21 +1,5 @@
-//! §09-llm-and-tools **§5** (`P.machine.promptMaxChars`) over the wire.
-//!
-//! The rule has two halves and both are proven here through the LIVE door — a real socket, the
-//! real `llm_retry_leg::chat` / `server_leg::call_dialled` path, the real `requests.tsv` and the
-//! real app log — because the bound is only worth having if the program applies it where it
-//! actually sends:
-//!
-//! * **"MUST bound every prompt"**: [`crate::llm_request::body`] refuses a request whose TEXT is
-//!   over [`naivepost::llm_budget::PROMPT_MAX_CHARS`] before any byte goes out. `tests/suite/context_budgets.rs`
-//!   already pins that rule's wording at the builder; what is pinned here is that the live door
-//!   really passes a request through it — a refusal that never reaches the socket, and a request of
-//!   exactly the bound that does.
-//! * **"The app log records the size sent"**: `>>> <step>: N kB of text and M image(s) went to the
-//!   LLM`, and the same two numbers on the call's `requests.tsv` row (§10's "how big what went out
-//!   was"). Neither existed on a live call before this item.
-//!
-//! One scenario per test binary: `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working folder are
-//! process-wide, and `just test` runs test programs side by side (see `policy_live_harness.rs`).
+//! §09-llm-and-tools §5 (`P.machine.promptMaxChars`) through the live door: a request over the bound is refused
+//! before the socket, one at the bound goes out, and the app log and `requests.tsv` record the size sent.
 
 use crate::common;
 
@@ -31,16 +15,13 @@ use naivepost::requests::{self, Request};
 use naivepost::services::{Endpoint, Server};
 use naivepost::settings::{self, Conf, Paths};
 
-/// The bound, spelled from the crate so a change to the number cannot quietly pass.
 const MAX: usize = naivepost::llm_budget::PROMPT_MAX_CHARS;
 
-/// A chat reply in the shape the legs parse: one assistant message, plain content.
 fn chat(content: &str) -> String {
     let payload = serde_json::json!({"choices": [{"message": {"content": content}}]});
     payload.to_string()
 }
 
-/// The scenario's own folders: settings, data and a `.naivepost` session nothing else reads.
 struct Scene {
     tree: Tree,
     paths: Paths,
@@ -76,14 +57,12 @@ impl Scene {
     }
 }
 
-/// The row every chat call carries, exactly as a step's door builds it (both size columns empty —
-/// that is the point: `base_row` knows no sizes, `call_dialed` must find them).
+/// Both size columns empty: `base_row` knows no sizes, `call_dialed` must find them.
 fn base(step: &str, model: &str) -> Request {
     naivepost::server_leg::base_row(Server::Llm, model, "chat", "", step, "")
 }
 
-/// One live chat call through the ONE door every chat ask in the app goes through. `log` collects
-/// what the app log would show.
+/// One live chat call through the door every chat ask goes through; `log` collects the app log.
 fn dial(scene: &Scene, step: &str, body: &str, log: &mut Vec<String>) -> Result<String, String> {
     let log = std::cell::RefCell::new(log);
     let reply = llm_retry_leg::chat(
@@ -99,8 +78,7 @@ fn dial(scene: &Scene, step: &str, body: &str, log: &mut Vec<String>) -> Result<
     Ok(reply.body)
 }
 
-/// The chat body for a message list, in `llm_request::body`'s own shape — so the request under
-/// test is built by the program's builder, not hand-written around it.
+/// Built by the program's own `llm_request::body`, not hand-written.
 fn body_for(step: &str, messages: &[Message]) -> Result<String, String> {
     llm_request::body(
         step,
@@ -113,9 +91,7 @@ fn body_for(step: &str, messages: &[Message]) -> Result<String, String> {
     .map(|json| json.to_string())
 }
 
-/// How many picture parts a request body carried, counted the way the server sees them: one
-/// `"image_url"` is spelled twice in the JSON (the part's `type` and its key), so a substring
-/// count says four for two frames.
+/// Counted as the server sees them: `"image_url"` is spelled twice per part in the JSON.
 fn image_parts(body: &str) -> usize {
     let asked: serde_json::Value =
         serde_json::from_str(body).expect("the body the fake read is JSON");
@@ -139,25 +115,19 @@ fn image_parts(body: &str) -> usize {
         .unwrap_or_default()
 }
 
-/// Text of exactly `chars` characters, and `images` pictures of `frame-N` bytes each.
 fn letters(chars: usize) -> String {
     "a".repeat(chars)
 }
 
-/// s1: the bound is judged by the live door, on the boundary. One char over 120 000 text chars is
-/// refused WITHOUT touching the socket; exactly 120 000 goes out. `tests/suite/context_budgets.rs` pins
-/// the refusal's WORDING at the builder; this proves the door passes a real request through it.
 #[test]
 fn p_machine_promptmaxchars_s1_the_live_door_refuses_one_char_over_the_bound_and_sends_exactly_it()
 {
-    // Scene re-points the process-wide cwd and settings env, and the tests of this file run on threads
-    // side by side: one test's fake was read from another's settings, and its request never came.
+    // Scene moves the process-wide cwd and env, and this file's tests run as threads side by side.
     let _scenario = common::scenario_lock()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let fake = common::Fake::start(vec![chat("an answer nobody should have to pay for")]);
     let scene = Scene::new("s1", &fake.url());
-    // Over the bound: the system and user halves together are one char more than the cap allows.
     let over = vec![
         Message {
             role: "system".into(),
@@ -193,7 +163,7 @@ fn p_machine_promptmaxchars_s1_the_live_door_refuses_one_char_over_the_bound_and
         "the refusal happened before the socket: nothing was asked"
     );
 
-    // Exactly at the bound is WITHIN it (the boundary is inclusive), and it really goes out.
+    // The boundary is inclusive.
     let at = vec![
         Message {
             role: "system".into(),
@@ -215,8 +185,7 @@ fn p_machine_promptmaxchars_s1_the_live_door_refuses_one_char_over_the_bound_and
     );
 }
 
-/// s2: §5's size line, from a call that answered — in the app log, in kB, with the image count
-/// separate from the text (a vision call's base64 must not read as prose).
+/// In kB, with the image count apart from the text (a vision call's base64 must not read as prose).
 #[test]
 fn p_machine_promptmaxchars_s2_the_log_records_the_size_that_went_to_the_llm() {
     let _scenario = common::scenario_lock()
@@ -244,7 +213,6 @@ fn p_machine_promptmaxchars_s2_the_log_records_the_size_that_went_to_the_llm() {
     dial(&scene, "Describe", &body, &mut log).expect("the call answered");
     let asked = fake.next_seen().body;
     assert_eq!(image_parts(&asked), 2, "two frames went out: {asked}");
-    // The line §5 spells, with THIS step's name.
     let line = log
         .iter()
         .find(|line| line.contains("of text and") && line.contains("went to the LLM"))
@@ -254,8 +222,7 @@ fn p_machine_promptmaxchars_s2_the_log_records_the_size_that_went_to_the_llm() {
         "named for the step: {line}"
     );
     assert!(line.contains("2 image(s)"), "both pictures counted: {line}");
-    // The kB figure is what the bytes the wire carried say, and it excludes the pictures: the
-    // two data URLs are ~40 bytes, so a figure that included them would round differently.
+    // The kB figure excludes the pictures: their data URLs (~40 bytes) would change the rounding.
     let stated = line
         .split(':')
         .nth(1)
@@ -274,8 +241,7 @@ fn p_machine_promptmaxchars_s2_the_log_records_the_size_that_went_to_the_llm() {
     );
 }
 
-/// s3: the same two numbers on the call's `requests.tsv` row, and on no row at all when the bound
-/// refused the call — the row is written only for a request that went out.
+/// No row at all when the bound refused the call: a row is written only for a request that went out.
 #[test]
 fn p_machine_promptmaxchars_s3_the_timed_row_records_what_was_sent() {
     let _scenario = common::scenario_lock()
@@ -312,8 +278,7 @@ fn p_machine_promptmaxchars_s3_the_timed_row_records_what_was_sent() {
     assert_eq!(rows.len(), 1, "one ask, one row: {rows:?}");
     let row = &rows[0];
     assert_eq!(row.step, "Describe", "the row is the call that went out");
-    // Text bytes only, so the number means "the prose the model was handed" — the same measure the
-    // bound is judged on, which is what lets a reader compare a row against P.machine.promptMaxChars.
+    // Text bytes only: the measure the bound is judged on.
     let text_bytes = (text.len() + "describe frame one".len()) as i64;
     assert_eq!(
         row.sent_bytes,
@@ -327,8 +292,7 @@ fn p_machine_promptmaxchars_s3_the_timed_row_records_what_was_sent() {
         "and the one picture it carried: {row:?}"
     );
 
-    // A text-only call leaves the picture column EMPTY, not zero: §10's reader must tell "no
-    // images" apart from "not recorded" the same way it does for every other column.
+    // A text-only call leaves the picture column empty, not zero: "no images" is not "not recorded".
     let plain_body = body_for(
         "Narrate",
         &[Message {
@@ -355,7 +319,6 @@ fn p_machine_promptmaxchars_s3_the_timed_row_records_what_was_sent() {
         rows[0]
     );
 
-    // A call whose refusal came from the bound never reaches the wire, so no row is written for it.
     let refused_scene = Scene::new("s3-refused", "http://127.0.0.1:1");
     let mut refused_log = Vec::new();
     let too_big = body_for(
@@ -379,9 +342,6 @@ fn p_machine_promptmaxchars_s3_the_timed_row_records_what_was_sent() {
     );
 }
 
-/// The size columns are filled by the wire's own body, so they survive whatever the caller knew:
-/// a `base_row` that filled `sent_bytes` itself keeps its number, and a non-chat body (no message
-/// list to measure) records its whole length.
 #[test]
 fn p_machine_promptmaxchars_s4_a_caller_s_own_size_is_kept_and_a_plain_body_is_measured_whole() {
     let with_size = Request {

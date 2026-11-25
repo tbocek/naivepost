@@ -1,19 +1,5 @@
-//! §04-prepare.md §5 bullet 1, its second half: *"scratch dirs survive failure, go on success"*.
-//!
-//! Every stage that cuts audio to ask about it writes its pieces into a scratch folder of its own —
-//! `asr/`, `align/`, `diar/` under `prepare/inputs/<source>/`, and `stems/<lane>.work` beside the split's
-//! products. Both halves matter and neither is decoration:
-//!
-//! * **survives failure** — `asr/c03.wav` with its `.plan` is how a refused chunk is compared against the
-//!   audio it was cut from without asking the server again; deleting on the way out would throw away the
-//!   only evidence of what was asked.
-//! * **goes on success** — once the answer is on disk the pieces are the stage's own mess, and leaving them
-//!   means a later resume reads last run's chunks as this run's work.
-//!
-//! The keep-on-failure half falls out of WHERE the removal is called (after the marker write, so a failed
-//! pass returns before it), which is why each check here drives both a failing and a whole successful pass
-//! through the program's own door and asserts the folder both times. No window, no socket: every stage here
-//! takes an `ask`/`diarize` closure — the seam the real ▶ also uses (`spec/00-principles.md` §5).
+//! §04-prepare §5 bullet 1, second half: "scratch dirs survive failure, go on success", checked through each
+//! stage's own door with a failing and a successful pass. No window, no socket: the stages take `ask` closures.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -42,7 +28,7 @@ fn project(tag: &str) -> (PathBuf, Tree) {
     (root, tree)
 }
 
-/// Everything in a folder, sorted — printed in the assertion message so a wrong leftover names itself.
+/// Everything in `dir`, sorted, for the assertion message.
 fn names(dir: &Path) -> Vec<String> {
     match fs::read_dir(dir) {
         Ok(entries) => entries
@@ -63,10 +49,8 @@ fn aligned_word(text: &str, from: f64, to: f64) -> serde_json::Value {
     json!({"word": text, "start": from, "end": to})
 }
 
-/// §5 bullet 1, ASR: `asr/` keeps its chunks when a chunk is refused and is gone when the answer landed.
 #[test]
 fn sec_04_prepare_5_rules_s1_the_asr_scratch_goes_on_success_and_survives_failure() {
-    // Failure half: the only chunk refuses, so its cut and plan must still be there to read.
     let (_root, tree) = project("s1-asr-fails");
     let err = asr::run(
         &tree,
@@ -91,7 +75,6 @@ fn sec_04_prepare_5_rules_s1_the_asr_scratch_goes_on_success_and_survives_failur
         names(&tree.asr_scratch(SOURCE))
     );
 
-    // Success half: the same stage, everything answered, leaves nothing of itself behind.
     let (_root, tree) = project("s1-asr-ok");
     asr::run(&tree, SOURCE, 60.0, "nemotron", "en", &loud(60.0), |_| {
         Ok(Answer {
@@ -111,14 +94,11 @@ fn sec_04_prepare_5_rules_s1_the_asr_scratch_goes_on_success_and_survives_failur
     );
 }
 
-/// §5 bullet 1, alignment: `align/` keeps each window's note when a window fails and goes when
-/// `words.aligned.json` is written whole.
+/// §5 bullet 1, alignment: `align/` keeps each window's note on failure and goes with `words.aligned.json`.
 #[test]
 fn sec_04_prepare_5_rules_s1_the_align_scratch_goes_on_success_and_survives_failure() {
     let aligners = ["qwen3-aligner".to_string()];
 
-    // Failure half: every window refuses. `f1_3_run_path.rs` proves the same thing across a whole run;
-    // here it is the stage on its own, so a regression names the stage.
     let (_root, tree) = project("s1-align-fails");
     let err = align::run(
         &tree,
@@ -144,7 +124,6 @@ fn sec_04_prepare_5_rules_s1_the_align_scratch_goes_on_success_and_survives_fail
         "survives failure: the refused window's note is what a person compares against its audio: {kept:?}"
     );
 
-    // Success half: windows answered, `words.aligned.json` written whole, `align/` gone.
     let (_root, tree) = project("s1-align-ok");
     align::run(
         &tree,
@@ -170,9 +149,7 @@ fn sec_04_prepare_5_rules_s1_the_align_scratch_goes_on_success_and_survives_fail
     );
 }
 
-/// §5 bullet 1, diarization: `diar/` stays when the diarizer gives up and goes with `turns.json`.
-/// Driven through `transcribe::run`, whose `diarize` closure is the very seam the real ▶ hands the
-/// diarizer to, so this is the run path and not a helper called for its own sake.
+/// §5 bullet 1, diarization through `transcribe::run`'s seam: `diar/` stays on failure, goes with `turns.json`.
 #[test]
 fn sec_04_prepare_5_rules_s1_the_diar_scratch_goes_on_success_and_survives_failure() {
     let spoken = || WordsDoc {
@@ -184,8 +161,7 @@ fn sec_04_prepare_5_rules_s1_the_diar_scratch_goes_on_success_and_survives_failu
         }],
     };
 
-    // Failure half: the diarizer's failure is fatal (bullet 5), and the scratch it wrote on the way out
-    // is what says which window gave up.
+    // The diarizer's failure is fatal (bullet 5); its scratch says which window gave up.
     let (_root, tree) = project("s1-diar-fails");
     requests::write_words(&tree, SOURCE, &spoken()).expect("S3's answer is on disk");
     fs::create_dir_all(tree.diar_scratch(SOURCE)).expect("the diarizer's scratch");
@@ -211,7 +187,6 @@ fn sec_04_prepare_5_rules_s1_the_diar_scratch_goes_on_success_and_survives_failu
         "survives failure: `diar/` holds the window that failed"
     );
 
-    // Success half: turns written whole, `diar/` gone.
     let (_root, tree) = project("s1-diar-ok");
     requests::write_words(&tree, SOURCE, &spoken()).expect("S3's answer is on disk");
     fs::create_dir_all(tree.diar_scratch(SOURCE)).expect("the diarizer's scratch");
@@ -247,10 +222,8 @@ fn sec_04_prepare_5_rules_s1_the_diar_scratch_goes_on_success_and_survives_failu
     );
 }
 
-/// §5 bullet 1, the voice split: `stems/<lane>.work` is cleared on ENTRY (so parts of an earlier take can
-/// never be joined into this one's file) and removed on SUCCESS only. The split's own legs need ffmpeg and
-/// a separation server, so what is checked here is the two doors the flow calls — `clear_work` at the top
-/// and the same `remove_dir_all` the success path runs — over a work dir of our own.
+/// §5 bullet 1, the voice split: `stems/<lane>.work` is cleared on entry and removed on success only, through
+/// the two doors the flow calls.
 #[test]
 fn sec_04_prepare_5_rules_s1_the_split_work_dir_survives_failure_and_goes_on_success() {
     let (_root, tree) = project("s1-split");
@@ -270,11 +243,9 @@ fn sec_04_prepare_5_rules_s1_the_split_work_dir_survives_failure_and_goes_on_suc
         !work.exists(),
         "cleared on entry: a stale part would be joined into this take's file"
     );
-    // Absent is the normal case, not a warning: the door answers Ok either way.
     media::clear_work(&work).expect("nothing to clear is not an error");
 
-    // Survives failure: a split that stops mid-way keeps its parts (they are what a person reads and what
-    // the resume rule looks at), which is exactly what NOT calling the removal means.
+    // Survives failure: a split that stops mid-way never calls the removal.
     fs::create_dir_all(&work).expect("the work dir");
     fs::write(media::decoded_file(&work, lane), b"pcm").expect("the decode");
     assert!(
@@ -282,7 +253,7 @@ fn sec_04_prepare_5_rules_s1_the_split_work_dir_survives_failure_and_goes_on_suc
         "survives failure: the decode and the parts are the evidence"
     );
 
-    // Goes on success: the same call the success path makes (§F1.2, after `separate::finish`).
+    // Goes on success: the call the success path makes after `separate::finish` (§F1.2).
     let _ = std::fs::remove_dir_all(&work);
     assert!(
         !work.exists(),

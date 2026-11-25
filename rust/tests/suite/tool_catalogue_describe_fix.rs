@@ -1,42 +1,33 @@
-//! §02-services#3-tool-catalogue-rewrite-directive-b — 3.2 Describe and 3.3 Fix.
-//!
-//! Two jobs whose tools exist to stop the prototype's habit of throwing away good work over one bad
-//! row: describe dropped an event line without a word when its offset drifted, and fix discarded a
-//! whole block of 25 lines when one came back with a changed time. Both are asserted here as
-//! behaviour, not as prose about behaviour.
+//! §02-services §3 directive B, 3.2 Describe and 3.3 Fix: one bad row is refused alone rather than dropped
+//! silently or costing the whole block.
 
 use naivepost::tools::describe::{Batch, MissingReason, Spoken};
 use naivepost::tools::fix::{Block, Line};
 
-/// Four frames at one second apart, starting at 12 s into the session: the batch shape every test
-/// below shares.
+/// Four frames one second apart, from 12 s into the session.
 fn batch() -> Batch {
     Batch::new(12.0, 1.0, 4)
 }
 
-/// `record_event` names the frame it landed on and that frame's session second, replaces a second
-/// recording of the same frame, and refuses a frame outside the batch.
+/// Replaces a second recording of the same frame, and refuses a frame outside the batch.
 #[test]
 fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s2_record_event_names_the_frame() {
     let mut b = batch();
 
-    // 1-based as stamped: frame 3 of this batch is 14 s into the session, and that is what comes
-    // back rather than the index the model sent.
+    // 1-based: frame 3 is 14 s into the session, and the second comes back rather than the index.
     let body = b.record_event(3, "the slide changes", false);
     assert!(body.contains("\"frame\":3"), "{body}");
     assert!(body.contains("14"), "{body}");
     assert!(body.contains("the slide changes"), "{body}");
     assert!(body.contains("\"replaced\":false"), "{body}");
 
-    // A frame recorded twice replaces, and says so: a plain ok would leave the model believing its
-    // first words were still there.
+    // A plain ok would leave the model believing its first words were still there.
     let again = b.record_event(3, "the speaker stands up", false);
     assert!(again.contains("\"replaced\":true"), "{again}");
     assert_eq!(b.events().len(), 1);
     assert_eq!(b.events()[0].text, "the speaker stands up");
 
-    // Both ends of the range are refused, not clamped: a model that says frame 9 of 4 has lost the
-    // batch, and filing its words on the last frame invents an event at a second nobody described.
+    // Refused, not clamped: filing the words on the last frame would invent an event nobody described.
     for off in [0, 5, 9] {
         let body = b.record_event(off, "words", false);
         let parsed: serde_json::Value = serde_json::from_str(&body).expect("a refusal is JSON");
@@ -46,11 +37,9 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s2_record_event_names_th
     }
     assert_eq!(b.events().len(), 1, "a refused frame records nothing");
 
-    // `calm` travels with the event and is reported back.
     let body = b.record_event(2, "nothing changes", true);
     assert!(body.contains("\"calm\":true"), "{body}");
 
-    // Insertion order is what `events()` keeps; the log wants them by frame.
     let mut b = batch();
     b.record_event(4, "late", false);
     b.record_event(1, "early", false);
@@ -60,7 +49,6 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s2_record_event_names_th
     assert_eq!(sorted, vec![1, 4]);
 }
 
-/// `set_state` sets the running state; empty text clears it rather than leaving the old one.
 #[test]
 fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s2_an_empty_state_clears_it() {
     let mut b = batch();
@@ -68,28 +56,23 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s2_an_empty_state_clears
     assert!(body.contains("lecture hall"), "{body}");
     assert_eq!(b.state(), Some("a lecture hall, one speaker at a lectern"));
 
-    // The clear is the point: a state that outlives what it describes gets read forward through
-    // every later chunk and becomes the description of a scene nobody watched.
+    // A state that outlives what it describes is read forward through every later chunk.
     let body = b.set_state("");
     assert!(body.contains("\"cleared\":true"), "{body}");
     assert_eq!(b.state(), None);
 
-    // Whitespace and newlines are the same answer as nothing at all.
     b.set_state("still here");
     b.set_state("   \n  ");
     assert_eq!(b.state(), None);
 
-    // A state written over two lines is one state.
     b.set_state("lap 3 of 5,\nthe red car last");
     assert_eq!(b.state().unwrap(), "lap 3 of 5, the red car last");
 }
 
-/// `speech_around` returns every line spoken in the stretch, from every recording — not the brief's
-/// two-per-side extract.
 #[test]
 fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s2_speech_around_takes_every_source() {
     let b = batch();
-    // Two recordings, and one of them has six lines in range: a cap would silently drop four.
+    // One recording has six lines in range: a cap would silently drop four.
     let lines = vec![
         Spoken {
             source: "cam".into(),
@@ -131,10 +114,8 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s2_speech_around_takes_e
 
     let found = b.speech_around(12.0, 16.0, &lines);
     let texts: Vec<&str> = found.iter().map(|line| line.text.as_str()).collect();
-    // Overlap, not containment: a sentence that starts before the window and runs into it is still
-    // spoken there.
+    // Overlap, not containment.
     assert!(texts.contains(&"straddling the edge"), "{texts:?}");
-    // Every source, however many lines one of them has.
     assert_eq!(
         found.iter().filter(|l| l.source == "mic").count(),
         2,
@@ -145,27 +126,21 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s2_speech_around_takes_e
         1,
         "{texts:?}"
     );
-    // And nothing outside the stretch.
     assert!(!texts.contains(&"before the window"), "{texts:?}");
     assert!(!texts.contains(&"far away"), "{texts:?}");
     assert!(!texts.contains(&"after"), "{texts:?}");
 
-    // Reversed bounds ask the same question.
     assert_eq!(b.speech_around(16.0, 12.0, &lines).len(), found.len());
 }
 
-/// `finish` asks for the frames still without an event, and for the batch's first frame when it was
-/// left "same" with no history to be the same as.
 #[test]
 fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s2_finish_asks_for_the_gaps() {
-    // Frames 1..=4, only 2 answered.
     let mut b = batch();
     b.record_event(2, "a hand reaches off frame", false);
     let missing = b.finish();
     let frames: Vec<usize> = missing.iter().map(|m| m.frame).collect();
     assert_eq!(frames, vec![1, 3, 4]);
-    // The opening second is asked for as itself, not as an ordinary gap: with nothing before it,
-    // "same" would be a word pointing nowhere, which is why the prototype force-wrote a line there.
+    // The opening second is asked for as itself: with nothing before it, "same" points nowhere.
     assert_eq!(missing[0].reason, MissingReason::FirstFrameWithNoHistory);
     assert_eq!(missing[1].reason, MissingReason::NoEvent);
     assert_eq!(
@@ -173,7 +148,6 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s2_finish_asks_for_the_g
         "the missing frame is named by its session second"
     );
 
-    // A first frame answered with "same" and no history is the same problem: the model is asked.
     let mut b = batch();
     for frame in 2..=4 {
         b.record_event(frame, "moving on", false);
@@ -184,7 +158,6 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s2_finish_asks_for_the_g
     assert_eq!(missing[0].frame, 1);
     assert_eq!(missing[0].reason, MissingReason::FirstFrameWithNoHistory);
 
-    // With history behind it, "same" is a real answer and nothing more is asked.
     let mut b = batch().with_history();
     for frame in 1..=4 {
         let text = if frame == 1 { "same view" } else { "moving on" };
@@ -192,7 +165,6 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s2_finish_asks_for_the_g
     }
     assert!(b.finish().is_empty(), "{:?}", b.finish());
 
-    // Every frame answered with something said: nothing missing.
     let mut b = batch();
     for frame in 1..=4 {
         b.record_event(frame, "something happens", false);
@@ -200,7 +172,6 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s2_finish_asks_for_the_g
     assert!(b.finish().is_empty());
 }
 
-/// `fix_line` refuses a row it cannot place or cannot store; everything else in the block stands.
 #[test]
 fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_one_bad_row_is_one_refusal() {
     let mut block = Block::new(vec![
@@ -229,15 +200,13 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_one_bad_row_is_one_re
 
     let body = block.fix_line(2, "respelled two");
     assert!(body.contains("\"line\":2"), "{body}");
-    // A line no fix_line named keeps its ASR text — the whole point of the tool's shape.
+    // A line no fix_line named keeps its ASR text.
     let applied = block.apply();
     assert_eq!(applied[0].text, "asr one");
     assert_eq!(applied[1].text, "respelled two");
     assert_eq!(applied[2].text, "asr three");
 
-    // A number outside the block: refused, naming the range it should have picked from. The other
-    // two lines keep their fixes rather than being thrown away with it — this is where the prototype
-    // discarded all 25 rows of a block over one bad line.
+    // The other two lines keep their fixes rather than being thrown away with it.
     let body = block.fix_line(9, "somewhere else");
     let reason = serde_json::from_str::<serde_json::Value>(&body).unwrap()["error"]
         .as_str()
@@ -247,8 +216,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_one_bad_row_is_one_re
     assert!(reason.contains("1..=3"), "{reason}");
     assert_eq!(block.fixes().len(), 1);
 
-    // A tab is the field separator of transcript.txt: a respelling carrying one would arrive on disk
-    // as two rows. Said, not silently dropped.
+    // A tab is transcript.txt's field separator: it would arrive on disk as two rows.
     let body = block.fix_line(2, "two\tfields");
     let reason = serde_json::from_str::<serde_json::Value>(&body).unwrap()["error"]
         .as_str()
@@ -262,15 +230,12 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_one_bad_row_is_one_re
         "the refusal changed nothing"
     );
 
-    // Times and speakers are not arguments: `fix_line` takes a number and words, so there is no way
-    // to move a line in time or reassign it. Asserted by the signature above; asserted again here by
-    // what survives a fix.
+    // `fix_line` takes a number and words only, so a fix cannot move a line in time or reassign it.
     block.fix_line(1, "respelled one");
     let applied = block.apply();
     assert_eq!((applied[0].start, applied[0].end), (0.0, 2.0));
     assert_eq!(applied[0].speaker, "1");
 
-    // A second fix of the same line replaces it rather than adding a row.
     block.fix_line(1, "respelled again");
     assert_eq!(block.fixes().iter().filter(|(n, _)| *n == 1).count(), 1);
     assert_eq!(block.apply()[0].text, "respelled again");

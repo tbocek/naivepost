@@ -1,10 +1,5 @@
-//! §03-shell.md F0.9 Open a project — through the widget.
-//!
-//! The header bar's Open decides nothing: it asks for a folder and forwards the answer to
-//! [`naivepost::open_project`], so what these checks assert is that the button is there with §1's
-//! tooltip, that a press reaches the chooser without changing anything when nobody answers, and —
-//! through the same seam the chooser callback uses — that each outcome lands on the state the logic
-//! tests check (spec/00-principles.md §5).
+//! §03-shell.md F0.9 Open a project through the widget: Open asks for a folder and forwards the answer to
+//! [`naivepost::open_project`]; each outcome is driven through the chooser callback's seam.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -43,10 +38,8 @@ static RAN_DROP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 static RAN_OWNS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// A project folder holding `body` as its `naivepost.json`, with real files for `present`.
-/// A project folder written with `body` as its `naivepost.json`, plus real files for each of the
-/// `present` source names under `sources/`, and one frame file in each footage lane's counted folder
-/// (`prepare/inputs/frames/<lane>/`) so the `Inputs:` readout has a number to show.
+/// A project folder with `body` as its `naivepost.json`, real files for `present`, and one frame file per
+/// footage lane so the `Inputs:` readout has a number to show.
 fn project_folder(dir: &Path, body: &str, present: &[&str]) -> PathBuf {
     fs::create_dir_all(dir.join("sources")).unwrap();
     fs::write(dir.join(PROJECT_FILE), body).unwrap();
@@ -70,8 +63,7 @@ const TWO_SOURCES_ONE_GONE: &str = r#"{
   "language": "de"
 }"#;
 
-/// S1: the button exists, carries §1's tooltip, and sits between New and Save — read off the
-/// header's child order rather than off pixels.
+/// S1: the button exists with §1's tooltip, between New and Save in the header's child order.
 fn open_button_is_in_the_header(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -84,8 +76,7 @@ fn open_button_is_in_the_header(app: &adw::Application) {
         "badge 2 of §1's header bar, em dash included"
     );
 
-    // Only the header's own buttons: stop at the header bar, whose subtree holds New/Open/Save on
-    // the left and Rescan at the end. The run bar and page widgets are below it, not in it.
+    // Only the header's own buttons: the run bar and page widgets sit below it.
     let names = header_names(&window);
     let new_at = names.iter().position(|name| name == "new-button");
     let open_at = names.iter().position(|name| name == "open-button");
@@ -98,8 +89,7 @@ fn open_button_is_in_the_header(app: &adw::Application) {
     window.close();
 }
 
-/// The packed-left children of the window's header bar, by widget name. `adw::HeaderBar` nests its
-/// boxes (window handle → title box → buttons), so the tree is walked rather than one level read.
+/// The header bar's packed-left children by widget name (`adw::HeaderBar` nests its boxes, so walk the tree).
 fn header_names(window: &adw::ApplicationWindow) -> Vec<String> {
     let content = window.content().expect("the window has content");
     // build_window's top box: header, switcher, stack, run bar, log expander.
@@ -125,9 +115,7 @@ fn collect_button_names(widget: &gtk::Widget, out: &mut Vec<String>) {
     }
 }
 
-/// S1 through the button: the press opens the chooser, which nobody answers headless, so the
-/// session is untouched. The rules behind the answer live in `open_project`; what is asserted here
-/// is that the click got that far and changed nothing on its own.
+/// S1: the press opens the chooser, which nobody answers headless, so the session is untouched.
 fn a_press_nobody_answers_changes_nothing(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -150,8 +138,6 @@ fn a_press_nobody_answers_changes_nothing(app: &adw::Application) {
     window.close();
 }
 
-/// S2 through the window: a single-file project is refused by name, on the status line and in the
-/// log, and the session did not move.
 fn an_old_single_file_refuses_through_the_window(app: &adw::Application) {
     let root = temp_dir("s2");
     let file = root.join("old.json");
@@ -182,8 +168,6 @@ fn an_old_single_file_refuses_through_the_window(app: &adw::Application) {
     window.close();
 }
 
-/// S4 through the window: a folder that will not open takes the generic failure, never the
-/// single-file message, and again leaves the session alone.
 fn a_folder_that_will_not_open_refuses_through_the_window(app: &adw::Application) {
     let root = temp_dir("s4-bare");
     let bare = root.join("somewhere");
@@ -198,8 +182,7 @@ fn a_folder_that_will_not_open_refuses_through_the_window(app: &adw::Application
 
     assert!(!opened, "F0.9 S4: nothing opened");
     assert_eq!(ui::state(&window).status, CANNOT_OPEN);
-    // `window_logs()` is one thread-local shared by every window in this binary, so only the line
-    // this attempt added is looked at — earlier checks' refusals are still in there.
+    // `window_logs()` is shared by every window in this binary, so only this attempt's line is read.
     let mine = last_log();
     assert!(mine.starts_with("!!! "), "{mine}");
     assert!(mine.contains("no naivepost.json"), "{mine}");
@@ -211,14 +194,12 @@ fn a_folder_that_will_not_open_refuses_through_the_window(app: &adw::Application
     window.close();
 }
 
-/// The most recent line the window logged. Shared thread-local, so callers take the tail rather than
-/// scanning everything earlier checks put there.
+/// The most recent line the window logged (the log is shared, so callers take the tail).
 fn last_log() -> String {
     common::last_log().expect("something was logged")
 }
 
-/// S3 + S4 through the window: a valid project switches the session in place, drops the source
-/// whose file is gone with one line, and those lines are visible in the log area.
+/// S3 + S4: the session switches in place and the gone source's drop line shows in the log area.
 fn a_valid_project_switches_the_session(app: &adw::Application) {
     let root = temp_dir("s3-switch");
     let folder = project_folder(
@@ -256,13 +237,11 @@ fn a_valid_project_switches_the_session(app: &adw::Application) {
         "and the open itself is logged: {:?}",
         ui::window_logs()
     );
-    // The status line now says what happened, in the same shape as "new project — <base>".
     assert_eq!(
         ui::state(&window).status,
         "opened \u{2014} eth.naivepost",
         "the status line reports the open, not just the folder name"
     );
-    // The log expander is where those lines are drawn; opening a project keeps it open.
     assert!(
         ui::log_expander(&window)
             .expect("log expander")
@@ -283,12 +262,10 @@ fn f0_9_s1_to_s4_through_the_real_open_button() {
     );
 }
 
-/// S4's first two steps, on the same state the pages read: the tabs are re-greyed from the OPENED
-/// project, and the visible tab's `Inputs:` row counts the opened folder rather than the old session.
+/// S4: tabs re-greyed from the opened project, and the `Inputs:` row counts the opened folder.
 fn s4_refreshes_every_page_through_the_doors_a_tab_switch_uses(app: &adw::Application) {
     let root = temp_dir("s4-refresh");
-    // A project with footage, opened over a session that has none: Cut goes from greyed to live, which
-    // is something only a repaint can do, and the Inputs row changes wording entirely.
+    // Footage opened over a session with none: Cut goes from greyed to live, which only a repaint can do.
     let folder = project_folder(
         &root.join("fresh.naivepost"),
         TWO_SOURCES_ONE_GONE,
@@ -332,9 +309,8 @@ fn s4_refreshes_every_page_through_the_doors_a_tab_switch_uses(app: &adw::Applic
     window.close();
 }
 
-/// S4's third step, in its own `Once` round because `XDG_CONFIG_HOME` is process-wide and this check
-/// owns it. The pair has to be in the FILE: `open_project::remember` only fills a map, so a test that
-/// read the map would pass even with no conf write at all — which is the gap this round closed.
+/// S4's remember step, in its own `Once` round (`XDG_CONFIG_HOME` is process-wide): the pair must reach the
+/// file, since `open_project::remember` only fills a map.
 fn s4_the_opened_project_lands_in_the_conf_on_disk(app: &adw::Application) {
     let root = temp_dir("s4-conf");
     let config = root.join("config");
@@ -356,9 +332,7 @@ fn s4_the_opened_project_lands_in_the_conf_on_disk(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
-    // The conf already holds the project an earlier check in this round opened, because `XDG_CONFIG_HOME`
-    // is process-wide and every open writes through the same file. That is the point: a second open ADDS
-    // its own pair rather than replacing the first, so the numbering here is not PROJECT_1.
+    // An earlier check's open is already in the conf (process-wide XDG), so this pair is added, not PROJECT_1.
     let opened = ui::open_from(&window, &folder);
     // S4 builds the window again on the opened folder: the one to read is the new one.
     let window = ui::window::main_window();
@@ -381,8 +355,7 @@ fn s4_the_opened_project_lands_in_the_conf_on_disk(app: &adw::Application) {
 
     let conf = config.join("naivepost").join("llm.conf");
     let body = fs::read_to_string(&conf).expect("the open wrote llm.conf");
-    // The writer quotes every value (`settings::quote`), so the file holds `"‹path›"`, not a bare path.
-    // "This root" is the folder the app was launched from (F0.6 S2's key), never the opened folder.
+    // Values are quoted (`settings::quote`); "this root" is the launch folder (F0.6 S2's key), not the opened.
     let launch_root = std::env::current_dir().expect("the pinned working directory");
     assert!(
         body.contains(&format!("ROOT=\"{}\"", launch_root.display())),
@@ -392,7 +365,6 @@ fn s4_the_opened_project_lands_in_the_conf_on_disk(app: &adw::Application) {
         !body.contains(&format!("ROOT=\"{}\"", folder.display())),
         "the opened folder is not stored as its own root: {body}"
     );
-    // Another root's pair, seeded before the open, is still there: the open ADDS to the list.
     assert!(
         body.contains("ROOT=\"/somewhere/else\"")
             && body.contains("FILE=\"/somewhere/else/p.naivepost/naivepost.json\""),
@@ -404,9 +376,7 @@ fn s4_the_opened_project_lands_in_the_conf_on_disk(app: &adw::Application) {
     );
 }
 
-/// S3's dropped-source sentence through the button's own path. The literal is pinned as bytes and
-/// counted, not just searched for: `open_folder` logs every line the apply produced, so a second door
-/// saying the same thing (or the same line logged twice) must fail here rather than read as a detail.
+/// S3's drop sentence through the button's path, counted: a second door or a double log must fail.
 fn the_dropped_source_is_said_by_the_real_open(app: &adw::Application) {
     let root = temp_dir("s3-drop-wire");
     let folder = project_folder(
@@ -429,10 +399,8 @@ fn the_dropped_source_is_said_by_the_real_open(app: &adw::Application) {
         "only the source whose file is there survives"
     );
     let literal = "!!! project:sources/gone.mkv is not there any more -- dropped from the session";
-    // Counted over THIS press only: take the log from the `>>> opened ‹this folder›` line that ends
-    // it, since three earlier checks in this round open a project with the same missing file and the
-    // sink is shared process-wide. The drop line comes BEFORE that line (the repaint's ffprobe rows
-    // follow it), so the window starts one marker further back.
+    // Count over this press only: earlier checks open the same missing file into the shared sink, and the drop
+    // line comes before this press's `>>> opened` marker, so the window starts one marker further back.
     let logs = ui::window_logs();
     let end = logs
         .iter()
@@ -495,10 +463,8 @@ fn label_texts(node: &gtk::Widget, out: &mut Vec<String>) {
     }
 }
 
-/// S4's "refresh every page", as the person sees it: after an Open over a window showing another project,
-/// Prepare DRAWS the opened sources and the opened User Context, a click on Cut moves to Cut (the lock is
-/// asked of the opened project), and every step's folder is the opened one. The first port renamed the
-/// header and repainted the readouts, and left the old rows, the old context and the old lock question.
+/// S4's "refresh every page" as the person sees it: Prepare draws the opened sources and User Context, Cut's
+/// lock is asked of the opened project, and every step's folder is the opened one.
 fn s4_the_opened_project_owns_the_whole_window(app: &adw::Application) {
     let root = temp_dir("s4-owns");
     let folder = project_folder(
@@ -515,7 +481,6 @@ fn s4_the_opened_project_owns_the_whole_window(app: &adw::Application) {
     let window = ui::window::main_window();
     common::settle();
 
-    // Prepare's list draws the opened project's one source, by its file name.
     assert_eq!(
         ui::source_rows_refresh::drawn_rows(&window),
         1,
@@ -528,7 +493,6 @@ fn s4_the_opened_project_owns_the_whole_window(app: &adw::Application) {
         shown.iter().any(|text| text == "news.mkv"),
         "S4: the opened source is drawn: {shown:?}"
     );
-    // The User Context box shows the opened project's context.
     let bench = ui::find_source_widget(&window, "bench-text")
         .and_then(|w| w.downcast::<gtk::TextView>().ok())
         .expect("the bench's text box");
@@ -539,7 +503,6 @@ fn s4_the_opened_project_owns_the_whole_window(app: &adw::Application) {
         "A weekly news segment, read to camera.",
         "S4: the User Context is the opened project's"
     );
-    // Every step works on the opened folder.
     assert_eq!(
         naivepost::startup::open_dir(),
         folder,

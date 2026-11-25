@@ -1,6 +1,5 @@
-//! §03-shell#8-details-confirmed-against-the-code-verification-pass — subprocess
-//! logging: every command is logged before it runs, as a shell would take it, at
-//! the four-space indent, and a failure repeats it with the last 400 characters.
+//! §03-shell §8: every command is logged before it runs, as a shell would take it, at the four-space indent,
+//! and a failure repeats it with the last 400 characters.
 
 use naivepost::subprocess::{self, FAILURE_TAIL};
 
@@ -27,7 +26,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_subproces
         seen.push(line.to_string())
     });
 
-    // The line is there even though the command never succeeded.
     assert_eq!(seen, vec!["    /bin/sh -c 'exit 3'".to_string()]);
     assert!(result.is_err());
 }

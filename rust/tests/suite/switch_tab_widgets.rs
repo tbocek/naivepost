@@ -1,13 +1,5 @@
-//! §03-shell.md F0.1 Switch tab — through the widgets.
-//!
-//! `tests/suite/switch_tab.rs` proves the rules on [`naivepost::shell`] with no window built. This one
-//! proves the wire: a real click on the tab row's button moves the page, paints the `Inputs:` /
-//! `Outputs:` readouts (§1 badges 14 and 15), syncs the header ⓘ (badge 6) to `Shell::help_page`,
-//! bounces a locked tab back to Prepare with the lock reason on the status line, and lets S5's
-//! refreshes re-read the disk on arrival rather than remembering what the build saw.
-//!
-//! Every assertion reads back what the UI itself shows (`ui::state`, the label texts, the tooltips),
-//! never a private flag — spec/00-principles.md §5.
+//! §03-shell F0.1 Switch tab through the widgets: a real click moves the page, paints the readouts and ⓘ,
+//! bounces a locked tab, and re-reads the disk on arrival. Assertions read what the UI shows (§00 §5).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,11 +15,7 @@ use naivepost::shell::{self, Page};
 use naivepost::startup;
 use naivepost::ui;
 
-/// The scratch root this window works in.
-///
-/// The switch resolves its folder as `startup::session_dir(std::env::current_dir())`, so the test
-/// moves into a temp dir first: that makes `rust/session.naivepost` land here instead of in the
-/// repo, and it is removed again at the end of the check.
+/// A temp dir the test moves into, so `startup::session_dir(current_dir())` lands here and not in the repo.
 fn scratch_root() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("naivepost-f01-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -36,15 +24,13 @@ fn scratch_root() -> PathBuf {
     dir
 }
 
-/// The session project's tree, after `naivepost.json` is in place — the file that decides whether
-/// the window can see a folder at all.
+/// After `naivepost.json` is in place: the file decides whether the window can see a folder at all.
 fn session_tree(project: &Project) -> Tree {
     let sess = startup::session_dir(&std::env::current_dir().unwrap());
     project::save(project, &sess).expect("session project saved");
     Tree::new(&sess).expect("session.naivepost is a project folder")
 }
 
-/// One source, tagged or not — the whole difference between an unlocked Cut and a bounced one.
 fn one_source(footage: bool) -> Vec<Source> {
     vec![Source {
         path: "project:sources/lecture.mkv".into(),
@@ -59,7 +45,6 @@ fn one_source(footage: bool) -> Vec<Source> {
     }]
 }
 
-/// A cut of one clip, five seconds in and twelve out.
 fn cut_with(s: f64, e: f64) -> cut::Cut {
     cut::Cut {
         segs: vec![Seg {
@@ -71,7 +56,6 @@ fn cut_with(s: f64, e: f64) -> cut::Cut {
     }
 }
 
-/// A narration of one line over the given bounds.
 fn narration_with(s: f64, e: f64) -> narration::Narration {
     narration::Narration {
         entries: vec![Entry {
@@ -83,9 +67,7 @@ fn narration_with(s: f64, e: f64) -> narration::Narration {
     }
 }
 
-/// One running GTK application for this test binary — the same single-main-loop arrangement
-/// `tests/suite/rescan_widgets.rs` uses. The check records that it ran, so one that never happened is a
-/// failure rather than a quiet pass.
+/// One GTK application for this binary; the check records that it ran, so a skipped one fails.
 fn window_round() {
     common::one_app_round(|app| {
         check_switch(app);
@@ -99,7 +81,6 @@ static RAN: AtomicBool = AtomicBool::new(false);
 static RAN_LIVE: AtomicBool = AtomicBool::new(false);
 static OK: AtomicBool = AtomicBool::new(false);
 
-/// Click a tab the way the toolkit does, and say which one if it is not there.
 fn click_tab(window: &adw::ApplicationWindow, page: Page) {
     ui::tab_button(window, page)
         .unwrap_or_else(|| panic!("the tab row has no {} button", page.label()))
@@ -127,11 +108,9 @@ fn info_tip() -> String {
         .unwrap_or_default()
 }
 
-/// S1 + S4 + S5 on a project that has footage, then S2 on one that has none.
 fn check_switch(app: &adw::Application) {
     let dir = scratch_root();
 
-    // ---- the working project: one footage source, one clip, one line ----
     let project = Project {
         sources: one_source(true),
         ..Default::default()
@@ -155,8 +134,7 @@ fn check_switch(app: &adw::Application) {
     OK.store(true, Ordering::SeqCst);
 }
 
-/// §1's tab row: every page carries the icon `Page::icon` names. A page added without one shows
-/// libadwaita's "image-missing" glyph in its tab.
+/// A page added without one shows libadwaita's "image-missing" glyph in its tab.
 fn f0_1_s1_every_tab_shows_its_icon(window: &adw::ApplicationWindow) {
     fn stack_in(widget: &gtk::Widget) -> Option<adw::ViewStack> {
         if let Some(stack) = widget.downcast_ref::<adw::ViewStack>() {
@@ -185,7 +163,6 @@ fn f0_1_s1_every_tab_shows_its_icon(window: &adw::ApplicationWindow) {
     }
 }
 
-/// S1: the click lands where it was aimed.
 fn f0_1_s1_click_a_tab_button_shows_it(window: &adw::ApplicationWindow) {
     click_tab(window, Page::Produce);
     assert_eq!(
@@ -196,7 +173,6 @@ fn f0_1_s1_click_a_tab_button_shows_it(window: &adw::ApplicationWindow) {
     );
 }
 
-/// S4: both readouts are drawn, and they say something different per page.
 fn f0_1_s4_readouts_shown_with_the_page(window: &adw::ApplicationWindow) {
     let produce_inputs = inputs_text(window);
     let produce_outputs = outputs_text(window);
@@ -218,7 +194,6 @@ fn f0_1_s4_readouts_shown_with_the_page(window: &adw::ApplicationWindow) {
     );
 }
 
-/// S4: ⓘ follows the page shown, not the page clicked-and-refused later on.
 fn f0_1_s4_info_syncs_to_the_page(window: &adw::ApplicationWindow) {
     click_tab(window, Page::Narrate);
     let tip = info_tip();
@@ -233,14 +208,8 @@ fn f0_1_s4_info_syncs_to_the_page(window: &adw::ApplicationWindow) {
     );
 }
 
-/// S5: arriving at Produce re-reads the folder, so a file written after the window was built shows
-/// up without rebuilding anything.
-///
-/// The count is what proves the re-read. `publish::save` lands its JSON in the project's `publish/`
-/// folder (§1 keeps the legacy spelling readable for ever), which is not what Produce's Outputs row
-/// counts — that row counts `produce/`, per `Shell::output_dir`. So the file added here goes where
-/// that count looks, and it is added AFTER the window exists: a row remembered from build time would
-/// still say 0.
+/// S5: Produce's Outputs row counts `produce/` (`Shell::output_dir`), so the file goes there after the window
+/// exists: a row remembered from build time would still say 0.
 fn f0_1_s5_produce_refreshes_the_publish_panel(window: &adw::ApplicationWindow, tree: &Tree) {
     click_tab(window, Page::Produce);
     let before = outputs_text(window);
@@ -258,19 +227,11 @@ fn f0_1_s5_produce_refreshes_the_publish_panel(window: &adw::ApplicationWindow, 
     );
 }
 
-/// S5: Narrate refits its lines to the cut, and S3's flush writes them back.
-///
-/// Two separate things are checked here, and the entry is deliberately one the refit has no reason to
-/// move: this file pins F0.1's own rule, that a switch over an untouched narration costs no file and the
-/// write-back belongs to a write the USER owes (S3: "leaving the tab writes what is half-typed even a
-/// beat early"). §F4.7 gives a refit that actually moved a line a write of its own the moment the tab is
-/// entered — the app did that work, so it is written without waiting for anybody to type — and that rule
-/// lives in `tests/suite/narrate_edit_wire_widgets.rs`'s refit block, which arrives at Narrate in a window of
-/// its own instead of visiting it for the last time in this one.
+/// S5 + S3: a switch over an untouched narration writes no file; the write-back belongs to a write the user owes.
+/// A refit that moved a line writes at once (§F4.7), proven in `narrate_edit_wire_widgets.rs`.
 fn f0_1_s5_narrate_refits_its_lines(app: &adw::Application, dir: &Path) {
     let _ = dir;
-    // A line already on its clip's own bounds: the refit sweep runs and finds nothing to move, so the
-    // status line says the sweep happened and the file is left alone until something is owed.
+    // A line already on its clip's bounds: the refit finds nothing to move, and the file is left alone.
     let project = Project {
         sources: one_source(true),
         ..Default::default()
@@ -290,7 +251,6 @@ fn f0_1_s5_narrate_refits_its_lines(app: &adw::Application, dir: &Path) {
         ui::state(&window).status
     );
 
-    // Nothing was owed and nothing moved, so nothing was written: the file still holds the same bounds.
     let untouched = narration::load(&tree).expect("narration parses");
     assert_eq!(
         (untouched.entries[0].s, untouched.entries[0].e),
@@ -298,8 +258,7 @@ fn f0_1_s5_narrate_refits_its_lines(app: &adw::Application, dir: &Path) {
         "a switch with no pending write must not touch the file"
     );
 
-    // Now owe one — the state a half-typed line leaves behind — and leave the tab again. The seam
-    // resolves "this window" as the newest shell built, so this check must be the last window made.
+    // Owe one and leave the tab again. "This window" is the newest shell built, so this must be the last made.
     ui::mark_narration_owed();
     click_tab(&window, Page::Prepare);
 
@@ -312,7 +271,6 @@ fn f0_1_s5_narrate_refits_its_lines(app: &adw::Application, dir: &Path) {
     );
 }
 
-/// S2: a locked tab bounces, keeps the page on Prepare, and says why.
 fn f0_1_s2_locked_cut_bounces_the_click(app: &adw::Application, dir: &Path) {
     let _ = dir;
     let project = Project {
@@ -343,12 +301,6 @@ fn f0_1_s2_locked_cut_bounces_the_click(app: &adw::Application, dir: &Path) {
     );
 }
 
-// S3's write-back is asserted through this window too, in `f0_1_s5_narrate_refits_its_lines`: the
-// window holds its narration (`HELD_NARRATION` in src/ui/window.rs), so the refit S5 makes on
-// arrival survives to the switch that leaves, and the owed flush writes it to disk. What still comes
-// from the seam rather than from the page is the *mark*: F4.7 gives Narrate its text view, and typing
-// there will call `ui::mark_narration_owed` the way this test does.
-
 #[test]
 fn f0_1_switch_tab_through_the_widgets() {
     window_round();
@@ -356,10 +308,7 @@ fn f0_1_switch_tab_through_the_widgets() {
     assert!(OK.load(Ordering::SeqCst), "the check never finished");
 }
 
-/// S1/S2 against the session as it is NOW: a window built on a project with no footage, then given a
-/// footage source the way "Add source files…" gives one (into the live session), lets Cut open. The
-/// handler used to ask the copy the window was built with, which still had no footage, so Cut bounced
-/// with its lock reason for as long as the window lived.
+/// S1/S2 against the live session: a footage source added after the build lets Cut open.
 fn check_the_lock_is_asked_of_the_live_session(app: &adw::Application) {
     let window = ui::build_window(app, &Project::default(), "Prepare");
     window.present();

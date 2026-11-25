@@ -1,7 +1,5 @@
-//! §08-produce#1-screen on a project that already states its encoder settings and its upload text: the page
-//! opens on them, a changed setting is kept in the project (§01 §3's `produce`), and the next project opened does
-//! not inherit them. The first port filled the page only from tests and the snapshot bench: a live page showed the
-//! defaults, rendered with them, and carried one project's title into the next.
+//! §08-produce#1-screen: the page opens on the project's encoder settings and upload text, a change is kept in the
+//! project (§01 §3's `produce`), and the next project opened does not inherit them.
 
 use std::path::{Path, PathBuf};
 
@@ -59,7 +57,6 @@ fn sec_08_produce_1_screen_the_page_opens_on_the_projects_settings_and_keeps_a_c
         );
         assert_eq!(state.instruction, "the speaker smiling");
 
-        // A change is kept in the project, every row of it: the render reads what the page shows.
         ui::produce_page::set_setting(&window, "Preset", "fast");
         let kept = naivepost::project::load(&first).expect("reloads");
         assert_eq!(

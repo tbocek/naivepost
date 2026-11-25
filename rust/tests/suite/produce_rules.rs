@@ -1,14 +1,4 @@
-//! §08-produce#5-rules — `spec/08-produce.md` §5, checked against the modules that hold each rule.
-//!
-//! §5 is four bullets rather than a set of steps, so one test per bullet (plus a second where a bullet holds
-//! rules that can break apart on their own). Most of what it states was implemented by the flows around it —
-//! F5.2's encode and join, F5.4's cues, F5.3's stamp, F5.5's tag — so these tests mostly pin *that* the rule
-//! still holds when everything around it changes: the frame box on every clip, the format tail on every
-//! branch, `-ss` before `-i`, `-t` after every input, whole milliseconds in `adelay`, append-only input slots.
-//!
-//! Ids used: `P.eng.minClipSeconds` (0.5, the single clip floor), `P.policy.gameVolume` (0.22, the bed whose
-//! `volume=` and `adelay=` sit in the audio chain). Tools: `tool:ffmpeg.encode` — every command line here is
-//! what that tool is sent.
+//! §08-produce#5-rules: one test per §5 bullet (two where a bullet holds rules that break apart on their own).
 
 use std::collections::BTreeMap;
 
@@ -51,12 +41,9 @@ fn clip_with_line(at: f64) -> render::Clip {
     }
 }
 
-// ---- bullet 1: the join is a stream copy -------------------------------------------------
-
 #[test]
 fn sec_08_produce_5_rules_s1_every_clip_comes_out_at_one_size_and_layout() {
-    // tool:ffmpeg.encode joins the clips with `-c copy`, so nothing may differ between them: not the frame
-    // size, not the sample rate, not the channel layout, not whether a limiter ran.
+    // The join is `-c copy`, so nothing may differ between clips: frame size, sample rate, layout, limiter.
     let clip = render::Clip {
         no: 1,
         seg_s: 0.0,
@@ -78,7 +65,6 @@ fn sec_08_produce_5_rules_s1_every_clip_comes_out_at_one_size_and_layout() {
         );
     }
 
-    // Every branch ends at 48 kHz in a named layout — mono when the row says so, stereo otherwise.
     for (mono, layout) in [(false, "stereo"), (true, "mono")] {
         let sound = crate::common::audio_graph(&clip, &Produce { mono, ..settings() });
         assert!(
@@ -87,7 +73,6 @@ fn sec_08_produce_5_rules_s1_every_clip_comes_out_at_one_size_and_layout() {
             )),
             "{sound}"
         );
-        // And the ceiling rides on every clip, not only on the ones that needed it.
         assert!(sound.contains(render::LIMITER), "{sound}");
     }
 }
@@ -100,7 +85,7 @@ fn sec_08_produce_5_rules_s1_seek_on_input_and_length_on_output() {
         ("sound", Some("media/talk.m4a")),
     ];
 
-    // -ss before -i: the seek happens on input, so a clip 40 minutes in does not decode 40 minutes first.
+    // -ss before -i: seek on input, so a clip 40 minutes in does not decode 40 minutes first.
     let seeked = render::Clip {
         no: 1,
         seg_s: 2400.5,
@@ -125,8 +110,7 @@ fn sec_08_produce_5_rules_s1_seek_on_input_and_length_on_output() {
         "2400.500",
         "the same three decimals as every other time"
     );
-    // And footage is read for as long as the clip takes of it, on the input beside the seek: without it a plain
-    // 1x clip ran on to the end of its recording (the first rewrite's every footage clip).
+    // Footage is read for as long as the clip takes of it, else a 1x clip runs on to the end of its recording.
     let length = argv
         .iter()
         .position(|a| a == "-t")
@@ -160,7 +144,7 @@ fn sec_08_produce_5_rules_s1_seek_on_input_and_length_on_output() {
     assert_eq!(argv[t + 1], "6.500");
     assert_eq!(argv.last().unwrap(), &out.display().to_string(), "{argv:?}");
 
-    // An insert too — its asset's own length is not the cut's answer.
+    // An insert too: its asset's own length is not the cut's answer.
     let inserted = render::Clip {
         no: 2,
         seg_s: 0.0,
@@ -183,8 +167,7 @@ fn sec_08_produce_5_rules_s1_seek_on_input_and_length_on_output() {
 
 #[test]
 fn sec_08_produce_5_rules_s1_which_clips_are_trimmed() {
-    // §5 names four kinds: inserts, sounds, freezes, rated clips. The first two carry an asset in `source`;
-    // a freeze reaches the planner at rate 0 with its still length in on_screen; a rated clip differs from 1.
+    // §5's four kinds: inserts and sounds carry an asset in `source`, a freeze has rate 0, a rated clip not 1.
     let base = render::Clip {
         no: 1,
         seg_s: 0.0,
@@ -223,7 +206,7 @@ fn sec_08_produce_5_rules_s1_which_clips_are_trimmed() {
     };
     assert_eq!(render::output_limit(&rated).as_deref(), Some("4.000"));
 
-    // And the trim is not applied to footage merely because it starts partway in: -ss already answers that.
+    // Footage starting partway in is not trimmed: -ss already answers that.
     let seeked = render::Clip {
         seg_s: 90.0,
         ..base
@@ -233,15 +216,13 @@ fn sec_08_produce_5_rules_s1_which_clips_are_trimmed() {
 
 #[test]
 fn sec_08_produce_5_rules_s1_delays_in_whole_milliseconds_and_inputs_append_only() {
-    // P.policy.gameVolume rides with these two: the bed's `volume=0.22` and the line's `adelay` are the same
-    // filter pair, and a fractional millisecond would make ffmpeg parse what we meant as an expression.
+    // A fractional millisecond in `adelay` would make ffmpeg parse it as an expression.
     let clip = clip_with_line(0.3456);
     let chain = render::voice_chain(&clip.lines[0], &settings()).join(",");
     let delay = chain
         .split(',')
         .find(|filter| filter.starts_with("adelay="))
         .unwrap_or_else(|| panic!("no adelay in {chain}"));
-    // `adelay=346ms|346ms` — the unit is spelled once per channel, after the whole number.
     let value = delay.trim_start_matches("adelay=");
     for part in value.split('|') {
         let number = part
@@ -258,8 +239,7 @@ fn sec_08_produce_5_rules_s1_delays_in_whole_milliseconds_and_inputs_append_only
     let bed = crate::common::audio_graph(&voiced, &settings());
     assert!(bed.contains("volume=0.22"), "{bed}");
 
-    // Input indices append-only: one -i per pair, in the order given, and the `anullsrc` branch takes a slot
-    // like any other input — otherwise a later filter's `[N:a]` would point at its neighbour's audio.
+    // `anullsrc` takes an input slot like any other, else a later `[N:a]` points at its neighbour's audio.
     let clip = render::Clip {
         no: 1,
         seg_s: 0.0,
@@ -299,13 +279,12 @@ fn sec_08_produce_5_rules_s1_delays_in_whole_milliseconds_and_inputs_append_only
 
 #[test]
 fn sec_08_produce_5_rules_s1_the_clip_floor_and_the_log_it_owes() {
-    // P.eng.minClipSeconds: 0.5 s is the single clip floor, and a dropped clip is always logged — never a
-    // video that is quietly shorter than the cut.
+    // P.eng.minClipSeconds: 0.5 s is the single clip floor, and a dropped clip is always logged.
     let mut short = seg(0.0, 0.4);
     short.rate = 1.0;
     let mut gone = seg(1.0, 11.0);
     gone.ins = "media/gone.mp4".to_string();
-    // An insert's length is its asset's own `dur`, not the segment's span — that is what a spliced clip means.
+    // An insert's length is its asset's own `dur`, not the segment's span.
     gone.dur = 10.0;
     let fine = seg(20.0, 30.0);
 
@@ -319,15 +298,12 @@ fn sec_08_produce_5_rules_s1_the_clip_floor_and_the_log_it_owes() {
         true,
         render::unknown_footage,
     );
-    // A missing insert is skipped — dropped from the video — while the too-short clip is dropped by the
-    // floor. Both leave the list; each still logs its own number so the log matches the cut's numbering.
     assert_eq!(
         clips.iter().map(|clip| clip.no).collect::<Vec<usize>>(),
         [3],
         "{clips:?}"
     );
     assert_eq!(logs.len(), 2, "{logs:?}");
-    // Each names its own clip number, so a person can find it in the cut.
     assert!(logs[0].contains("clip 1"), "{}", logs[0]);
     assert!(logs[1].contains("clip 2"), "{}", logs[1]);
     assert_eq!(logs[0], render::too_short_log(1, 0.0, 0.4, 0));
@@ -359,8 +335,6 @@ fn sec_08_produce_5_rules_s1_the_clip_floor_and_the_log_it_owes() {
     assert!(logs.is_empty(), "{logs:?}");
 }
 
-// ---- bullet 2: cues and sidecars ---------------------------------------------------------
-
 fn line(text: &str) -> Entry {
     Entry {
         s: 1.0,
@@ -380,8 +354,7 @@ fn word(text: &str, s: f64, e: f64) -> subs::Word {
 
 #[test]
 fn sec_08_produce_5_rules_s2_cues_are_built_whatever_the_subtitle_mode_is() {
-    // `subs::cues` takes no mode at all — that is how the rule holds: the cue list is built once and the mode
-    // only decides where it goes (burned in, a track, or the sidecar beside the video). Three modes, one call.
+    // `subs::cues` takes no mode: the cue list is built once and the mode only decides where it goes.
     for mode in [Subtitles::BurnedIn, Subtitles::TrackInFile, Subtitles::None] {
         let lines = vec![line("what was said")];
         let built = subs::cues(subs::Source::Footage, &lines, &[], 1.0);
@@ -389,14 +362,11 @@ fn sec_08_produce_5_rules_s2_cues_are_built_whatever_the_subtitle_mode_is() {
         assert_eq!(built[0].text, "what was said", "{mode:?}");
     }
 
-    // Never an empty cue: a line that says nothing contributes nothing rather than a blank caption.
     let blank = vec![line("   ")];
     assert!(subs::cues(subs::Source::Footage, &blank, &[], 1.0).is_empty());
-    // With no lines, footage captions its own speech and an insert or freeze does not.
     let spoken = subs::cues(subs::Source::Footage, &[], &[word("hello", 0.2, 0.9)], 1.0);
     assert_eq!(spoken.len(), 1);
     assert!(subs::cues(subs::Source::Insert, &[], &[word("ding", 0.2, 0.9)], 1.0).is_empty());
-    // And no cues at all is the one case §5 gives a log line for.
     assert_eq!(
         render::no_subtitle_cue_log(),
         "!!! nothing to put in a subtitle: no narration, and no speech in the clips"
@@ -405,7 +375,7 @@ fn sec_08_produce_5_rules_s2_cues_are_built_whatever_the_subtitle_mode_is() {
 
 #[test]
 fn sec_08_produce_5_rules_s2_sidecars_are_deleted_by_name_and_gaps_stay_in_the_original() {
-    // Stale ones deleted first, by exact name — never a pattern that would take another video's file.
+    // Stale sidecars go by exact name, never a pattern that would take another video's file.
     let stale = render::stale_sidecars("final", &["de"]);
     assert_eq!(
         stale,
@@ -419,8 +389,7 @@ fn sec_08_produce_5_rules_s2_sidecars_are_deleted_by_name_and_gaps_stay_in_the_o
         ["final.srt".to_string(), "final.vtt".to_string()]
     );
 
-    // Translations are read back by number; a gap is left in the original with a warning naming it, and the
-    // track still ships. `subs::merge` owns that rule — this pins that one missing line is not a lost track.
+    // One missing translated line is left in the original; the track still ships.
     let original = vec![(1usize, "one".to_string()), (2, "two".to_string())];
     let mut got = BTreeMap::new();
     got.insert(1, "eins".to_string());
@@ -437,13 +406,12 @@ fn sec_08_produce_5_rules_s2_sidecars_are_deleted_by_name_and_gaps_stay_in_the_o
         "a track is never dropped for one bad line"
     );
 
-    // The session's own language is never translated into itself.
     assert_eq!(
         subs::track_languages("en", &["en".to_string(), "de".to_string()]),
         ["de".to_string()]
     );
 
-    // webm carries no subtitle track whatever the tick says; mp4 and mkv keep theirs.
+    // webm carries no subtitle track whatever the tick says.
     let (_, webm) =
         screen::apply_container_rules(Container::Webm, Codec::Vp9, Subtitles::TrackInFile);
     assert_eq!(webm, Subtitles::None);
@@ -454,8 +422,6 @@ fn sec_08_produce_5_rules_s2_sidecars_are_deleted_by_name_and_gaps_stay_in_the_o
         assert_eq!(codec, Codec::H264, "{container:?} keeps its codec");
     }
 }
-
-// ---- bullet 3: the expensive work runs once ----------------------------------------------
 
 /// A project folder on disk, so `publish.json` and `final.stamp` can be real files.
 fn tree_in(dir: &std::path::Path) -> Tree {
@@ -469,7 +435,7 @@ fn sec_08_produce_5_rules_s3_a_run_leaves_an_up_to_date_video_alone() {
     let _ = std::fs::remove_dir_all(&dir);
     let tree = tree_in(&dir.join("p.naivepost"));
 
-    // F5.3's hash decides it, and the answer is a pair of numbers: nothing changed means ▶ encodes nothing.
+    // F5.3's hash decides it: nothing changed means ▶ encodes nothing.
     let settings = Produce::default();
     let input = stamp::Input {
         settings: &settings,
@@ -493,7 +459,6 @@ fn sec_08_produce_5_rules_s3_a_run_leaves_an_up_to_date_video_alone() {
     stamp::write_stamp(&tree, &current).expect("stamp");
     assert!(stamp::skip_encode(Some(&current), &current), "{current}");
 
-    // A change to anything the render reads asks for the encode again: a codec is one keystroke on §A.
     let retuned = Produce {
         codec: project::Codec::Vp9,
         ..Produce::default()
@@ -509,8 +474,7 @@ fn sec_08_produce_5_rules_s3_a_run_leaves_an_up_to_date_video_alone() {
     assert_ne!(next, current);
     assert!(!stamp::skip_encode(Some(&current), &next));
 
-    // And a stamp is written only when an encode actually ran and did not fail: writing one on a failure would
-    // let the next ▶ skip work that was never done.
+    // A stamp only after an encode that ran and did not fail, else the next ▶ skips work never done.
     assert!(render::stamp_written(true, false));
     assert!(
         !render::stamp_written(false, false),
@@ -525,8 +489,6 @@ fn sec_08_produce_5_rules_s3_a_run_leaves_an_up_to_date_video_alone() {
 
 #[test]
 fn sec_08_produce_5_rules_s3_the_thumbnail_keeps_its_own_stamp() {
-    // The thumbnail keeps its own stamp, which is why redrawing a picture never invalidates the encode: it is
-    // `publish/thumbnail.stamp`, not `final.stamp` beside the video.
     let dir = std::env::temp_dir().join(format!("np-rules-order-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let tree = tree_in(&dir.join("p.naivepost"));
@@ -540,5 +502,3 @@ fn sec_08_produce_5_rules_s3_the_thumbnail_keeps_its_own_stamp() {
     assert_eq!(tree.thumbnail_stamp().parent().unwrap(), tree.publish_dir());
     let _ = std::fs::remove_dir_all(&dir);
 }
-
-// ---- bullet 4: nothing shared touches the same file --------------------------------------

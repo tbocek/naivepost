@@ -1,12 +1,5 @@
-//! §09-llm-and-tools#1-request-contract S4's streaming checks, shared: the loopback chat server that answers
-//! in `text/event-stream` framing, and the scenario root every socket check needs.
-//!
-//! Every live chat call now ASKS for a stream (`stream: true`, §4's "every call is streamed"), so the SSE half
-//! of §1's contract has to be met by a real socket rather than a string in a unit test. Each scenario lives in
-//! its OWN binary (the sibling files here are one-scenario-per-binary for a reason): [`fixture`] pins
-//! `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working directory, which are process-wide, and `cargo test` runs
-//! one binary's tests as parallel threads — two scenarios in one process would overwrite each other's settings
-//! and neither would dial the fake it was handed.
+//! §09-llm-and-tools#1-request-contract S4, shared: a loopback chat server answering in `text/event-stream`
+//! framing, and the scenario root (process-wide XDG dirs and cwd, so one scenario per binary).
 
 use std::path::PathBuf;
 
@@ -16,17 +9,8 @@ use naivepost::settings::{self, Conf};
 /// The model name the fake's settings carry, so a check can see the settings' model came back on the wire.
 pub const MODEL: &str = "stream-model";
 
-/// The answer the decorations check scripts: the EFFECTS document with TWO decorations, whose JSON is split
-/// across chunks so a reader that expects one whole body finds nothing.
-///
-/// Ordering matters and is the point of the shape: every content chunk arrives BEFORE the `finish_reason`
-/// chunk, because §1 says a `finish_reason` ends the reply — [`crate::llm_request::from_events`] stops reading
-/// there, and a tail that arrives after it did not arrive at all. Payloads are built with `serde_json`, so no
-/// backslash counting is involved.
-/// The streamed decoration answer, in the shape §3's answer on this item makes the ONLY answer: a round that
-/// calls `add_effect` rather than one that prints a `{"fx": […]}` document. The arguments ride in
-/// `delta.tool_calls` fragments split mid-JSON, so this still proves the stream reader reassembles a call whose
-/// arguments arrive in pieces — the point §09 S4 pins — and the answer that arrives is what `effects_ask` places.
+/// The decoration answer as `add_effect` calls whose arguments arrive in `delta.tool_calls` fragments split
+/// mid-JSON; every content chunk comes before `finish_reason`, which ends the reply (§1).
 pub fn effects_chunks() -> Vec<String> {
     let calls = serde_json::json!([
         {"index": 0, "id": "call_0", "function": {"name": "add_effect",
@@ -41,10 +25,8 @@ pub fn effects_chunks() -> Vec<String> {
     let piece = |from: usize, to: usize| {
         String::from_utf8_lossy(&bytes[from.min(bytes.len())..to.min(bytes.len())]).to_string()
     };
-    // Each fragment is one `delta.tool_calls` array, so the reader joins the arguments by INDEX across chunks.
-    // The three pieces below are slices of the array text, which means a fragment can open mid-object: the
-    // reader appends whatever `arguments` piece it is given, and only the LAST fragment of a call carries the
-    // name, so the pieces are sent one call at a time instead of cutting the array at a raw byte offset.
+    // The reader joins arguments by index and only a call's last fragment carries the name, so the pieces go
+    // one call at a time rather than cutting the array at a byte offset.
     let arg0 = "{\"clip\":1,\"kind\":\"zoom\",\"start\":1.0,\"end\":3.0}".to_string();
     let arg1 =
         "{\"clip\":2,\"kind\":\"volume\",\"start\":4.0,\"end\":6.0,\"gain\":0.5}".to_string();
@@ -80,7 +62,6 @@ pub fn effects_chunks() -> Vec<String> {
         ),
         format!("data: {}", frag(1, "", None, &arg1[n1..])),
         format!("data: {}", frag(2, "call_2", Some("finish"), "{}")),
-        // Why the stream ended, last: everything the answer holds has arrived by then.
         format!(
             "data: {}",
             serde_json::json!({"choices": [{"finish_reason": "tool_calls", "delta": {}}]})
@@ -103,15 +84,12 @@ pub fn truncated_chunks() -> Vec<String> {
     )]
 }
 
-/// What the fake saw from one request.
-/// A fake LLM answering every request with `chunks` as one event stream, no `Content-Length`: the body ends when
-/// the connection does, which is how a real streaming reply arrives.
+/// A fake LLM streaming `chunks` with no `Content-Length`: the body ends when the connection does.
 pub fn stream_llm(chunks: Vec<String>) -> Fake {
     Fake::start(vec![Reply::events(&chunks)])
 }
 
-/// The scenario root: settings, data folder, project and cwd all under one temp dir. Built once per binary,
-/// which is why every scenario is a binary of its own.
+/// Settings, data folder, project and cwd under one temp dir; built once per binary.
 pub fn fixture(tag: &str) -> (PathBuf, naivepost::layout::Tree) {
     let root = std::env::temp_dir().join(format!("naivepost-p9s1-{tag}"));
     let _ = std::fs::remove_dir_all(&root);
@@ -132,8 +110,7 @@ pub fn fixture(tag: &str) -> (PathBuf, naivepost::layout::Tree) {
     (root, tree)
 }
 
-/// The seam the program itself uses: the leg re-reads settings per ask, so writing the address there is what
-/// makes the next call dial the fake.
+/// The leg re-reads settings per ask, so writing the address here makes the next call dial the fake.
 pub fn point_at(url: &str) {
     let paths = settings::from_environment().expect("settings folder");
     let mut conf = settings::read(&paths).expect("settings read back");
@@ -142,7 +119,6 @@ pub fn point_at(url: &str) {
     settings::save(&paths, &conf).expect("address written");
 }
 
-/// The settings every `ask_at` door takes, read through the same path the program reads.
 pub fn conf() -> Conf {
     settings::read(&settings::from_environment().expect("settings")).expect("conf")
 }
@@ -151,7 +127,7 @@ pub fn never_stops() -> impl Fn() -> bool {
     || false
 }
 
-/// The clips every door is asked about: two, long enough for §10's floor.
+/// Two clips, long enough for §10's floor.
 pub fn clips() -> Vec<(u32, f64, f64)> {
     vec![(1, 0.0, 20.0), (2, 20.0, 40.0)]
 }

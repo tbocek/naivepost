@@ -1,15 +1,5 @@
-// §10-parameters · P.eng.refLoudness — reference levelling ("I −16, TP −1.5, LRA 7"; prototype
-// `refLoud`, go/narrate_voice.go:208, rationale at go/narrate_voice.go:204-207). The voice
-// reference is levelled before the model ever hears it, because a clone is only as loud as its source:
-// a quietly spoken take, level-matched against already-loudnorm'd game audio, comes back as somebody
-// murmuring. Single-pass (dynamic) `loudnorm` is used because the takes come from different minutes of
-// the session rather than one continuous stretch, and the loudness range is kept tight because it is
-// one person talking, not a mixed program.
-//
-// What this file pins: the value and its single catalogue row; the three knobs read back out of the
-// constant itself; how far this target sits from the FINAL MIX's target and why in each dimension; that
-// the filter carries no rate work because the sibling constant pins the rate; and the neighbouring
-// controls in the render, told apart by home.
+//! §10 P.eng.refLoudness — the voice reference is levelled ("I −16, TP −1.5, LRA 7") before the model hears it,
+//! because a clone is only as loud as its source.
 
 use crate::common::params;
 use naivepost::narrate_data;
@@ -19,8 +9,7 @@ use naivepost::transcribe;
 use crate::common;
 use common::all_rows;
 
-/// A row by id from anywhere in the catalogue. `params::find` only searches `prepare()`, and this item
-/// lives on the Narrate page, so the lookup has to span all five lists.
+/// `params::find` only searches `prepare()`; this row lives on the Narrate page.
 fn row_for(id: &str) -> params::Param {
     all_rows()
         .into_iter()
@@ -28,7 +17,6 @@ fn row_for(id: &str) -> params::Param {
         .unwrap_or_else(|| panic!("{id} is not catalogued"))
 }
 
-/// The three numbers a `loudnorm` filter sets, keyed by the name ffmpeg uses.
 fn knobs(filter: &str) -> Vec<(String, f64)> {
     let tail = filter.split("loudnorm=").nth(1).unwrap_or_default();
     tail.split(':')
@@ -41,7 +29,6 @@ fn knobs(filter: &str) -> Vec<(String, f64)> {
         .collect()
 }
 
-/// One knob's value by name, panicking if the filter does not set it.
 fn knob(filter: &str, name: &str) -> f64 {
     knobs(filter)
         .into_iter()
@@ -50,11 +37,8 @@ fn knob(filter: &str, name: &str) -> f64 {
         .1
 }
 
-/// S1: `P.eng.refLoudness` = "I -16, TP -1.5, LRA 7", held by `narrate_data::REF_LOUDNESS`,
-/// catalogued once under the family §10 files it in.
 #[test]
 fn p_eng_refloudness_s1_the_target_is_i16_tp15_lra7_and_catalogued_once() {
-    // P.eng.refLoudness -- "reference levelling".
     assert_eq!(narrate_data::REF_LOUDNESS, "loudnorm=I=-16:TP=-1.5:LRA=7");
 
     let row = row_for("P.eng.refLoudness");
@@ -62,23 +46,19 @@ fn p_eng_refloudness_s1_the_target_is_i16_tp15_lra7_and_catalogued_once() {
         row.from, "narrate_data::REF_LOUDNESS",
         "a row must name the constant its rule reads (the prototype called it refLoud)"
     );
-    // ASCII hyphen-minus, matching how the existing P.eng.loudness row spells its target: the spelling
-    // is generated from the filter string, which ffmpeg needs in ASCII anyway. §10 prints a typographic
-    // minus, which is presentation only.
+    // ASCII hyphen-minus, as the filter needs; §10's typographic minus is presentation only.
     assert_eq!(row.spelled, "I -16, TP -1.5, LRA 7");
     assert!(
         !row.spelled.contains('\u{2212}'),
         "no unicode minus in a generated row"
     );
 
-    // §10 files it among the engineering constants, so the prefix answers to Eng.
     assert_eq!(
         params::family("P.eng.refLoudness"),
         params::Family::Eng,
         "§10 files it among the engineering constants"
     );
 
-    // And exactly one row for it across all five lists -- one row, one home.
     assert_eq!(
         all_rows()
             .iter()
@@ -89,11 +69,8 @@ fn p_eng_refloudness_s1_the_target_is_i16_tp15_lra7_and_catalogued_once() {
     );
 }
 
-/// S2: all three numbers read back out of the constant, and nothing else is being asked of the filter.
 #[test]
 fn p_eng_refloudness_s2_three_knobs_read_back_out_of_the_constant() {
-    // These are the only three knobs loudnorm is being asked to set for the reference: integrated
-    // loudness, true peak, and loudness range.
     let parsed = knobs(narrate_data::REF_LOUDNESS);
     assert_eq!(parsed.len(), 3, "exactly three pairs: {parsed:?}");
     assert_eq!(
@@ -112,13 +89,11 @@ fn p_eng_refloudness_s2_three_knobs_read_back_out_of_the_constant() {
         "loudness range"
     );
 
-    // The catalogue row says each of them, so a reader gets all three without opening the filter.
     let spelled = row_for("P.eng.refLoudness").spelled;
     assert!(spelled.contains("I -16"), "{spelled}");
     assert!(spelled.contains("TP -1.5"), "{spelled}");
     assert!(spelled.contains("LRA 7"), "{spelled}");
-    // And in the order the filter declares them, since the row is generated from the string rather than
-    // written by hand.
+    // In the filter's order: the row is generated from the string.
     assert_eq!(
         spelled,
         parsed
@@ -130,15 +105,13 @@ fn p_eng_refloudness_s2_three_knobs_read_back_out_of_the_constant() {
     );
 }
 
-/// S3: distinct from the FINAL MIX's target, and by an explained amount in each dimension.
 #[test]
 fn p_eng_refloudness_s3_two_decibels_quieter_than_the_mix_and_a_tighter_range() {
     let reference = narrate_data::REF_LOUDNESS;
     let mix = produce_render::LOUDNORM;
     assert_ne!(reference, mix, "two targets, two rules");
 
-    // 2 dB quieter than the final mix. Levelling the reference below the delivery target leaves the mix
-    // headroom to bring the narration up without leaning on the limiter.
+    // 2 dB under the mix leaves it headroom to bring the narration up without leaning on the limiter.
     assert_eq!(knob(reference, "I"), -16.0);
     assert_eq!(knob(mix, "I"), -14.0);
     assert_eq!(
@@ -147,8 +120,7 @@ fn p_eng_refloudness_s3_two_decibels_quieter_than_the_mix_and_a_tighter_range() 
         "the reference sits exactly 2 dB under the mix's integrated target"
     );
 
-    // Same true-peak ceiling: both stay clear of digital full scale by the same margin, so neither
-    // clips however the material is later turned up.
+    // Same true-peak ceiling, so neither clips however the material is later turned up.
     assert_eq!(
         knob(reference, "TP"),
         knob(mix, "TP"),
@@ -156,8 +128,7 @@ fn p_eng_refloudness_s3_two_decibels_quieter_than_the_mix_and_a_tighter_range() 
     );
     assert_eq!(knob(reference, "TP"), -1.5);
 
-    // A range four units tighter. The reference is one steady voice being cloned, so a narrow LRA tells
-    // the model "one speaker" instead of a program with quiet passages and loud ones.
+    // Four units tighter: one steady voice tells the model "one speaker".
     assert_eq!(knob(reference, "LRA"), 7.0);
     assert_eq!(knob(mix, "LRA"), 11.0);
     assert_eq!(
@@ -166,8 +137,6 @@ fn p_eng_refloudness_s3_two_decibels_quieter_than_the_mix_and_a_tighter_range() 
         "the reference's range is 4 units tighter than the mix's"
     );
 
-    // Different homes in the catalogue: the mix's row reads the render's constant, this one the
-    // reference's.
     assert_eq!(row_for("P.eng.loudness").from, "produce_render::LOUDNORM");
     assert_eq!(
         row_for("P.eng.refLoudness").from,
@@ -180,12 +149,10 @@ fn p_eng_refloudness_s3_two_decibels_quieter_than_the_mix_and_a_tighter_range() 
     );
 }
 
-/// S4: the filter carries no rate work -- pinning the sample rate is the sibling constant's job.
 #[test]
 fn p_eng_refloudness_s4_no_rate_work_in_the_filter() {
-    // The mix's filter resamples first so loudnorm's two passes see a constant rate. The reference's
-    // does not: its rate is pinned separately, because loudnorm internally works at 192 kHz and writing
-    // the reference at that rate would earn the extensible WAV header the audio server refuses.
+    // The mix resamples first; the reference does not: loudnorm works at 192 kHz, and a WAV at that rate gets the
+    // extensible header the audio server refuses, so the rate is pinned separately.
     assert!(
         !narrate_data::REF_LOUDNESS.contains("aresample"),
         "the reference filter leaves the rate alone: {}",
@@ -197,14 +164,12 @@ fn p_eng_refloudness_s4_no_rate_work_in_the_filter() {
         produce_render::LOUDNORM
     );
 
-    // Which is exactly what REF_SAMPLE_RATE exists to settle.
     assert_eq!(narrate_data::REF_SAMPLE_RATE, "48000");
     assert!(
         narrate_data::REF_SAMPLE_RATE.parse::<f64>().unwrap() < 192_000.0,
         "pinned well under loudnorm's internal rate"
     );
 
-    // Both constants belong to the same module and are separate rows with separate ids.
     let rate_row = row_for("P.eng.refSampleRate");
     let loud_row = row_for("P.eng.refLoudness");
     assert!(
@@ -221,11 +186,9 @@ fn p_eng_refloudness_s4_no_rate_work_in_the_filter() {
     assert_ne!(rate_row.from, loud_row.from, "different constants");
 }
 
-/// S5: the neighbours. Other audio controls sit near this one; the ids and homes keep them apart.
 #[test]
 fn p_eng_refloudness_s5_neighbours_by_home_not_by_number() {
-    // The clip limiter is a hard ceiling, not a loudness target: it caps peaks rather than aiming at an
-    // integrated level, so it has none of the three knobs this rule sets.
+    // The clip limiter caps peaks rather than aiming at an integrated level: none of the three knobs.
     let limiter = row_for("P.eng.clipLimiter");
     assert_eq!(limiter.from, "produce_render::LIMITER");
     assert!(
@@ -260,7 +223,6 @@ fn p_eng_refloudness_s5_neighbours_by_home_not_by_number() {
         "the reference is written well above transcription quality"
     );
 
-    // The reference levelling row is not the final mix row, in either direction.
     assert_ne!(
         row_for("P.eng.refLoudness").id,
         row_for("P.eng.loudness").id,

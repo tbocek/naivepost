@@ -1,30 +1,11 @@
-//! §08-produce#5 Rules, bullet 2's cue half — driven by a press on the real ▶.
-//!
-//! `tests/suite/produce_rules.rs` and `tests/suite/produce_rules_translation.rs` pin the same rules over `plan`/`walk`
-//! with a hand-built `Materials`. This file is the wire: every folder below is written by a click on
-//! `play-button` through the page's own press path (`produce_page::press_produce_run` →
-//! `produce_snapshot::render_half` → `produce_exec::run_render`), and every assertion is read off the DISK
-//! that press wrote or off the program's own log lines. Nothing here hands the render a `Materials`.
-//!
-//! One press per PROCESS: `adw::Application::run` cannot be re-entered, and the spawner seam is thread-local.
-//! So each check is its own test BINARY, four targets compiled from the four sibling files named
-//! `sec_08_produce_5_rules_press_*.rs`, and the check each one runs is named by the `CASE` constant its own
-//! file sets before including this one.
-//!
-//! The subprocess legs are the program's own seams, never a test-only door: the spawner goes in through
-//! `produce_translate::set_spawn_for_test`, which `ui::produce_languages::spawn` consults for every command
-//! (the same seam `sec_08_produce_3_data.rs` and `produce_tag_page.rs` use). The translation leg keeps its
-//! real address, which points at no server, so a ticked language answers the way a down server answers.
-//! No ffmpeg, no live server, no sleeping.
-//!
-//! Included by `#[path]` into each test file that uses it (hence `#[allow(clippy::duplicate_mod)]` there): every
-//! copy keeps its own statics, so the one-fixture-per-scenario guard counts per file, also under one `cargo test`.
+//! §08-produce#5 Rules S2's cue half, pressed on the real ▶ and read off the disk and log the press wrote.
+//! Included by `#[path]` per case: one press per process, so each check is its own binary with its own statics.
 
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
-/// Which of §5's four press checks this binary runs: the including file sets it before `mod press;`.
+/// Set by the including file before `mod press;`.
 use super::CASE;
 
 use adw::prelude::*;
@@ -56,7 +37,7 @@ fn two_segs() -> Vec<naivepost::cut::Seg> {
     ]
 }
 
-/// The cut the press finds on disk (§08 reads the Cut page's saved cut when no live review cut stands).
+/// §08 reads the Cut page's saved cut when no live review cut stands.
 fn write_cut(tree: &Tree) {
     let cut = naivepost::cut::Cut {
         segs: two_segs(),
@@ -67,8 +48,7 @@ fn write_cut(tree: &Tree) {
     std::fs::write(tree.cut_json(), serde_json::to_string_pretty(&cut).unwrap()).unwrap();
 }
 
-/// The session's own speech, one word per clip. A press with NOTHING to say is the same session with this
-/// file absent: `word_list::load` answers `None`, which is what makes §5's refusal reachable.
+/// A press with nothing to say is the same session with this file absent (`word_list::load` answers `None`).
 fn write_words(tree: &Tree) {
     let one = |word: &str, start: f64| naivepost::word_list::Word {
         source: "/media/take.mp4".into(),
@@ -83,8 +63,7 @@ fn write_words(tree: &Tree) {
         .expect("word list saved");
 }
 
-/// The spawner the walk is handed through the program's own seam: each command's output file appears on disk,
-/// so the run's "did it land" checks pass as they do with a real encoder.
+/// Each command's output file appears on disk, so the run's "did it land" checks pass as with a real encoder.
 fn scripted_spawn() -> naivepost::produce_translate::SpawnSlot {
     std::sync::Arc::new(move |command: &naivepost::produce_exec::Command| {
         // `-o` names the output for the mux and the join; an encode's output is its last argument.
@@ -110,8 +89,7 @@ thread_local! {
     static CURRENT_APP: RefCell<Option<adw::Application>> = const { RefCell::new(None) };
 }
 
-/// Press ▶ and hand back the program's own log. `container` and `translate` are the two rows this item cares
-/// about; every other row comes from `produce_screen::defaults`, so the press hashes real settings.
+/// Press ▶ and hand back the program's log; rows other than `container` and `translate` are the defaults.
 fn press(container: &str, translate: &[&str]) -> Vec<String> {
     naivepost::produce_translate::set_spawn_for_test(scripted_spawn());
     let app = CURRENT_APP
@@ -147,7 +125,7 @@ fn press(container: &str, translate: &[&str]) -> Vec<String> {
     let button =
         ui::line_step_button(&window, "play-button").expect("the run bar drew a play-button");
     button.emit_by_name::<()>("clicked", &[]);
-    // The press walks on a worker (§03-shell §1): its answer lands before anything is read.
+    // The press walks on a worker (§03-shell §1).
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(120)),
         "the press's worker answered"
@@ -156,7 +134,6 @@ fn press(container: &str, translate: &[&str]) -> Vec<String> {
     let logs = ui::window::window_logs();
     window.close();
     settle();
-    // A click that never reached the run would leave the log looking like some earlier press's.
     assert!(
         logs.iter()
             .any(|l| l.starts_with(">>> producing ") || l.starts_with(">>> transcoding ")),
@@ -166,7 +143,6 @@ fn press(container: &str, translate: &[&str]) -> Vec<String> {
     logs
 }
 
-/// The cue bodies of a real .srt as the press wrote it — one entry per block, joined across its rows.
 fn cue_texts(path: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(path).expect("the sheet the press wrote");
     text.split("\n\n")
@@ -180,11 +156,8 @@ fn cue_texts(path: &Path) -> Vec<String> {
         .collect()
 }
 
-// ---- the checks -------------------------------------------------------------------------------
-
-/// Cues built in the default subtitle mode ("none in the video"), both files for every ticked language, and
-/// no empty cue in what the press wrote. The ticked language answers nothing — its server is down — so its
-/// pair carries the original text, which is bullet 2's other clause and what keeps the pair non-empty.
+/// Default subtitle mode: both files for every ticked language, no empty cue. The ticked language's server is
+/// down, so its pair carries the original text.
 fn check_sidecars_for_every_language(tree: &Tree) {
     write_cut(tree);
     write_words(tree);
@@ -213,7 +186,7 @@ fn check_sidecars_for_every_language(tree: &Tree) {
         "the press never said the ticked language's sidecar: {:?}",
         logs
     );
-    // "never an empty cue", read off the file the press wrote rather than off a cue list.
+    // Read off the file the press wrote rather than off a cue list.
     let bodies = cue_texts(&tree.final_srt(None));
     assert!(
         !bodies.is_empty(),
@@ -235,10 +208,8 @@ fn check_nothing_to_say(tree: &Tree) {
     write_cut(tree);
     let produced = tree.final_video("mp4").parent().unwrap().to_path_buf();
     std::fs::create_dir_all(&produced).unwrap();
-    // The page stores a tick under the name the tick itself carries (§A's Translate row: English, German,
-    // French); its sidecar is named after the language's CODE (`final.de.srt`, the prototype's spelling). The ticked language's own pair is stale
-    // (this run rewrites it), the bare stem is left over from an older render with nothing to rewrite it now,
-    // and a language nobody ticked is not this run's to touch.
+    // The sidecar is named after the language code; the ticked pair is stale, the bare stem is left over from an
+    // older render, and a language nobody ticked is not this run's to touch.
     let stale_de = produced.join("final.de.srt");
     let stale_de_vtt = produced.join("final.de.vtt");
     let bare_sheet = tree.final_srt(None);
@@ -260,8 +231,7 @@ fn check_nothing_to_say(tree: &Tree) {
         "the refusal is not on the log: {:?}",
         logs
     );
-    // Nothing was written: the bare sheet is still the OLD text, not this run's, because this run had nothing
-    // to put in it.
+    // This run had nothing to put in the bare sheet, so it still holds the old text.
     assert!(
         std::fs::read_to_string(&bare_sheet)
             .unwrap()
@@ -279,8 +249,6 @@ fn check_nothing_to_say(tree: &Tree) {
     let _ = bare_vtt;
 }
 
-/// "Stale ones deleted first", seen as content: the ticked language's old file is gone and the new one holds
-/// THIS run's cues.
 fn check_stale_sidecar_replaced(tree: &Tree) {
     write_cut(tree);
     write_words(tree);
@@ -305,8 +273,6 @@ fn check_stale_sidecar_replaced(tree: &Tree) {
     );
 }
 
-/// webm carries no subtitle track, so the run says where its subtitles are — after the mux, and the files it
-/// points at exist beside the video.
 fn check_webm_names_its_files(tree: &Tree) {
     write_cut(tree);
     write_words(tree);
@@ -329,21 +295,18 @@ fn check_webm_names_its_files(tree: &Tree) {
     }
 }
 
-/// A check that threw is reported as a message, not an abort through the C trampoline.
+/// A check that panicked is reported as a message, not an abort through the C trampoline.
 static FAILURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-/// One check, parked so `connect_activate` (an `Fn`) can consume it exactly once.
 type OnceCheck = Rc<RefCell<Option<Box<dyn FnOnce(&Tree)>>>>;
 
-/// One check, one process: pin cwd, build the app, run the check inside its activate round. The check sits in
-/// a [`OnceCheck`] because `connect_activate` wants an `Fn` and this consumes it once.
+/// One check, one process: pin cwd, build the app, run the check inside its activate round.
 fn run(tag: &str, body: impl FnOnce(&Tree) + std::panic::RefUnwindSafe + 'static) {
     let root = std::env::temp_dir().join(format!("np-sec085-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("temp root");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");
-    // No LLM answers at that address on purpose: a down translation server is a normal state and the run has
-    // to stay green through it (§00: failure is specific and local).
+    // No LLM answers at that address on purpose: a down translation server is a normal state (§00).
     unsafe {
         std::env::set_var("NAIVEPOST_FAKE_LLM", "http://127.0.0.1:1");
         std::env::set_var("XDG_CONFIG_HOME", root.join("config").to_str().unwrap());
@@ -386,10 +349,7 @@ fn run(tag: &str, body: impl FnOnce(&Tree) + std::panic::RefUnwindSafe + 'static
     assert_eq!(message, None, "{tag}");
 }
 
-/// The check this binary was built for, plus the entry point: `CASE` and the `#[test]` name come from the
-/// sibling file that includes this one, so `cargo test` (and `just test`) runs the press with no arguments.
-/// `sec_08_produce_5_rules_press_sidecars.rs` and its three siblings each set `CASE` and name their test
-/// `sec_08_produce_5_rules_s2_…`.
+/// The entry point: `CASE` and the `#[test]` name come from the including file.
 pub fn run_case() {
     match CASE {
         "sidecars" => run("sidecars", check_sidecars_for_every_language),

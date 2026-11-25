@@ -1,20 +1,5 @@
-// §06-effects#2-the-lane-and-the-preview S2/S3 — the two HALVES §2 puts on screen, proven as ARTIFACTS.
-//
-// The item's complaint was that the lane existed only as numbers: every earlier test asked a function what colour
-// or what row something should be, and nothing on screen displayed a placed effect. So this file measures pixels.
-// Each check paints through the SAME door `just snapshot` writes its shot with — `snapshot_lane::write_png` (the
-// band's own painter, `cut_tracks::paint_at`) and `snapshot_preview_frame::write_png` (the preview's own
-// `describe → observe → paint_paused`) — then reads the bytes back off disk through gdk-pixbuf. §00-principles §5:
-// measure the artifact, never the surface that wrote it.
-//
-// Every expected colour is COMPUTED from the doors the painter itself reads (`fx_lane::bar_colour` /
-// `bar_wash_alpha` / `DIM_ALPHA`, `snapshot_face`'s staged bands), never retyped here, so a palette change moves
-// the expectation and the shot together.
-//
-// No window is built and no app is run: cairo paints to an image surface and gdk-pixbuf decodes one without a
-// display, so these are plain `#[test]`s and run in parallel with the widget files. The widget half of the wire is
-// `sec_06_effects_2_lane_preview_wired.rs`; the one interactive check here (a caption through ❝ Text's dropdown
-// item) lives in the sibling file that owns the single `Application::run`.
+// §06-effects §2 S2/S3, the lane and the paused preview as artifacts: painted through the doors `just snapshot`
+// uses and read back off disk with gdk-pixbuf, every expected colour computed from the painter's own doors.
 
 use std::path::{Path, PathBuf};
 
@@ -33,11 +18,7 @@ fn temp_root(tag: &str) -> PathBuf {
     dir
 }
 
-/// Decode a PNG the way a person's viewer would: through gdk-pixbuf, from the FILE on disk.
-///
-/// The sample order is asserted, not assumed: one known pixel of one known file settles it for every colour check
-/// below, because a test that guessed R,G,B would read blue as red and every assert would compare the wrong
-/// channels. cairo's opaque PNG decodes to 3 channels with the alpha dropped, so a pixel is 3 bytes wide.
+/// Decode a PNG through gdk-pixbuf from the file on disk: 3 channels, the alpha dropped.
 fn decode(path: &Path) -> Decoded {
     let pixbuf = gtk4::gdk_pixbuf::Pixbuf::from_file(path)
         .unwrap_or_else(|why| panic!("{}: {why}", path.display()));
@@ -47,7 +28,7 @@ fn decode(path: &Path) -> Decoded {
         "cairo's opaque PNG decodes to RGB, alpha dropped"
     );
     assert!(!pixbuf.has_alpha(), "and any alpha it carried is gone");
-    // `pixels()`' slice is only valid while the pixbuf lives, so it is copied out and nothing borrows past it.
+    // `pixels()`' slice lives only as long as the pixbuf, so it is copied out.
     let bytes = unsafe {
         std::slice::from_raw_parts(
             pixbuf.pixels().as_ptr(),
@@ -89,8 +70,7 @@ impl Decoded {
     }
 }
 
-/// Write a 1x1 pure-red PNG with cairo, decode it and assert the byte order is R,G,B — the pin every colour below
-/// rests on. Called once per check that samples a colour.
+/// Pins the byte order R,G,B on a 1x1 red PNG: every colour below rests on it.
 fn pin_channel_order(dir: &Path) {
     let path = dir.join("channel-order.png");
     let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 1, 1).expect("a 1x1 surface");
@@ -114,8 +94,7 @@ fn near(a: (u32, u32, u32), b: (u32, u32, u32), within: u32) -> bool {
     (0..3).all(|i| x[i].abs_diff(y[i]) <= within)
 }
 
-/// `colour` at `alpha` laid over `over`, rounded to bytes — the composite every assert compares against, spelled
-/// once so no test hardcodes a blended triple.
+/// `colour` at `alpha` over `onto`, rounded to bytes: the composite every assert compares against.
 fn over(colour: (f64, f64, f64), alpha: f64, onto: (f64, f64, f64)) -> (u32, u32, u32) {
     let mix = |c: f64, o: f64| ((c * alpha + o * (1.0 - alpha)) * 255.0).round() as u32;
     (
@@ -125,15 +104,13 @@ fn over(colour: (f64, f64, f64), alpha: f64, onto: (f64, f64, f64)) -> (u32, u32
     )
 }
 
-/// A ground back in 0..1 for [`over`] — the inverse of the byte rounding, so the composite is spelled once.
+/// A ground back in 0..1 for [`over`].
 fn ground_to_f64(ground: (u32, u32, u32)) -> (f64, f64, f64) {
     let one = |c: u32| c as f64 / 255.0;
     (one(ground.0), one(ground.1), one(ground.2))
 }
 
-/// The band's own layout for the lane shot: `snapshot_lane`'s scene, rebuilt here so a check can ask the painter's
-/// doors (`band_span_px`) where an effect LANDS instead of guessing `t * pps`. `Scene` has no `Default` — every
-/// field is a decision the page makes — so these are the same decisions `snapshot_lane::scene` makes.
+/// `snapshot_lane`'s scene rebuilt, so a check can ask `band_span_px` where an effect lands.
 fn probe_scene(cut: &Cut, width: i32) -> Scene {
     Scene {
         pps: snapshot_lane::PPS,
@@ -185,8 +162,7 @@ fn lane_geo(lane_rows: usize) -> LaneGeo {
     }
 }
 
-/// The band's own backdrop for every x: the same scene painted with `fx: []` (which still costs its one empty row
-/// per §2), read at the lane row. Asked of the painter, so no expectation re-derives the layout or drifts from it.
+/// The band's backdrop for every x: the same scene painted with no effects, read at the lane row.
 fn painted_grounds(cut: &Cut, dir: &Path, width: i32, lane_rows: usize) -> Vec<(u32, u32, u32)> {
     let bare = Cut {
         fx: Vec::new(),
@@ -200,10 +176,7 @@ fn painted_grounds(cut: &Cut, dir: &Path, width: i32, lane_rows: usize) -> Vec<(
     (0..width).map(|x| shot.pixel(x, y)).collect()
 }
 
-/// The same cut with ONE effect left in it, painted into `dir` and decoded: the only ink on that surface is the bar
-/// being asserted, so the assert can be neither satisfied by a neighbour's wash nor defeated by one. The staged
-/// lane overlaps (a speed's stretch covers an earlier zoom), which is why sampling the finished lane against a
-/// single bar's wash would be comparing two washes.
+/// The cut with only effect `keep` left, painted and decoded, so a neighbour's wash cannot touch the assert.
 fn alone_shot(cut: &Cut, dir: &Path, keep: usize, tag: &str) -> Decoded {
     let only = Cut {
         fx: vec![cut.fx[keep].clone()],
@@ -214,9 +187,7 @@ fn alone_shot(cut: &Cut, dir: &Path, keep: usize, tag: &str) -> Decoded {
     decode(&out)
 }
 
-/// Where a bar's bare wash sits in the shot: its painted span's middle along the tape (asked of `band_span_px`,
-/// the painter's own seconds→x door), and a few px under its row's top border — `paint_bar` fills the whole row
-/// and inks its mark and caption on the row's centre line, so a centre sample reads glyph or white, never wash.
+/// A bar's bare wash: mid-span along the tape, a few px under its row's top (the centre line carries glyphs).
 fn bar_sample(scene: &Scene, cut: &Cut, index: usize, row: usize) -> (i32, i32) {
     let geo = lane_geo(1);
     let (from, to) = cut.fx[index].spans();
@@ -227,11 +198,7 @@ fn bar_sample(scene: &Scene, cut: &Cut, index: usize, row: usize) -> (i32, i32) 
     )
 }
 
-// --- the LANE as a rendered surface ---------------------------------------------------------------------------
-
-/// §2 (`Rows ... an effect going on the topmost row where it fits`; `Colours: ...`): the file
-/// `just snapshot 06-lane` writes shows one bar per kind, each in its own colour, between the selection band above
-/// and the picture rows below.
+/// §2 Rows and Colours: the 06-lane shot shows one bar per kind, in its own colour, under the selection band.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s19_the_lane_file_shows_every_kind_in_its_colour() {
     let dir = temp_root("lane-colours");
@@ -252,8 +219,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s19_the_lane_file_shows_every_kind_
 
     let mut seen_kinds = 0;
     for bar in &bars {
-        // A label is a TAG (`fx_lane::bar_wash_alpha(Label)` covers only its stub), so its wash is asserted in the
-        // sibling file that already samples the tag; here every full-wash kind is measured over its own span.
+        // A label is a tag whose wash covers only its stub: the sibling file samples it.
         if bar.kind == EffectKind::Label {
             continue;
         }
@@ -272,7 +238,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s19_the_lane_file_shows_every_kind_
             bar.kind,
             alone.pixel(x, y),
         );
-        // And the finished lane carries ink at the same pixel, so what was asserted is about the file that ships.
         assert!(
             !near(shot.pixel(x, y), ground, 3),
             "bar {} ({:?}) leaves no ink in the finished lane",
@@ -286,8 +251,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s19_the_lane_file_shows_every_kind_
         "only {seen_kinds} bars were sampled; the lane lost kinds"
     );
 
-    // The colours §2 names, one by one, through the door the painter reads: a staying zoom is the orange neighbour
-    // of the cyan one, and a speed's rose is the rose of the wash over the pictures.
+    // A staying zoom is the orange neighbour of the cyan one; a speed's rose is the wash over the pictures.
     let zoom = bars
         .iter()
         .find(|b| b.kind == EffectKind::Zoom && !b.staying)
@@ -306,9 +270,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s19_the_lane_file_shows_every_kind_
     assert_eq!(speed.colour, fx_lane::bar_colour(EffectKind::Speed, false));
 }
 
-/// §2 (the lane "sits between the selection band above and the picture rows below"): the painted bar lands in that
-/// gap, and its wash also reaches DOWN onto the picture row, which is what "a rose wash on the pictures" is in
-/// bytes. A bar painted anywhere else would satisfy the colour check above and still not be the lane.
+/// §2: the lane's bar lands between selection band and pictures, and its wash reaches down onto the picture row.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s20_the_wash_lies_between_the_band_and_the_pictures() {
     let dir = temp_root("lane-rows");
@@ -327,7 +289,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s20_the_wash_lies_between_the_band_
         bars.iter().map(|b| b.row).max().unwrap_or(0) + 1,
     );
 
-    // The lane's top is BELOW the selection band's bottom: ruler + selection band, asked of the same doors.
     let band_bottom = naivepost::cut_trim::RULER_H + cut_tracks::SELECTION_BAND_PX;
     assert_eq!(
         geo.top, band_bottom,
@@ -338,7 +299,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s20_the_wash_lies_between_the_band_
         "the picture rows must begin below the lane"
     );
 
-    // The speed's bar: inside the lane (below its top, above the picture rows) ...
     let speed = bars
         .iter()
         .find(|b| b.kind == EffectKind::Speed)
@@ -362,10 +322,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s20_the_wash_lies_between_the_band_
         alone.pixel(x, y)
     );
 
-    // ... and its rose wash over the PICTURE row under the lane, wherever the seconds overlap. This one is a
-    // DIRECTION check, not an exact blend: that row carries more than the grey `draw_picture_rows` lays down
-    // (`draw_row_wave_strips` and `draw_recording_edges` ink the same band), so no single door hands back "the
-    // ground under the pictures" and an alpha compare there would chase a layer instead of the rule §2 states.
+    // A direction check, not an exact blend: other painters ink that row too, so there is no single ground.
     let (from, to) = cut.fx[speed.index].spans();
     let (x0, width) = cut_tracks::band_span_px(&scene, from, to);
     let picture_x = (x0 + width / 2.0) as i32;
@@ -373,8 +330,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s20_the_wash_lies_between_the_band_
     let bare = decode(&dir.join("bare-lane.png"));
     let washed = alone.pixel(picture_x, picture_y);
     let ground = bare.pixel(picture_x, picture_y);
-    // The wash reaches DOWN onto the pictures (§2): the pixel changed at all, and moved toward rose — red up,
-    // green down, whatever the row underneath was. A grey smudge or a black band cannot do both.
+    // Changed at all, and moved toward rose: red up, green down.
     assert!(
         !near(washed, ground, 6),
         "the speed's wash leaves the picture row untouched: {washed:?} == {ground:?}"
@@ -384,8 +340,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s20_the_wash_lies_between_the_band_
         "the change on the picture row is not rose-tinted: {ground:?} -> {washed:?}"
     );
 }
-
-// --- the PREVIEW as a rendered surface ------------------------------------------------------------------------
 
 /// One stop standing on `t`, plus the zoom whose camera frames it: the minimum cut that can show §2's still.
 fn stop_cut(t: f64) -> Cut {
@@ -422,10 +376,8 @@ fn stop_cut(t: f64) -> Cut {
     }
 }
 
-/// §2 (`Preview (paused): outside the camera rect dimmed black 0.45; rect stroked white ...; A stop's still:
-/// rendered from the scene's own camera, fitted on the footage's transform`): the file
-/// `just snapshot 06-preview` writes shows the record inside the crop undimmed, the surround dimmed, the white
-/// rect, and the still as a CROP of the staged frame rather than a flat plate.
+/// §2 Preview (paused): the 06-preview shot shows the crop undimmed, the surround dimmed, the white rect, and the
+/// still as a crop of the staged frame.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s21_the_preview_file_shows_crop_dim_and_still() {
     let dir = temp_root("frame-crop").join("session.naivepost");
@@ -446,8 +398,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s21_the_preview_file_shows_crop_dim
     );
     let shot = decode(&out);
 
-    // Geometry asked of the same doors: the footage fitted into the shot's box (a no-op at this size) and the
-    // camera rect that divides the still's region from the dimmed surround.
     let fit = cut_preview_frame::fit_size(
         snapshot_face::STRUCTURED_FRAME_W as f64,
         snapshot_face::STRUCTURED_FRAME_H as f64,
@@ -472,8 +422,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s21_the_preview_file_shows_crop_dim
     let lower: (f64, f64, f64) = snapshot_face::BAND_LOWER;
     let bright: (f64, f64, f64) = snapshot_face::BLOCK_BRIGHT;
 
-    // INSIDE the rect: the record undimmed — one of the staged bands, and NOT letterbox black. Away from the rect's
-    // white stroke, so the assert is about the picture, not the outline.
+    // Inside the rect, away from its stroke: one of the staged bands, not letterbox black.
     let inside = shot.pixel((rx + rw * 0.4) as i32, (ry + rh * 0.4) as i32);
     let a_band = [sky, mid, lower, bright]
         .iter()
@@ -487,8 +436,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s21_the_preview_file_shows_crop_dim
         "the still's region came out letterbox black, so no still is on it: {inside:?}"
     );
 
-    // OUTSIDE it: the same record dimmed black at §2's alpha, derived from `fx_lane::DIM_ALPHA` — different from
-    // the bare band above, which is what "the dim is on screen" means as a number.
+    // Outside it: dimmed at `fx_lane::DIM_ALPHA`.
     let outside_y = (ry + rh + (fit.1 - ry - rh) / 2.0) as i32;
     let outside = shot.pixel((rx + rw / 2.0) as i32, outside_y);
     let band_under = [(0usize, sky), (1, mid), (2, lower)]
@@ -510,7 +458,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s21_the_preview_file_shows_crop_dim
         "the surround is undimmed, so the crop reads as the whole frame: {outside:?}"
     );
 
-    // The stroked rect itself: white somewhere along its left edge — the third thing §2 lists for the paused frame.
     let stroke = shot.pixel(rx as i32, (ry + rh / 2.0) as i32);
     assert!(
         stroke.0 > 200 && stroke.1 > 200 && stroke.2 > 200,
@@ -518,8 +465,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s21_the_preview_file_shows_crop_dim
     );
 }
 
-/// §2 (`visible overlays at real alpha`) for the caption: a text over its seconds paints words INSIDE the crop, and
-/// the same caption outside its seconds paints none — the alpha answer has to show up as ink and its absence.
+/// §2 "visible overlays at real alpha": a caption paints words inside the crop over its seconds and none outside.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s22_the_caption_shows_inside_and_not_outside() {
     let dir = temp_root("caption").join("session.naivepost");
@@ -547,7 +493,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s22_the_caption_shows_inside_and_no
         fx: vec![caption.clone()],
         ..Default::default()
     };
-    // Alpha asked of the view-model first: the same second the shot paints must be a VISIBLE overlay there.
     let scene_paused = fx_lane::paused_scene(&cut.fx, t, None, false);
     assert!(
         scene_paused
@@ -569,8 +514,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s22_the_caption_shows_inside_and_no
         (off_shot.width, off_shot.height)
     );
 
-    // The caption's default box (§F3.4 S2's lower third) measured in the shot's own px, the way the painter
-    // measures it: fractions of the FITTED footage. Any pixel that differs between the two frames is the caption.
+    // The caption's default box (§F3.4 S2's lower third) in the shot's px: any differing pixel is the caption.
     let fit = cut_preview_frame::fit_size(
         snapshot_face::STRUCTURED_FRAME_W as f64,
         snapshot_face::STRUCTURED_FRAME_H as f64,
@@ -589,11 +533,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s22_the_caption_shows_inside_and_no
     assert!(ink > 40, "the caption drew {ink} inked samples inside its box; §2 wants visible overlays at real alpha");
 }
 
-// --- the Effect menu's rows, as the snapshot stages them ------------------------------------------------------
-
-/// §2's third picture is the Cut page with the popover open over it, so this screen claims no subject of its own;
-/// the two that do are the lane and the framed preview. What is pinned here is the DISJOINT claim each subject
-/// makes on its own filename — the property that decides whether a shot holds its subject or a page.
+/// §2's menu shot claims no subject of its own; the lane and the framed preview each claim their own filename.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s23_each_subject_holds_its_own_spec_filename() {
     use naivepost::snapshot_subjects;
@@ -603,8 +543,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s23_each_subject_holds_its_own_spec
             "{screen}'s subject must hold the asked filename"
         );
     }
-    // The menu moved out of that group: `spec/QUESTIONS.md` §06 answer 3(b) asks for the page with the menu open
-    // over it, so the window keeps `06-effect-menu.png` and nothing displaces it.
     assert!(
         !snapshot_subjects::subject_takes_the_name("06-effect-menu"),
         "the Effect-menu shot IS the page, so the page holds its asked filename"
@@ -638,26 +576,19 @@ fn sec_06_effects_2_the_lane_and_the_preview_s23_each_subject_holds_its_own_spec
     }
 }
 
-// --- the FRAME the shot stages: what its own records make the painter say -------------------------------
-
-/// §2's paused half, asked of the cut `06-preview` stages rather than of a pixel: "outside the camera rect dimmed
-/// black 0.45; rect stroked white with a plate; visible overlays at real alpha", and (from §2's own caption for this
-/// screen) "the caption is fitted into its box". Every number here is one §2 states — the stroke width, the 60 px the
-/// plate waits for (`effects.plateMinPx`), the debt the staged speed owes at the shot's second — read through the
-/// doors the painter itself reads, so nothing re-derives the layout and no threshold is invented here.
+/// §2's paused half on the cut `06-preview` stages: dim 0.45, the white stroke, the plate past 60 px
+/// (`effects.plateMinPx`), and overlays at their real alpha, through the painter's own doors.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s2_the_staged_frame_states_crop_plate_and_alpha() {
     let cut = naivepost::snapshot_preview::staged_cut();
     let t = naivepost::snapshot_preview::SHOT_SECONDS;
-    // The fit the frame image uses: the staged frame's own shape contain-fitted into §2's box, asked of `fit_size`,
-    // the same door the painter measures with.
     let fit = cut_preview_frame::fit_size(
         snapshot_face::STRUCTURED_FRAME_W as f64,
         snapshot_face::STRUCTURED_FRAME_H as f64,
         960.0,
         540.0,
     );
-    // Nothing held, paused, settled: exactly the state §2's screenshot stands in.
+    // Nothing held, paused, settled: the state §2's screenshot stands in.
     let held = cut_preview_frame::Held {
         index: None,
         box_px: None,
@@ -665,7 +596,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_the_staged_frame_states_crop_pla
     let state = cut_preview_frame::describe_at(&cut, t, false, false, fit, &held);
     let seen = cut_preview_frame::observe(&state, None);
 
-    // "rect stroked white": the paused answer carries the stroke the painter is told to draw, and §2's dim value.
     assert!(
         seen.held.rect_stroke_px > 0.0,
         "the paused frame asks for no stroked rect, so the crop would be invisible"
@@ -676,8 +606,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_the_staged_frame_states_crop_pla
         "the surround is not dimmed by the alpha §2 names"
     );
 
-    // "with a plate": the plate is the debt sentence, and it appears once the room is wider than 60 px. Both halves
-    // of §2's rule are asked -- that the staged debt is real, and that the rect's own px is room enough for it.
+    // "with a plate": the plate is the debt sentence, shown once the rect is wider than 60 px.
     let rect = cut_preview_frame::camera_rect_px(&seen.camera, fit);
     let room = fx_lane::room_px(rect.2, 0.0);
     let debt = fx_lane::plate_debt_at(&cut.fx, t);
@@ -695,15 +624,13 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_the_staged_frame_states_crop_pla
         said.contains("behind") || said.contains("ahead"),
         "the plate does not read as §2's \"sound X s behind|ahead\": {said:?}"
     );
-    // …and the floor is the floor: the same debt earns nothing on a narrower bar, which is what makes the first
-    // assert a fact about the crop rather than a platitude about any width.
+    // The same debt earns nothing on a narrower bar.
     assert!(
         fx_lane::plate_for(debt, fx_lane::PLATE_MIN_PX).is_none(),
         "a plate appeared at exactly the 60 px §2 says is too narrow"
     );
 
-    // "visible overlays at real alpha": every overlay the paused scene lists carries the alpha its own fades answer,
-    // asked of `fx_lane::visibility_at` — so a record caught mid-fade shows the fraction, not a flattened 1.
+    // Overlays carry the alpha their fades answer (`fx_lane::visibility_at`), so mid-fade shows the fraction.
     let caption = Fx {
         kind: "text".to_string(),
         t: t - 1.0,
@@ -748,9 +675,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_the_staged_frame_states_crop_pla
     );
 }
 
-/// §2's "rect stroked white", on a panel wider than the picture: the panel's `GtkPicture` contains the footage and
-/// centres it, so the camera rect (here the whole frame: no zoom) has to be stroked around the CENTRED picture.
-/// Painted from the panel's corner it stood inside the picture as a white bar where the picture's width ended.
+/// §2's "rect stroked white" on a panel wider than the picture: the rect is stroked around the centred picture.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_the_camera_rect_sits_on_the_centred_picture() {
     let panel = (846.0, 320.0);

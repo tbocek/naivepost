@@ -41,8 +41,7 @@ fn sec_01_project_and_files_4_narratenarrationjson_the_specs_example_round_trips
     assert_eq!(line.at, 2.0);
     assert_eq!(line.text, "We start with …");
     assert_eq!(line.emotion, "calm");
-    // An empty placement is the bottom and a zero roll is no re-roll: both read as the
-    // default they are, whichever way the file spelled them.
+    // An empty placement and a zero roll read as their defaults, however the file spelled them.
     assert_eq!(line.pos, "");
     assert_eq!(line.roll, 0);
 
@@ -50,15 +49,13 @@ fn sec_01_project_and_files_4_narratenarrationjson_the_specs_example_round_trips
     assert!(n.is_silent(40.0, 65.0));
     assert!(!n.is_silent(1.5, 34.7));
 
-    // One writer, and what it writes reads back the same.
     narration::save(&n, &t).unwrap();
     assert_eq!(narration::load(&t).unwrap(), n);
 }
 
 #[test]
 fn sec_01_project_and_files_4_narratenarrationjson_bounds_are_copied_verbatim_from_the_cut() {
-    // The clip's bounds come off the cut and are not re-derived, so an odd pair — one
-    // that a Split or a folded stretch left behind — must survive untouched.
+    // Bounds come off the cut and are not re-derived, so an odd pair (left by a Split or a fold) survives.
     let seg = Seg {
         s: 12.34,
         e: 12.75,
@@ -77,15 +74,13 @@ fn sec_01_project_and_files_4_narratenarrationjson_bounds_are_copied_verbatim_fr
     assert_eq!(back.entries[0], line);
     assert_eq!((back.entries[0].s, back.entries[0].e), (12.34, 12.75));
 
-    // A silent marker is bounds too, and only bounds: a cut segment's seconds land on it
-    // with nothing else carried over.
+    // A silent marker carries the bounds and nothing else.
     let marked = Narration {
         entries: vec![],
         silent: vec![Silent { s: seg.s, e: seg.e }],
     };
     narration::save(&marked, &t).unwrap();
     assert_eq!(narration::load(&t).unwrap(), marked);
-    // The cut's own seconds survive the trip through this file unchanged.
     let mut from_cut = entry(seg.s, seg.e, "");
     from_cut.at = seg.s;
     assert_eq!((from_cut.s, from_cut.e), (seg.s, seg.e));
@@ -94,19 +89,14 @@ fn sec_01_project_and_files_4_narratenarrationjson_bounds_are_copied_verbatim_fr
 #[test]
 fn sec_01_project_and_files_4_narratenarrationjson_at_is_on_the_recordings_own_clock_and_the_render_divides_by_the_rate(
 ) {
-    // `at` is seconds into the clip on the recording's clock, rate ignored: whatever the
-    // clip plays at, the line stays on the same picture (§4).
+    // `at` is recording seconds into the clip, rate ignored, so the line stays on the same picture (§4).
     assert_eq!(narration::output_seconds(2.0, 1.0), 2.0);
-    // At rate 2 the clip's output seconds run twice as fast, so the same picture is
-    // reached at half of them.
     assert_eq!(narration::output_seconds(2.0, 2.0), 1.0);
     assert_eq!(narration::output_seconds(3.0, 0.5), 6.0);
-    // A stop is a still frame: nothing to divide by, so the line keeps its own seconds
-    // rather than being flung off the clip.
+    // A stop is a still frame: nothing to divide by, so the line keeps its own seconds.
     assert_eq!(narration::output_seconds(2.0, 0.0), 2.0);
     assert_eq!(narration::output_seconds(2.0, -1.0), 2.0);
 
-    // The field is stored as asked: no rate is kept anywhere near it.
     let mut line = entry(0.0, 10.0, "on the chest");
     line.at = 4.5;
     let (_root, t) = with_file("own-clock", None);
@@ -124,8 +114,7 @@ fn sec_01_project_and_files_4_narratenarrationjson_at_is_on_the_recordings_own_c
 #[test]
 fn sec_01_project_and_files_4_narratenarrationjson_empty_text_is_deliberately_silent_and_still_written(
 ) {
-    // "" is an answer, not a gap: the line was deleted on purpose and stays a row so it
-    // is not re-written by the next rebuild. So `text` is never omitted.
+    // "" is a line deleted on purpose: it stays a row so the next rebuild does not re-write it.
     let silent_line = entry(1.5, 34.7, "");
     let n = Narration {
         entries: vec![silent_line.clone()],
@@ -139,11 +128,9 @@ fn sec_01_project_and_files_4_narratenarrationjson_empty_text_is_deliberately_si
     let back = narration::load(&t).unwrap();
     assert_eq!(back.entries.len(), 1);
     assert_eq!(back.entries[0], silent_line);
-    // Distinguishable from no entry at all: the clip is still named by its bounds.
     assert!(!back.entries.is_empty());
     assert!(back.has_line(1.5, 34.7));
 
-    // And a clip with no line is simply absent.
     let none = Narration::default();
     narration::save(&none, &t).unwrap();
     assert!(!narration::load(&t).unwrap().has_line(1.5, 34.7));
@@ -178,9 +165,7 @@ fn sec_01_project_and_files_4_narratenarrationjson_emotion_and_pos_are_written_a
         narration::save(&n, &t).unwrap();
         let text = read(&t);
         if pos.is_empty() {
-            // Omitted, and it reads back as the same bottom placement. §4's example shows
-            // `"pos": ""` because it is listing the keys; the file this build writes
-            // follows the prototype's omitempty so old files stay byte-identical.
+            // Omitted, so old files stay byte-identical; §4's example shows `"pos": ""` only to list the keys.
             assert!(!text.contains("\"pos\""), "{text}");
         } else {
             assert!(text.contains(&format!("\"pos\": \"{pos}\"")), "{text}");
@@ -188,8 +173,7 @@ fn sec_01_project_and_files_4_narratenarrationjson_emotion_and_pos_are_written_a
         assert_eq!(narration::load(&t).unwrap().entries[0], one);
     }
 
-    // `roll` reaches the file only when it says something, and never changes where a
-    // line sits or what it says — only which take is spoken (see the key tests).
+    // `roll` is written only when nonzero, and changes only which take is spoken.
     let mut rolled = line.clone();
     rolled.roll = 3;
     let n = Narration {
@@ -208,7 +192,6 @@ fn sec_01_project_and_files_4_narratenarrationjson_emotion_and_pos_are_written_a
     assert!(!read(&t).contains("\"roll\""), "{}", read(&t));
     assert_eq!(narration::load(&t).unwrap().entries[0], line);
 
-    // A roll moves the take and nothing else.
     let key = |e: &Entry| narration::tts_key(e, None, None);
     assert_ne!(key(&line), key(&rolled));
     assert_eq!(line.text, rolled.text);
@@ -217,8 +200,7 @@ fn sec_01_project_and_files_4_narratenarrationjson_emotion_and_pos_are_written_a
 
 #[test]
 fn sec_01_project_and_files_4_narratenarrationjson_entries_are_sorted_by_s_then_at() {
-    // A hand-edited time may reorder the list; everything downstream leans on playing
-    // order — a line's window runs to the next entry.
+    // A hand-edited time may reorder the list; downstream, a line's window runs to the next entry.
     let (_root, t) = with_file(
         "sorted",
         Some(
@@ -237,7 +219,6 @@ fn sec_01_project_and_files_4_narratenarrationjson_entries_are_sorted_by_s_then_
         ["same clip, first line", "same clip, second line", "later"]
     );
 
-    // And a save keeps that order, so the file on disk is in playing order too.
     narration::save(&n, &t).unwrap();
     let text = read(&t);
     assert!(
@@ -248,7 +229,6 @@ fn sec_01_project_and_files_4_narratenarrationjson_entries_are_sorted_by_s_then_
         text.find("second line").unwrap() < text.find("\"later\"").unwrap(),
         "{text}"
     );
-    // Saving an out-of-order cut puts it back as well.
     let mut shuffled = n.clone();
     shuffled.entries.reverse();
     narration::save(&shuffled, &t).unwrap();
@@ -264,7 +244,6 @@ fn sec_01_project_and_files_4_narratenarrationjson_silent_clips_are_kept_by_boun
     let (_root, t) = with_file("silent", None);
     narration::save(&n, &t).unwrap();
 
-    // Bounds and nothing else — no asset, no lane, no rate.
     let text = read(&t);
     assert!(text.contains("\"silent\""), "{text}");
     assert!(text.contains("40.0") && text.contains("65.0"), "{text}");
@@ -301,19 +280,16 @@ fn sec_01_project_and_files_4_narratenarrationjson_the_tts_cache_key_is_stable_a
         emotion: "calm".to_string(),
         ..Default::default()
     };
-    // The whole point of the prefix: this exact string named this take before the voice
-    // picker and the re-roll existed, and names it still.
+    // This exact string named this take before the voice picker and re-roll existed, and still does.
     assert_eq!(
         narration::tts_key(&line, None, None),
         "25e0.85|We start with …|calm"
     );
-    // The project's own voice adds nothing, so a project narrated back then does not
-    // re-speak every line the first time it opens.
+    // The project's own voice adds nothing, so an old project does not re-speak every line on first open.
     assert_eq!(
         narration::tts_key(&line, Some("own"), None),
         "25e0.85|We start with …|calm"
     );
-    // Any other voice must: a different speaker is not the old speaker's take.
     assert_eq!(
         narration::tts_key(&line, Some("aria"), None),
         "25e0.85|aria|We start with …|calm"
@@ -331,9 +307,7 @@ fn sec_01_project_and_files_4_narratenarrationjson_the_tts_cache_key_is_stable_a
         "25e0.85|2#aria|We start with …|calm"
     );
 
-    // A vector replaces the tag in the key — a stronger blend is a different performance
-    // of the same words — and is written to three decimals, since this string becomes a
-    // filename.
+    // A vector replaces the tag (another performance), at three decimals since the key becomes a filename.
     assert_eq!(
         narration::tts_key(
             &line,
@@ -342,8 +316,7 @@ fn sec_01_project_and_files_4_narratenarrationjson_the_tts_cache_key_is_stable_a
         ),
         "25e0.85|We start with …|0,0.165,0,0,0,0,0,0"
     );
-    // The tail a weight scales lands on such numbers; the rounding is what keeps one
-    // take under one name.
+    // Rounding keeps one take under one name when a weight lands on such numbers.
     assert_eq!(
         narration::tts_key(
             &line,
@@ -380,7 +353,6 @@ fn sec_01_project_and_files_4_narratenarrationjson_the_cache_file_is_the_first_e
     assert_eq!(narration::tts_seed("abc"), 0xba3e2571);
     assert_eq!(narration::tts_seed("abc"), 3_124_634_993);
 
-    // The spec's own line, by key and by name: one filename, one seed.
     let line = Entry {
         s: 1.5,
         e: 34.7,
@@ -392,21 +364,18 @@ fn sec_01_project_and_files_4_narratenarrationjson_the_cache_file_is_the_first_e
     assert_eq!(narration::tts_file(&key), "327ca7508680a158");
     assert_eq!(narration::tts_seed(&key), 954_416_494);
 
-    // The cache is the point: one key, one name, however often it is asked.
     assert_eq!(
         narration::tts_file(&key),
         narration::tts_file(&narration::tts_key(&line, None, None))
     );
     assert_eq!(narration::tts_seed(&key), narration::tts_seed(&key));
 
-    // And a re-roll moves both — same words, different draw.
     let mut rolled = line.clone();
     rolled.roll = 1;
     let rolled_key = narration::tts_key(&rolled, None, None);
     assert_ne!(narration::tts_file(&rolled_key), narration::tts_file(&key));
     assert_ne!(narration::tts_seed(&rolled_key), narration::tts_seed(&key));
 
-    // A different voice likewise, without touching the old speaker's names.
     let aria = narration::tts_key(&line, Some("aria"), None);
     assert_ne!(narration::tts_file(&aria), narration::tts_file(&key));
 }
@@ -415,7 +384,7 @@ fn sec_01_project_and_files_4_narratenarrationjson_the_cache_file_is_the_first_e
 fn sec_01_project_and_files_4_narratenarrationjson_a_missing_file_is_no_narration_and_one_function_writes_it(
 ) {
     let (_root, t) = with_file("io", None);
-    // No file yet: nothing was said, which is not an error — and no narrate/ directory.
+    // No file yet is not an error, and makes no narrate/ directory.
     assert_eq!(narration::load(&t).unwrap(), Narration::default());
     assert!(!t.narration_json().exists());
 
@@ -433,11 +402,9 @@ fn sec_01_project_and_files_4_narratenarrationjson_a_missing_file_is_no_narratio
         .mode();
     assert_eq!(mode & 0o777, 0o644);
 
-    // An empty narration still says so.
     narration::save(&Narration::default(), &t).unwrap();
     assert!(read(&t).contains("\"entries\": []"), "{}", read(&t));
 
-    // A file that is not JSON is an error naming the path, never a silent empty narration.
     std::fs::write(t.narration_json(), "{ not json").unwrap();
     let err = narration::load(&t).unwrap_err();
     assert!(err.contains("narration.json"), "{err}");

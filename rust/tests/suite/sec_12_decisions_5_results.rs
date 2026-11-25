@@ -1,20 +1,5 @@
-//! §12-decisions#5's second clause: "Every write tool's result now carries what the app made of the
-//! item, not just 'ok'."
-//!
-//! The spec's §3 tables say what each result must hold — a caption clamped into its clip with its
-//! fades, a rate as applied with the on-screen length, an effect as placed with the box a zoom used,
-//! a segment's snapped edges against the running footage, a retake mark's removed stretch against
-//! the running share, a seam drop's exact words. §3's reason is the same in every row: the model is
-//! choosing numbers it cannot check, so a bare `ok` leaves it believing a placement that never
-//! happened.
-//!
-//! Each case here goes through `clip_rules_tools_leg::answer`, `cutpass::Plan`, `tools::retakes::Marks`
-//! or `join_ask`'s own door — the same entry points the live loops dispatch a call through — and then
-//! re-reads the app's OWN state to prove the numbers in the result are that state's, not a copy of
-//! what the model asked for. That is what makes the check about the result rather than about the echo.
-//!
-//! s2's read-tool half (a read answered from real app state) lives with these because both doors are
-//! the same `answer` call: `get_frames` and `cut_status` are answered here too.
+//! §12-decisions#5: every write tool's result carries what the app made of the item, not just `ok` — each case
+//! goes through the loop's own door, then re-reads the app's state to prove the result is that state's.
 
 use naivepost::clip_rules_tools_leg;
 use naivepost::exchanges::ToolCall;
@@ -25,7 +10,6 @@ use naivepost::tools::textedit::Join;
 use naivepost::ui::cut_suggest_model_run;
 use serde_json::Value;
 
-/// Call one tool through `name`'s own door, so the test exercises the dispatch the loop uses.
 fn call(name: &str, args: Value) -> ToolCall {
     ToolCall {
         name: name.to_string(),
@@ -34,26 +18,21 @@ fn call(name: &str, args: Value) -> ToolCall {
     }
 }
 
-/// Whether the answer is an acceptance rather than one of §3.1's error sentences. A result body is
-/// the fields themselves with no wrapper, so `ok` is never a key to compare; an error arrives as
-/// `{"error": "..."}` and carries none of them.
+/// An acceptance, not one of §3.1's error sentences (`{"error": "..."}`, which carries none of the fields).
 fn accepted(answer: &Value) -> bool {
     answer.get("error").is_none()
 }
 
-/// Three kept clips of 20 s each, the batch the Cut page hands the §3.7 passes.
 fn batch() -> Clips {
     Clips::new(&[(1, 0.0, 20.0), (2, 20.0, 20.0), (3, 40.0, 20.0)])
 }
 
-/// s3: `add_caption` answers with the caption AS PLACED, and the clamp is the proof: a span run past
-/// the clip's end comes back inside it, with the fade the render will use.
+/// s3: a span run past the clip's end comes back clamped inside it, with the fade the render will use.
 #[test]
 fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_app_made_add_caption(
 ) {
     let mut batch = batch();
-    // Clip 2 runs 0..20 in the clip's own space; 18..40 is a model counting from the session, so the
-    // answer has to say what the clip can actually show rather than repeat the ask.
+    // Clip 2 runs 0..20 in its own space; 18..40 is a model counting from the session.
     let answer: Value = serde_json::from_str(&clip_rules_tools_leg::answer(
         &call(
             "add_caption",
@@ -83,13 +62,13 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_
         serde_json::json!("a line"),
         "the text as stored, trimmed"
     );
-    // The fade is a number the app chose (half the caption at worst), not one the model sent.
+    // The fade is a number the app chose (half the caption at worst).
     let fade = answer["fade"].as_f64().expect("the result names the fade");
     assert!(
         fade > 0.0 && fade <= 1.0,
         "a fade the render can use: {fade}"
     );
-    // And it is the SAME span the pass will place, read back off the batch's own state.
+    // The same span the pass will place, read back off the batch's own state.
     let placed = batch.captions_of(2);
     assert_eq!(
         placed.len(),
@@ -108,8 +87,7 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_
     );
 }
 
-/// s3: `set_clip_speed` answers with the rate AS APPLIED plus the on-screen length, and the proof is
-/// the captioned clip the tool refuses — the prompt's own rule, said rather than silently dropped.
+/// s3: the rate as applied plus the on-screen length; a captioned clip is refused in the result.
 #[test]
 fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_app_made_set_clip_speed(
 ) {
@@ -140,7 +118,6 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_
         "20 s at 2x is 10 s on screen"
     );
 
-    // The same tool, the same call, over a caption: refused IN THE RESULT, per call.
     let refused: Value = serde_json::from_str(&clip_rules_tools_leg::answer(
         &call(
             "set_clip_speed",
@@ -155,8 +132,7 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_
     );
 }
 
-/// s3: `add_effect` answers with the effect as placed — clamped, faded, and for a zoom the BOX the
-/// app actually used, which is §3.7's answer to a prototype that showed the pass no pictures.
+/// s3: the effect as placed — clamped, faded, and for a zoom the box the app actually used.
 #[test]
 fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_app_made_add_effect(
 ) {
@@ -177,8 +153,7 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_
         "clamped into the clip"
     );
     assert_eq!(answer["clamped"], serde_json::json!(true));
-    // §3.7: "for a zoom the box used". A zoom without a box gets the frame's middle, and the answer
-    // has to say so — that number is what the render will crop by.
+    // §3.7: a zoom without a box gets the frame's middle, and the answer says so (the render crops by it).
     let box_used = answer.get("box").filter(|v| !v.is_null()).cloned();
     assert!(
         box_used.is_some(),
@@ -190,8 +165,7 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_
     );
 }
 
-/// s3: `add_segment` answers with the segment as it BECAME — snapped edges, how far each moved, what
-/// a mark will take, whether it survives the scene floor, and the running footage against the window.
+/// s3: snapped edges, how far each moved, what a mark takes, the scene floor, and the running footage.
 #[test]
 fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_app_made_add_segment(
 ) {
@@ -237,13 +211,10 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_
     );
 }
 
-/// s2 and s3 together for the retake hunt: `mark_abandoned` answers with the stretch that will ACTUALLY
-/// be removed (trimmed to the words the later take repeats) plus the running share of speech marked,
-/// and §3.4's `get_lines` read comes back with the pause before every line, including the short stops
-/// the brief leaves out.
+/// s2/s3: `mark_abandoned` answers the stretch actually removed and the running share; `get_lines` every pause.
 #[test]
 fn sec_12_decisions_5_gaps_this_audit_closed_s2_s3_the_retake_read_and_mark() {
-    // Five lines of 10 s each, 60 s of speech, so one 10 s mark is a sixth of it.
+    // Six lines of 10 s each, so one 10 s mark is a sixth of the speech.
     let lines: Vec<Line> = (1..=6u32)
         .map(|n| Line {
             n,
@@ -275,7 +246,6 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s2_s3_the_retake_read_and_mark() {
         "the share in the result is the same reading `finish` will report"
     );
 
-    // s2: the read. §3.4 wants every pause, including the ones under the threshold.
     let read = naivepost::retakes_ask::lines_answer(&marks, 1, 4);
     assert!(
         read.contains("pause"),
@@ -283,8 +253,7 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s2_s3_the_retake_read_and_mark() {
     );
 }
 
-/// s3: `drop_words` answers with the exact words that would go and the sentence left reading across
-/// the join — §3.5's replacement for a prototype that derived the counts by matching backwards.
+/// s3: the exact words that would go and the sentence left reading across the join (§3.5).
 #[test]
 fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_app_made_drop_words(
 ) {
@@ -292,8 +261,7 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_
         &["the", "network", "is", "live", "today"],
         &["the", "network", "goes", "live", "now"],
     );
-    // The joins answer by quoting what goes (§3.5) and the quoted counts go through this same rule, so its
-    // result is what the app made of the removal: called on the `Join` the answer is judged with.
+    // Called on the `Join` the answer is judged with, so the result is what the app made of the removal.
     let answer: Value =
         serde_json::from_str(&join.drop_words(naivepost::tools::textedit::Side::Before, 3))
             .expect("JSON");
@@ -318,7 +286,7 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_
         answer.get("across_the_join").is_some(),
         "the sentence left reading across the join: {answer}"
     );
-    // Same state the logic test checks: the drop is charged on the Join, not just described.
+    // The drop is charged on the Join, not just described.
     assert_eq!(
         join.dropped_count(naivepost::tools::textedit::Side::Before),
         3,
@@ -326,9 +294,7 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s3_a_write_result_carries_what_the_
     );
 }
 
-/// s2: a read the model is owed, answered from the app rather than stubbed. `get_frames` over a clip
-/// batch names the clip-relative offsets every other number in the request uses — the read §3.7 adds
-/// so a zoom can be aimed at something instead of at the middle of the frame.
+/// s2: `get_frames` names the clip-relative offsets every other number in the request uses (§3.7).
 #[test]
 fn sec_12_decisions_5_gaps_this_audit_closed_s2_a_read_call_is_answered_from_the_app_get_frames() {
     let mut batch = batch();
@@ -355,12 +321,10 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s2_a_read_call_is_answered_from_the
     );
 }
 
-/// s2: `cut_status` at any time gives the reading `finish_cut` would — footage, window, segment count
-/// against its floor and ceiling, and the marks and dead air still to come out.
+/// s2: `cut_status` gives the reading `finish_cut` would, including marks and dead air still to come out.
 #[test]
 fn sec_12_decisions_5_gaps_this_audit_closed_s2_a_read_call_is_answered_from_the_app_cut_status() {
-    // A kept stretch holding a 5 s retake mark and an 11 s silence: the walk-back will take the mark out and the
-    // silence down to its 0.5 s beat, and the model is told so while it builds the cut.
+    // A 5 s retake mark and an 11 s silence the walk-back will take out and down to its 0.5 s beat.
     let mut plan = Plan::new(120.0, 60.0)
         .with_gaps(Vec::new(), vec![(12.0, 17.0)])
         .with_silences(vec![(20.0, 31.0)]);
@@ -396,8 +360,7 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s2_a_read_call_is_answered_from_the
     );
 }
 
-/// s2: the shared reads, answered for the cut job from the plan in hand rather than left silent. A
-/// read that answers nothing is what §3 calls the worst failure: the model stops trying.
+/// s2: a read that answers nothing is what §3 calls the worst failure: the model stops trying.
 #[test]
 fn sec_12_decisions_5_gaps_this_audit_closed_s2_a_read_call_is_answered_from_the_app_shared_reads()
 {
@@ -414,7 +377,6 @@ fn sec_12_decisions_5_gaps_this_audit_closed_s2_a_read_call_is_answered_from_the
         "one frame a second over the footage the plan runs on: {frames}"
     );
 
-    // A read the job cannot carry an answer for is refused in words, never silently dropped.
     let lines: Value = serde_json::from_str(&cut_suggest_model_run::answer_call(
         &mut plan,
         &call("get_lines", serde_json::json!({"from": 1, "to": 3})),

@@ -1,12 +1,5 @@
-//! §05-cut#1-screen / §7 — a draw never blocks on a decode: the gate that lets film pixels into a paint pass.
-//!
-//! "Nothing decodes inside a draw" is §5's rule for this page's tracks, so the check lives under that item's name.
-//!
-//! `cut_picture_rows::paint_frame_cell` fills every cell with the slate placeholder; on the live page it then paints
-//! a frame only once the worker has decoded it, and asks the worker otherwise, so a pass with nothing decoded yet
-//! draws placeholders and nothing else. Only a snapshot (`allow_frame_decoding`) decodes inside the draw. Nothing here needs a
-//! display: cairo paints to an `ImageSurface` and the bytes are read back off the surface itself, so this is a
-//! plain `#[test]` file like the other non-widget ones.
+//! §05-cut §1 Screen / §7: a draw never blocks on a decode. A pass with nothing decoded paints placeholders only;
+//! only a snapshot (`allow_frame_decoding`) decodes inside the draw. Paints to an `ImageSurface`, no display.
 
 use naivepost::cut::Seg;
 use naivepost::snapshot_lane;
@@ -47,7 +40,7 @@ fn probe_scene(width: i32) -> Scene {
     }
 }
 
-/// Frame names, spelled the only way that means anything here: `clock::frame_name`.
+/// Frame names as `clock::frame_name` spells them.
 fn stamps(at: &[f64]) -> Vec<std::path::PathBuf> {
     at.iter()
         .map(|second| {
@@ -63,7 +56,6 @@ fn painted(scene: &Scene) -> (Vec<u8>, usize, i32) {
         cairo::ImageSurface::create(cairo::Format::ARgb32, WIDTH, height).expect("a surface");
     {
         let cr = cairo::Context::new(&surface).expect("a context");
-        // No panic, however short or long the list: the batch walk terminates on every shape of it.
         cut_tracks::paint_at(
             &cr,
             scene,
@@ -86,8 +78,7 @@ fn painted(scene: &Scene) -> (Vec<u8>, usize, i32) {
 
 const WIDTH: i32 = 600;
 
-/// §7: a page that has NOT asked for film leaves the row exactly as an empty row looks — placeholder ink, no frame
-/// decoded. This test never calls `allow_frame_decoding`; the sibling below does, and must be the one that changes.
+/// §7: a page that has not asked for film paints the row as an empty row looks; the next test asks for film.
 #[test]
 fn sec_05_cut_1_screen_a_pass_that_did_not_ask_decodes_no_frames() {
     let base = probe_scene(WIDTH);
@@ -110,8 +101,7 @@ fn sec_05_cut_1_screen_a_pass_that_did_not_ask_decodes_no_frames() {
                 data[base] as u32,
             )
         };
-        // What the row looks like when NOTHING is on it: the same scene with no frames listed, painted and read at
-        // the same y. Asking the painter keeps this honest through any palette change — a retyped triple would not.
+        // The same scene with no frames, painted and read at the same y: a retyped colour triple would drift.
         let mut bare = scene.clone();
         bare.thumbs.clear();
         let (bare_data, bare_stride, _) = painted(&bare);
@@ -123,12 +113,8 @@ fn sec_05_cut_1_screen_a_pass_that_did_not_ask_decodes_no_frames() {
                 bare_data[base] as u32,
             )
         };
-        // Right of the gutter (the rail and the row's name plate are other painters' ink) and short of the far
-        // edge (the recording's amber end stripes are §1's own marks). Two grounds are legitimate here: a column a
-        // cell covers shows that cell's slate placeholder (`paint_frame_cell` fills it first, and with nothing
-        // decoded yet that is all a pass draws: the decode happens in the worker, never in the draw), and a column
-        // no cell covers shows the empty row. What may NEVER appear is a decoded frame's own pixels.
-        // The slate under the kept scene's green tint, which covers this whole fixture (one scene, edge to edge).
+        // Right of the gutter and short of the end stripes, a column shows a cell's slate or the empty row,
+        // never a decoded frame.
         let slate = {
             use naivepost::ui::cut_colours::{KEPT_TINT, KEPT_TINT_ALPHA, SLATE};
             let mix = |c: f64, g: f64| {

@@ -1,10 +1,5 @@
-//! §09-llm-and-tools#1-request-contract S4, the read-back half: a chunked answer arrives over a real socket
-//! and a real door returns the REASSEMBLED answer.
-//!
-//! `from_events` is unit-tested in `tests/suite/llm_request_contract.rs` and its routing over a socket in
-//! `tests/suite/wire.rs`. What neither proves is that a live door — cache, retry leg, prompt assembly and all — sends
-//! `"stream": true` and then reads the chunks back as one answer. This binary holds exactly ONE scenario,
-//! because the settings address and the working directory are process-wide (see `sec_09_stream_shared.rs`).
+//! §09-llm-and-tools#1 S4, the read-back half: a live door sends `"stream": true` over a real socket and returns
+//! the reassembled answer. One scenario per binary (settings address and cwd are process-wide).
 
 use crate::suite::sec_09_stream_shared as stream;
 

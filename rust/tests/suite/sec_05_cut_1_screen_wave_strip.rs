@@ -1,8 +1,5 @@
-//! §05-cut#1-screen "Tracks": "each row's first audio track as a strip below it". The strip is the row's own sound,
-//! read off `cache/waves/<base>.wave` (§01 §6) as the cache was stamped: against the RECORDING it was measured from,
-//! its size and mtime. The first port asked with the cache file's own length and no mtime, so every read missed and
-//! the strip was a flat line on the live page. Drawn on the prototype's meter curve (`go/cut_audio.go` `iecScale`):
-//! the quietest byte sits on the floor, full scale at the top.
+//! §05-cut §1 "Tracks": each row's first audio track as a strip below it, read off `cache/waves/<base>.wave`
+//! (§01 §6) as stamped against the recording's size and mtime, drawn on the prototype's meter curve.
 
 use std::path::Path;
 
@@ -44,8 +41,7 @@ fn sec_05_cut_1_screen_the_wave_strip_reads_on_the_meter_curve() {
     );
 }
 
-/// The project: one recording on disk, its envelope stamped against it the way `wave_build::ensure` stamps it,
-/// loud for the first 5 s and silent after.
+/// One recording on disk, its envelope stamped as `wave_build::ensure` stamps it, loud for 5 s then silent.
 fn project(root: &Path) -> std::path::PathBuf {
     let dir = root.join("strip.naivepost");
     std::fs::create_dir_all(dir.join("sources")).unwrap();
@@ -127,7 +123,6 @@ fn sec_05_cut_1_screen_the_wave_strip_draws_the_rows_own_sound() {
         let (r, b) = (data[at + 2], data[at]);
         b > r + 40 && b > 120
     };
-    // The strip is the row's lower part: count the blue rows of one column at a loud second and a silent one.
     let strip_top = tracks::band_height_px(&scene, tracks::THUMB_DEFAULT_PX) - tracks::ROW_WAVE_PX;
     let column = |t: f64| {
         let x = tracks::band_x(&scene, t) as i32;
@@ -141,8 +136,6 @@ fn sec_05_cut_1_screen_the_wave_strip_draws_the_rows_own_sound() {
     );
     assert_eq!(quiet, 0, "a silent second leaves only the baseline");
 
-    // The grip's height is the height painted: a strip twice as tall stands a loud second about twice as tall,
-    // from a strip top that moved up by what the pictures gave.
     tracks::set_row_wave_px(tracks::ROW_WAVE_PX * 2.0);
     let mut taller = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).expect("a surface");
     {
@@ -167,9 +160,8 @@ fn sec_05_cut_1_screen_the_wave_strip_draws_the_rows_own_sound() {
     );
 }
 
-/// The two grips on a row, and which a height means: the bottom edge makes everything larger, the line between
-/// the pictures and the sound strip moves height between the two, and where a thin strip brings both within
-/// reach of one height the bottom edge goes first. The press and the pointer both ask `grip_at`.
+/// A row's two grips: the bottom edge grows everything, the picture/strip line moves height between them; where
+/// one height reaches both, the bottom edge wins.
 #[test]
 fn sec_05_cut_1_screen_the_line_above_the_sound_strip_is_a_grip_and_the_bottom_edge_goes_first() {
     let scene = tracks::idle_scene(2);
@@ -189,7 +181,6 @@ fn sec_05_cut_1_screen_the_line_above_the_sound_strip_is_a_grip_and_the_bottom_e
         "the pictures are not"
     );
 
-    // The thinnest strip: its line and the row's bottom edge are both in reach of one height.
     tracks::set_row_wave_px(0.0);
     assert_eq!(
         tracks::row_wave_px(),
@@ -209,13 +200,11 @@ fn sec_05_cut_1_screen_the_line_above_the_sound_strip_is_a_grip_and_the_bottom_e
         "and the line keeps the reach above it"
     );
 
-    // The tallest: the pictures keep their least, and the row's pitch never changes, so the band does not grow.
     let height = tracks::band_height_px(&scene, tracks::thumb_px());
     tracks::set_row_wave_px(10_000.0);
     assert_eq!(tracks::row_wave_px(), rows.row_h - tracks::FILM_MIN_PX);
     assert_eq!(tracks::band_height_px(&scene, tracks::thumb_px()), height);
 
-    // A row made shorter takes the height back from the strip, and giving it back restores what was asked.
     let open = tracks::thumb_px();
     tracks::set_thumb_px(40);
     assert_eq!(

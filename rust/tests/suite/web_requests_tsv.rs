@@ -1,19 +1,5 @@
-//! §02-services#1's first clause over the browser legs: "every request to any of them — **and every web
-//! search and page read** — is timed and written to the project's `requests.tsv`".
-//!
-//! [`tests/suite/four_servers_wire.rs`] proves that sentence for the three HTTP servers by dialing a loopback
-//! fake. Nothing in it can prove the web half, because a search and a read launch a browser process rather
-//! than opening a socket, so no leg in `server_leg` ever sees them. These tests drive the real Firefox over
-//! BiDi against pages served from 127.0.0.1 (the search through `NAIVEPOST_SEARCH_URL`), and go through
-//! [`naivepost::web_browser::dispatch`], the one door both live web callers reach (`narrate_live`,
-//! `produce_upload_call`). What lands in `requests.tsv` therefore came from the real ladder, with the real
-//! timings, filed by the real recorder.
-//!
-//! # Why one scenario at a time
-//!
-//! The scenario re-points PROCESS-WIDE state (`cwd`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`),
-//! and the session folder the row is filed under is read off `cwd` — so two checks may not be inside their
-//! scenarios at once. Same guard as `tests/suite/web_tools_f6_1_browser.rs`.
+//! §02-services §1 over the browser legs: every web search and page read is timed into the project's
+//! `requests.tsv`, through the real Firefox against local pages. One scenario at a time: the env is process-wide.
 
 use std::path::{Path, PathBuf};
 
@@ -28,9 +14,7 @@ use naivepost::web_request_log;
 
 use crate::common;
 
-/// A scenario: temp root + the guard that keeps this the only test inside the process-wide env. The session
-/// folder (the project the row must land in) is `<root>/session.naivepost`, which is what `current_dir`
-/// resolves to for the program's own door.
+/// Temp root plus the guard that keeps this the only test inside the process-wide env.
 struct Scenario {
     root: PathBuf,
     _scenario: std::sync::MutexGuard<'static, ()>,
@@ -56,7 +40,7 @@ fn fixture(tag: &str) -> Scenario {
     let root = std::env::temp_dir().join(format!("naivepost-webtsv-{tag}"));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("scenario root");
-    // The working copy beside the root IS the open project for a headless leg; make it one `Tree` accepts.
+    // The working copy beside the root is the open project for a headless leg.
     std::fs::create_dir_all(startup::session_dir(&root)).expect("session folder");
     std::env::set_current_dir(&root).expect("cwd pinned");
     unsafe {
@@ -71,8 +55,7 @@ fn fixture(tag: &str) -> Scenario {
     }
 }
 
-/// A local site serving `path` with `dom`, the engine's search address pointed at its `/search` page: the
-/// browser and the reading are the real ones, only the page is this test's.
+/// A local site serving `path` with `dom`, with the engine's search address pointed at its `/search` page.
 fn site_with(path: &str, dom: &str) -> common::Site {
     let site = common::Site::start();
     site.set(path, dom);
@@ -80,7 +63,6 @@ fn site_with(path: &str, dom: &str) -> common::Site {
     site
 }
 
-/// Point the settings' `firefox` box at `browser`, exactly as the Settings dialog writes it.
 fn point_at(browser: &Path) {
     let paths = settings::from_environment().expect("settings folder");
     let mut conf = settings::read(&paths).unwrap_or_default();
@@ -88,7 +70,7 @@ fn point_at(browser: &Path) {
     settings::save(&paths, &conf).expect("settings written");
 }
 
-/// A DuckDuckGo-shaped result page, in the markup the engine serves today.
+/// A DuckDuckGo-shaped result page, in the markup the engine serves.
 fn ddg_page(urls: &[&str]) -> String {
     let articles = urls
         .iter()
@@ -113,18 +95,16 @@ fn long_page(body: &str) -> String {
     )
 }
 
-/// The rows the run left in the open project's `requests.tsv`.
 fn rows() -> Vec<Request> {
     let tree =
         Tree::new(startup::session_dir(&std::env::current_dir().unwrap())).expect("session tree");
     requests::read(&tree).expect("requests.tsv reads back")
 }
 
-/// A DOM with no result markup in it: a real page, so the browser runs and answers, but nothing to extract.
+/// A real page, so the browser runs and answers, but with nothing to extract.
 const NO_RESULTS_PAGE: &str =
     "<html><body><p>DuckDuckGo is thinking. This page carries no results at all.</p></body></html>";
 
-/// S1: a `web_search` goes out through the browser leg and leaves its timed row behind.
 #[test]
 fn sec_02_services_1_the_four_servers_s25_a_web_search_lands_in_requests_tsv() {
     let _root = fixture("search-row");
@@ -199,8 +179,7 @@ fn sec_02_services_1_the_four_servers_s25_a_web_search_lands_in_requests_tsv() {
         "a page fetch has no model; the column stays empty rather than naming a binary"
     );
     assert_eq!(row.attempt, 1, "one call, one attempt");
-    // §2's app-log line is unchanged by the recording: the row is extra, not a replacement. `dispatch`
-    // writes it to the same sink every flow logs on, so a reader of the log still sees the ladder.
+    // §2's app-log line still goes out: the row is extra, not a replacement.
     assert!(
         ui::window_logs()
             .iter()
@@ -208,12 +187,8 @@ fn sec_02_services_1_the_four_servers_s25_a_web_search_lands_in_requests_tsv() {
         "§2's search line is still said: {:?}",
         ui::window_logs()
     );
-    // A ladder that found nothing on any rung still went out three times and costs time, so its row says so:
-    // §09 §10 wants every request in the file, and "no results" is an outcome a reader can act on rather
-    // than a hole where a request should have been.
-    // Same scenario, different page: a second ladder inside this one scenario. A second `fixture()` here would
-    // re-lock the process-wide scenario mutex this test already holds. A page with no results is asked for its
-    // full render wait on each rung (§2's 15 s, as the prototype does), so this ladder takes its 45 s.
+    // A ladder that found nothing still costs time, so §09 §10 wants its row. Same scenario, different page: a
+    // second `fixture()` would re-lock the mutex held here. Each rung waits its full 15 s, so this takes 45 s.
     site.set("/search", NO_RESULTS_PAGE);
     let none = web_browser::dispatch(
         "narrate",
@@ -239,7 +214,6 @@ fn sec_02_services_1_the_four_servers_s25_a_web_search_lands_in_requests_tsv() {
     );
 }
 
-/// S1: a page read leaves a row too — and a refused page still leaves one, naming why.
 #[test]
 fn sec_02_services_1_the_four_servers_s26_a_page_read_lands_in_requests_tsv() {
     let _root = fixture("read-row");
@@ -275,8 +249,7 @@ fn sec_02_services_1_the_four_servers_s26_a_page_read_lands_in_requests_tsv() {
     );
     assert!(row.sent_bytes.unwrap_or(0) > 0 && row.received_bytes.unwrap_or(0) > 0);
 
-    // The second branch: a bot wall. §09 §10 wants the failed request in the file as much as the good one.
-    // Same scenario, different page — see s25's note on why one test gets exactly one `fixture()`.
+    // A bot wall: §09 §10 wants the failed request in the file as much as the good one.
     site.set("/walled", "<html><body><p>Just a moment, please wait while we verify you are human.</p></body></html>");
     let refused = web_browser::dispatch(
         "publish",
@@ -308,7 +281,7 @@ fn sec_02_services_1_the_four_servers_s26_a_page_read_lands_in_requests_tsv() {
     );
 }
 
-/// S1: the web rows join the per-service tally, which is what the run's closing "web 3 in 12s" line reads.
+/// What the run's closing "web 3 in 12s" line reads.
 #[test]
 fn sec_02_services_1_the_four_servers_s27_web_rows_join_the_service_tally() {
     let _root = fixture("tally");
@@ -330,8 +303,7 @@ fn sec_02_services_1_the_four_servers_s27_web_rows_join_the_service_tally() {
     .expect("read answered");
 
     let mut written = rows();
-    // One LLM row alongside, built the way a chat leg builds it, so the grouping is proven against a
-    // service the file already counted before this round.
+    // One LLM row alongside, so the grouping is proven against a service already counted.
     let base = Request {
         service: Service::Llm,
         kind: "chat".to_string(),

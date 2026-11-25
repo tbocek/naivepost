@@ -1,10 +1,5 @@
-//! §03-shell.md #2 "The run bar" — one way to run (▶ this step, ⏹), the bar that draws no words
-//! of its own, and the `run_steps` key an older file may still carry.
-//!
-//! The logic half asserts on the very functions the widgets call (`run::controls`,
-//! `runqueue::Queue`, `shell_beats::should_pulse`), so a painted widget cannot disagree with the rule.
-//! The widget half then drives the real buttons and the real painter, so the wire is pinned too
-//! (spec/00-principles.md §5).
+//! §03-shell §2 "The run bar": ▶ this step and ⏹, a bar that draws no words of its own, an ignored `run_steps`.
+//! The logic half asserts on the functions the widgets call; the widget half drives the real buttons and painter.
 
 use std::rc::Rc;
 
@@ -18,13 +13,9 @@ use naivepost::runqueue::{
 };
 use naivepost::ui;
 
-// ---------------------------------------------------------------------------
-// bullet: "the tracks' lines, joined by \"  ·  \"" — the joiner's exact bytes.
-// ---------------------------------------------------------------------------
-
 #[test]
 fn sec_03_shell_2_the_run_bar_s1_the_two_track_lines_join_with_a_spaced_middle_dot() {
-    // A working directory of its own: the app keeps `session.naivepost` there, and test files run side by side.
+    // The app keeps `session.naivepost` in the working directory, and test files run side by side.
     common::pin_private_cwd();
     assert_eq!(
         TRACK_JOIN, "  \u{00B7}  ",
@@ -37,7 +28,6 @@ fn sec_03_shell_2_the_run_bar_s1_the_two_track_lines_join_with_a_spaced_middle_d
         q.take(TRACK_STT);
     }
     q.prog(TRACK_STT, 4.0 / 12.0, "chunk 4/12");
-    // The frames track already finished its job: its line is its name and the word "done".
     q.job(TRACK_FRAMES, "speech", 0, 0);
     q.push(TRACK_FRAMES, 3, "frame");
     for _ in 0..3 {
@@ -47,8 +37,7 @@ fn sec_03_shell_2_the_run_bar_s1_the_two_track_lines_join_with_a_spaced_middle_d
 
     let text = q.text();
     assert_eq!(
-        // Track order: the speech track is 0 and the frames track is 1, so the finished track's line
-        // comes first (§2: "0 = speech/describe, 1 = frames/fix").
+        // Track order (§2: "0 = speech/describe, 1 = frames/fix") decides which line comes first.
         text,
         format!("describe 1/2 \u{b7} chunk 4/12{TRACK_JOIN}speech done"),
         "§2's two lines, joined by the spaced middle dot"
@@ -57,8 +46,6 @@ fn sec_03_shell_2_the_run_bar_s1_the_two_track_lines_join_with_a_spaced_middle_d
         text.contains(TRACK_JOIN),
         "the joined line carries the joiner itself: {text:?}"
     );
-    // Read the two spaces back out of the joined line: splitting on §2's joiner must leave exactly the
-    // two tracks' lines and nothing else.
     let joined: Vec<&str> = text.split(TRACK_JOIN).collect();
     assert_eq!(
         joined,
@@ -67,14 +54,9 @@ fn sec_03_shell_2_the_run_bar_s1_the_two_track_lines_join_with_a_spaced_middle_d
     );
 }
 
-// ---------------------------------------------------------------------------
-// bullet: "Tooltip per track ..." — the counting lives in the tooltip, per track.
-// ---------------------------------------------------------------------------
-
 #[test]
 fn sec_03_shell_2_the_run_bar_s1_each_track_tips_its_own_counting() {
     common::pin_private_cwd();
-    // Mid-queue: one task taken, the rest still waiting.
     let mut q = Queue::new();
     q.job(TRACK_STT, "describe", 1, 2);
     q.push(TRACK_STT, 12, "chunk");
@@ -89,7 +71,6 @@ fn sec_03_shell_2_the_run_bar_s1_each_track_tips_its_own_counting() {
         "a track with no job tips nothing"
     );
 
-    // Nothing left waiting: the last task is taken and nothing is queued behind it.
     q.prog(TRACK_STT, 1.0, "");
     q.take(TRACK_STT);
     q.push(TRACK_STT, 0, "");
@@ -98,7 +79,6 @@ fn sec_03_shell_2_the_run_bar_s1_each_track_tips_its_own_counting() {
         "describe: task 2 of 12, 10 waiting"
     );
     {
-        // A queue emptied of its own work reads "none waiting".
         let mut q = Queue::new();
         q.job(TRACK_STT, "describe", 1, 2);
         q.push(TRACK_STT, 2, "chunk");
@@ -111,7 +91,6 @@ fn sec_03_shell_2_the_run_bar_s1_each_track_tips_its_own_counting() {
         );
     }
 
-    // A finished job counts everything it took.
     let mut q = Queue::new();
     q.job(TRACK_FRAMES, "speech", 0, 0);
     q.push(TRACK_FRAMES, 3, "chunk");
@@ -121,10 +100,6 @@ fn sec_03_shell_2_the_run_bar_s1_each_track_tips_its_own_counting() {
     q.done(TRACK_FRAMES, 1.0);
     assert_eq!(q.track(TRACK_FRAMES).tip(), "speech: 3 task(s), all done");
 }
-
-// ---------------------------------------------------------------------------
-// bullet: "nothing queued → standing tooltip ... stays."
-// ---------------------------------------------------------------------------
 
 #[test]
 fn sec_03_shell_2_the_run_bar_s1_nothing_queued_leaves_the_standing_tooltip() {
@@ -141,10 +116,6 @@ fn sec_03_shell_2_the_run_bar_s1_nothing_queued_leaves_the_standing_tooltip() {
     );
     assert_eq!(q.text(), "", "and no words for the status line either");
 }
-
-// ---------------------------------------------------------------------------
-// bullets: ▶'s two faces, ⏹'s sensitivity.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn sec_03_shell_2_the_run_bar_s1_idle_bar_runs_this_step() {
@@ -181,7 +152,7 @@ fn sec_03_shell_2_the_run_bar_s1_a_busy_bar_turns_play_into_pause() {
 #[test]
 fn sec_03_shell_2_the_run_bar_s1_a_paused_run_still_has_stop() {
     common::pin_private_cwd();
-    // \u{23f8} parks a run to carry on later; it does not free the bar, so \u{23f9} still has it to end.
+    // ⏸ parks a run to carry on later; it does not free the bar, so ⏹ still has it to end.
     let paused = Some(run::Run {
         step: run::Step::Prepare,
         paused: true,
@@ -215,7 +186,7 @@ fn sec_03_shell_2_the_run_bar_s1_the_pages_transport_owns_the_bar_too() {
     );
     assert!(drawn.stop_sensitive, "\u{23f9} stops the playback (§2)");
 
-    // Started but parked: nothing plays, so \u{25b6} is \u{25b6} again — but \u{23f9} still owes the ending.
+    // Started but parked: nothing plays, so ▶ is ▶ again, but ⏹ still owes the ending.
     let cued = run::Transport {
         playing: false,
         started: true,
@@ -241,10 +212,6 @@ fn sec_03_shell_2_the_run_bar_s1_the_pages_transport_owns_the_bar_too() {
         run::PLAY_ICON
     );
 }
-
-// ---------------------------------------------------------------------------
-// bullets: the progress bar — two tracks summed, no text of its own, a pulse while nothing counts.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn sec_03_shell_2_the_run_bar_s1_the_bar_is_the_two_tracks_summed_and_draws_no_words() {
@@ -278,7 +245,6 @@ fn sec_03_shell_2_the_run_bar_s1_the_bar_is_the_two_tracks_summed_and_draws_no_w
         "clamped to what a bar can show"
     );
 
-    // The words are the status line's, never the bar's own: §2 draws no text of its own.
     let mut q = Queue::new();
     q.job(TRACK_DESCRIBE, "describe", 1, 2);
     q.push(TRACK_DESCRIBE, 12, "chunk");
@@ -308,10 +274,6 @@ fn sec_03_shell_2_the_run_bar_s1_a_thinking_model_pulses_the_bar() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// bullet: "Nothing about which steps run is stored in the project; run_steps is ignored."
-// ---------------------------------------------------------------------------
-
 #[test]
 fn sec_03_shell_2_the_run_bar_s1_an_older_run_steps_key_is_ignored_and_never_written() {
     common::pin_private_cwd();
@@ -325,7 +287,6 @@ fn sec_03_shell_2_the_run_bar_s1_an_older_run_steps_key_is_ignored_and_never_wri
     .unwrap();
     let tree = naivepost::layout::Tree::new(&dir).unwrap();
 
-    // Read and ignored: the file still describes an empty project, and no step picker exists.
     let p = naivepost::project::load(tree.dir()).expect("loads");
     assert_eq!(p, naivepost::project::Project::default());
 
@@ -336,10 +297,6 @@ fn sec_03_shell_2_the_run_bar_s1_an_older_run_steps_key_is_ignored_and_never_wri
         "run_steps was written back\n{text}"
     );
 }
-
-// ---------------------------------------------------------------------------
-// The widget half: the real buttons, in §2's order, and the painter the handlers call.
-// ---------------------------------------------------------------------------
 
 fn widgets_round() {
     common::one_app_round(|app| {
@@ -358,7 +315,6 @@ static RAN_ORDER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 static RAN_GATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_WORDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The bar's children, by widget name, in the order the box holds them.
 fn child_names(widget: &gtk::Widget) -> Vec<String> {
     widget
         .observe_children()
@@ -369,17 +325,14 @@ fn child_names(widget: &gtk::Widget) -> Vec<String> {
         .collect()
 }
 
-/// §2's order and the at-rest state of the progress bar: ▶ , ⏹ , the bar; and the
-/// bar draws no text of its own and carries the standing tooltip while nothing is queued.
+/// §2's order (▶, ⏹, the bar) and the bar at rest: no text of its own, the standing tooltip.
 fn check_run_bar_order_and_idle_state(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
 
     let run_row = common::widget_in(&window, "run-bar").expect("the shell has a run bar");
-    // §1 now puts the controls inside their own scroller within that row ("what no longer fits scrolls"
-    // instead of holding the window wide), so §2's order is read where the buttons actually live; the
-    // progress bar stays in the OUTER row, beside the readouts, and is checked there.
+    // The controls sit in their own scroller inside the row; the progress bar stays in the outer row.
     let names = child_names(
         &common::widget_in(&window, "run-controls-inner")
             .expect("the run bar's controls sit in their scrolling box"),
@@ -409,20 +362,12 @@ fn check_run_bar_order_and_idle_state(app: &adw::Application) {
     window.close();
 }
 
-/// A real press: ▶ opens Prepare's run, and the same `paint_run_bar` the handlers call turns ▶ into ⏸ and
-/// gives ⏹ the run to end while that run stands — the state the logic tests pin, reached through the widget.
-///
-/// The standing-tooltip half is checked on a queue that has nothing queued: a real ▶ on this page runs
-/// Prepare's whole step inside the one click headless, and that step reports frames work on the queue on
-/// its way through (`frames: task 1 of 1, none waiting`), which is exactly the counting that REPLACES the
-/// standing text. So §2's "nothing queued → the standing tooltip stays" is pinned against the empty queue
-/// `runqueue::start_run` leaves behind — the state a run is in before its first `qPush` — and the widget
-/// keeps it, because `paint_progress` only overwrites the tooltip when a track has counting of its own.
+/// A real ▶ opens Prepare's run, and `paint_run_bar` turns ▶ into ⏸ and gives ⏹ the run to end.
 fn check_a_run_turns_play_into_pause(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
-    // A run left open by another check would make this press a pause toggle rather than a start.
+    // A run left open by another check would make this press a pause rather than a start.
     ui::stop_button(&window)
         .expect("the run bar has a \u{23f9}")
         .emit_by_name::<()>("clicked", &[]);
@@ -432,8 +377,7 @@ fn check_a_run_turns_play_into_pause(app: &adw::Application) {
     assert!(!stop_.is_sensitive(), "nothing is going yet");
     play.emit_by_name::<()>("clicked", &[]);
 
-    // Headless, the whole step walks inside the one click and F0.5 S4 closes it again, so the run that
-    // is standing mid-step is stood up the way the press itself stands it: `runqueue::start_run`.
+    // Headless the whole step runs inside the click and closes again, so the standing run comes from `start_run`.
     let bar = ui::run_bar(&window).expect("the window carries a run bar");
     let queue = ui::run_queue(&window).expect("the window carries a queue");
     runqueue::start_run(
@@ -455,10 +399,8 @@ fn check_a_run_turns_play_into_pause(app: &adw::Application) {
         "§2: while a run is busy \u{25b6} shows \u{23f8}"
     );
     assert!(stop_.is_sensitive(), "\u{23f9} has the run to end");
-    // A run with nothing queued yet, drawn the way the handlers draw it: `paint_progress` keeps the
-    // standing text whenever no track has counting of its own (§2). The window's own queue already
-    // carries the frames work the real press reported, so this paint runs over a fresh queue holding
-    // nothing -- the state a run is in between `startRun`'s reset and its first `qPush`.
+    // No track counting keeps the standing text (§2); a fresh queue, since the window's already holds the
+    // frames work the real press reported.
     let idle_queue = Queue::new();
     let log = ui::log_expander(&window).expect("the shell has a log expander");
     let view = ui::log_view(&window).expect("the log has a text view");
@@ -481,8 +423,6 @@ fn check_a_run_turns_play_into_pause(app: &adw::Application) {
         "a run with nothing queued yet keeps the standing tooltip"
     );
 
-    // A queue with real counting replaces it: the bar keeps no words of its own, so the tooltip carries
-    // the counting and the status line carries the joined line (§2).
     {
         let mut q = queue.borrow_mut();
         q.reset();
@@ -515,9 +455,7 @@ fn check_a_run_turns_play_into_pause(app: &adw::Application) {
         "§2: the track's line goes to the status line, overwriting what was there"
     );
 
-    // ⏹ ends the run. A run whose flow has not cleared the stop flag keeps the bar until it does
-    // (F0.3 S3), which a headless run started through `start_run` never does — so the end is closed the
-    // way a real run's end closes it, and the repaint then hands ▶ back.
+    // A headless `start_run` never clears the stop flag (F0.3 S3), so the end is closed the way a real run's is.
     ui::stop_button(&window)
         .expect("the run bar has a \u{23f9}")
         .emit_by_name::<()>("clicked", &[]);
@@ -541,17 +479,12 @@ fn check_a_run_turns_play_into_pause(app: &adw::Application) {
     window.close();
 }
 
-/// §2's wording and shape, read off the real buttons: what ⏹ promises a pointer, that ▶ is
-/// the row's suggested action, and that the progress bar is
-/// the part of the row that takes the free width. Tooltips live only on the widgets, so this half cannot
-/// be done without one.
+/// §2's wording and shape on the real buttons: ⏹'s tooltip, ▶ as suggested action, the bar taking free width.
 fn check_the_bar_carries_its_words(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
 
-    // ⏹: §2's own sentence, em dash and ⏸ included — it names the other button rather than leaving the
-    // reader to discover that ⏸ parks a run instead of ending it.
     let stop_ = ui::stop_button(&window).expect("the run bar has a \u{23f9}");
     assert_eq!(
         run::STOP_TOOLTIP,
@@ -564,8 +497,6 @@ fn check_the_bar_carries_its_words(app: &adw::Application) {
         "\u{23f9} carries them"
     );
 
-    // ▶ is the row's suggested action (§2 says so in parentheses), and the progress bar is the part of the
-    // row that grows: nothing else pins hexpand, sec_03_shell_1_the_window_screen.rs only measures widths.
     assert!(
         ui::play_button(&window)
             .expect("the run bar has a \u{25b6}")
@@ -591,8 +522,7 @@ fn sec_03_shell_2_the_run_bar_s1_the_stop_button_carries_the_spec_words() {
     );
 }
 
-/// Repaint the run bar through the door every handler uses, so the state under test is the one the
-/// shell draws rather than a widget nobody refreshed.
+/// Repaint through the door every handler uses, so the state checked is the one the shell draws.
 fn repaint(window: &adw::ApplicationWindow, bar: &Rc<std::cell::RefCell<run::RunBar>>) {
     let play = ui::play_button(window).expect("the run bar has a \u{25b6}");
     let stop_ = ui::stop_button(window).expect("the run bar has a \u{23f9}");

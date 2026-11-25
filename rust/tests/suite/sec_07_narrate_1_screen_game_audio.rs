@@ -1,7 +1,5 @@
-//! §07-narrate#1-screen: the game audio level (how loud the recording plays under a spoken line) is the
-//! narration's own number, so its slider sits on the Narrate page beside the Narration tick; the Produce page no
-//! longer draws it. Moving it keeps the level with the encoder settings the render and the preview read, and the
-//! slider greys while narration is off.
+//! §07-narrate#1-screen: the game audio level is the narration's own number, so its slider sits on the Narrate page
+//! (not Produce), and moving it keeps the level with the encoder settings the render and the preview read.
 
 use adw::prelude::*;
 use gtk4 as gtk;

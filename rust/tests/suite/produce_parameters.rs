@@ -1,20 +1,5 @@
-//! §08-produce#4-parameters-used — `spec/08-produce.md` §4, checked against `crate::common::params::produce()`
-//! and the owners of every value it names.
-//!
-//! §4 is a list of ids rather than of steps, so what these tests pin is that the list and the code cannot
-//! drift: every id §4 names either has a row built from the constant its rule reads — exercised *through that
-//! rule*, not just looked up — or is absent because no rule in this tree reads it yet, which is asserted too,
-//! so a number arriving with nothing behind it is caught here rather than shipping. Same shape as
-//! §07-narrate#4's and §06-effects#6's tests.
-//!
-//! Values, each re-read from its owner below: P.eng.minClipSeconds 0.5, P.policy.gameVolume 0.22,
-//! P.policy.subtitleBreakSeconds 0.6, P.policy.subtitleRowChars 42, P.policy.subtitleMaxSeconds 6,
-//! P.policy.subtitleHoldSeconds 1.2, P.policy.subtitleMinSeconds 0.8, P.machine.translateBatch 150,
-//! P.eng.narrationMaxExtendSeconds 4, P.eng.narrationMaxTempo 1.25, P.eng.narrationTailSeconds 0.2,
-//! P.eng.loudness `I -14, TP -1.5, LRA 11`, P.eng.clipLimiter `-1 dBFS (0.891)`,
-//! P.machine.thumbnailLongSide 1280, P.eng.titleBand `{0.5, 0.25, 1, 0.4}`, P.policy.publishFrames 3,
-//! P.eng.publishMaxFrames 8, P.eng.thumbnailJPEGMax 2 MiB. Tools: `tool:ffmpeg.encode` (the encode, the mux
-//! and the poster).
+//! §08-produce §4 parameters used — every id §4 names has a row built from its rule's constant, exercised
+//! through that rule, or is asserted absent; checked against `params::produce()` and each value's owner.
 
 use crate::common;
 use crate::common::params;
@@ -42,7 +27,7 @@ fn row(id: &str) -> params::Param {
         })
 }
 
-/// Every id, whichever page's rows it is filed under — `params::find` answers Prepare's list only.
+/// Any page's row by id (`params::find` answers Prepare's list only).
 fn anywhere(id: &str) -> Option<params::Param> {
     params::prepare()
         .into_iter()
@@ -53,8 +38,7 @@ fn anywhere(id: &str) -> Option<params::Param> {
         .find(|param| param.id == id)
 }
 
-/// A number §4 writes with a decimal point, compared as a number: `params::num` trims the trailing zero, so
-/// comparing strings would pin a spelling neither side chose.
+/// Compared as a number: `params::num` trims a trailing zero, so a string would pin a spelling.
 fn number(id: &str) -> f64 {
     row(id)
         .spelled
@@ -66,8 +50,6 @@ fn settings() -> Produce {
     Produce::default()
 }
 
-// ---- S1: the two numbers §4 opens with -------------------------------------------------
-
 #[test]
 fn sec_08_produce_4_parameters_used_s1_the_shortest_clip_and_the_bed_under_the_narration() {
     // P.eng.minClipSeconds — 0.5, filed under §6 because the speed clamp reads the same number.
@@ -75,7 +57,6 @@ fn sec_08_produce_4_parameters_used_s1_the_shortest_clip_and_the_bed_under_the_n
     assert_eq!(floor.spelled, "0.5");
     assert_eq!(naivepost::tools::cutpass::MIN_CLIP_SECONDS, 0.5);
 
-    // And the render really refuses at that floor: a 0.4 s segment is dropped and named.
     let short = Seg {
         s: 10.0,
         e: 10.4,
@@ -99,7 +80,6 @@ fn sec_08_produce_4_parameters_used_s1_the_shortest_clip_and_the_bed_under_the_n
         logs[0]
     );
 
-    // P.policy.gameVolume — 0.22, the bed's level under a narration that rides at full.
     assert_eq!(number("P.policy.gameVolume"), 0.22);
     assert_eq!(settings().game_volume, 0.22);
     let clip = render::Clip {
@@ -122,25 +102,19 @@ fn sec_08_produce_4_parameters_used_s1_the_shortest_clip_and_the_bed_under_the_n
     assert!(chain.contains("volume=0.22"), "{chain}");
 }
 
-// ---- S2: the five cue numbers and one batch -------------------------------------------
-
 #[test]
 fn sec_08_produce_4_parameters_used_s2_the_cue_bounds_and_the_translation_batch() {
     // Each row must read as its module's constant, so a change on one side fails here.
-    // P.policy.subtitleBreakSeconds: the pause that ends a cue.
     assert_eq!(number("P.policy.subtitleBreakSeconds"), 0.6);
     assert_eq!(
         row("P.policy.subtitleBreakSeconds").spelled,
         subs::SUBBREAK_SECONDS.to_string()
     );
-    // P.policy.subtitleRowChars: two rows of this many characters end a cue.
     assert_eq!(
         row("P.policy.subtitleRowChars").spelled,
         subs::ROW_CHARS.to_string()
     );
     assert_eq!(row("P.policy.subtitleRowChars").spelled, "42");
-    // P.policy.subtitleMaxSeconds, subtitleHoldSeconds, subtitleMinSeconds: the longest cue, the shortest
-    // hold after speech, and the floor a cue is never cut below.
     assert_eq!(number("P.policy.subtitleMaxSeconds"), 6.0);
     assert_eq!(
         row("P.policy.subtitleMaxSeconds").spelled,
@@ -156,7 +130,6 @@ fn sec_08_produce_4_parameters_used_s2_the_cue_bounds_and_the_translation_batch(
         row("P.policy.subtitleMinSeconds").spelled,
         subs::MIN_SECONDS.to_string()
     );
-    // P.machine.translateBatch: numbered lines per translation request.
     assert_eq!(
         row("P.machine.translateBatch").spelled,
         subs::BATCH.to_string()
@@ -164,13 +137,9 @@ fn sec_08_produce_4_parameters_used_s2_the_cue_bounds_and_the_translation_batch(
     assert_eq!(row("P.machine.translateBatch").spelled, "150");
 }
 
-// ---- S3: F4.3's fitting bounds ---------------------------------------------------------
-
 #[test]
 fn sec_08_produce_4_parameters_used_s3_fitting_a_line_to_its_clip() {
-    // P.eng.narrationMaxExtendSeconds (4) and P.eng.narrationTailSeconds (0.2) are catalogued under §7;
-    // P.eng.narrationMaxTempo is catalogued under §07, which also names it -- all three resolve exactly once,
-    // whichever section carries them (§07-narrate#4-parameters-used moved the tempo row).
+    // The three fitting numbers resolve exactly once, whichever section (§7 or §07) carries them.
     assert_eq!(anywhere("P.eng.narrationMaxTempo").unwrap().spelled, "1.25");
     assert_eq!(render::MAX_TEMPO, 1.25);
     assert_eq!(
@@ -184,12 +153,10 @@ fn sec_08_produce_4_parameters_used_s3_fitting_a_line_to_its_clip() {
     );
     assert_eq!(render::TAIL_SECONDS, 0.2);
 
-    // A line over the room grows the clip, and never past the ceiling.
     let (placed, logs) = render::fit(&[(0, 0.3, 5.5)], 2.0);
     assert!(logs.is_empty(), "{logs:?}");
     assert_eq!(placed[0].extend, 4.0, "grown to the ceiling and no further");
 
-    // A hopeless line comes back at the tempo ceiling with a log naming what was left over.
     let (placed, logs) = render::fit(&[(0, 0.3, 60.0)], 2.0);
     assert!(placed[0].extend <= 4.0);
     assert!(
@@ -202,12 +169,9 @@ fn sec_08_produce_4_parameters_used_s3_fitting_a_line_to_its_clip() {
     assert!(joined.contains("sped up 1.25x"), "{joined}");
 }
 
-// ---- S4: the final mix's two targets -----------------------------------------------------
-
 #[test]
 fn sec_08_produce_4_parameters_used_s4_the_loudness_target_and_the_ceiling() {
-    // tool:ffmpeg.encode applies both. §10 spells them; the rows are read out of the filter strings, so a
-    // change to what ffmpeg is sent moves the row with it.
+    // tool:ffmpeg.encode; rows are read out of the filter strings, so a change to what ffmpeg is sent moves them.
     assert!(
         render::LOUDNORM.contains("loudnorm=I=-14:TP=-1.5:LRA=11"),
         "{}",
@@ -217,8 +181,7 @@ fn sec_08_produce_4_parameters_used_s4_the_loudness_target_and_the_ceiling() {
     assert_eq!(render::LIMITER, "alimiter=limit=0.891:level=disabled");
     assert_eq!(row("P.eng.clipLimiter").spelled, "-1 dBFS (0.891)");
 
-    // Order is part of the claim: the limiter is the last thing before the format, and it sits after the
-    // narration's bed — a ceiling applied before the mix would let the mix clip instead.
+    // The limiter sits last, after the narration's bed: a ceiling before the mix would let the mix clip.
     let clip = render::Clip {
         no: 1,
         seg_s: 0.0,
@@ -244,17 +207,14 @@ fn sec_08_produce_4_parameters_used_s4_the_loudness_target_and_the_ceiling() {
     assert!(bed < limiter && limiter < format, "{chain}");
 }
 
-// ---- S5: the thumbnail's size, band and frame row -------------------------------------
-
 #[test]
 fn sec_08_produce_4_parameters_used_s5_the_thumbnails_size_and_band() {
-    // P.machine.thumbnailLongSide — 1280 on the LONG edge, so a tall picture is not 1280 turned sideways.
+    // 1280 on the LONG edge, so a tall picture is not 1280 turned sideways.
     assert_eq!(number("P.machine.thumbnailLongSide"), 1280.0);
     assert_eq!(screen::THUMB_LONG_SIDE, 1280);
     // No aspect → the footage's own shape; §2's default when even that is unknown is 16:9.
     assert_eq!(screen::thumb_box("", 0, 0), (1280, 720));
     assert_eq!(screen::thumb_box("source", 0, 0), (1280, 720));
-    // A shape given is the picture's own ratio, capped on its longer edge.
     assert_eq!(screen::thumb_box("9:16", 1080, 1920), (720, 1280));
     assert_eq!(screen::thumb_box("", 4000, 3000), (1280, 960));
     for box_ in [
@@ -271,7 +231,6 @@ fn sec_08_produce_4_parameters_used_s5_the_thumbnails_size_and_band() {
         );
     }
 
-    // P.eng.titleBand — §01 §5's example box, spelled once by project.
     assert_eq!(row("P.eng.titleBand").spelled, "{0.5, 0.25, 1, 0.4}");
     assert_eq!(
         TitleBox::default(),
@@ -286,7 +245,6 @@ fn sec_08_produce_4_parameters_used_s5_the_thumbnails_size_and_band() {
 
 #[test]
 fn sec_08_produce_4_parameters_used_s5_three_frames_to_start_and_eight_at_most() {
-    // P.policy.publishFrames — the first run hands the model three frames, the earliest being the base.
     assert_eq!(row("P.policy.publishFrames").spelled, "3");
     assert_eq!(naivepost::produce_upload_frames::SPREAD_COUNT, 3);
     let seeded: Vec<String> = (0..3).map(|n| format!("project:frame{n}.jpg")).collect();
@@ -300,23 +258,19 @@ fn sec_08_produce_4_parameters_used_s5_three_frames_to_start_and_eight_at_most()
         Some("project:frame0.jpg")
     );
 
-    // P.eng.publishMaxFrames — the row's ceiling, and the ninth is refused rather than dropped silently.
+    // The ninth frame is refused rather than dropped silently.
     assert_eq!(row("P.eng.publishMaxFrames").spelled, "8");
     assert_eq!(screen::MAX_IMAGES, 8);
     let mut frames: Vec<String> = (0..8).map(|n| format!("f{n}")).collect();
     assert!(!screen::add_image(&mut frames, "f8"));
     assert_eq!(frames.len(), 8);
-    // The cap and the first-run count are one rule, not two numbers: seeding never overfills the row.
+    // One rule, not two numbers: seeding never overfills the row.
     const { assert!(naivepost::produce_upload_frames::SPREAD_COUNT <= screen::MAX_IMAGES) };
 }
 
-// ---- S6: the settings are the project's own -------------------------------------------
-
 #[test]
 fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
-    // §4 lists these under "Project", not under parameters: they are stored per project (§A's row), so none
-    // of them has a `P.*` id and none is catalogued. What is pinned is that the row's defaults are what the
-    // page shows and what the encoder is sent.
+    // Stored per project (§A), so no `P.*` id: the defaults are what the page shows and what the encoder gets.
     let settings = settings();
     assert_eq!(settings.container, Container::Mp4);
     assert_eq!(settings.codec, project::Codec::H264);
@@ -325,7 +279,7 @@ fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
     assert_eq!(settings.resolution, Resolution::P1080);
     assert_eq!(render::frame_rate_name(settings.frame_rate), "30");
     assert_eq!(settings.audio_kbps, 128);
-    // The page's rows and the settings' fields are the same twelve (the VFR tick is gone, 08 §1).
+    // The same twelve on the page and in the settings (08 §1).
     assert_eq!(screen::SETTINGS_ROWS.len(), 12);
 
     let argv = render::codec_args(&settings).join(" ");
@@ -333,8 +287,7 @@ fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
     assert!(argv.contains("-crf 24"), "{argv}");
     assert!(argv.contains("-preset slow"), "{argv}");
 
-    // And a setting flipped is a video that is no longer up to date: the settings are one of the stamp's
-    // seven groups, hashed in full.
+    // A flipped setting makes the video stale: settings are one of the stamp's seven groups, hashed in full.
     let segs = vec![Seg::default()];
     let sources = vec![project::Source::default()];
     let aspect = String::new();
@@ -387,12 +340,9 @@ fn sec_08_produce_4_parameters_used_s6_the_encoder_settings_are_stored_state() {
     assert!(named.contains(&"settings"), "{named:?}");
 }
 
-// ---- S7: the engineering sentence -------------------------------------------------------
-
 #[test]
 fn sec_08_produce_4_parameters_used_s7_input_order_and_the_faststart_flags() {
-    // tool:ffmpeg.encode. Input ordering: the picture's seek goes before its -i, so a clip starting at 40
-    // minutes does not decode 40 minutes first.
+    // tool:ffmpeg.encode: the seek goes before -i, so a clip at 40 minutes does not decode 40 minutes first.
     let clip = render::Clip {
         no: 1,
         seg_s: 12.5,
@@ -440,8 +390,7 @@ fn sec_08_produce_4_parameters_used_s7_input_order_and_the_faststart_flags() {
 
 #[test]
 fn sec_08_produce_4_parameters_used_s7_the_servers_deadlines_the_poster_and_the_ladder() {
-    // sd.cpp's timeouts (15/60/30/1/10 s) are §10 prose with no `P.` row, so nothing is catalogued under an
-    // sd id — and inventing one would be a number with no rule behind it.
+    // sd.cpp's timeouts are §10 prose with no `P.` row, so nothing is catalogued under an sd id.
     for section in [
         params::prepare(),
         params::cut(),
@@ -457,13 +406,11 @@ fn sec_08_produce_4_parameters_used_s7_the_servers_deadlines_the_poster_and_the_
             );
         }
     }
-    // The only deadline the app itself sets on a server is audio.cpp's unload — 20 s in services, and §10
-    // lists it as `P.eng.audiocppUnloadSeconds` without a row here (its home is the settings' prose), so what
-    // is pinned is that the number in the code is the one §10 writes.
+    // The app's own server deadline, audio.cpp's unload (20 s), is §10 prose (`P.eng.audiocppUnloadSeconds`).
     assert_eq!(naivepost::services::UNLOAD_TIMEOUT.as_secs(), 20);
     assert_eq!(naivepost::services::SD_PORT, 1234);
 
-    // Poster quality: §F5.5's "JPEG 90" and the rung ffmpeg takes for it. tool:ffmpeg.encode does the job.
+    // Poster quality: the ffmpeg rung for §F5.5's "JPEG 90".
     assert_eq!(embed::POSTER_QSCALE, "2");
     let argv = embed::poster_command(
         std::path::Path::new("publish/thumbnail.png"),
@@ -472,7 +419,6 @@ fn sec_08_produce_4_parameters_used_s7_the_servers_deadlines_the_poster_and_the_
     .join(" ");
     assert!(argv.contains("-q:v 2"), "{argv}");
 
-    // P.eng.thumbnailJPEGMax — the cap an upload puts on the picture, and the ladder it is tried against.
     assert_eq!(number("P.eng.thumbnailJPEGMax"), 2_097_152.0);
     assert_eq!(runs::JPEG_MAX_BYTES, 2 * 1024 * 1024);
     assert_eq!(runs::JPEG_QUALITIES, [92, 85, 75, 60, 40]);
@@ -489,11 +435,8 @@ fn sec_08_produce_4_parameters_used_s7_the_servers_deadlines_the_poster_and_the_
     );
 }
 
-// ---- S8: what §4 names that has no row ----------------------------------------------------
-
 #[test]
 fn sec_08_produce_4_parameters_used_s8_the_brief_bound_and_the_one_row_per_parameter() {
-    // P.machine.briefMaxChars (120 kB) bounds F5.6 S1's upload brief.
     assert_eq!(number("P.machine.briefMaxChars"), 120_000.0);
     let rows = params::produce()
         .into_iter()
@@ -502,7 +445,7 @@ fn sec_08_produce_4_parameters_used_s8_the_brief_bound_and_the_one_row_per_param
     assert_eq!(rows.len(), 1, "exactly one row for the brief bound");
     assert_eq!(rows[0].from, "produce_upload::BRIEF_MAX_CHARS");
 
-    // One row per parameter: the two fitting numbers §4 borrows from F4.3 live in §7 and are not repeated here.
+    // One row per parameter: the two fitting numbers §4 borrows from F4.3 live in §7.
     let in_produce = params::produce()
         .into_iter()
         .filter(|p| p.id == "P.eng.narrationTailSeconds")
@@ -529,39 +472,30 @@ fn sec_08_produce_4_parameters_used_s8_the_brief_bound_and_the_one_row_per_param
     );
 }
 
-// ---- S9: the section's own shape ------------------------------------------------------------
-
 #[test]
 fn sec_08_produce_4_parameters_used_s9_the_sections_rows_are_exactly_these() {
     let ids: Vec<&str> = params::produce().iter().map(|param| param.id).collect();
     assert_eq!(
         ids,
         [
-            // §F5.4's cue building and one translation request's size.
             "P.policy.subtitleBreakSeconds",
             "P.policy.subtitleRowChars",
             "P.policy.subtitleMaxSeconds",
             "P.policy.subtitleHoldSeconds",
             "P.policy.subtitleMinSeconds",
             "P.machine.translateBatch",
-            // §F5.7's page runs.
             "P.eng.thumbnailJPEGMax",
             "P.policy.publishWordsSnapPx",
-            // §4's mix, fitting bound and thumbnail — this round. (`P.eng.narrationMaxTempo` used to be in
-            // this list: §07's §4 names it too, so it now has one home, in `params::narrate()`.)
             "P.policy.gameVolume",
             "P.eng.loudness",
             "P.eng.clipLimiter",
-            // §4's frame-edge blur.
             "P.eng.blurSigma",
             "P.machine.thumbnailLongSide",
             "P.eng.titleBand",
             "P.policy.publishFrames",
             "P.eng.publishMaxFrames",
-            // F5.6 S1's upload-brief bound, catalogued where the brief reads it.
             "P.machine.briefMaxChars",
-            // §4's engineering sentence: values §10 keeps in prose, so each takes the bare `produce.` prefix
-            // AGENT.md gives a value with no `P.` id, and spells itself out of its rule's own constant.
+            // §4's prose values: the bare `produce.` prefix, each spelled from its rule's own constant.
             "produce.exportLadder",
             "produce.posterJPEGQuality",
             "produce.sdWaitSeconds",
@@ -569,16 +503,13 @@ fn sec_08_produce_4_parameters_used_s9_the_sections_rows_are_exactly_these() {
             "produce.mp4StreamFlags",
         ]
     );
-    // §10's spelling won: the F5.7 round's invented id is gone rather than kept beside it.
+    // §10's spelling only, no invented second id.
     assert!(!ids.contains(&"P.eng.jpegMaxBytes"), "{ids:?}");
     let unique: std::collections::HashSet<&str> = ids.iter().copied().collect();
     assert_eq!(unique.len(), ids.len(), "one row per parameter");
 }
 
-// ---- S10/S11: §4's engineering sentence, each row backed by the rule it spells ---------------------
-
-/// A stamp input over `settings` with everything else empty: enough for the settings group to be the only
-/// thing two stamps differ on.
+/// A stamp input over `settings` with everything else empty, so only the settings group can differ.
 fn stamp_input<'a>(
     settings: &'a Produce,
     segs: &'a [Seg],
@@ -608,11 +539,8 @@ fn no_wav(_: &naivepost::narration::Entry) -> Option<std::path::PathBuf> {
 
 #[test]
 fn sec_08_produce_4_parameters_used_s10_the_export_ladder_and_the_poster_quality_have_rows() {
-    // The export ladder: every rung is what `produce_runs::JPEG_QUALITIES` holds, joined best first, so a rung
-    // added or reordered moves the row instead of hiding from it.
     let ladder = row("produce.exportLadder");
-    // Every rung appears, best first, and the ones whose failure the export reports are the ones
-    // `jpeg_target` would name — so a reordered or added rung moves this row instead of hiding from it.
+    // Every rung appears, best first, and the reported ones are those `jpeg_target` names.
     for rung in runs::JPEG_QUALITIES {
         assert!(
             ladder.spelled.contains(&rung.to_string()),
@@ -638,7 +566,6 @@ fn sec_08_produce_4_parameters_used_s10_the_export_ladder_and_the_poster_quality
         ladder.from,
         "produce_runs::JPEG_QUALITIES + JPEG_RETRY_LIMIT"
     );
-    // And the poster: the `-q:v` rung ffmpeg is sent for §F5.5's "JPEG 90".
     let poster = row("produce.posterJPEGQuality");
     assert_eq!(poster.spelled, format!("-q:v {}", embed::POSTER_QSCALE));
     assert_eq!(poster.from, "produce_embed::POSTER_QSCALE");
@@ -656,8 +583,7 @@ fn sec_08_produce_4_parameters_used_s10_the_export_ladder_and_the_poster_quality
 fn sec_08_produce_4_parameters_used_s11_the_sd_wait_and_the_command_rules_have_rows() {
     use naivepost::bodies::sd_waits;
     use naivepost::services::Kind;
-    // sd.cpp's waits are read back out of the function the drawing legs call — never retyped here — so the row
-    // cannot quote a deadline the code stopped setting. Each kind's seconds must appear in the spelling.
+    // Read from the function the drawing legs call, so the row cannot quote a deadline the code stopped setting.
     let waits = row("produce.sdWaitSeconds");
     assert_eq!(waits.from, "bodies::sd_waits");
     for kind in [
@@ -683,7 +609,6 @@ fn sec_08_produce_4_parameters_used_s11_the_sd_wait_and_the_command_rules_have_r
             );
         }
     }
-    // Input ordering: the row says `-ss before -i`, and a real encode command obeys it.
     let seek = row("produce.seekBeforeInput");
     assert_eq!(seek.spelled, "-ss before -i");
     let clip = render::Clip {
@@ -708,7 +633,6 @@ fn sec_08_produce_4_parameters_used_s11_the_sd_wait_and_the_command_rules_have_r
         .expect("a clip starting at 40.5 s carries -ss");
     let input = argv.iter().position(|a| a == "-i").expect("and an input");
     assert!(ss < input, "{argv:?}");
-    // The faststart flags: mp4's only, and the row lists exactly what the mux appends.
     let flags = row("produce.mp4StreamFlags");
     assert_eq!(
         flags.from,
@@ -738,9 +662,7 @@ fn sec_08_produce_4_parameters_used_s11_the_sd_wait_and_the_command_rules_have_r
     }
 }
 
-// ---- S12: §6's legacy `produce` keys, folded into the settings the catalogue spells -----------------
-
-/// Write a project file whose `produce` block is exactly `block`, and load it back through the program's door.
+/// Writes a project whose `produce` block is `block` and loads it through the program's door.
 fn load_with(dir: &std::path::Path, block: &str) -> (project::Project, Vec<String>) {
     std::fs::create_dir_all(dir).expect("the project folder can be made");
     std::fs::write(
@@ -756,8 +678,7 @@ fn sec_08_produce_4_parameters_used_s12_the_project_encoder_settings_survive_a_l
     let root = std::env::temp_dir().join(format!("np-sec084-legacy-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
 
-    // All four legacy spellings at once (§08 §6): sidecar subs become "none in the video", `subs_from` is
-    // dropped, a stored 0 means silence rather than the default, and `bare` is the negation of blurred edges.
+    // All four legacy keys at once (§08 §6): sidecar subs, `subs_from`, a stored 0 (silence), and `bare` (no blur).
     let (loaded, notes) = load_with(
         &root,
         r#"{"subs": "sidecar", "subs_from": "narration", "game_vol": 0.0, "bare": true}"#,
@@ -775,7 +696,6 @@ fn sec_08_produce_4_parameters_used_s12_the_project_encoder_settings_survive_a_l
         !loaded.produce.blurred_edges,
         "`bare: true` means the edges are left bare"
     );
-    // Nothing was folded in silently: each key says what it became.
     for said in ["sidecar", "subs_from", "game_vol", "bare"] {
         assert!(
             notes.iter().any(|note| note.contains(said)),
@@ -783,8 +703,7 @@ fn sec_08_produce_4_parameters_used_s12_the_project_encoder_settings_survive_a_l
         );
     }
 
-    // Absent `game_vol` keeps §4's default — the same number `P.policy.gameVolume` spells — which is the
-    // distinction serde alone could not make.
+    // Absent `game_vol` keeps §4's default while a stored 0 is silence: the distinction serde alone cannot make.
     let (plain, plain_notes) = load_with(&root, r#"{"crf": 20}"#);
     let default_volume = number("P.policy.gameVolume");
     assert_eq!(
@@ -797,7 +716,6 @@ fn sec_08_produce_4_parameters_used_s12_the_project_encoder_settings_survive_a_l
         "a project with no legacy key says nothing: {plain_notes:?}"
     );
 
-    // A stored value that is not zero arrives as itself, and the fold is reported.
     let (stored, stored_notes) = load_with(&root, r#"{"game_vol": 0.4}"#);
     assert_eq!(stored.produce.game_volume, 0.4);
     assert!(
@@ -805,15 +723,14 @@ fn sec_08_produce_4_parameters_used_s12_the_project_encoder_settings_survive_a_l
         "{stored_notes:?}"
     );
 
-    // An unknown `subs` spelling is refused in words rather than guessed at, and the load still succeeds.
+    // An unknown `subs` spelling is refused in words, not guessed, and the load still succeeds.
     let (_, odd_notes) = load_with(&root, r#"{"subs": "burned"}"#);
     assert!(
         odd_notes.iter().any(|note| note.contains("ignored")),
         "{odd_notes:?}"
     );
 
-    // And the fold is stable: re-saving what loaded and loading again changes nothing — silence stays silence
-    // rather than drifting back to the default behind the person's back.
+    // Stable: re-saved and reloaded, silence stays silence rather than drifting back to the default.
     let saved = root.join("again.naivepost");
     project::save(&loaded, &saved).expect("the loaded project saves");
     let (again, again_notes) = project::load_report(&saved).expect("and reloads");
@@ -828,8 +745,6 @@ fn sec_08_produce_4_parameters_used_s12_the_project_encoder_settings_survive_a_l
     );
     let _ = std::fs::remove_dir_all(&root);
 }
-
-// ---- S13: the widget leg -- a press on a settings control reaches the state the rows spell ----------
 
 thread_local! {
     static WIDGET_APP: std::cell::RefCell<Option<adw::Application>> = const { std::cell::RefCell::new(None) };
@@ -846,15 +761,13 @@ fn produce_page(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Move the CRF scale and tick a tick the way the toolkit does, then check what the page holds and what the
-/// render hashes: the row's numbers are only worth cataloguing if a change to them makes a different video.
+/// Moves the CRF scale and the Channels tick as the toolkit does, then checks the page state and the stamp.
 fn check_settings_wire(root: &std::path::Path) {
     std::env::set_current_dir(root).expect("cwd pinned for the session lookup");
     let app = WIDGET_APP
         .with(|held| held.borrow().clone())
         .expect("the round published the application");
     let window = produce_page(&app);
-    // Seed the rows so the page starts where §A's defaults say it does.
     let mut state = ui::produce_page::read_state();
     for (name, value) in screen::defaults() {
         match name {
@@ -872,7 +785,7 @@ fn check_settings_wire(root: &std::path::Path) {
     assert_eq!(before.crf, 24.0, "the row starts at §A's default");
     assert!(!before.mono, "and mono starts unticked");
 
-    // The CRF scale: set its value and fire the signal a drag fires.
+    // Set the value and fire the signal a drag fires.
     let scale = common::widget_in(&window, &ui::produce_page::row_widget("Quality (CRF)"))
         .expect("the page drew the CRF scale")
         .downcast::<gtk::Scale>()
@@ -907,7 +820,6 @@ fn check_settings_wire(root: &std::path::Path) {
         "untouched rows keep their value"
     );
 
-    // The point of cataloguing them: these settings are what the render hashes, so the video goes stale.
     let segs = vec![Seg::default()];
     let sources = vec![project::Source::default()];
     let held = |state: &ui::produce_page::ProduceState| Produce {

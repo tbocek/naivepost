@@ -1,16 +1,5 @@
-//! §02-services.md **§1 The four servers**, the voice-separation half: a row's ✂ tick becomes a real
-//! `POST /v1/tasks/run` to audio.cpp, and the two stems that come back become the two files
-//! [`naivepost::separate`] names.
-//!
-//! Item id: `sec_02_services_1_the_four_servers`. Before this file's work nothing in the program asked
-//! audio.cpp to split anything: `separate::separate` and the task door had no caller outside their own
-//! tests. These tests drive the run path — the planned row and the walk's dial branch — against a
-//! loopback audio.cpp that behaves like the real one, pointing the Settings box at it exactly as §1's
-//! "re-read per request" seam allows, so what is proven is the program's request and the program's
-//! bytes, not a substitute.
-//!
-//! **s1** covers the plan and the round trip; **s4** the refusal, which is where §1's install hint
-//! reaches a log.
+//! §02-services §1 The four servers, the separation half: a row's ✂ tick becomes a real `POST /v1/tasks/run` to a
+//! loopback audio.cpp, and the two stems that come back become the files [`naivepost::separate`] names.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -28,55 +17,34 @@ use crate::common;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-/// What the fake serves as its model list: an ASR and nothing else, so a refusal about the shipped
-/// separation id is refused because it is genuinely not there (§1's install hint then names the package).
+/// An ASR and nothing else, so the shipped separation id is genuinely missing.
 const MODEL_LIST: &str = r#"{"data":[{"id":"qwen3-asr","family":"qwen3","task":"asr"}]}"#;
 
-/// The env and the working folder belong to the process and cargo runs these tests as threads, so the
-/// two walk tests take them one at a time and restore them before returning.
+/// The env and cwd are process-wide and these tests are threads: one scene at a time.
 static ENV: Mutex<()> = Mutex::new(());
 
-/// Point the process at one scene's folders: the settings folder through `XDG_CONFIG_HOME` and the
-/// session by working directory, which is exactly how the app resolves both.
-///
-/// The variables get the ROOTS, not `scene.paths.config_dir`: [`naivepost::settings::paths_from`] appends
-/// the `naivepost` folder itself, so handing it `…/cfg/naivepost` would look in `…/cfg/naivepost/naivepost`
-/// and quietly read a default conf — an empty ffmpeg box and the loopback address, which is the wrong
-/// server and the container's real ffprobe.
+/// The variables get the roots: [`naivepost::settings::paths_from`] appends `naivepost` itself.
 fn enter(scene: &Scene) {
     std::env::set_var("XDG_CONFIG_HOME", scene.root.join("cfg"));
     std::env::set_var("XDG_DATA_HOME", scene.root.join("data"));
     std::env::set_current_dir(&scene.root).expect("the scene is the working folder");
 }
 
-/// Put back what [`enter`] moved, so the next test starts from the real environment. The caller still holds
-/// [`ENV`] here: `leave` and `drop(_guard)` are the two halves of one release, in that order — dropping the
-/// guard first would let another thread walk into this scene's folders while its env still pointed at them.
+/// Call before `drop(_guard)`: dropping the guard first lets another thread into this scene's folders.
 fn leave() {
     crate::common::park_env("XDG_CONFIG_HOME");
     crate::common::park_env("XDG_DATA_HOME");
     std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("back to the crate folder");
 }
 
-/// A session folder (`cwd/session.naivepost`) plus the `Paths` a test's conf lives under, and the
-/// fake whose recorded requests the assertions read.
 struct Scene {
     root: PathBuf,
     url: String,
-    /// The scene's fake audio.cpp.
     fake: common::Fake,
 }
 
 impl Scene {
-    /// One scenario per test BINARY, the shape the wire harnesses use: the session is resolved from the
-    /// working folder and the settings folder from the environment, and both belong to the process, so a
-    /// test lays them out once, holds the lock, and restores them before returning.
-    ///
-    /// THE CALLER MUST HOLD [`ENV`] BEFORE CALLING. Building a scene reads `std::env::temp_dir()`, and the
-    /// suite runs every test file as its own process with its own `$TMPDIR` handed to it — but within this
-    /// binary the tests are threads, and any thread that resolves a path outside the guard can land in a
-    /// folder another test has just removed. That window is what made one run of this file fail and the next
-    /// pass on identical code.
+    /// The caller must hold [`ENV`]: even `std::env::temp_dir()` is read here, and the tests are threads.
     fn new(answer: &'static str, status: u16) -> Self {
         let root = std::env::temp_dir().join(format!(
             "np-sep-{}-{}",
@@ -86,10 +54,7 @@ impl Scene {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("the temp folder");
         let session = naivepost::startup::session_dir(&root);
-        // The lane comes from the source name §F1.3 stores it under, and the split reads THAT file's
-        // decoded audio, so the two have to agree or the row honestly reports having nothing to split.
-        // §F1.3 S1's decoded audio is what the split reads; ffprobe is stubbed below, so its bytes are
-        // only ever counted, never decoded.
+        // The split reads the decoded audio under §F1.3's lane; ffprobe is stubbed, so its bytes are only counted.
         std::fs::create_dir_all(session.join(format!("prepare/inputs/{LANE}")))
             .expect("the input folder");
         std::fs::write(
@@ -97,8 +62,7 @@ impl Scene {
             b"pcm-bytes",
         )
         .expect("the decoded audio");
-        // The recording itself. §F1.2's ▶ decodes from the SOURCE now, so the file the project row names
-        // has to exist; the stubs below only ever count it and copy it, never decode it for real.
+        // §F1.2's ▶ decodes from the source, so the file the row names must exist.
         std::fs::create_dir_all(session.join("sources")).expect("the sources folder");
         std::fs::write(session.join("sources/lecture.mkv"), b"mkv-bytes").expect("the recording");
 
@@ -109,8 +73,7 @@ impl Scene {
         let fake = fake_audio(answer, status);
         let url = fake.url();
         let tools = stubs(&common::temp_dir_tagged("np-sep-tools"));
-        // The conf names both the endpoint and the tool box: §1 says ffprobe comes from the same folder
-        // as a configured ffmpeg, and these stubs let the split be proven without ffmpeg installed.
+        // §1: ffprobe comes from the same folder as a configured ffmpeg; these stubs stand in for both.
         let mut conf = Conf::default();
         conf.audio_server = url.clone();
         conf.ffmpeg = tools.join("ffmpeg").to_string_lossy().into_owned();
@@ -129,28 +92,16 @@ impl Scene {
         .expect("the project file");
     }
 
-    /// The session the scene laid out: the same folder the walk resolves, because the test chdir'd to
-    /// `root` before anything read it.
     fn tree(&self) -> Tree {
         Tree::new(naivepost::startup::session_dir(&self.root)).expect("the session tree")
     }
 
-    /// This fake's own requests, newest last — read out of the list this fake owns, not a shared one.
     fn mine(&self) -> Vec<common::Seen> {
         self.fake.seen()
     }
 
-    /// Wait until this fake has answered a request whose path contains `path`, and FAIL if it never did.
-    ///
-    /// A leg runs on its own thread, so its request can land after the walk's own return.
-    /// The deadline is the shared one (`common::WAIT_LIMIT`) and it PANICS naming what is missing: returning
-    /// the short Vec was how this file failed one run and passed the next on identical code — under parallel
-    /// load the caller's next assertion tripped over the absent entry with nothing to say why.
-    ///
-    /// It waits for the ROW each assertion reads, matched by path, and not for a COUNT of requests: the walk
-    /// makes one extra call when the shipped model is missing (the `GET /v1/models` that feeds §1's install
-    /// hint), and a leg may also be retried under the suite's 30-way parallel load, so "four requests" is a
-    /// guess about the walk's internals rather than about what this test claims.
+    /// Panics naming what is missing. Matched by path, not by a request count: a missing model adds a
+    /// `GET /v1/models`, and a leg may be retried.
     fn wait_for(&self, path: &str) -> common::Seen {
         let deadline = std::time::Instant::now() + crate::common::WAIT_LIMIT;
         loop {
@@ -175,23 +126,8 @@ impl Scene {
     }
 }
 
-/// One folder holding both stub tools, unique per SCENE. The tests of this file run as threads of one
-/// process and each builds its own `Scene` before taking the `ENV` lock, so a folder keyed on the pid alone
-/// had two scenes `cat >`-ing the same `ffprobe`/`ffmpeg` at once — the race that made one run of this file
-/// fail and the next pass. `common::temp_dir_tagged` adds a process-wide counter, which is what keeps them
-/// apart.
-///
-/// `ffprobe` answers a duration. `ffmpeg` behaves like the tool where the split depends on it: its last
-/// argument is an output path unless it is `-` (the `volumedetect`/`null` pass, which answers the mean
-/// on stderr where ffmpeg prints it), and for a real output it CREATES that file —
-/// * `-c:v copy` (the video mux): copies what the SECOND `-i` named, so a mux that mapped the wrong
-///   input produces the wrong bytes and the `REST-BYTES` assertion catches it;
-/// * `concat` (a join): concatenates, in order, every file named by a `file '...'` line of the list
-///   given to `-i`, which is what the real demuxer does with the one part these tests exercise;
-/// * anything else (decode, `-ss/-t` cut, `amix` mix): copies its first `-i`, or writes a payload when
-///   there is no input at all.
-///
-/// A stub that only succeeded would let the run report halves it never wrote.
+/// Stub `ffprobe` (a duration) and an `ffmpeg` that creates its output: `-c:v copy` copies the second `-i`,
+/// `concat` joins the list's files, anything else copies the first `-i`; a `-` output answers volumedetect.
 fn stubs(dir: &std::path::Path) -> PathBuf {
     std::fs::create_dir_all(dir).expect("the stub folder");
     for (name, script) in [
@@ -249,16 +185,11 @@ esac
     dir.to_path_buf()
 }
 
-/// A fake audio.cpp: every `POST /v1/tasks/run` gets `answer` at `status`; every other path answers
-/// 404, except a stem path, which answers the bytes named in it (the shape §1 implies: the server
-/// keeps what it was given inside its own folders).
+/// `POST /v1/tasks/run` gets `answer` at `status`; a stem path answers the bytes named in it; others 404.
 fn fake_audio(answer: &'static str, status: u16) -> common::Fake {
     common::Fake::answering(move |seen| {
         let path = seen.path.as_str();
-        // The order matters: the two management endpoints are matched before the stem reads, because a
-        // stem path lives under `/uploads/` like an upload's answer does. Each answers what §1 says it
-        // must: the upload names where it put the file, and the model list is what a missing-model refusal
-        // reads before it can say what the server does serve.
+        // Management endpoints first: a stem path lives under `/uploads/` like an upload's answer.
         if path.contains("/v1/tasks/run") {
             common::Reply::status(status, answer)
         } else if path.contains("/v1/ui/upload") {
@@ -275,15 +206,11 @@ fn fake_audio(answer: &'static str, status: u16) -> common::Fake {
     })
 }
 
-/// The run's session folder: the working folder's own `session.naivepost`, which is where a ▶ run's
-/// session sits for the app as it is walked today (`run_stages::dial_task` resolves it the same way).
-/// The test that drives the walk from its own temp folder puts one there and chdir's to it; the app
-/// launches with the project as its working folder, so the two agree.
+/// The cwd's own `session.naivepost`, resolved as `run_stages::dial_task` does.
 fn session_folder() -> PathBuf {
     naivepost::startup::session_dir(&std::env::current_dir().expect("a working folder"))
 }
 
-/// The `source` a video row carries, in the shape §F1.3 stores it.
 fn source(path: &str, sepvoice: bool) -> Source {
     Source {
         path: path.to_string(),
@@ -298,12 +225,10 @@ fn source(path: &str, sepvoice: bool) -> Source {
     }
 }
 
-/// The lane of the scene's recording: §F1.3's stem rule, which is what names the decoded audio.
+/// §F1.3's stem of the scene's recording, which names its decoded audio.
 const LANE: &str = "lecture";
 
-/// Drive the walk with only the separation stage: the session's `ffmpeg` box points at the scene's
-/// stub, but the frames pass reads a file that is not there, and §Failure-is-specific says the honest
-/// answer is to name what it could not read. The split's own rules are what these two tests are for.
+/// Only the separation stage: the frames pass belongs to another item.
 fn only_separation(stages: Vec<run_stages::Stage>) -> Vec<run_stages::Stage> {
     stages
         .into_iter()
@@ -311,8 +236,7 @@ fn only_separation(stages: Vec<run_stages::Stage>) -> Vec<run_stages::Stage> {
         .collect()
 }
 
-/// The plan carries a separation row for a ticked recording and nothing for an unticked one, and the
-/// row is a dial (audio.cpp is asked, nothing is spawned).
+/// Nothing is planned for an unticked row, and the row is a dial, not a spawn.
 #[test]
 fn sec_02_services_1_the_four_servers_s1_a_ticked_row_plans_a_separation_dial() {
     let mut split = Project::default();
@@ -354,12 +278,9 @@ fn sec_02_services_1_the_four_servers_s1_a_ticked_row_plans_a_separation_dial() 
     );
 }
 
-/// The round trip: the recording goes up, the task run names the shipped separation model, and BOTH
-/// stems come back as the two files `separate` names — the bytes are on disk, not just promised.
 #[test]
 fn sec_02_services_1_the_four_servers_s1_the_separation_asks_audio_cpp_and_writes_both_halves() {
-    // The env and the working folder are process-wide, so everything that reads them — including laying the
-    // scene's folders out — happens inside the guard. See [`Scene::new`].
+    // Everything that reads the env or cwd, scene layout included, happens inside the guard.
     let _guard = ENV.lock().expect("the env lock");
     let scene = Scene::new(
         "{\"voice\":\"/uploads/lecture/voice.wav\",\"rest\":\"/uploads/lecture/rest.wav\"}",
@@ -378,8 +299,6 @@ fn sec_02_services_1_the_four_servers_s1_the_separation_asks_audio_cpp_and_write
         run::Step::Prepare,
         &naivepost::project::load(&session_folder()).expect("the project"),
     );
-    // Only the split's own stage: the frames pass belongs to another item and its ffmpeg would need
-    // the source file itself. `tools` keeps the probe for its own folder, not a shared one.
     let stages = only_separation(stages);
     let drive = run_stages::drive_walk(
         &stages,
@@ -400,8 +319,7 @@ fn sec_02_services_1_the_four_servers_s1_the_separation_asks_audio_cpp_and_write
 
     let tree = scene.tree();
     let voice = tree.split_voice(LANE);
-    // `separate` gives the no-voice half the SOURCE's own container, and this row is a video (§F1.2 S5),
-    // so the halves are `.wav` and `.mkv` — which is also how a person finds them again.
+    // The no-voice half keeps the source's container: `.mkv` for a video row (§F1.2 S5).
     let rest = tree.split_novoice(LANE, "mkv");
     assert_eq!(
         std::fs::read(&voice).ok().as_deref(),
@@ -422,8 +340,6 @@ fn sec_02_services_1_the_four_servers_s1_the_separation_asks_audio_cpp_and_write
         "neither half asks again"
     );
 
-    // The fake's task reply is fixed, so the stems it names get read from the fake by that name. Each leg is
-    // awaited by the PATH its assertion reads — upload, task run, then the two stem GETs — never by a count.
     let upload = scene.wait_for("/v1/ui/upload");
     // The upload's `X-Audiocpp-Filename` is how §1 names the file; the task envelope says where it went.
     assert!(
@@ -439,7 +355,6 @@ fn sec_02_services_1_the_four_servers_s1_the_separation_asks_audio_cpp_and_write
         "a task run is a POST: {}",
         task.line()
     );
-    // …and both stems have been fetched before anything on disk is believed.
     let voice_stem = scene.wait_for("/uploads/lecture/voice.wav");
     let rest_stem = scene.wait_for("/uploads/lecture/rest.wav");
     println!(
@@ -472,7 +387,6 @@ fn sec_02_services_1_the_four_servers_s1_the_separation_asks_audio_cpp_and_write
             .any(|row| row.split('\t').nth(2) == Some("Separate")),
         "the split left its row in the log: {ledger}"
     );
-    // And the request went to the address the settings box names, which is the point of §1's base URL.
     let host = task.header("host").unwrap_or_default();
     assert!(
         host.starts_with("127.0.0.1") && scene.url == format!("http://{host}"),
@@ -481,12 +395,9 @@ fn sec_02_services_1_the_four_servers_s1_the_separation_asks_audio_cpp_and_write
     );
 }
 
-/// A shipped default the server does not serve must reach the log with §1's install hint, because that
-/// sentence is the only thing that tells a person what to run.
 #[test]
 fn sec_02_services_1_the_four_servers_s4_a_missing_separation_model_reaches_the_log_with_its_hint()
 {
-    // Scene inside the guard, as in the round-trip test above: see [`Scene::new`].
     let _guard = ENV.lock().expect("the env lock");
     let scene = Scene::new("{\"error\":\"model not found\"}", 404);
     for name in ["NAIVEPOST_TTS_URL", "AUDIOCPP_SERVER"] {
@@ -532,9 +443,7 @@ fn sec_02_services_1_the_four_servers_s4_a_missing_separation_model_reaches_the_
     );
 }
 
-/// §04 F1.2: a split row is found by the recording it names, as the list stands when it runs: a split before it puts
-/// its halves into the list and moves every row after it. First rewrite: the planned index alone, so the second split
-/// of a run cut the wrong row, or a half just split.
+/// §04 F1.2: an earlier split's halves move every row after it.
 #[test]
 fn f1_2_a_split_finds_its_row_by_the_recording_after_the_list_moved() {
     let _guard = ENV.lock().expect("the env lock");

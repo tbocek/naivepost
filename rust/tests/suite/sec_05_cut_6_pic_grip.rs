@@ -1,17 +1,5 @@
-//! §05-cut#6-parameters-used — the fourth pixel reach, `spec/05-cut.md` §6's "pixel reaches (6, 8, 10, 12 px)".
-//!
-//! Three of §6's four reaches had rows in `params::cut()` (`layout.edgeGrabPx` 6, `layout.snapPx` 8,
-//! `layout.lineReachPx` 12) and no rule read a 10 px one: the tree grabbed a selection end at 6 px on every
-//! surface. The prototype distinguishes them — `go/cut_selband.go` names `selGripPx = 6` and
-//! `selGripPicsPx = 10` ("on the pictures the reach is wider"), which is `spec/inventory/cut.md` §I's press
-//! order line "selection ends on the pictures within 10 px". So this round implements the reach rather than
-//! merely cataloguing a number nothing reads: `cut_select::PIC_GRIP_PX` + `cut_select::grip_px(surface)` are
-//! what `Geometry::part_of_on` asks for every press, and `layout.picGripPx` points at the constant.
-//!
-//! Shape: one application, one `connect_activate`, one `#[test]` per check (the shape
-//! `tests/suite/f2_6_painted_select.rs` uses), because the selection slot is process-shared state. The widget check
-//! fires the painted band's own `gtk::GestureDrag` through `emit_by_name`, so what is proven is that the PAGE
-//! uses the wide grip, not only that a pure function can compute it.
+//! §05-cut §6 "pixel reaches (6, 8, 10, 12 px)": the 10 px reach for a selection end on the pictures
+//! (inventory/cut.md §I), read by every press through `cut_select::grip_px` and by the painted band's own drag.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -28,7 +16,6 @@ static RAN_ROWS: AtomicBool = AtomicBool::new(false);
 static RAN_REACH: AtomicBool = AtomicBool::new(false);
 static RAN_WIRE: AtomicBool = AtomicBool::new(false);
 
-/// One row by its §6 id.
 fn row(id: &str) -> crate::common::params::Param {
     crate::common::params::cut()
         .into_iter()
@@ -36,7 +23,7 @@ fn row(id: &str) -> crate::common::params::Param {
         .unwrap_or_else(|| panic!("{id} is one of §6's pixel reaches and so must be catalogued"))
 }
 
-/// A cut with one row of footage to press on, as long as the F2.6 band test's.
+/// A cut with one row of footage to press on.
 fn one_cam_cut() -> Cut {
     Cut {
         segs: vec![Seg {
@@ -49,8 +36,7 @@ fn one_cam_cut() -> Cut {
     }
 }
 
-/// §6's four pixel reaches, each with the value §6 writes and the module whose constant holds it. This is the
-/// row the completion check found missing: 10 px existed nowhere.
+/// §6's four pixel reaches, each with its value and the module whose constant holds it.
 fn check_the_four_pixel_reaches_are_all_catalogued() {
     let expected: [(&str, f64, &str); 4] = [
         ("layout.edgeGrabPx", 6.0, "cut_trim::EDGE_GRAB_PX"),
@@ -67,16 +53,12 @@ fn check_the_four_pixel_reaches_are_all_catalogued() {
         assert_eq!(spelled, value, "{id} carries §6's number");
         assert_eq!(listed.from, home, "{id} names the constant its rule reads");
     }
-    // And the constants themselves, so a row cannot disagree with the code it points at.
     assert_eq!(naivepost::cut_select::PIC_GRIP_PX, 10.0);
     assert_eq!(naivepost::cut_select::GRIP_PX, 6.0);
     RAN_ROWS.store(true, Ordering::SeqCst);
 }
 
-/// The rule: 10 px on a picture row where the band's own strip stays at 6, plus the thin-band case holding at
-/// the wider reach too.
 fn check_a_picture_grab_reaches_10_px_where_the_band_reaches_6() {
-    // A band drawn from 100 px to 400 px.
     let (from_px, to_px) = (100.0, 400.0);
     // 8 px inside the left end: a hand on the PICTURES finds it, a hand in the selection band does not.
     assert_eq!(
@@ -89,9 +71,7 @@ fn check_a_picture_grab_reaches_10_px_where_the_band_reaches_6() {
         Part::Middle,
         "and misses it at the band's 6 px, where the middle takes the press instead"
     );
-    // Both agree within the narrower reach, and neither reaches past the wider one. Presses taken from INSIDE
-    // the band: a point outside it is `Outside` at any reach (there is no end there to grab), which is what
-    // makes the selection-band counter-case below a fresh draw rather than a resize.
+    // Presses from inside the band: a point outside is `Outside` at any reach.
     assert_eq!(
         cut_select::part_at_reach(105.0, from_px, to_px, cut_select::PIC_GRIP_PX),
         Part::Start
@@ -108,8 +88,7 @@ fn check_a_picture_grab_reaches_10_px_where_the_band_reaches_6() {
         cut_select::part_at_reach(112.0, from_px, to_px, cut_select::GRIP_PX),
         Part::Middle
     );
-    // The right end mirrors it, measured from inside: 6 px off it is within BOTH reaches (the narrow one is
-    // "within 6", inclusive), so the split on this side sits at 8 px too.
+    // From inside the right end: 6 px off is within both reaches (inclusive), so the split sits at 8 px too.
     assert_eq!(
         cut_select::part_at_reach(394.0, from_px, to_px, cut_select::PIC_GRIP_PX),
         Part::End
@@ -128,9 +107,7 @@ fn check_a_picture_grab_reaches_10_px_where_the_band_reaches_6() {
         Part::Middle,
         "and still the middle for the band hand"
     );
-    // And clear of the band by more than either reach, both say "draw something new". (A press just PAST an
-    // end is an end grab — that is what `px >= from_px` / `px <= to_px` allow, and why a hand can catch an end
-    // it overshot; the counter-case below uses a point well outside instead.)
+    // A press just past an end is still an end grab (`px >= from_px`), so the counter-case is well outside.
     assert_eq!(
         cut_select::part_at_reach(to_px + 20.0, from_px, to_px, cut_select::PIC_GRIP_PX),
         Part::Outside,
@@ -141,7 +118,6 @@ fn check_a_picture_grab_reaches_10_px_where_the_band_reaches_6() {
         Part::Outside
     );
 
-    // Which surface earns which reach — the mapping the page asks, not a number typed at the call site.
     assert_eq!(
         cut_select::grip_px(Surface::PictureRow(0)),
         10.0,
@@ -157,9 +133,7 @@ fn check_a_picture_grab_reaches_10_px_where_the_band_reaches_6() {
         6.0,
         "the selection band stays at 6"
     );
-    // DECISION the spec leaves open: the wave strip under a picture row keeps the NARROW grip. §I widens the
-    // reach for "the pictures" alone, and that strip is where F2.6's own band is drawn and aimed at, so the
-    // end there is already a visible edge rather than something to find through thumbnails.
+    // Spec leaves it open: the wave strip keeps the narrow grip, since F2.6's band is drawn and aimed at there.
     assert_eq!(
         cut_select::grip_px(Surface::WaveStrip),
         6.0,
@@ -169,14 +143,13 @@ fn check_a_picture_grab_reaches_10_px_where_the_band_reaches_6() {
     assert_eq!(cut_select::grip_px(Surface::BelowRows), 6.0);
     assert_eq!(cut_select::grip_px(Surface::FxLane), 6.0);
 
-    // The thin-band rule survives the wider reach: a band narrower than two grips answers an END, because a
-    // press can only mean one thing and resizing is what the hand was aiming at.
+    // A band narrower than two grips answers an end: resizing is what the hand was aiming at.
     assert_eq!(
         cut_select::part_at_reach(105.0, 100.0, 108.0, cut_select::PIC_GRIP_PX),
         Part::Start,
         "inside a 8 px-wide band at the wide grip: an end, not the middle"
     );
-    // And `part_at` (no reach given) is still the narrow rule, which is what every older caller relies on.
+    // `part_at` (no reach given) is still the narrow rule.
     assert_eq!(
         cut_select::part_at_reach(108.0, from_px, to_px, cut_select::GRIP_PX),
         Part::Middle,
@@ -185,8 +158,7 @@ fn check_a_picture_grab_reaches_10_px_where_the_band_reaches_6() {
     RAN_REACH.store(true, Ordering::SeqCst);
 }
 
-/// The wire: the painted band's own drag grabs a picture-row end 8 px off, and the same offset in the
-/// selection band does not resize anything.
+/// The wire: the band's own drag grabs a picture-row end 8 px off; the same offset in the selection band does not.
 fn widget_check(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -213,8 +185,7 @@ fn widget_check(app: &adw::Application) {
         "the band is drawn with real rows to press on"
     );
     let row_y = geo.bands.first_picture + geo.bands.row_height / 2.0;
-    // Lay a band down first: draw from 10 s out to 40 s.
-    // GTK's drag signals carry the OFFSET from the press after `drag-begin`.
+    // GTK's drag signals carry the offset from the press after `drag-begin`.
     let travel = geo.px_of(40.0) - geo.px_of(10.0);
     gesture.emit_by_name::<()>("drag-begin", &[&geo.px_of(10.0), &row_y]);
     gesture.emit_by_name::<()>("drag-update", &[&travel, &0.0f64]);
@@ -223,9 +194,7 @@ fn widget_check(app: &adw::Application) {
     let laid = ui::selection().expect("the drag drew a band");
     println!("GRIP laid = {}..{}", laid.start, laid.end);
 
-    // Press 8 px INSIDE the band's drawn end, ON THE PICTURE ROW, and move. At the old 6 px grip this
-    // press was the band's middle and would have MOVED the whole band; at §I's 10 px it is the end and
-    // resizes it, leaving the start where it was. That difference is the whole assertion.
+    // 8 px inside the drawn end on the picture row is the end at §I's 10 px: it resizes and leaves the start.
     let end_px = geo.px_of(laid.end);
     let before_start = laid.start;
     gesture.emit_by_name::<()>("drag-begin", &[&(end_px - 8.0), &row_y]);
@@ -253,11 +222,8 @@ fn widget_check(app: &adw::Application) {
         resized.scope
     );
 
-    // The counter-case that separates the two reaches: the SAME 8 px offset on the SELECTION BAND's y.
-    // There the narrow grip applies, so the press is outside an end and the page draws a NEW band from
-    // where the hand landed instead of resizing the one on screen.
-    // The band is kept under 32 px (7 s at 4 px/s): a wider one wears §1's ✕ 16 px in from its end (badge 27),
-    // and a press 8 px in would land on that mark rather than on the band's ground.
+    // The same 8 px on the selection band's y is outside an end (narrow grip), so the page draws a new band. Kept
+    // under 32 px wide, or §1's ✕ (badge 27) would sit where the press lands.
     ui::clear_selection(&window);
     let travel = geo.px_of(17.0) - geo.px_of(10.0);
     gesture.emit_by_name::<()>("drag-begin", &[&geo.px_of(10.0), &row_y]);
@@ -279,8 +245,6 @@ fn widget_check(app: &adw::Application) {
         redrawn.end,
         right_edge - 8.0
     );
-    // A resize would have LEFT the start at 10 s and pulled the end in; this press started a NEW band at
-    // the second under the pointer instead, which is only what the narrow grip allows.
     assert!(
             redrawn.start > again.start + 1.0 && redrawn.end > again.end,
             "at the band's 6 px grip an 8 px-in press is NOT an end grab: the page drew a new band \n             {redrawn:?} instead of resizing {again:?}"

@@ -1,7 +1,5 @@
-//! §03-shell through the pointer: the tabs, the log expander, Settings and Profiles pressed with REAL clicks
-//! (`common::real_input`: xdotool on the test's X display, GTK's own event route), each effect asserted on what
-//! the window then shows. A test that calls `emit_clicked` reaches the handler even when the button is covered,
-//! insensitive to the pointer or never laid out; these only pass when a person's click would.
+//! §03-shell through the pointer: tabs, log expander, Settings and Profiles pressed with real clicks (xdotool
+//! on the test's X display); unlike `emit_clicked`, these pass only when a person's click would.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -59,7 +57,6 @@ fn sec_03_shell_every_surface_answers_real_clicks() {
         common::settle();
         common::settle_workers();
 
-        // §2 the tabs: a click on each shows its page.
         for page in [Page::Cut, Page::Narrate, Page::Produce, Page::Prepare] {
             let tab = ui::tab_button(&window, page).expect("the shell has the tab");
             real_click_centre(&tab);
@@ -72,7 +69,6 @@ fn sec_03_shell_every_surface_answers_real_clicks() {
             );
         }
 
-        // §1 the log: a click on its header opens it and a second closes it.
         let expanded = ui::state(&window).log_expanded;
         let header = common::widget_in(&window, "log-header").expect("the log's header");
         let on_title =
@@ -86,7 +82,6 @@ fn sec_03_shell_every_surface_answers_real_clicks() {
         on_title(&header);
         assert_eq!(ui::state(&window).log_expanded, expanded, "and back");
 
-        // §5 Settings and Profiles open their windows on a real click.
         let settings = common::widget_in(&window, "settings-button").expect("Settings");
         real_click_centre(&settings);
         common::settle();

@@ -1,13 +1,5 @@
-//! §05-cut's transport row driven through its real buttons with the real built-in player: ▶, ▶✂, ▶✂✂, the four
-//! frame steps and the run bar's ⏹. Every press is asserted twice over: on the page (faces, which one is lit, the
-//! review) and on the MEDIA (`play_back::running`, the playbin really playing or not). The first rewrite's ▶✂✂
-//! cleared the page's state on its second press and left the video playing behind a ▶ face.
-//!
-//! The rules (F2.1-F2.4): "each wears ⏸ only while its own thing runs; pressing it pauses; pressing another
-//! switches the preview without stopping; exactly one is lit"; a frame step steps the recording under the line,
-//! then pauses; ⏹ stops whatever plays (F0.3 S1).
-//!
-//! Needs GStreamer with `playbin` and `gtk4paintablesink` (the dev container installs both).
+//! §05-cut transport through its real buttons and the real built-in player (F2.1-F2.4, F0.3 S1): every press is
+//! asserted on the page and on the media (`play_back::running`). Needs GStreamer `playbin` and `gtk4paintablesink`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -49,7 +41,6 @@ fn project(root: &Path) -> PathBuf {
     )
     .unwrap();
     std::fs::create_dir_all(dir.join("cut")).unwrap();
-    // Three clips, two joins (at 6 s and 13 s of the recording): enough for a review.
     std::fs::write(
         dir.join("cut/cut.json"),
         r#"{"segs": [{"s": 1.0, "e": 6.0}, {"s": 8.0, "e": 13.0}, {"s": 15.0, "e": 20.0}]}"#,
@@ -59,7 +50,6 @@ fn project(root: &Path) -> PathBuf {
     dir
 }
 
-/// Pump the loop until `done` or the limit; answers whether it came true.
 fn wait_for(mut done: impl FnMut() -> bool, limit: Duration) -> bool {
     let started = Instant::now();
     while started.elapsed() < limit {
@@ -72,13 +62,11 @@ fn wait_for(mut done: impl FnMut() -> bool, limit: Duration) -> bool {
     done()
 }
 
-/// The media plays, waited for: a cue is finished by a poll, so "playing" lands a little after the press.
 fn plays() -> bool {
     wait_for(naivepost::play_back::running, Duration::from_secs(5))
 }
 
-/// The media stays stopped: not playing now, and still not playing half a second later (a pending cue or a
-/// tick that restarts it would show here).
+/// Not playing now and still not half a second later: a pending cue or a restarting tick would show.
 fn stays_stopped() -> bool {
     wait_for(|| !naivepost::play_back::running(), Duration::from_secs(3))
         && !wait_for(naivepost::play_back::running, Duration::from_millis(600))
@@ -95,7 +83,6 @@ fn face(button: &gtk4::Button) -> String {
         .unwrap_or_default()
 }
 
-/// Which of ▶ / ▶✂ / ▶✂✂ wears the accent.
 fn lit(buttons: &[&gtk4::Button; 3]) -> Vec<bool> {
     buttons
         .iter()

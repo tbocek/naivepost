@@ -1,13 +1,5 @@
-// §06-effects#2-the-lane-and-the-preview S1 — the wire: the ✚ Effect dropdown really opens, and the rows the
-// spec's picture shows are the rows the app drew.
-//
-// `spec/img/06-effect-menu.png` shows the popover popped, with ⊕ Zoom, ❝ Text, ▨ SVG, ⏩ Speed, 🔊 Volume and
-// 🏷 Label in that order. `tests/suite/effect_menu_record_widgets.rs` proves a click on each row reaches its rule;
-// nothing proved the MENU itself is on screen — the snapshot of this screen was byte-identical to a bare Cut
-// page because nothing ever popped it. This file pops it through the toolkit's own toggle and reads the rows
-// back off the popover's own children: their order, their labels and whether they are actually mapped.
-//
-// One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared GTK state.
+// §06-effects §2 S1, the wire: the ✚ Effect dropdown really opens, and its rows are the six the spec's picture
+// shows, in order, mapped. One `#[test]`: these checks mutate process-shared GTK state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -22,8 +14,7 @@ use common::settle;
 
 static RAN_MENU: AtomicBool = AtomicBool::new(false);
 
-/// The dropdown's trigger is a `MenuButton`, not a plain Button, so it needs its own lookup (the same walk
-/// `tests/suite/effect_menu_record_widgets.rs` uses — `ui::find_widget_by_name` is crate-private).
+/// The trigger is a `MenuButton`, not a plain Button, so it needs its own lookup.
 fn menu_button(window: &adw::ApplicationWindow, name: &str) -> gtk::MenuButton {
     fn walk(node: &gtk::Widget, name: &str, out: &mut Option<gtk::MenuButton>) -> bool {
         if node.widget_name() == name && node.downcast_ref::<gtk::MenuButton>().is_some() {
@@ -46,38 +37,22 @@ fn menu_button(window: &adw::ApplicationWindow, name: &str) -> gtk::MenuButton {
     found.expect("the Cut page drew a MenuButton named effect-button")
 }
 
-// The shared builder, under the name these checks already call: `cut_page_empty` is that same page build
-// (the other one also repaints the lane, which this check does not need), and what matters here — the tab
-// order and the window pinning — it keeps.
 use common::cut_page_empty as cut_page;
 
 fn menu_shows_the_rows(app: &adw::Application) {
     let window = cut_page(app);
     let button = menu_button(&window, "effect-button");
 
-    // Closed to begin with: a popover that was already open would make "the toggle opened it" unfalsifiable.
+    // Closed to begin with, or "the toggle opened it" could not fail.
     assert!(!button.is_active(), "the Effect dropdown starts closed");
-    // The toolkit's own toggle -- what a click on the button produces, not a peek at the child box.
-    //
-    // GTK 4.22 (what this container links) does not open a `MenuButton` synchronously: `set_active(true)` queues
-    // the popup, which is mapped on a LATER main-context iteration, and with no pointer grab in play -- headless
-    // never has one -- its seatbelt/autohide path can hand it back a few iterations after that. So there are TWO
-    // races here and one `settle()` loses both: reading too early sees `is_active()`/`popover.is_visible()` still
-    // false, and reading just after the map can see them true a moment before GTK closes the popup again.
-    // Measured over 20 runs of this binary alone, ~15 % hit one of the two asserts below -- and a panic inside
-    // GTK's `activate` is an exit-134 abort, not a test failure, which is how it surfaced as a whole-file failure
-    // in the suite. So each side is waited for as a CONDITION with a deadline naming what never happened
-    // (`common::wait_until`: pumps the context, no fixed sleep, fails after `WAIT_LIMIT`). Nothing forces a
-    // widget open -- a build that cannot keep this dropdown open now fails by name instead of racing.
+    // GTK 4.22 opens a MenuButton on a later iteration, and headless (no grab) may close it a few after; each side
+    // is waited for as a condition, so a dropdown that cannot stay open fails by name instead of racing.
     button.set_active(true);
     common::wait_until(
         "the Effect dropdown opened when the toolkit toggled it",
         || button.is_active() && button.popover().is_some_and(|popover| popover.is_visible()),
     );
-    // GTK hands an ungrabbed popup back a few iterations after it maps (headless there is never a pointer grab
-    // to hold it), and pumping the context lets that land -- so a second wait would be waiting for something that
-    // legitimately stops being true. What the check actually needs is the state a person sees WHILE the dropdown
-    // is open, so the rows are read now, inside the window the wait above just proved open, and only then closed.
+    // An ungrabbed popup goes away again, so the rows are read now, while the wait above proved it open.
     assert!(
         button.is_active(),
         "the Effect dropdown opened when the toolkit toggled it"
@@ -88,8 +63,7 @@ fn menu_shows_the_rows(app: &adw::Application) {
     );
 
     let popover = button.popover().expect("the Effect dropdown has a popover");
-    // The popover's child is an outer box: the header label, then the `effect-menu` box of six rows. The rows are
-    // read from that inner box by name so this check keeps counting effects and not the header.
+    // The popover's child is a header label plus the `effect-menu` box; the rows are read from that box by name.
     let shell = popover
         .child()
         .and_then(|child| child.downcast::<gtk::Box>().ok())
@@ -109,7 +83,6 @@ fn menu_shows_the_rows(app: &adw::Application) {
         .filter_map(|row| row.downcast::<gtk::Button>().ok())
         .collect();
 
-    // One row per effect the menu is specced to list, in that order, each labelled as the table spells it.
     let wanted: Vec<(&str, &str)> = EFFECT_ITEMS
         .iter()
         .map(|item| (item.name, item.label))
@@ -140,8 +113,7 @@ fn menu_shows_the_rows(app: &adw::Application) {
         assert!(row.is_visible(), "`{name}` is hidden inside an open menu");
     }
 
-    // Mapped, not just visible: a row that never got laid out is not on the screen anyone can see. The popover
-    // has its own surface, so the walk asks each widget for itself rather than the window for the lot.
+    // Mapped, not just visible; the popover has its own surface, so each widget is asked for itself.
     for (name, _) in wanted.iter() {
         let row = rows
             .iter()
@@ -153,8 +125,7 @@ fn menu_shows_the_rows(app: &adw::Application) {
         );
     }
 
-    // The spec's order is `fx_lane::MENU_ORDER`, so the labels the widget tree gives must match the order the
-    // module that owns the menu spells -- read back, not restated.
+    // The spec's order is `fx_lane::MENU_ORDER`, read back rather than restated.
     let spec_order: Vec<String> = rows
         .iter()
         .map(|row| row.label().unwrap_or_default().to_string())
@@ -179,11 +150,7 @@ fn menu_shows_the_rows(app: &adw::Application) {
 
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s2_the_menu_shot_is_the_page_it_opens_on() {
-    // `spec/QUESTIONS.md`, §06 answer 3(b), reversed what this check used to pin: the spec's picture is THE CUT
-    // PAGE with the menu open under its button, "the render shows the menu alone, stretched over the whole
-    // window" is named as the defect. So the page keeps `<name>.png` and the menu is painted over it — which means
-    // this screen claims NO subject of its own, while every other screen keeps its page at its own name. No
-    // window needed: this is the wiring between the screen list and the frame-taking step.
+    // §06 answer 3(b): the menu is painted over the Cut page, so this screen claims no subject of its own.
     assert!(
         !naivepost::snapshot_effect_menu::is_menu_subject("06-effect-menu"),
         "the menu is painted OVER the page shot now, so no subject takes this screen's name"
@@ -194,8 +161,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_the_menu_shot_is_the_page_it_ope
             "{other}'s picture is a page, so its `<name>.png` must stay the page"
         );
     }
-    // The two naming doors that decide WHERE the shot lands, asserted here rather than in their own test: no
-    // subject takes this screen's asked name, and no sidecar is renamed over it.
+    // No subject takes this screen's asked name, and no sidecar is renamed over it.
     assert!(
         !naivepost::snapshot_subjects::subject_takes_the_name("06-effect-menu"),
         "nothing may push this screen's page shot aside for a subject file"
@@ -207,8 +173,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_the_menu_shot_is_the_page_it_ope
     );
 }
 
-/// The one application this binary is allowed: `gio` refuses a second `run_with_args`, so every check here is a
-/// step of a single activation, gated by the same temp root the rows check pins before anything builds.
+/// `gio` refuses a second `run_with_args`, so every check here is a step of one activation.
 fn run_the_menu_once() {
     if RAN_MENU.load(Ordering::SeqCst) {
         return;
@@ -232,8 +197,6 @@ fn run_the_menu_once() {
 
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s1_the_effect_menu_shows_the_six_rows_in_its_order() {
-    // Pin cwd to our own temp root BEFORE anything builds: the page resolves the session through
-    // `startup::session_dir(current_dir())`, and leaving it at rust/ writes a stray folder into the repo.
     run_the_menu_once();
 
     assert!(

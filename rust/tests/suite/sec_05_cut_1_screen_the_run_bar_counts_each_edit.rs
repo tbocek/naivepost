@@ -1,6 +1,5 @@
-//! §05-cut#1-screen: the run bar's Inputs line on the Cut page counts the clips the band shows, after every edit, as
-//! the side panel's readings do. It was painted only at a page switch, an Open or the end of a run, from the cut on
-//! disk, so an edit left "Segments: 4" in the panel beside "Inputs: 0 clip(s)" under it (2026-11-20 review shots).
+//! §05-cut §1 Screen: the run bar's Inputs line on the Cut page counts the band's clips after every edit, as the
+//! side panel's readings do.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -83,7 +82,6 @@ fn sec_05_cut_1_screen_the_run_bar_counts_each_edit() {
         assert_eq!(panel(&window, "Segments"), "2");
         assert_eq!(run_bar(&window), "Inputs: 2 clip(s)", "opened on its cut");
 
-        // ✂ at the red line: three scenes, in the panel and in the run bar alike.
         ui::cut_verb_press::press_split(&window);
         common::settle();
         assert!(naivepost::ui::background::settle_for_test(
@@ -96,7 +94,6 @@ fn sec_05_cut_1_screen_the_run_bar_counts_each_edit() {
             "and the run bar under it counts the same cut"
         );
 
-        // ↶ takes it back in both.
         ui::press_undo(&window);
         common::settle();
         assert!(naivepost::ui::background::settle_for_test(

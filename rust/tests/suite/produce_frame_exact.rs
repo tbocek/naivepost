@@ -1,10 +1,5 @@
-//! 08 §5 — frame-exact clips: each clip's frames come from the video's running clock, its sound is trimmed to the same
-//! sample and kept uncompressed until the mux, and an MP4's AAC priming is trimmed away. First rewrite: each clip
-//! rounded on its own and its AAC sound ran to its own length, about 11 ms a join (+0.31 s over 15 real 08-dex clips),
-//! and the MP4's sound started 21 ms late.
-//!
-//! The last test runs the app's own plan and walk with real ffmpeg over a made source: a white frame and a click at
-//! every whole second, the click's audio starting 22 ms after the picture as OBS records it.
+//! 08 §5 frame-exact clips: frames on the video's running clock, sound trimmed to the same sample and kept
+//! uncompressed until the mux, an MP4's AAC priming trimmed; the last test runs the real plan with ffmpeg.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -218,7 +213,6 @@ fn f5_2_s5_the_video_is_as_long_as_the_cut_and_in_sync() {
     for (frame_rate, grid) in [(FrameRate::F30, 30.0), (FrameRate::Source, 60.0)] {
         let (root, tree) = common::tree_in(&format!("frame-exact-{grid}"));
         let src = make_source(&root);
-        // Six pieces of odd lengths from all over the source.
         let pieces = [
             (1.13, 2.37),
             (4.41, 5.92),
@@ -314,8 +308,7 @@ fn f5_2_s5_the_video_is_as_long_as_the_cut_and_in_sync() {
             (audio_len - video_len).abs() <= 0.025,
             "{grid}: sound {audio_len:.4} s, picture {video_len:.4} s"
         );
-        // A flash lands on whole output frames, so one pair may be up to a frame (33 ms at 30 fps) apart; on average
-        // the picture and the sound agree within 15 ms (the old path averaged 31-62 ms, the click detector adds ~5).
+        // A flash lands on whole frames, so a pair may be 33 ms apart; on average within 15 ms (the detector adds ~5).
         let gaps: Vec<f64> = flashes
             .iter()
             .filter_map(|f| {

@@ -1,23 +1,10 @@
-//! §08-produce#1-screen — 1. Screen (spec/08-produce.md §1, options/tooltips normative in
-//! spec/inventory/produce.md §A), checked against `naivepost::produce_screen`.
-//!
-//! One test per clause of §1: the encoder settings' rows, options, defaults and tooltips; the two forcing
-//! rules that make webm a container of its own; the images row's eight slots and their buttons; the
-//! thumbnail's text-overlay editor; the title printed on the thumbnail once only; the Inputs and Outputs
-//! readouts.
-//!
-//! Ids cited: `P.policy.gameVolume` (0.22, the Original audio row) and `tool:ffmpeg.encode` — the presets, CRF
-//! range and audio bitrates are ffmpeg's own numbers, which is why this page offers a list rather than a
-//! measurement.
+//! §08-produce#1-screen (options and tooltips: inventory/produce.md §A), one test per clause of §1.
 
 use naivepost::produce_screen as ps;
 use naivepost::project::{self, Codec, Container, Publish, Subtitles, TextMark};
 
-// ---- s1: the settings scroller's rows and their option lists ----------------------
-
 #[test]
 fn sec_08_produce_1_screen_s1_settings_rows_and_options() {
-    // §A's table order is the page's order; 13 rows, nothing else.
     assert_eq!(
         ps::SETTINGS_ROWS,
         [
@@ -35,7 +22,6 @@ fn sec_08_produce_1_screen_s1_settings_rows_and_options() {
             "Frame edges"
         ]
     );
-    // The peak-rate (VFR) tick is gone (08 §1): no row, no default, no tooltip.
     assert!(!ps::SETTINGS_ROWS.contains(&"Frame timing"));
     assert!(
         ps::defaults().iter().all(|(row, _)| *row != "Frame timing"),
@@ -43,7 +29,7 @@ fn sec_08_produce_1_screen_s1_settings_rows_and_options() {
         ps::defaults()
     );
 
-    // tool:ffmpeg.encode — every one of these lists is ffmpeg's, not a measurement this app makes.
+    // tool:ffmpeg.encode: these lists are ffmpeg's, not measurements this app makes.
     assert_eq!(ps::options("Container").unwrap(), &["mp4", "mkv", "webm"]);
     assert_eq!(ps::options("Codec").unwrap(), &["h264", "h265", "vp9"]);
     assert_eq!(
@@ -75,26 +61,21 @@ fn sec_08_produce_1_screen_s1_settings_rows_and_options() {
         &["English", "German", "French"]
     );
 
-    // CRF is a range with a mark, not a list: 14..34 and the default marked at 24.
     assert_eq!((ps::CRF_MIN, ps::CRF_MAX, ps::CRF_MARK), (14, 34, 24));
     assert!((ps::CRF_MIN..=ps::CRF_MAX).contains(&ps::CRF_MARK));
 
-    // The two tick rows carry §A's own labels.
     assert_eq!(ps::MONO_TICK, "mono");
     assert_eq!(ps::EDGES_TICK, "blurred");
 
-    // A row with no list is a slider or a tick — never a guessed one.
     for row in ["Original audio", "Quality (CRF)", "Channels", "Frame edges"] {
         assert_eq!(ps::options(row), None, "{row} has no option list");
     }
     assert_eq!(ps::options("Whatever"), None);
 }
 
-// ---- s2: every row's starting point ---------------------------------------------
-
 #[test]
 fn sec_08_produce_1_screen_s2_defaults() {
-    // §A's Default column. The preset is the spec's `slow`; the prototype shipped veryslow (§A notes it).
+    // §A's Default column.
     let defaults = ps::defaults();
     let of = |row: &str| {
         defaults
@@ -116,7 +97,7 @@ fn sec_08_produce_1_screen_s2_defaults() {
     assert_eq!(of("Channels"), Some("off"));
     assert_eq!(of("Frame edges"), Some("on"));
 
-    // The same twelve answers as the stored record's default — one source of truth for both.
+    // One source of truth: the stored record's default agrees.
     let settings = project::Produce::default();
     assert_eq!(settings.container, Container::Mp4);
     assert_eq!(settings.codec, Codec::H264);
@@ -130,18 +111,13 @@ fn sec_08_produce_1_screen_s2_defaults() {
     assert!(!settings.mono);
     assert!(settings.blurred_edges);
 
-    // P.policy.gameVolume: the Original audio row's default is §10's number, not a second copy of it. The row
-    // lives in the project record (params::narrate_preview says so), so the value this page shows is read
-    // from there rather than catalogued twice.
+    // P.policy.gameVolume: the Original audio row's default is §10's number, read from the project record.
     assert_eq!(settings.game_volume, 0.22);
     assert_eq!(of("Original audio"), Some("0.22"));
 }
 
-// ---- s3: each row's tooltip says why ---------------------------------------------
-
 #[test]
 fn sec_08_produce_1_screen_s3_tooltips_name_the_rule() {
-    // Every row has a sentence; none of them restates the row's own label.
     for row in ps::SETTINGS_ROWS {
         assert!(!ps::tooltip(row).is_empty(), "{row} has no tooltip");
         assert!(
@@ -150,8 +126,7 @@ fn sec_08_produce_1_screen_s3_tooltips_name_the_rule() {
         );
     }
 
-    // §A's wording, spot-checked exactly where the sentence carries a rule. tool:ffmpeg.encode: the encode
-    // rows' tooltips are the reason for ffmpeg's own choices.
+    // §A's wording, spot-checked where the sentence carries a rule.
     assert!(
         ps::tooltip("Container").contains("webm forces VP9 + Opus"),
         "{}",
@@ -186,63 +161,45 @@ fn sec_08_produce_1_screen_s3_tooltips_name_the_rule() {
         ps::REDRAW_TIP
     );
 
-    // An unknown row says nothing rather than something wrong.
     assert_eq!(ps::tooltip("Whatever"), "");
 }
 
-// ---- s4: webm forces its own answer; the output is never asked -------------------
-
-// ---- s5: the session's own language is never offered ------------------------------
-
 #[test]
 fn sec_08_produce_1_screen_s5_translate_never_offers_own_language() {
-    // §1: per-language ticks in the settings list; the session's own language is not among them.
     assert_eq!(ps::translate_options("English"), ["German", "French"]);
     assert_eq!(ps::translate_options("German"), ["English", "French"]);
     assert_eq!(ps::translate_options("French"), ["English", "German"]);
-    // A language the app cannot translate into removes nothing, and so does an unset one.
     assert_eq!(
         ps::translate_options("Klingonian"),
         ["English", "German", "French"]
     );
     assert_eq!(ps::translate_options(""), ["English", "German", "French"]);
-    // The menu is not case-sensitive: the session's language arrives from a settings field.
+    // Not case-sensitive: the session's language arrives from a settings field.
     assert_eq!(ps::translate_options("english"), ["German", "French"]);
 
-    // Nothing is ticked until somebody ticks it, and the tick labels are §A's three names.
     assert!(project::Produce::default().translate.is_empty());
     assert_eq!(ps::TRANSLATE_LANGUAGES, ["English", "German", "French"]);
 }
 
-// ---- s6: up to eight pictures, the first is the base -----------------------------
-
-/// §1 items **2**/**3**: the pairs the slot row draws its crop box from. The page asks this rule for
-/// every shape it holds, so each answer here is a box that appears or disappears on the page.
+/// §1 items 2/3: the page asks this rule for every shape it holds.
 #[test]
 fn sec_08_produce_1_screen_s12b_the_shapes_a_slot_draws_its_crop_box_from() {
-    // A base of another shape: the thumbnail keeps only a band of it, so the box is drawn.
     assert!(ps::shows_crop_box(Some((1080, 1920)), (1920, 1080)));
     assert!(ps::shows_crop_box(Some((1280, 720)), (1920, 1080)));
-    // Already the video's own shape: nothing is being cut away.
     assert!(!ps::shows_crop_box(Some((1920, 1080)), (1920, 1080)));
-    // No picture in the base slot at all: there is no frame to crop.
     assert!(!ps::shows_crop_box(None, (1920, 1080)));
     assert!(!ps::shows_crop_box(None, (0, 0)));
-    // An unknown VIDEO shape must not read as "differs": the page holds (0, 0) until something reads
-    // the finished file, and inventing a default would draw a box over a frame that may need none.
+    // The page holds (0, 0) until the finished file is read: an unknown video shape is not "differs".
     assert!(!ps::shows_crop_box(Some((1080, 1920)), (0, 0)));
 }
 
-/// §1 items **4**, **5**, **8**, **9**: what the page stores for each of the four typed boxes. The spec
-/// gives no trimming, case or length rule for any of them, so the machine invents none — every byte a
-/// person typed is what the flows later send.
+/// §1 items 4, 5, 8, 9: the spec gives no trimming, case or length rule, so every typed byte is kept.
 #[test]
 fn sec_08_produce_1_screen_s11b_the_four_fields_are_stored_verbatim() {
     let store = |field: &str, text: &str| -> naivepost::ui::produce_page::ProduceState {
         naivepost::ui::produce_page::set_text_field(field, text);
         naivepost::ui::produce_page::read_state()
     };
-    // Each field takes its own text and nothing else changes.
     assert_eq!(
         store("edit-instruction", "  lead with the ship  ").instruction,
         "  lead with the ship  "
@@ -256,10 +213,8 @@ fn sec_08_produce_1_screen_s11b_the_four_fields_are_stored_verbatim() {
         "MiXeD CaSe kept"
     );
     assert_eq!(store("title-entry", "Pipes: a talk").title, "Pipes: a talk");
-    // Whitespace-only is text too: an all-blank instruction is a deliberate state, not an empty one.
+    // An all-blank instruction is a deliberate state, not an empty one.
     assert_eq!(store("edit-instruction", "   ").instruction, "   ");
-    // An unknown box name stores nothing at all — the seam cannot be talked into writing a field it was
-    // not wired to.
     let before = naivepost::ui::produce_page::read_state();
     naivepost::ui::produce_page::set_text_field("setting-codec", "vp9");
     let after = naivepost::ui::produce_page::read_state();
@@ -273,24 +228,19 @@ fn sec_08_produce_1_screen_s11b_the_four_fields_are_stored_verbatim() {
     );
 }
 
-// ---- s7: the thumbnail is a text-overlay editor ----------------------------------
-
 #[test]
 fn sec_08_produce_1_screen_s7_thumbnail_text_overlay_editor() {
-    // §A: the title band defaults across the top of the picture, on its own: a project with none stored reads the
-    // default box.
+    // §A: with none stored, the title band defaults across the top of the picture.
     let publish = Publish::default();
     assert_eq!(publish.title_box, None);
     let box_ = publish.title_box.unwrap_or_default();
     assert_eq!((box_.cx, box_.cy, box_.wf, box_.hf), (0.5, 0.25, 1.0, 0.4));
 
-    // §A's overlay geometry: min box 28, snap 10.
     assert_eq!((ps::OVERLAY_MIN_PX, ps::OVERLAY_SNAP_PX), (28.0, 10.0));
     assert!(ps::box_is_too_small(27.0, 100.0));
     assert!(ps::box_is_too_small(100.0, 27.0));
     assert!(!ps::box_is_too_small(28.0, 28.0));
 
-    // Snap to a picture edge or middle within 10 px; a far value stays where the hand left it.
     let targets = [0.0, 100.0, 200.0];
     assert_eq!(ps::snap(6.0, &targets), 0.0);
     assert_eq!(ps::snap(194.0, &targets), 200.0);
@@ -298,7 +248,7 @@ fn sec_08_produce_1_screen_s7_thumbnail_text_overlay_editor() {
     assert_eq!(ps::snap(50.0, &targets), 50.0);
     assert_eq!(ps::snap(30.0, &[]), 30.0);
 
-    // Drag a box → words printed to fill it; the geometry is fractions of the picture (project::TextMark).
+    // The geometry is fractions of the picture (project::TextMark).
     let mut mark = TextMark::default();
     ps::place_words(&mut mark, 0.5, 0.8, 0.6, 0.12, "  ninety percent  ");
     assert_eq!((mark.cx, mark.cy, mark.wf, mark.hf), (0.5, 0.8, 0.6, 0.12));
@@ -306,7 +256,6 @@ fn sec_08_produce_1_screen_s7_thumbnail_text_overlay_editor() {
     let text = serde_json::to_string(&mark).unwrap();
     assert_eq!(serde_json::from_str::<TextMark>(&text).unwrap(), mark);
 
-    // ✎ reword keeps the box; ✎ remove takes it out and leaves the others in order.
     let mut marks = vec![mark.clone()];
     let mut other = TextMark::default();
     ps::place_words(&mut other, 0.2, 0.2, 0.3, 0.1, "second box");
@@ -320,10 +269,6 @@ fn sec_08_produce_1_screen_s7_thumbnail_text_overlay_editor() {
     assert!(!ps::remove_words(&mut marks, 3));
 }
 
-// ---- s8: the title is printed across the thumbnail once only ---------------------
-
-// ---- s9: the Inputs readout -------------------------------------------------------
-
 #[test]
 fn sec_08_produce_1_screen_s9_inputs_readout() {
     // §1: "N clip(s) · mm:ss[ · no narration | · N to speak][ · no upload text]".
@@ -331,12 +276,10 @@ fn sec_08_produce_1_screen_s9_inputs_readout() {
         ps::inputs_line(4, 95.0, false, 3, true),
         "4 clip(s) \u{b7} 01:35 \u{b7} 3 to speak"
     );
-    // The two narration states are alternatives, never both.
     assert_eq!(
         ps::inputs_line(4, 95.0, true, 3, true),
         "4 clip(s) \u{b7} 01:35 \u{b7} no narration"
     );
-    // With narration on and nothing to speak, neither clause is a lie.
     assert_eq!(
         ps::inputs_line(4, 95.0, false, 0, true),
         "4 clip(s) \u{b7} 01:35"
@@ -345,14 +288,12 @@ fn sec_08_produce_1_screen_s9_inputs_readout() {
         ps::inputs_line(4, 95.0, false, 3, false),
         "4 clip(s) \u{b7} 01:35 \u{b7} 3 to speak \u{b7} no upload text"
     );
-    // No cut: the page says it in the other pages' words.
     assert_eq!(ps::inputs_line(0, 0.0, false, 0, false), ps::NO_CUT_LINE);
     assert_eq!(
         ps::NO_CUT_LINE,
         "no cut yet \u{2014} build one on the Cut step"
     );
 
-    // The tooltip: what will be spoken first, which recordings are mixed, the voice, publish.json.
     let mixed = vec!["rec-a.mp4".to_string(), "rec-b.mp4".to_string()];
     let tip = ps::inputs_tooltip(
         "cut/cut.json \u{2014} 4 clips",
@@ -371,15 +312,12 @@ fn sec_08_produce_1_screen_s9_inputs_readout() {
         "▶ keeps a written publish.json (F5.6): {tip}"
     );
 
-    // Nothing to speak and no publish.json: the rows say so instead of being left out silently.
     let bare = ps::inputs_tooltip("", None, &[], None, false);
     assert_eq!(bare.split("\n\n").count(), 2, "{bare}");
     assert!(bare.contains("nothing will be spoken"), "{bare}");
     assert!(bare.contains("no publish.json yet"), "{bare}");
 
-    // The shell's own Produce row is the same readout (§8-produce.md §1). Its base shape is what this has
-    // to agree with; the shell writes "N clip(s)" from a count and adds "· no narration" off the record,
-    // exactly as inputs_line does — so the two are equal for the shapes they share.
+    // The shell's own Produce row is the same readout (§1) for the shapes they share.
     assert_eq!(
         format!("{} clip(s) \u{b7} {}", 4, naivepost::tools::mm_ss(95.0)),
         "4 clip(s) \u{b7} 01:35"
@@ -392,28 +330,22 @@ fn sec_08_produce_1_screen_s9_inputs_readout() {
     assert!(shell_shape.ends_with("no upload text"), "{shell_shape}");
 }
 
-// ---- s10: the Outputs row counts, and only counts --------------------------------
-
 #[test]
 fn sec_08_produce_1_screen_s10_outputs_count_only() {
-    // §1: count only — "61 files, 220 MB".
     let summary = ps::outputs_summary(61, 220 * 1024 * 1024);
     assert_eq!(summary, "61 files, 220 MB");
     assert!(summary.contains("61 files") && summary.contains("220 MB"));
 
-    // An empty folder is not "0 MB" of nothing; a small one reads in KB.
     assert_eq!(ps::outputs_summary(0, 0), "0 files");
     assert_eq!(ps::outputs_summary(1, 512 * 1024), "1 files, 512 KB");
     assert_eq!(ps::outputs_summary(3, 1024 * 1024), "3 files, 1 MB");
 
-    // The folder button's tooltip names the four things this step writes.
     assert_eq!(
         ps::FOLDER_TIP,
         "produce/ \u{2014} the finished video, the per-clip encodes, the thumbnail and the upload text"
     );
 }
 
-/// With no lines to land on (Shift held), a held box goes exactly where the hand has it.
 #[test]
 fn no_snap_lines_leave_a_dragged_box_where_the_hand_has_it() {
     assert_eq!(ps::snap(101.5, &[]), 101.5);

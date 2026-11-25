@@ -1,18 +1,5 @@
-//! §04-prepare.md **§1 Screen**, badge **1** — the source rows' FACES, read off a real window.
-//!
-//! Badge 1 is the sources list, which [`03-shell.md` §4] draws row by row: "🎥 footage toggle … 🎤 narrator
-//! button cycling free slots … file name … ⚠ … 🗣 split-the-voice toggle … 🗑 remove". What nothing checked
-//! was the two FACES the QUESTIONS answer for this item names: the narrator button must carry its 🎤 BESIDE
-//! the slot number (a bare number reads as a row index), and the split toggle must NOT wear a microphone (it
-//! did, so on screen the mic looked like it had moved to after the file name). Both facts are about what a
-//! person sees, so both are read off the widgets, not off `sources::row_controls`. The narrator face itself
-//! is pinned where badge 4 already lives — `sources_list.rs`'s staged-shot check reads the mic icon, the slot
-//! digit and the slot-1 emphasis class off one button — so this file keeps the order and the split-toggle
-//! face and does not read the same button a second way.
-//!
-//! Shape follows `sec_04_prepare_1_screen_split.rs`: ONE application round for the whole file (a process may
-//! start GTK's loop once), every check inside it, each recording that it got there. No fixed sleep: `lay_out`
-//! drains pending context items until none are pending, and nothing here waits on time at all.
+//! §04-prepare §1 Screen badge 1: the source rows' faces read off a real window, the symbols in §4's order and a
+//! split toggle that is not the mic. One application round, every check inside it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -31,8 +18,6 @@ fn rows_round() {
     common::one_app_round(|app| {
         let window = prepare_window(app);
         lay_out();
-        // Every check runs inside the ONE round this binary gets, and none of them may skip the others:
-        // each records its own flag only after it has actually asserted.
         let mut ran: Vec<&str> = Vec::new();
         run_check(&mut ran, "order", || {
             the_row_draws_the_symbols_in_order(&window)
@@ -41,8 +26,7 @@ fn rows_round() {
             the_split_toggle_is_not_the_mic(&window)
         });
         window.close();
-        // The flags each test reads back: set only by a check that passed, so a red check stays red however
-        // cargo ordered these two tests (the round itself runs once — `one_app_round`).
+        // Each flag is set only by a check that passed, so a red check stays red however cargo orders the tests.
         if ran.contains(&"order") {
             RAN_ORDER.store(true, Ordering::SeqCst);
         }
@@ -57,8 +41,7 @@ fn rows_round() {
     });
 }
 
-/// Run one check, marking it passed only if it did. The round reports every failure together rather than
-/// letting the first panic hide the other one.
+/// Run one check, marking it passed only if it did; the round reports every failure together.
 fn run_check<'a>(ran: &mut Vec<&'a str>, name: &'a str, check: impl FnOnce()) {
     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).is_ok() {
         ran.push(name);
@@ -82,12 +65,7 @@ fn sec_04_prepare_1_screen_s4_the_split_toggle_is_not_the_mic() {
     );
 }
 
-// --- the checks -------------------------------------------------------------------------------------
-
-/// §4's row, left to right: 🎥, 🎤 narrator, the file name (which takes the free width), the track menu and
-/// ⚠ where the file earns them, 🗣 split, 🗑. Every one of those is present-or-absent by the FILE, so the
-/// assertion walks the row's own children and compares the symbols it finds against the order §4 lists —
-/// an extra control between the name and the trash, or the mic after the name, fails here.
+/// §4's row left to right: 🎥, 🎤, the name taking the free width, track menu and ⚠ where earned, 🗣, 🗑.
 fn the_row_draws_the_symbols_in_order(window: &adw::ApplicationWindow) {
     let row = widget(window, "source-row-0");
     let inner = row
@@ -102,8 +80,7 @@ fn the_row_draws_the_symbols_in_order(window: &adw::ApplicationWindow) {
         .collect();
     println!("{ITEM} s4 row-0 children in order: {names:?}");
 
-    // The symbol positions, filtered out of whatever the file earned: the four §4 always gives a video row,
-    // plus the ⚠ only if this fixture's name has no timestamp (as `sources_list.rs` also reads it).
+    // The four symbols §4 always gives a video row, plus ⚠ only if the fixture's name has no timestamp.
     let mut symbols: Vec<&str> = Vec::new();
     for wanted in [
         "footage-0",
@@ -130,14 +107,12 @@ fn the_row_draws_the_symbols_in_order(window: &adw::ApplicationWindow) {
         "{ITEM} §4: the row's faces are not 🎥 🎤 name ⚠ 🗣 🗑 in that order — found {names:?}"
     );
 
-    // The name is the part that expands, which is what pushes the symbols to the row's right end (§4).
     let name = widget(window, "source-name-0");
     assert!(
         name.hexpands(),
         "{ITEM} §4: \"the file name takes the free width\", so it must be the expander"
     );
 
-    // The faces are the names `source_rows` spells; `icon_theme_symbols` checks the theme draws them.
     for (name_, icon) in [
         ("footage-0", naivepost::ui::source_rows::FOOTAGE_ICON),
         ("separate-0", naivepost::ui::source_rows::SEPARATE_ICON),
@@ -153,10 +128,7 @@ fn the_row_draws_the_symbols_in_order(window: &adw::ApplicationWindow) {
     }
 }
 
-/// The fact the render review flagged: the split-the-voice toggle wore the narrator's microphone, so the
-/// row read as "mic moved after the name". It must be a DIFFERENT symbol and keep its own tooltip; §4 also
-/// greys it on a split product, which this proves through the widget by turning one of the session's own
-/// rows into a split product and repainting.
+/// The split toggle wears its own symbol and tooltip, and §4 greys it on a split product.
 fn the_split_toggle_is_not_the_mic(window: &adw::ApplicationWindow) {
     let separate = widget(window, "separate-0")
         .downcast::<gtk::ToggleButton>()
@@ -178,9 +150,7 @@ fn the_split_toggle_is_not_the_mic(window: &adw::ApplicationWindow) {
         tip.contains(naivepost::sources::SEPARATE_TIP.trim_end()),
         "{ITEM} §4: the toggle still explains itself, got {tip:?}"
     );
-    // §4's greyed case, driven rather than asserted from a rule: rename the session's first source to a
-    // split product's name (that is what `sources::separable` reads), repaint the list through the page's
-    // own door, and the same-named toggle must now be insensitive.
+    // Renaming the first source to a split product's name (what `sources::separable` reads) greys the toggle.
     let session = ui::session_handle();
     let renamed = {
         let mut project = session.borrow_mut();
@@ -206,8 +176,6 @@ fn the_split_toggle_is_not_the_mic(window: &adw::ApplicationWindow) {
         "{ITEM} §4: 🗣 is greyed on a split product — {renamed:?} is one, and the toggle stayed live"
     );
 }
-
-// --- harness (same shape as `sec_04_prepare_1_screen_split.rs`) -------------------------------------
 
 fn fixture() -> Project {
     naivepost::project::load(&common::fixture_dir()).expect("the fixture loads")

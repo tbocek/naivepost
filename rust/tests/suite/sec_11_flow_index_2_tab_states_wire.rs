@@ -1,14 +1,5 @@
-//! §11-flow-index#2 Tab states — the WIRE round.
-//!
-//! `tests/suite/tab_states.rs` pins §2's table as a rule. What passes for that file proves nothing about the
-//! program: the run bar has to actually become the preview's transport when a preview starts, and the
-//! three Cut preview modes have to actually light one-at-a-time on the screen. Both are checked here by
-//! pressing the real buttons and reading the state those handlers write.
-//!
-//! One application, one `connect_activate`, one `#[test]` per case: every check mutates process-shared
-//! state (this window's preview player, its cut slot, the run bar), so each runs once inside the activate
-//! hook and reports through a flag the test asserts on — the shape
-//! `tests/suite/cut_review_cuts_widgets.rs` uses.
+//! §11-flow-index#2 Tab states through the real buttons: the run bar becomes the preview's transport, and the
+//! three Cut preview modes light one at a time. One app, each check a stage of one activate hook.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -57,8 +48,7 @@ fn three_clips() -> Cut {
     }
 }
 
-/// A window sitting on the Cut page of a session with footage and a non-empty cut — §2's second column
-/// open, which is the only state the third column's Cut row can be asked in.
+/// Sitting on the Cut page with footage and a non-empty cut: the only state the third column's Cut row is asked in.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("the fixture loads");
     assert!(
@@ -76,7 +66,6 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// A session folder with two named footage files, so a review press has files to cue.
 fn scratch_session(tag: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("naivepost-sec-11-2-{}", tag));
     let _ = std::fs::remove_dir_all(&root);
@@ -87,16 +76,13 @@ fn scratch_session(tag: &str) -> std::path::PathBuf {
     root
 }
 
-/// S4 through the real buttons: while the Cut preview is started, the run bar's ▶ IS the preview's
-/// transport — it pauses and resumes it and opens no Suggest run; ⏹ hands the button back to the step.
-/// This is the part the previous round's tests could not catch, because no paint site ever gave
-/// `RunBar::press` a live transport, so S2 (transport beats the page action) could never fire.
+/// S4: while the Cut preview is started, the run bar's ▶ pauses and resumes it and opens no Suggest run; ⏹ hands
+/// the button back to the step.
 fn check_s4_the_run_bar_becomes_the_transport(app: &adw::Application) {
     let window = cut_window(app);
     let cut = three_clips();
     ui::seed_review_cut(&cut);
-    // Recording preview, cued: the state a person is in after clicking the timeline, which is exactly
-    // when §2 says the button stopped meaning "Suggest".
+    // Recording preview, cued: the state after clicking the timeline.
     ui::set_preview_state(
         false,
         false,
@@ -125,7 +111,6 @@ fn check_s4_the_run_bar_becomes_the_transport(app: &adw::Application) {
         "and no Suggest run opened underneath it"
     );
 
-    // Playing: the same press parks it again rather than starting the step.
     play.emit_by_name::<()>("clicked", &[]);
     let parked = ui::preview_player().transport;
     assert!(
@@ -146,8 +131,7 @@ fn check_s4_the_run_bar_becomes_the_transport(app: &adw::Application) {
         "a parked preview still owns the button, so still no run"
     );
 
-    // ⏹ ends it, and only then does ▶ mean the page's step again (§2: "then the preview's transport
-    // until ⏹"). Read off the player, not the transport ⏹ was handed: the player is what the press wrote.
+    // Read off the player, not the transport ⏹ was handed: the player is what the press wrote.
     ui::stop_button(&window)
         .expect("the run bar has a ⏹")
         .emit_by_name::<()>("clicked", &[]);
@@ -158,9 +142,7 @@ fn check_s4_the_run_bar_becomes_the_transport(app: &adw::Application) {
         !stopped.started,
         "⏹ ENDED the preview rather than parking it: {stopped:?}"
     );
-    // §2's "until ⏹" ends here: a preview nobody started any more is not a transport, so the button
-    // belongs to the page's step again, read off the player ⏹ just wrote. The first rewrite's ⏹ kept
-    // `started` up, so ▶ stayed the preview's and Suggest was never reachable again.
+    // §2's "until ⏹": a preview nobody started is not a transport, so the button belongs to the step again.
     assert_eq!(
         tab_states::play(Page::Cut, true, stopped).0,
         tab_states::Play::Step(run::Step::Suggest),
@@ -183,8 +165,7 @@ fn check_s4_the_run_bar_becomes_the_transport(app: &adw::Application) {
     RAN_S4_TRANSPORT.store(true, Ordering::SeqCst);
 }
 
-/// S5 through the real buttons: the three preview modes are one-lit-plus-one-⏸. Pressing ▶✂ while a
-/// review runs switches over without stopping, the lit slot moves, and exactly one button wears ⏸.
+/// S5: pressing ▶✂ while a review runs switches over without stopping; exactly one slot is lit, one wears ⏸.
 fn check_s5_exactly_one_preview_mode_is_lit(app: &adw::Application) {
     let root = scratch_session("trio");
     let keep_cwd = std::env::current_dir().expect("the cwd, to hand back");
@@ -206,7 +187,7 @@ fn check_s5_exactly_one_preview_mode_is_lit(app: &adw::Application) {
     ui::set_playhead(&window, 70.0);
     naivepost::play_back::halt();
 
-    // ▶ recording first: the recording slot is lit and the other two say "Play".
+    // ▶ recording first: the recording slot is lit, the other two say "Play".
     ui::set_preview_state(
         false,
         false,
@@ -237,7 +218,6 @@ fn check_s5_exactly_one_preview_mode_is_lit(app: &adw::Application) {
         "and ▶✂ still says Play the cut"
     );
 
-    // ▶✂✂: the review takes the lit slot.
     review.emit_by_name::<()>("clicked", &[]);
     settle();
     let preview = preview_of();
@@ -263,12 +243,8 @@ fn check_s5_exactly_one_preview_mode_is_lit(app: &adw::Application) {
         review.label()
     );
 
-    // ▶✂ switches over WITHOUT stopping (F2.2 S3): the lit slot moves to the plain cut, still exactly
-    // one is lit, and ▶✂✂ goes back to its shipped label because it no longer owns the ⏸. The state is
-    // set the way `cut_play::pressed`'s ReviewEnded leaves it (`switch_over` clears `reviewing` and
-    // keeps `playing`), and painted through the same door the ▶✂ handler paints from; the switch's own
-    // arithmetic is pinned in `tests/suite/cut_play_the_cut.rs` and walked on the widget in
-    // `tests/suite/cut_play_the_cut_widgets.rs`, which is why it is seeded here rather than pressed.
+    // ▶✂ switches over without stopping (F2.2 S3); seeded as `cut_play::pressed`'s ReviewEnded leaves it
+    // (`switch_over` clears `reviewing`, keeps `playing`) and painted through the ▶✂ handler's door.
     naivepost::ui::cut_review_play::clear();
     ui::set_preview_state(
         true,
@@ -327,10 +303,7 @@ fn check_s5_exactly_one_preview_mode_is_lit(app: &adw::Application) {
     RAN_S5_TRIO.store(true, Ordering::SeqCst);
 }
 
-/// S4's other half on the two tabs that open anyway: with no cut, ▶ says `cut::NO_CUT_YET` — the
-/// refusal §2 puts on the button rather than on the tab. (The same sentence is pinned as a rule in
-/// `tests/suite/tab_states.rs` and by `tests/suite/produce_run_widgets.rs` (1) for Produce; what is new here is
-/// that the §2 switch in `wire_play` is what says it, on Narrate, through the real ▶.)
+/// S4 on Narrate: with no cut, the §2 switch in `wire_play` puts `cut::NO_CUT_YET` on the real ▶.
 fn check_s4_no_cut_refuses_on_narrate(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("the fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -345,7 +318,7 @@ fn check_s4_no_cut_refuses_on_narrate(app: &adw::Application) {
         Page::Narrate,
         "Narrate opens always"
     );
-    // No cut in this window's session: seed an empty one so "without a cut" is a fact, not a default.
+    // Seed an empty cut so "without a cut" is a fact, not a default.
     ui::seed_review_cut(&Cut::default());
     ui::play_button(&window)
         .expect("the run bar has a ▶")
@@ -368,10 +341,8 @@ fn check_s4_no_cut_refuses_on_narrate(app: &adw::Application) {
     RAN_S4_REFUSAL.store(true, Ordering::SeqCst);
 }
 
-/// The three checks share one application and one activate pass, in this order, because each builds its
-/// own window and the newest window is the one every `ui::` accessor reads — exactly how
-/// `tests/suite/cut_review_cuts_widgets.rs` sequences its windows inside one round. A check closes its window
-/// before the next builds one.
+/// In this order: each check builds its own window and closes it before the next, since every `ui::` accessor
+/// reads the newest window.
 fn window_round() {
     common::one_app_round(|app| {
         check_s4_the_run_bar_becomes_the_transport(app);

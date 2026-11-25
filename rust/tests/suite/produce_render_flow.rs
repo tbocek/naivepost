@@ -1,12 +1,5 @@
-//! F5.2 The render — spec/08-produce.md §F5.2 (wording also in spec/inventory/produce.md §B), checked
-//! against `naivepost::produce_render`. One test per step, S1 to S10: what the scratch folder means, what
-//! still has to be spoken, how a segment becomes a clip and a line gets fitted, where the cues are cut, what
-//! one encode command looks like, how the clips join, when translation runs, what the mux carries, which
-//! sidecars exist per language, and when the stamp may be written.
-//!
-//! Ids cited: `P.eng.minClipSeconds` (0.5), `P.policy.gameVolume` (0.22),
-//! `P.eng.narrationMaxExtendSeconds` (4) and `tool:ffmpeg.encode` — the codec, preset and CRF arguments are
-//! ffmpeg's own numbers, which is why they are asserted as strings rather than measured.
+//! §08-produce F5.2 The render, one test per step S1–S10, checked against `naivepost::produce_render`.
+//! ffmpeg's codec, preset and CRF arguments are its own numbers, so they are asserted as strings (tool:ffmpeg.encode).
 
 use crate::common;
 use common::entry_at as entry;
@@ -31,16 +24,13 @@ fn seg(s: f64, e: f64) -> Seg {
     }
 }
 
-/// No fx on any segment: the render's pass is about files, rates and lines, not effects.
 fn no_fx(_: &Seg) -> Vec<Fx> {
     Vec::new()
 }
 
-// ---- S1 ---------------------------------------------------------------------------
-
 #[test]
 fn f5_2_s1_clears_the_scratch_folder() {
-    // §F5.2 S1 / §B step 0: the scratch folder is emptied before anything is encoded into it.
+    // §F5.2 S1 / §B step 0.
     assert_eq!(r::SCRATCH, "produce/clips/");
     let dir = temp("s1").join("clips");
     std::fs::create_dir_all(&dir).unwrap();
@@ -63,8 +53,6 @@ fn f5_2_s1_clears_the_scratch_folder() {
         .ok();
 }
 
-// ---- S2 ---------------------------------------------------------------------------
-
 #[test]
 fn f5_2_s2_captions_speak_nothing_otherwise_every_missing_line() {
     let lines = vec![
@@ -73,11 +61,10 @@ fn f5_2_s2_captions_speak_nothing_otherwise_every_missing_line() {
         entry(8.0, 12.0, 0.3, "the third line"),
     ];
 
-    // Captions-only voice: nothing is spoken at all — the lines ride the subtitle track (§5's short-circuit).
+    // Captions-only voice: nothing is spoken; the lines ride the subtitle track.
     assert_eq!(r::speak_job(true, &lines, |_| false), r::Speak::Nothing);
 
-    // A real voice: every line with words and no wav, in the record's order. An empty line is a deliberate
-    // silence and is never spoken — the same seam narration::lines_to_speak applies.
+    // An empty line is a deliberate silence and is never spoken.
     let spoken = ["the first line".to_string()];
     let answer = r::speak_job(false, &lines, |line| spoken.contains(&line.text));
     assert_eq!(
@@ -86,20 +73,18 @@ fn f5_2_s2_captions_speak_nothing_otherwise_every_missing_line() {
     );
     assert_eq!(naivepost::narration::lines_to_speak(&lines).len(), 2);
 
-    // Everything already spoken: an empty list rather than a Nothing that would skip the job's close.
+    // Everything spoken: an empty list rather than a Nothing that would skip the job's close.
     assert_eq!(
         r::speak_job(false, &lines[..1], |_| true),
         r::Speak::Missing(Vec::new())
     );
 
-    // The job line.
     assert_eq!(r::speaking_job_line(1, 2), "speaking 1/2");
     assert_eq!(
         r::synthesis_failure_log(3.4, "server down"),
         "synthesis for 3.4s: server down"
     );
 
-    // Captions only + nothing in the video is the one case where the words reach no file at all.
     assert_eq!(
         r::captions_only_warning(Subtitles::None),
         Some(">>> captions only and nothing in the video \u{2014} the lines are in the .srt beside it")
@@ -108,12 +93,9 @@ fn f5_2_s2_captions_speak_nothing_otherwise_every_missing_line() {
     assert_eq!(r::captions_only_warning(Subtitles::TrackInFile), None);
 }
 
-// ---- S3 ---------------------------------------------------------------------------
-
 #[test]
 fn f5_2_s3_one_clip_per_segment_and_the_drops() {
-    // P.eng.minClipSeconds: the shortest clip the render makes. Its row lives in §10's effects section, so it
-    // is read from params::effects() — params::find only searches Prepare's rows.
+    // P.eng.minClipSeconds, from §10's effects section (params::find only searches Prepare's rows).
     assert_eq!(cutpass::MIN_CLIP_SECONDS, 0.5);
     let row = crate::common::params::effects()
         .into_iter()
@@ -121,17 +103,14 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         .expect("P.eng.minClipSeconds is catalogued");
     assert_eq!(row.spelled, "0.5");
 
-    // Matched when the line spends at least half of *its own* length over the clip, and not otherwise: a
-    // three-second line that only grazes a long clip's last second is not that clip's line.
+    // Matched when half the line's own length lies over the clip; a line grazing its last second is not its line.
     let clip = seg(0.0, 10.0);
     assert!(r::matches(&entry(8.0, 12.0, 0.0, "half in"), &clip));
     assert!(!r::matches(&entry(9.0, 12.0, 0.0, "a third in"), &clip));
     assert!(!r::matches(&entry(4.0, 4.0, 0.0, "no span at all"), &clip));
     assert!(!r::matches(&entry(20.0, 24.0, 0.0, "elsewhere"), &clip));
-    // A line shorter than the clip only has to lie inside it: the whole of it is over the clip.
     assert!(r::matches(&entry(-5.0, 15.0, 0.0, "over the lot"), &clip));
 
-    // Footage plans with its own rate; the frame box is render_fx's answer for the aspect.
     let mut fast = seg(0.0, 20.0);
     fast.rate = 2.0;
     let (clips, logs) = r::plan_clips(
@@ -153,7 +132,7 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
     assert_eq!(clips[0].frame, render_fx::frame_box("16:9", 1920, 1080));
     assert_eq!(clips[0].frame, (1920, 1080));
 
-    // A missing insert is skipped and named; the clips around it survive with their own numbers.
+    // A missing insert is skipped and named; the clips around it keep their numbers.
     let mut gone = seg(20.0, 30.0);
     gone.ins = "media/gone.mp4".to_string();
     gone.dur = 10.0;
@@ -193,7 +172,6 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
     assert!(logs.is_empty(), "{logs:?}");
     assert_eq!(clips[0].source, "copy:12.5");
 
-    // Under the bound: dropped, and the log names the lines it took with it.
     let short = seg(60.0, 60.4);
     let lost = vec![entry(60.0, 63.0, 0.3, "a line on the dropped clip")];
     let (clips, logs) = r::plan_clips(
@@ -212,7 +190,7 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
         vec!["clip 1 at 01:00 is 0.4 s \u{2014} too short to render, dropped \u{2014} the narration line(s) written on it are dropped with it"]
     );
 
-    // Exactly the bound survives — the comparison is `<`, so 0.5 s renders.
+    // Exactly the bound survives: the comparison is `<`.
     let edge = seg(60.0, 60.5);
     let (clips, logs) = r::plan_clips(
         &[edge],
@@ -245,16 +223,12 @@ fn f5_2_s3_one_clip_per_segment_and_the_drops() {
     assert_eq!(r::no_clip_log(), "no clip could be placed on a recording");
 }
 
-// ---- S3 / F4.3: the fitting ladder -----------------------------------------------
-
 #[test]
 fn f5_2_s3b_the_fitting_ladder() {
-    // The four numbers of F4.3's render half (§10).
     assert_eq!((r::LEAD_SECONDS, r::GAP_SECONDS), (0.3, 0.3));
     assert_eq!(r::MAX_EXTEND_SECONDS, 4.0);
     assert_eq!(r::MAX_TEMPO, 1.25);
 
-    // Fits as placed: nothing moves and nothing is said.
     let (placed, logs) = r::fit(&[(0, 0.3, 2.0)], 10.0);
     assert!(logs.is_empty(), "{logs:?}");
     assert_eq!(
@@ -262,17 +236,13 @@ fn f5_2_s3b_the_fitting_ladder() {
         (0.3, 1.0, 0.0)
     );
 
-    // Over the room by less than the ceiling: the clip grows and no log is written — growing is what the
-    // render may do quietly. The line needs 6.0 s of speech + 0.2 s tail in 2.0 s, so 4.2 s would be needed
-    // and §10's ceiling stops it at 4.0.
+    // Growing is quiet: 6.0 s speech + 0.2 s tail in 2.0 s needs 4.2 s more; §10's ceiling stops it at 4.0.
     let (placed, logs) = r::fit(&[(0, 0.3, 5.5)], 2.0);
     assert!(logs.is_empty(), "{logs:?}");
     assert_eq!(placed[0].extend, 4.0);
     assert_eq!(placed[0].tempo, 1.0);
 
-    // Past the ceiling: slide the run earlier, down to the lead. Sliding alone cannot help when the line is
-    // placed at the lead already, so this one goes straight to the tempo and says so twice — how far it could
-    // not be moved, then how much faster it has to speak.
+    // Already at the lead, sliding cannot help: straight to the tempo, logged twice (unmoved distance, then speed).
     let (placed, logs) = r::fit(&[(0, 0.3, 7.0)], 2.0);
     assert_eq!(logs.len(), 2, "{logs:?}");
     assert_eq!(
@@ -282,8 +252,7 @@ fn f5_2_s3b_the_fitting_ladder() {
     assert_eq!(placed[0].at, r::LEAD_SECONDS);
     assert!(placed[0].extend <= r::MAX_EXTEND_SECONDS + 1e-9);
 
-    // A line placed late enough to be slid does move, and the log spells the distance off: it only has to
-    // come back as far as the grown clip needs, not all the way to the lead.
+    // A late line slides only as far as the grown clip needs, and the log spells the distance.
     let (placed, logs) = r::fit(&[(0, 5.0, 6.0)], 4.0);
     assert_eq!(logs.len(), 1, "{logs:?}");
     assert_eq!(
@@ -296,7 +265,6 @@ fn f5_2_s3b_the_fitting_ladder() {
         placed[0].at
     );
 
-    // Slid all the way to the lead: only when that is what the room asks for.
     let (placed, logs) = r::fit(&[(0, 5.0, 6.0)], 2.0);
     assert_eq!(placed[0].at, r::LEAD_SECONDS);
     assert!(
@@ -304,7 +272,6 @@ fn f5_2_s3b_the_fitting_ladder() {
         "{logs:?}"
     );
 
-    // Too much speech for even a slid, grown clip: sped up by whatever fits, and never past the ceiling.
     let (placed, logs) = r::fit(&[(0, 5.0, 12.0)], 4.0);
     assert!(
         placed[0].tempo <= r::MAX_TEMPO + 1e-9,
@@ -315,7 +282,6 @@ fn f5_2_s3b_the_fitting_ladder() {
     let last = logs.last().unwrap();
     assert!(last.starts_with("clip 1: narration "), "{last}");
 
-    // A line needing more than the ceiling is still placed at no more than the ceiling.
     let (placed, _) = r::fit(&[(0, 5.0, 60.0)], 4.0);
     assert!(
         placed[0].tempo <= r::MAX_TEMPO + 1e-9,
@@ -333,8 +299,7 @@ fn f5_2_s3b_the_fitting_ladder() {
         "clip 1: the narration does not fit where it was placed \u{2014} moved 0.7 s earlier"
     );
 
-    // Two lines: the second never starts before the first's end + gap + tail, and the first never before
-    // the lead.
+    // The second line never starts before the first's end + gap + tail, the first never before the lead.
     let (placed, _) = r::fit(&[(0, 0.0, 2.0), (1, 0.5, 2.0)], 20.0);
     assert_eq!(placed[0].at, r::LEAD_SECONDS);
     assert_eq!(
@@ -342,17 +307,14 @@ fn f5_2_s3b_the_fitting_ladder() {
         placed[0].at + 2.0 + r::GAP_SECONDS + r::TAIL_SECONDS
     );
 
-    // A line with no synthesis takes no room: nothing moves and nothing is logged.
+    // A line with no synthesis takes no room.
     let (placed, logs) = r::fit(&[(0, 9.0, 0.0)], 10.0);
     assert!(logs.is_empty(), "{logs:?}");
     assert_eq!((placed[0].at, placed[0].speech), (9.0, 0.0));
 
-    // No lines at all: no placement, no log — an empty clip is not a fitting failure.
     let (placed, logs) = r::fit(&[], 10.0);
     assert!(placed.is_empty() && logs.is_empty());
 }
-
-// ---- S4 ---------------------------------------------------------------------------
 
 #[test]
 fn f5_2_s4_subtitles_on_the_produced_clock() {
@@ -379,38 +341,26 @@ fn f5_2_s4_subtitles_on_the_produced_clock() {
 
     assert_eq!(r::final_srt_name(), "final.srt");
 
-    // Stale sidecars are deleted by exact name: the run's own files and nothing that matches a pattern.
     let names = r::stale_sidecars("final", &["de"]);
     assert_eq!(
         names,
         vec!["final.srt", "final.vtt", "final.de.srt", "final.de.vtt"]
     );
     assert!(names.iter().all(|name| !name.contains('*')), "{names:?}");
-    // With no translation ticked there are still exactly two files beside the video.
     assert_eq!(
         r::stale_sidecars("final", &[]),
         vec!["final.srt", "final.vtt"]
     );
 }
 
-// ---- S5 ---------------------------------------------------------------------------
-
-// ---- S6 ---------------------------------------------------------------------------
-
-// ---- S7 ---------------------------------------------------------------------------
-
 #[test]
 fn f5_2_s7_translation_comes_after_the_encodes() {
-    // The walk's order (the translation asked after every encode, so an encoder never idles behind the LLM
-    // gate) is read off the run's own steps and log in `produce_render_exec.rs`.
     // The log names the language and how many cues went into the request.
     assert_eq!(
         r::translate_log(7, "de"),
         ">>> subtitles: translating 7 lines into de"
     );
 }
-
-// ---- S8 ---------------------------------------------------------------------------
 
 #[test]
 fn f5_2_s8_the_mux_carries_only_ticked_subtitles() {
@@ -419,22 +369,19 @@ fn f5_2_s8_the_mux_carries_only_ticked_subtitles() {
     let out = std::path::Path::new("produce/final.mp4");
     let settings = Produce::default();
 
-    // Nothing ticked: the video is repacked with its loudness fixed and no subtitle stream at all.
+    // Nothing ticked: repacked with its loudness fixed and no subtitle stream.
     let line = r::mux_command(video, audio, &[], &settings, out, &[]).join(" ");
     assert!(!line.contains("-c:s"), "{line}");
     assert!(!line.contains("mov_text"), "{line}");
-    // The rewritten sound keeps the page's bitrate and layout, as every clip was encoded with.
     assert!(line.contains("-b:a 128k -ac 2"), "{line}");
 
-    // Ticked and in-file: one track per language, mp4's own codec, each mapped with its language tag.
     let mut track = settings.clone();
     track.subtitles = Subtitles::TrackInFile;
     let tracks = [("de", std::path::Path::new("produce/final.de.srt"))];
     let line = r::mux_command(video, audio, &tracks, &track, out, &[]).join(" ");
     assert!(line.contains("produce/final.de.srt"), "{line}");
     assert!(line.contains("-c:s mov_text"), "{line}");
-    // Every input before any output option (an option before an `-i` is that input's), and the track mapped
-    // by its own input: the video, the sound, then the .srt as input 2.
+    // Every input before any output option (an option before an `-i` is that input's): the .srt is input 2.
     let srt = line
         .find("-i produce/final.de.srt")
         .expect("the track is an input");
@@ -449,7 +396,6 @@ fn f5_2_s8_the_mux_carries_only_ticked_subtitles() {
     assert!(!line.contains("-c:s"), "{line}");
     assert!(!line.contains("final.de.srt"), "{line}");
 
-    // A webm carries no subtitle track whatever the tick says — the container rules answer, not a guess.
     let mut web = track.clone();
     web.container = Container::Webm;
     let line = r::mux_command(video, audio, &tracks, &web, out, &[]).join(" ");
@@ -457,8 +403,7 @@ fn f5_2_s8_the_mux_carries_only_ticked_subtitles() {
     assert_eq!(r::subtitle_codec(project::Container::Mp4), "mov_text");
     assert_eq!(r::subtitle_codec(project::Container::Mkv), "srt");
 
-    // Loudness is this step's job and it is §B's filter verbatim, resample first so loudnorm sees a
-    // constant rate.
+    // §B's loudness filter verbatim, resampled first so loudnorm sees a constant rate.
     assert_eq!(
         r::LOUDNORM,
         "aresample=async=1:first_pts=0,loudnorm=I=-14:TP=-1.5:LRA=11"
@@ -467,19 +412,16 @@ fn f5_2_s8_the_mux_carries_only_ticked_subtitles() {
     assert!(line.contains(r::LOUDNORM), "{line}");
     assert!(line.contains("-c:v copy"), "{line}");
 
-    // The page asked for cues and there is nothing to write: a warning, because the video is fine.
+    // Cues asked for and none to write: a warning, because the video is fine.
     assert_eq!(
         r::no_subtitle_cue_log(),
         "!!! nothing to put in a subtitle: no narration, and no speech in the clips"
     );
 }
 
-// ---- S9 ---------------------------------------------------------------------------
-
 #[test]
 fn f5_2_s9_the_sidecars_written_per_language() {
-    // §F5.2's file list: a .srt and a .vtt per language. The session's own language carries no code — it is
-    // the track a player picks by default, so a second copy named after itself would say the same thing twice.
+    // The own language carries no code: it is the player's default track, and a second copy would repeat it.
     assert_eq!(
         r::sidecar_names("my video", None),
         ["my video.srt", "my video.vtt"]
@@ -489,7 +431,6 @@ fn f5_2_s9_the_sidecars_written_per_language() {
         ["my video.de.srt", "my video.de.vtt"]
     );
 
-    // One line per language, naming both files: the .vtt is the one people look for when an embed shows none.
     assert_eq!(
         r::sidecar_log("my video", None),
         ">>> subtitles: my video.srt and .vtt"
@@ -499,7 +440,7 @@ fn f5_2_s9_the_sidecars_written_per_language() {
         ">>> subtitles: my video.de.srt and .vtt"
     );
 
-    // Stale files go by exact name, never a glob — a `*.de.srt` pattern would delete somebody else's work.
+    // By exact name, never a glob: `*.de.srt` would delete somebody else's work.
     let names = r::stale_sidecars("final", &["de"]);
     assert_eq!(
         names,
@@ -507,8 +448,6 @@ fn f5_2_s9_the_sidecars_written_per_language() {
     );
     assert!(names.iter().all(|name| !name.contains('*')), "{names:?}");
 }
-
-// ---- S10 --------------------------------------------------------------------------
 
 #[test]
 fn f5_2_s10_checkpoints_and_the_stamp() {
@@ -523,7 +462,6 @@ fn f5_2_s10_checkpoints_and_the_stamp() {
         "a failed run writes no promise"
     );
 
-    // How a run ends: the file with its length and weight, or one of the two lines that are not "done".
     assert_eq!(r::STAGE_DONE, "done");
     assert_eq!(
         r::finished_log("final.mp4", 12.34, "18 MB"),

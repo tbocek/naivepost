@@ -1,12 +1,5 @@
-//! §07-narrate, every press through its REAL widget to its real effect, for the controls the button inventory
-//! found tested only below the widget or not at all. One window round (one GTK main loop per test process):
-//!
-//! - F4.1 ▶ on the Narrate page asks the LIVE writer (a fake LLM over HTTP at the Settings address) and the
-//!   lines it wrote land in `narration.json` and on the page;
-//! - F4.5 S5 selecting a line in `narrate-lines` jumps the preview to that line's lead-in;
-//! - F4.5 S1 a click on the picture goes through its own gesture to the same press ▶ makes;
-//! - §1 the wheel over the paused picture steps one frame, through the real scroll controller;
-//! - F4.6 "Add file…" raises one chooser; its answer goes through the door the chooser's response runs.
+//! §07-narrate: every press through its real widget to its real effect — F4.1 ▶ over the live writer, F4.5 S5 row
+//! select, F4.5 S1 picture click, §1 wheel frame step, F4.6 Add file… — in one window round.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -143,7 +136,7 @@ fn check_add_voice_file(window: &adw::ApplicationWindow, root: &std::path::Path)
         ui::narrate_voices::refused_no_file(),
         "Cancel copies nothing and says so"
     );
-    // The voices folder this scenario owns, as a person sets it in Settings (never the machine's real one).
+    // The scenario's own voices folder, as set in Settings (never the machine's real one).
     let voices = root.join("voices");
     let paths = harness::settings_folder();
     let mut conf = naivepost::settings::read(&paths).expect("settings read");

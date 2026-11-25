@@ -1,7 +1,5 @@
-//! §07-narrate#1-screen **10**, the take band: the wheel zooms INSIDE the band (the window keeps its width and
-//! the band gets its own scrollbar), and the band is measured in the RECORDING's seconds even when a voice
-//! reference was built. The first rewrite made the zoomed width the scroller's minimum, so every notch widened the
-//! window, and took the ruler from the built reference, so the red bar and ▶ meant different seconds.
+//! §07-narrate#1-screen **10**, the take band: the wheel zooms inside the band (the window keeps its width), and
+//! the band is measured in the recording's seconds even when a voice reference was built.
 
 use std::path::Path;
 use std::process::Command;
@@ -87,9 +85,8 @@ fn sec_07_narrate_1_screen_the_take_band_zooms_inside_itself_in_recording_second
             "the RECORDING's 60 s, not the reference's 3 s: {seconds}"
         );
 
-        // The ruler is on the Cut page's tick ladder: at fit (60 s across the band, under 10 px a second) a tick
-        // every 10 s, each one marked. The first rewrite ticked every 30 s at any zoom, so a recording under half
-        // a minute had a bare ruler. Counted on the row just above the ruler's line, where only the ticks reach.
+        // At fit (60 s across, under 10 px a second) the Cut page's ladder ticks every 10 s; counted on the row
+        // just above the ruler's line, where only the ticks reach.
         let lane_w = common::find_named(&window, "take-band")
             .expect("the lane")
             .width();
@@ -120,8 +117,7 @@ fn sec_07_narrate_1_screen_the_take_band_zooms_inside_itself_in_recording_second
             .find(|c| c.name().as_deref() == Some("wheel-take-band"))
             .expect("the band's wheel");
         for _ in 0..6 {
-            // A mouse notch, as GTK hands it over: dy = -1 (the first rewrite's tests fired -50, as if dy were
-            // pixels, which hid that a real notch zoomed by 0.4 %).
+            // A real mouse notch: dy = -1, not pixels.
             let _: bool = wheel.emit_by_name("scroll", &[&0.0f64, &-1.0f64]);
             common::settle();
         }

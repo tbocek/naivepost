@@ -1,7 +1,5 @@
-//! §07-narrate#1-screen **10**, on a real page: a narrator filmed in two recordings gets a take band across what
-//! the cut keeps of both, and a take picked in the second recording shows on it where that recording's kept
-//! stretch lies, once the session's recordings are measured. The first rewrite drew the first tagged recording
-//! alone, whole.
+//! §07-narrate#1-screen **10**: a narrator filmed in two recordings gets a take band across what the cut keeps of
+//! both, and a take picked in the second recording shows where that recording's kept stretch lies.
 
 use std::process::Command;
 
@@ -19,7 +17,6 @@ fn sec_07_narrate_1_screen_the_take_band_spans_what_the_cut_keeps_of_every_narra
     let root = common::temp_dir_tagged("narrate-tape");
     let dir = root.join("tape.naivepost");
     std::fs::create_dir_all(dir.join("sources")).unwrap();
-    // Two 10 s recordings, the second made 20 s after the first, both the narrator's.
     for name in ["2026-10-25 10-00-00.mkv", "2026-10-25 10-00-20.mkv"] {
         let made = Command::new("ffmpeg")
             .args([

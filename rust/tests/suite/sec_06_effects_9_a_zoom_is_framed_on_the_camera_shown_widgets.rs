@@ -1,9 +1,5 @@
-//! §06-effects#1 (`cam: the camera row it was framed on`) with 05 F2.10 S4 (`With no row watched, the preview shows
-//! the camera of the kept scene the red line stands in`) and §9 (the render draws a zoom only on clips shown from its
-//! camera; the preview the same). A box drawn on the preview while it shows a scene's camera, no row watched, is
-//! framed on THAT camera. First rewrite: with no row watched the zoom recorded row 0, so a zoom drawn on a scene
-//! shown from camera 1 was never rendered there, and once the preview read only the zooms of the scene's camera
-//! it vanished from the preview the moment it was drawn.
+//! §06-effects#1 `cam` with 05 F2.10 S4 and §9: a box drawn on the preview with no row watched is framed on the
+//! camera the preview shows for that scene, and the preview frames it there as the render does.
 
 use adw::prelude::*;
 use naivepost::cut::{Cut, Seg};
@@ -15,8 +11,7 @@ use common::{cut_button as button, fixture_dir, hold_last_window, release_last_w
 
 const TAPE_END: f64 = 120.0;
 
-/// Two cameras filming the whole tape (camera 1 pinned to row 1): the first minute shown from camera 0, the second
-/// from camera 1.
+/// Two cameras over the whole tape (camera 1 pinned to row 1): minute one shown from camera 0, minute two from 1.
 fn interview() -> Cut {
     Cut {
         segs: vec![

@@ -1,6 +1,5 @@
-//! §07-narrate#1-screen **2**, the preview of a recording Prepare extracted no frames for: dark at rest (nothing to
-//! show), and the built-in player's frames once ▶ plays. The first rewrite held "no still here" in the same spelling
-//! as "the player's frames are up", so on such a recording ▶ played the sound over a black preview.
+//! §07-narrate#1-screen **2**, a recording Prepare extracted no frames for: the preview is dark at rest and shows
+//! the built-in player's frames once ▶ plays.
 
 use std::process::Command;
 

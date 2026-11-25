@@ -1,16 +1,5 @@
-//! §07-narrate#5-rules, the four clauses this round closed, each pinned through the module that owns it.
-//!
-//! * the run bar is the preview's transport only once the preview **started** — the transport's `started`, but
-//!   what a person sees is the icon
-//!   [`naivepost::run::controls`] paints from what the page published, so both halves are checked and the
-//!   page's own publication is driven through the ⏹ door;
-//! * a voice not on offer leaves the picker **empty** rather than pointing at the wrong speaker —
-//!   [`naivepost::narrate_rules::picker_row`] answers `None`, and the dropdown shows no row;
-//! * preview plays the cut and **sound equals the render's** — the tick's numbers come from the same
-//!   calls the render makes, and `bed_gain_ask` is what stops a beat that changed nothing from re-cuing;
-//! * captions-only short-circuits **everything that speaks** — the preview asks
-//!   [`naivepost::narration::lines_to_speak`] rather than testing the text itself, so a blank line is
-//!   never a take the picture will stop for.
+//! §07-narrate#5-rules, each clause through the module that owns it: the bar is the preview's once it started, an
+//! unoffered voice has no offer row, preview sound equals the render's, captions-only speaks nothing.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -33,13 +22,9 @@ use common::{hold_last_window, release_last_window, settle};
 static RAN_PICKER: AtomicBool = AtomicBool::new(false);
 static RAN_BAR: AtomicBool = AtomicBool::new(false);
 
-// --- the headless halves ---------------------------------------------------------------------------
-
-/// §5 (`the run bar is the preview's transport only once the preview started`): the four transport
-/// states, read through the function that draws the bar rather than through the rule's own boolean.
+/// §5: read through the function that draws the bar, not through the rule's own boolean.
 #[test]
 fn sec_07_narrate_5_rules_the_bar_follows_the_page_only_once_the_preview_started() {
-    // Never cued: ▶ stays the step's button and ⏹ has nothing to end.
     let idle = Transport::default();
     assert!(!(idle).started);
     assert_eq!(
@@ -49,7 +34,6 @@ fn sec_07_narrate_5_rules_the_bar_follows_the_page_only_once_the_preview_started
     );
     assert!(!run::controls(&None, run::transport_for(Page::Narrate, idle)).stop_sensitive);
 
-    // Going: the bar is the preview's, so ▶ is ⏸.
     let playing = Transport {
         playing: true,
         started: true,
@@ -61,7 +45,6 @@ fn sec_07_narrate_5_rules_the_bar_follows_the_page_only_once_the_preview_started
         "a started preview turns ▶ into ⏸"
     );
 
-    // Started and paused: still the preview's — ⏸ must be able to resume it and ⏹ to end it.
     let cued = Transport {
         playing: false,
         started: true,
@@ -70,10 +53,7 @@ fn sec_07_narrate_5_rules_the_bar_follows_the_page_only_once_the_preview_started
     assert!(run::controls(&None, run::transport_for(Page::Narrate, cued)).stop_sensitive);
 }
 
-/// §5 (`a voice not on offer leaves the picker empty rather than pointing at the wrong speaker`): the
-/// row lookup must answer `None` — and NOT the first row, which is captions-only, because a picker
-/// silently showing "no audio" while the project speaks someone else is how the wrong voice reaches a
-/// finished video.
+/// §5: `None`, not row 0 (captions-only), which would hide that the project speaks someone else.
 #[test]
 fn sec_07_narrate_5_rules_a_voice_that_is_not_on_offer_has_no_row() {
     // One narrator tagged, no voices folder: the offer is captions + Narrator 1.
@@ -94,14 +74,11 @@ fn sec_07_narrate_5_rules_a_voice_that_is_not_on_offer_has_no_row() {
         None,
         "and a voices-folder file that is gone is not on offer either"
     );
-    // The refusal names where to look, per kind: a slot is tagged on Prepare, a file lives in the folder.
     assert!(rules::missing_voice("narrator3", "/voices").contains("not tagged on the Prepare step"));
     assert!(rules::missing_voice("warm.wav", "/voices").contains("/voices"));
 }
 
-/// §5 (`preview plays the cut, sound equals the render's`): the numbers the tick reads for a second are
-/// the render's own — the duck appears only while a line speaks — and the bed's level is the product of
-/// that duck with the mix. Then the stamp: a beat whose answer did not change must not re-cue.
+/// §5: the tick's numbers are the render's own, and a beat whose answer did not change must not re-cue.
 #[test]
 fn sec_07_narrate_5_rules_the_mix_reaches_the_bed_and_a_still_second_requeues_nothing() {
     let game = 0.3;
@@ -124,7 +101,6 @@ fn sec_07_narrate_5_rules_the_mix_reaches_the_bed_and_a_still_second_requeues_no
         "the tick must not read one level for every second"
     );
 
-    // The same product the render would mix, through the media layer the players are cued from.
     let idle_gain = media::bed_gain(&quiet, 5.0, false, game, 1.0);
     let ducked_gain = media::bed_gain(&quiet, 5.0, true, game, 1.0);
     assert!(
@@ -161,8 +137,7 @@ fn sec_07_narrate_5_rules_the_mix_reaches_the_bed_and_a_still_second_requeues_no
     );
 }
 
-/// §5 (`captions-only short-circuits everything that speaks`): the preview asks the ONE seam which lines
-/// may be spoken, so a deliberately blank line is never a take the picture would stop for.
+/// §5: the preview asks the one seam which lines may be spoken.
 #[test]
 fn sec_07_narrate_5_rules_a_blank_line_offers_no_take() {
     let (_root, tree) = common::tree_in("rules-seams");
@@ -182,15 +157,12 @@ fn sec_07_narrate_5_rules_a_blank_line_offers_no_take() {
     };
     let entries = vec![spoken.clone(), blank.clone()];
 
-    // The seam itself.
     assert_eq!(
         naivepost::narration::lines_to_speak(&entries),
         vec![spoken.clone()],
         "a blank line is a deliberate silence, never a spoken one"
     );
 
-    // A real wav on disk for the written line.
-    // The voice the page published, which the take is keyed to.
     leg::set_voice("narrator");
     let key = naivepost::narration::key_for(&spoken, Some("narrator"));
     let wav = naivepost::narrate_tts::take_path(&tree, &key);
@@ -205,11 +177,9 @@ fn sec_07_narrate_5_rules_a_blank_line_offers_no_take() {
     );
 }
 
-// --- the widget halves (one main loop, one scenario each) ------------------------------------------
-
 fn run_round(app: &adw::Application) {
     unsafe {
-        // This container has no decoder; the seam stays the leg's own spawn (see f4_5_transport_widgets).
+        // This container has no decoder; the seam stays the leg's own spawn.
         std::env::set_var("NAIVEPOST_PICTURE_PLAYER", "/bin/true");
         std::env::set_var("NAIVEPOST_VOICE_PLAYER", "/bin/true");
     }
@@ -217,8 +187,7 @@ fn run_round(app: &adw::Application) {
     run_bar_follows_the_page(app);
 }
 
-/// One scenario per `#[test]`: libgio lets only the first `run_with_args` acquire the default main
-/// context, so the first test drives the whole round and each test asserts its own flag.
+/// libgio lets only the first `run_with_args` acquire the default main context: the first test drives the round.
 fn run_scenario(flag: &AtomicBool) {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -235,9 +204,7 @@ fn run_scenario(flag: &AtomicBool) {
     );
 }
 
-/// A session folder pinned as the process's cwd, written BEFORE any window is built: the page resolves
-/// its session through `startup::session_dir(current_dir())`, so the tree the assertions read is that
-/// one and not a folder named by hand.
+/// Pinned as cwd before any window is built: the page resolves its session through `startup::session_dir`.
 fn session() -> naivepost::layout::Tree {
     let root = std::env::temp_dir().join(format!("np-rules5-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root");
@@ -277,8 +244,7 @@ fn state_with(voice: &str, narrators: usize, files: Vec<String>) -> ui::NarrateS
     }
 }
 
-/// A project whose only row is a footage recording: no narrator is tagged, so the offer holds
-/// captions-only and whatever the voices folder adds — never a narrator slot.
+/// No narrator tagged: the offer is captions-only plus the voices folder, never a narrator slot.
 fn footage_project() -> naivepost::project::Project {
     naivepost::project::Project {
         sources: vec![naivepost::project::Source {
@@ -303,17 +269,10 @@ fn narrate_window(
         .expect("the shell has a Narrate tab")
         .emit_by_name::<()>("clicked", &[]);
     settle();
-    // NOT `set_state` + `refresh`: publishing a state and repainting would press the page's OWN voice
-    // seam (`wire`'s `selected-notify`, which the seeding flag does not cover once the model is already
-    // the right list), and that seam is a hand on the dropdown — it would switch the voice and destroy
-    // what this check is about. The build below is the state the project itself states, through the
-    // seed the page does at build time.
+    // Not `set_state` + `refresh`: that fires the page's own `selected-notify` voice seam and switches the voice.
     window
 }
 
-/// The rows the dropdown actually carries. §5's "leaves the picker EMPTY" is about these: a stored
-/// voice that is not on offer must not be shown as a row of its own, and must not be quietly mapped
-/// onto row 0 either.
 fn picker_rows(picker: &gtk::DropDown) -> Vec<String> {
     let Some(list) = picker
         .model()
@@ -330,10 +289,7 @@ fn picker_rows(picker: &gtk::DropDown) -> Vec<String> {
         .collect()
 }
 
-/// §5's empty-picker clause at the WIDGET: a project that stores a voice the offer no longer holds.
-/// The picker must NOT point at captions-only for it: an unoffered voice resolves to no row at all, and
-/// the only thing a GtkDropDown can do about that is carry no rows (a model with rows always has one
-/// selected — GTK clamps the position to its rows), so its button reads the placeholder.
+/// §5's empty-picker clause at the widget: a stored voice the offer no longer holds.
 fn run_picker_empty(app: &adw::Application) {
     let tree = session();
     // Published BEFORE the build: the page seeds its voice from `narrate/voice.txt` at build time.
@@ -347,15 +303,11 @@ fn run_picker_empty(app: &adw::Application) {
         1,
         "nothing was tagged, so the offer is captions-only alone and narrator3 is NOT on it"
     );
-    // §5's clause at the widget: nothing maps onto row 0 for a voice the offer does not hold. The list is
-    // empty until the stored voice is on offer again, which is also what stops a hand picking "no audio"
-    // while the page still speaks the vanished voice.
     let shown = common::widget(&window, "voice-picker");
     let picker = shown
         .downcast_ref::<gtk::DropDown>()
         .expect("`voice-picker` is a dropdown");
-    // The vanished voice is shown as what it is, its own first row and the one chosen, never "no audio"; the offer
-    // follows it so another voice can be picked (2026-11-21: the list was emptied, a dead end).
+    // Shown as what it is and chosen, never "no audio"; the offer follows it so another voice can be picked.
     let rows = picker_rows(picker);
     assert_eq!(
         rows.first().map(String::as_str),
@@ -376,8 +328,6 @@ fn run_picker_empty(app: &adw::Application) {
         "the stored voice resolves to NO row (§5: the picker is left empty of it) — it does NOT fall
         back to row 0, which would read 'no audio' while the page still speaks the vanished voice"
     );
-    // And the refusal says which: an id the offer does not hold is refused at the rule that decides
-    // whether a sample can be spoken at all (§F4.6's S1 refusal), not silently replayed.
     assert!(
         naivepost::narrate_rules::picker_row(&offered, "narrator99").is_none(),
         "an id off the list has no row, so ▶ Sample has nothing to ask for"
@@ -387,10 +337,7 @@ fn run_picker_empty(app: &adw::Application) {
         "clearing the row must not rewrite the voice the page holds: the refusal says which one is missing"
     );
 
-    // The same dropdown, once the voice IS on offer: the rows come back and it lands on that voice's row,
-    // so the empty answer is the rule's, not a picker that can never select anything. The page owns its
-    // `narrators` count, so this publish goes through `set_state` on a page whose stored voice is the one
-    // now on the list — no seam can fire on a row that already matches.
+    // Once the voice is on offer the rows come back on its row; the stored voice already matches, so no seam fires.
     let mut offered = ui::read_state();
     offered.voice = "narrator3".into();
     offered.narrators = 3;
@@ -422,13 +369,10 @@ fn run_picker_empty(app: &adw::Application) {
     settle();
 }
 
-/// §5's bar clause at the PAGE: a window that never cued a preview publishes `started: false`, and ⏹
-/// puts it back there after a preview ran. The bar reads only what the page published, so this is the
-/// half that makes the rule visible rather than merely true.
+/// §5's bar clause at the page: `started` is false until a preview cues, and ⏹ puts it back.
 fn run_bar_follows_the_page(app: &adw::Application) {
     let _tree = session();
     let window = narrate_window(app, &footage_project());
-    // Fresh window: the slot exists (the page registered it) but says the preview never started.
     assert!(
         !(ui::preview_player().transport).started,
         "a Narrate window nobody has played leaves ▶ as the step's button"
@@ -438,7 +382,6 @@ fn run_bar_follows_the_page(app: &adw::Application) {
         "and the page itself does not claim a started preview"
     );
 
-    // Drive the preview through the real doors, with the cueable footage the picture needs.
     let segs = vec![clip(0.0, 20.0)];
     naivepost::cut::save(
         &naivepost::cut::Cut {
@@ -454,8 +397,7 @@ fn run_bar_follows_the_page(app: &adw::Application) {
     )
     .expect("footage on disk");
     naivepost::project::save(&footage_project(), _tree.dir()).expect("naivepost.json written");
-    // The play seam reads the CUT off disk and the record off the page's state, so the state goes in
-    // here (after the cut and the footage exist) — no voice seam can fire on a page with no voice.
+    // The play seam reads the cut off disk and the record off the page's state, so the state goes in last.
     let mut playing = state_with("", 1, vec![]);
     playing.segs = segs;
     playing.entries = vec![Entry {
@@ -538,8 +480,7 @@ fn clip(s: f64, e: f64) -> Seg {
     }
 }
 
-/// `duck` reaches the bed only through the preview's stamp; a hush is `0.0`. Pinning that `narrate_preview::duck`
-/// is what the media layer multiplies, so the two modules cannot drift apart in a later retune.
+/// `duck` reaches the bed only through the preview's stamp; a hush is `0.0`.
 #[test]
 fn sec_07_narrate_5_rules_the_duck_rule_is_the_render_s() {
     assert_eq!(narrate_preview::duck(false, 0.3), 1.0);

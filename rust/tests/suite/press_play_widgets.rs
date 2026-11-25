@@ -1,6 +1,5 @@
-//! §03-shell.md F0.2 Press ▶ — through the widgets. The button on screen decides nothing: it draws
-//! [`naivepost::run::controls`] and forwards its click to [`naivepost::run::RunBar::press`], so what
-//! these checks assert is that the forwarding happened, not what a press means (spec/00-principles.md §5).
+//! §03-shell F0.2 Press ▶ through the widgets: the button only draws [`naivepost::run::controls`] and forwards
+//! its click to [`naivepost::run::RunBar::press`], so these checks assert the forwarding.
 
 use crate::common;
 use adw::prelude::*;
@@ -31,9 +30,7 @@ static RAN_SNAPSHOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 static RAN_FAILURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_BOTH_READINGS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// S2 through the widgets: once Cut's ▶✂ has started the preview, the run bar's ▶ belongs to that
-/// preview and toggles it -- it does NOT start a run. Asserted on the state both buttons read
-/// (`preview_player(...).transport`) plus `RunBar::running`, which must stay empty (§F0.2: S2 stops).
+/// S2: once ▶✂ started the preview, the run bar's ▶ toggles it and `RunBar::running` stays empty.
 fn check_the_run_button_toggles_a_started_preview(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -63,9 +60,7 @@ fn check_the_run_button_toggles_a_started_preview(app: &adw::Application) {
         ..Default::default()
     });
 
-    // ▶✂ is the program's own way in, and `cut_play::pressed`'s S2 SWITCHES from the recording preview
-    // (it keeps `playing`, it does not start one), so the page starts cued -- what
-    // tests/suite/cut_play_the_cut_widgets.rs seeds for the same reason. The press itself is the wire.
+    // `cut_play::pressed`'s S2 switches from the recording preview rather than starting one, so the page starts cued.
     ui::set_preview_state(
         false,
         false,
@@ -142,10 +137,7 @@ fn f0_2_pressing_the_button_starts_the_visible_pages_step() {
     );
 }
 
-/// The button opens with §2's tooltip; one press starts Prepare's step, which makes the run busy and
-/// so turns the same button into ⏸ "Pause"; the next press pauses that run, and the bar's sentence —
-/// "pausing after the current stage…" — reaches the window's status line. Nothing is decided here
-/// that [`run`] does not decide.
+/// Press 1 starts Prepare (▶ turns ⏸ "Pause"); press 2 pauses it and the bar's sentence reaches the status line.
 fn check_press_forwards(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -158,9 +150,7 @@ fn check_press_forwards(app: &adw::Application) {
         "an idle ▶ says what §2 makes it say"
     );
 
-    // Press 1: S3 + S4 — nothing was busy, so Prepare's step started. Its walk is on the run's worker
-    // (§03-shell §1), so the run stands open until the window takes the worker's answer, which it cannot
-    // before this check turns the main loop.
+    // Press 1: S3 + S4. The walk runs on a worker, so the run stays open until this check turns the main loop.
     play.emit_clicked();
     assert_eq!(
         ui::running_step(),
@@ -190,8 +180,7 @@ fn check_press_forwards(app: &adw::Application) {
     play.emit_clicked();
     assert_eq!(ui::state(&window).status, run::RESUMED);
 
-    // The walk goes on and ends; the run owned the status line, so its joined track line is what the
-    // close leaves there (F0.5 S2/§2).
+    // The run owned the status line, so its joined track line is what the close leaves (F0.5 S2/§2).
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(120)),
         "the press's worker answered"
@@ -204,7 +193,7 @@ fn check_press_forwards(app: &adw::Application) {
     );
 }
 
-/// The flag above: a second `#[test]` on the same shared app, so a check that never ran cannot pass.
+/// A second `#[test]` on the shared app, so a check that never ran cannot pass.
 #[test]
 fn f0_2_s2_a_started_preview_owns_the_run_button() {
     common::pin_private_cwd();
@@ -215,9 +204,7 @@ fn f0_2_s2_a_started_preview_owns_the_run_button() {
     );
 }
 
-/// S3 through the widgets: what ▶ records is the session as it stands at the press, not the
-/// project the window was built with. A file added afterwards (F0.12's own copy path) must be in
-/// the snapshot.
+/// S3: ▶ records the session as it stands at the press, including a file added afterwards (F0.12).
 fn check_the_snapshot_names_the_live_sources(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let footage = model
@@ -229,8 +216,7 @@ fn check_the_snapshot_names_the_live_sources(app: &adw::Application) {
         .clone();
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
-    // `add_files` takes its project as `startup::session_dir(cwd)`, so cwd moves to a throwaway root
-    // first -- the arrangement tests/suite/add_sources_widgets.rs uses to keep copies out of `rust/`.
+    // `add_files` resolves the project from cwd, so cwd moves to a throwaway root to keep copies out of `rust/`.
     let root = std::env::temp_dir().join(format!("naivepost-f02s3-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
@@ -250,8 +236,7 @@ fn check_the_snapshot_names_the_live_sources(app: &adw::Application) {
     ui::play_button(&window)
         .expect("the run bar has a ▶")
         .emit_by_name::<()>("clicked", &[]);
-    // F0.5 S4 closes a single-step press's bookkeeping, so the snapshot lives where the shell keeps the
-    // last run's -- written by ▶ itself at `start_run`, which is what this checks.
+    // The snapshot is written by ▶ itself at `start_run`, where the shell keeps the last run's.
     let running = naivepost::ui::run_close::last_snapshot_for_test().expect("a run opened");
     assert!(
         running.footage.contains(&footage),
@@ -282,13 +267,8 @@ fn f0_2_s3_the_snapshot_names_the_live_sources() {
     );
 }
 
-/// S4's reporting through the widgets: the step's own subprocess failure reaches the log naming the
-/// stage, and one step ending says no "all done" of its own (§F0.2 S4, §Failure-is-specific).
-///
-/// The failure is REAL, not staged: Prepare's `frames` stage spawns ffmpeg over each footage row, and
-/// the fixture's `project:sources/lecture.mkv` is 18 bytes of placeholder text, so ffmpeg exits
-/// non-zero on it (observed by dumping `ui::window_logs()` after the press -- the drive reported
-/// `!!! frames failed — 'scening frames' exited 256`).
+/// S4: the step's own failure reaches the log naming the stage, and one step says no "all done". The failure is
+/// real: `lecture.mkv` is 18 bytes of placeholder text, so ffmpeg's `frames` stage exits non-zero.
 fn check_a_failed_stage_names_itself(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -330,10 +310,7 @@ fn f0_2_s4_a_failed_stage_names_itself_in_the_log() {
     );
 }
 
-/// S1's two readings through the real button on the page whose own ▶ used to answer a busy bar with
-/// "pausing…" by itself: Narrate refuses without a cut, so the bar is stood up first and both presses
-/// then belong to it. The label text is read off `status-line` (through `ui::state`, the same widget
-/// the person reads) AND off the bar's own `status`, so the wire and the rule are pinned together.
+/// S1 on Narrate, which refuses without a cut, so the bar is stood up first; read off `status-line` and `status`.
 fn check_the_pause_toggle_says_both_readings(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Narrate");
@@ -343,8 +320,7 @@ fn check_the_pause_toggle_says_both_readings(app: &adw::Application) {
         naivepost::shell::Page::Narrate,
         "the Narrate tab bounced"
     );
-    // A run under way is what makes ▶ the pause button. `runqueue::start_run` needs a live audio.cpp
-    // (F0.5 S1's preflight asks it), which this binary already serves for its other presses.
+    // A run under way makes ▶ the pause button; `start_run`'s preflight needs the audio.cpp this binary serves.
     let queue = ui::run_queue(&window).expect("the window carries a queue");
     naivepost::runqueue::start_run(
         &mut ui::run_bar(&window).expect("run bar").borrow_mut(),
@@ -360,11 +336,7 @@ fn check_the_pause_toggle_says_both_readings(app: &adw::Application) {
     );
 
     let play = ui::play_button(&window).expect("the run bar has a ▶");
-    // The transport is parked, not playing: `tab_states::play` gives a *playing or cued* preview the
-    // button ahead of the step (S2 beats S4), and on Narrate that would take this press away from S1.
-    // A run under way still outranks it — that is what `RunBar::press`'s own order pins — but the shell
-    // asks the player first, so the check starts from a quiet player, as a person who never pressed ▶✂
-    // would.
+    // The shell asks the player before the run, so a playing or cued preview would take this press from S1.
     ui::set_preview_state(false, false, naivepost::run::Transport::default());
     play.emit_by_name::<()>("clicked", &[]);
     assert!(
@@ -400,8 +372,7 @@ fn check_the_pause_toggle_says_both_readings(app: &adw::Application) {
     ui::stop_button(&window)
         .expect("the run bar has a ⏹")
         .emit_by_name::<()>("clicked", &[]);
-    // ⏹ sets the stop flag (F0.3 S3); the bookkeeping comes down through the shell's own close door,
-    // which is what a step ending calls, so the bar is empty again for whichever check runs next.
+    // Closed through the shell's own door, as a step ending is, so the bar is empty for the next check.
     naivepost::ui::run_close::close_step_run(
         &bar,
         &queue,

@@ -1,7 +1,5 @@
 //! §05-cut §1, the session's rows: a sound recording listed between two cameras leaves both cameras rows of
-//! their own. The first rewrite placed the footage on a clock of the footage alone but asked it by project
-//! position, so the camera after the recording asked past the clock's end and its scenes played silent from
-//! still frames (10-interview 2026-11-19: cam2, final.synced, cam1.deblurred).
+//! their own.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

@@ -1,14 +1,5 @@
-//! §03-shell.md **§6 The settings file** — `~/.config/naivepost/llm.conf`, `KEY="value"` lines,
-//! written whole; every key of §6, the seven slot counts that mean 1 when absent, the precedence
-//! dialog box → this file → legacy `<root>/llm.conf` (migrated once) → built-in default, the audio
-//! and sd URLs honouring their environment variables below the dialog, and `SUBTITLE_LANGUAGES` as a
-//! `code:tag:name` list.
-//!
-//! Item id: `sec_03_shell_6_the_settings_file`. The file's own rules (mode, folders) are §7 of
-//! spec/01-project-and-files.md — already covered by `tests/suite/machine_files.rs`, which this does not
-//! repeat; the languages list is spec/00-principles.md §6.
-//!
-//! This item cites no `P.*` parameter and no `tool:*`.
+//! §03-shell §6 The settings file: `~/.config/naivepost/llm.conf`, `KEY="value"` lines written whole, precedence
+//! dialog box → this file → legacy `<root>/llm.conf` (migrated once) → default, and `SUBTITLE_LANGUAGES`.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,11 +8,9 @@ use naivepost::roles;
 use naivepost::services as svc;
 use naivepost::settings::{self, Conf, Paths};
 
-/// The item's id, interpolated into every assertion message so a failure names the item.
 const ITEM: &str = "sec_03_shell_6_the_settings_file";
 
-/// A throwaway config/data pair standing in for `$XDG_CONFIG_HOME`/`$XDG_DATA_HOME`, built by hand so
-/// no test reads the real `$HOME`.
+/// Stands in for `$XDG_CONFIG_HOME`/`$XDG_DATA_HOME`, so no test reads the real `$HOME`.
 struct Dirs {
     root: PathBuf,
     paths: Paths,
@@ -77,9 +66,7 @@ fn full_conf() -> Conf {
     conf
 }
 
-/// §6 lists the keys and says the file is "written whole": every one survives a render + parse, an old
-/// build's slot counts are dropped, a value that would break `source` is quoted and
-/// read back verbatim, and a key from a newer build is carried through rather than dropped.
+/// Also: an old build's slot counts are dropped, a value that would break `source` is quoted, and a newer key kept.
 #[test]
 fn sec_03_shell_6_the_settings_file_s1_every_key_of_the_settings_file_is_written_and_read_back() {
     let text = settings::render(&full_conf());
@@ -112,7 +99,6 @@ fn sec_03_shell_6_the_settings_file_s1_every_key_of_the_settings_file_is_written
         "{ITEM}: no PROJECT_1 pair:\n{text}"
     );
 
-    // Whole-file round trip: parse(render(conf)) == conf.
     let back = settings::parse(&text).expect("the rendered file parses");
     assert_eq!(
         back,
@@ -120,7 +106,7 @@ fn sec_03_shell_6_the_settings_file_s1_every_key_of_the_settings_file_is_written
         "{ITEM}: a key did not survive the round trip"
     );
 
-    // The per-model counts an earlier build wrote are read and dropped: requests go one at a time per server.
+    // Old per-model counts are dropped: requests go one at a time per server.
     let old = settings::parse("LLM_SERVER=http://x\nLLM_SLOTS=3\nSD_SLOTS=2\n")
         .expect("old counts still parse");
     assert!(
@@ -128,7 +114,6 @@ fn sec_03_shell_6_the_settings_file_s1_every_key_of_the_settings_file_is_written
         "{ITEM}: an old slot count is not written back"
     );
 
-    // A value that would break `source` — quote, dollar, backtick, backslash — round-trips verbatim.
     let mut tricky = Conf::default();
     tricky.key = "a\"b$c`d\\e".into();
     let quoted = settings::render(&tricky);
@@ -138,7 +123,6 @@ fn sec_03_shell_6_the_settings_file_s1_every_key_of_the_settings_file_is_written
         "{ITEM}: a credential was not carried verbatim:\n{quoted}"
     );
 
-    // A newer build's key is passed through untouched: the file is written whole.
     let newer = settings::parse("TUNE_WHATEVER=7\n").expect("an unknown key parses");
     assert!(
         settings::render(&newer).contains("TUNE_WHATEVER="),
@@ -146,9 +130,7 @@ fn sec_03_shell_6_the_settings_file_s1_every_key_of_the_settings_file_is_written
     );
 }
 
-/// §6's "(legacy `<root>/llm.conf`, migrated once)": a machine that has been cutting for months keeps
-/// its endpoints, taken over into the config folder the first launch that finds no conf there — and
-/// never read again once one is.
+/// A legacy file is taken over the first launch that finds no conf, and never read again once one is.
 #[test]
 fn sec_03_shell_6_the_settings_file_s2_a_legacy_file_beside_the_videos_is_taken_over_once() {
     // (a) No conf, a legacy file beside the videos: taken over, 0600, and left where it was.
@@ -219,10 +201,8 @@ fn sec_03_shell_6_the_settings_file_s2_a_legacy_file_beside_the_videos_is_taken_
     );
 }
 
-/// §6: the settings file is where §6 names it, the one `paths_from` builds.
 #[test]
 fn sec_03_shell_6_the_settings_file_s3_the_file_is_where_section_6_names_it() {
-    // The path §6 names — `~/.config/naivepost/llm.conf` — is the one a bare `$HOME` builds.
     let paths =
         settings::paths_from(None, Some("/home/bocek"), None, None).expect("$HOME gives paths");
     assert_eq!(
@@ -232,9 +212,7 @@ fn sec_03_shell_6_the_settings_file_s3_the_file_is_where_section_6_names_it() {
     );
 }
 
-/// §6: "The audio URL also honours `NAIVEPOST_TTS_URL` and `AUDIOCPP_SERVER` below the dialog; sd
-/// `SD_SERVER`." The environment sits under the box, and the LLM server is the exception — it has no
-/// env override at all (spec/01 §1), so a stale export cannot outrank what the dialog shows.
+/// The LLM server has no env override (spec/01 §1), so a stale export cannot outrank what the dialog shows.
 #[test]
 fn sec_03_shell_6_the_settings_file_s4_the_environment_sits_below_the_dialog_box() {
     let env = |pairs: &[(&str, &str)]| {
@@ -262,7 +240,6 @@ fn sec_03_shell_6_the_settings_file_s4_the_environment_sits_below_the_dialog_box
         "http://cpp-var:2",
         "{ITEM}: AUDIOCPP_SERVER is honoured below the box"
     );
-    // NAIVEPOST_TTS_URL moves only this app, so it wins over the shared variable.
     assert_eq!(
         svc::audio_endpoint(
             &empty,
@@ -275,7 +252,6 @@ fn sec_03_shell_6_the_settings_file_s4_the_environment_sits_below_the_dialog_box
         "http://tts-var:1",
         "{ITEM}: NAIVEPOST_TTS_URL outranks AUDIOCPP_SERVER"
     );
-    // The box beats both.
     let mut boxed = Conf::default();
     boxed.audio_server = "http://box:9".into();
     assert_eq!(
@@ -320,8 +296,7 @@ fn sec_03_shell_6_the_settings_file_s4_the_environment_sits_below_the_dialog_box
         "{ITEM}: sd falls back to the loopback"
     );
 
-    // The LLM server has NO env override (spec/01 §1): `llm_endpoint` takes only a conf — there is no
-    // closure through which an exported variable could reach it. Assert the box and the default.
+    // `llm_endpoint` takes only a conf: no closure through which an exported variable could reach it.
     let mut llm = Conf::default();
     llm.server = "http://llm-box:8731".into();
     assert_eq!(
@@ -336,8 +311,7 @@ fn sec_03_shell_6_the_settings_file_s4_the_environment_sits_below_the_dialog_box
     );
 }
 
-/// §6's `SUBTITLE_LANGUAGES` (code:tag:name list), which spec/00-principles.md §6 makes "a settings
-/// list (code, ISO-639-2 tag, name), not three constants" — so its length is whatever the value says.
+/// spec/00 §6: a settings list (code, ISO-639-2 tag, name), so its length is whatever the value says.
 #[test]
 fn sec_03_shell_6_the_settings_file_s5_subtitle_languages_is_a_codetagname_list() {
     let conf =
@@ -350,7 +324,6 @@ fn sec_03_shell_6_the_settings_file_s5_subtitle_languages_is_a_codetagname_list(
         3,
         "{ITEM}: three entries in the value, three back"
     );
-    // Order kept, and each field split.
     assert_eq!(
         (
             langs[0].code.as_str(),
@@ -373,13 +346,11 @@ fn sec_03_shell_6_the_settings_file_s5_subtitle_languages_is_a_codetagname_list(
     // `ask_for` is the name a prompt reads; the code and tag are for filenames.
     assert_eq!(langs[1].ask_for(), "French", "{ITEM}: ask_for is the name");
 
-    // A settings list, not three constants: five entries give five back.
     let five = roles::subtitle_languages(
         "de:ger:German,fr:fre:French,en:eng:English,pl:pol:Polish,es:spa:Spanish",
     );
     assert_eq!(five.len(), 5, "{ITEM}: the list is not capped at three");
 
-    // An empty value is an empty list.
     assert!(
         roles::subtitle_languages("").is_empty(),
         "{ITEM}: empty means none"

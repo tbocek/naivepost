@@ -1,22 +1,14 @@
-//! tool:set_policy — the tool RESULT is ok or error (§02-services §3.11, directive B).
-//!
-//! `tests/suite/policy_derive.rs` pins what `policy::apply` decides; `tests/f0_7_s3_a_live_refusal_is_handed_back…`
-//! pins that a refusal also reaches the model as the next round's user text. What neither covered is the
-//! sentence §3.11's result column actually states: the app validates INSIDE the tool and returns the
-//! problem AS THE TOOL RESULT. These tests call the leg's own answer function — the one the tool loop
-//! calls for every `set_policy` it receives — so the shape of what the model is handed back is what is
-//! under test, not a copy of the rule.
+//! tool:set_policy (§02-services §3.11): the app validates inside the tool and returns ok or the problem as the
+//! tool result; these call the leg's own answer function.
 
 use naivepost::exchanges::ToolCall;
 use naivepost::policy::{self, Applied, Proposal};
 use naivepost::policy_call::tool_answer;
 use naivepost::project::{Field, MarkingPass, Origin, Policy};
 
-/// The context the leg builds its request from; `set_policy`'s answer does not read it, but the
-/// signature is the loop's and this keeps the call honest.
+/// `set_policy`'s answer does not read it, but the signature is the loop's.
 const CONTEXT: &str = "A lecture read from a script; the speaker restarts after a stumble.";
 
-/// One `set_policy` call exactly as the model spells its arguments over the wire.
 fn call(field: &str, value: &str, because: &str) -> ToolCall {
     ToolCall {
         name: "set_policy".to_string(),
@@ -25,8 +17,7 @@ fn call(field: &str, value: &str, because: &str) -> ToolCall {
     }
 }
 
-/// Answer one call against a policy, and parse what came back. Every assertion below reads the JSON
-/// the model reads, so a malformed or double-encoded result cannot pass.
+/// Parsed from the JSON the model reads, so a malformed or double-encoded result cannot pass.
 fn answer(policy: &Policy, field: &str, value: &str, because: &str) -> serde_json::Value {
     let req = policy::request(CONTEXT);
     let text = tool_answer(&call(field, value, because), &req, policy);
@@ -34,8 +25,7 @@ fn answer(policy: &Policy, field: &str, value: &str, because: &str) -> serde_jso
         .unwrap_or_else(|why| panic!("the tool answer must be JSON ({why}): {text}"))
 }
 
-/// The same verdict through the validator alone, so a test can assert the tool says EXACTLY what
-/// `policy::apply` said rather than a paraphrase of it.
+/// The verdict through the validator alone, to compare the tool's words with `policy::apply`'s.
 fn applied_sentence(policy: &mut Policy, field: &str, value: &str) -> String {
     let proposal = Proposal {
         field: field.to_string(),
@@ -59,8 +49,7 @@ fn tool_set_policy_s1_an_accepted_call_answers_ok_and_changes_nothing_it_was_giv
         got.get("error").is_none(),
         "an accepted call carries no error: {got}"
     );
-    // The tool ANSWERS; `policy::derive`'s loop applies. Handing in the session policy must leave it
-    // untouched, or the derivation would land values twice from two places.
+    // The tool answers; `policy::derive`'s loop applies, or values would land twice.
     assert_eq!(
         policy.marking_pass.value,
         MarkingPass::Retakes,
@@ -121,8 +110,7 @@ fn tool_set_policy_s3_an_out_of_range_value_comes_back_as_the_error_apply_writes
 
 #[test]
 fn tool_set_policy_s4_a_number_row_refuses_a_non_number_and_accepts_seconds() {
-    // P.policy.targetLengthSeconds — the catalogue's number row: no list to check against, so the
-    // refusal it can earn is "not a length in seconds".
+    // P.policy.targetLengthSeconds: no list to check against, so the refusal is "not a length in seconds".
     let policy = Policy::default();
     let bad = answer(&policy, "targetLengthSeconds", "soon", "roughly how long?");
     let say = bad["error"].as_str().unwrap_or_default();
@@ -142,8 +130,7 @@ fn tool_set_policy_s4_a_number_row_refuses_a_non_number_and_accepts_seconds() {
 
 #[test]
 fn tool_set_policy_s3_a_proposal_over_a_hand_set_field_lands_and_is_recorded() {
-    // F0.7's S3 with no precedence rule left: "a value changes when the User Context says otherwise", so
-    // a field the person set by hand is not privileged — the model's call lands and the result says so.
+    // F0.7 S3: a field the person set by hand is not privileged.
     let policy = Policy {
         speed_pass: Field {
             value: false,
@@ -165,8 +152,7 @@ fn tool_set_policy_s3_a_proposal_over_a_hand_set_field_lands_and_is_recorded() {
 
 #[test]
 fn tool_set_policy_s6_only_a_refusal_carries_the_error_key() {
-    // §3.1's one shape: a problem is `tools::error`'s single `error` key, a success has none. A result
-    // that put both in one object would read as a broken reply rather than as an answer to act on.
+    // §3.1's one shape: a problem is `tools::error`'s single `error` key, a success has none.
     let policy = Policy::default();
     let refused = answer(&policy, "unknownSwitch", "on", "made up");
     let keys: Vec<&str> = refused

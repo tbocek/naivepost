@@ -1,11 +1,5 @@
-//! §04-prepare.md F1.1 ▶ Prepare — through the widgets. The button decides nothing: it forwards its
-//! click to `ui::wire_play`, which asks [`naivepost::prepare_run`] what the press means before the
-//! run bar is opened. What these checks assert is that a real click lands on the same answers the
-//! logic tests in `tests/suite/prepare_run_flow.rs` set for each state (spec/00-principles.md §5).
-//!
-//! A separate binary from `tests/suite/press_play_widgets.rs` on purpose: GTK's main loop may only be run
-//! once per thread, so one application drives every check here and none of them can share a session
-//! folder with the F0.2 round's fixture.
+//! §04-prepare F1.1 ▶ Prepare through the widgets: a real click lands on the answers `prepare_run` gives.
+//! Its own binary: GTK's main loop runs once per thread, so one application drives every check, in order.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,10 +11,7 @@ use naivepost::project::{Project, Source};
 use naivepost::run;
 use naivepost::ui;
 
-/// Each check gets its own root so the press-time `startup::session_dir(current_dir())` resolves into
-/// it rather than into the repo — which is how a stray `rust/session.naivepost/` got written last
-/// time this flow was driven through the button. Returns the root AND the tree inside it, since S3
-/// needs paths under the project folder while the handler reaches it through cwd.
+/// A fresh root per check, so the press-time `session_dir(current_dir())` resolves there, not into the repo.
 fn pin_session(tag: &str) -> (PathBuf, Tree) {
     let root = std::env::temp_dir().join(format!("naivepost-f11w-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -52,14 +43,10 @@ fn with_sources(paths: &[&str]) -> Project {
     }
 }
 
-/// One running GTK application for this test binary, taken in turn by the checks below — the same
-/// single-main-loop arrangement `tests/suite/smoke.rs` needs for the same reason (`g_application_run`
-/// refuses a second claimant of the default main context). Every check runs inside one `activate`,
-/// in order, because ▶'s meaning depends on what the press before it did.
+/// Every check runs inside one `activate`, in order: ▶'s meaning depends on what the press before it did.
 fn window_round() {
     common::one_app_round(|app| {
-        // §S5 asks audio.cpp before any stage runs, so every press below needs a server that answers
-        // -- healthy, ASR + diarization served. Without it the press is refused and S1-S4 never run.
+        // §S5 asks audio.cpp before any stage runs; without a server every press below is refused.
         crate::common::serve_fake_audio();
         check_no_sources_refuses(app);
         RAN_NO_SOURCES.store(true, Ordering::SeqCst);
@@ -77,9 +64,7 @@ static RAN_CLASH: AtomicBool = AtomicBool::new(false);
 static RAN_BUSY: AtomicBool = AtomicBool::new(false);
 static RAN_START: AtomicBool = AtomicBool::new(false);
 
-/// The window log from the first line containing `marker` onward. Every check in this binary shares
-/// one window-wide log stream, so a check that cares about ORDER inside its own press has to cut the
-/// earlier checks off the front rather than search the whole session.
+/// The log from the first line containing `marker` on: every check in this binary shares one stream.
 fn tail_after(logs: &[String], marker: &str) -> Vec<String> {
     let at = logs
         .iter()
@@ -109,11 +94,9 @@ fn f1_1_pressing_play_runs_prepare_s_own_start_flow() {
     );
 }
 
-/// S1: an empty list refuses at the start, before the bar opens — no run, no ⏸, the status line says
-/// where to add a source. Same words as `f1_1_s1_no_sources_refuses`.
+/// S1: refused before the bar opens; the status line says where to add a source.
 fn check_no_sources_refuses(app: &adw::Application) {
-    // No `naivepost.json` in the session folder either: a refusal returns before S2, so nothing is
-    // saved anywhere, and leaving the folder empty keeps that provable afterwards.
+    // No project file either: a refusal returns before S2, so the folder stays provably empty.
     let (_keep, _tree) = pin_session("empty");
     let model = Project::default();
     let window = ui::build_window(app, &model, "Prepare");
@@ -149,8 +132,7 @@ fn check_no_sources_refuses(app: &adw::Application) {
     );
 }
 
-/// S1: two inputs that would land in one `inputs/<base>` folder refuse, naming both rows. Same pair
-/// and same strings as `f1_1_s1_a_name_clash_refuses_and_names_the_shared_folder`.
+/// S1: two inputs that would share one `inputs/<base>` folder refuse, naming both rows.
 fn check_name_clash_refuses(app: &adw::Application) {
     let (_keep, _tree) = pin_session("clash");
     let first = "project:sources/clip.mkv";
@@ -185,9 +167,7 @@ fn check_name_clash_refuses(app: &adw::Application) {
     );
 }
 
-/// S1 vs F0.2: while a run is open, the pause wins over Prepare's start. The session folder holds no
-/// project file, so press 1's S2 cannot rewrite anything that press 2 would then read — the only
-/// thing that changes between presses is the bar's own state.
+/// S1 vs F0.2: while a run is open ▶ pauses; with no project file only the bar's state changes between presses.
 fn check_busy_prepare_pauses_first(app: &adw::Application) {
     let (_keep, _tree) = pin_session("busy");
     let model = with_sources(&["project:sources/lecture.mkv"]);
@@ -195,9 +175,7 @@ fn check_busy_prepare_pauses_first(app: &adw::Application) {
     window.present();
     let play = ui::play_button(&window).expect("the run bar has a ▶");
 
-    // Press 1: nothing busy, so the step started and the same button became ⏸. The walk is on the run's
-    // worker (§03-shell §1) and the run stays open until the window takes its answer, which it cannot
-    // before this check turns the main loop again.
+    // Press 1 starts the step; the run stays open until this check turns the main loop (§03-shell §1).
     play.emit_clicked();
     assert_eq!(
         ui::running_step(),
@@ -210,7 +188,7 @@ fn check_busy_prepare_pauses_first(app: &adw::Application) {
         "a run under way turns ▶ into ⏸"
     );
 
-    // Press 2: S1 defers — a session that would refuse cold is merely paused, not told off twice.
+    // Press 2: S1 defers to the open run and pauses it.
     play.emit_clicked();
     assert_eq!(
         ui::state(&window).status,
@@ -229,7 +207,6 @@ fn check_busy_prepare_pauses_first(app: &adw::Application) {
         "pausing keeps the run rather than clearing it"
     );
 
-    // Press 3 resumes it.
     play.emit_clicked();
     assert_eq!(ui::state(&window).status, run::RESUMED);
     assert_eq!(
@@ -245,9 +222,7 @@ fn check_busy_prepare_pauses_first(app: &adw::Application) {
     assert_eq!(ui::running_step(), None, "the run closed when it ended");
 }
 
-/// S2 → S3 → S4 through the button: the project is saved first, the dead Describe middle is
-/// cleared while the scaled frames stay, and the log prints the restart notice BEFORE the opening
-/// lines — that order is the pinned reason, not an accident of concatenation.
+/// S2 → S3 → S4: saved, Describe's middle cleared (frames stay), restart notice logged before the opening lines.
 fn check_start_clears_and_logs(app: &adw::Application) {
     let (_keep, tree) = pin_session("start");
     let lane = "lecture";
@@ -262,12 +237,12 @@ fn check_start_clears_and_logs(app: &adw::Application) {
     let model = with_sources(&["project:sources/lecture.mkv"]);
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
-    // Only a ⏹ that cut through Describe starts the description over (F0.3's arming); any other ▶ resumes it.
+    // Only a ⏹ that cut through Describe restarts it (F0.3); any other ▶ resumes it.
     naivepost::stop_legs::arm_describe_restart();
     ui::play_button(&window)
         .expect("the run bar has a ▶")
         .emit_clicked();
-    // S2 onward run on the run's worker (§04-prepare F1.1 "Where it runs"); its lines land on the poll.
+    // S2 onward run on the worker; their lines land on the poll.
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(120)),
         "the press's worker answered"
@@ -300,9 +275,7 @@ fn check_start_clears_and_logs(app: &adw::Application) {
     );
 
     let logs = ui::window_logs();
-    // The log is one window-wide stream (F0.5), so the earlier checks' lines are still in it. Slice to
-    // this press's own tail rather than searching the whole session, which would find check 3's
-    // opening line and read the order backwards.
+    // The log is shared by every check (F0.5): slice to this press's tail, or check 3's opening line comes first.
     let mine = tail_after(&logs, ">>> stopped last time");
     let notice =
         naivepost::prepare_run::restart_line(&["events.tsv".to_string(), "state.txt".to_string()]);

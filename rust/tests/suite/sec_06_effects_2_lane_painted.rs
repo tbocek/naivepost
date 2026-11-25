@@ -1,15 +1,5 @@
-//! §06-effects#2-the-lane-and-the-preview — the lane's bars carry INK, not just a CSS tint.
-//!
-//! §2 gives each kind a colour AND something to say on its own bar (inventory/effects.md §A.8: a speed `×N` with
-//! its sound suffix or its seconds, a zoom its seconds, a text the truncated words, a volume the percentage, a
-//! label its name), and colours them as a WASH over the pictures under the lane (§A.2 spells one out as
-//! `fill RGBA(0.92,0.42,0.6,0.4)`). A CSS rectangle can state the colour and nothing else, which is how the lane
-//! read in every shot: coloured bands, no mark, no caption, and a label as loud as a zoom.
-//!
-//! So these checks paint through the same function the page's draw func calls ([`cut_lane_paint::paint_bar`]) onto
-//! a cairo `ImageSurface` and SAMPLE the bytes back (§00-principles §5: measure the artifact). One check pins what
-//! each bar says, one pins that the ink is actually on the pixels and that a label stays a tag rather than a block,
-//! and one goes through the real window so the wire — refresh → attach → painted surface — is proven, not assumed.
+//! §06-effects §2: the lane's bars carry ink, not just a tint: each kind's mark and caption over a wash
+//! (inventory/effects.md §A.8), painted through `cut_lane_paint::paint_bar` and sampled back.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -28,8 +18,7 @@ use common::{cut_page_settled_first as cut_page, settle};
 static RAN_WORDS: AtomicBool = AtomicBool::new(false);
 static RAN_INK: AtomicBool = AtomicBool::new(false);
 static RAN_WIRE: AtomicBool = AtomicBool::new(false);
-/// Why the single activation stopped early, for the entry test to report instead of an unhelpful "never ran"
-/// (a panic inside GTK's activate is non-unwinding — it aborts with nothing worth reading).
+/// Why the activation stopped early: a panic inside GTK's activate aborts with nothing worth reading.
 static STOP_REASON: std::sync::LazyLock<Arc<std::sync::Mutex<Option<String>>>> =
     std::sync::LazyLock::new(|| Arc::new(std::sync::Mutex::new(None)));
 
@@ -56,8 +45,7 @@ fn fx(kind: EffectKind, t: f64, dur: f64) -> Fx {
     }
 }
 
-/// Paint one view and hand back `(bytes, stride, width, height)` — the route `sec_06_effects_2_lane_rows_order.rs`
-/// uses for the band: run the page's own painter over a surface the test can read, then look at the pixels.
+/// Paint one view with the page's own painter and return `(bytes, stride, width, height)`.
 fn painted(view: &paint::BarView) -> (Vec<u8>, usize, i32, i32) {
     let mut surface = paint::painted_surface_for_test(view).expect("the bar paints");
     let data = surface.data().expect("read the pixels back").to_vec();
@@ -65,17 +53,13 @@ fn painted(view: &paint::BarView) -> (Vec<u8>, usize, i32, i32) {
     (data, stride, surface.width(), surface.height())
 }
 
-/// The pixel at `(x, y)` as cairo STORED it — `(b, g, r)` of the raw ARgb32 word, i.e. premultiplied and reversed,
-/// which is what [`expected_wash`] is spelled in. No division here on purpose: un-premultiplying a partially
-/// covered pixel rounds, and a check about colours should not hinge on that rounding.
+/// The pixel as cairo stored it, premultiplied `(b, g, r)`: un-premultiplying a covered pixel would round.
 fn pixel(bytes: &[u8], stride: usize, x: i32, y: i32) -> (u32, u32, u32) {
     let at = y as usize * stride + x as usize * 4;
     (bytes[at + 2] as u32, bytes[at + 1] as u32, bytes[at] as u32)
 }
 
-/// The wash a bar's fill arrives as ON THE SURFACE. cairo writes an image surface PREMULTIPLIED and BGRA on this
-/// machine, so a 0.4-alpha cyan sits in the bytes as its colour times that alpha with 0.4 in the alpha byte; this
-/// is that product, derived from the same two doors the painter reads so it cannot drift from the rule.
+/// A bar's wash as it lands on the surface (premultiplied BGRA), from the same two doors the painter reads.
 fn expected_wash(kind: EffectKind, staying: bool) -> (u32, u32, u32) {
     let (r, g, b) = fx_lane::bar_colour(kind, staying);
     let a = fx_lane::bar_wash_alpha(kind);
@@ -89,8 +73,7 @@ fn near(a: (u32, u32, u32), b: (u32, u32, u32), within: u32) -> bool {
     (0..3).all(|i| x[i].abs_diff(y[i]) <= within)
 }
 
-/// Does any pixel differ from `ground` by more than `by`? That is "ink was laid down here", measured rather than
-/// asserted from the arithmetic that would have drawn it.
+/// Does any pixel differ from `ground` by more than `by`: ink was laid down here.
 fn has_ink_other_than(
     bytes: &[u8],
     stride: usize,
@@ -102,11 +85,8 @@ fn has_ink_other_than(
     (0..h).any(|y| (0..w).any(|x| !near(pixel(bytes, stride, x, y), ground, by)))
 }
 
-// --- S19: what each bar says -----------------------------------------------------------------------------
-
 fn every_kind_says_its_own_thing() {
-    // §A.8, read down to what fits on a bar: the number or the words, never the `at m:ss` (the bar's place IS
-    // its second) and never the fades.
+    // §A.8 down to what fits on a bar: the number or the words, never the `at m:ss` or the fades.
     let mut zoom = fx(EffectKind::Zoom, 5.0, 7.4);
     zoom.trans = 1.0;
     assert_eq!(
@@ -128,8 +108,7 @@ fn every_kind_says_its_own_thing() {
         "\u{00d7}0.5 \u{00b7} sound 1\u{00d7} to the scene's end",
         "and §A.3's lane suffix after it"
     );
-    // The record stores what the form writes, `pitch` (2026-11-21: the caption looked for "pitched", a word no record
-    // carries, so a pitched speed's bar never said so).
+    // The record stores what the form writes, `pitch`.
     slow.snd = "pitch".into();
     assert_eq!(
         paint::caption_of(&slow),
@@ -213,7 +192,7 @@ fn every_kind_says_its_own_thing() {
         "and caps it the way the form does (fx_label::NAME_MAX_CHARS)"
     );
 
-    // The marks are per-kind, and a stop gets its own glyph even though its stored kind is still `speed`.
+    // A stop gets its own glyph though its stored kind is still `speed`.
     assert_eq!(
         paint::mark_of(&zoom),
         "\u{2295}",
@@ -226,7 +205,7 @@ fn every_kind_says_its_own_thing() {
     );
     assert_eq!(paint::mark_of(&slow), "\u{23e9}", "a clock wears \u{23e9}");
     assert_eq!(paint::mark_of(&tag), "\u{1f3f7}", "a label wears \u{1f3f7}");
-    // A view carries the staying flag only when the kind can mean it (§2 gives the second colour to a zoom alone).
+    // The staying flag only where the kind can mean it (§2 gives the second colour to a zoom alone).
     let mut staying_zoom = zoom.clone();
     staying_zoom.stay = true;
     assert!(
@@ -242,18 +221,14 @@ fn every_kind_says_its_own_thing() {
     RAN_WORDS.store(true, Ordering::SeqCst);
 }
 
-// --- S20: the ink is on the pixels ------------------------------------------------------------------------
-
 fn the_wash_and_the_ink_are_on_the_pixels() {
-    // A zoom at full width: the middle of the bar must BE the cyan wash, and somewhere in the bar there must be
-    // pixels that are neither the wash nor empty — the mark and the caption, as ink.
+    // The middle of a full-width zoom is the cyan wash, and somewhere there is ink that is neither wash nor empty.
     let mut zoom = fx(EffectKind::Zoom, 5.0, 7.4);
     zoom.stay = false;
     let view = paint::view_for(&zoom, WIDE, ROW_H);
     let (bytes, stride, w, h) = painted(&view);
     let wash = expected_wash(EffectKind::Zoom, false);
-    // The WASH is sampled a third of the way along the bar — clear of the mark and the caption at the left and of
-    // the round ✕ the band stands at the right end (2026-11-20).
+    // The wash is sampled a third along, clear of the mark and caption and of the ✕ at the right end.
     let (wash_x, wash_y) = (w / 3, h - 3);
     assert!(
         near(pixel(&bytes, stride, wash_x, wash_y), wash, 3),
@@ -265,7 +240,6 @@ fn the_wash_and_the_ink_are_on_the_pixels() {
         "the bar carries ink beyond its wash (the mark and the caption) — a bare tint is what this replaces"
     );
 
-    // The staying zoom: a DIFFERENT colour for a different intention (§2 lists it separately).
     let mut stays = zoom.clone();
     stays.stay = true;
     let stayed = paint::view_for(&stays, WIDE, ROW_H);
@@ -279,9 +253,7 @@ fn the_wash_and_the_ink_are_on_the_pixels() {
         "a staying zoom is the orange bar"
     );
 
-    // A label is a TAG (§A.7): filled at the left, a dashed line across the rest — NOT a block the length of the
-    // bar, which would claim a label changes the picture. Measured at three quarters along, where a block would
-    // still be solid wash and only a thin line may be.
+    // A label is a tag (§A.7): filled at the left, a dashed line across the rest, so three quarters along is thin.
     let mut tag = fx(EffectKind::Label, 80.0, 6.0);
     tag.text = "boss fight".into();
     let tag_view = paint::view_for(&tag, WIDE, ROW_H);
@@ -298,7 +270,7 @@ fn the_wash_and_the_ink_are_on_the_pixels() {
         pixel(&tag_bytes, tag_stride, far_x, 2) == ground,
         "and the bar is NOT filled across its whole width: a label is a tag, not a block"
     );
-    // The tag's own colour, read at a row ABOVE the centred caption so the white text is not in the way.
+    // Above the centred caption, so the white text is not in the way.
     assert!(
         near(
             pixel(&tag_bytes, tag_stride, 4, 2),
@@ -308,10 +280,7 @@ fn the_wash_and_the_ink_are_on_the_pixels() {
         "the tag itself is the grey-white colour at its paler alpha"
     );
 
-    // Under the caption threshold the bar prints its glyph alone — the same `fx_band::GRIP_MIN_PX` the grip rule
-    // uses, so the ink never promises text the bar has no room for. Measured as a count: a wide bar carries ink
-    // past where a caption would begin, a narrow one may not — which makes the check about the threshold rather
-    // than about a painter that never draws words at all.
+    // Under `fx_band::GRIP_MIN_PX` the bar prints its glyph alone: only a wide bar has ink past where a caption begins.
     let beyond = fx_band::GRIP_MIN_PX as i32;
     let ink_past = |bytes: &[u8], stride: usize, w: i32, h: i32| {
         (0..h)
@@ -331,8 +300,6 @@ fn the_wash_and_the_ink_are_on_the_pixels() {
     );
     RAN_INK.store(true, Ordering::SeqCst);
 }
-
-// --- S21: the page paints every bar on the band --------------------------------------------------------
 
 /// Where the band draws record `index` as a bar, in its own pixels.
 fn bar_rect(window: &adw::ApplicationWindow, index: usize) -> Option<(f64, f64, f64, f64)> {
@@ -372,8 +339,7 @@ fn band_pixel(cut: &Cut, window: &adw::ApplicationWindow, (x, y): (f64, f64)) ->
     (data[at + 2], data[at + 1], data[at])
 }
 
-/// The step also carries the span-floor guard (§2's 0.4 s floor seen through the widgets): see the `floor_pair`
-/// block inside the step, which seeds through the same door rather than being a test of its own.
+/// Also carries §2's 0.4 s span-floor guard (the `floor_pair` block), seeded through the same door.
 fn the_page_paints_every_placed_bar(app: &adw::Application) {
     let mut zoom = fx(EffectKind::Zoom, 5.0, 50.0);
     zoom.trans = 1.0;
@@ -388,9 +354,7 @@ fn the_page_paints_every_placed_bar(app: &adw::Application) {
         fx: vec![zoom, tag],
         ..Default::default()
     };
-    // The window first, then the takes: `set_session_recordings` writes the newest per-window slot, and calling
-    // it before a window exists borrows a slot that is being built (a `RefCell already borrowed` abort inside
-    // GTK's non-unwinding activate). Every lane widget file that names recordings does it in this order.
+    // The window first, then the takes: `set_session_recordings` before a window exists aborts inside activate.
     let window = cut_page(app, &cut);
     ui::set_session_recordings(&[Recording {
         base: "take-a".into(),
@@ -401,8 +365,7 @@ fn the_page_paints_every_placed_bar(app: &adw::Application) {
     ui::refresh_effects_lane(&window);
     settle();
 
-    // Every record is a bar on the band's effects lane, and the band's pixel inside it is the bar's ink, not the
-    // empty lane (the strip of bars under the preview is gone, 2026-11-20).
+    // Every record is a bar on the band's effects lane, its pixel the bar's ink, not the empty lane.
     let bare = Cut {
         segs: cut.segs.clone(),
         ..Default::default()
@@ -420,10 +383,8 @@ fn the_page_paints_every_placed_bar(app: &adw::Application) {
         );
     }
     ui::seed_review_cut(&cut);
-    // §2's span floor, seen on the band: a zoom whose `dur` is exactly `fx_lane::PACK_MIN_SECONDS` at `t = 1.0`,
-    // where recomputing its span as `(t + dur) - t` answers 0.3999999999999999 — under the floor. The packing used
-    // to test the floor that way while the bar tested it on `dur`, so both bars were laid on one row, one printed
-    // over the other.
+    // §2's span floor: a zoom whose `dur` is exactly `fx_lane::PACK_MIN_SECONDS` at `t = 1.0`, where `(t + dur) - t`
+    // answers 0.3999999999999999; packing and bar must judge the floor alike.
     let floor_pair = Cut {
         segs: cut.segs.clone(),
         fx: vec![
@@ -468,7 +429,6 @@ fn the_page_paints_every_placed_bar(app: &adw::Application) {
         "the floor bar fits the topmost row and the caption over its seconds takes the row below: {rows:?}"
     );
 
-    // And the bar follows the record: drop the label and its bar goes with it.
     cut.fx.remove(1);
     ui::seed_review_cut(&cut);
     ui::refresh_effects_lane(&window);
@@ -514,8 +474,7 @@ fn stopped_early() -> Option<String> {
     STOP_REASON.lock().unwrap().clone()
 }
 
-/// One application, one run for the widget checks in this binary, through the shared harness door - for the reason
-/// it gives: `gio` refuses a second `run_with_args`, so all GTK work lives inside one activation.
+/// `gio` refuses a second `run_with_args`, so all GTK work lives inside one activation.
 fn run_once() {
     if RAN_WIRE.load(Ordering::SeqCst) || stopped_early().is_some() {
         return;

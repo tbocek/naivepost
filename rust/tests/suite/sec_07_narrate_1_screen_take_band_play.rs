@@ -1,7 +1,5 @@
-//! §07-narrate#1-screen **8** ▶ on the take band: it plays the RECORDING's own seconds from the red bar, take by
-//! take: the bar inside a take plays to that take's end, then the next take, the red bar walking with it and
-//! jumping over what is not picked; ▶ wears ⏹ meanwhile (prototype `playClicked` / `takeQueue`). The first
-//! rewrite played the built reference file, which does not exist before a line is spoken, so ▶ did nothing.
+//! §07-narrate#1-screen 8, ▶ on the take band: plays the recording's own seconds from the red bar take by take,
+//! skipping what is not picked, wearing ⏹ meanwhile (prototype `playClicked` / `takeQueue`).
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -111,8 +109,7 @@ fn sec_07_narrate_1_screen_take_band_play_walks_the_takes_from_the_red_bar() {
         let calls = std::fs::read_to_string(&log).unwrap_or_default();
         let lines: Vec<&str> = calls.lines().collect();
         assert_eq!(lines.len(), 2, "one play per take: {calls}");
-        // The stub is spoken to as the default `gst-play-1.0` (its own flags, §07 Preview): a start and no
-        // length, the band's own clock ending each take where it ends.
+        // Spoken to as the default `gst-play-1.0` (§07 Preview): a start, no length; the band's clock ends each take.
         assert!(
             lines[0].contains("-s 0.700") && !lines[0].contains("-t "),
             "the first from the bar, ended by the clock: {}",

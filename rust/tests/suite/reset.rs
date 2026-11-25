@@ -12,7 +12,6 @@ use naivepost::ui;
 
 use crate::common;
 
-/// One file under `root`, with its folders.
 fn touch(root: &Path, rel: &str) -> PathBuf {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().expect("a parent")).expect("the folders");
@@ -20,7 +19,6 @@ fn touch(root: &Path, rel: &str) -> PathBuf {
     path
 }
 
-/// Every workflow's files, so each reset can be seen to take its own and leave the others'.
 fn full_project(tag: &str) -> (PathBuf, Tree) {
     let root = common::temp_dir_created(tag).join("talk.naivepost");
     std::fs::create_dir_all(&root).expect("the project");
@@ -93,8 +91,7 @@ fn after_reset(tag: &str, page: Page) -> (Vec<&'static str>, Vec<&'static str>) 
     all.iter().partition(|rel| !root.join(rel).exists())
 }
 
-/// Each reset takes its own outputs and the answers they were made from, and nothing of anybody else's. The
-/// sources, the project file and the exchange log are nobody's output and survive all four.
+/// The sources, the project file and the exchange log are nobody's output and survive all four.
 #[test]
 fn f0_15_each_reset_removes_its_own_files_and_nothing_else() {
     let (gone, stay) = after_reset("reset-prepare", Page::Prepare);
@@ -161,8 +158,7 @@ fn f0_15_each_reset_removes_its_own_files_and_nothing_else() {
 
 static RAN: AtomicBool = AtomicBool::new(false);
 
-/// Through the page: ↺ sits after ▶ and ⏹, says nothing goes until the question is answered, Cancel leaves it
-/// all, Reset removes on a worker and the page re-reads what is left, the cut gone from the band too.
+/// Through the page: Cancel leaves everything; Reset removes on a worker and the page re-reads what is left.
 fn check_the_button(app: &adw::Application) {
     let root = std::env::temp_dir().join(format!("naivepost-reset-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -222,7 +218,7 @@ fn check_the_button(app: &adw::Application) {
     ui::window_reset::open_question()
         .expect("it asks again")
         .response("reset");
-    // While the removal runs on its worker, ▶ starts nothing (no turn of the loop has landed its answer yet).
+    // While the removal runs on its worker, ▶ starts nothing.
     assert!(ui::window_reset::removing(), "the removal is under way");
     ui::play_button(&window)
         .expect("the run bar's ▶")
@@ -281,8 +277,7 @@ fn f0_15_the_button_asks_then_removes_and_the_page_rereads() {
     assert!(RAN.load(Ordering::SeqCst), "the button round never ran");
 }
 
-/// A test binary opens nothing on the desktop: the launcher reaches the real session whatever display the test
-/// window is on, and a test run opened the user's files.
+/// The launcher reaches the real desktop session whatever display the test window is on.
 #[test]
 fn f0_15_a_test_binary_never_opens_anything_on_the_desktop() {
     let before = ui::log_link::blocked_opens_for_test();

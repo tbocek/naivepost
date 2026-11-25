@@ -1,16 +1,5 @@
-//! §07-narrate#1-screen, the **Voice picker** bullet: "three rows, top to bottom. First row, left to right:
-//! unlabelled dropdown …; the take band's ＋ − ▶; \"Add file…\" … Third row, left to right: Sample: an entry …,
-//! ▶ speaks it, ⏹, ⟳ new take; pitch −6..+6 semitones".
-//!
-//! So each of those two rows is ONE row on screen, with its controls in the spec's order — a claim about where
-//! widgets sit, which only a measurement can make. Every number comes from `compute_bounds` on the real page (a
-//! shell window on the Narrate tab, widgets found by name); nothing is imported from the page's own constants,
-//! and no pixel width the spec never states is asserted. No sleeps: `common::wait_until` waits for the layout
-//! fact itself.
-//!
-//! One application, one `connect_activate`: GTK and libadwaita bind to the first thread that initialises them
-//! and cargo runs a binary's tests on different threads, so both checks are stages of the same activate (the
-//! shape `sec_07_narrate_1_screen_page_split.rs` uses and explains).
+//! §07-narrate#1-screen Voice picker: the first and third rows are each one row on screen with their controls in
+//! the spec's order, measured with `compute_bounds` on the real page.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,7 +15,6 @@ use common::{fixture_dir, hold_last_window, release_last_window, settle, wait_un
 static RAN_ROW1: AtomicBool = AtomicBool::new(false);
 static RAN_ROW3: AtomicBool = AtomicBool::new(false);
 
-/// The scratch session folder, so nothing this file writes lands in a real project or another test's.
 fn scratch_root(tag: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("np-sec07-rows-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -62,8 +50,7 @@ fn base_state() -> ui::NarrateState {
     }
 }
 
-/// The Narrate page in a presented window, published through the page's own door (`set_state` + `refresh`)
-/// the way every flow does, and waited on until it has laid out.
+/// The Narrate page published through `set_state` + `refresh`, waited on until it has laid out.
 fn narrate_page(app: &adw::Application) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -77,8 +64,7 @@ fn narrate_page(app: &adw::Application) -> adw::ApplicationWindow {
     settle();
     ui::set_state(base_state());
     ui::refresh(&window);
-    // The page lays out on an idle, not inside `settle()`'s pending-only drain, so wait for the fact itself:
-    // the voice column having an allocation. Without this a measurement reads 0 px and passes by accident.
+    // Layout happens on an idle, not in `settle()`'s drain; without this a measurement reads 0 px and passes.
     let probe = found(&window, "voice-row");
     wait_until(
         "the Narrate page laid its voice column out (`voice-row` still 0 px wide)",
@@ -97,14 +83,12 @@ fn found(window: &adw::ApplicationWindow, name: &str) -> gtk::Widget {
         .unwrap_or_else(|| panic!("the Narrate page drew no `{name}`"))
 }
 
-/// A widget's bounds in the window's own coordinates.
 fn bounds(window: &adw::ApplicationWindow, name: &str) -> gtk::graphene::Rect {
     found(window, name)
         .compute_bounds(window.upcast_ref::<gtk::Widget>())
         .unwrap_or_else(|| panic!("`{name}` answers no bounds on a presented window"))
 }
 
-/// Whether `leaf` sits under `ancestor` somewhere in the parent chain.
 fn inside(window: &adw::ApplicationWindow, ancestor: &str, leaf: &str) -> bool {
     let stop = found(window, ancestor);
     let mut node = found(window, leaf).parent();
@@ -131,8 +115,8 @@ fn assert_row_holds(window: &adw::ApplicationWindow, row_name: &str, names: &[&s
     }
 }
 
-/// The two halves of a "one row" claim, measured: every control shares one vertical band (its top edge falls
-/// within the tallest control's height of the highest top), and they run left to right in `names`' order.
+/// Every control's top falls within the tallest control's height of the highest top, and they run left to right
+/// in `names`' order.
 fn assert_one_row_in_order(window: &adw::ApplicationWindow, names: &[&str]) {
     let rects: Vec<(f32, f32, f32)> = names
         .iter()
@@ -169,8 +153,7 @@ fn assert_one_row_in_order(window: &adw::ApplicationWindow, names: &[&str]) {
     }
 }
 
-/// Row 1: the dropdown, then the take band's ＋ − ▶, then "Add file…" — one row, in that order, all inside the
-/// voice column rather than spilled onto a second line.
+/// Row 1: the dropdown, the take band's ＋ − ▶, then "Add file…", all inside the voice column.
 fn check_the_first_voice_row(app: &adw::Application) {
     let _ = scratch_root("row1");
     let window = narrate_page(app);
@@ -188,14 +171,12 @@ fn check_the_first_voice_row(app: &adw::Application) {
         );
     }
     assert_one_row_in_order(&window, &names);
-    // Nothing clipped: every control keeps a visible slice of the row it was given.
     assert_row_holds(&window, "voice-row", &names);
     RAN_ROW1.store(true, Ordering::SeqCst);
     window.close();
     settle();
 }
 
-/// Row 3: the sample entry, its ▶ ⏹ ⟳, and the pitch control — one row, in that order.
 fn check_the_third_voice_row(app: &adw::Application) {
     let _ = scratch_root("row3");
     let window = narrate_page(app);

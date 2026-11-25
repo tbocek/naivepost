@@ -1,8 +1,4 @@
-//! §06-effects#2-the-lane-and-the-preview — §2's `lane one row deep even when empty`, as band geometry.
-//!
-//! The gutter's reach and the lane's seam are arrangement details `spec/img/06-lane.png` shows, not facts this
-//! item's text states, so they are judged against the picture and not sampled here. `fx_lane::row_count(&[]) == 1`
-//! is already pinned in `cut_six_lane_preview.rs`; what nothing pinned was the height that follows from it.
+//! §06-effects §2: "lane one row deep even when empty", as band geometry.
 
 use naivepost::{cut_trim, fx_lane, ui::cut_band_rows, ui::cut_tracks};
 

@@ -1,9 +1,5 @@
-//! tool:set_policy over the wire: a bad call comes back to the model AS THE TOOL RESULT.
-//!
-//! `tests/f0_7_s3_a_live_refusal_is_handed_back…` proves the refusal also rides in the next round's
-//! user text. This proves the other half §3.11's result column asks for and directive B insists on:
-//! the app validates inside the tool, so the second request carries a `tool` message whose content is
-//! the error itself — naming the invented field — not only a paraphrase of it in prose.
+//! tool:set_policy over the wire (§3.11): a bad call comes back to the model as the tool result naming the
+//! invented field, not only as a paraphrase in the next round's user text.
 
 use crate::suite::policy_live_harness as harness;
 
@@ -23,10 +19,7 @@ fn tool_set_policy_s1_live_tool_result_carries_the_error() {
     let run = derive_lively(&fixture, &fixture.context);
 
     let first = llm.next_seen();
-    // The refused proposal makes `policy::derive` re-ask (§3's loop), so a second request goes out. What
-    // has to be in it is the ANSWER to the first call -- the tool result, naming the field it refused --
-    // not only a paraphrase of it in prose. A server that answered `set_policy` with a success would
-    // leave this sentence nowhere in the conversation: nothing else in it names a field.
+    // The refused proposal makes `policy::derive` re-ask; only the tool result names the refused field.
     let second = llm.next_seen();
     assert_eq!(llm.drained(), 1, "exactly two requests went out");
     assert!(
@@ -39,7 +32,6 @@ fn tool_set_policy_s1_live_tool_result_carries_the_error() {
         "the refusal came back as the call's own tool result: {}",
         clip(&second.body)
     );
-    // Nothing landed: the invented field is not a policy field, and the model never proposed a real one.
     assert_eq!(
         run.policy.marking_pass.value,
         MarkingPass::Retakes,

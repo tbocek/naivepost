@@ -194,7 +194,7 @@ fn play_renders_a_cut_with_effects_across_a_split_to_a_finished_file() {
             common::status_text(&window),
             ui::window_logs().iter().rev().take(14).collect::<Vec<_>>()
         );
-        // 8 s, the 3 s card, 8 s, 4 s of footage at 2×, 4 s under a sound, then a picture, two videos and a sound 2 s each.
+        // 8 s, the 3 s card, 8 s, 4 s at 2×, 4 s under a sound, then a picture, two videos and a sound 2 s each.
         assert!(
             (seconds(&done) - 33.0).abs() < 0.5,
             "{} {:?}",

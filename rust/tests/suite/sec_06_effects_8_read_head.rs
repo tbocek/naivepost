@@ -1,10 +1,5 @@
-//! §06-effects#8 bullet 4 on the ENCODE path: the planned 1× read head is a
-//! decision the render makes, not a filter it always adds.
-//!
-//! Three things had to become real: `produce_read_head::opens` answering the drift
-//! and tape question together, `produce_render::plan_clips` storing the run on the
-//! clip only when it opens, and `produce_fx_chain` spending half of the lane's
-//! 0.15 s dip on each side of the join rather than the whole dip twice.
+//! §06-effects#8 bullet 4 on the encode path: the planned 1× read head is a decision the render makes, not a
+//! filter it always adds.
 
 use naivepost::cut::{EffectKind, Fx, Seg};
 use naivepost::effect_details;
@@ -13,7 +8,6 @@ use naivepost::produce_details as details;
 use naivepost::produce_read_head as head;
 use naivepost::produce_render as render;
 
-/// A 2× speed effect over a stretch, spelled the way the lane stores one.
 fn sped(rate: f64, snd: &str, t: f64, dur: f64) -> Fx {
     Fx {
         kind: "speed".into(),
@@ -25,18 +19,15 @@ fn sped(rate: f64, snd: &str, t: f64, dur: f64) -> Fx {
     }
 }
 
-/// §8 (`opens only where debt ≥ 0.05 s`): the threshold is `machine.driftSeconds`
-/// and it is INCLUSIVE — 0.049 s of debt is inaudible, 0.05 s is worth a dip.
+/// §8: the `machine.driftSeconds` threshold is inclusive.
 #[test]
 fn sec_06_effects_8_details_s4_read_head_opens_only_on_drift() {
     assert_eq!(details::DRIFT_SECONDS, 0.05, "machine.driftSeconds");
-    // 30.0 s of footage, 29.95 s on screen: 0.05 s of debt, the floor itself.
     assert!(head::opens(30.0, 29.95, true, true), "0.05 s of debt opens");
     assert!(
         head::opens(30.0, 30.05, true, true),
         "and the same debt the other way"
     );
-    // One thousandth short of the floor: nothing to hear, so nothing to dip.
     assert!(!head::opens(30.0, 29.951, true, true), "0.049 s does not");
     assert!(!head::opens(30.0, 30.0, true, true), "no debt, no head");
     // The lane's own floor is the same number: preview and render agree.
@@ -47,8 +38,7 @@ fn sec_06_effects_8_details_s4_read_head_opens_only_on_drift() {
     );
 }
 
-/// §8 (`the dip half on each side of the join`): two `afade`s, half the lane's dip
-/// each, at the run's own ends — and NEITHER when the planner said the head is shut.
+/// §8: half the lane's dip on each side of the join, and none when the planner shut the head.
 #[test]
 fn sec_06_effects_8_details_s4c_the_chain_gets_half_a_dip_on_each_side() {
     let half = fx_lane::SOUND_DIP_SECONDS / 2.0;
@@ -96,7 +86,6 @@ fn sec_06_effects_8_details_s4c_the_chain_gets_half_a_dip_on_each_side() {
         "the whole dip is never spent on one side: {:?}",
         built.audio
     );
-    // A shut head: no fades at all, and the sound simply follows the picture.
     clip.read_head = None;
     let shut = naivepost::produce_fx_chain::for_clip(
         &clip,
@@ -143,9 +132,7 @@ fn sec_06_effects_8_details_s4c_the_chain_gets_half_a_dip_on_each_side() {
     }
 }
 
-/// The plan stores the run only when `opens` says so: a 2× stretch of footage on
-/// tape gets one, the same stretch as a card does not, and a clip nobody re-timed
-/// never does.
+/// A 2× footage stretch on tape stores a run; the same as a card does not, nor does a clip nobody re-timed.
 #[test]
 fn sec_06_effects_8_details_s4d_plan_clips_stores_the_run() {
     let no_fx: &dyn Fn(&Seg) -> Vec<Fx> = &|_| Vec::new();
@@ -175,7 +162,6 @@ fn sec_06_effects_8_details_s4d_plan_clips_stores_the_run() {
     );
     assert_eq!(clips[0].rate, 2.0);
 
-    // The same seconds as a card: no tape to read back, so no run stored.
     sped_seg.ins = "cards/title.svg".into();
     let (cards, _) = render::plan_clips(
         &[sped_seg.clone()],
@@ -204,7 +190,6 @@ fn sec_06_effects_8_details_s4d_plan_clips_stores_the_run() {
     );
     assert_eq!(gap[0].read_head, None, "no tape closes the head");
 
-    // A clip nobody re-timed has no own-clock sound, whatever the tape says.
     let plain = Seg {
         s: 0.0,
         e: 20.0,

@@ -1,6 +1,5 @@
-//! §05-cut: the Cut page's keys are the Cut page's. They sit on the window, and from Prepare a BackSpace on a focused
-//! button removed the scene under the red line; Ctrl+Z on Narrate took back a Cut edit nobody could see. And a toolbar
-//! button no longer keeps the focus after a click, so the next Space is the preview's, not a second ↶.
+//! §05-cut: the Cut page's keys act only on the Cut page, and a toolbar button keeps no focus after a click, so
+//! the next Space is the preview's.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -81,7 +80,6 @@ fn sec_05_cut_keys_belong_to_the_cut_page() {
         );
         assert_eq!(scenes(), 2);
 
-        // On Prepare: the keys are not the cut's.
         assert_eq!(
             ui::window_trim_strip::delete_key(&window, Key::BackSpace),
             Propagation::Proceed,
@@ -98,7 +96,6 @@ fn sec_05_cut_keys_belong_to_the_cut_page() {
         settled();
         assert_eq!(scenes(), 2, "no scene was removed from another page");
 
-        // On the Cut page: ⌦ removes the scene under the line, Ctrl+Z brings it back.
         ui::tab_button(&window, naivepost::shell::Page::Cut)
             .expect("a Cut tab")
             .emit_clicked();
@@ -121,7 +118,6 @@ fn sec_05_cut_keys_belong_to_the_cut_page() {
         settled();
         assert_eq!(scenes(), 2, "and Ctrl+Z takes it back");
 
-        // A click leaves no toolbar button holding the focus.
         for name in [
             "play-recording-button",
             "line-step-forward-five",

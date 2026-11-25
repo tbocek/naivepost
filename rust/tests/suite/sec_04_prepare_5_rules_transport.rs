@@ -1,21 +1,5 @@
-//! §04-prepare.md §5 bullet 6 — *"⏸ resumes; ⏹ restarts only the describing, and only on the next ▶"*,
-//! driven from the real run-bar buttons.
-//!
-//! Two halves, and they run through different doors on purpose:
-//!
-//! * **▶/⏸** is a widget test. `play-button` is pressed with the toolkit (`emit_clicked`, the same route
-//!   `press_stop_widgets.rs` uses) and the answer is read off `ui::state(&window).status` — the line the
-//!   user actually sees — plus the held `RunBar` for the pause flag and the run's identity. §5's point is
-//!   that the resume is the SAME run continuing, so the identity is asserted across the two presses.
-//! * **⏹'s restart scope** lives in `prepare_run::begin`, which the ▶ press calls for a Prepare page; the
-//!   clear itself (`clear_stopped_describe`) is what decides "only the describing". Both halves of the
-//!   window press are exercised here: the real ⏹ arms the restart through `stop_legs::describe_stage`, and
-//!   the next `prepare_run::begin` — the door the next ▶ runs — is what clears it. A live audio.cpp would be
-//!   needed for the press's preflight to pass, and §5's rule is not about the preflight, so the arming and
-//!   the next-▶ clear are driven through the same functions the press calls rather than through a server.
-//!
-//! One `adw::Application::run` per binary, checks back to back inside one `connect_activate`; cwd pinned to
-//! this test's own folder before anything touches disk.
+//! §04-prepare §5 bullet 6, "⏸ resumes; ⏹ restarts only the describing, and only on the next ▶": ▶/⏸ through
+//! the real button, ⏹'s restart scope through `prepare_run::begin`, the door the next ▶ runs.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -37,8 +21,6 @@ thread_local! {
 static RAN_PAUSE: AtomicBool = AtomicBool::new(false);
 static RAN_STOP: AtomicBool = AtomicBool::new(false);
 
-/// A project folder of §1's shape for one check. The Describe + frame files a stopped run leaves are
-/// laid down by [`seed_stopped_describe`].
 fn scratch(tag: &str) -> PathBuf {
     scratch_from(&common::temp_dir_created(tag))
 }
@@ -64,9 +46,7 @@ fn with_sources(paths: &[&str]) -> Project {
     }
 }
 
-/// Lay a session out the way a run stopped inside Describe leaves it: the describing's own working
-/// files (`events.tsv`, `state.txt`) plus everything the run FINISHED — scaled frames, extracted
-/// frames, the `.frames` marker and a transcript. §5 says only the first two go.
+/// A session stopped inside Describe: its working files (`events.tsv`, `state.txt`) plus everything finished.
 fn seed_stopped_describe(tree: &Tree) {
     let lane = "lecture";
     let describe = tree.describe_dir(lane);
@@ -81,7 +61,6 @@ fn seed_stopped_describe(tree: &Tree) {
     fs::write(tree.transcript_tsv(lane), "0.00\t1.00\tNARRATOR\there\n").unwrap();
 }
 
-/// Which of the seeded files are still on disk, as names — the assertion "only the describing went".
 fn survivors(tree: &Tree) -> Vec<String> {
     let lane = "lecture";
     let describe = tree.describe_dir(lane);
@@ -99,13 +78,9 @@ fn survivors(tree: &Tree) -> Vec<String> {
     .collect()
 }
 
-// ---- the widget round ------------------------------------------------------------
-
-/// The ▶ / ⏸ half through the real button: one run, paused and resumed by the same `play-button`, and
-/// never restarted.
+/// One run, paused and resumed by the same `play-button`, never restarted.
 fn play_pauses_and_the_next_play_resumes(app: &adw::Application) {
-    // §5's resume rule is about the run, so the session folder is this check's own: `prepare_run::begin`
-    // writes the project file and `meta.env` into the cwd's session folder.
+    // `prepare_run::begin` writes into the cwd's session folder, so this check has its own.
     let root = common::temp_dir_created("b6-pause");
     let cwd = std::env::current_dir().expect("a cwd to come back to");
     std::env::set_current_dir(&root).expect("cwd in the check's folder");
@@ -116,9 +91,7 @@ fn play_pauses_and_the_next_play_resumes(app: &adw::Application) {
     window.present();
 
     let play = ui::play_button(&window).expect("the run bar has a play-button");
-    // First press: nothing was running, so ▶ starts Prepare's step (§F0.2 S3/S4). Its walk is on the
-    // run's worker (§03-shell §1), so the run stands open until the window takes the worker's answer,
-    // which it cannot before this check turns the main loop.
+    // First press starts Prepare's step; its walk is on the worker, so the run stands until the loop turns.
     play.emit_clicked();
     let bar = ui::run_bar(&window).expect("the window holds a run bar");
     {
@@ -132,7 +105,7 @@ fn play_pauses_and_the_next_play_resumes(app: &adw::Application) {
         assert!(!running.paused, "a fresh run is not paused");
     }
 
-    // Second press: ▶ is now the pause button. §F0.2 S1's own sentence, and `paused` on the run.
+    // Second press: ▶ is now the pause button (§F0.2 S1).
     play.emit_clicked();
     assert_eq!(
         ui::state(&window).status,
@@ -146,8 +119,7 @@ fn play_pauses_and_the_next_play_resumes(app: &adw::Application) {
         running.step
     };
 
-    // Third press: the resume, by the SAME button, and the SAME run — nothing was restarted. §5's whole
-    // point: ⏸ is a hold on this run, so resuming it must not cost the finished work or start again.
+    // Third press: the resume, by the same button and the same run.
     play.emit_clicked();
     assert_eq!(
         ui::state(&window).status,
@@ -171,7 +143,6 @@ fn play_pauses_and_the_next_play_resumes(app: &adw::Application) {
             "and its source snapshot survived both presses: a restart would take a fresh one"
         );
     }
-    // The resumed walk goes on to its end, and the run closes when the window takes the answer.
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(120)),
         "the press's worker answered"
@@ -186,8 +157,7 @@ fn play_pauses_and_the_next_play_resumes(app: &adw::Application) {
     RAN_PAUSE.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// The ⏹ side of the buttons: pressing ⏹ on a window whose run is inside Describe brings the run down,
-/// arms the restart, and touches NOTHING on disk — the restart waits for the next ▶.
+/// ⏹ on a run inside Describe brings it down and arms the restart, touching nothing on disk.
 fn stop_arms_and_waits_for_the_next_play(app: &adw::Application) {
     let root = common::temp_dir_created("b6-stop");
     let tree = Tree::new(scratch_from(&root)).expect("a .naivepost folder is a project");
@@ -195,15 +165,13 @@ fn stop_arms_and_waits_for_the_next_play(app: &adw::Application) {
     let _project = with_sources(&["project:sources/lecture.mkv"]);
     let before = survivors(&tree);
 
-    // The button, on a Prepare window with a run under way and Describe open as the running stage.
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, Page::Prepare.label());
     window.set_default_size(1280, 980);
     window.present();
     let stop = ui::stop_button(&window).expect("the run bar has a stop-button");
     let bar = ui::run_bar(&window).expect("the window holds a run bar");
-    // Put a run in the bar so the press is S3 rather than S2 (nothing to end). `start_run` is what ▶
-    // calls first; the ⏹ sensitivity is the widget's own, so it is set the way the paint would.
+    // A run in the bar makes the press S3 rather than S2; ⏹'s sensitivity is set the way the paint would.
     naivepost::runqueue::start_run(
         &mut bar.borrow_mut(),
         &mut ui::run_queue(&window).expect("a queue").borrow_mut(),
@@ -212,8 +180,7 @@ fn stop_arms_and_waits_for_the_next_play(app: &adw::Application) {
         run::snapshot_sources(&model),
     );
     stop.set_sensitive(true);
-    // §F1.7's stage flag: the run is inside Describe, which is what makes this stop a Describe stop
-    // (`stop_legs::describe_stage` is exactly what the press reads).
+    // §F1.7's stage flag: the run is inside Describe (what `stop_legs::describe_stage` reads).
     stop_legs::enter_describe();
 
     stop.emit_clicked();
@@ -232,7 +199,6 @@ fn stop_arms_and_waits_for_the_next_play(app: &adw::Application) {
         stop_legs::take_describe_restart(),
         "and the press armed the next Prepare run to describe from the start"
     );
-    // ⏹ itself deletes nothing: §5's restart happens on the NEXT ▶, not here.
     assert_eq!(
         survivors(&tree),
         before,
@@ -243,18 +209,14 @@ fn stop_arms_and_waits_for_the_next_play(app: &adw::Application) {
     RAN_STOP.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// The root the checks write their session into: `temp_dir_created` gives a plain folder, and a project
-/// is a folder ending in `.naivepost`.
+/// A project is a folder ending in `.naivepost`; `temp_dir_created` gives a plain one.
 fn scratch_from(root: &Path) -> PathBuf {
     let dir = root.join("session.naivepost");
     fs::create_dir_all(&dir).expect("the session folder");
     dir
 }
 
-// ---- the next-▶ half: prepare_run::begin is the door ▶ runs ------------------------------
-
-/// §5: *"⏹ restarts only the describing, and only on the next ▶"*, read through the door the next ▶
-/// actually runs (`prepare_run::begin`). The arming came from the ⏹ press above.
+/// §5: "⏹ restarts only the describing, and only on the next ▶", through `prepare_run::begin`.
 #[test]
 fn sec_04_prepare_5_rules_b6_stop_mid_describe_restarts_only_the_describing() {
     let _turn = crate::common::describe_flags_turn();
@@ -268,7 +230,6 @@ fn sec_04_prepare_5_rules_b6_stop_mid_describe_restarts_only_the_describing() {
         "the stopped run left six files behind: {before:?}"
     );
 
-    // The next ▶, armed by the ⏹ that cut through Describe.
     stop_legs::arm_describe_restart();
     let start = prepare_run::begin(&project, &tree);
     let (lines, cleared) = match start {
@@ -276,7 +237,6 @@ fn sec_04_prepare_5_rules_b6_stop_mid_describe_restarts_only_the_describing() {
         other => panic!("a session with sources starts, it does not refuse: {other:?}"),
     };
 
-    // Only the describing: the two working files went, everything finished stayed.
     assert_eq!(
         cleared.removed,
         vec!["events.tsv".to_string(), "state.txt".to_string()]
@@ -306,7 +266,6 @@ fn sec_04_prepare_5_rules_b6_stop_mid_describe_restarts_only_the_describing() {
             "{kept} is kept — {after:?}"
         );
     }
-    // The log says which two went and which were kept, in §F1.1 S3's own sentence.
     assert_eq!(
         lines.first().map(String::as_str),
         Some(prepare_run::restart_line(&["events.tsv".into(), "state.txt".into()]).as_str()),
@@ -317,15 +276,13 @@ fn sec_04_prepare_5_rules_b6_stop_mid_describe_restarts_only_the_describing() {
         "as §S3 spells it: {}",
         lines[0]
     );
-    // One arming, one run: a second ▶ is not a second restart.
     assert!(
         !stop_legs::take_describe_restart(),
         "the arming was consumed by that ▶ — one stop restarts exactly one run"
     );
 }
 
-/// §5: the restart is scoped to the describing. A stop that landed on another stage arms nothing, so
-/// the next ▶ says nothing and the describing's files survive untouched.
+/// §5: a stop that landed on another stage arms nothing; the next ▶ says nothing and the files survive.
 #[test]
 fn sec_04_prepare_5_rules_b6_a_stop_outside_describe_restarts_nothing() {
     let _turn = crate::common::describe_flags_turn();
@@ -334,8 +291,7 @@ fn sec_04_prepare_5_rules_b6_a_stop_outside_describe_restarts_nothing() {
     let project = with_sources(&["project:sources/lecture.mkv"]);
     let before = survivors(&tree);
 
-    // No `arm_describe_restart`: this stop landed on e.g. the ASR stage. A plain RunBar answers the
-    // same way the press does with `in_describe == false`.
+    // No `arm_describe_restart`: this stop landed on another stage (`in_describe == false`).
     let mut bar = RunBar {
         running: Some(run::Run {
             step: run::Step::Prepare,
@@ -359,8 +315,6 @@ fn sec_04_prepare_5_rules_b6_a_stop_outside_describe_restarts_nothing() {
         "and it did NOT arm a restart, because the stage was not Describe"
     );
 
-    // The next ▶, un-armed. A clean tree means `describes_from_the_start(false, false)`, so the run
-    // says nothing about restarting.
     let counts = naivepost::prepare::count(&tree, &project);
     let lines = prepare_run::start_log(&project, &counts);
     assert!(
@@ -372,8 +326,7 @@ fn sec_04_prepare_5_rules_b6_a_stop_outside_describe_restarts_nothing() {
     assert_eq!(survivors(&tree), before, "and it removed nothing");
 }
 
-/// §5's last clause, alone: **only on the next ▶**. With the marker on disk and the stop armed but no
-/// press since, the files stand; the clear happens inside the press's own door, not at the stop.
+/// §5's "only on the next ▶": armed with no press since, the files stand.
 #[test]
 fn sec_04_prepare_5_rules_b6_the_restart_happens_only_on_the_next_play() {
     let _turn = crate::common::describe_flags_turn();
@@ -383,14 +336,12 @@ fn sec_04_prepare_5_rules_b6_the_restart_happens_only_on_the_next_play() {
     stop_legs::arm_describe_restart();
     let before = survivors(&tree);
 
-    // Nothing has cleared them yet: the arming sits on the flag, waiting for a press that has not come.
     assert_eq!(
         survivors(&tree),
         before,
         "the marker stands until a ▶ takes it up"
     );
 
-    // The next ▶ takes it up: the arming is read-and-cleared there, once.
     let armed = stop_legs::take_describe_restart();
     assert!(armed, "the next ▶ reads the arming");
     assert!(
@@ -409,10 +360,7 @@ fn sec_04_prepare_5_rules_b6_the_restart_happens_only_on_the_next_play() {
     );
 }
 
-/// §5 and F1.7 S2 through the door ▶ runs, `prepare_run::begin`: a lane's `events.tsv` is Describe's finished
-/// output, so a press with no stop behind it keeps it and the description resumes; only a ⏹ that cut through
-/// Describe starts it over. The first rewrite also started over whenever an `events.tsv` was on disk, so every
-/// ▶ deleted every event log and paid for the description again wherever the cache could not answer.
+/// §5 and F1.7 S2: an `events.tsv` is Describe's finished output, kept by a ▶ with no ⏹ behind it.
 #[test]
 fn sec_04_prepare_5_rules_b7_a_finished_event_log_survives_the_next_play() {
     let _turn = crate::common::describe_flags_turn();
@@ -449,12 +397,9 @@ fn sec_04_prepare_5_rules_b7_a_finished_event_log_survives_the_next_play() {
     );
 }
 
-// ---- the round, and the #[test] that starts it ----------------------------------------
-
 fn run_round(app: &adw::Application) {
     APP.with(|held| *held.borrow_mut() = Some(app.clone()));
-    // The pause/resume pair must run before any check that touches the describe arming: one process,
-    // one thread-local flag.
+    // The pause/resume pair runs before any check touching the describe arming: one thread-local flag.
     for check in [
         play_pauses_and_the_next_play_resumes as fn(&adw::Application),
         stop_arms_and_waits_for_the_next_play,

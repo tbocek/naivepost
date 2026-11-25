@@ -1,10 +1,5 @@
-//! F4.4's WIRE through the real widget: a click on a narration row's ▶ (`line-speak-0`) goes
-//! through `narrate_page::speak_this_line` into `speak_leg`, which dials the address the Settings
-//! file names — here a fake audio.cpp on a loopback port. Nothing is scripted: the upload and the
-//! speech call really cross a socket, and the take that lands is made of bytes that arrived over it.
-//!
-//! One scenario per binary (cwd and XDG are process-wide), one application, one `connect_activate`,
-//! exactly one `#[test]`, in the shape `tests/suite/narrate_run_widgets.rs` uses.
+//! F4.4's wire through the real widget: ▶ on a narration row (`line-speak-0`) dials a fake audio.cpp on a
+//! loopback port; the take that lands is made of bytes that crossed the socket. One scenario per binary.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -27,7 +22,6 @@ use harness::{fake_audio, wav_bytes, Script};
 
 static RAN_SPEAK_WIRE: AtomicBool = AtomicBool::new(false);
 
-/// The session folder the page resolves its take into: `startup::session_dir(current_dir())`.
 fn session_tree() -> Tree {
     let dir = naivepost::startup::session_dir(&std::env::current_dir().unwrap());
     Tree::new(&dir).expect("the seeded session folder ends in .naivepost")
@@ -44,7 +38,6 @@ fn run_round(app: &adw::Application) {
         std::env::set_var("XDG_DATA_HOME", root.join("data"));
     }
 
-    // The fake audio.cpp, and the address the program will read for itself.
     let audio = fake_audio(Script::healthy());
     let paths = settings::from_environment().expect("settings folder from the pinned env");
     let mut conf = Conf::default();
@@ -52,7 +45,6 @@ fn run_round(app: &adw::Application) {
     settings::save(&paths, &conf).expect("the fake address is what the Settings now say");
 
     let tree = session_tree();
-    // A project with footage so no tab is locked, and a cut the rows sit on.
     let mut project = Project::default();
     project.policy.language.value = "pl".to_string();
     project.sources.push(Source {
@@ -85,8 +77,7 @@ fn run_round(app: &adw::Application) {
         pos: String::new(),
         roll: 0,
     };
-    // The key the PROGRAM will build for this row: its tag is weighted, so the take is filed under the
-    // vector name (§4's `<emotion or 8-float vector>`), not under the words "angry=1".
+    // A weighted tag files the take under the vector name (§4), not under the words "angry=1".
     let key = naivepost::narration::key_for(&entry, Some(""));
     let expected = naivepost::narrate_tts::take_path(&tree, &key);
 
@@ -125,9 +116,8 @@ fn run_round(app: &adw::Application) {
     ui::refresh(&window);
     settle();
 
-    // The click. Everything after it is the program's own legs over HTTP.
     button(&window, "line-speak-0").emit_by_name::<()>("clicked", &[]);
-    // The dial runs on a worker (§03-shell §1); the take lands, and is heard, when it answers.
+    // The dial runs on a worker (§03-shell §1).
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(120)),
         "the press's worker answered"
@@ -155,8 +145,7 @@ fn run_round(app: &adw::Application) {
         "the status names the file it wrote: {said}"
     );
 
-    // The wire: the health/models probe, the upload with its filename header, and the speech post,
-    // all seen by the server; the speech body speaks Polish because the project does.
+    // The speech body speaks Polish because the project does.
     let seen = audio.rest();
     let paths: Vec<String> = seen
         .iter()

@@ -1,12 +1,5 @@
-//! §06-effects#1-record — the NEW column of §1's table: `cam` (the camera row a zoom was framed on). (`lane`, a
-//! volume's lane, went with the cut lanes, 2026-11-22.)
-//!
-//! The other §1 tests prove the fields a record carries when it is created; this file proves the two columns a
-//! PRESS has to fill in. Both are written by the page, not typed into a form: §A.1 gives the zoom form no row
-//! field (the row is the one the picture band is watching) and §A.6 gives the volume form five fields, none of
-//! them a lane (it comes from the seconds the press was built from). One check therefore drives the real buttons
-//! — ⊕ Zoom's drag-end (the drawn box lands the zoom), 🔊 Volume's press + its form's answer — and asserts the stored `Fx`, which is the same state
-//! the logic checks assert.
+//! §06-effects §1 record: the `cam` column (the camera row a zoom was framed on) is filled by the page's press,
+//! not a form: the real ⊕ Zoom drag lands a zoom and the stored `Fx` is asserted.
 
 use adw::prelude::*;
 use naivepost::cut::{Cut, Fx, Seg};
@@ -20,9 +13,7 @@ fn tape_end() -> f64 {
     120.0
 }
 
-/// Build a window sitting on the Cut tab over `seeded`, dropping the previous check's window first. Each check
-/// gets its own cwd, so the `cut.json` a press writes cannot land in another check's folder — and so no earlier
-/// window's form holder can be reached by a name walk.
+/// A window on the Cut tab over `seeded`, in its own cwd, the previous check's window dropped first.
 fn cut_page(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow {
     release_last_window();
     static BUILT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -46,17 +37,8 @@ fn cut_page(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow {
     window
 }
 
-/// The cut's rows come from the colouring (§B), which gives two cameras a row each only when their spans
-/// OVERLAP: recordings filmed at different times share row 0. So one camera is pinned to row 1 through `cut.json`
-/// §3's own `rows` map — the editor moved it there — which is what makes "watch row 1" a question with two
-/// possible answers instead of always row 0.
-/// A cut whose two cameras sit on rows 0 and 1. The colouring (§B) gives a second camera its own row only when
-/// the spans OVERLAP or the file pins it, so both are here: cam1's span overlaps cam0's AND `cut.json`'s own
-/// `rows` map pins it to row 1 — the editor moved it there. That is what makes "watch row 1" answerable.
-/// The page's row count is `timeline::rows_for` over the cut's own kept footage, and §B gives a second camera a
-/// row of its own only when the spans OVERLAP or `cut.json` pins it — so both hold here: cam1 runs alongside cam0
-/// for the whole tape AND is pinned to row 1 (the editor moved it there). That is what makes "watch row 1" a
-/// question with two answers rather than always row 0.
+/// A cut whose two cameras sit on rows 0 and 1: cam1 overlaps cam0 for the whole tape and `cut.json` pins it to
+/// row 1, so "watch row 1" has two possible answers.
 fn two_rows() -> Cut {
     Cut {
         segs: vec![
@@ -74,8 +56,7 @@ fn two_rows() -> Cut {
             },
         ],
         rows: std::collections::BTreeMap::from([("cam1".to_string(), 1i32)]),
-        // A real aspect, so the box that lands is a framing rather than an out-of-the-way default: §F3.1 S3 keeps
-        // "the frame already settled" (an aspect plus a staying zoom) off the free-drag path entirely.
+        // A real aspect, so the box that lands is a framing (§F3.1 S3).
         aspect: "16:9".to_string(),
         fx: vec![Fx {
             kind: "zoom".into(),
@@ -88,10 +69,7 @@ fn two_rows() -> Cut {
     }
 }
 
-// --- S8: the zoom records the row it was framed on -------------------------------------------------------------
-
-/// A box drawn while the page watches row 1 stores `cam: 1`; a box drawn with nothing watched stores row 0.
-/// Driven through the doors the gesture uses: arm (⊕ Zoom), the panel's own drag, which lands the zoom (F3.8 S5).
+/// A box drawn while row 1 is watched stores `cam: 1`; with nothing watched, row 0. Through the gesture's doors.
 fn zoom_row_round(app: &adw::Application) {
     fn drag(from: (f64, f64), to: (f64, f64)) {
         let gesture = ui::zoom_gesture().expect("the page wired a drag onto the preview panel");
@@ -101,9 +79,7 @@ fn zoom_row_round(app: &adw::Application) {
     }
 
     let window = cut_page(app, &two_rows());
-    // The page's own door for declaring its takes: a seeded cut's spans are only what that cut implied, and the
-    // row list every reader asks comes from the declared list when there is one (the same door
-    // `tests/suite/cut_view_scroll.rs` uses).
+    // Declare the takes: the row list every reader asks comes from the declared list when there is one.
     ui::set_session_recordings(&[
         naivepost::timeline::Recording {
             base: "cam0".to_string(),
@@ -124,19 +100,12 @@ fn zoom_row_round(app: &adw::Application) {
         vec![0, 1],
         "the colouring puts the second camera on row 1"
     );
-    // A fresh page: no line placed yet and nothing watched,
-    // so the refusals below are today's answer rather than a leftover from another check in this binary. so the two refusals below are today's answer rather
-    // than a leftover from another check in this binary (the arm flag and the "was a line ever placed" note are
-    // process-wide thread-locals, exactly as `tests/suite/zoom_drag_widgets.rs` resets them).
+    // A fresh page: the arm flag and the line-placed note are process-wide, so they are reset first.
     ui::note_place(false);
     ui::note_zoom_place(false);
     ui::set_watched_row(None);
     settle();
-    // Fire the preview panel's own drag the way the toolkit does (begin at the press point, release with the
-    // OFFSET that signal carries) — the same seam `tests/suite/zoom_drag_widgets.rs` uses, so the form holder is
-    // resolved through the gesture's own window rather than a second hand-built call.
-    // §1's `cam` is the row the PAGE is watching, and with nothing watched that is row 0 — so arming before any
-    // row was chosen answers with the module's own refusal instead of silently arming at midnight.
+    // §1's `cam` is the watched row, so arming before any row is chosen is refused rather than silently armed.
     click(&window, "effect-item-zoom");
     assert!(
         !ui::zoom_armed(),
@@ -146,7 +115,7 @@ fn zoom_row_round(app: &adw::Application) {
     ui::note_zoom_place(true);
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 12.0 });
 
-    // Watch row 1 the way a picture-band click does — through the page's own door, not a field of the record.
+    // Watch row 1 the way a picture-band click does, through the page's own door.
     ui::set_watched_row(Some(1));
     assert_eq!(
         ui::watched_row(),
@@ -155,8 +124,7 @@ fn zoom_row_round(app: &adw::Application) {
     );
     click(&window, "effect-item-zoom");
     assert!(ui::zoom_armed(), "the row armed the drag");
-    // A box big enough to count (fx_zoom::DRAG_MIN_PX either way), with the source's own pixels handed in
-    // because no ffprobe runs headless — the same seam tests/suite/zoom_drag_widgets.rs uses.
+    // A box above `fx_zoom::DRAG_MIN_PX`, with the source's pixels handed in: no ffprobe runs headless.
     drag((100.0, 100.0), (700.0, 500.0));
     let drawn = ui::zoom_form_open().expect("the finished box opened the form");
     assert_eq!(
@@ -164,8 +132,7 @@ fn zoom_row_round(app: &adw::Application) {
         "the form took its row from what the page is watching"
     );
     let placed = ui::window_preview::newest_review_cut();
-    // The form is the page's answer to "which row am I watching", so it is asserted there; the record inherits
-    // it through `fx_zoom::apply` -> `new_zoom`, which is what `a_reopened_zoom_keeps_its_own_row` proves.
+    // The form is the page's answer to "which row am I watching"; the record inherits it through `fx_zoom::apply`.
     assert!(
         placed.fx.iter().any(|fx| fx.kind == "zoom"),
         "the drawn box put the framed zoom on the cut"
@@ -201,7 +168,6 @@ fn zoom_row_round(app: &adw::Application) {
 /// A row number past the rows this cut has cannot survive: it would be a reframe of a row nobody can see.
 fn row_is_clamped_to_the_picture_rows() {
     let cut = two_rows();
-    // The page's own count, read off `timeline::rows_for` exactly as `picture_row_count` computes it.
     let last =
         naivepost::timeline::rows_for(&naivepost::timeline::kept_footage_recordings(&cut), &cut)
             .into_iter()
@@ -218,7 +184,6 @@ fn row_is_clamped_to_the_picture_rows() {
     );
 }
 
-/// The row reaches the record through the module that owns a zoom, not only through the page.
 fn new_zoom_stores_its_row() {
     let framed = zoom::new_zoom((0.5, 0.5, 0.6), 4.0, 3.0, false, 1);
     assert_eq!(
@@ -229,9 +194,7 @@ fn new_zoom_stores_its_row() {
     assert_eq!(first.cam, 0);
 }
 
-/// The same answer the drag seam gets, worked out from the record it hands back: `fx_zoom::apply` copies the
-/// form's row into `cam`, so a form built off a stored zoom must carry that zoom's own row or ✎ Edit would
-/// silently move the framing to whatever row happens to be watched. This is the rule `open_effect_form` follows.
+/// `fx_zoom::apply` copies the form's row into `cam`, so a form built off a stored zoom carries its own row.
 fn a_reopened_zoom_keeps_its_own_row() {
     let stored = zoom::new_zoom((0.5, 0.5, 0.6), 8.0, 3.0, true, 2);
     assert_eq!(stored.cam, 2);
@@ -254,14 +217,7 @@ fn a_reopened_zoom_keeps_its_own_row() {
     );
 }
 
-// --- S9: the volume names the lane it works on ------------------------------------------------------------------
-
-// --- the runner: one application per binary, every check in order ----------------------------------------------
-
-// --- the runner: one application per binary, every check in order ----------------------------------------------
-
-/// One `Application::run` per BINARY (two tests each calling `app.run()` aborts on "default main context already
-/// acquired"), so the second-named test holds both rounds and the first only proves its own checks ran.
+/// One `Application::run` per binary ("default main context already acquired"), so one test holds both rounds.
 static RAN_ROWS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_NEW_ZOOM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_REOPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -271,7 +227,6 @@ fn click(window: &adw::ApplicationWindow, name: &str) {
     settle();
 }
 
-/// The zoom's drag round, in the one `Application::run` this binary gets.
 #[test]
 fn sec_06_effects_1_record_s8_the_drag_records_its_row() {
     let app = adw::Application::builder()
@@ -290,9 +245,7 @@ fn sec_06_effects_1_record_s8_the_drag_records_its_row() {
 
 #[test]
 fn sec_06_effects_1_record_s8_a_zoom_records_the_row_it_was_framed_on() {
-    // The drag round itself runs inside the one `Application::run` this binary gets (see the runner note above:
-    // a second `app.run()` aborts on "default main context already acquired"), so what THIS name proves is the
-    // logic half of S8 — which row a record carries, and that a reopened zoom keeps its own.
+    // What this name proves is S8's logic half: which row a record carries, and that a reopened zoom keeps it.
     row_is_clamped_to_the_picture_rows();
     RAN_ROWS.store(true, std::sync::atomic::Ordering::SeqCst);
     new_zoom_stores_its_row();

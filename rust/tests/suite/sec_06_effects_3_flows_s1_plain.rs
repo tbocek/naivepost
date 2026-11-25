@@ -1,8 +1,5 @@
-//! §06-effects §3 Flows S1, the NO-PLAIN-JSON scenario: a model that answers with the `{"clips":[…]}` document
-//! instead of calling `add_caption` has NOT answered (§3's answered question on this item). The app asks again --
-//! over the real seam, the correction in the conversation -- and when the answer is still a document the pass
-//! says so by name and places nothing. Helpers and the other two scenarios:
-//! `sec_06_effects_3_flows_s1_shared.rs`.
+//! §06-effects §3 Flows S1, no plain JSON: a `{"clips":[…]}` document instead of `add_caption` calls is no
+//! answer; the app asks again and then fails the pass by name, placing nothing.
 
 use crate::suite::sec_06_effects_3_flows_s1_shared as shared;
 
@@ -13,8 +10,7 @@ use shared::{caption_json, clips, fixture, kept, log_said, point_at, rows_paid, 
 #[test]
 fn sec_06_effects_3_flows_s1_captions_plain_json_reply_is_unreadable_and_asked_again() {
     let fixture = fixture("s1-plain");
-    // ONE scripted reply, so the retry is handed the same document: the proof it went out is the request count
-    // and the timed rows, and the proof it did not help is the failure.
+    // One scripted reply, so the retry gets the same document.
     let llm = FakeLlm::start(vec![caption_json(&[(
         1,
         &[(1.0, 4.0, "a document, not a call")],

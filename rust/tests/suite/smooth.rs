@@ -1,4 +1,4 @@
-//! 04 F1.17 (new): a choppy recording is sent to the frame-interpolation service and its pictures replaced.
+//! 04 F1.17: a choppy recording is sent to the frame-interpolation service and its pictures replaced.
 
 use naivepost::smooth::{self, Job};
 use std::path::Path;
@@ -21,7 +21,7 @@ fn f1_17_the_job_is_asked_for_as_the_service_reads_it() {
 
 #[test]
 fn f1_17_the_services_answers_are_read() {
-    // What the service answered on 2026-11-13 while it ran a job.
+    // A real answer of the service while it ran a job.
     let running = r#"{"id": "6a51cdea3563", "name": "x.mkv", "size": 10724307, "mode": "rife", "state": "running", "settings": {"start": 0.0, "end": "", "fps": 60, "frames": 0, "repeats": 0.05}, "error": "", "received": 10724307, "done": 0, "total": 1, "last": "900/1343 frames, 223 interpolated, 356s, ~3 min left"}"#;
     let job = smooth::parse_job(running).expect("a job");
     assert_eq!(
@@ -70,13 +70,12 @@ fn f1_17_the_result_keeps_the_recordings_own_sound_and_length() {
         smooth::done_log("13-57-03", 22, 1),
         ">>> [13-57-03] smoothed: 22 visible freeze(s) before, 1 now"
     );
-    // No server set: nothing is planned, so a project is prepared as it always was.
     assert_eq!(smooth::test("", ""), Err("no video server set".to_string()));
 }
 
 #[test]
 fn f1_17_s4_a_server_that_does_not_take_the_job_as_rife_is_refused_before_anything_goes_up() {
-    // What the service answered on 2026-11-13 while it ran a job: RIFE, this stage's.
+    // A real answer of the RIFE service while it ran a job.
     let rife = r#"{"id": "6a51cdea3563", "name": "x.mkv", "size": 10724307, "mode": "rife", "state": "running", "settings": {"start": 0.0, "end": "", "fps": 60, "frames": 0, "repeats": 0.05}, "error": "", "received": 10724307, "done": 0, "total": 1, "last": "900/1343 frames, 223 interpolated, 356s, ~3 min left"}"#;
     let job = smooth::parse_job(rife).expect("a job");
     assert_eq!(job.mode, "rife");
@@ -85,8 +84,7 @@ fn f1_17_s4_a_server_that_does_not_take_the_job_as_rife_is_refused_before_anythi
         None
     );
 
-    // What the same address answered the same POST on 2026-11-20, by then a deblur-only service: no mode, its
-    // own LTX settings. It ran a generative deblur over the job (and failed only for a missing ComfyUI node).
+    // The same address once it served deblur only: no mode, its own LTX settings.
     let deblur = r#"{"id": "ebcbf1b41067", "name": "2026-11-20 09-27-49.mkv", "size": 9109456, "state": "uploading", "settings": {"start": 0.0, "end": "", "fps": 60, "short_side": 816, "strength": 1.4, "sigmas": "1.0, 0.975, 0.725, 0.421875, 0.0", "model": "ltx-2.5-22b-distilled-Q5_K_M.gguf"}, "created": 1795183550.3278363, "error": "", "received": 0}"#;
     let job = smooth::parse_job(deblur).expect("a job");
     let why = smooth::not_interpolation("2026-11-20 09-27-49", "http://video:9001", &job)
@@ -108,9 +106,7 @@ fn f1_17_s4_a_server_that_does_not_take_the_job_as_rife_is_refused_before_anythi
         .contains("took the job as a \"deblur\" job"));
 }
 
-/// The same refusal on the stage's own path: a fake server that answers the job as the deblur-only service at the
-/// video address did on 2026-11-20. Nothing may go up and the recording stays as it is; the job is cancelled and
-/// deleted on the server.
+/// A fake server answers the job as a deblur-only service: nothing goes up, the job is cancelled and deleted.
 #[test]
 fn f1_17_s4_a_deblur_server_gets_no_upload_and_the_recording_is_left_alone() {
     let root = std::env::temp_dir().join(format!("naivepost-f117-deblur-{}", std::process::id()));
@@ -136,8 +132,7 @@ fn f1_17_s4_a_deblur_server_gets_no_upload_and_the_recording_is_left_alone() {
         .expect("ffmpeg runs");
     assert!(made.success());
     let before = std::fs::read(&video).unwrap();
-    // F1.6 S7's measure, written after the recording so it is read rather than measured again: one repeat of 0.1 s
-    // in 2 s is 30 a minute, well over the 3 that make a recording worth sending.
+    // F1.6 S7's measure, planted so it is read: one 0.1 s repeat in 2 s is 30 a minute, over the 3 worth sending.
     let frames = tree.frames_dir("take");
     std::fs::create_dir_all(&frames).unwrap();
     std::fs::write(
@@ -198,8 +193,6 @@ fn f1_17_s4_a_deblur_server_gets_no_upload_and_the_recording_is_left_alone() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Review Prepare #13: a download cut off mid-stream fails the stage, the job is deleted on the service, and no
-/// `.part` stays beside the recording (first rewrite: the half-fetched result stayed, and the job stood on the server).
 #[test]
 fn f1_17_a_download_cut_short_leaves_no_part_and_no_job() {
     use std::io::Write;

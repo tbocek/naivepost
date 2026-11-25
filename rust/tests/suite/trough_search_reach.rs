@@ -1,20 +1,6 @@
-// §10-parameters · P.eng.troughReachSeconds — how far past the word's tail the quietest place to cut
-// is searched (0.4 s; prototype `troughReach`, go/retake_edge.go). The rule already existed as
-// `edges::TROUGH_REACH`: after the tail walk stops, `end_after` scans `end..=end + 80 buckets` and
-// keeps the strictly lowest bucket, and `start_before` mirrors that backwards. It picks up where
-// `P.eng.edgeTailMaxSeconds` leaves off — the tail bound follows the word's own sound, this searches
-// the gap behind it — and it belongs to the fenced side only: the envelope-only methods step back over
-// the quiet onto the end of the sound run and never look for a trough.
-//
-// What this file pins: the value and its single catalogue row; a dip inside the reach pulling the cut
-// off the tail's end; the same dip outside the reach being invisible (with the last bucket counted);
-// ties falling toward the word because the scan compares strictly-less; the mirror on the resume side;
-// and that the envelope-only side has no trough search at all.
-//
-// Fixtures are lifted from `tests/suite/edge_tail_max.rs` — same hand-written 200 Hz envelope, ROOM = 8,
-// WORD = 200. Base shape throughout: word [1.0,1.5) at 200 with a 0.1 s plateau of 170 at [1.5,1.6),
-// so the tail threshold is 156, the tail walk stops at bucket 320, and the trough scan covers
-// buckets 320..=400 (end + 80).
+// §10 P.eng.troughReachSeconds (0.4 s, `edges::TROUGH_REACH`): how far past the word's tail the fenced side
+// searches for the quietest place to cut. Base shape: word [1.0,1.5) at 200 with a 0.1 s plateau of 170, so the
+// tail walk stops at bucket 320 and the scan covers 320..=400 (200 Hz).
 
 use crate::common::params;
 use naivepost::edges::{self as edge, Edges};
@@ -24,27 +10,17 @@ use common::{all_rows, anywhere, word};
 
 const HZ: f64 = 200.0;
 const ROOM: u8 = 8;
-/// A talk level, high above any plausible room floor.
 const WORD: u8 = 200;
-/// A dip below even the room: nothing quieter can be found in these envelopes.
 const DIP: u8 = 4;
 
-/// One recording filling the session clock from second nought.
 fn edges(total: f64, spans: &[(f64, f64, u8)]) -> Edges {
     Edges::new(common::wave(total, spans, HZ, ROOM), 0.0)
 }
 
-/// A row found anywhere in the catalogue, asserted NON-EMPTY: some ids are deliberately catalogued twice
-/// in this tree, so a strict helper would trip on sibling ids named below. This round's own single-row
-/// check is done explicitly in s1.
-/// S1: `P.eng.troughReachSeconds` = 0.4, held by `edges::TROUGH_REACH`, catalogued once under the
-/// family §10 files it in.
 #[test]
 fn p_eng_troughreachseconds_s1_the_reach_is_0_4_and_catalogued_once() {
-    // P.eng.troughReachSeconds — "word-fenced edge placement: trough search".
     assert_eq!(edge::TROUGH_REACH, 0.4);
-    // The SECONDS are the constant; the bucket count follows whatever rate this tree caches at, here
-    // 200 Hz, so the search window is eighty buckets.
+    // The bucket count follows the cache rate (200 Hz).
     assert_eq!((edge::TROUGH_REACH * HZ) as i64, 80);
 
     let row = params::prepare()
@@ -58,13 +34,12 @@ fn p_eng_troughreachseconds_s1_the_reach_is_0_4_and_catalogued_once() {
     assert_eq!(row.spelled, "0.4");
     assert_eq!(row.spelled.parse::<f64>().unwrap(), 0.4);
 
-    // §10 files it among the engineering constants, so the prefix answers to Eng.
     assert_eq!(
         params::family("P.eng.troughReachSeconds"),
         params::Family::Eng
     );
 
-    // And exactly one row for it across all five lists — one row, one home.
+    // Exactly one row for it across all five lists.
     assert_eq!(
         all_rows()
             .iter()
@@ -75,11 +50,9 @@ fn p_eng_troughreachseconds_s1_the_reach_is_0_4_and_catalogued_once() {
     );
 }
 
-/// S2: a dip inside the reach moves the cut off the tail's end onto the quietest bucket.
 #[test]
 fn p_eng_troughreachseconds_s2_the_cut_settles_into_a_trough_inside_the_reach() {
-    // P.eng.troughReachSeconds: the tail stops at bucket 320 and the scan runs to 400; the dip starts
-    // at bucket 370, inside that window and below even the room's 8, so it wins.
+    // The dip starts at bucket 370, inside the window and below even the room's 8.
     let e = edges(8.0, &[(1.0, 1.5, WORD), (1.5, 1.6, 170), (1.85, 1.95, DIP)]);
     let w = word("stays", 1.0, 1.5);
     assert_eq!(
@@ -97,11 +70,10 @@ fn p_eng_troughreachseconds_s2_the_cut_settles_into_a_trough_inside_the_reach() 
     );
 }
 
-/// S3: the same dip beyond the reach is not found at all — and the boundary itself is scanned.
+/// S3: the boundary itself is scanned.
 #[test]
 fn p_eng_troughreachseconds_s3_a_quieter_spot_beyond_the_reach_is_not_found() {
     let w = word("stays", 1.0, 1.5);
-    // 2.1 s is bucket 420, past trough_end 400: invisible, so the cut stays on the tail's end.
     let e = edges(8.0, &[(1.0, 1.5, WORD), (1.5, 1.6, 170), (2.1, 2.2, DIP)]);
     assert_eq!(
         e.end_after(&w, 4.0),
@@ -109,7 +81,7 @@ fn p_eng_troughreachseconds_s3_a_quieter_spot_beyond_the_reach_is_not_found() {
         "the dip is out of reach: the cut stays on the tail's end"
     );
 
-    // 2.0 s is bucket 400, which IS trough_end — the range is inclusive, so this one is scanned.
+    // 2.0 s is bucket 400, which is trough_end: the range is inclusive.
     let at = edges(8.0, &[(1.0, 1.5, WORD), (1.5, 1.6, 170), (2.0, 2.05, DIP)]);
     assert_eq!(
         at.end_after(&w, 4.0),
@@ -117,7 +89,6 @@ fn p_eng_troughreachseconds_s3_a_quieter_spot_beyond_the_reach_is_not_found() {
         "bucket 400 IS trough_end and is scanned"
     );
 
-    // Ten tenths of a second decide whether the quietest place in the gap is reachable at all.
     assert_ne!(
         e.end_after(&w, 4.0),
         at.end_after(&w, 4.0),
@@ -125,14 +96,11 @@ fn p_eng_troughreachseconds_s3_a_quieter_spot_beyond_the_reach_is_not_found() {
     );
 }
 
-/// S4: equal dips fall toward the word (the scan keeps the first lowest bucket), and the same reach
-/// bounds the walk back on the resume side.
 #[test]
 fn p_eng_troughreachseconds_s4_the_earliest_quietest_bucket_wins_and_the_reach_mirrors_on_the_resume_side(
 ) {
     let w = word("stays", 1.0, 1.5);
-    // Two identical dips inside the window: the comparison is strict `<`, so the later one never takes
-    // over and the cut settles on the nearer, keeping the cut as short as the tie allows.
+    // The comparison is strict `<`, so the nearer of two identical dips wins.
     let ties = edges(
         8.0,
         &[
@@ -148,11 +116,8 @@ fn p_eng_troughreachseconds_s4_the_earliest_quietest_bucket_wins_and_the_reach_m
         "equal dips: the strict less-than keeps the first, toward the word"
     );
 
-    // Mirrored: `start_before` walks back from the word's own start bucket only while the previous
-    // bucket is at or above the tail threshold, so with silence right before the word it does not move
-    // and the search window is the full `[word start − 80 buckets, word start]`. For r = [2.2, 2.7)
-    // that is buckets 360..=440 = [1.8, 2.2). The dip's first sub-DIP bucket in that window is 370,
-    // so the resume lands on 1.85 — the earliest quietest bucket, again because the scan is `<`.
+    // Mirrored: with silence right before r = [2.2, 2.7) the window is buckets 360..=440; the dip's first bucket
+    // there is 370, so the resume lands on 1.85.
     let r = word("resumes", 2.2, 2.7);
     let back = edges(
         8.0,
@@ -164,30 +129,21 @@ fn p_eng_troughreachseconds_s4_the_earliest_quietest_bucket_wins_and_the_reach_m
         "the dip inside the backward reach takes the resume"
     );
 
-    // The same dip moved to [1.5,1.55) is buckets 300..309 — outside the window's 360 floor, so it is
-    // never seen. What the scan does find inside 360..=440 is the tail of the [1.75,1.85) plateau at
-    // bucket 369 (the span ends one bucket before 1.8), still above the room but below its start
-    // bucket: the resume lands on 1.85 either way. Reach decides WHICH quiet is searched, not whether
-    // any cut moves — with no reachable quiet below the room, nothing budges.
+    // The dip moved to [1.5,1.55) is outside the 360 floor; the [1.75,1.85) plateau's tail still resumes at 1.85.
     let far = edges(
         8.0,
         &[(1.5, 1.55, DIP), (1.75, 1.85, 170), (2.2, 2.7, WORD)],
     );
-    // Since 2026-11-13 the cut resumes NEXT TO the word that stays: a pad (0.05 s) ahead of the first trough's
-    // floor, which here is the room right in front of the word, not 0.35 s back where the plateau ended.
+    // The cut resumes a pad (0.05 s) ahead of the first trough's floor, the room right in front of the word.
     assert!(
         (far.start_before(&r, 1.0) - 2.145).abs() < 1e-9,
         "a pad ahead of the word, in the room before it: {}",
         far.start_before(&r, 1.0)
     );
 
-    // Now remove every reachable quiet. The window is still 360..=440, but the scan runs from the floor
-    // upward and stops at the FIRST bucket strictly below its start (bucket 440, room level 8) — which
-    // is 360 itself, plain room with nothing above it. So the cut lands on 1.8, exactly one reach back:
-    // an unreachable dip buys nothing, and the search's own first step is all that is left.
+    // No reachable quiet: the dip buys nothing.
     let quiet = edges(8.0, &[(1.5, 1.55, DIP), (2.2, 2.7, WORD)]);
-    // In plain room the cut resumes the same pad ahead of the word. (Before 2026-11-13 the scan ran from the
-    // reach's floor upward and its first step won, so a silent gap put the resume a whole reach, 0.4 s, back.)
+    // In plain room the cut resumes the same pad ahead of the word.
     assert!(
         (quiet.start_before(&r, 1.0) - 2.145).abs() < 1e-9,
         "plain room: a pad ahead of the word: {}",
@@ -200,18 +156,13 @@ fn p_eng_troughreachseconds_s4_the_earliest_quietest_bucket_wins_and_the_reach_m
     );
 }
 
-/// S5: the envelope-only side has no trough search, and this reach is not any of its neighbours.
 #[test]
 fn p_eng_troughreachseconds_s5_there_is_no_trough_search_on_the_envelope_only_side_and_this_is_not_its_neighbours(
 ) {
-    // The s2 envelope: the fenced side settles on the trough at 1.85...
     let e = edges(8.0, &[(1.0, 1.5, WORD), (1.5, 1.6, 170), (1.85, 1.95, DIP)]);
     let w = word("stays", 1.0, 1.5);
     assert_eq!(e.end_after(&w, 4.0), 1.85);
-    // ...while `end_before`, asked about the same envelope by the envelope-only rule, leaves this stamp
-    // where it is: at 2.5 s there is no sound run in reach to step out of, so the answer stays 2.5 and
-    // never settles on 1.85, the quietest bucket the fenced search picked. The fenced side chooses the
-    // QUIETEST place inside a word's fence; the envelope-only side follows the end of a sound run.
+    // The envelope-only `end_before` follows the end of a sound run: at 2.5 s none is in reach, so it stays 2.5.
     assert_ne!(
         e.end_before(2.5),
         e.end_after(&w, 4.0),
@@ -268,7 +219,6 @@ fn p_eng_troughreachseconds_s5_there_is_no_trough_search_on_the_envelope_only_si
         "the trough search is not the room window"
     );
 
-    // The three nested windows of one fenced cut, smallest to largest.
     const {
         assert!(
             edge::EDGE_TAIL_MAX < edge::TROUGH_REACH && edge::TROUGH_REACH < edge::EDGE_REACH,
@@ -282,7 +232,6 @@ fn p_eng_troughreachseconds_s5_there_is_no_trough_search_on_the_envelope_only_si
         )
     };
 
-    // And this row points at the trough reach, not at any neighbour's constant.
     assert_eq!(
         anywhere("P.eng.troughReachSeconds").from,
         "edges::TROUGH_REACH"

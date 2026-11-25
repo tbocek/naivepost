@@ -1,15 +1,5 @@
-//! F0.5 A run's bookkeeping (spec/03-shell.md F0.5) — the plain-logic side.
-//!
-//! Every rule lives in `naivepost::runqueue`; these tests exercise it directly, with no window in
-//! the way (the wire through the widgets is `run_bookkeeping_widgets.rs`). Which clause each test
-//! pins:
-//!
-//! * S1 — `startRun`: running on, flags cleared, a fresh cancel context, the queue reset, the model
-//!   log page closed, the log expanded — and that order.
-//! * S2 — `qJob` / `qPush` / `qTake` / `prog` / `qDone`: the bar's two halves, their text, their
-//!   tooltip, and the fraction that must never go backwards.
-//! * S3 — `checkpoint()` between subprocesses: pause polls, stop returns the stop error.
-//! * S4 — `endRun`: running off, the audio models unloaded best-effort.
+//! F0.5 A run's bookkeeping (spec/03-shell.md F0.5) — the rules of `naivepost::runqueue`, without a window:
+//! S1 `startRun`, S2 the queue calls and the bar, S3 `checkpoint()`, S4 `endRun`.
 
 use std::time::Duration;
 
@@ -23,7 +13,6 @@ use naivepost::runqueue::{
 };
 use naivepost::services::Kind;
 
-/// A project folder no other test run shares, for the exchange-page half of S1.
 fn tree(tag: &str) -> Tree {
     let dir = std::env::temp_dir().join(format!("naivepost-f05-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -50,11 +39,8 @@ fn call(step: &str) -> Call {
     }
 }
 
-// --- S1: startRun -----------------------------------------------------------------------------------
-
 #[test]
 fn f0_5_s1_start_run_turns_running_on_and_opens_the_log() {
-    // F0.5 S1: running, log expanded, and the epoch returned is the bar's own.
     let mut bar = RunBar::default();
     let mut queue = Queue::new();
     let mut log = exchanges::RunLog::new();
@@ -83,8 +69,7 @@ fn f0_5_s1_start_run_turns_running_on_and_opens_the_log() {
 
 #[test]
 fn f0_5_s1_start_run_resets_the_queue_it_inherits() {
-    // F0.5 S1: the queue reset happens here because the tracks are summed — last run's leftovers
-    // would be added to every reading this one takes.
+    // The tracks are summed, so last run's leftovers would be added to every reading this one takes.
     let mut bar = RunBar::default();
     let mut queue = Queue::new();
     let mut log = exchanges::RunLog::new();
@@ -111,8 +96,7 @@ fn f0_5_s1_start_run_resets_the_queue_it_inherits() {
 
 #[test]
 fn f0_5_s1_start_run_closes_the_model_log_page() {
-    // F0.5 S1: "queue reset (also closes the model log page)" — closing it here is what makes the
-    // next LLM call open a new page named for whichever step makes it.
+    // Closing the model log page here makes the next LLM call open a page named for its own step.
     let t = tree("s1-close");
     let mut bar = RunBar::default();
     let mut queue = Queue::new();
@@ -144,13 +128,10 @@ fn f0_5_s1_start_run_closes_the_model_log_page() {
 
 #[test]
 fn f0_5_s1_the_cancel_context_is_freshened_before_the_queue_reset() {
-    // F0.5 S1's order: the flags go first, because a queue reset repaints the bar and a stale flag
-    // in that paint shows a stopped run as still paused. `bump_cancel_context` is the first thing
-    // `start_run` does, and both effects land together.
+    // The flags go first: a queue reset repaints the bar, and a stale flag there shows a stopped run as paused.
     let mut bar = RunBar::default();
     let mut queue = Queue::new();
     let mut log = exchanges::RunLog::new();
-    // A run already standing, paused, with work on the bar.
     bar.running = Some(naivepost::run::Run {
         step: Step::Narrate,
         paused: true,
@@ -185,12 +166,8 @@ fn f0_5_s1_the_cancel_context_is_freshened_before_the_queue_reset() {
     assert_eq!(started.epoch, bar.run_epoch);
 }
 
-// --- S2: the queue's calls --------------------------------------------------------------------------
-
 #[test]
 fn f0_5_s2_job_push_take_prog_read_as_the_prototype_writes_them() {
-    // F0.5 S2: `qJob`/`qPush`/`qTake`/`prog` render as "describe 1/2: chunk 4/12", with the
-    // counting spelled out in the tooltip rather than on the bar.
     let mut q = Queue::new();
     q.job(TRACK_STT, "describe", 1, 2);
     q.push(TRACK_STT, 12, "chunk");
@@ -212,10 +189,7 @@ fn f0_5_s2_job_push_take_prog_read_as_the_prototype_writes_them() {
 
 #[test]
 fn f0_5_s2_a_skipped_task_is_taken_too_or_the_bar_stalls() {
-    // F0.5 S2: `qTake` is called once per task whatever becomes of it. Work already on disk from an
-    // earlier run is a task this run is done with; a queue that skipped those would sit forever at
-    // the position where the resume started. With no `prog` in between, the head reads the bare
-    // position — `what` was cleared and `kind` stands in for the words.
+    // `qTake` is called once per task whatever becomes of it, or a resumed queue sits forever where it resumed.
     let mut q = Queue::new();
     q.job(TRACK_FIX, "transcript", 2, 2);
     q.push(TRACK_FIX, 7, "block");
@@ -228,8 +202,6 @@ fn f0_5_s2_a_skipped_task_is_taken_too_or_the_bar_stalls() {
         3,
         "skipped work still advances the head"
     );
-    // The position is carried by the tooltip while the short line stays on the job's kind; the count
-    // lands in the words as soon as `prog` has something to say.
     assert_eq!(
         q.text(),
         "transcript 2/2 \u{b7} block",
@@ -241,7 +213,6 @@ fn f0_5_s2_a_skipped_task_is_taken_too_or_the_bar_stalls() {
         "the counting lives in the tooltip"
     );
 
-    // A `prog` after the skip carries its own words instead of stacking the count on top.
     q.prog(TRACK_FIX, 3.0 / 7.0, "fixing block 3/7");
     assert_eq!(
         q.text(),
@@ -252,7 +223,6 @@ fn f0_5_s2_a_skipped_task_is_taken_too_or_the_bar_stalls() {
 
 #[test]
 fn f0_5_s2_push_of_nothing_adds_nothing() {
-    // F0.5 S2: `qPush(track, 0, _)` is a no-op, not a way to take work back off a queue.
     let mut q = Queue::new();
     q.job(TRACK_STT, "speech", 0, 0);
     q.push(TRACK_STT, 3, "chunk");
@@ -267,8 +237,7 @@ fn f0_5_s2_push_of_nothing_adds_nothing() {
 
 #[test]
 fn f0_5_s2_two_tracks_sum_into_one_bar() {
-    // F0.5 S2: the two tracks are concurrent in Prepare (speech on the GPU, frames on the CPU) and
-    // each owns half; letting either write a raw fraction would make the bar bounce between them.
+    // The tracks run concurrently and each owns half; a raw fraction from either would make the bar bounce.
     let mut q = Queue::new();
     q.job(TRACK_STT, "speech", 0, 0);
     q.job(TRACK_FRAMES, "frames", 0, 0);
@@ -278,11 +247,9 @@ fn f0_5_s2_two_tracks_sum_into_one_bar() {
     q.prog(TRACK_FRAMES, 0.25, "extracting");
     assert!((q.fraction() - 0.5).abs() < 1e-9, "both halves add up");
 
-    // And the sum can never read past full, however much each track claims.
     q.prog(TRACK_STT, 0.9, "recognising");
     q.prog(TRACK_FRAMES, 0.9, "extracting");
     assert_eq!(q.fraction(), 1.0, "clamped to what a bar can show");
-    // Both jobs still read on the line, joined.
     assert!(
         q.text().contains("speech") && q.text().contains("frames"),
         "two jobs, one line"
@@ -291,17 +258,13 @@ fn f0_5_s2_two_tracks_sum_into_one_bar() {
 
 #[test]
 fn f0_5_s2_phase_maps_a_track_into_its_slice_of_the_bar() {
-    // F0.5 S2: a single-step press never calls `phase`; Prepare's ▶ is two steps back to back, each
-    // reporting its own whole bar, and the scaling happens here rather than at every needle move.
+    // Prepare's ▶ is two steps back to back, each reporting a whole bar; `phase` scales them into their halves.
     let mut q = Queue::new();
     q.phase(0.5, 0.5);
     q.job(TRACK_DESCRIBE, "describe", 1, 2);
     q.push(TRACK_DESCRIBE, 2, "segment");
     q.prog(TRACK_DESCRIBE, 1.0, "describing");
-    // Both halves start at base/2 and the described one is scaled into its slice: 2*(0.5/2) + 1.0*0.5
-    // = 1.0. The mapping matters for what has NOT been reported yet — a phase that has said nothing
-    // stands where the one before it finished (base/2 each side), so the bar never drops when the
-    // second job of a phase starts.
+    // 2*(0.5/2) + 1.0*0.5 = 1.0: a phase that has said nothing stands where the one before it finished.
     let expected = 2.0 * (0.5 / 2.0) + 1.0 * 0.5;
     assert!(
         (q.fraction() - expected).abs() < 1e-9,
@@ -309,7 +272,6 @@ fn f0_5_s2_phase_maps_a_track_into_its_slice_of_the_bar() {
         q.fraction(),
         expected
     );
-    // The untouched half still sits at the previous phase's end rather than at zero.
     let mut quiet = Queue::new();
     quiet.phase(0.5, 0.5);
     assert!(
@@ -317,7 +279,7 @@ fn f0_5_s2_phase_maps_a_track_into_its_slice_of_the_bar() {
         "a fresh phase holds the bar where the last one left it"
     );
 
-    // Share 0 means no phase was set, which is the whole bar — every step but Prepare.
+    // Share 0 means no phase was set: the whole bar, as for every step but Prepare.
     let mut plain = Queue::new();
     plain.job(TRACK_STT, "produce", 0, 0);
     plain.push(TRACK_STT, 4, "clip");
@@ -330,8 +292,6 @@ fn f0_5_s2_phase_maps_a_track_into_its_slice_of_the_bar() {
 
 #[test]
 fn f0_5_s2_qdone_keeps_the_half_earned_and_quiets_the_line() {
-    // F0.5 S2: a finished track keeps its part of the bar and stops saying anything but its name, so
-    // the line belongs to whatever is still running.
     let mut q = Queue::new();
     q.job(TRACK_STT, "speech", 0, 0);
     q.job(TRACK_FRAMES, "frames", 0, 0);
@@ -359,8 +319,6 @@ fn f0_5_s2_qdone_keeps_the_half_earned_and_quiets_the_line() {
 
 #[test]
 fn f0_5_s2_an_emptied_queue_is_not_an_unfilled_one() {
-    // F0.5 S2: `ever_filled` separates a queue that ran dry from one that was never loaded, so a
-    // finished stage does not read as a stage that never existed.
     let mut filled = Queue::new();
     filled.job(TRACK_FIX, "transcript", 0, 0);
     filled.push(TRACK_FIX, 1, "block");
@@ -384,16 +342,13 @@ fn f0_5_s2_an_emptied_queue_is_not_an_unfilled_one() {
 
 #[test]
 fn f0_5_s2_the_bar_never_goes_backwards_within_a_phase() {
-    // F0.5 S2: the fraction is NOT the queue's length — the queue grows as it is opened, and a total
-    // that grows under a fraction drags the bar backwards. Each track reports its own absolute
-    // contribution, so a rising track can only raise the bar.
+    // The fraction is not the queue's length: the queue grows as it is opened, which would drag the bar backwards.
     let mut q = Queue::new();
     q.job(TRACK_STT, "describe", 0, 0);
     q.push(TRACK_STT, 10, "segment");
     let mut last = 0.0;
     for i in 1..=10 {
         q.take(TRACK_STT);
-        // More work turns up mid-run, as it always does.
         if i == 5 {
             q.push(TRACK_STT, 10, "segment");
         }
@@ -407,39 +362,33 @@ fn f0_5_s2_the_bar_never_goes_backwards_within_a_phase() {
     }
 }
 
-// --- S3: the checkpoint -----------------------------------------------------------------------------
-
 #[test]
 fn f0_5_s3_checkpoint_runs_when_nothing_was_asked() {
-    // F0.5 S3: neither paused nor stopping, so the flow carries straight on.
     assert_eq!(checkpoint(false, false), Checkpoint::Ran);
 }
 
 #[test]
 fn f0_5_s3_pause_polls_and_is_not_a_stop() {
-    // F0.5 S3: a pause holds the run between subprocesses; it waits, it does not fail.
     assert_eq!(checkpoint(true, false), Checkpoint::Waited);
 }
 
 #[test]
 fn f0_5_s3_stop_wins_over_a_held_pause() {
-    // F0.5 S3: ⏹ returns the stop error even while a pause is held — a user who pressed ⏹ during a
-    // pause asked for the run to end, and making them un-pause first to stop it would be absurd.
+    // ⏹ during a pause ends the run; nobody should have to un-pause first.
     assert_eq!(checkpoint(true, true), Checkpoint::Stopped);
     assert_eq!(checkpoint(false, true), Checkpoint::Stopped);
 }
 
 #[test]
 fn f0_5_s3_the_two_clocks_are_200ms_and_150ms() {
-    // F0.5 S3: the poll and the pulse, compared as Durations rather than slept on.
-    // machine.checkpointPollMs — §10 lists it in prose ("checkpoint poll 200 ms") with no `P.` id.
+    // machine.checkpointPollMs — §10 lists it in prose with no `P.` id.
     assert_eq!(CHECKPOINT_POLL, Duration::from_millis(200));
     assert_eq!(
         params::find("machine.checkpointPollMs").map(|row| row.spelled),
         Some("200 ms".to_string()),
         "// machine.checkpointPollMs is catalogued from runqueue::CHECKPOINT_POLL"
     );
-    // machine.progressPulseMs — the bar pulses while a model thinks ("progress pulse 150 ms").
+    // machine.progressPulseMs
     assert_eq!(PROGRESS_PULSE, Duration::from_millis(150));
     assert_eq!(
         params::find("machine.progressPulseMs").map(|row| row.spelled),
@@ -448,12 +397,9 @@ fn f0_5_s3_the_two_clocks_are_200ms_and_150ms() {
     );
 }
 
-// --- S2/S4 through the shell's own close door (F0.5) ---------------------------------------------
-
 #[test]
 fn f0_5_s2_the_joined_line_is_what_the_close_writes() {
-    // §2: the bar draws no text of its own; the tracks' JOINED line goes to the status row. The pair
-    // must be one value, so both doors are read here: `Queue::text` and `text_and_tip().0`.
+    // The bar draws no text of its own; the joined line goes to the status row, so both doors must agree.
     let mut queue = Queue::new();
     queue.job(naivepost::runqueue::TRACK_FRAMES, "frames", 1, 2);
     queue.push(naivepost::runqueue::TRACK_FRAMES, 4, "frame");
@@ -470,11 +416,8 @@ fn f0_5_s2_the_joined_line_is_what_the_close_writes() {
     );
 }
 
-// --- S4: endRun -------------------------------------------------------------------------------------
-
 #[test]
 fn f0_5_s4_end_run_turns_running_off_and_hands_over_the_unload() {
-    // F0.5 S4: running off, controls refreshed, and the audio unload handed over.
     let mut bar = RunBar {
         running: Some(naivepost::run::Run {
             step: Step::Suggest,
@@ -500,8 +443,7 @@ fn f0_5_s4_end_run_turns_running_off_and_hands_over_the_unload() {
     );
 }
 
-/// The merge row is one task of a hundred but the longest by far: the bar keeps a share for it, moving as it works,
-/// and another stage still splits evenly.
+/// The merge row is one task of a hundred but by far the longest, so the bar keeps a share for it.
 #[test]
 fn f1_1_the_merge_row_has_most_of_the_fix_stages_bar() {
     use naivepost::run_stages::{stage_at, Stage, Task, MERGE_ROW_SHARE};

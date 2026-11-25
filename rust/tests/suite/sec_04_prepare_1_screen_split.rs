@@ -1,16 +1,5 @@
-//! §04-prepare.md **§1 Screen** — the page's GEOMETRY, measured off a real window.
-//!
-//! §1 was rewritten to say where the parts sit: "The page is split left and right by a draggable
-//! divider opened at half: two columns side by side, not one above the other. Left column, top to
-//! bottom: one row with "Add source files…", the sources list (it
-//! scrolls, the rows above and below it stay), and, under it, one row of controls … Right column: the
-//! prompt bench, top to bottom: one heading row (left to right: title, mark, then at the row's right
-//! end the row picker and Reset), then one text box filling the rest of column (it scrolls)." And the
-//! Inputs readout moved: "(in the bottom bar's run-bar row, [`03-shell.md` §1], NOT on the page)".
-//!
-//! Every check reads NUMBERS out of the realized tree — `compute_bounds`, `start_child`/`end_child`,
-//! parent walks — because a page that merely renders can be wrong: before this item the same widgets
-//! stacked in one column and rendered fine. Same reasoning as `sec_05_cut_1_screen_layout.rs`.
+//! §04-prepare §1 Screen: the page's geometry read as numbers off a realized window (a page that renders can
+//! still be stacked wrong): the split, each column's order, the bottom band, the whole page on screen.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -22,8 +11,7 @@ use naivepost::ui;
 
 const ITEM: &str = "sec_04_prepare_1_screen";
 
-/// One GTK application for the whole file: its main loop may only be started by the thread that runs
-/// it, so all four checks share one round and each records that it got there.
+/// One GTK application for the file: all checks share one round and each records that it got there.
 fn split_round() {
     common::one_app_round(|app| {
         let window = prepare_window(app);
@@ -61,14 +49,8 @@ static RAN_COLUMN_TOPS: AtomicBool = AtomicBool::new(false);
 static RAN_BAND: AtomicBool = AtomicBool::new(false);
 static RAN_UC: AtomicBool = AtomicBool::new(false);
 
-/// §03-shell.md §1 counts eight badges UNDER the page (**10**-**18**: the run bar's ▶, step selector and ⏹,
-/// the progress bar, then in the same row the `Inputs:` readout, the Outputs folder button and its count,
-/// and under that row the log expander), and says the bottom half is "exactly as tall as the run bar row plus
-/// the log expander's header, with no empty space under them: the page takes all the rest of the height".
-///
-/// A page whose minimum is taller than §1's window leaves that band NOTHING: every widget is still in the tree
-/// with a zero box, so a name lookup cannot see it — which is what the shell shots showed (page content to the
-/// bottom edge, no run bar at all). So this reads the band's own bounds and the window's measured minimum.
+/// §03-shell §1: the bottom band (badges 10-18) is inside the window; a page taller than the window would leave
+/// it zero boxes that a name lookup cannot see.
 fn check_the_bottom_band_is_inside_the_window(window: &adw::ApplicationWindow) {
     let floor = window.measure(gtk::Orientation::Vertical, -1).0;
     println!(
@@ -94,7 +76,6 @@ fn check_the_bottom_band_is_inside_the_window(window: &adw::ApplicationWindow) {
             window.height()
         );
     }
-    // The band sits UNDER the page, not behind it.
     let split = bounds(window, "prepare-split");
     let run = bounds(window, "run-bar");
     assert!(
@@ -115,13 +96,7 @@ fn sec_04_prepare_1_screen_s6_the_bottom_band_is_inside_the_window_under_the_pag
     );
 }
 
-/// §1's new sentence: "At the minimum window size the whole page is on screen at once with nothing
-/// scrolled out of view: the 'Add source files…' row and the sources list at the top of the left column,
-/// the bench's heading row at the top of the right column."
-///
-/// (a) Nothing scrolled: Prepare's own page scroller has no travel at §1's minimum — the same number
-/// `window_shrinks.rs` measures, read here for this page's named controls. (b) Every control §1 numbers on
-/// this page has drawn pixels inside the allocated window.
+/// §1: at the minimum window size the whole page is on screen with nothing scrolled out of view.
 fn check_the_whole_page_is_on_screen_at_the_minimum(window: &adw::ApplicationWindow) {
     let scroller = widget(window, "page-scroll-Prepare")
         .downcast::<gtk::ScrolledWindow>()
@@ -161,9 +136,7 @@ fn sec_04_prepare_1_screen_s4_at_the_minimum_the_whole_page_is_on_screen() {
     );
 }
 
-/// The first DRAWN child of a column — §1's "at the top of" is about what is painted first, and a hidden
-/// or zero-height widget paints nothing. Its y comes from its bounds against the window, like every other
-/// number this file reads.
+/// The first drawn child of a column: a hidden or zero-height widget paints nothing.
 fn first_drawn_child(
     window: &adw::ApplicationWindow,
     column: &gtk::Widget,
@@ -182,8 +155,7 @@ fn first_drawn_child(
     None
 }
 
-/// §1: the left column starts at the "Add source files…" row and the right one at the bench's heading
-/// row, side by side, and the text box fills what is left of its column below that heading.
+/// §1: each column starts at its named row, and the text box fills the rest under the heading.
 fn check_each_column_starts_at_its_named_top(window: &adw::ApplicationWindow) {
     let left = widget(window, "prepare-left");
     let right = widget(window, "prepare-right");
@@ -204,7 +176,6 @@ fn check_each_column_starts_at_its_named_top(window: &adw::ApplicationWindow) {
         (left_y - right_y).abs() <= 2.0,
         "{ITEM} s5: the two columns do not begin at the same height: {left_y:.1} vs {right_y:.1}"
     );
-    // "one text box filling the rest of the column": under the heading, inside the window.
     let heading = bounds(window, "bench-heading");
     let text = bounds(window, "bench-text");
     println!(
@@ -239,9 +210,7 @@ fn sec_04_prepare_1_screen_s5_each_column_starts_at_its_named_top_control() {
     );
 }
 
-/// §1's badge **3** as data: the picker lists every prompt in pipeline order and nothing else. F0.7 has no
-/// form, so the menu has no non-prompt row: `bench::ROWS` (which drives every `prompts/<key>/` lookup) is
-/// the whole list.
+/// §1 badge 3: `bench::ROWS`, which drives every `prompts/<key>/` lookup, is the picker's whole list.
 fn check_the_picker_lists_every_prompt(app: &adw::Application) {
     let _ = app;
     let rows = naivepost::bench::picker_rows();
@@ -274,14 +243,12 @@ fn fixture() -> Project {
 
 fn prepare_window(app: &adw::Application) -> adw::ApplicationWindow {
     let window = ui::build_window(app, &fixture(), "Prepare");
-    // §1's minimum, as the shell's own test opens it: every number this file reads is an allocation, so the
-    // page is measured in the box GTK lays it out in at that size.
+    // §1's minimum: every number read is an allocation at that size.
     common::size_to_minimum(&window);
     window
 }
 
-/// Let GTK allocate the tree. `present()` alone does not lay children out until an iteration runs, so
-/// without this every bound below would read 0 and every comparison would pass by accident.
+/// `present()` alone lays nothing out until an iteration runs; without this every bound reads 0.
 fn lay_out() {
     let context = glib::MainContext::default();
     while context.pending() {
@@ -293,7 +260,7 @@ fn widget(window: &adw::ApplicationWindow, name: &str) -> gtk::Widget {
     ui::find_source_widget(window, name).unwrap_or_else(|| panic!("{ITEM}: no widget named {name}"))
 }
 
-/// Bounds against the window, printed so the log carries the numbers a check decided on.
+/// Bounds against the window, printed so the log carries the numbers.
 fn bounds(window: &adw::ApplicationWindow, what: &str) -> gtk::graphene::Rect {
     let w = widget(window, what);
     let b = w
@@ -309,7 +276,6 @@ fn bounds(window: &adw::ApplicationWindow, what: &str) -> gtk::graphene::Rect {
     b
 }
 
-/// Whether `root`'s subtree holds a widget named `name` — how "is this part INSIDE that column" is asked.
 fn holds(root: &gtk::Widget, name: &str) -> bool {
     if root.widget_name() == name {
         return true;
@@ -325,9 +291,7 @@ fn holds(root: &gtk::Widget, name: &str) -> bool {
         })
 }
 
-/// §1: "split left and right by a draggable divider opened at half: two columns side by side". A
-/// `gtk::Paned` is the draggable divider; the two boxes must be ITS halves, and they must be beside
-/// each other rather than stacked (which is exactly what the page did before this item).
+/// §1: "split left and right by a draggable divider opened at half"; the two boxes are the Paned's halves.
 fn check_the_page_is_split_left_and_right(window: &adw::ApplicationWindow) {
     let split = widget(window, "prepare-split");
     let paned = split
@@ -358,7 +322,6 @@ fn check_the_page_is_split_left_and_right(window: &adw::ApplicationWindow) {
 
     let left = bounds(window, "prepare-left");
     let right = bounds(window, "prepare-right");
-    // SIDE BY SIDE: same top edge, and the left column ends where the right one begins.
     assert!(
         (left.y() - right.y()).abs() <= 2.0,
         "{ITEM}: the columns are not side by side — left at y={:.1}, right at y={:.1}",
@@ -369,7 +332,7 @@ fn check_the_page_is_split_left_and_right(window: &adw::ApplicationWindow) {
         left.x() + left.width() <= right.x() + 2.0,
         "{ITEM}: the left column overlaps or follows the right one ({left:?} vs {right:?})"
     );
-    // OPENED AT HALF: neither column is a sliver. Half of §1's 1240 px window less margins is ~596 px.
+    // Half of §1's 1240 px window less margins is ~596 px.
     assert!(
         left.width() >= 300.0,
         "{ITEM}: the left column is only {:.1} px wide",
@@ -392,7 +355,7 @@ fn sec_04_prepare_1_screen_s1_the_page_is_split_left_and_right_by_a_draggable_di
     );
 }
 
-/// §1's left column, top to bottom: the add row, then the scrolling list (no controls under it since Freq went).
+/// §1's left column, top to bottom: the add row, then the scrolling list.
 fn check_the_left_column_order(window: &adw::ApplicationWindow) {
     let left = widget(window, "prepare-left");
     assert!(
@@ -411,7 +374,6 @@ fn check_the_left_column_order(window: &adw::ApplicationWindow) {
         add.y() < scroll.y(),
         "{ITEM} s1: the left column is not add row → list ({add:?} {scroll:?})"
     );
-    // The add row STAYS above the list while the list scrolls (§1: "the rows above and below it stay").
     assert!(
         add.y() + add.height() <= scroll.y() + 2.0,
         "{ITEM} s1: the add row overlaps the scrolling band"
@@ -419,7 +381,6 @@ fn check_the_left_column_order(window: &adw::ApplicationWindow) {
     let scroller = widget(window, "sources-scroll")
         .downcast::<gtk::ScrolledWindow>()
         .expect("{ITEM} s1: the sources list sits in its own ScrolledWindow so it can scroll");
-    // Vertical scrolling is the one the spec asks for; horizontal would mean a column too narrow to read.
     assert_ne!(
         scroller.vscrollbar_policy(),
         gtk::PolicyType::Never,
@@ -437,9 +398,7 @@ fn sec_04_prepare_1_screen_s1_the_left_column_is_add_row_then_scrolling_list_the
     );
 }
 
-/// §1's right column: one heading row (title first, then at its right end the row picker), the text
-/// box under it filling the rest of the column. Reset is skipped here: the bench opens on row 0, the
-/// User Context, and §1 hides mark and Reset on that row — asserting its x would assert a hidden widget.
+/// §1's right column: the heading row, then the text box. Reset is skipped: row 0 hides it.
 fn check_the_bench_heading_order(window: &adw::ApplicationWindow) {
     let right = widget(window, "prepare-right");
     for name in [
@@ -461,18 +420,15 @@ fn check_the_bench_heading_order(window: &adw::ApplicationWindow) {
         heading.y() < text.y(),
         "{ITEM} s2: the heading row is not above the text box ({heading:?} vs {text:?})"
     );
-    // One column: the box starts where the heading starts.
     assert!(
         (text.x() - heading.x()).abs() <= 2.0,
         "{ITEM} s2: the text box does not line up with the heading ({text:?} vs {heading:?})"
     );
-    // "filling the rest of the column": the box is the tall part, not a strip under the heading.
     assert!(
         text.height() > 200.0,
         "{ITEM} s2: the text box is only {:.1} px tall",
         text.height()
     );
-    // The row picker is gone: the prompts are configured in profiles, so the bench is the User Context alone.
     assert!(
         !widget(window, "bench-picker").is_visible(),
         "{ITEM} s2: no prompt rows to pick on the bench"
@@ -490,8 +446,7 @@ fn sec_04_prepare_1_screen_s2_the_bench_heading_puts_the_picker_and_reset_at_its
     );
 }
 
-/// §1: the Inputs readout lives "in the bottom bar's run-bar row …, not on the page". So it must exist,
-/// must not be inside either column, and must sit below the page's split.
+/// §1: the Inputs readout lives in the run-bar row, outside both columns, below the split.
 fn check_the_inputs_readout_is_not_on_the_page(window: &adw::ApplicationWindow) {
     let readout = widget(window, "inputs-readout");
     for column in ["prepare-left", "prepare-right"] {
@@ -500,7 +455,6 @@ fn check_the_inputs_readout_is_not_on_the_page(window: &adw::ApplicationWindow) 
             "{ITEM} s3: {column} contains the Inputs readout"
         );
     }
-    // Walk up: neither column may be on the readout's path to the top level.
     let mut node = readout.parent();
     while let Some(parent) = node {
         assert_ne!(
@@ -535,13 +489,8 @@ fn sec_04_prepare_1_screen_s3_the_inputs_readout_is_in_the_run_bar_row_not_on_th
     );
 }
 
-/// §1 badge **5** is the bench's text box — "the prompt or the User Context", row 0 being the project's
-/// User Context — so that text has exactly one place on the screen. An earlier round also drew it full width
-/// under the two columns, a copy §1 has no badge for; this pins the one-copy fact by typing a marker into
-/// `bench-text` and finding it in exactly one carrier.
+/// §1 badge 5: the User Context has one place on screen; a marker typed into `bench-text` shows in one carrier.
 fn check_the_page_holds_no_second_user_context_paragraph(window: &adw::ApplicationWindow) {
-    // Row 0 through the picker, then a marker line typed into `bench-text` — the program's own store door
-    // (`bench::store`, which for row 0 writes the project).
     let marker = "UC-ONCE-7f31 only here";
     let picker = widget(window, "bench-picker")
         .downcast::<gtk::DropDown>()
@@ -560,13 +509,12 @@ fn check_the_page_holds_no_second_user_context_paragraph(window: &adw::Applicati
         vec!["bench-text".to_string()],
         "{ITEM} s5: the User Context must show once, in the bench (badge 5), nowhere else on the page"
     );
-    // Put the box back the way the round found it: this window is shared by every check in the file.
+    // Put the box back: this window is shared by every check in the file.
     editor.buffer().set_text("");
     lay_out();
 }
 
-/// Names of the widgets in `root`'s subtree that DRAW `needle` (a label's text or a text view's buffer)
-/// and have a non-zero box. A widget with no name is reported by its type so a stray copy is still locatable.
+/// Widgets under `root` drawing `needle` with a non-zero box; an unnamed one is reported by its type.
 fn texts_holding(root: &gtk::Widget, needle: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let mut stack: Vec<gtk::Widget> = vec![root.clone()];

@@ -1,10 +1,5 @@
-//! §06-effects#9-where-recordings-overlap through the WIRE: a real Cut page, the speed form's
-//! own widgets, and the two sound/stop promises §9 makes the press say out loud.
-//!
-//! The logic tests in `sec_06_effects_9_where_recordings_overlap.rs` prove the rules; this one
-//! proves the click reaches them — the recorded Fx carries the chosen sound answer AND the
-//! status line holds the sentence the module spells, and a stop over a dropped second is
-//! refused by the form rather than written to the lane.
+//! §06-effects#9-where-recordings-overlap through the wire: a real Cut page's speed form records the sound answer
+//! and says §9's notice, and refuses a stop over a dropped second.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -20,8 +15,7 @@ use naivepost::ui;
 use crate::common;
 use common::{click, settle};
 
-/// Choose a dropdown row the way the toolkit delivers a popover pick: `set_selected` fires the
-/// signal a click inside the popover raises. Nothing here calls a rule directly.
+/// `set_selected` fires the signal a click inside the popover raises.
 fn choose(window: &adw::ApplicationWindow, name: &str, index: usize) {
     let drop = common::widget(window, name)
         .downcast::<gtk::DropDown>()
@@ -40,17 +34,16 @@ fn mark_band(window: &adw::ApplicationWindow, from: f64, to: f64) {
 }
 
 fn round(app: &adw::Application) {
-    // --- the `own` row: the record stores it AND the notice reaches the status line ---
+    // The `own` row: the record stores it and the notice reaches the status line.
     {
         let window = common::cut_page(app, &Cut::default());
         mark_band(&window, 10.0, 25.0);
         click(&window, "effect-item-speed");
-        // The dropdown row that stores the own-clock answer, chosen the toolkit's way.
         let own_row = SOUND_CHOICES
             .iter()
             .position(|choice| speed::sound_stored(choice) == "own")
             .expect("the form offers the own-clock answer");
-        // The pick is an answer: it lands at once (F3.8 S5, no Apply).
+        // The pick lands at once (F3.8 S5, no Apply).
         let before = ui::window::window_logs().len();
         choose(&window, "speed-field-sound", own_row);
         let cut_ = ui::window_preview::newest_review_cut();
@@ -59,9 +52,7 @@ fn round(app: &adw::Application) {
             cut_.fx[0].snd, "own",
             "the sound answer the dropdown was left on"
         );
-        // The notice is its OWN line in the log: the placement sentence stays what §F3.3 fixes
-        // and §9's promise is said beside it, not instead of it. Among the lines since the pick, not
-        // the last: the autosave writes its own line whenever its beat comes.
+        // Its own line beside the placement sentence (§F3.3), searched since the pick: the autosave logs on its beat.
         let notice = effect_overlap::says_render_only("own").expect("§9 spells the sentence");
         let said = ui::window::window_logs()[before..].to_vec();
         assert!(
@@ -72,7 +63,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- a stop over a second the cut dropped: refused at placement, nothing recorded ---
+    // A stop over a second the cut dropped: refused at placement, nothing recorded.
     {
         // One kept scene from 0 to 10 s: everything past it is a hole the cut does not keep.
         let seeded = Cut {
@@ -105,7 +96,6 @@ fn round(app: &adw::Application) {
 
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s5_widgets_say_the_sound_and_stop_promises() {
-    // GTK has to be initialised before any widget can exist; the checks run inside the app round.
     let _ = gtk::init();
     let root = naivepost::startup::session_dir(&std::env::temp_dir().join("np-sec06-9-widgets"));
     let _ = std::fs::remove_dir_all(&root);

@@ -1,10 +1,5 @@
-//! §02-services.md **§1 The four servers**, last paragraph: "Uploads, task runs and the sd.cpp
-//! submit/poll ride the run's cancel context, so ⏹ aborts them." An abort that leaves the draw job
-//! running on sd.cpp is not an abort, so `POST /sdcpp/v1/jobs/{id}/cancel` has to be a request the
-//! program actually makes — this file asserts it off the requests a fake sd.cpp took, exactly as
-//! `tests/suite/produce_upload_draw_wire.rs` does for the submit and the poll.
-//!
-//! Item id: `sec_02_services_1_the_four_servers`. **s12** is this cancel sentence.
+//! §02-services §1 The four servers, s12: ⏹ aborts an sd.cpp draw, so `POST /sdcpp/v1/jobs/{id}/cancel` must
+//! really go out; asserted off the requests a fake sd.cpp took.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -15,14 +10,11 @@ use naivepost::settings::{self, Conf};
 
 use crate::common;
 
-/// One request the fake took: method, path, and the status it answered with.
-/// A fake sd.cpp answering every request with `status` and `body`.
 fn fake_sd(status: u16, body: &str) -> common::Fake {
     common::Fake::start(vec![common::Reply::status(status, body)])
 }
 
-/// A session folder whose settings name this fake as the drawing server. The env and the settings file
-/// are process-wide, so one scenario runs at a time — the same lock shape `produce_upload_draw_wire` uses.
+/// Settings naming this fake as the drawing server; env and settings are process-wide, so one scenario at a time.
 struct Fixture {
     root: PathBuf,
     tree: naivepost::layout::Tree,
@@ -49,8 +41,6 @@ fn fixture(tag: &str, sd_url: &str) -> Fixture {
     unsafe {
         std::env::set_var("XDG_CONFIG_HOME", &config);
         std::env::set_var("XDG_DATA_HOME", &data);
-        // A stray SD_SERVER in the shell would outrank nothing here, but clearing it keeps the fake the
-        // only thing that can answer.
         std::env::set_var("SD_SERVER", "");
     }
     let paths = settings::from_environment().expect("settings folder");
@@ -65,8 +55,7 @@ fn fixture(tag: &str, sd_url: &str) -> Fixture {
     }
 }
 
-/// s12: the cancel really goes out — `POST /sdcpp/v1/jobs/<id>/cancel` — and its row lands in
-/// `requests.tsv` like every other draw row.
+/// s12: the cancel's row lands in `requests.tsv` like every other draw row.
 #[test]
 fn sec_02_services_1_the_four_servers_s12_a_cancel_posts_the_job_cancel_path() {
     let sd = fake_sd(200, r#"{"status":"cancelled"}"#);
@@ -91,7 +80,7 @@ fn sec_02_services_1_the_four_servers_s12_a_cancel_posts_the_job_cancel_path() {
     );
 }
 
-/// s12: a refusal is said, not swallowed — the sentence names the drawing server (§Failure-is-specific).
+/// s12: a refusal is said, not swallowed (§Failure-is-specific).
 #[test]
 fn sec_02_services_1_the_four_servers_s12_a_refused_cancel_names_the_drawing_server() {
     let sd = fake_sd(500, "{}");
@@ -110,8 +99,7 @@ fn sec_02_services_1_the_four_servers_s12_a_refused_cancel_names_the_drawing_ser
     assert_eq!(seen.path, "/sdcpp/v1/jobs/job-9/cancel");
 }
 
-/// s12: ⏹ during the one-per-second poll cancels the job before the stop is reported, exactly once, and
-/// the loop still returns the same stop sentence it always did.
+/// s12: the job is cancelled once, before the stop is reported, and the loop returns its usual stop sentence.
 #[test]
 fn sec_02_services_1_the_four_servers_s12_a_stop_during_the_poll_cancels_the_job() {
     let sd = fake_sd(200, r#"{"status":"queued","queue_position":3}"#);
@@ -136,8 +124,7 @@ fn sec_02_services_1_the_four_servers_s12_a_stop_during_the_poll_cancels_the_job
         "the loop's own stop sentence is unchanged: {stop}"
     );
 
-    // Whatever order the fake reports them in, exactly one poll and exactly one cancel went out, and no
-    // second ask followed the stop.
+    // Whatever order the fake reports them in: one poll, one cancel, no ask after the stop.
     let mut paths = vec![sd.next_seen()];
     paths.extend(sd.rest());
     let cancels: Vec<&common::Seen> = paths

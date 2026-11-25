@@ -1,12 +1,5 @@
-//! F5.3's other half over the WIRE: `thumbnail.stamp` (§F5.6 S6→S7) is only read and written if the drawn
-//! picture's bytes actually land, because the picture's stamp answers "were THESE images and THIS instruction
-//! already drawn", and a run that never wrote the picture could neither prove it nor print onto it.
-//!
-//! Nothing is scripted inside the library here: the drawing server is a loopback fake the settings file names
-//! (§02-services#1), and the requests it took are what the checks assert. The shape of its answers is the
-//! prototype's: sd.cpp returns the picture inside the job answer as `result.images[0].b64_json`
-//! (`go/sdcpp.go:137-150`, read at `sdGenerate` :222-230) — there is no separate picture URL in
-//! `spec/02-services.md` §1's four sd.cpp paths.
+//! F5.3's other half over the wire: `thumbnail.stamp` (§F5.6 S6→S7) is read and written only once the drawn
+//! picture's bytes land. The drawing server is a loopback fake named by the settings file (§02-services#1).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -19,13 +12,10 @@ use naivepost::settings::{self, Conf};
 
 use crate::common;
 
-/// The picture every scripted draw hands back. Any bytes will do for the walk — it writes them and the print
-/// leg reads them — but a PNG header keeps a bad decode visible rather than silent.
+/// Any bytes will do for the walk; a PNG header keeps a bad decode visible.
 const PNG_BYTES: &[u8] = &[
     0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, b'r', b'g', b'b',
 ];
-
-// ---- the fake sd.cpp -----------------------------------------------------------------------------
 
 struct Fixture {
     root: PathBuf,
@@ -39,8 +29,7 @@ impl Drop for Fixture {
     }
 }
 
-/// A scenario folder whose settings name this fake as the drawing server — the same seam a real settings edit
-/// uses, so the program's own submit/poll/save legs are the ones under test.
+/// A scenario folder whose settings name this fake as the drawing server.
 fn fixture(tag: &str, sd_url: &str) -> Fixture {
     let scenario = common::scenario_lock()
         .lock()
@@ -85,31 +74,23 @@ fn finished(id: &str, png: &[u8]) -> String {
     .to_string()
 }
 
-// ---- what the walk can ask for -------------------------------------------------------------------
-
-/// The legs the walk drives, every one of them the program's own HTTP leg against the fake, plus a print leg
-/// that records being asked. `stored_stamp` is whatever `thumbnail.stamp` holds when the walk starts, which is
-/// how S6's skip question is asked in the program too.
+/// The program's own HTTP legs against the fake plus a recording print leg; `stored_stamp` seeds S6's skip.
 struct Run {
-    /// The tree the walk wrote into — what each check reads its files back from.
     tree: Tree,
     calls: Vec<String>,
     outcome: up::Outcome,
 }
 
 fn walk_once(tree: &Tree, instruction: &str, images: &[String], own: bool) -> Run {
-    // Every leg is a `&'a dyn Fn` inside `Materials`, so nothing they touch may borrow the caller's arguments:
-    // the tree is owned here and the state the walk reads is built before the legs are.
+    // The legs are `&'a dyn Fn` in `Materials`, so they may not borrow the caller's arguments.
     let tree = tree.clone();
     let recorded = Arc::new(Mutex::new(Vec::<String>::new()));
-    // Each leg records into its own clone of the recorder, moved in with `move` so it outlives the borrow.
     let mark_draw = recorded.clone();
     let mark_poll = recorded.clone();
     let mark_picture = recorded.clone();
     let mark_print = recorded.clone();
     let mark_stamp = recorded.clone();
-    // A title AND one marked text: those are the two print passes S7 orders, so the walk has words of both
-    // kinds to lay down and the check sees `print` twice rather than a pass skipped for emptiness.
+    // A title and one marked text: S7's two print passes, so `print` runs twice.
     let publish = naivepost::project::Publish {
         prompt: instruction.to_string(),
         negative: "no words".to_string(),
@@ -195,9 +176,7 @@ fn walk_once(tree: &Tree, instruction: &str, images: &[String], own: bool) -> Ru
         stored_stamp: stored,
         write_stamp: &write_stamp,
         edited_by_hand: false,
-        // S3/S6: the media legs. This file asks the STAMP's question, not the crop's, so the legs stand for
-        // "a session with a real folder" without an ffmpeg: the row's entries arrive as URLs of their own
-        // bytes, and a chosen frame is written as the plain picture from whatever is on disk already.
+        // S3/S6 media legs without ffmpeg: the row's entries arrive as URLs of their own bytes.
         request_images: &|publish: &naivepost::project::Publish| {
             naivepost::produce_upload_media::Sent {
                 base: (!publish.frames.is_empty()).then(|| "data:image/png;base64,".to_string()),
@@ -216,8 +195,7 @@ fn walk_once(tree: &Tree, instruction: &str, images: &[String], own: bool) -> Ru
     };
     let outcome = up::walk(
         "THE BRIEF",
-        // The record the model's answers produced: a title is part of every check here, and `finish` refuses a
-        // run with none (S8 keeps the previous value, so a record with nothing to keep says so).
+        // `finish` refuses a run with no title (S8 keeps the previous one).
         &publish,
         &up::Answers {
             title: Some("a title".to_string()),
@@ -239,8 +217,7 @@ fn walk_once(tree: &Tree, instruction: &str, images: &[String], own: bool) -> Ru
     }
 }
 
-/// The picture's stamp as the page's own door reads it. Copied here rather than called from `src`'s private
-/// helpers: these checks need to READ what the program wrote, and the reading rule is one `fs::read_to_string`.
+/// Read the way the page's door reads it (`src`'s helper is private).
 fn read_picture_stamp(tree: &Tree) -> Option<String> {
     std::fs::read_to_string(tree.thumbnail_stamp())
         .ok()
@@ -256,8 +233,7 @@ fn write_picture_stamp(tree: &Tree, hash: &str) -> Result<(), String> {
     std::fs::write(&path, format!("{hash}\n")).map_err(|why| format!("{why}"))
 }
 
-/// The program's own write, reached through the same shape `ui::produce_languages::save_drawn` uses: bytes to
-/// the publish folder, creating it for a project that has never drawn.
+/// Same shape as `ui::produce_languages::save_drawn`: bytes to the publish folder, created if missing.
 fn save_plain(tree: &Tree, _job: &up::DrawnJob, png: &[u8]) -> Result<(), String> {
     let path = tree.thumbnail_plain_png();
     if let Some(dir) = path.parent() {
@@ -266,7 +242,6 @@ fn save_plain(tree: &Tree, _job: &up::DrawnJob, png: &[u8]) -> Result<(), String
     std::fs::write(&path, png).map_err(|why| format!("{why}"))
 }
 
-/// The stamp S6/S7 say this state's picture carries: the hash the walk compares and the hash it writes.
 fn expected_stamp(images: &[String], instruction: &str) -> String {
     hash_text(&up::thumbnail_stamp_text(
         images,
@@ -279,10 +254,6 @@ fn expected_stamp(images: &[String], instruction: &str) -> String {
 
 fn silent(_line: &str) {}
 
-// ---- the checks -----------------------------------------------------------------------------------
-
-/// §F5.3 / §F5.6 S6→S7: the drawn bytes land, the words print onto them, and the picture's stamp is written —
-/// every step over the real wire, asserted off the requests the fake took and the files the program wrote.
 #[test]
 fn f5_3_s15_the_drawn_picture_lands_and_its_stamp_is_written() {
     let sd = common::Fake::start(vec![submitted("job-9"), finished("job-9", PNG_BYTES)]);
@@ -310,7 +281,6 @@ fn f5_3_s15_the_drawn_picture_lands_and_its_stamp_is_written() {
         "the poll asks about the job it was given"
     );
 
-    // The bytes the job handed back are the plain picture, byte for byte.
     let plain = std::fs::read(run.tree.thumbnail_plain_png())
         .expect("the drawn picture landed where every re-print starts from");
     assert_eq!(
@@ -318,7 +288,6 @@ fn f5_3_s15_the_drawn_picture_lands_and_its_stamp_is_written() {
         "the file holds the server's bytes, not a re-encoding"
     );
 
-    // And the stamp now says what was drawn from.
     let stamp = read_picture_stamp(&run.tree).expect("thumbnail.stamp was written");
     assert_eq!(
         stamp,
@@ -326,8 +295,7 @@ fn f5_3_s15_the_drawn_picture_lands_and_its_stamp_is_written() {
         "the stamp names this draw"
     );
 
-    // The ORDER the spec draws: submit → poll → picture → the two print passes → stamp. Words go onto bytes
-    // that exist, and S7's order is texts first then title.
+    // S7's order: submit → poll → picture → texts → title → stamp.
     let order: Vec<&str> = run.calls.iter().map(String::as_str).collect();
     assert_eq!(
         order,
@@ -346,9 +314,7 @@ fn f5_3_s15_the_drawn_picture_lands_and_its_stamp_is_written() {
     );
 }
 
-/// §F5.6 S6's own skip: with the stamp on disk saying these images and this instruction were already drawn,
-/// a second walk asks the server NOTHING and writes nothing — which is only reachable because the first walk
-/// wrote both the picture and the stamp.
+/// §F5.6 S6: a second walk asks the server nothing, reachable only because the first wrote picture and stamp.
 #[test]
 fn f5_3_s16_the_picture_stamp_makes_the_second_walk_skip_the_draw() {
     let sd = common::Fake::start(vec![submitted("job-9"), finished("job-9", PNG_BYTES)]);
@@ -375,8 +341,7 @@ fn f5_3_s16_the_picture_stamp_makes_the_second_walk_skip_the_draw() {
         "and writes no new picture: {:?}",
         second.calls
     );
-    // What it does instead is reprint onto the picture that already stands — the plain file is kept, the words
-    // are laid again, and the stamp it writes says the same thing it said before.
+    // Instead it reprints onto the standing picture and writes the same stamp.
     assert_eq!(
         second.calls,
         vec!["print", "print", "stamp"],
@@ -388,15 +353,12 @@ fn f5_3_s16_the_picture_stamp_makes_the_second_walk_skip_the_draw() {
             .is_none(),
         "the drawing server was dialled when nothing should have been"
     );
-    // The stamp still holds the first walk's answer, unread and unwritten by the second.
     assert_eq!(
         read_picture_stamp(&scene.tree).unwrap(),
         expected_stamp(&images, "brighten the room")
     );
 }
 
-/// The stamp is a claim about THESE images and THIS instruction: change the instruction and the stamp no
-/// longer matches, so the walk draws again and replaces the stamp with the new claim.
 #[test]
 fn f5_3_s17_a_stamp_that_no_longer_matches_draws_again() {
     let sd = common::Fake::start(vec![
@@ -441,8 +403,7 @@ fn f5_3_s17_a_stamp_that_no_longer_matches_draws_again() {
     );
 }
 
-/// The decode is the wire's, not a test's: a base64 blob wrapped at 76 columns — what a proxy in front of
-/// sd.cpp answers with — has to decode to the same picture as one that is not.
+/// A proxy in front of sd.cpp may wrap base64 at 76 columns.
 #[test]
 fn f5_3_s15_a_wrapped_base64_blob_decodes_to_the_same_picture() {
     let wrapped = naivepost::checks::base64(PNG_BYTES)
@@ -468,8 +429,6 @@ fn f5_3_s15_a_wrapped_base64_blob_decodes_to_the_same_picture() {
     );
 }
 
-/// A job that answers `done` with no image is said, not silently skipped: the alternative is a print leg
-/// refusing for a reason one file and one step away from the truth.
 #[test]
 fn f5_3_s15_a_finished_job_with_no_picture_is_named() {
     let sd = common::Fake::start(vec![
@@ -505,8 +464,7 @@ fn f5_3_s15_a_finished_job_with_no_picture_is_named() {
     silent("");
 }
 
-/// The endpoint is read from the settings file per request (§02-services#1), so the fake this file points at
-/// is the one the program dialled — the seam, proved from the wire side.
+/// The endpoint is read from the settings file per request (§02-services#1).
 #[test]
 fn f5_3_s15_the_settings_file_names_the_server_the_program_dials() {
     let sd = common::Fake::start(vec![submitted("job-12"), finished("job-12", PNG_BYTES)]);
@@ -520,7 +478,6 @@ fn f5_3_s15_the_settings_file_names_the_server_the_program_dials() {
     );
     let (_conf, endpoint) = endpoint_of(&conf);
     assert_eq!(endpoint.url, sd.url());
-    // And the submit leg, pointed there, takes the job id out of the reply it gets back.
     let job = draw::submit(&scene.tree, &serde_json::json!({ "prompt": "x" }))
         .expect("the fake answered");
     assert_eq!(job.id, "job-12");
@@ -528,14 +485,12 @@ fn f5_3_s15_the_settings_file_names_the_server_the_program_dials() {
     assert!(state.done && state.png == PNG_BYTES, "{state:?}");
 }
 
-/// The same resolution the draw module uses, called here so a check can say WHICH address got dialled.
+/// The draw module's own resolution, so a check can say which address got dialled.
 fn endpoint_of(conf: &Conf) -> (Conf, naivepost::services::Endpoint) {
     let endpoint = naivepost::services::image_endpoint(conf, |key| std::env::var(key).ok());
     (conf.clone(), endpoint)
 }
 
-/// The publish folder is the picture's home; asserting it once here keeps a path change visible in a wire test
-/// as well as in the file-layout checks.
 #[test]
 fn f5_3_s15_the_picture_and_its_stamp_sit_beside_the_upload_text() {
     let root = std::env::temp_dir().join(format!("np-f53pic-layout-{}", std::process::id()));

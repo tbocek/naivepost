@@ -1,16 +1,5 @@
-//! §06-effects#4-render (`how each effect becomes ffmpeg`) — the render's OWN half: does an effect record reach
-//! the filter graph and the encode command, through the doors the render itself uses.
-//!
-//! `tests/suite/render_effect_filters.rs` pins what each single builder in [`naivepost::render_fx`] answers. That is not
-//! this item: a builder nothing calls renders nothing, and for a while every one of them was uncalled while the
-//! encode chain carried a placeholder per volume cue. Every assertion here therefore goes through
-//! [`naivepost::produce_render::video_chain`] / the encode's own `-filter_complex` (`common::audio_graph`) /
-//! [`naivepost::produce_exec::plan`] — the same three doors a run walks — and never at a builder directly.
-//!
-//! The last test is the real-tool leg: it points Settings' ffmpeg box at a stub script (the seam
-//! `tests/suite/audio_task_dial.rs` uses) and checks that the filters leave the program in the argv the configured tool
-//! actually receives. No ffmpeg is installed in this container and several tests pin that absence; the stub is the
-//! intended door, not a substitute for one.
+//! §06-effects#4-render: an effect record reaches the filter graph and the encode command through the render's
+//! own doors (`video_chain`, the encode's `-filter_complex`, `produce_exec::plan`) and a stubbed configured ffmpeg.
 
 use std::path::{Path, PathBuf};
 
@@ -24,7 +13,7 @@ use naivepost::project::{Produce, Publish};
 
 const ITEM: &str = "sec_06_effects_4_render_how_each_effect_becomes_ffmpeg";
 
-/// A clip as the planner leaves it: 30 s of footage at the given rate, framed at HD unless a test says otherwise.
+/// 30 s of footage at `rate`, framed at HD.
 fn clip(no: usize, rate: f64, on_screen: f64) -> Clip {
     Clip {
         no,
@@ -63,8 +52,7 @@ fn stop(t: f64, dur: f64) -> Fx {
 }
 
 fn zoom(t: f64, dur: f64, cx: f64, cy: f64, hf: f64) -> Fx {
-    // Hard edges (no glide): with a fade the camera is still walking at every sampled breakpoint, and §4's
-    // static-vs-moving question would be about the glide rather than about where the zoom was framed.
+    // Hard edges: with a fade the camera is still walking at every sampled breakpoint.
     Fx {
         kind: "zoom".into(),
         t,
@@ -76,8 +64,7 @@ fn zoom(t: f64, dur: f64, cx: f64, cy: f64, hf: f64) -> Fx {
     }
 }
 
-/// The same zoom gliding in and back out — §4's moving case, whose breakpoints are what the sampling exists for.
-/// Not `stay`: a camera that returns to the wide frame is exactly the journey `zoompan` draws.
+/// The same zoom gliding in and back out: §4's moving case (not `stay`, so it returns to the wide frame).
 fn gliding(mut effect: Fx) -> Fx {
     effect.stay = false;
     effect.trans = 0.5;
@@ -121,10 +108,6 @@ fn volume(t: f64, dur: f64, gain: f64) -> Fx {
     }
 }
 
-// --- S1: speed -----------------------------------------------------------------------------------------------
-
-/// §4 (`clips split at rate boundaries, the middle carries the rate (setpts=PTS/rate)`): the step lands in the
-/// VIDEO chain the encoder is handed, which is where a re-timed picture has to appear.
 #[test]
 fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_a_re_timed_clip_carries_setpts() {
     let fast = render::video_chain(&clip(1, 2.0, 15.0), &Produce::default(), None).join(",");
@@ -137,7 +120,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_a_re_timed_clip_car
         !plain.contains("setpts"),
         "1× needs no clock filter: {plain}"
     );
-    // The sound follows the picture by tempo, reached by chaining what one instance refuses.
+    // The sound follows by tempo, chaining atempo past what one instance accepts.
     let sound = common::audio_graph(&clip(1, 4.0, 7.5), &Produce::default());
     assert_eq!(
         sound.match_indices("atempo=2").count(),
@@ -146,8 +129,6 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_a_re_timed_clip_car
     );
 }
 
-/// §4 (`asetrate when pitched`, `a mute expression when silent`): the spelling stored on the speed effect is the
-/// only thing that decides which sound filter the clip gets.
 #[test]
 fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_the_sound_answer_follows_the_stored_spelling(
 ) {
@@ -175,7 +156,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_the_sound_answer_fo
         "silence is a window, so the rest of the clip still hears itself: {sound}"
     );
 
-    // `""` is nobody's answer but the default: tempo held, which is the atempo chain and nothing else.
+    // `""` is the default: tempo held, the atempo chain and nothing else.
     let mut plain = clip(1, 2.0, 15.0);
     plain.fx = vec![speed(0.0, 15.0, 2.0, "")];
     let sound = common::audio_graph(&plain, &Produce::default());
@@ -185,9 +166,6 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_the_sound_answer_fo
     );
 }
 
-/// §4 (`or a planned 1× read head with 0.15 s dips at run ends for own/scene`): the sound that stayed at 1× while
-/// the picture ran ahead reaches the graph as TWO fades at the run's ends — not the single seam dip the render used
-/// to emit unconditionally, and not a placeholder naming a plan.
 #[test]
 fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_an_own_clock_run_gets_two_real_dips() {
     let dip = naivepost::fx_lane::SOUND_DIP_SECONDS;
@@ -197,8 +175,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_an_own_clock_run_ge
     own.fx = vec![speed(0.0, 10.0, 2.0, "own")];
     own.read_head = Some((0.0, 20.0)); // §8: the plan decides the run, not the filter builder
     let sound = common::audio_graph(&own, &Produce::default());
-    // §8 (`the dip half on each side of the join`): each fade is HALF the lane's dip,
-    // one at each end of the run, so the join loses 0.15 s in all and not 0.3 s.
+    // §8: each fade is half the lane's dip, so the join loses 0.15 s in all, not 0.3 s.
     assert!(
         sound.contains(&format!("afade=t=in:st=0:d={half}")),
         "the head fades in: {sound}"
@@ -213,14 +190,11 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s1_an_own_clock_run_ge
         2,
         "the read head's own pair and nothing else: {sound}"
     );
-    // A clip nobody re-timed has no seam where its sound rejoins the picture, so it has no dip (the prototype's
-    // `audDipChain` answers nothing there). The first rewrite gave it `afade=t=out:st=0`, a fade OUT from its
-    // first second, and the clip came out silent after 0.15 s.
+    // A clip nobody re-timed has no seam where its sound rejoins the picture, so no dip.
     let plain = common::audio_graph(&clip(1, 1.0, 30.0), &Produce::default());
     assert_eq!(plain.matches("afade=").count(), 0, "{plain}");
 }
 
-/// The filters a clip's overlays run through, and where each lands.
 fn overlays_of(c: &render::Clip) -> String {
     naivepost::produce_fx_chain::for_clip(c, &c.fx, c.src, &common::temp_root("overlays"))
         .overlays
@@ -230,10 +204,6 @@ fn overlays_of(c: &render::Clip) -> String {
         .join(",")
 }
 
-// --- S2: the stop ---------------------------------------------------------------------------------------------
-
-/// §4 (`a still of the frame at t (scene's own camera) overlaid with alpha fades for the frozen spans; footage
-/// runs on at 1×`): the freeze arrives as a full-frame overlay over a picture that kept its own clock.
 #[test]
 fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s2_a_stop_overlays_a_faded_still_and_keeps_the_clock(
 ) {
@@ -274,19 +244,11 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s2_a_stop_overlays_a_f
     );
 }
 
-// --- S3: the camera -------------------------------------------------------------------------------------------
-
-/// §4 (`static → crop + scale`): a camera parked on a region crops to it and scales back up, and never touches
-/// `zoompan`, which would resample every frame for a picture that does not move.
-/// The camera walk one clip sees, through the door the render itself uses: `produce_fx_chain` samples the zooms,
-/// caps them and asks `render_fx` for the chain. A parked rectangle is TWO filters and no grid; a gliding one runs
-/// `zoompan`, because the camera is between places at every second of its fades.
 #[test]
 fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s3_a_parked_camera_is_a_crop_and_scale_pair(
 ) {
     let mut c = clip(1, 1.0, 30.0);
-    // Two zooms, each holding its own rectangle until the next takes over (§A.1's `stay`): the camera sits on the
-    // first box the whole time between them, so nothing moves and there is nothing to sample.
+    // Two parked zooms (§A.1's `stay`): the camera never moves, so there is nothing to sample.
     c.fx = vec![
         Fx {
             kind: "zoom".into(),
@@ -324,8 +286,6 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s3_a_parked_camera_is_
     );
 }
 
-/// §4 (`moving → pad black as needed, crop to the union box, zoompan with piecewise-linear expressions at fixed fps
-/// (default 30)`): a gliding camera gets the grid, the expression and the padding only where it looks off the edge.
 #[test]
 fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s3_a_moving_camera_runs_zoompan_on_the_grid(
 ) {
@@ -354,10 +314,6 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s3_a_moving_camera_run
     );
 }
 
-// --- S4: words and drawings ------------------------------------------------------------------------------------
-
-/// §4 (`composited after the camera and burned subtitles, each from a looped input (title: generated transparent
-/// frame-sized SVG, black round-joined stroke then white fill …), with alpha fades and an enable window`).
 #[test]
 fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s4_a_title_is_written_as_a_box_sized_svg_and_looped(
 ) {
@@ -371,9 +327,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s4_a_title_is_written_
     std::fs::write(path, svg).expect("the sheet is written before ffmpeg is asked for it");
     let read_back = std::fs::read_to_string(path).expect("and it is really there");
     assert!(read_back.starts_with("<svg"), "{read_back}");
-    // Sized to its box: the sheet is as big as the box it will be laid over, and its letters are fitted to THAT box
-    // (`fx_text::fit` in `render_fx::title_svg`) — the box inside the frame is smaller, which is what §1's lower third
-    // is.
+    // The sheet is the box's size and its letters fit that box, smaller than the frame (§1's lower third).
     let (w, h) = {
         let (x, y, w, h) = naivepost::produce_fx_chain::box_px(&c.fx[0], c.frame);
         let _ = (x, y); // the position is checked where it lands in the chain, below
@@ -407,7 +361,6 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s4_a_title_is_written_
         read_back.contains(">results</text>"),
         "the words themselves: {read_back}"
     );
-    // In the graph: a looped input, two alpha fades, an enable window, and AFTER the burned cues.
     let video = overlays_of(&c);
     assert_eq!(
         video.matches("alpha=1").count(),
@@ -432,8 +385,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s4_a_title_is_written_
     );
 }
 
-/// §4 (`svg effect: the user's file scaled into its box`): their document, our box. A drawing whose file went away
-/// costs the decoration and its own log line, not the clip.
+/// A drawing whose file went away costs the decoration and its own log line, not the clip.
 #[test]
 fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s4_a_drawing_is_scaled_into_its_box() {
     let mut c = clip(1, 1.0, 30.0);
@@ -471,10 +423,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s4_a_drawing_is_scaled
     );
 }
 
-// --- S5: volume -------------------------------------------------------------------------------------------------
-
-/// §4 (`one volume=<expr>:eval=frame per cue, in turn, before the narration`): the placeholder
-/// the render used to emit per counted cue is gone, and what replaces it multiplies where two cues overlap.
+/// Where two cues overlap their gains multiply.
 #[test]
 fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s5_one_volume_filter_per_cue_in_turn() {
     let mut c = clip(1, 1.0, 30.0);
@@ -525,9 +474,6 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s5_one_volume_filter_p
     );
 }
 
-// --- S6: the label ----------------------------------------------------------------------------------------------
-
-/// §4 (`Label: nothing`): a label marks a moment for the narration brief and contributes no filter to any clip.
 #[test]
 fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s6_a_label_renders_nothing_at_all() {
     let bare = clip(2, 1.0, 30.0);
@@ -555,10 +501,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s6_a_label_renders_not
     );
 }
 
-// --- S7: the frame box ------------------------------------------------------------------------------------------
-
-/// §4 (`Frame box for every clip: no aspect → the footage's own; with an aspect the resolution tier names the short
-/// side (1080p on 9:16 = 1080×1920), even sides`).
+/// §4: no aspect → the footage's own box; with one, the tier names the short side (1080p on 9:16 = 1080×1920).
 #[test]
 fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s7_the_frame_box_names_the_tier_by_its_short_side(
 ) {
@@ -579,7 +522,6 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s7_the_frame_box_names
         (0, 0),
         "every side even, for 4:2:0: {wide:?}"
     );
-    // And the box reaches the encoder: the chain scales and pads to exactly it.
     let mut c = clip(1, 1.0, 30.0);
     c.frame = tall;
     let video = render::video_chain(&c, &Produce::default(), None).join(",");
@@ -587,12 +529,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s7_the_frame_box_names
     assert!(video.contains("pad=1080:1920"), "{video}");
 }
 
-// --- the wire: the filters reach the ffmpeg the settings name ----------------------------------------------------
-
-/// The item's last word: none of the above matters if the strings stay inside the process. This drives a whole run
-/// plan through `produce_exec::plan` and hands every clip's argv to the ffmpeg path Settings holds — a stub script
-/// that logs its argv — then reads that log. The filters are proven to LEAVE the program, through the same
-/// resolution a real render uses.
+/// A whole plan's argv handed to the ffmpeg path Settings holds: a stub that logs it.
 #[test]
 fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s8_the_filters_reach_the_configured_ffmpeg(
 ) {
@@ -621,8 +558,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s8_the_filters_reach_t
         ..Default::default()
     };
     let plan = planned_with_stub(&tree, cut);
-    // A speed split cuts the segment list (§4's first bullet), so the count is read back rather than assumed: what
-    // matters is that SOME clip carries all of this and its argv reaches the tool.
+    // A speed split cuts the segment list (§4), so the count is read back rather than assumed.
     assert!(
         !plan.encodes.is_empty(),
         "a render with one segment encodes at least one clip"
@@ -632,7 +568,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s8_the_filters_reach_t
         .iter()
         .flat_map(|e| e.command.argv.iter().cloned())
         .collect();
-    // Run the configured tool on the argv the plan built. The stub writes its output file and logs every argument.
+    // The stub writes its output file and logs every argument.
     let status = std::process::Command::new(&stub)
         .args(argv.iter().skip(1))
         .status()
@@ -643,7 +579,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s8_the_filters_reach_t
     );
     let seen = std::fs::read_to_string(&log).expect("the stub logged its argv");
     for needle in [
-        // The gliding zoom on the render's 30-a-second grid is a `perspective` warp (2026-11-20; `zoompan` shook).
+        // The gliding zoom on the 30-a-second grid is a `perspective` warp.
         "perspective=",
         "loop=loop=-1",
         "alpha=1",
@@ -673,10 +609,7 @@ fn sec_06_effects_4_render_how_each_effect_becomes_ffmpeg_s8_the_filters_reach_t
     );
 }
 
-// --- scaffolding -----------------------------------------------------------------------------------------------
-
-/// Plan a run whose clips carry `fx`. Everything else about the run is the boring default: no narration,
-/// one footage source that always resolves.
+/// Plan a run whose cut carries `fx`: no narration, one footage source that always resolves.
 fn planned_at(tree: &Tree, cut: Cut) -> exec::Plan {
     let run = crate::common::produce_run(
         Some(cut.clone()),
@@ -687,13 +620,11 @@ fn planned_at(tree: &Tree, cut: Cut) -> exec::Plan {
         Some(Publish::default()),
         "1".to_string(),
     );
-    // The effects travel on the CUT's own list (`cut.fx`), which is where §A puts them, and reach each clip through
-    // `Materials::fx_for` — the door the planner already asks every segment through.
+    // The effects travel on the cut's own list and reach each clip through `Materials::fx_for` (§A).
     exec::plan(&run, tree, &materials_with(cut.fx.clone()))
 }
 
-/// As [`planned`], but with Settings' ffmpeg box pointed at the stub so the plan's commands can be run for real.
-/// As [`planned_at`], for the test that runs the plan's commands through the stubbed ffmpeg tool.
+/// As [`planned_at`], with Settings' ffmpeg box pointed at the stub.
 fn planned_with_stub(tree: &Tree, cut: Cut) -> exec::Plan {
     planned_at(tree, cut)
 }
@@ -701,14 +632,11 @@ fn planned_with_stub(tree: &Tree, cut: Cut) -> exec::Plan {
 type Translate =
     dyn Fn(&str, &[usize]) -> Result<std::collections::BTreeMap<usize, String>, String>;
 
-/// The materials answering `fx_for` with `fx` for every segment. The closures and the list they read are leaked to
-/// the heap: a per-test local cannot outlive the borrow `Materials` holds, and this is scratch that dies with the
-/// test binary.
+/// `fx_for` answers `fx` for every segment, leaked so it outlives the borrow `Materials` holds.
 fn materials_with<'a>(fx: Vec<Fx>) -> exec::Materials<'a> {
     let boxed: &'a Vec<Fx> = Box::leak(Box::new(fx));
     let fx_for: &'a dyn Fn(&Seg) -> Vec<Fx> = Box::leak(Box::new(move |_seg: &Seg| boxed.clone()));
-    // Named `fn`s rather than closures: a closure leaking into a `for<'a>` function pointer needs the lifetime
-    // inference that only an item-level signature gets.
+    // Named `fn`s, not closures: a `for<'a>` function pointer needs an item-level signature.
     fn always_exists(_: &str) -> bool {
         true
     }
@@ -770,9 +698,7 @@ fn common_project() -> naivepost::project::Project {
     }
 }
 
-/// Point Settings' ffmpeg box at a stub script and hand back `(stub, argv log)` — the seam
-/// `tests/suite/audio_task_dial.rs` uses: this container has no ffmpeg, and several tests pin that absence, so a door
-/// that spawns the configured tool is provable only through the tool path Settings itself resolves.
+/// Point Settings' ffmpeg box at a stub script and hand back `(stub, argv log)`; this container has no ffmpeg.
 fn ffmpeg_stub(root: &Path) -> (PathBuf, PathBuf) {
     let bin = root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();

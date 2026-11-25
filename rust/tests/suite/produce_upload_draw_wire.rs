@@ -1,7 +1,5 @@
-//! F5.6 S6 over the WIRE: `naivepost::produce_upload_draw` dialling a local fake sd.cpp, the same seam a
-//! real settings edit uses — `sd_server` in the settings file names the address (§02-services#1), and no
-//! answer is scripted inside the library. The two job kinds are asserted off the requests the server took:
-//! submit goes to `/sdcpp/v1/img_gen`, each poll to `/sdcpp/v1/jobs/<id>`, one ask per second.
+//! F5.6 S6 over the wire: `produce_upload_draw` dialling a fake sd.cpp named by `sd_server` in the settings
+//! (§02-services#1); submit goes to `/sdcpp/v1/img_gen`, each poll to `/sdcpp/v1/jobs/<id>`.
 
 use std::path::PathBuf;
 
@@ -23,7 +21,6 @@ impl Drop for Fixture {
     }
 }
 
-/// A scenario folder whose settings name this fake as the drawing server.
 fn fixture(tag: &str, sd_url: &str) -> Fixture {
     let scenario = common::scenario_lock()
         .lock()
@@ -38,8 +35,7 @@ fn fixture(tag: &str, sd_url: &str) -> Fixture {
     unsafe {
         std::env::set_var("XDG_CONFIG_HOME", &config);
         std::env::set_var("XDG_DATA_HOME", &data);
-        // An exported SD_SERVER would outrank nothing here, but clearing it keeps a stray dev value from
-        // answering instead of the fake this check built.
+        // Clear a stray exported SD_SERVER so only the fake answers.
         std::env::set_var("SD_SERVER", "");
     }
     let paths = settings::from_environment().expect("settings folder");
@@ -54,8 +50,7 @@ fn fixture(tag: &str, sd_url: &str) -> Fixture {
     }
 }
 
-/// §F5.6 S6 over the wire: the submit leg dials `/sdcpp/v1/img_gen` with the body the walk built, and the
-/// job id comes out of the reply — the only handle the two job kinds have.
+/// The job id in the reply is the only handle the two job kinds have.
 #[test]
 fn f5_6_s6_the_submit_leg_dials_img_gen_and_reads_the_job_id() {
     let sd = common::Fake::start(vec![serde_json::json!({ "id": "job-77" }).to_string()]);
@@ -88,8 +83,7 @@ fn f5_6_s6_the_submit_leg_dials_img_gen_and_reads_the_job_id() {
     );
 }
 
-/// The poll leg reports the status word AND the queue position, once per second until the job is done; the
-/// lines are §F5.6's `drawing (<status>)` / `drawing (<status>, N ahead in the queue)`.
+/// The lines are §F5.6's `drawing (<status>)` / `drawing (<status>, N ahead in the queue)`.
 #[test]
 fn f5_6_s6_the_poll_leg_reports_status_and_queue() {
     let sd = common::Fake::start(vec![
@@ -120,7 +114,6 @@ fn f5_6_s6_the_poll_leg_reports_status_and_queue() {
     );
     assert_eq!(lines[1], "drawing (drawing)", "{}", lines[1]);
     assert_eq!(lines[2], "drawing (done)", "{}", lines[2]);
-    // Every poll went to the JOB's own path, and the cadence is one ask per second (§F5.6).
     for _ in 0..3 {
         let seen = sd.next_seen();
         assert_eq!(
@@ -129,8 +122,7 @@ fn f5_6_s6_the_poll_leg_reports_status_and_queue() {
         );
     }
     let elapsed = started.elapsed();
-    // The first ask goes out at once and the next two wait a second each: three asks cannot finish inside
-    // two seconds when the cadence is one per second (§F5.6). Measured, not assumed.
+    // Three asks cannot finish inside two seconds at one per second (§F5.6).
     assert!(
         elapsed >= std::time::Duration::from_millis(1900),
         "three asks at one per second take about two seconds: {elapsed:?}"
@@ -142,8 +134,7 @@ fn f5_6_s6_the_poll_leg_reports_status_and_queue() {
     );
 }
 
-/// The poll asks every second but logs a line only when the answer changed: a minute of "running" is one line,
-/// not sixty. First rewrite: one line per ask.
+/// A minute of "running" is one line, not sixty.
 #[test]
 fn f5_6_s6_the_poll_leg_says_a_status_once_while_it_stands() {
     let sd = common::Fake::start(vec![
@@ -171,19 +162,17 @@ fn f5_6_s6_the_poll_leg_says_a_status_once_while_it_stands() {
     );
 }
 
-/// A drawing server that is not there fails by NAME, and the text published before the draw stays on disk
-/// (S5: a failed draw keeps the thinking rather than losing an LLM call to a GPU's bad night).
+/// S5: a failed draw keeps the published text rather than losing an LLM call.
 #[test]
 fn f5_6_s6_a_down_image_server_keeps_the_published_text() {
     let live = common::Fake::start(Vec::<String>::new());
     let scene = fixture("down", &live.url());
-    // Point the settings at a port nothing listens on — the same edit a user makes in the dialog.
     let dead = { "http://127.0.0.1:1".to_string() };
     let paths = settings::from_environment().expect("settings folder");
     let mut conf = settings::read(&paths).expect("settings read back");
     conf.sd_server = dead.clone();
     settings::save(&paths, &conf).expect("address moved");
-    // Publish first, exactly as the walk does (S5), then fail the draw.
+    // Publish first, as the walk does (S5), then fail the draw.
     let record = naivepost::project::Publish {
         prompt: "brighten it".to_string(),
         thumb_title: "A win nobody expected".to_string(),

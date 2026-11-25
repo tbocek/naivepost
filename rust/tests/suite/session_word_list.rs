@@ -1,6 +1,5 @@
-//! F1.13 The session's word list (spec/04-prepare.md) — the one list retakes, joins, `final.txt` and
-//! subtitles read. Tested on [`naivepost::word_list`]: gluing, the stray rule, both dressings, and the
-//! join pass matching its answer back against these tokens. Times never change; only the written form.
+//! F1.13 The session's word list (spec/04-prepare.md): gluing, the stray rule, both dressings and the ▶ entry
+//! point. Times never change; only the written form.
 
 use crate::common::params;
 use naivepost::tools::mm_ss;
@@ -16,7 +15,6 @@ fn token(word: &str, start: f64, end: f64) -> Token {
     }
 }
 
-/// A word already glued, for the rules that take the list rather than the tokens.
 fn word(source: &str, match_word: &str, start: f64, end: f64) -> Word {
     Word {
         source: source.into(),
@@ -46,8 +44,7 @@ fn envelope(buckets: &[(f64, f64, i32)]) -> impl Fn(&str, f64, f64) -> Option<i3
     }
 }
 
-/// F1.13 S2 with F2.14 S2a's late first word: a recording's first word stamped inside a voice already speaking starts
-/// where that voice does, said once. 11-scaling 09-44-30's shape: the voice from 0.28, the stamp at 1.26.
+/// F1.13 S2 with F2.14 S2a: a first word stamped inside a voice already speaking starts where that voice does.
 #[test]
 fn f1_13_s2_a_first_word_stamped_after_its_voice_started_starts_with_it() {
     let mut list = glued_from(&[
@@ -73,11 +70,9 @@ fn f1_13_s2_a_first_word_stamped_after_its_voice_started_starts_with_it() {
     );
 }
 
-// --- S1: tokens become words -----------------------------------------------------------------------
-
 #[test]
 fn f1_13_s1_tokens_are_glued_into_words_on_the_session_clock() {
-    // F1.13: a leading space anywhere means piece tokens, so the spaces say where a word starts.
+    // A leading space anywhere means piece tokens: the spaces say where a word starts.
     let list = glued_from(&[
         (" wa", 0.0, 0.2),
         ("lle", 0.2, 0.4),
@@ -86,27 +81,22 @@ fn f1_13_s1_tokens_are_glued_into_words_on_the_session_clock() {
     ]);
     assert_eq!(list.len(), 2);
     assert_eq!(list[0].written, "walle");
-    // The leading space starts the next word and is not part of it; the pieces after it join on.
     assert_eq!(list[1].written, "thi");
     assert_eq!(list[1].match_word, "thi");
 
-    // A token of nothing but space is where a word begins, even mid-piece — drop it without remembering
-    // and the next piece welds onto the word before.
+    // A space-only token starts a word even mid-piece; forgetting it would weld the next piece on.
     let spaced = glued_from(&[("hal", 0.0, 0.2), (" ", 0.21, 0.22), ("lo", 0.3, 0.4)]);
     assert_eq!(words::written(&spaced), vec!["hal", "lo"]);
-    // A glued word spans its first piece's start to its last piece's end.
     assert_eq!((list[0].start, list[0].end), (0.0, 0.4));
-    // No leading space anywhere: whole words, taken as they stand.
     let whole = glued_from(&[("Welcome", 0.0, 0.3), ("back", 0.35, 0.6)]);
     assert_eq!(whole.len(), 2);
     assert_eq!(words::written(&whole), vec!["Welcome", "back"]);
 
-    // match_word is the bare lowercase form every pass matches against; written keeps the token's text.
+    // match_word is the bare form every pass matches; written keeps the token's text.
     assert_eq!(whole[0].match_word, "welcome");
     assert_eq!(whole[0].written, "Welcome");
 
-    // Punctuation is text and not sound: it rides the word before WITHOUT moving that word's end — a
-    // comma's stamp lands in the silence after the sentence.
+    // Punctuation rides the word before without moving its end (a comma's stamp lands in the silence after).
     let punct = glued_from(&[("hello", 0.0, 0.4), (",", 0.45, 0.46), ("there", 1.0, 1.3)]);
     assert_eq!(punct.len(), 2);
     assert_eq!(punct[0].written, "hello,");
@@ -116,7 +106,6 @@ fn f1_13_s1_tokens_are_glued_into_words_on_the_session_clock() {
     );
     assert_eq!(punct[1].match_word, "there");
 
-    // A full stop on a glued word too, and a piece-word's match form follows the same rule.
     let pieces = glued_from(&[
         ("hel", 0.0, 0.2),
         ("lo", 0.2, 0.3),
@@ -128,16 +117,12 @@ fn f1_13_s1_tokens_are_glued_into_words_on_the_session_clock() {
     assert_eq!(pieces[0].match_word, "hello");
     assert_eq!(pieces[0].end, 0.3);
 
-    // Punctuation with no word before it belongs to no sound and is dropped.
     let leading = glued_from(&[("-", 0.0, 0.1), ("start", 0.2, 0.4)]);
     assert_eq!(words::written(&leading), vec!["start"]);
 
-    // bare() is the whole rule: punctuation-only is empty, case and marks go.
     assert_eq!(words::bare("RSA-260"), "rsa260");
     assert_eq!(words::bare("  …  "), "");
 }
-
-// --- S2: a word on almost no sound ------------------------------------------------------------------
 
 #[test]
 fn f1_13_s2_a_word_on_almost_no_sound_is_timed_at_the_end_of_the_word_before() {
@@ -145,17 +130,14 @@ fn f1_13_s2_a_word_on_almost_no_sound_is_timed_at_the_end_of_the_word_before() {
     assert_eq!(words::STRAY_RATIO, 10);
     assert_eq!(words::STRAY_GAP_SECONDS, 1.0);
 
-    // The ETH lecture: "Geld." matched to a breath 3.4 s after "viel", its loudest moment a tenth of what
-    // that recording's words reach.
+    // "Geld." matched to a breath 3.4 s after "viel", peaking at a tenth of the recording's words.
     let mut list = glued_from(&[
         ("Und", 10.0, 10.2),
         ("viel", 10.3, 10.6),
         ("Geld.", 14.0, 14.1),
         ("hier", 20.0, 20.3),
     ]);
-    // The median is over every word of this recording: peaks 120, 120, 10 and 130 put the middle at 120,
-    // and "Geld." peaks at a tenth of that.
-    // The sound starts with the first word: a voice already speaking before it would move it (F2.14 S2a).
+    // The median over this recording's peaks (120, 120, 10, 130) is 120.
     let loud = envelope(&[(10.0, 13.9, 120), (13.9, 14.2, 10), (19.5, 21.0, 130)]);
     let logs = words::retimed(&mut list, loud);
 
@@ -164,7 +146,6 @@ fn f1_13_s2_a_word_on_almost_no_sound_is_timed_at_the_end_of_the_word_before() {
         geld.stray,
         "the quiet word well after its neighbour is the stray"
     );
-    // Timed at the end of the word before: start == end == that end.
     assert_eq!((geld.start, geld.end), (10.6, 10.6));
     assert_eq!(geld.match_word, "geld", "matching never changes");
     assert_eq!(
@@ -172,7 +153,6 @@ fn f1_13_s2_a_word_on_almost_no_sound_is_timed_at_the_end_of_the_word_before() {
         "only the time moved, not the spelling"
     );
 
-    // The one line the spec asks for, quoted exactly.
     let want = format!(
         ">>> words: \u{201c}Geld.\u{201d} was placed on almost no sound, well after the word before it \
          -- timed at the end of that word instead ({})",
@@ -184,18 +164,17 @@ fn f1_13_s2_a_word_on_almost_no_sound_is_timed_at_the_end_of_the_word_before() {
         "one line per retimed word, and (m:ss) off the new time"
     );
 
-    // A soft word immediately after another is ordinary speech: same quiet, gap under 1 s.
+    // Gap under 1 s: ordinary speech.
     let mut together = glued_from(&[("a", 0.0, 0.2), ("b", 0.25, 0.4)]);
     assert!(words::retimed(&mut together, envelope(&[(0.0, 1.0, 100), (0.2, 0.5, 8)])).is_empty());
     assert!(!together[1].stray);
     assert_eq!((together[1].start, together[1].end), (0.25, 0.4));
 
-    // A loud word after a long gap is just a word after a pause.
     let mut after_pause = glued_from(&[("a", 0.0, 0.2), ("b", 5.0, 5.2)]);
     assert!(words::retimed(&mut after_pause, envelope(&[(0.0, 6.0, 100)])).is_empty());
     assert!(!after_pause[1].stray);
 
-    // Exactly at the ratio is not under it: peak * STRAY_RATIO >= median leaves the word alone.
+    // Exactly at the ratio is not under it.
     let mut at_ratio = glued_from(&[("a", 0.0, 0.2), ("b", 5.0, 5.2)]);
     let peaks = envelope(&[(0.0, 1.0, 100), (4.9, 6.0, 10)]);
     assert!(
@@ -204,13 +183,11 @@ fn f1_13_s2_a_word_on_almost_no_sound_is_timed_at_the_end_of_the_word_before() {
     );
     assert!(!at_ratio[1].stray);
 
-    // No envelope for this recording: nothing can be called a stray, and nothing is said.
     let mut blind = glued_from(&[("a", 0.0, 0.2), ("b", 5.0, 5.2)]);
     assert!(words::retimed(&mut blind, |_s, _a, _b| None).is_empty());
     assert!(!blind.iter().any(|word| word.stray));
 
-    // The same three words with the last one unmeasured: absence of sound under a word proves nothing, so
-    // nothing moves -- and that word is not in the median either.
+    // An unmeasured word proves nothing: it does not move and is not in the median.
     let mut blind_word = glued_from(&[("a", 0.0, 0.2), ("b", 0.3, 0.5), ("c", 6.0, 6.2)]);
     assert!(words::retimed(
         &mut blind_word,
@@ -219,8 +196,6 @@ fn f1_13_s2_a_word_on_almost_no_sound_is_timed_at_the_end_of_the_word_before() {
     .is_empty());
     assert!(!blind_word[2].stray);
 
-    // The median is over the words that DO have a peak: one unmeasured word neither lifts it nor drags it
-    // down, and an unmeasured word is never itself retimed.
     let mut partly = glued_from(&[("a", 0.0, 0.2), ("b", 0.3, 0.5), ("c", 6.0, 6.2)]);
     let logs = words::retimed(
         &mut partly,
@@ -234,7 +209,7 @@ fn f1_13_s2_a_word_on_almost_no_sound_is_timed_at_the_end_of_the_word_before() {
     assert!(partly[2].stray);
     assert_eq!((partly[2].start, partly[2].end), (0.5, 0.5));
 
-    // Both recordings are judged against their own median: a quiet room and a loud one side by side.
+    // Each recording against its own median.
     let mut two = vec![
         word("a.mkv", "one", 0.0, 0.2),
         word("a.mkv", "two", 4.0, 4.2),
@@ -242,7 +217,6 @@ fn f1_13_s2_a_word_on_almost_no_sound_is_timed_at_the_end_of_the_word_before() {
     two.push(word("b.mkv", "one", 0.0, 0.2));
     two.push(word("b.mkv", "two", 4.0, 4.2));
     let by_source = move |source: &str, start: f64, _end: f64| match source {
-        // a.mkv words are all loud; b.mkv's second word is a tenth of its own median.
         "a.mkv" => Some(100),
         _ if start > 3.0 => Some(9),
         _ => Some(100),
@@ -255,8 +229,6 @@ fn f1_13_s2_a_word_on_almost_no_sound_is_timed_at_the_end_of_the_word_before() {
     );
     assert!(!two[1].stray && two[3].stray);
 }
-
-// --- S3: the raw transcript's case and punctuation ---------------------------------------------------
 
 #[test]
 fn f1_13_s3_the_raw_transcript_dresses_the_bare_words() {
@@ -278,17 +250,15 @@ fn f1_13_s3_the_raw_transcript_dresses_the_bare_words() {
         vec!["Welcome", "back.", "This", "is", "a", "weekly", "summary"]
     );
 
-    // A word the ASR heard twice: the second saying looks eight fields ahead and finds nothing, so it
-    // keeps what was heard rather than borrowing a later sentence's capital.
+    // A repeat looks eight fields ahead, finds nothing, and keeps what was heard.
     let mut repeat = vec![word(SRC, "the", 0.0, 0.2), word(SRC, "end", 5.0, 5.2)];
     words::dressed(
         &mut repeat,
         "the quick brown fox jumps over the lazy dog end",
     );
-    // Reach is counted in fields from the cursor: `end` sits at index 8, one past the eighth lookahead.
+    // Reach counts fields from the cursor: `end` at index 8 is one past.
     assert_eq!(words::written(&repeat), vec!["the", "end"]);
 
-    // Inside the reach it does get dressed: the same list with the word one field nearer.
     let mut near = vec![word(SRC, "the", 0.0, 0.2), word(SRC, "end", 5.0, 5.2)];
     words::dressed(&mut near, "the quick brown fox jumps over the lazy end");
     assert_eq!(words::written(&near), vec!["the", "end"]);
@@ -296,39 +266,29 @@ fn f1_13_s3_the_raw_transcript_dresses_the_bare_words() {
     words::dressed(&mut inside, "the quick brown fox jumps over the lazy end");
     assert_eq!(words::written(&inside), vec!["lazy"]);
 
-    // A word the transcript has no counterpart for keeps the bare form: a caption missing a capital is a
-    // smaller fault than one missing a word.
+    // No counterpart: the bare form stays (a missing capital is a smaller fault than a missing word).
     let mut unknown = vec![word(SRC, "hm", 0.0, 0.2)];
     words::dressed(&mut unknown, "nothing of the sort");
     assert_eq!(unknown[0].written, "hm");
 
-    // Per recording: each walks its own transcript, and one recording's cursor cannot spend another's.
     let mut both = vec![
         word("a.wav", "hallo", 0.0, 0.2),
         word("b.wav", "hallo", 0.0, 0.2),
     ];
-    // Each recording is dressed from its own transcript and keeps its own cursor -- a slice per recording
-    // is what the driver hands over (f1_13_s6 drives the whole thing).
-    // One call dresses the list it is handed from one transcript; the driver asks per recording
-    // (f1_13_s6), where each starts again from its own cursor.
+    // One call dresses from one transcript; the driver asks per recording (S6), each from its own cursor.
     words::dressed(&mut both, "Hallo.");
     assert_eq!(
         (both[0].written.as_str(), both[1].written.as_str()),
         ("Hallo.", "Hallo.")
     );
 
-    // Times never change here — only the written form.
     assert_eq!((list[0].start, list[0].end), (0.0, 0.3));
 }
 
-// --- S4: the fix pass's spelling ---------------------------------------------------------------------
-
 #[test]
 fn f1_13_s4_the_fix_pass_spelling_is_printed_on_the_first_word_of_a_run() {
-    // P.eng.respellRunReachWords = 6 (F1.13). The written form carries a space, so it shares "rsa" with
-    // what was heard -- enough for the walk to believe the pairing. One written
-    // field against four spoken ones resyncs on neither side of the window, so the walk takes them as one
-    // word: the respelling lands on the first and the rest of the run is emptied.
+    // P.eng.respellRunReachWords = 6 (F1.13). One written field against four spoken resyncs nowhere in the
+    // window, so the walk takes them as one word: the respelling lands on the first, the rest are emptied.
     assert_eq!(words::RESPPELL_REACH_WORDS, 6);
 
     let mut list = vec![
@@ -341,13 +301,11 @@ fn f1_13_s4_the_fix_pass_spelling_is_printed_on_the_first_word_of_a_run() {
     let before: Vec<(f64, f64)> = list.iter().map(|w| (w.start, w.end)).collect();
 
     assert!(words::respelled(&mut list, &["rsa", "260"]));
-    // "260" resyncs two words into the run, so the fold prints it on the first word of what is left and
-    // empties the words behind it. Every word keeps its own seconds.
+    // "260" resyncs two words in: the fold prints on the first word left and empties the rest.
     assert_eq!(list[0].written, "rsa");
     assert_eq!(&words::written(&list)[1..], &["260", "", "", ""]);
     let after: Vec<(f64, f64)> = list.iter().map(|w| (w.start, w.end)).collect();
     assert_eq!(before, after, "times never change");
-    // Matching is untouched, so the fold cannot break a pass that reads the bare forms.
     assert_eq!(list[1].match_word, "two");
 
     // Resync at exactly the window and one past it.
@@ -377,8 +335,6 @@ fn f1_13_s4_the_fix_pass_spelling_is_printed_on_the_first_word_of_a_run() {
     // Past the window the walk takes them as the same word anyway and the pairing is positional.
     assert_eq!(edge[1].written, "a");
 
-    // A run that resyncs inside the window folds onto its first word: three spoken words against two
-    // written, agreeing again on "sixty".
     let mut folded_run = vec![
         word(SRC, "rsa", 0.0, 0.2),
         word(SRC, "two", 0.3, 0.4),
@@ -415,7 +371,6 @@ fn f1_13_s4_the_fix_pass_spelling_is_printed_on_the_first_word_of_a_run() {
     assert!(words::respelled(&mut folded, &["twenty"]));
     assert_eq!(words::written(&folded), vec!["twenty", ""]);
 
-    // A line with no word in common is left alone entirely — and says so by returning false.
     let mut apart = vec![word(SRC, "alpha", 0.0, 0.2), word(SRC, "beta", 0.3, 0.4)];
     let was = words::written(&apart);
     assert!(!words::respelled(&mut apart, &["gamma", "delta"]));
@@ -425,24 +380,18 @@ fn f1_13_s4_the_fix_pass_spelling_is_printed_on_the_first_word_of_a_run() {
         "the wrong words on these seconds is worse than none"
     );
 
-    // One word in common is enough to believe the pairing.
     let mut shared = vec![word(SRC, "alpha", 0.0, 0.2), word(SRC, "beta", 0.3, 0.4)];
     assert!(words::respelled(&mut shared, &["Alpha", "delta"]));
     assert_eq!(words::written(&shared), vec!["Alpha", "delta"]);
 
-    // Nothing to walk: an empty line touches nothing.
     let mut none = vec![word(SRC, "alpha", 0.0, 0.2)];
     assert!(!words::respelled(&mut none, &[]));
     assert_eq!(none[0].written, "alpha");
 }
 
-// --- S5: the join pass reads this spelling -----------------------------------------------------------
-
 #[test]
 fn f1_13_s5_the_join_pass_reads_this_spelling() {
-    // The join pass is shown `word_list::written()`: the list in order, empties and all, so a fold's text sits on
-    // its first word and a reader that wants text filters the emptied ones out. How a quoted answer is matched
-    // back (an entry a quote starts or ends inside goes whole) is the join pass's, in `sec_04_prepare_5_rules_match.rs`.
+    // The join pass is shown `word_list::written()`: in order, empties and all, so a fold sits on its first word.
     let mut list = vec![
         word(SRC, "rsa", 0.0, 0.2),
         word(SRC, "two", 0.3, 0.4),
@@ -453,13 +402,9 @@ fn f1_13_s5_the_join_pass_reads_this_spelling() {
     assert_eq!(words::written(&list), vec!["rsa", "260", "", ""]);
 }
 
-// --- S6: one list for the whole session --------------------------------------------------------------
-
 #[test]
 fn f1_13_s6_one_list_for_the_whole_session_and_its_parameters() {
-    // F1.13: retakes, joins, final.txt and subtitles all read this one list. Two recordings at once — a
-    // piece-token camera and a whole-word microphone, an envelope making one stray, a transcript to dress
-    // from and one fixed line to re-dress from.
+    // Two recordings at once: a piece-token camera and a whole-word mic, one stray, a transcript, one fixed line.
     let camera = vec![
         token(" hal", 10.0, 10.2),
         token("lo", 10.2, 10.4),
@@ -480,7 +425,7 @@ fn f1_13_s6_one_list_for_the_whole_session_and_its_parameters() {
         "camera.mkv" => Some("Hallo Welt".to_string()),
         _ => Some("And here".to_string()),
     };
-    // The fixed line covers the camera's first word only; everything else is a skipped (EVENT/blank) row.
+    // The fixed line covers the camera's first word only; every other row is skipped.
     let lines = |source: &str, start: f64, _end: f64| match source {
         "camera.mkv" if start < 11.0 => Some((14.1, vec!["Hallo".to_string(), "Welt".to_string()])),
         _ => None,
@@ -488,12 +433,11 @@ fn f1_13_s6_one_list_for_the_whole_session_and_its_parameters() {
 
     let (list, logs) = words::list(&sources, loud, transcripts, lines);
 
-    // One list, in the order the recordings were handed over: two glued camera words, then the mic's two.
     assert_eq!(list.len(), 4);
     assert_eq!(list[0].source, "camera.mkv");
     assert_eq!(list[2].source, "mic.wav");
 
-    // The stray rule is the only place a time moved: "Welt" on a breath after "Hallo".
+    // Only the stray rule moved a time: "Welt" on a breath after "Hallo".
     let welt = &list[1];
     assert!(welt.stray);
     assert_eq!((welt.start, welt.end), (10.4, 10.4));
@@ -504,7 +448,6 @@ fn f1_13_s6_one_list_for_the_whole_session_and_its_parameters() {
     );
     assert!(logs[0].starts_with(">>> words: \u{201c}"), "{}", logs[0]);
 
-    // Dressing and respelling changed writing only: every other word keeps the seconds it was glued with.
     assert_eq!((list[0].start, list[0].end), (10.0, 10.4));
     assert_eq!(list[0].written, "Hallo");
     assert_eq!((list[2].start, list[2].end), (0.0, 0.2));
@@ -514,7 +457,7 @@ fn f1_13_s6_one_list_for_the_whole_session_and_its_parameters() {
     );
     assert_eq!(list[3].written, "here");
 
-    // The four parameters F1.13 cites are in the catalogue §4 keeps, spelled as §10 spells them.
+    // The four parameters F1.13 cites, spelled as §10 spells them.
     assert_eq!(
         params::find("P.machine.strayWordRatio").unwrap().spelled,
         "10"
@@ -532,18 +475,12 @@ fn f1_13_s6_one_list_for_the_whole_session_and_its_parameters() {
     );
 }
 
-// --- S7: the ▶ entry point, which builds the list and says what it did ---------------------------
-//
-// The rules above are the list's own arithmetic. These check the door Prepare presses: that a press
-// builds once, resumes the second time, keeps its hands off the file when the policy names no marking
-// pass, and still writes a list when there is no wave cache to measure with.
-
 use naivepost::layout::Tree;
 use naivepost::project::{MarkingPass, Project, Source};
 use naivepost::requests::{self, AlignedDoc, Word as DocWord};
 use naivepost::wave::{self, Wave};
 
-/// A project folder in `/tmp`, unique per test so parallel runs cannot see each other's files.
+/// Unique per test so parallel runs cannot see each other's files.
 fn temp_project(tag: &str) -> Tree {
     let dir = std::env::temp_dir().join(format!("wl-s7-{tag}-{}.naivepost", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -551,8 +488,7 @@ fn temp_project(tag: &str) -> Tree {
     Tree::new(&dir).unwrap()
 }
 
-/// One source whose stored path is inside the project, plus the recording file itself so the lane's
-/// size/mtime (which `wave::read` checks the cache against) exist to be statted.
+/// One source inside the project, plus the file itself so `wave::read` can stat its size and mtime.
 fn add_recording(tree: &Tree, name: &str, bytes: usize) -> Source {
     let path = tree.dir().join("sources").join(name);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -570,7 +506,7 @@ fn add_recording(tree: &Tree, name: &str, bytes: usize) -> Source {
     }
 }
 
-/// Hand the aligned doc F1.13 reads first: word timings in 16 kHz samples off the source's own start.
+/// The aligned doc F1.13 reads first: word timings in 16 kHz samples off the source's start.
 fn write_aligned(tree: &Tree, lane: &str, pairs: &[(&str, f64, f64)]) {
     let hz = naivepost::transcribe::SAMPLE_RATE as f64;
     let words = pairs
@@ -584,15 +520,13 @@ fn write_aligned(tree: &Tree, lane: &str, pairs: &[(&str, f64, f64)]) {
     requests::write_aligned(tree, lane, &AlignedDoc { words }).unwrap();
 }
 
-/// A 200 Hz envelope over one recording: loud everywhere except the spans handed in, which sit near
-/// zero — the breath a stray word was put on.
+/// A 200 Hz envelope, loud except near zero over the spans handed in.
 fn quiet_spans(total: f64, quiet: &[(f64, f64)], level: u8) -> Wave {
     const HZ: f64 = 200.0;
     let count = (total * HZ) as usize;
     let mut peaks = vec![90u8; count];
     for (from, to) in quiet {
-        // Both bounds are BUCKET INDICES: clamping `to * HZ` against `total` (seconds) rather than
-        // `count` (buckets) cut every span down to the first six buckets and left the wave loud.
+        // Both bounds are bucket indices: clamp against `count`, not `total` seconds.
         let stop = ((to * HZ) as usize).min(count);
         for peak in &mut peaks[(from * HZ) as usize..stop] {
             *peak = level;
@@ -604,7 +538,7 @@ fn quiet_spans(total: f64, quiet: &[(f64, f64)], level: u8) -> Wave {
     }
 }
 
-/// The recording's own stamps, exactly as the flow stats them: same file, same numbers.
+/// Size and mtime, as the flow stats them.
 fn stamps(tree: &Tree, name: &str) -> (i64, i64) {
     let meta = std::fs::metadata(tree.dir().join("sources").join(name)).unwrap();
     let mtime = meta
@@ -647,7 +581,7 @@ fn f1_13_s7_a_press_builds_the_list_once_and_the_next_press_resumes_off_it() {
     );
     let written = std::fs::read(tree.session_word_list_json()).unwrap();
 
-    // Second press: the file IS the evidence the step ran, so nothing is re-glued over it.
+    // The file is the evidence the step ran: nothing is re-glued over it.
     let again = words::press_word_list(&tree, &project, MarkingPass::Retakes);
     assert_eq!(again.len(), 1, "a resume says one thing: {again:?}");
     assert!(
@@ -676,7 +610,6 @@ fn f1_13_s7_a_stray_word_is_found_from_the_wave_cache_and_said_at_that_moment() 
         &[("geld", 0.0, 0.4), ("und", 0.4, 0.8), ("spat", 4.8, 5.2)],
     );
     let (size, mtime) = stamps(&tree, "lecture.mkv");
-    // Loud across the body, near-silent under the late word: 4 < 90/10 fails only if measured wrong.
     let envelope = quiet_spans(6.0, &[(4.8, 5.2)], 1);
     wave::write(&tree, "lecture", &envelope, size, mtime).unwrap();
 
@@ -714,7 +647,6 @@ fn f1_13_s7_a_stray_word_is_found_from_the_wave_cache_and_said_at_that_moment() 
         (0.8, 0.8),
         "collapsed onto the previous word's end"
     );
-    // The untouched words keep their glued seconds: only the stray moved.
     let geld = saved.iter().find(|word| word.match_word == "geld").unwrap();
     assert_eq!((geld.start, geld.end), (0.0, 0.4));
 }
@@ -746,8 +678,7 @@ fn f1_13_s7_without_a_wave_cache_the_list_is_still_built_and_no_stray_is_claimed
     project
         .sources
         .push(add_recording(&tree, "lecture.mkv", 4096));
-    // A word four seconds late would be a stray IF there were an envelope. With none, absence of
-    // evidence is not evidence of silence: no median, so no claim.
+    // Four seconds late would be a stray with an envelope; with none there is no median, so no claim.
     write_aligned(
         &tree,
         "lecture",
@@ -778,10 +709,6 @@ fn f1_13_s7_without_a_wave_cache_the_list_is_still_built_and_no_stray_is_claimed
     );
 }
 
-/// S4 with a fixed line that covers several words, the ordinary case: each word keeps its own spelling. The
-/// first rewrite ended each window at its first word's end, so the rest of the line was hung on every word in
-/// turn and each word of 07-news's list carried its whole sentence; the join model was shown one sentence
-/// eighteen times over.
 #[test]
 fn f1_13_s4_a_fixed_line_respells_each_of_its_words_once() {
     let mic = vec![
@@ -806,9 +733,6 @@ fn f1_13_s4_a_fixed_line_respells_each_of_its_words_once() {
     assert_eq!(written, ["For", "API", "curl.", "Next."]);
 }
 
-/// S6: the list runs on the session clock, whatever order the rows were added in. 07-news's rows were added
-/// newest first; the list followed them, so join 1 was asked with the lecture's LAST take as BEFORE and the
-/// take recorded just before it as AFTER.
 #[test]
 fn f1_13_s6_the_list_follows_the_session_clock_not_the_row_order() {
     let tree = temp_project("clock");
@@ -823,9 +747,7 @@ fn f1_13_s6_the_list_follows_the_session_clock_not_the_row_order() {
     let list = words::load(&tree).unwrap().expect("the list was built");
     let said: Vec<&str> = list.iter().map(|word| word.match_word.as_str()).collect();
     assert_eq!(said, ["welcome", "goodbye"], "10-28-46 was recorded first");
-    // And on the session clock (§F1.13): 10-39-43 starts 657 s after 10-28-46, so its first word, 0.0 s into
-    // its own file, is at session second 657. The first rewrite kept each file's own seconds, every take near
-    // 0, and the joins' marks ended before they began, so no stumble ever left the cut.
+    // On the session clock: 10-39-43 starts 657 s after 10-28-46, so its first word is at second 657.
     let starts: Vec<f64> = list.iter().map(|word| word.start).collect();
     assert!(
         (starts[0] - 0.0).abs() < 1e-6 && (starts[1] - 657.0).abs() < 1e-6,

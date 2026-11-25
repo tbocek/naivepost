@@ -1,12 +1,5 @@
-// §10-parameters · P.eng.wordPadSeconds — the room a cut leaves a word (0.08; prototype `wordPad`,
-// go/retake.go). The rule already existed as `edges::WORD_PAD`, applied by `Edges::end_after` and
-// `Edges::start_before` when there is no envelope to ask, and by the retake-mark path in `place_edges`.
-// What this file pins is that the §10 row points at that constant, that the pad opens on the CORRECT side of
-// the word in each direction, and that it is a room rather than a minimum: a fence or a limit inside the pad
-// wins over the pad every time.
-//
-// Fixtures are lifted from `tests/suite/edge_placement.rs` — same hand-written 200 Hz envelope, same `word` /
-// `mark` / `none` helpers — so nothing here invents a second way to build an edge.
+// §10 P.eng.wordPadSeconds (0.08): the room a cut leaves a word, held by `edges::WORD_PAD` — opened on the right
+// side of the word in each direction, and a room rather than a minimum (a fence or limit inside it wins).
 
 use crate::common::params;
 use naivepost::cut_select;
@@ -20,7 +13,6 @@ const HZ: f64 = 200.0;
 const ROOM: u8 = 8;
 const WORD: u8 = 120;
 
-/// One recording filling the session clock from second nought.
 fn edges(total: f64, spans: &[(f64, f64, u8)]) -> Edges {
     Edges::new(common::wave(total, spans, HZ, ROOM), 0.0)
 }
@@ -36,20 +28,12 @@ fn mark(s: f64, e: f64, again: f64, to: f64) -> Retake {
     }
 }
 
-/// No envelope anywhere, and nothing else spoken.
 fn none(_: f64) -> Option<&'static Edges> {
     None
 }
 
-/// A row found anywhere in the catalogue. Asserted NON-EMPTY rather than exactly-one: some ids are
-/// deliberately catalogued twice in this tree (`P.eng.minPieceSeconds` has a Prepare row and a Cut-page
-/// row), so a strict helper would trip on sibling ids named below. This round's own single-row check is
-/// done explicitly in s1.
-/// S1: `P.eng.wordPadSeconds` = 0.08, held by `edges::WORD_PAD`, catalogued once under the family §10
-/// files it in.
 #[test]
 fn p_eng_wordpadseconds_s1_the_pad_is_0_08_and_catalogued_once() {
-    // P.eng.wordPadSeconds — "room a cut leaves a word".
     assert_eq!(edge::WORD_PAD, 0.08);
 
     let row = params::prepare()
@@ -63,10 +47,9 @@ fn p_eng_wordpadseconds_s1_the_pad_is_0_08_and_catalogued_once() {
     assert_eq!(row.spelled, "0.08");
     assert_eq!(row.spelled.parse::<f64>().unwrap(), 0.08);
 
-    // §10 §5.1 files it among the engineering constants, so the prefix answers to Eng.
     assert_eq!(params::family("P.eng.wordPadSeconds"), params::Family::Eng);
 
-    // And exactly one row for it across all five lists — one row, one home.
+    // Exactly one row for it across all five lists.
     assert_eq!(
         all_rows()
             .iter()
@@ -77,11 +60,9 @@ fn p_eng_wordpadseconds_s1_the_pad_is_0_08_and_catalogued_once() {
     );
 }
 
-/// S2: the pad opens the cut's START past the last word that stays, so the consonant is not shaved. With no
-/// envelope there is nothing else to ask, so the pad is the whole answer.
+/// With no envelope there is nothing else to ask, so the pad is the whole answer.
 #[test]
 fn p_eng_wordpadseconds_s2_the_start_opens_past_the_word_that_stays() {
-    // P.eng.wordPadSeconds: a word ending at 1.5 leaves 0.08 of room, so the cut starts at 1.58.
     let w = word("stays", 1.0, 1.5);
     let (marks, _) = edge::place_edges(
         vec![mark(3.0, 4.0, 0.0, 4.0)],
@@ -91,24 +72,18 @@ fn p_eng_wordpadseconds_s2_the_start_opens_past_the_word_that_stays() {
     );
     assert_eq!(marks[0].s, 1.58, "a pad after the last word that stays");
 
-    // Asked directly, the same room on the far side of the word — but only where there is a FENCE to open.
-    // `end_after` pads past `w.e` when the limit leaves it width; with a silent envelope and no next word it
-    // follows the sound instead, so the pad shows up via `place_edges`, which is the rule's real caller.
+    // `end_after` follows the sound when the envelope is silent, so the pad shows via `place_edges`, its real caller.
     let e = edges(8.0, &[]);
     assert!(
         e.end_after(&w, 4.0) >= w.e,
         "never short of the word that stays"
     );
-    // The pad itself is visible when the fence is wide but the sound has nothing to say: clamped to the
-    // mark's own second above, and exactly `w.e + WORD_PAD` at the boundary case below.
+    // Clamped to the mark's own second above, and exactly `w.e + WORD_PAD` at the boundary case.
     assert_eq!((w.e + edge::WORD_PAD).min(3.0), 1.58);
 }
 
-/// S3: the pad opens the cut's END before the first word that stays, on that side of the word — not
-/// mirrored onto the wrong one.
 #[test]
 fn p_eng_wordpadseconds_s3_the_end_opens_before_the_word_that_stays() {
-    // P.eng.wordPadSeconds: a word starting at 5.0 leaves 0.08 before it, so the cut resumes at 4.92.
     let words = [word("first", 5.0, 5.4)];
     let (marks, _) = edge::place_edges(vec![mark(1.0, 4.0, 5.0, 4.0)], &words, none, &[]);
     assert_eq!(marks[0].to, 4.92, "a pad before the retake's first word");
@@ -117,10 +92,7 @@ fn p_eng_wordpadseconds_s3_the_end_opens_before_the_word_that_stays() {
         "the room sits BEFORE the word, not after it"
     );
 
-    // The direct call pads on the LEADING side of the same word, but only where there is a FENCE to open:
-    // `start_before` returns `w.s - WORD_PAD` when the limit leaves it width and the sound has run out.
-    // With a silent envelope and no fence width it answers the aligner's own time instead — which is why
-    // `place_edges`, not this helper, is where the pad is asserted above.
+    // `start_before` pads only where the fence has width; otherwise it answers the aligner's own time.
     let e = edges(8.0, &[]);
     assert_eq!(
         e.start_before(&words[0], 5.0),
@@ -133,8 +105,6 @@ fn p_eng_wordpadseconds_s3_the_end_opens_before_the_word_that_stays() {
     );
 }
 
-/// S4: the pad is a ROOM, not a minimum — a fence or a limit nearer than the pad wins — and it is a
-/// different bound from the two neighbours that also sit near a cut edge.
 #[test]
 fn p_eng_wordpadseconds_s4_a_room_not_a_minimum_and_not_its_neighbours() {
     // A fence with no width never asks the sound: the aligner's own time is all there is, pad included.
@@ -150,8 +120,7 @@ fn p_eng_wordpadseconds_s4_a_room_not_a_minimum_and_not_its_neighbours() {
         "not even past the limit"
     );
 
-    // Through the flow too: a mark whose start is inside the pad keeps its own second rather than being
-    // pushed out to 1.58.
+    // A mark whose start is inside the pad keeps its own second rather than being pushed out to 1.58.
     let w = word("stays", 1.0, 1.5);
     let (marks, _) = edge::place_edges(vec![mark(1.52, 4.0, 0.0, 4.0)], &[w], none, &[]);
     assert_eq!(
@@ -159,9 +128,8 @@ fn p_eng_wordpadseconds_s4_a_room_not_a_minimum_and_not_its_neighbours() {
         "the pad does not override where the mark already sat"
     );
 
-    // A stamp ON the retake's first word's own start opens the resume to the room the pad leaves before
-    // that word (`again - WORD_PAD`); a stamp anywhere past the start sits beyond a word spoken between
-    // the mark's end and itself, so the fence holds and the resume does not open there at all.
+    // A stamp on the retake's first word's start opens the resume to `again - WORD_PAD`; one past it sits beyond
+    // a word spoken in between, so the fence holds.
     let words = [word("first", 5.0, 5.4)];
     let (marks, _) = edge::place_edges(vec![mark(1.0, 4.6, 5.0, 4.0)], &words, none, &[]);
     assert_eq!(
@@ -174,15 +142,13 @@ fn p_eng_wordpadseconds_s4_a_room_not_a_minimum_and_not_its_neighbours() {
         "and that room is exactly P.eng.wordPadSeconds"
     );
 
-    // Same mark, stamp two tenths further on: past the pad, so no word is named and `to` is untouched.
     let (marks_far, _) = edge::place_edges(vec![mark(1.0, 4.6, 5.2, 4.0)], &words, none, &[]);
     assert_eq!(
         marks_far[0].to, 4.0,
         "0.2 s off is outside the pad, so nothing moves"
     );
 
-    // With a word spoken between, the fence decides instead of the pad: the gap cannot open at all, because
-    // something WAS said there and only the words go.
+    // With a word spoken between, the fence decides: something was said there.
     let between = [word("in between", 4.9, 4.98), word("first", 5.0, 5.4)];
     let (marks_said, _) = edge::place_edges(vec![mark(1.0, 4.6, 5.08, 4.0)], &between, none, &[]);
     assert_eq!(
@@ -190,9 +156,7 @@ fn p_eng_wordpadseconds_s4_a_room_not_a_minimum_and_not_its_neighbours() {
         "something was said between, so the pad does not open"
     );
 
-    // Neighbours, asserted distinct so the three residues near a cut edge are not confused:
-    // `edges::EDGE_PAD` (0.05) is what is left AFTER the envelope places an edge; WORD_PAD (0.08) is the
-    // room left when there is no envelope to ask at all. Different questions, different numbers.
+    // Neighbours: `EDGE_PAD` (0.05) is left after the envelope places an edge; WORD_PAD is used with no envelope.
     assert_eq!(edge::EDGE_PAD, 0.05);
     assert_ne!(
         edge::WORD_PAD,
@@ -210,6 +174,5 @@ fn p_eng_wordpadseconds_s4_a_room_not_a_minimum_and_not_its_neighbours() {
         "cut_select::MIN_SECONDS"
     );
 
-    // The pad's own row points at `edges`, not at either neighbour's constant.
     assert_eq!(anywhere("P.eng.wordPadSeconds").from, "edges::WORD_PAD");
 }

@@ -1,14 +1,4 @@
-//! §08-produce#5-rules, bullet 2's translation words and bullet 4's webm note, on the walk's own log.
-//!
-//! §5 says gaps are "re-asked once, then left in the original", the "own language never translated", and
-//! "webm carries no subtitle track". §6 spells the three sentences a run must say while that happens. Two of
-//! them were spelled in `produce_subtitles` but nothing reached them: the re-ask line sat inside
-//! `produce_translate`'s per-language walk with no way out, and the webm note had no caller at all, so a
-//! person watching a webm render had no way to tell absent (wrong) from absent (impossible).
-//!
-//! The walk (`produce_exec::walk`) owns the order — note AFTER the mux, warnings after the translation — so
-//! every check here drives the real walk over a real scratch folder with the program's own seams: the
-//! translation leg, the spawner and the log.
+//! §08-produce#5-rules bullets 2 and 4 (translation gaps, own language, the webm note), on the real walk's log.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -18,7 +8,7 @@ use naivepost::produce_render as render;
 use naivepost::produce_subtitles as subs;
 use naivepost::project::{Container, Produce, Publish};
 
-/// Every check but the last drives a clip whose footage says these two words, which is what gives the run a cue.
+/// The footage words that give every check but the last a cue.
 const LOUD: &[&str] = &["the", "lecture"];
 
 use crate::common;
@@ -40,10 +30,7 @@ fn project_sources() -> Vec<naivepost::project::Source> {
     project().sources
 }
 
-/// The clip's own words. `subs::tidy` shortens every cue to its neighbour's start and folds one shorter than
-/// `MIN_SECONDS` into the next, so a 0.4 s word can only ever be ONE caption whatever the spacing: TWO cues
-/// come from TWO clips, which is what the two gap checks need (one hole out of two numbers is a re-ask; one
-/// number in the world would leave nothing to re-ask). A single-cue check passes one text for one clip.
+/// One word per clip: `subs::tidy` folds close words into one cue, so two cues need two clips.
 fn words(texts: &[&str], at: f64) -> Vec<subs::Word> {
     texts
         .iter()
@@ -63,25 +50,16 @@ pub fn cut_of(segs: Vec<naivepost::cut::Seg>) -> naivepost::cut::Cut {
     }
 }
 
-/// The materials, with the translation leg scripted per check: `answer` sees the line numbers the batch
-/// asked for and returns what the model answered, so a hole in the reply is a hole in the track.
-/// The scripted answer outlives the walk: `Materials::translate` is a `&'static`-shaped `Ask`, which is what
-/// forces the counter and the answer into `Rc`/`Arc` rather than a borrow.
+/// The materials with a scripted translation leg: `answer` gets the asked line numbers and returns the reply.
 struct Mats<'a> {
     settings: Produce,
-    // §1's second door needs the session's own language to be knowable to the render, which is what
-    // `Cues::session_language` carries and what the page fills from the live project.
     session_language: String,
-    // The render's own `Ask` is `&'static`-shaped, so a scripted leg has to be `&'static`. Each `drive` leaks
-    // its own answer for the length of the process (one `drive` at a time per test binary, as the wire tests
-    // say of their env) — the same trade `produce_translate::set_spawn_for_test` makes for the spawner.
+    // The render's `Ask` is `&'static`, so each `drive` leaks its scripted answer.
     ask: &'static naivepost::produce_translate::Ask,
     words: &'a dyn Fn(&render::Clip) -> Vec<subs::Word>,
 }
 
 impl<'a> Mats<'a> {
-    /// The materials for one walk: the scripted translation leg and the clip's own words, both held by this
-    /// struct so the borrows the render's `Materials` wants live as long as the walk does.
     fn materials(&'a self) -> exec::Materials<'a> {
         exec::Materials {
             exists: &exists_everything,
@@ -107,7 +85,6 @@ impl<'a> Mats<'a> {
     }
 }
 
-/// Everything one walk needs: the folder, the plan, and every line the run said, in order.
 struct Driven {
     root: std::path::PathBuf,
     tree: naivepost::layout::Tree,
@@ -115,7 +92,6 @@ struct Driven {
     logs: Vec<String>,
 }
 
-/// The scripted translation leg's shape: line numbers in, the answers back.
 type ScriptedAnswer = Box<dyn Fn(&[usize]) -> std::collections::BTreeMap<usize, String>>;
 
 fn drive(
@@ -136,14 +112,12 @@ fn drive(
         Some(Publish::default()),
         "1".to_string(),
     );
-    // The walk's cue source and its translation leg, both scripted. Each word becomes a cue of its own (see
-    // `words`), so a hole in a reply is visible as exactly one line number.
+    // Each word is a cue of its own (see `words`), so a hole in a reply is exactly one line number.
     let source = spoken;
     let answer: &'static dyn Fn(&[usize]) -> std::collections::BTreeMap<usize, String> =
         Box::leak(answer);
     let ask: &'static naivepost::produce_translate::Ask =
         Box::leak(Box::new(move |message: &str, numbers: &[usize]| {
-            // A re-ask says "again" in §6's own wording; the answers it expects keep the original numbering.
             let _ = message;
             Ok(answer(numbers))
         }));
@@ -151,15 +125,12 @@ fn drive(
         settings,
         session_language: session_language.to_string(),
         ask,
-        // The plan and the walk must see the SAME cue sheet: a caller that hands no words (the "nothing to put
-        // in a subtitle" case) gets an empty track from both doors, not one from each.
+        // The plan and the walk must see the same cue sheet.
         words: &|_c| source.clone(),
     };
     let logs: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = logs.clone();
     let plan = exec::plan(&run, &tree, &mats.materials());
-    // One test needs a clip with no words at all (§5's "nothing to put in a subtitle"), so `drive` hands the
-    // walk its materials through this hook rather than reusing the plan's.
     let ran = exec::walk(
         &plan,
         &mats.materials(),
@@ -167,8 +138,7 @@ fn drive(
         |_line| Ok(()),
         |_at, _what| true,
         |command| {
-            // The scripted spawner stands in for ffmpeg: every command's `-o` output appears on disk so the
-            // walk's own "did it land" checks pass as they do with a real encoder.
+            // Stands in for ffmpeg: every `-o` output appears on disk so the walk's "did it land" checks pass.
             if let Some(pos) = command.argv.iter().position(|a| a == "-o") {
                 if let Some(out) = command.argv.get(pos + 1) {
                     let path = std::path::Path::new(out);
@@ -190,7 +160,6 @@ fn drive(
     }
 }
 
-/// Every line answered: the walk's completion path (no re-ask, no warning, a cache place).
 fn all_translated(numbers: &[usize]) -> std::collections::BTreeMap<usize, String> {
     numbers
         .iter()
@@ -198,33 +167,24 @@ fn all_translated(numbers: &[usize]) -> std::collections::BTreeMap<usize, String
         .collect()
 }
 
-/// §6's line naming the numbers that never came back, spelled by the program's own function.
 fn left_line(numbers: &[usize]) -> String {
-    // Said by the language's name; the code names only its file.
+    // Said by the language's name, not its file code.
     subs::left_in_the_original("German", numbers)
 }
 
-/// §6's re-ask line, spelled by the program's own function.
 fn reask_line(numbers: &[usize]) -> String {
     subs::came_back_missing("German", numbers)
 }
 
 #[test]
 fn sec_08_produce_5_rules_s2_a_gap_is_re_asked_once_and_then_named_on_the_log() {
-    // §5: "translations read back by number; gaps re-asked once, then left in the original". The walk asks
-    // every number of the batch twice — the first round and the single re-ask — and the model here answers
-    // only the FIRST round's first line and then everything on the re-ask. What must be on the log is §6's
-    // re-ask sentence naming the hole, then the cache line for the finished track, and NO
-    // left-in-the-original warning because the re-ask filled it.
+    // Round one answers only its first line and the single re-ask fills the rest: a re-ask line, no warning.
     let asks = Rc::new(RefCell::new(0usize));
     let seen = asks.clone();
     let answer = move |numbers: &[usize]| -> std::collections::BTreeMap<usize, String> {
-        // The counter is keyed on the NUMBERS asked, not on a call count: `track` answers from its cache
-        // within one process (each check runs in its own binary), and a cached batch never calls the leg at
-        // all. Round 1 of this scenario is the ask that carries both numbers.
+        // Keyed on the numbers asked, not a call count: a cached batch never calls the leg.
         if numbers.len() > 1 {
             *seen.borrow_mut() += 1;
-            // Only the first line comes back: the rest "came back missing".
             return numbers[..1]
                 .iter()
                 .map(|n| (*n, format!("eins {n}")))
@@ -278,8 +238,6 @@ fn sec_08_produce_5_rules_s2_a_gap_is_re_asked_once_and_then_named_on_the_log() 
 
 #[test]
 fn sec_08_produce_5_rules_s2_a_gap_the_re_ask_cannot_fill_is_left_and_said() {
-    // The other ending: the hole survives the re-ask. The line is NOT dropped — the original is kept and the
-    // run says so in §6's words, naming the number. That sentence used to be spelled and never spoken.
     let answer = |numbers: &[usize]| -> std::collections::BTreeMap<usize, String> {
         numbers
             .iter()
@@ -313,7 +271,6 @@ fn sec_08_produce_5_rules_s2_a_gap_the_re_ask_cannot_fill_is_left_and_said() {
         "§6's sentence, on the run's own log: {:?}",
         got.logs
     );
-    // And the file agrees with the log: line 2 is the English that was already there.
     let sheet = std::fs::read_to_string(got.tree.final_srt(Some("de"))).expect("the German sheet");
     assert!(
         sheet.contains("lecture"),
@@ -325,10 +282,7 @@ fn sec_08_produce_5_rules_s2_a_gap_the_re_ask_cannot_fill_is_left_and_said() {
 
 #[test]
 fn sec_08_produce_5_rules_s2_a_tick_named_twice_costs_no_ask() {
-    // "own language never translated": §1 makes that a drawing rule first — `translate_options` never offers
-    // the session's own language, so no tick can be clicked for it — and `track_languages` is the second door,
-    // for a stored setting that already carries it. A tick that got through both would answer its own numbers
-    // and write a second sheet saying the original text in a language-suffixed name.
+    // §1 hides the own language from the ticks; `track_languages` is the second door, for a stored setting.
     assert_eq!(
         naivepost::produce_screen::translate_options("English"),
         ["German", "French"],
@@ -339,24 +293,17 @@ fn sec_08_produce_5_rules_s2_a_tick_named_twice_costs_no_ask() {
         ["de".to_string()],
         "and a setting that carries it anyway asks for nothing"
     );
-    // So the walk over a tick list carrying only the session's own language costs no ask and writes no
-    // language-suffixed sheet; the bare stem still holds the original.
     let asks = Rc::new(RefCell::new(0usize));
     let seen = asks.clone();
     let answer = move |numbers: &[usize]| {
         *seen.borrow_mut() = 1;
         all_translated(numbers)
     };
-    // A tick naming the language the cues are already in is what `track_languages` catches; a blank names no
-    // track at all and goes through the same filter. Neither may cost an ask or write a suffixed sheet.
-    // §1's second door, on the walk: a tick naming the language the cues are already in must cost no ask and
-    // write no suffixed sheet. The page cannot produce such a tick (`translate_options` hides it); a
-    // `naivepost.json` written by an older build can, and this is what catches it.
+    // A tick naming the cues' own language (an older `naivepost.json` can carry one) or a blank costs no ask.
     let got = drive(
         "s5-rules-own-language",
         Produce {
-            // The fixture project's language is `en`. The list also carries a real translation, which must
-            // still happen, and a blank, which names no track at all.
+            // The fixture's language is `en`; German must still be translated.
             translate: vec!["en".to_string(), "German".to_string(), String::new()],
             ..Default::default()
         },
@@ -379,8 +326,7 @@ fn sec_08_produce_5_rules_s2_a_tick_named_twice_costs_no_ask() {
         !got.tree.final_srt(Some("en")).is_file(),
         "the session's own language gets none: it is the bare stem already"
     );
-    // The only LANGUAGE sheet announced beside the video is German's; `en` and the blank tick name nothing.
-    // (The bare stem is announced too — that is the track the viewer hears, §S9.)
+    // Only German's language sheet is announced, besides the bare stem (§S9).
     let said: Vec<String> = got
         .logs
         .iter()
@@ -401,7 +347,6 @@ fn sec_08_produce_5_rules_s2_a_tick_named_twice_costs_no_ask() {
         bare.contains("the") && bare.contains("lecture"),
         "the bare track is the original: {bare}"
     );
-    // And on disk the same story: every `.srt` beside the video is either the bare stem or German's.
     let produced_dir = got.tree.final_video("mp4").parent().unwrap().to_path_buf();
     let strays: Vec<String> = std::fs::read_dir(&produced_dir)
         .map(|entries| {
@@ -422,9 +367,7 @@ fn sec_08_produce_5_rules_s2_a_tick_named_twice_costs_no_ask() {
 
 #[test]
 fn sec_08_produce_5_rules_s2_a_webm_says_where_its_subtitles_are_after_the_mux() {
-    // §5's "webm carries no subtitle track" and §6's "after a webm mux: …". The tick survives the container
-    // rule only as an absent track, so the log has to say the subtitles are the files BESIDE the video, or
-    // an absent track reads as a broken render. It goes after the mux — the video is finished by then.
+    // The note goes after the mux: without it an absent webm track reads as a broken render.
     let webm = drive(
         "s5-rules-webm",
         Produce {
@@ -449,7 +392,6 @@ fn sec_08_produce_5_rules_s2_a_webm_says_where_its_subtitles_are_after_the_mux()
         .position(|l| *l == naivepost::produce_details::WEBM_SRT_LOG)
         .expect("webm cannot carry an srt track — the subtitles are the files beside the video");
     assert!(note > at, "the note comes after the mux: {:?}", webm.logs);
-    // The cue sheet still exists beside the video, which is what the note points at.
     assert!(
         webm.tree
             .clips_dir()
@@ -458,7 +400,6 @@ fn sec_08_produce_5_rules_s2_a_webm_says_where_its_subtitles_are_after_the_mux()
         "the files the note names are real"
     );
 
-    // mp4 carries its track, so it says nothing: the same check on an mp4 run must find no note at all.
     let mp4 = drive(
         "s5-rules-mp4",
         Produce::default(),
@@ -479,9 +420,7 @@ fn sec_08_produce_5_rules_s2_a_webm_says_where_its_subtitles_are_after_the_mux()
 
 #[test]
 fn sec_08_produce_5_rules_s2_a_run_with_nothing_to_say_explains_nothing() {
-    // The webm note is about a track the person expected. With no cues anywhere there is nothing beside the
-    // video either, and "!!! nothing to put in a subtitle" is the whole of what should be said.
-    // The emptiness is a run whose clips have nothing to say: no narration line and no words of their own.
+    // No cues anywhere: "!!! nothing to put in a subtitle" is all that is said, no webm note.
     let silent = drive(
         "s5-rules-webm-silent",
         Produce {
@@ -489,7 +428,7 @@ fn sec_08_produce_5_rules_s2_a_run_with_nothing_to_say_explains_nothing() {
             ..Default::default()
         },
         vec![seg(0.0, 10.0)],
-        // …which this check gets by answering nothing: no cue means no batch, so the leg is never asked.
+        // No cue means no batch, so the leg is never asked.
         Box::new(|numbers: &[usize]| {
             let _ = numbers;
             std::collections::BTreeMap::new()

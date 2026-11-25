@@ -1,6 +1,5 @@
-//! Review Prepare #11: a Prepare asks the audio server for its model list once a stretch, not once a recording, and
-//! says a refusal every recording would repeat once (first rewrite: 132 model-list requests in one Prepare of 10-api,
-//! 2026-11-22, and the aligner warning once per recording).
+//! Prepare asks the audio server for its model list once a stretch, not once a recording, and says a refusal
+//! every recording would repeat once.
 
 #[test]
 fn f1_5_the_model_list_answers_every_recording_of_a_stretch() {

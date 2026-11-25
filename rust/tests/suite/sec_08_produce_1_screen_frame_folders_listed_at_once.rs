@@ -8,8 +8,7 @@ use naivepost::ui;
 
 use crate::common;
 
-/// A slot's frame needs every recording's listing. They are all asked for in one pass: one at a time, each landing
-/// repainted the page and asked for the next, 9 s on a 125-recording lecture before the picture could show.
+/// A slot's frame needs every recording's listing: all asked for in one pass, not one repaint per recording.
 #[test]
 fn sec_08_produce_1_screen_every_frame_folder_is_listed_in_one_pass() {
     let root = common::temp_dir_created("sec08-listing");

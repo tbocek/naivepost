@@ -1,16 +1,5 @@
-//! F6.1 §2 (`spec/09-llm-and-tools.md`): an ask that got no answer is the SERVER's failure, said by name — never
-//! the model's.
-//!
-//! `tool_loop::run` ended on a failed ask with its outcome still at `Exhausted`, the value it starts with, so every
-//! caller read "the server is down" as "the model kept calling tools": the cut told the model "finish_cut was never
-//! called…" and dialled the dead server twice more (each walking §3's ladder) before "no valid cut after 3
-//! attempts"; the narration logged three rejected answers, switched thinking off and ended "the reply could not be
-//! read as narration entries"; captions said "still calling tools after 8 rounds"; the decorations pass took the
-//! failure for "the model proposed nothing"; each retake draw was "no answer from it" and the next draw dialled the
-//! same dead server again; a derivation whose second round died stood as "derived, 0 fields".
-//!
-//! Each check drives a caller of `tool_loop::run` against a failure it cannot mistake: an `ask` closure that answers
-//! the server's sentence, or a loopback fake that answers its script and then closes every connection unanswered.
+//! 09 F6.1 §2: an ask that got no answer is the server's failure, said by name — never the model's. Each check
+//! drives a caller of `tool_loop::run` against a failing `ask` closure or a fake that dies after its script.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -25,14 +14,10 @@ use serde_json::json;
 use crate::common;
 
 const MODEL: &str = "f61-failed-model";
-/// What `server_leg` says of a server that is not there, as the retry leg hands it back.
 const DOWN: &str =
     "llm (http://127.0.0.1:1/v1/chat/completions) is not answering: connection refused -- no answer after 2 failed attempt(s)";
 
-// ---- a fake that answers its script, then dies -------------------------------------------------
-
-/// Answers each request with the next scripted body; once the script is spent, every connection is closed with
-/// nothing written back (§3's transport death).
+/// Once the script is spent, every connection is closed with nothing written back (§3's transport death).
 fn scripted(script: Vec<String>) -> common::Fake {
     let fake = common::Fake::start(
         script
@@ -46,7 +31,6 @@ fn scripted(script: Vec<String>) -> common::Fake {
     fake
 }
 
-/// A chat completion whose answer is these tool calls.
 fn calls(calls: &[(&str, serde_json::Value)]) -> String {
     let calls: Vec<serde_json::Value> = calls
         .iter()
@@ -60,8 +44,7 @@ fn calls(calls: &[(&str, serde_json::Value)]) -> String {
         .to_string()
 }
 
-// ---- one scenario at a time: settings, cwd and the window log are the process's ----------------
-
+/// One scenario at a time: settings, cwd and the window log are the process's.
 struct Scene {
     root: PathBuf,
     tree: Tree,
@@ -78,7 +61,6 @@ impl Drop for Scene {
 }
 
 impl Scene {
-    /// The window log's lines since this scene began.
     fn said(&self) -> Vec<String> {
         naivepost::ui::window_logs()
             .get(self.logs_from..)
@@ -110,7 +92,6 @@ fn scene(tag: &str, llm: &str) -> Scene {
     let mut conf = Conf::default();
     conf.model = MODEL.to_string();
     conf.server = llm.to_string();
-    // No browser: the web pair is not offered, so nothing here waits on a firefox.
     conf.firefox = "off".to_string();
     settings::save(&paths, &conf).expect("the settings");
     Scene {
@@ -123,11 +104,8 @@ fn scene(tag: &str, llm: &str) -> Scene {
     }
 }
 
-// ---- the loop itself ---------------------------------------------------------------------------
-
 #[test]
 fn f6_1_s8_the_loop_ends_on_a_failed_ask_with_the_servers_sentence() {
-    // Round 1 fails: the outcome carries the ask's own sentence, and the loop says nothing of tools.
     let run = tool_loop::run(
         "suggest",
         vec![Message {
@@ -151,7 +129,6 @@ fn f6_1_s8_the_loop_ends_on_a_failed_ask_with_the_servers_sentence() {
         run.logs
     );
 
-    // Round 3 fails, after two rounds of real work: the same ending, the earlier rounds' lines kept.
     let mut round = 0;
     let run = tool_loop::run(
         "suggest",
@@ -187,8 +164,6 @@ fn f6_1_s8_the_loop_ends_on_a_failed_ask_with_the_servers_sentence() {
     );
 }
 
-// ---- the cut -----------------------------------------------------------------------------------
-
 #[test]
 fn f2_14_s2b_a_down_server_is_one_failure_not_three_attempts() {
     let scene = scene("cut", "http://127.0.0.1:1");
@@ -218,7 +193,6 @@ fn f2_14_s2b_a_down_server_is_one_failure_not_three_attempts() {
         Some(&scene.paths),
         |conversation: &[Message], _: &[Tool]| {
             asked += 1;
-            // Nothing the model could have been told about its own answer: no correction ever went out.
             assert!(
                 conversation
                     .iter()
@@ -263,8 +237,6 @@ fn f2_14_s2b_a_down_server_is_one_failure_not_three_attempts() {
         made.log
     );
 }
-
-// ---- the narration -----------------------------------------------------------------------------
 
 #[test]
 fn f4_2_a_down_server_is_the_calls_failure_not_three_rejected_answers() {
@@ -312,15 +284,11 @@ fn f4_2_a_down_server_is_the_calls_failure_not_three_rejected_answers() {
         "no answer was rejected, and thinking was not switched off: {:?}",
         rejected.borrow()
     );
-    // One ask and §3's one short retry: the dead server is not dialled for a second attempt.
     assert_eq!(fake.seen().len(), 2, "requests that reached the server");
 }
 
-// ---- captions, decorations ---------------------------------------------------------------------
-
 #[test]
 fn f3_9_a_server_that_dies_mid_conversation_is_named_not_still_calling_tools() {
-    // Round 1 places a caption; the server dies before round 2 can be asked.
     let fake = scripted(vec![calls(&[(
         "add_caption",
         json!({"clip": 1, "start": 0.5, "end": 1.5, "text": "Hello there"}),
@@ -356,7 +324,6 @@ fn f3_9_a_server_that_dies_mid_conversation_is_named_not_still_calling_tools() {
 
 #[test]
 fn f3_11_a_server_that_dies_after_a_read_is_a_failure_not_nothing_proposed() {
-    // Round 1 only looks at frames; the server dies before the decorations are asked for.
     let fake = scripted(vec![calls(&[("get_frames", json!({"clip": 1}))])]);
     let scene = scene("effects", &fake.url());
     let clips = naivepost::tools::clips::Clips::new(&[(1, 0.0, 5.0)]);
@@ -382,9 +349,6 @@ fn f3_11_a_server_that_dies_after_a_read_is_a_failure_not_nothing_proposed() {
     );
 }
 
-// ---- retakes -----------------------------------------------------------------------------------
-
-/// One recording of six spoken lines, so the marking pass has a brief to send.
 fn six_lines(scene: &Scene) -> naivepost::project::Project {
     let mut project = naivepost::project::Project::default();
     project.sources.push(naivepost::project::Source {
@@ -402,8 +366,7 @@ fn six_lines(scene: &Scene) -> naivepost::project::Project {
 
 #[test]
 fn f1_9_s3_marks_a_draw_placed_before_its_server_died_still_stand() {
-    // Round 1 marks a stretch through the tool; the server dies before round 2. The mark went through the tool like
-    // a finished draw's and stands (as a draw out of rounds after marking does); the draws left are not asked.
+    // The server dies before round 2: the mark stands, and the draws left are not asked.
     let fake = scripted(vec![calls(&[(
         "mark_abandoned",
         json!({"from": 2, "to": 3, "again": 4}),
@@ -430,7 +393,7 @@ fn f1_9_s3_marks_a_draw_placed_before_its_server_died_still_stand() {
             && line.contains("stand")),
         "the server's sentence is said, and that the marks stand: {said:?}"
     );
-    // Round 1, then round 2 through §3's whole ladder (the server had answered): one draw's worth of requests.
+    // Round 2 walks §3's whole ladder (the server had answered): one draw's worth of requests.
     assert_eq!(
         fake.seen().len(),
         1 + 1 + naivepost::llm_retry::BACKOFF_SECONDS.len(),
@@ -481,11 +444,8 @@ fn f1_9_s3_a_down_server_ends_the_pool_with_its_own_sentence() {
     );
 }
 
-// ---- the policy derivation ---------------------------------------------------------------------
-
 #[test]
 fn f0_7_s3_a_server_that_dies_after_round_one_leaves_the_context_underived() {
-    // Round 1 reads the context; the server dies before the model can set anything.
     let fake = scripted(vec![calls(&[("get_context", json!({}))])]);
     let _scene = scene("policy", &fake.url());
     let round = naivepost::policy_call::answer_round(
@@ -504,11 +464,8 @@ fn f0_7_s3_a_server_that_dies_after_round_one_leaves_the_context_underived() {
     );
 }
 
-/// §05 F2.14 S2b: the cut prompt asks for SEGMENTS in the reply, and a reply that holds them IS the answer: placed
-/// through `add_segment`, landed, with no nudge to call `finish_cut`. 11-news (2026-11-21): three such replies
-/// (`{"segments":[{"start":60,"end":99},…]}`, once behind a "SEGMENTS" label) were set aside because no tool was
-/// called, each after a nudge that cost another two minutes of thinking, and the cut ended "no valid cut after 3
-/// attempts".
+/// §05 F2.14 S2b: a reply holding the segments the cut prompt asks for is the answer, placed through
+/// `add_segment`, with no nudge to call `finish_cut`.
 #[test]
 fn f2_14_s2b_a_segments_answer_in_the_reply_is_the_cut() {
     let mut plan = naivepost::tools::cutpass::Plan::new(60.0, 30.0);
@@ -553,10 +510,7 @@ fn f2_14_s2b_a_segments_answer_in_the_reply_is_the_cut() {
     );
 }
 
-/// A SEGMENTS list too long for one reply comes in chunks (the user, 2026-11-23: "if its too large, chunk it"): the
-/// segments written out in full are kept, and the model is asked for the ones after them in the same conversation.
-/// First rewrite: the broken list was read as no answer, the model was told to call finish_cut, and the next whole
-/// list was the cut, so everything before it was lost (the prototype asked again "with far fewer items").
+/// Segments written out in full are kept, and the model is asked for the ones after them in the same conversation.
 #[test]
 fn f2_14_s2b_a_segments_list_that_ran_out_of_room_is_asked_for_in_chunks() {
     use naivepost::ui::cut_suggest_model_run::{chunk_log, rest_of_the_list};
@@ -629,14 +583,11 @@ fn f2_14_s2b_the_segments_answer_is_read_past_its_label_and_fence() {
         Some((vec![], true)),
         "an empty list closes with nothing in it, which places nothing"
     );
-    // A list that ran out of room: its whole items are read, and it says it never closed.
     let broken = "{\"segments\":[{\"start\":1,\"end\":2},{\"start\":5,\"en";
     assert_eq!(segments_list(broken), Some((vec![(1.0, 2.0)], false)));
 }
 
-/// A SEGMENTS answer gets no refusal back to act on, so a segment over the second or two where one recording ends
-/// and the next begins is placed as its filmed pieces. 11-news (2026-11-21): the intro, 61-104, crossed the 97.2-99
-/// join and was dropped whole, with three other segments the same way.
+/// A SEGMENTS answer gets no refusal to act on, so a segment over a join between recordings is placed in pieces.
 #[test]
 fn f2_14_s2b_a_segment_over_a_join_keeps_its_filmed_pieces() {
     let mut plan =

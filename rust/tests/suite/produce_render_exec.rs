@@ -1,19 +1,5 @@
-//! F5.2 The render — the WALK (`spec/08-produce.md` §F5.2), driven through `naivepost::produce_exec`.
-//!
-//! F5.2's GAPS are pinned at the bottom of this file: the cue sheet and effect list a real press carries
-//! (S1 reads the session tree's own files and `plan_clips` draws the trims and every `fx_*` on the kept
-//! segments, not an empty answer); the sidecar files and the stale ones (S7's legs run through `exec::run`
-//! with the SRT leg writing its `final.srt` + `final.vtt` beside the video and the stale ones deleted by
-//! exact name, and a refusal without any track writes nothing at all); and S2's real speak leg (the lines
-//! with no `take.wav` walk through the leg, each refusal reaching the log, and the render half runs anyway).
-//! `tests/suite/produce_render_flow.rs` pins the builders in `produce_render`; this proves the ten steps are
-//! walked in order, that every subprocess is asked for with its own argv, and that a stop lands between
-//! them rather than inside one. No ffmpeg anywhere: the spawner is an injected closure that records argv
-//! and writes the file each command names, so sizes and outputs are real without an encoder (this
-//! container has none).
-//!
-//! Every assertion reads what the code EMITS — commands by their `step`, not by a filename suffix, since
-//! the mux's own output also ends in `.mp4`.
+//! §08-produce F5.2 The render — the walk through `naivepost::produce_exec`: steps in order, each subprocess by
+//! its own argv, a stop between them. No ffmpeg: the spawner records argv and writes the file each command names.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -50,25 +36,20 @@ fn cut_of(segs: Vec<Seg>) -> Cut {
 
 use crate::common;
 use common::produce_project as project;
-/// A take synthesized in an earlier run, standing in for a line that needs no voice. Created by the test
-/// that uses it, because `speech_plan` asks whether the file is actually there.
+/// A take from an earlier run; the test that uses it creates the file, since `speech_plan` checks it exists.
 static SYNTHESIZED: LazyLock<PathBuf> =
     LazyLock::new(|| std::env::temp_dir().join("np-f52w-synthesized.wav"));
 
-// --- the lookups every Materials is built from ---------------------------------------------------
-
-/// S3's `exists`: every asset present except one named "gone", which is what the drop test needs.
+/// S3's `exists`: every asset present except one named "gone".
 fn missing_is_gone(file: &str) -> bool {
     !file.contains("gone")
 }
 
-/// No effects on any segment: this walk is about files, rates and lines, not the filter graph.
 fn no_fx(_: &Seg) -> Vec<Fx> {
     Vec::new()
 }
 
-/// Nothing synthesized yet: every non-empty line still owes a take.
-/// A take that exists and measures 2.5 s: enough for the audio chain to duck the bed under it.
+/// A take that measures 2.5 s: enough for the audio chain to duck the bed under it.
 fn seconds_2_5(_entry: &Entry) -> Option<f64> {
     Some(2.5)
 }
@@ -77,8 +58,7 @@ fn no_wav(_: &Entry) -> Option<PathBuf> {
     None
 }
 
-/// One line already has its take and the other does not — the state S2's "every line with no wav"
-/// question is asked over.
+/// One line already has its take and the other does not: the state S2 asks over.
 fn has_one_wav(line: &Entry) -> Option<PathBuf> {
     if line.text == "already synthesized" {
         Some(SYNTHESIZED.clone())
@@ -87,19 +67,16 @@ fn has_one_wav(line: &Entry) -> Option<PathBuf> {
     }
 }
 
-/// Every clip reads the same recording: what a single-camera session hands the encoder.
+/// Every clip reads the same recording, as in a single-camera session.
 fn any_source(clip: &render::Clip) -> Option<(String, f64)> {
     Some(("/media/take.mp4".to_string(), clip.seg_s))
 }
 
-/// No aligned words: these tests are about files, rates and lines. The F5.4 word path is exercised in
-/// `tests/suite/produce_subtitles_flow.rs`, which supplies its own list.
 fn no_words(_: &render::Clip) -> Vec<subs::Word> {
     Vec::new()
 }
 
-/// A model that answers every number it is given, in a language of its own. The S3 walk is driven for
-/// real here; `tests/suite/produce_translate_flow.rs` covers the refusals.
+/// A model that answers every number it is given, in a language of its own.
 fn answer_every_number(
     _message: &str,
     numbers: &[usize],
@@ -110,7 +87,7 @@ fn answer_every_number(
         .collect::<std::collections::BTreeMap<usize, String>>())
 }
 
-/// THE Materials constructor. Never build one inline in a test: one door, nothing to mangle.
+/// The one Materials constructor; never build one inline in a test.
 fn mats<'a>(
     cues: exec::Cues,
     wav_of: &'a dyn Fn(&Entry) -> Option<PathBuf>,
@@ -131,7 +108,7 @@ fn mats<'a>(
         words: &no_words,
         translate: &answer_every_number,
         sources: &project_sources,
-        // No ffprobe claim: the size check is pinned by its own test through the program's probe seam.
+        // No ffprobe claim here; the size check has its own tests.
         probe: &|_file| None,
     }
 }
@@ -140,10 +117,8 @@ fn project_sources() -> Vec<Source> {
     project().sources
 }
 
-/// One recorded spawn: the step it belongs to and the argv it was asked for.
 type Spawned = (String, Vec<String>);
 
-/// What one run recorded: every argv spawned, every line logged, every line spoken.
 #[derive(Clone, Default)]
 struct Spy {
     argv: Rc<RefCell<Vec<Spawned>>>,
@@ -158,7 +133,7 @@ impl Spy {
         Spy::default()
     }
 
-    /// Run the walk. `stops_at = Some(n)` makes the n-th checkpoint answer "stopped".
+    /// Runs the walk; `stops_at = Some(n)` makes the n-th checkpoint answer "stopped".
     fn run(
         &self,
         run: &flow::Run,
@@ -251,7 +226,6 @@ impl Spy {
     }
 }
 
-/// A run over `segs` with `lines` narrated, these settings, this voice.
 fn run_over(
     tag: &str,
     segs: Vec<Seg>,
@@ -271,8 +245,6 @@ fn run_over(
     );
     (tree, run)
 }
-
-// ---- S1 -----------------------------------------------------------------------------------------
 
 #[test]
 fn f5_2_s1_the_run_clears_the_scratch_folder() {
@@ -296,8 +268,6 @@ fn f5_2_s1_the_run_clears_the_scratch_folder() {
         "an empty folder has nothing to clear"
     );
 }
-
-// ---- S2 -----------------------------------------------------------------------------------------
 
 #[test]
 fn f5_2_s2_captions_only_speaks_nothing_and_warns_when_no_track() {
@@ -387,16 +357,13 @@ fn f5_2_s2_a_line_with_no_wav_is_spoken_and_the_job_line_counts_up() {
         vec!["needs a voice".to_string()],
         "only the line with no wav is spoken"
     );
-    // One line owed a take, so the job line reads 1 of 1 — the total is what had to be spoken, not the
-    // number of rows on the page.
+    // The job total is what had to be spoken, not the rows on the page.
     assert!(
         spy.logs_vec().iter().any(|l| l == "speaking 1/1"),
         "the speaking job counts up in the render's own shape: {:?}",
         spy.logs_vec()
     );
 }
-
-// ---- S3 -----------------------------------------------------------------------------------------
 
 #[test]
 fn f5_2_s3_a_missing_insert_is_skipped_and_named() {
@@ -437,8 +404,6 @@ fn f5_2_s3_a_missing_insert_is_skipped_and_named() {
     );
 }
 
-// ---- S4 -----------------------------------------------------------------------------------------
-
 #[test]
 fn f5_2_s4_final_srt_lands_in_the_scratch_folder() {
     let (tree, run) = run_over(
@@ -450,9 +415,7 @@ fn f5_2_s4_final_srt_lands_in_the_scratch_folder() {
     );
     let scratch = tree.clips_dir();
     std::fs::create_dir_all(&scratch).unwrap();
-    // The foreign file goes beside the VIDEO, not in the scratch folder: S1 clears `produce/clips/` whole,
-    // so a stranger there is gone by S1's own rule and proves nothing. What S4 must prove is that its
-    // stale-name deletion touches only the names it lists, next door to the finished file.
+    // The foreign file goes beside the video: S1 clears `produce/clips/` whole, so a stranger there proves nothing.
     let produce = tree.final_video("mp4").parent().unwrap().to_path_buf();
     std::fs::create_dir_all(&produce).unwrap();
     let foreign = produce.join("someone-else.txt");
@@ -480,8 +443,6 @@ fn f5_2_s4_final_srt_lands_in_the_scratch_folder() {
         "a file whose name the run does not list survives: deleted by exact name only"
     );
 }
-
-// ---- S5 -----------------------------------------------------------------------------------------
 
 #[test]
 fn f5_2_s5_every_clip_gets_its_own_encode_command_logged_before_it_runs() {
@@ -567,7 +528,7 @@ fn f5_2_s5_the_narration_sits_at_the_game_volume() {
         Default::default(),
         "",
     );
-    // The line's take is on disk, so it is an input of the encode and joins the clip's sound by its label.
+    // The line's take is on disk, so it is an encode input joined to the clip's sound by its label.
     let take = tree.dir().join("take.wav");
     std::fs::write(&take, b"a take").unwrap();
     let take_of = |_: &Entry| Some(take.clone());
@@ -610,8 +571,6 @@ fn f5_2_s5_the_narration_sits_at_the_game_volume() {
     );
 }
 
-// ---- S6 -----------------------------------------------------------------------------------------
-
 #[test]
 fn f5_2_s6_join_is_a_stream_copy() {
     let (tree, run) = run_over(
@@ -649,32 +608,14 @@ fn f5_2_s6_join_is_a_stream_copy() {
     );
 }
 
-/// §F5.2 S5's other half: the size question is asked of the ENCODED FILES, through the program's own
-/// probe door (`Materials::probe`, whose live answer is ffprobe beside the configured ffmpeg), and the
-/// clip that came out at another frame size is named by its stem. A byte-count heuristic cannot say this:
-/// two clips at one size differ in bytes every time.
-///
-/// A fake ffprobe: a script that answers one line in ffprobe's own `csv=p=0` shape, chosen by the NAME of
-/// the file it is asked about (the LAST argument, which is what [`produce_probe::args_for`] passes last).
-///
-/// It goes in through the door the program reads (`NAIVEPOST_FFPROBE`, see `ffprobe_program`), so the walk
-/// runs its real argv and its real parse rather than a scripted answer. `sizes` maps a clip-stem pattern to
-/// The size that clip "came out at"; anything unmatched gets `base`.
-///
-/// The name is unique per case because cargo runs this binary's tests on parallel threads: one process-wide
-/// env var and one script per case would let a second case re-write the first one's file mid-run, so both
-/// probe cases also take turns on [`serialise_probes`].
-/// The fake ffprobe's own folder, one per case: the script writes a line there every time it is asked,
-/// naming the file it was asked about. That record is how the test proves the walk really spawned ffprobe
-/// over its own clip files — `subprocess::run` deliberately does not log a probe (see `produce_probe`).
+/// A fake ffprobe answering in `csv=p=0` shape by the probed file's name (`sizes` by stem pattern, else `base`);
+/// it records each file it was asked about in its own per-case folder.
 fn fake_ffprobe(tag: &str, sizes: &[(&str, (i32, i32))], base: (i32, i32)) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let script = std::env::temp_dir().join(format!("np-f52-{tag}-ffprobe.sh"));
     let asked = std::env::temp_dir().join(format!("np-f52-{tag}-asked.log"));
     let _ = std::fs::remove_file(&asked);
-    // One `case` arm per prefix, in ffprobe's exact output shape: two numbers, one comma, no labels.
-    // The file probed is the LAST argument (`args_for` puts it there); `$NF` is a field count of one line,
-    // not of the argument list, so the arguments are walked for the last one the way a real binary would.
+    // One `case` arm per prefix; the probed file is the last argument, found by walking the args, not `$NF`.
     let arms: Vec<String> = sizes
         .iter()
         .map(|(prefix, (w, h))| format!("  {prefix}*) echo \"{w},{h}\";;"))
@@ -694,24 +635,21 @@ fn fake_ffprobe(tag: &str, sizes: &[(&str, (i32, i32))], base: (i32, i32)) -> Pa
     script
 }
 
-/// What a fake ffprobe was asked about, one path per line — empty when nothing probed it.
+/// What a fake ffprobe was asked about, one path per line.
 fn asked_of(tag: &str) -> String {
     std::fs::read_to_string(std::env::temp_dir().join(format!("np-f52-{tag}-asked.log")))
         .unwrap_or_default()
 }
 
-/// The two probe cases share ONE process-wide door (`NAIVEPOST_FFPROBE`), and cargo runs this binary's tests
-/// on parallel threads, so they take turns holding this lock for the length of their own render.
+/// The probe cases share one process-wide `NAIVEPOST_FFPROBE` and tests run in parallel: they take turns.
 fn serialise_probes() -> &'static std::sync::Mutex<()> {
     static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
     LOCK.get_or_init(|| std::sync::Mutex::new(()))
 }
 
-/// §S5's size question, driven through the REAL leg: each encoded clip is probed with ffprobe and the one
-/// that came out at another frame size is named, because the stream-copy join breaks exactly there.
+/// §S5's size question through the real leg: the stream-copy join breaks exactly at a clip of another size.
 #[test]
 fn f5_2_s5_a_probed_clip_at_another_size_is_named() {
-    // Both probe cases point the one process-wide door, so they take turns (see `serialise_probes`).
     let _guard = serialise_probes().lock().unwrap_or_else(|e| e.into_inner());
     let (tree, run) = run_over(
         "s5-probe",
@@ -720,19 +658,16 @@ fn f5_2_s5_a_probed_clip_at_another_size_is_named() {
         Default::default(),
         "",
     );
-    // The fake ffprobe answers by the file's NAME: a clip encoded as `c001_…` comes back 1280x720 while
-    // `c000_…` keeps the base 1920x1080 — the state a mis-scaled encode leaves behind. (`clip_stem` spells
-    // it `c000_<stamp>`, so the arm matches that prefix, not a zero-padded index with no underscore.)
+    // `clip_stem` spells `c000_<stamp>`, so the arm matches `c001_*`: that clip came back 1280x720, the rest 1920x1080.
     let script = fake_ffprobe("mismatch", &[("c001_*", (1280, 720))], (1920, 1080));
     std::env::set_var("NAIVEPOST_FFPROBE", &script);
     let spy = Spy::new();
     let mut materials = mats(exec::Cues::default(), &no_wav, &seconds_2_5);
-    // The door the page hands the walk IS the program's door, so the walk really spawns ffprobe.
+    // The program's own probe door, so the walk really spawns ffprobe.
     materials.probe = &naivepost::produce_probe::size_of;
     spy.run(&run, &tree, &materials, None);
     let logs = spy.logs_vec();
-    // Proof the leg ran for real: the fake records every file it was asked about, and the walk must have
-    // asked about BOTH encoded clips — that is what makes the reply below an answer about this run's files.
+    // The fake must have been asked about both encoded clips, so the reply is about this run's files.
     let asked = asked_of("mismatch");
     assert!(
         asked.contains("c000_") && asked.contains("c001_"),
@@ -752,15 +687,13 @@ fn f5_2_s5_a_probed_clip_at_another_size_is_named() {
             .any(|l| l.starts_with("c000") && l.contains(render::JOIN_MISMATCH)),
         "the clip at the base size says nothing: {logs:?}"
     );
-    // Un-point the seam for whatever runs next in this process; each probe case points it again anyway.
+    // Un-point the seam for whatever runs next in this process.
     std::env::set_var("NAIVEPOST_FFPROBE", "");
 }
 
-/// The other side of the same door: with nothing to probe (no ffprobe on this machine), the run claims
-/// NOTHING about sizes — silence, never a false all-clear nor a false alarm.
+/// With nothing to probe, the run claims nothing about sizes: never a false all-clear nor a false alarm.
 #[test]
 fn f5_2_s5_a_clip_that_cannot_be_probed_claims_nothing() {
-    // The other side of the same shared door: it points `NAIVEPOST_FFPROBE` too, so it holds the turn.
     let _guard = serialise_probes().lock().unwrap_or_else(|e| e.into_inner());
     let (tree, run) = run_over(
         "s5-noprobe",
@@ -777,9 +710,7 @@ fn f5_2_s5_a_clip_that_cannot_be_probed_claims_nothing() {
     std::env::set_var("NAIVEPOST_FFPROBE", &dead);
     let spy = Spy::new();
     let mut materials = mats(exec::Cues::default(), &no_wav, &seconds_2_5);
-    // The program's own door again, so "no ffprobe" is measured by a probe that really cannot answer — not
-    // by a closure handed a `None`. (This case must set the seam itself: cargo runs the tests in this binary
-    // on parallel threads, so it cannot inherit another case's pointing.)
+    // The program's own door again, set here since a parallel test cannot inherit another case's pointing.
     materials.probe = &naivepost::produce_probe::size_of;
     spy.run(&run, &tree, &materials, None);
     std::env::set_var("NAIVEPOST_FFPROBE", "");
@@ -791,8 +722,6 @@ fn f5_2_s5_a_clip_that_cannot_be_probed_claims_nothing() {
         spy.logs_vec()
     );
 }
-
-// ---- S7 -----------------------------------------------------------------------------------------
 
 #[test]
 fn f5_2_s7_translation_is_asked_after_every_encode() {
@@ -826,8 +755,7 @@ fn f5_2_s7_translation_is_asked_after_every_encode() {
         .position(|l| l.contains("translating"))
         .expect("S7: the translation was asked for");
     assert!(last_encode < steps.len(), "both halves of the order exist");
-    // The translation is logged after every encode command was logged too, so the encoder never idles
-    // behind the model gate.
+    // The translation is logged after every encode, so the encoder never idles behind the model gate.
     let last_encode_log = logs
         .iter()
         .rposition(|l| l.starts_with(">>> clip"))
@@ -838,19 +766,7 @@ fn f5_2_s7_translation_is_asked_after_every_encode() {
     );
 }
 
-// ---- F5.2's gaps: a real press, through the real page run ---------------------------------------
-//
-// Everything above drives `exec::run_render` with pieces the test hands in — a cue sheet, `no_fx`, a speak
-// closure. The three gaps the round named were exactly those hand-fed pieces: §S1 never read the SESSION
-// TREE's own files, so it answered with an empty cue sheet and a cut with no effects; §S7's legs were
-// never run through the walk, so no `final.srt`/`final.vtt` ever landed beside a video and no stale one was
-// ever deleted; and §S2's speak leg was a count, not the walk over the lines that owe a take, so no
-// refusal was ever said. The three tests below drive the PAGE'S OWN run (`produce_flow::run_with`, the
-// same call `ui::produce_page::produce_run` makes) over a tree written the way the Cut and Narrate pages
-// write it, and read back what stands on disk and in the log — never a state poke.
-
-/// A zoom on the first segment, as the Cut page's own rule stores it (F3.6's `zoom` kind, `trans`/`tout`
-/// the glide, `x`/`hold` the box): enough for the camera chain to draw a real `zoompan` for it.
+/// A zoom on the first segment as the Cut page stores it (F3.6), enough for a real `zoompan`.
 fn zoom_fx(t: f64, dur: f64) -> Fx {
     Fx {
         kind: "zoom".into(),
@@ -865,11 +781,7 @@ fn zoom_fx(t: f64, dur: f64) -> Fx {
     }
 }
 
-/// Materials whose effects come from a real cut's `fx` list instead of `no_fx`: the press's own §S1 answer.
-///
-/// The closures and the list they read are leaked to the heap, the way `tests/suite/sec_06_effects_4_render.rs`
-/// does it: a per-test local cannot outlive the borrow `Materials` holds, and this is scratch that dies
-/// with the test binary.
+/// Materials with a real cut's `fx` list; leaked, since a local cannot outlive the borrow `Materials` holds.
 fn mats_with_fx<'a>(cues: exec::Cues, fx: Vec<Fx>) -> exec::Materials<'a> {
     let boxed: &'static Vec<Fx> = Box::leak(Box::new(fx));
     let fx_for: &'static dyn Fn(&Seg) -> Vec<Fx> =
@@ -901,16 +813,11 @@ struct Press {
     tree: Tree,
     run: flow::Run,
     settings: Produce,
-    /// The video's stem, which is what §S4's exact-name sweep builds its list from. A real press spells it
-    /// off the produced file (`exec::video_stem`); a test that writes an old sheet in `produce/` has to
-    /// spell it the same way, or it names a file no sweep was ever asked about. §S4's sweep also refuses to
-    /// delete the scratch sheet's own path, so a test that wants to watch a delete must plant the file where
-    /// the produced file goes and give the run a video that was never written.
+    /// The video's stem, spelled as `exec::video_stem` does, so a planted stale sheet is one §S4's sweep names.
     stem: String,
 }
 
-/// The cues a press carries: the session's own sheet, built from the run's narration lines the way
-/// §S4 builds it (every non-empty line, on its clip's clock), which is what a real press hands `Materials`.
+/// The session's own sheet, built from the narration lines the way §S4 builds it.
 fn press_cues(lines: &[Entry]) -> Vec<subs::Cue> {
     lines
         .iter()
@@ -925,12 +832,8 @@ fn press_cues(lines: &[Entry]) -> Vec<subs::Cue> {
 }
 
 impl Press {
-    /// Write the cut, the narration and the settings the way the pages write them, and build the `Run`
-    /// from the same doors the press reads: `flow::snapshot` over the tree, so what the render half is
-    /// handed is the tree's answer and the page's state, not the test's.
-    ///
-    /// `translated` are the languages S7 translates into; `answers` maps one to the lines its model said,
-    /// which is what S7's merge reads back instead of dialling a model here.
+    /// Writes the cut, narration and settings the way the pages do and builds the `Run` through `flow::snapshot`;
+    /// `answers` maps a translated language to its model's lines, read back by S7's merge.
     fn new(
         tag: &str,
         segs: Vec<Seg>,
@@ -945,8 +848,7 @@ impl Press {
             translate: translated.iter().map(|c| c.to_string()).collect(),
             ..settings
         };
-        // The cut and its effects, through the same door the Cut page's save uses: §S1 reads the tree's
-        // own file, so this is the only way a test hands it an effect list that came from outside.
+        // Through the Cut page's own save: §S1 reads the tree's own file.
         naivepost::cut::save(
             &Cut {
                 segs,
@@ -957,7 +859,7 @@ impl Press {
             &tree,
         )
         .expect("cut");
-        // The Narrate page's own file: clip-relative windows, the shape §07-narrate §2 stores.
+        // The Narrate page's own file: clip-relative windows (§07-narrate §2).
         naivepost::textfmt::write_session(
             &lines
                 .iter()
@@ -990,9 +892,7 @@ impl Press {
         }
     }
 
-    /// The page's render half for this press: `exec::run_render` over the tree the press just wrote,
-    /// with the spy spawner (which "writes" the file each command names), the page's log line, and the
-    /// speak leg the page hands it. Returns the `Rendered` the page would hand `run_with`.
+    /// The page's render half over this tree, with the spy spawner and the page's speak leg.
     fn render(&self, spy: &Spy, refusals: &[&str]) -> flow::Rendered {
         let cues = exec::Cues {
             all: press_cues(&self.run.lines),
@@ -1027,21 +927,13 @@ impl Press {
         )
     }
 
-    /// The folder the produced file and its sidecars stand in — derived from where the run writes, never
-    /// a guess at the tree's layout.
+    /// Where the produced file and its sidecars stand, derived from where the run writes.
     fn produce_dir(&self) -> PathBuf {
         self.tree.final_video("mp4").parent().unwrap().to_path_buf()
     }
 }
 
-/// §S1 + §S3 (GAP: a real press answered an empty cue sheet and drew no effects) — a press over a tree
-/// whose cut carries a zoom and whose narration carries two lines on two clips.
-///
-/// §S1 says the run reads the cut, the effects and the narration off the SESSION TREE, and §S3 draws each
-/// kept segment into a clip with its effects and its lines. This drives the tree's files into the walk and
-/// reads back the commands the walk asked ffmpeg for: the cue sheet that reaches the mux names the spoken
-/// lines, the FIRST clip's filter graph carries a `zoompan` the zoom's camera chain draws, and the second
-/// clip's carries none — the effects were read off the kept segments, not applied to everything.
+/// §S1 + §S3: a press reads the cut, effects and narration off the tree; only the zoomed first clip gets `zoompan`.
 #[test]
 fn f5_2_gap_s1_and_s3_a_press_reads_the_tree_and_draws_its_effects() {
     let press = Press::new(
@@ -1073,14 +965,12 @@ fn f5_2_gap_s1_and_s3_a_press_reads_the_tree_and_draws_its_effects() {
     let spy = Spy::new();
     let made = press.render(&spy, &[]);
     assert!(made.ok, "the press came back clean: {made:?}");
-    // The cue sheet the walk built from the tree's own narration: both lines, in their clip's order.
     let sheet =
         std::fs::read_to_string(press.tree.clips_dir().join("final.srt")).expect("the run's sheet");
     assert!(
         sheet.contains("first clip's line") && sheet.contains("second clip's line"),
         "the cue sheet is the tree's lines, both of them: {sheet}"
     );
-    // The zoom reaches the encoder: one `zoompan` chain exists and it belongs to the first clip.
     let joined = spy.joined();
     assert!(
         joined.contains("zoompan"),
@@ -1108,8 +998,7 @@ fn f5_2_gap_s1_and_s3_a_press_reads_the_tree_and_draws_its_effects() {
         "the second clip, which carries no effect, draws no camera: {}",
         clip_cmds[1]
     );
-    // And the sheet the tree's narration produced rode all the way into the mux, which is the only place a
-    // viewer sees it: the mp4 takes the sheet as a track input and names its own text codec.
+    // The sheet rode into the mux, the only place a viewer sees it.
     let mux = spy.last_with("loudnorm");
     assert!(
         mux.iter().any(|a| a.contains("mov_text")),
@@ -1122,16 +1011,7 @@ fn f5_2_gap_s1_and_s3_a_press_reads_the_tree_and_draws_its_effects() {
     let _ = press.root;
 }
 
-/// §S7 + §S4 (GAP: no sidecar was ever written by a real press and no stale one ever deleted) — a press
-/// whose folder stands with a sheet from an earlier render for a language ticked again this time.
-///
-/// §S4 deletes the stale sidecars BY EXACT NAME before this run's sheet is written (the names it can name:
-/// the bare-stem pair and the pair of each ticked language — anything else in the folder is somebody
-/// else's); §S7 writes the .srt and .vtt beside the video for the session's language and for each ticked
-/// one. This plants two files in `produce/` before the press — one the sweep names, one it cannot — and
-/// reads the folder after: `final.srt` + `final.vtt` stand with THIS run's words inside, the named file's
-/// old text is gone (the sweep deleted it and §S9 wrote a fresh sheet over the name), and the unnamed sheet
-/// stands untouched. All of it is read off the filesystem, which is what the next press reads.
+/// §S7 + §S4: a press writes its sidecars and deletes the stale sheet it can name, leaving one it cannot.
 #[test]
 fn f5_2_gap_s7_and_s4_a_press_writes_its_sidecars_and_deletes_the_named_stale() {
     let press = Press::new(
@@ -1149,30 +1029,20 @@ fn f5_2_gap_s7_and_s4_a_press_writes_its_sidecars_and_deletes_the_named_stale() 
             subtitles: Subtitles::TrackInFile,
             ..Default::default()
         },
-        // German comes from `Press::new`'s own argument — one place spells what this run translates into.
         vec!["German"],
     );
-    // A stale sheet from an earlier render whose German sidecar came from a language now unticked stands
-    // in the produced folder, and one the sweep cannot name stands beside it.
-    //
-    // The stale file goes where the PRODUCED file's own folder is — the sweep only looks next to the video,
-    // and it refuses to delete the scratch sheet because that one belongs to the run doing the deleting.
-    // With no video standing there yet (nothing has been rendered in this throwaway project), the sweep
-    // takes the named file and leaves the unnamed one.
+    // Stale sheets go beside the produced file: the sweep only looks there and never deletes the scratch sheet.
     let produce = press.produce_dir();
     std::fs::create_dir_all(&produce).expect("produce dir");
-    // The earlier render's German sheet stands in the produced folder. The sweep names it (this run ticks
-    // German), and S9 rewrites it below — so the assertion is that the OLD text is gone from it, which only
-    // happens if the sweep really deleted the file the run then wrote again.
+    // The sweep names this one and S9 rewrites it, so the old text being gone proves the delete.
     let stale = produce.join(format!("{}.de.srt", press.stem));
     std::fs::write(&stale, "1\n00:00:00,000 --> 00:00:01,000\nALTE ZEILE\n").expect("stale");
-    // Beside it, a sheet no language this run named: the sweep cannot name it and must leave it standing.
+    // A sheet no language this run named: the sweep must leave it standing.
     let keep = produce.join(format!("{}.other.srt", press.stem));
     std::fs::write(&keep, "1\n00:00:00,000 --> 00:00:01,000\nOTHER\n").expect("keep");
     let spy = Spy::new();
     let made = press.render(&spy, &[]);
     assert!(made.ok, "the press came back clean: {made:?}");
-    // The session's own sheet lands beside the video, under the bare stem, with this run's words.
     let srt = std::fs::read_to_string(produce.join("final.srt")).expect("final.srt");
     assert!(
         srt.contains("what this run says"),
@@ -1182,9 +1052,7 @@ fn f5_2_gap_s7_and_s4_a_press_writes_its_sidecars_and_deletes_the_named_stale() 
         produce.join("final.vtt").is_file(),
         "the .vtt stands beside the .srt"
     );
-    // What stands in the named file is this run's TRANSLATED cue: the old English text is gone (the sweep
-    // deleted it by exact name) and the sheet §S9 wrote under that name carries the model's German line,
-    // not a copy of the session's track — §S9's own rule, read back off the file a player would load.
+    // The named file now holds this run's German line (§S9), not the old text nor a copy of the session track.
     let german_now = std::fs::read_to_string(&stale).unwrap_or_default();
     assert!(
         !german_now.contains("ALTE ZEILE"),
@@ -1199,19 +1067,10 @@ fn f5_2_gap_s7_and_s4_a_press_writes_its_sidecars_and_deletes_the_named_stale() 
         "a sheet the sweep did not name was left alone: {:?}",
         produce
     );
-    // And the walk reported the files it wrote, so the ending can say what landed.
     let _ = press.root;
 }
 
-/// §S2 (GAP: the speak leg never walked the lines that owe a take, so no refusal was ever said) — a press
-/// whose first line already has its take and whose second refuses.
-///
-/// §S2: every line with no `take.wav` is spoken, one at a time, and a line that will not speak is LOGGED
-/// and SKIPPED — the render half goes on and the ending is DONE, because a silent sentence costs less
-/// than a failed render. The speak closure here refuses one line by name with a reason naming the voice,
-/// and every assertion reads the walk's own report: the progress line for the line that spoke, the
-/// failure line naming the voice for the one that did not, `spoken`/`speech_failed` counted, and the fact
-/// that the mux still ran so the ending is DONE rather than a cancel.
+/// §S2: a line that will not speak is logged and skipped; the render goes on and ends DONE.
 #[test]
 fn f5_2_gap_s2_a_refused_line_is_said_and_the_render_goes_on() {
     std::fs::write(SYNTHESIZED.as_path(), b"a take of some length").expect("synthesize a take");
@@ -1245,27 +1104,25 @@ fn f5_2_gap_s2_a_refused_line_is_said_and_the_render_goes_on() {
     let made = press.render(&spy, &["owes a take"]);
     assert!(made.ok, "a refused line does not fail the render: {made:?}");
     let logs = spy.logs_vec();
-    // The line that had its take is not in the speak list at all — §S2 asks for the lines that owe one.
+    // The line that had its take is not asked for at all.
     assert!(
         !logs
             .iter()
             .any(|l| l.contains("already synthesized") && l.contains("synthesis")),
         "a line with its take is never asked for again: {logs:?}"
     );
-    // The refusal is said with its reason, naming the voice the press speaks with.
     assert!(
         logs.iter()
             .any(|l| l.contains("owes a take") && l.contains("Old Man")),
         "the refusal is logged with its reason and the voice: {logs:?}"
     );
-    // The render half went on: both clips' work, the join and the mux all ran.
     assert!(
         spy.last_with("loudnorm")
             .iter()
             .any(|a| a.contains("loudnorm")),
         "the mux ran anyway"
     );
-    // S6's verdict read off the same report: DONE, not a cancel.
+    // S6's verdict: DONE, not a cancel.
     let ending = flow::finish(&flow::Halves {
         words_ok: true,
         words_reason: None,
@@ -1282,8 +1139,6 @@ fn f5_2_gap_s2_a_refused_line_is_said_and_the_render_goes_on() {
     );
     let _ = press.root;
 }
-
-// ---- S8 -----------------------------------------------------------------------------------------
 
 #[test]
 fn f5_2_s8_the_mux_carries_the_loudnorm_and_the_container_tracks() {
@@ -1354,11 +1209,7 @@ fn f5_2_s8_the_mux_carries_the_loudnorm_and_the_container_tracks() {
     );
 }
 
-/// S7 + S8: a translated track is in the video, not only beside it. Its sheet is written into the scratch folder as
-/// soon as the translation is back and the mux reads it from there, tagged with the language's ISO-639-2 code
-/// (the prototype's `subTracks`). The first rewrite pointed the mux at the sidecar beside the video, which is
-/// written after the mux, and every press with a language ticked failed: "Error opening input file
-/// …/final.English.srt".
+/// S7 + S8: a translated sheet lands in scratch when it is back and the mux reads it there (the sidecar comes later).
 #[test]
 fn f5_2_s8_the_mux_reads_every_track_sheet_it_names() {
     let settings = Produce {
@@ -1367,7 +1218,7 @@ fn f5_2_s8_the_mux_reads_every_track_sheet_it_names() {
         ..Default::default()
     };
     let mut cues = common::produce_cues_for_test(vec!["German".to_string()]);
-    // The session is spoken in English: the original track is tagged as English (2026-11-20: it went out `und`).
+    // The session is spoken in English, so the original track is tagged English.
     cues.session_language = "en".to_string();
     let (tree, run) = run_over(
         "s8-tracks",
@@ -1408,8 +1259,6 @@ fn f5_2_s8_the_mux_reads_every_track_sheet_it_names() {
     );
 }
 
-// ---- S9 -----------------------------------------------------------------------------------------
-
 #[test]
 fn f5_2_s9_sidecars_exist_per_language_and_each_is_logged() {
     let settings = Produce {
@@ -1448,8 +1297,6 @@ fn f5_2_s9_sidecars_exist_per_language_and_each_is_logged() {
         .collect();
     assert_eq!(lines.len(), 2, "one line per language: {lines:?}");
 }
-
-// ---- S10 ----------------------------------------------------------------------------------------
 
 #[test]
 fn f5_2_s10_a_stop_at_any_checkpoint_ends_the_run_without_the_stamp() {
@@ -1513,8 +1360,6 @@ fn f5_2_s10_a_stop_at_any_checkpoint_ends_the_run_without_the_stamp() {
     );
 }
 
-// ---- the clean ending -----------------------------------------------------------------------------
-
 #[test]
 fn f5_2_a_clean_run_reports_its_file_seconds_and_size() {
     let (tree, run) = run_over(
@@ -1571,8 +1416,6 @@ fn f5_2_a_clean_run_reports_its_file_seconds_and_size() {
     );
 }
 
-// ---- F5.2 S2: the render speaks the lines that exist, and nothing else --------------------------------
-
 /// A Run over these narration lines, built through `snapshot` like the page builds it.
 fn run_with_lines(tag: &str, lines: Vec<Entry>) -> (Tree, flow::Run) {
     let (_root, tree) = common::tree_in(tag);
@@ -1588,9 +1431,7 @@ fn run_with_lines(tag: &str, lines: Vec<Entry>) -> (Tree, flow::Run) {
     (tree, run)
 }
 
-/// f5_2_s2_the_render_speaks_the_lines_that_exist: there is no narration switch (§07 §1). A narration whose
-/// lines carry no words renders without a voice, and one with words has them spoken, both through the one seam
-/// (`narration::lines_to_speak`) and with no flag to hold them back.
+/// No narration switch (§07 §1): worded lines are spoken, wordless ones not, both via `narration::lines_to_speak`.
 #[test]
 fn f5_2_s2_the_render_speaks_the_lines_that_exist() {
     let (tree, run) = run_with_lines(
@@ -1629,9 +1470,7 @@ fn f5_2_s2_the_render_speaks_the_lines_that_exist() {
     );
 }
 
-/// f5_2_s2_a_blank_line_is_never_spoken — the blank-line rule belongs to the seam and nowhere else.
-/// The middle row's text is spaces: a deliberate silence (§F4.7's 🗑 leaves one), so it is not spoken and
-/// only the two worded rows are owed takes, in the order the record lists them.
+/// A row of spaces is a deliberate silence (§F4.7's 🗑 leaves one): only the worded rows owe takes, in order.
 #[test]
 fn f5_2_s2_a_blank_line_is_never_spoken() {
     std::fs::write(&*SYNTHESIZED, b"a take from an earlier run").unwrap();
@@ -1657,13 +1496,8 @@ fn f5_2_s2_a_blank_line_is_never_spoken() {
     );
 }
 
-/// f5_2_s5_a_footage_clip_is_cut_from_its_own_recording — §S5's picture input, through the press's own door
-/// (`produce_snapshot::gather` → `render_half`, the scripted spawner standing in for ffmpeg). A session of two
-/// recordings, the second placed ten minutes later and slid by hand: each clip's encode opens the file of the
-/// recording that holds its session second, resolved against the project (`project:` is a spelling, not a path
-/// ffmpeg can open), and seeks to the second INSIDE that file. The first rewrite opened the first footage row,
-/// unresolved, at the session second, for every clip. The same commands carry the program name once and the
-/// audio chain's audio format filter (`aformat`; `format` is the video one and ffmpeg refused the graph).
+/// §S5's picture input: each clip opens the recording holding its session second, resolved against the project,
+/// and seeks inside that file; the audio chain uses `aformat` (`format` is the video filter).
 #[test]
 fn f5_2_s5_a_footage_clip_is_cut_from_its_own_recording() {
     let (_root, tree) = common::tree_in("s5-own-recording");
@@ -1818,11 +1652,7 @@ fn f5_2_s5_a_footage_clip_is_cut_from_its_own_recording() {
     }
 }
 
-/// f5_2_s5_each_scene_is_cut_from_its_own_camera — two cameras film the SAME hour (05 F2.10), the second listed first
-/// in the project as in the interview (`cam2` before `cam1.deblurred`), and the cut pins each to its row. Each clip's
-/// encode opens the camera its scene is shown from (`Seg::cam`), as the Cut page's picture does
-/// (`timeline::recording_on_row`). 2026-11-20: the render took the first recording holding the second, so the whole
-/// interview came out from one camera.
+/// Two cameras film the same hour (05 F2.10): each clip's encode opens the camera its scene is shown from (`Seg::cam`).
 #[test]
 fn f5_2_s5_each_scene_is_cut_from_its_own_camera() {
     let (_root, tree) = common::tree_in("s5-own-camera");
@@ -1922,9 +1752,7 @@ fn f5_2_s5_each_scene_is_cut_from_its_own_camera() {
     );
 }
 
-/// F5.2 S6: a ⏹ that ends the encoder is a stop, not the encoder's failure, at every tool step (an encode, the join,
-/// the mux); an encoder that dies with no ⏹ is still the failure. First rewrite: a stop during an encode ended the
-/// run with "production failed".
+/// F5.2 S6: a ⏹ that ends the encoder at any tool step is a stop; an encoder dying with no ⏹ is still the failure.
 #[test]
 fn f5_2_s6_a_stop_that_ends_the_encoder_is_a_stop() {
     for (tag, dies_at) in [("stop-encode", 0usize), ("stop-join", 2), ("stop-mux", 3)] {
@@ -1984,8 +1812,7 @@ fn f5_2_s6_a_stop_that_ends_the_encoder_is_a_stop() {
     }
 }
 
-/// F5.2 S4: a full render takes out the sidecars of languages it no longer carries, as ▶ on the languages alone
-/// does; the session's own sheet stays. First rewrite: an unticked language's `final.fr.srt` stood on.
+/// F5.2 S4: a full render takes out sidecars of languages no longer ticked; the session's own sheet stays.
 #[test]
 fn f5_2_s4_a_full_render_takes_out_unticked_languages() {
     let (tree, run) = run_over(

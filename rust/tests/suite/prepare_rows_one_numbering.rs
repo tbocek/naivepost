@@ -1,7 +1,5 @@
-//! Review Prepare #15: the frames, text gate and describe stages give a footage row ONE number, its place among all
-//! the project's rows, which is what the clock helpers read it as (`describe_scale::clock_start`, `alongside`). The
-//! first rewrite numbered the text gate's and describe's rows among footage rows only, so a microphone listed before a
-//! camera put the camera's frames and its "hearing X alongside" offset on the microphone's clock.
+//! The frames, text gate and describe stages give a footage row one number, its place among all the project's
+//! rows, which is what the clock helpers read (`describe_scale::clock_start`, `alongside`).
 
 use naivepost::project::{Project, Source};
 

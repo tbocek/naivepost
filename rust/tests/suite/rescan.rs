@@ -1,8 +1,5 @@
-//! §03-shell.md F0.11 Rescan — noticing what changed on disk.
-//!
-//! S1 dropped the sources whose files are gone and re-assigned narrator slot 1 when its holder went;
-//! S2 refreshed every tab's readouts, rebuilt Cut and re-read Narrate's file; S3 said "rescanned".
-//! All of it is [`naivepost::rescan`]'s decision — the toolbar button only forwards (spec/00-principles.md §5).
+//! §03-shell F0.11 Rescan — sources whose files are gone drop out, every tab's readouts are re-read, the run
+//! says "rescanned"; all decided by [`naivepost::rescan`].
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,8 +14,6 @@ use naivepost::project::{Project, Source};
 use naivepost::rescan::{self, Refreshed, RESCANNED};
 use naivepost::shell::{Page, Shell};
 
-/// A project folder with the three recordings a session names, so "gone" and "there" are both real
-/// files rather than paths that merely look plausible.
 fn project_folder(tag: &str) -> (PathBuf, Tree) {
     let root = temp_dir(tag);
     let dir = root.join("talk.naivepost");
@@ -44,8 +39,6 @@ fn source(path: &str, footage: bool, narrator: u32) -> Source {
     }
 }
 
-/// A narrator, a recording and a screen capture: the shapes slot 1's re-assignment has to choose
-/// between.
 fn session() -> Project {
     Project {
         sources: vec![
@@ -65,8 +58,7 @@ fn run(root: &Path, tree: Option<&Tree>, project: &mut Project) -> rescan::Resca
 
 #[test]
 fn f0_11_s1_a_source_whose_file_is_gone_is_dropped_by_name() {
-    // S1: the row goes and says so, with the path the user recognises — the stored one, not the
-    // absolute path it resolved to.
+    // The drop is logged with the stored path, not the absolute one it resolved to.
     let (root, tree) = project_folder("s1-drop");
     let mut project = session();
     fs::remove_file(tree.dir().join("sources/mic.wav")).unwrap();
@@ -78,7 +70,6 @@ fn f0_11_s1_a_source_whose_file_is_gone_is_dropped_by_name() {
         found.logs,
         vec!["!!! dropped project:sources/mic.wav -- it is no longer there".to_string()]
     );
-    // The survivor keeps its row and everything else about it.
     assert_eq!(project.sources.len(), 1);
     assert_eq!(project.sources[0].path, "project:sources/cam.mp4");
 
@@ -101,8 +92,7 @@ fn f0_11_s1_a_scan_that_finds_everything_there_drops_and_says_nothing() {
 
 #[test]
 fn f0_11_s1_a_dropped_row_hands_its_voice_to_nobody() {
-    // Voices are shared, not slots: a recording dropped by the rescan frees nothing, so nobody else is
-    // moved onto its number and every survivor keeps the voice it had.
+    // Voices are shared, not slots: a dropped recording frees nothing and every survivor keeps its voice.
     let (root, tree) = project_folder("s1-slot1");
     let mut project = Project {
         sources: vec![
@@ -128,8 +118,7 @@ fn f0_11_s1_a_dropped_row_hands_its_voice_to_nobody() {
 
 #[test]
 fn f0_11_s1_slot_1_is_left_alone_when_its_holder_stayed() {
-    // The re-assignment is for a slot that *lost its holder*. Untagging the narrator and rescanning
-    // must not quietly put somebody back in it.
+    // Re-assignment is only for a slot that lost its holder: untagging the narrator must not refill it.
     let (root, tree) = project_folder("s1-slot1-kept");
     let mut project = Project {
         sources: vec![
@@ -149,8 +138,7 @@ fn f0_11_s1_slot_1_is_left_alone_when_its_holder_stayed() {
 
 #[test]
 fn f0_11_s2_the_readouts_cut_and_narration_are_all_refreshed() {
-    // S2's three clauses, and the two files are re-read from disk rather than remembered: narration
-    // still on screen after its folder changed is the bug this flow exists to avoid.
+    // The two files are re-read from disk, not remembered.
     let (root, tree) = project_folder("s2-refresh");
     let mut project = session();
     fs::remove_file(tree.dir().join("sources/mic.wav")).unwrap();
@@ -206,7 +194,6 @@ fn f0_11_s2_cut_and_narrate_re_read_what_is_on_disk_now() {
     let narration_file = found.narration.expect("narration's file is re-read");
     assert_eq!(narration_file.entries[0].text, "the line on disk");
 
-    // And a file that went since the last scan is gone from the refresh too, not remembered.
     fs::remove_file(tree.narration_json()).unwrap();
     let after = run(&root, Some(&tree), &mut project);
     assert_eq!(after.narration, Some(Narration::default()));
@@ -216,7 +203,6 @@ fn f0_11_s2_cut_and_narrate_re_read_what_is_on_disk_now() {
 
 #[test]
 fn f0_11_s2_the_refreshed_files_drive_the_tabs_readouts() {
-    // "Refresh every tab's readouts" means the numbers on the tabs come from what the scan re-read.
     let (root, tree) = project_folder("s2-readouts");
     let mut project = session();
     cut::save(
@@ -248,9 +234,7 @@ fn f0_11_s2_the_refreshed_files_drive_the_tabs_readouts() {
 
     let found = run(&root, Some(&tree), &mut project);
 
-    // Prepare counts the surviving rows; Cut and Narrate count what the scan re-read, each on its
-    // own page — `inputs` reads the page it is asked about. Prepare's row is §4-prepare §1's
-    // "N frames → M vision · L lines → K fixer", and this fixture has written neither yet.
+    // Prepare counts the surviving rows; Cut and Narrate count what the scan re-read (this fixture wrote neither).
     let cut = found.cut.clone().unwrap();
     let narration_file = found.narration.clone().unwrap();
     let on = |page: Page| Shell {
@@ -267,8 +251,6 @@ fn f0_11_s2_the_refreshed_files_drive_the_tabs_readouts() {
     );
     assert_eq!(
         on(Page::Narrate).inputs(Some(&tree), &project, &cut, &narration_file),
-        // §7 §1's full line, counted off this session: one clip, its length, and the tally's own marks.
-        // Built with §1's helper rather than hand-written, so the wording lives in one place.
         narrate_screen::inputs_readout(
             1,
             naivepost::cut_screen::cut_seconds(&cut),
@@ -284,8 +266,6 @@ fn f0_11_s2_the_refreshed_files_drive_the_tabs_readouts() {
 
 #[test]
 fn f0_11_s2_a_session_with_no_project_folder_reads_back_no_files() {
-    // Nothing on disk to re-read: the readouts are still refreshed, but Cut and Narrate report
-    // nothing rather than inventing an empty file.
     let root = temp_dir("s2-nofolder");
     let mut project = session();
 
@@ -294,7 +274,6 @@ fn f0_11_s2_a_session_with_no_project_folder_reads_back_no_files() {
     assert_eq!(found.refreshed, vec![Refreshed::Readouts]);
     assert_eq!(found.cut, None);
     assert_eq!(found.narration, None);
-    // Every source resolves against a folder that does not exist, so all of them are gone.
     assert_eq!(found.dropped.len(), 2);
 
     fs::remove_dir_all(&root).ok();

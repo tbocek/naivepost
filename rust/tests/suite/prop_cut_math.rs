@@ -1,8 +1,5 @@
-//! Property tests for the cut's time math: the three clocks (session, ruler, cut), the kept runs, the line's
-//! advance over removed stretches, border clamping, the splice of cards into footage, and the hold file.
-//!
-//! Every input is generated: a cut is a sorted list of non-overlapping footage clips built from gap and length
-//! draws, so no case depends on a hand-picked number.
+//! Property tests for the cut's time math: the three clocks, kept runs, the line's advance over removed stretches,
+//! border clamping, splicing cards into footage, and the hold file; every input is generated.
 
 use naivepost::cut::{self, Seg};
 use naivepost::cut_play::{self, At};
@@ -15,7 +12,7 @@ use proptest::prelude::*;
 
 const EPS: f64 = 1e-6;
 
-/// Clips laid end to end: each draw is (gap before, length), in tenths of a second so sums stay exact enough.
+/// Each draw is (gap before, length), in tenths of a second so sums stay exact enough.
 fn clips() -> impl Strategy<Value = Vec<Seg>> {
     prop::collection::vec((0u32..50, 1u32..300), 0..12).prop_map(|draws| {
         let mut at = 0.0;
@@ -54,18 +51,15 @@ proptest! {
         let filmed = pick * total;
         let clock = timeline::clock_at(&runs, filmed);
         prop_assert!((timeline::filmed_seconds(&runs, clock) - filmed).abs() < EPS);
-        // A reading always lands inside a filmed run, never in the night between two.
         prop_assert!(runs.iter().any(|(s, e)| clock >= s - EPS && clock <= e + EPS));
     }
 
-    /// Later on the session clock is never earlier on the ruler.
     #[test]
     fn the_ruler_never_runs_backwards(runs in runs(), a in 0.0f64..400.0, b in 0.0f64..400.0) {
         let (early, late) = if a <= b { (a, b) } else { (b, a) };
         prop_assert!(timeline::filmed_seconds(&runs, early) <= timeline::filmed_seconds(&runs, late) + EPS);
     }
 
-    /// Kept runs are sorted, apart from one another, and cover exactly the kept clips.
     #[test]
     fn kept_runs_cover_the_clips_once(segs in clips()) {
         let runs = cut_play::kept_runs(&segs);
@@ -79,8 +73,7 @@ proptest! {
         }
     }
 
-    /// The cut's own clock: inside a clip it is the kept length before that second; in a removed stretch there is
-    /// none; and it never reaches the cut's length.
+    /// In a removed stretch there is no cut time, and it never reaches the cut's length.
     #[test]
     fn cut_time_counts_kept_seconds_only(segs in clips(), t in 0.0f64..400.0) {
         let inside = segs.iter().position(|seg| seg.s <= t && t < seg.e);
@@ -95,7 +88,7 @@ proptest! {
         }
     }
 
-    /// The line moves over kept seconds, jumps a removed stretch to the next clip's start, and ends past the last.
+    /// It jumps a removed stretch to the next clip's start, and ends past the last.
     #[test]
     fn advance_lands_on_kept_material(segs in clips(), from in 0.0f64..400.0, step in 0.0f64..5.0) {
         let target = from + step;
@@ -107,14 +100,13 @@ proptest! {
             At::JumpTo { t } => {
                 prop_assert!(t > target);
                 prop_assert!(segs.iter().any(|seg| (seg.s - t).abs() < EPS));
-                // Nothing kept lies between where the line wanted to be and where it jumps.
                 prop_assert!(!segs.iter().any(|seg| seg.e > target && seg.s < t));
             }
             At::Ended => prop_assert!(!segs.iter().any(|seg| seg.e > target)),
         }
     }
 
-    /// A dragged border stops at the shortest scene and at its neighbours, and is otherwise left where it is.
+    /// It stops at the shortest scene and at its neighbours, and is otherwise left where it is.
     #[test]
     fn a_dragged_border_respects_its_walls(segs in clips(), pick in 0usize..12, t in -50.0f64..450.0, end in any::<bool>()) {
         prop_assume!(!segs.is_empty());
@@ -142,8 +134,7 @@ proptest! {
         }
     }
 
-    /// A card spliced into footage cuts that footage open at the card's start; the footage seconds are kept and the
-    /// list comes out in play order.
+    /// It cuts the footage open at the card's start; the list comes out in play order.
     #[test]
     fn splicing_a_card_keeps_every_footage_second(segs in clips(), pick in 0.0f64..1.0) {
         prop_assume!(!segs.is_empty());
@@ -163,7 +154,7 @@ proptest! {
         prop_assert_eq!(out.iter().filter(|seg| seg.is_insert()).count(), 1);
     }
 
-    /// `holds.tsv` keeps every hold to the millisecond.
+    /// To the millisecond.
     #[test]
     fn the_hold_file_round_trips(draws in prop::collection::vec((0u32..100_000, 1u32..2_000), 0..20)) {
         let written: Vec<Hold> = draws
@@ -177,7 +168,7 @@ proptest! {
         }
     }
 
-    /// A rate is a rate: never negative, always finite, whatever the freezes claim.
+    /// Never negative, always finite, whatever the freezes claim.
     #[test]
     fn the_freeze_rate_is_a_rate(draws in prop::collection::vec((0u32..600, 1u32..600), 0..20), length in 1u32..600) {
         let found: Vec<Hold> = draws
@@ -190,7 +181,7 @@ proptest! {
         prop_assert!(holds::fillable(&found).len() <= found.len());
     }
 
-    /// Seconds as the logs spell them: at most two decimals, no trailing zeros, and the value read back.
+    /// At most two decimals, no trailing zeros, and the value reads back.
     #[test]
     fn short_seconds_spells_the_value(hundredths in 0u32..10_000_000) {
         let value = f64::from(hundredths) / 100.0;

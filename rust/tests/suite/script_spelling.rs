@@ -1,5 +1,4 @@
 //! F1.8 S4a: a word the speaker said, written the way their script writes it, and nothing else of the script taken.
-//! The cases are the ones measured on four lectures (10-api, 09-rest, 08-dex, 11-scaling, 2026-11-22).
 
 use naivepost::script_spelling::{script_of, Speller};
 use naivepost::textfmt::Line;
@@ -79,7 +78,7 @@ fn f1_8_s4a_nothing_else_of_the_script_is_taken() {
     assert_eq!(spelled("die users"), "die users");
     // A trailing dash is the script's punctuation, not the word.
     assert_eq!(spelled("vier oder fünf"), "vier oder fünf");
-    // Other letters are another word, however it sounds: "Function" is not the script's "Funktion", "Bite" no "Byte".
+    // Other letters are another word, however it sounds: "Function" is not "Funktion", "Bite" no "Byte".
     assert_eq!(spelled("eine Function"), "eine Function");
     assert_eq!(spelled("bitte ein bite"), "bitte ein bite");
     // An apostrophe is part of the word.

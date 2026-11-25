@@ -1,11 +1,5 @@
-//! §07-narrate#1-screen through the WIRE: a real Narrate page, its real widgets, and the two seams
-//! this item was found missing — the take band's gesture and buttons, and "Add file…".
-//!
-//! Every check here fires a widget the way GTK does (`emit_by_name` on the button, `drag-begin`/
-//! `drag-update`/`drag-end` on the band's own `GtkGestureDrag`) and then reads the SAME state the logic
-//! tests read (`narrate_page::read_state()`, the band module's own slots). The painting checks run the
-//! band's and the picture's real painters into an image surface and look at pixels, so a CSS plate with
-//! no draw handler cannot pass.
+//! §07-narrate#1-screen through the wire: the real Narrate page's widgets fired the way GTK fires them (band
+//! gesture, buttons, "Add file…"), read through the logic tests' state; painters checked by pixels.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -34,7 +28,6 @@ static RAN_NUMBERED_WIDGETS: AtomicBool = AtomicBool::new(false);
 static RAN_INPUTS_READOUT: AtomicBool = AtomicBool::new(false);
 static RAN_PITCH_ROW: AtomicBool = AtomicBool::new(false);
 
-/// A session folder of our own, so nothing this test writes lands in a real project or another test's.
 fn scratch_root(tag: &str) -> std::path::PathBuf {
     let root = naivepost::startup::session_dir(&std::env::temp_dir().join(format!(
         "np-sec07-wire-{}-{}",
@@ -47,16 +40,13 @@ fn scratch_root(tag: &str) -> std::path::PathBuf {
     root
 }
 
-/// Stage a session that makes `state`'s Inputs counts true, then repaint the bottom bar through the same
-/// door an Open uses (`window::paint_readouts_for`). The shell reads FOLDERS, not the page's state, so this
-/// is the only honest way to show §1's stale mark on that row: four equal clips with one unwritten and two
-/// lines sitting past them, or the timeline file absent, or no cut at all.
+/// Stage a session that makes `state`'s Inputs counts true and repaint the bottom bar (the shell reads folders).
 fn stage_session_and_repaint(window: &adw::ApplicationWindow, state: &ui::NarrateState) {
     let root = std::env::current_dir().expect("a cwd to hold the session");
     let tree = naivepost::layout::Tree::new(naivepost::startup::session_dir(&root))
         .expect("the session folder beside the cwd");
     std::fs::create_dir_all(tree.dir()).expect("the session folder");
-    // A project file is what makes the shell count anything at all: without it there is no tree to read.
+    // Without a project file the shell counts nothing.
     std::fs::write(
         root.join(naivepost::project::PROJECT_FILE),
         "{\"sources\": []}\n",
@@ -89,8 +79,7 @@ fn stage_session_and_repaint(window: &adw::ApplicationWindow, state: &ui::Narrat
     } else {
         let _ = std::fs::remove_file(tree.cut_json());
     }
-    // Written clips first, then the off-cut lines: a line whose span no clip covers is exactly what
-    // "N line(s) off the cut" counts, and a clip left without one is what "unwritten" counts.
+    // Written clips first, then lines no clip covers ("off the cut"); a clip without a line is "unwritten".
     let mut entries: Vec<naivepost::narration::Entry> = segs
         .iter()
         .take(state.clips.saturating_sub(state.unwritten))
@@ -126,8 +115,7 @@ fn stage_session_and_repaint(window: &adw::ApplicationWindow, state: &ui::Narrat
         .expect("a narration"),
     )
     .expect("the narration is written");
-    // §1's "no timeline" names a missing `session.tsv`, which the tally reads from the session's own
-    // `prepare/transcript/` folder — the same path `Tree::session_tsv()` answers with.
+    // §1's "no timeline" is a missing `prepare/transcript/session.tsv`.
     let timeline = tree.dir().join("prepare").join("transcript");
     if state.has_timeline {
         std::fs::create_dir_all(&timeline).expect("the transcript folder exists");
@@ -138,7 +126,6 @@ fn stage_session_and_repaint(window: &adw::ApplicationWindow, state: &ui::Narrat
     naivepost::ui::window::paint_readouts_for(window, &project_of(&tree), tree.dir());
 }
 
-/// The project file beside the session folder — the readouts' lock argument reads it, so it has to exist.
 fn project_of(tree: &naivepost::layout::Tree) -> naivepost::project::Project {
     tree.dir()
         .parent()
@@ -146,12 +133,7 @@ fn project_of(tree: &naivepost::layout::Tree) -> naivepost::project::Project {
         .unwrap_or_default()
 }
 
-/// The page with `state` published, sized before `present()` so the paned lays out both columns.
-/// Built the way the shell builds it (fixture project, Narrate tab clicked), because the band's
-/// gesture and "Add file…" are wired by the page's own `wire`, which only runs on a real window.
-///
-/// The bottom bar is NOT repainted here: §A.8 puts that row on the bar and the shell paints it from the
-/// SESSION, so a check on it stages files and repaints through [`stage_session_and_repaint`] instead.
+/// The page with `state` published, built as the shell builds it (the band and "Add file…" wire on a real window).
 fn narrate_page(app: &adw::Application, state: ui::NarrateState) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -201,11 +183,10 @@ fn base_state() -> ui::NarrateState {
 fn round(app: &adw::Application) {
     let root = scratch_root("round");
 
-    // --- S1/S2: the band's OWN gesture selects seconds and sets the red bar --------------
+    // S1/S2: the band's own gesture selects seconds and sets the red bar.
     {
         let window = narrate_page(app, base_state());
-        // §1: with nothing clicked yet the red bar sits at the playhead — and a fresh page has had no
-        // click, which is what makes the S4 paint below read the session second rather than a stale one.
+        // §1: before any click the red bar sits at the playhead.
         assert!(
             !ui::narrate_band::red_bar_seen_for_test(),
             "a fresh page has no clicked red bar of its own yet"
@@ -213,23 +194,19 @@ fn round(app: &adw::Application) {
         let gesture = ui::narrate_band::band_gesture_for_test()
             .expect("the page attached one drag gesture to `take-band`");
         let (_seconds, pps) = ui::narrate_band::painted_view_for_test();
-        // The band's own mapping at this allocation: whatever px/s its painter is working with, the
-        // seconds it stores must be that same multiply of the pixels the hand moved through.
         let (from_px, to_px) = (50.0f64, 150.0f64);
-        // A drag: begin, move, release. GTK hands offsets, and these handlers read x only.
         gesture.emit_by_name::<()>("drag-begin", &[&from_px, &20.0f64]);
         // GTK's drag signals carry the OFFSET from the press after `drag-begin`.
         gesture.emit_by_name::<()>("drag-update", &[&(to_px - from_px), &0.0f64]);
         gesture.emit_by_name::<()>("drag-end", &[&(to_px - from_px), &0.0f64]);
         settle();
         let selection = ui::narrate_band::live_selection().expect("the drag left a live selection");
-        // The gesture hands PIXEL offsets; what the slot must hold is SECONDS, so the check is that the
-        // stored span equals the dragged pixels divided by the band's own px/s — not the pixel numbers.
+        // The slot holds seconds: the dragged pixels over the band's own px/s.
         assert!(
             (selection.0 - from_px / pps).abs() < 0.01 && (selection.1 - to_px / pps).abs() < 0.01,
             "the selection holds the dragged seconds: {selection:?} at {pps:.2} px/s"
         );
-        // A press that barely travels is a CLICK and moves the red bar instead (§1).
+        // A press that barely travels is a click and moves the red bar (§1).
         gesture.emit_by_name::<()>("drag-begin", &[&300.0f64, &20.0f64]);
         gesture.emit_by_name::<()>("drag-update", &[&2.0f64, &0.0f64]);
         gesture.emit_by_name::<()>("drag-end", &[&2.0f64, &0.0f64]);
@@ -239,7 +216,6 @@ fn round(app: &adw::Application) {
             None,
             "a click clears the selection rather than leaving a stale one"
         );
-        // The red bar follows the same mapping as everything else on the band: the click's x over px/s.
         assert!(
             (ui::narrate_band::red_bar() - 302.0 / pps).abs() < 0.01,
             "the click put the red bar where the pointer was: {}",
@@ -250,7 +226,7 @@ fn round(app: &adw::Application) {
         settle();
     }
 
-    // --- S3: ＋ and − act on that selection; a short one is refused ----------------------
+    // S3: ＋ and − act on that selection; a short one is refused.
     {
         let window = narrate_page(app, base_state());
         let gesture = ui::narrate_band::band_gesture_for_test().expect("the band gesture");
@@ -278,7 +254,6 @@ fn round(app: &adw::Application) {
             "the commit says what landed: {:?}",
             status_text(&window)
         );
-        // \u{ff0d} takes those seconds back out again.
         click(&window, "take-remove");
         settle();
         assert!(
@@ -299,7 +274,7 @@ fn round(app: &adw::Application) {
             ui::read_state().takes.is_empty(),
             "a refused take wrote nothing"
         );
-        // \u{25b6} names the red bar's second, which is where \u00a71 says playback starts.
+        // ▶ starts at the red bar's second (§1).
         ui::narrate_band::set_red_bar(12.0);
         ui::narrate_page::press_take_play(&window);
         RAN_BUTTONS.store(true, Ordering::SeqCst);
@@ -307,20 +282,17 @@ fn round(app: &adw::Application) {
         settle();
     }
 
-    // --- S4: the band paints: envelope sentence, takes, labels, red bar through the ruler --
+    // S4: the band paints the envelope sentence, takes, labels, and the red bar through the ruler.
     {
         let mut state = base_state();
         state.takes = vec![(2.0, 12.0), (20.0, 20.5)];
-        // The band's hand is this thread's, and the blocks above moved it: a paint check must start from
-        // an untouched band or it measures the PREVIOUS block's click at the previous window's width.
+        // Start from an untouched band, or the paint measures the previous block's click.
         ui::narrate_band::clear_hand();
         let window = narrate_page(app, state);
         let width = 500i32;
         let height = narrate_screen::BAND_LANE_PX as i32;
-        // A second the lane really shows: with no reference recording on disk the band falls back to a
-        // short duration and px/s is clamped at `narrate.bandMaxPps`, so the playhead's own second can sit
-        // past a narrow image's right edge — a scrolled view, not a bug. A clicked second inside the
-        // recording is what this pixel check is about, and it must be set BEFORE the ink goes down.
+        // No reference recording: px/s is clamped at `narrate.bandMaxPps` and the playhead may sit off-image,
+        // so set a second the lane shows before the ink goes down.
         ui::narrate_band::set_red_bar(1.0);
         let plan = ui::narrate_band::painted_plan_for_test(width as f64, height as f64);
         assert!(
@@ -335,20 +307,17 @@ fn round(app: &adw::Application) {
             counts.len() > 3,
             "the lane is inked with several colours, not one flat plate: {counts:?}"
         );
-        // No reference recording exists in this scratch session, so the band owes its "reading the
-        // recording…" sentence under the ruler; the top strip still carries the ruler's ink.
+        // No reference recording here, so the band owes its "reading the recording…" sentence.
         let text = ink_rows(&mut surface);
         assert!(
             text.iter().any(|row| *row),
             "the top strip carries ink (the ruler)"
         );
-        // The red bar is drawn THROUGH the ruler (so a pixel of it sits above the ruler line) and is
-        // `BAR_PX` wide centred on its px: read both px either side of the rounded centre.
+        // The red bar runs through the ruler and is `BAR_PX` wide: read either side of the rounded centre.
         assert!(
             !(is_ground(&mut surface, bar_x, 2) && is_ground(&mut surface, bar_x - 1, 2)),
             "the red cue bar crosses the ruler strip at x={bar_x} (plan: {plan:?})"
         );
-        // And it is RED there, not merely some ink: the same triple `paint` lays down.
         let (r, g, b) = pixel(&mut surface, bar_x, 2);
         let (want_r, want_g, want_b) = ui::narrate_band::RED_BAR_COLOUR;
         assert!(
@@ -360,13 +329,10 @@ fn round(app: &adw::Application) {
         settle();
     }
 
-    // --- S5: Add file\u{2026}: a real ffmpeg copy, listed by the picker --------------------
+    // S5: Add file…: a real ffmpeg copy, listed by the picker.
     {
-        // The voices folder is machine-wide: `llm.conf` in the real config folder names it, and here that
-        // is `/mnt/models/audiocpp/voices`, which a test may neither need nor write. So point the whole
-        // settings store at this scratch root (XDG_CONFIG_HOME) and name the folder in its own `llm.conf`.
-        // The env is this process's, so every folder is put back before the block ends: leaving them set
-        // makes the NEXT window built in this process read a scratch config and say scratch sentences.
+        // The voices folder is machine-wide (`llm.conf`): point XDG_CONFIG_HOME at the scratch root, and put
+        // every variable back before the block ends, or later windows in this process read the scratch config.
         let voices = root.join("voices-library");
         std::fs::create_dir_all(&voices).expect("scratch voices folder");
         let held_config = std::env::var("XDG_CONFIG_HOME").ok();
@@ -378,7 +344,6 @@ fn round(app: &adw::Application) {
         conf.voices = voices.display().to_string();
         settings::save(&paths, &conf).expect("the scratch settings file");
         let window = narrate_page(app, base_state());
-        // A stereo source, made here with the same tool the seam will call.
         let source = root.join("my take (2).wav");
         let made = std::process::Command::new("ffmpeg")
             .args([
@@ -398,7 +363,6 @@ fn round(app: &adw::Application) {
         assert!(made.success(), "the test's own source wav was made");
         let folder = ui::narrate_voices::voices_folder();
         let before = naivepost::voices::list_wavs(&folder);
-        // The chooser's own answer door: the copy runs on a worker and lands back on the page.
         ui::narrate_voices::answer_chooser(&window, Some(source.clone()));
         common::settle_workers();
         let said = common::status_text(&window);
@@ -414,14 +378,12 @@ fn round(app: &adw::Application) {
             mono_pcm(&folder.join(&landed)),
             "{landed} is a MONO pcm wav (channels == 1)"
         );
-        // A second add of the same recording never overwrites.
         ui::narrate_voices::answer_chooser(&window, Some(source.clone()));
         common::settle_workers();
         assert!(
             naivepost::voices::list_wavs(&folder).contains(&"my-take-2-2.wav".to_string()),
             "the next copy counts up"
         );
-        // The picker now offers it: the dropdown's rows come from the page state.
         let picker = common::widget(&window, "voice-picker")
             .downcast::<gtk::DropDown>()
             .expect("`voice-picker` is a dropdown");
@@ -430,10 +392,7 @@ fn round(app: &adw::Application) {
             labels.iter().any(|label| label == &landed),
             "the voice dropdown lists the copied file: {labels:?}"
         );
-        // Picking a row that names a real voice must NOT be the captions sentence: the wire reads the
-        // chosen row through `voice_options`, so this proves the copy reached the list the picker answers
-        // from (row 0 is captions-only, and its status line would otherwise say "never spoken"). The page
-        // repainted its own rows after the copy, so the id comes from the state's own options.
+        // Row 0 is captions-only; the copied row's own sentence proves the copy reached `voice_options`.
         let state = ui::read_state();
         let files: Vec<&str> = state.voice_files.iter().map(String::as_str).collect();
         let options = narrate_screen::voice_options(state.narrators, &files);
@@ -441,8 +400,7 @@ fn round(app: &adw::Application) {
             options.iter().any(|option| option.id == landed),
             "the copied file is an option the picker can answer with: {options:?}"
         );
-        // Ask the seam the picker's handler asks: the same id the resolved row names, and the sentence it
-        // owes is the one about that file — not a status-line read, which any earlier page could have left.
+        // Ask the seam the picker's handler asks, not the status line an earlier page could have left.
         let said = ui::press_voice(&window, &landed);
         settle();
         assert_eq!(
@@ -455,7 +413,6 @@ fn round(app: &adw::Application) {
             landed,
             "the picked voice is the page's voice now"
         );
-        // No file chosen copies nothing: the refusal is its own sentence.
         let untouched = naivepost::voices::list_wavs(&folder);
         assert_eq!(
             ui::narrate_voices::refused_no_file(),
@@ -463,7 +420,6 @@ fn round(app: &adw::Application) {
         );
         assert_eq!(naivepost::voices::list_wavs(&folder), untouched);
         RAN_ADD_FILE.store(true, Ordering::SeqCst);
-        // Hand the machine's own settings folders back to the rest of this process.
         match held_config {
             Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
             None => crate::common::park_env("XDG_CONFIG_HOME"),
@@ -476,17 +432,14 @@ fn round(app: &adw::Application) {
         settle();
     }
 
-    // The pointer / scrollbar / frame-step / visibility checks run here rather than in their own `#[test]`
-    // because GTK binds to the first thread that initialises it: a second application on a second test
-    // thread dies at once. `second_round` is its own function so the two groups stay readable.
+    // One more stage, not its own `#[test]`: GTK binds to the first thread that initialises it.
     second_round(app);
     third_round(app);
 }
 
 /// How many distinct opaque colours an image holds: one flat CSS plate answers 1.
 fn colour_counts(surface: &mut cairo::ImageSurface) -> Vec<(u8, u8, u8)> {
-    // `data()` borrows the surface mutably and for as long as the slice lives, so every other read of
-    // the surface (stride, width, height) is taken BEFORE it and handed in as plain numbers.
+    // `data()` borrows the surface mutably, so stride and size are read first.
     let (stride, width, height) = (surface.stride() as usize, surface.width(), surface.height());
     let data = surface.data().expect("pixels");
     let mut seen: Vec<(u8, u8, u8)> = Vec::new();
@@ -506,7 +459,6 @@ fn colour_counts(surface: &mut cairo::ImageSurface) -> Vec<(u8, u8, u8)> {
     seen
 }
 
-/// Whether a row of the image carries any ink at all (the ruler strip, the lane body).
 fn ink_rows(surface: &mut cairo::ImageSurface) -> Vec<bool> {
     let (stride, width, height) = (surface.stride() as usize, surface.width(), surface.height());
     let data = surface.data().expect("pixels");
@@ -522,14 +474,11 @@ fn ink_rows(surface: &mut cairo::ImageSurface) -> Vec<bool> {
         .collect()
 }
 
-/// Is this pixel still the plate's dark ground?
 fn is_ground(surface: &mut cairo::ImageSurface, x: i32, y: i32) -> bool {
     let (r, g, b) = pixel(surface, x, y);
-    // Ground is the near-black field; anything brighter counts as ink.
     r < 40 && g < 40 && b < 40
 }
 
-/// One pixel of a painted surface as `(r, g, b)` — ARgb32 on a little-endian machine stores b,g,r,a.
 fn pixel(surface: &mut cairo::ImageSurface, x: i32, y: i32) -> (u8, u8, u8) {
     let stride = surface.stride() as usize;
     let at = y as usize * stride + x as usize * 4;
@@ -546,7 +495,6 @@ fn mono_pcm(path: &std::path::Path) -> bool {
         && u16::from_le_bytes([bytes[22], bytes[23]]) == 1
 }
 
-/// The strings a dropdown offers, in order.
 fn strings_of(picker: &gtk::DropDown) -> Vec<String> {
     let Some(model) = picker.model() else {
         return Vec::new();
@@ -569,9 +517,7 @@ fn sec_07_narrate_1_screen_widgets_the_band_and_add_file_reach_their_rules() {
         .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.connect_activate(round);
-    // `adw::Application::run` exits when the last window closes, and each block above closes its own,
-    // so it returns on its own here — never call `quit()` from inside `activate`: that fires before the
-    // main loop starts and makes every later `run()` return at once without running any block.
+    // `run` returns when the last window closes; never `quit()` inside `activate` (it fires before the loop).
     app.run_with_args::<&str>(&[]);
     assert!(
         RAN_DRAG.load(Ordering::SeqCst),
@@ -586,10 +532,7 @@ fn sec_07_narrate_1_screen_widgets_the_band_and_add_file_reach_their_rules() {
         RAN_ADD_FILE.load(Ordering::SeqCst),
         "Add file\u{2026} never ran"
     );
-    // The second round runs inside THIS activate (see `round`): GTK and libadwaita bind to the first
-    // thread that initialises them, and cargo runs the tests of a binary on different threads, so a
-    // second `app.run()` in another `#[test]` dies with "libadwaita may only be used from the main
-    // thread". One application, one main loop, every check as a stage of the same activate.
+    // The later rounds run inside this activate (see `round`).
     assert!(
         RAN_POINTER.load(Ordering::SeqCst),
         "the pointer check never ran"
@@ -624,10 +567,6 @@ fn sec_07_narrate_1_screen_widgets_the_band_and_add_file_reach_their_rules() {
     );
 }
 
-// --- S7/S8 + §A.7 visibility: the pointer, the scrollbar, the frame step ---------
-
-/// The controller of `widget` carrying `name`, found the way `cut_view_wheel.rs` finds one: walk the
-/// widget's own controller list rather than trusting that exactly one exists.
 fn controller(widget: &gtk::Widget, name: &str) -> gtk::EventController {
     let held = widget.observe_controllers();
     (0..held.n_items())
@@ -645,14 +584,12 @@ fn controller(widget: &gtk::Widget, name: &str) -> gtk::EventController {
         })
 }
 
-/// Is this `(x, y)` of an RGB buffer still the plate's dark ground? Same threshold as `is_ground`.
 fn rgb_is_ground(rgb: &[u8], width: i32, x: i32, y: i32) -> bool {
     let at = ((y as usize) * width as usize + x as usize) * 3;
     rgb[at] < 40 && rgb[at + 1] < 40 && rgb[at + 2] < 40
 }
 
-/// Blend cairo's premultiplied fill over the ground by hand, so the check names the ink it expects
-/// instead of accepting any brighter pixel: `paint` lays the pointer bar with `POINTER_COLOUR` alpha.
+/// Cairo's premultiplied fill blended over the ground by hand, so the check names the ink it expects.
 fn blended(ground: (u8, u8, u8), want: (f64, f64, f64, f64)) -> (i32, i32, i32) {
     let a = want.3;
     (
@@ -662,13 +599,8 @@ fn blended(ground: (u8, u8, u8), want: (f64, f64, f64, f64)) -> (i32, i32, i32) 
     )
 }
 
-// The four checks below are named after this item and run as a stage of `round`'s own activate (see the
-// note there): GTK binds to the first thread that initialises it, so they cannot live in a second
-// `#[test]` with its own application. Their assertions are the ones added to the test above.
 fn second_round(app: &adw::Application) {
-    // §A.7's visibility check runs FIRST on purpose: the reference wav it writes into the session
-    // folder outlives its window, so every later block measures a REAL recording length (60 s here),
-    // which is what makes the zoom-past-fit case reachable at all.
+    // §A.7 first: the 60 s reference wav it writes outlives its window and makes zoom-past-fit reachable.
     {
         let mut quiet = base_state();
         quiet.voice = narrate_screen::CAPTIONS.to_string();
@@ -684,7 +616,6 @@ fn second_round(app: &adw::Application) {
         .expect("the scratch session folder");
         let reference = tree.voice_ref_base_wav();
         std::fs::create_dir_all(reference.parent().expect("narrate folder")).expect("folder");
-        // 60 s of 8 kHz mono: long enough that zooming past fit outgrows the strip.
         write_wav(&reference, 8_000, 60 * 8_000);
         assert!(
             naivepost::voice_ref::wav_header(&reference).is_some(),
@@ -704,7 +635,7 @@ fn second_round(app: &adw::Application) {
         settle();
     }
 
-    // --- the faint red bar under the pointer (§1) -----------------------------------
+    // The faint red bar under the pointer (§1).
     {
         ui::narrate_band::clear_hand();
         let window = narrate_page(app, base_state());
@@ -714,8 +645,7 @@ fn second_round(app: &adw::Application) {
         let height = narrate_screen::BAND_LANE_PX as i32;
         let row = (narrate_screen::BAND_RULER_PX as i32 + 4).min(height - 1);
         let bare = ui::narrate_band::painted_pixels_for_test(width, height).expect("bare paint");
-        // Whatever column the hand hovers must start as plain ground: take the first ground column
-        // below the ruler instead of assuming the envelope or a take left a particular one clear.
+        // Hover a column that starts as plain ground below the ruler.
         let column = (2..width)
             .find(|&x| rgb_is_ground(&bare.0, bare.1, x, row))
             .expect("the lane draws some ground to hover over");
@@ -753,9 +683,9 @@ fn second_round(app: &adw::Application) {
         settle();
     }
 
-    // --- the band's own scrollbar appears past fit (§A.7) ---------------------------
+    // The band's own scrollbar appears past fit (§A.7).
     {
-        // Its own tree handle: the session folder is the process cwd, which is what §A.7 wrote into.
+        // The session folder is the process cwd, which §A.7 wrote into.
         let tree = naivepost::layout::Tree::new(naivepost::startup::session_dir(
             &std::env::current_dir().unwrap(),
         ))
@@ -765,9 +695,7 @@ fn second_round(app: &adw::Application) {
         let lane = common::widget(&window, "take-band");
         let wheel = controller(&lane, "wheel-take-band");
         let viewport = ui::narrate_band::view_width_for_test();
-        // The band's own seconds come from the file it is drawn across, so read them back off that
-        // file (rate from the header, sample count from the bytes after its `data` chunk) instead of
-        // trusting a slot only a real paint would have filled.
+        // The band's seconds come off the wav it is drawn across, not a slot only a real paint fills.
         let seconds = {
             let path = tree.voice_ref_base_wav();
             let (_, rate) = naivepost::voice_ref::wav_header(&path).expect("the 60 s reference");
@@ -789,10 +717,8 @@ fn second_round(app: &adw::Application) {
             seconds > 30.0,
             "the band is drawn across the 60 s reference"
         );
-        // One notch past fit and no further: px/s is `fit * zoom` capped at
-        // `narrate.bandMaxPps`, so a first notch always grows the content (60 s over ~560 px fits at
-        // under 10 px/s), while every later one only chases the cap — and GTK then allocates the lane
-        // wider than its parent, which makes the remembered viewport drift from this reading.
+        // One notch past fit only: later ones chase the `narrate.bandMaxPps` cap and GTK allocates the lane
+        // wider than its parent, drifting the viewport.
         let _ = wheel.emit_by_name::<bool>("scroll", &[&0.0f64, &-1.0f64]);
         settle();
         assert!(
@@ -802,8 +728,6 @@ fn second_round(app: &adw::Application) {
             naivepost::ui::narrate_band::zoom()
         );
         let asked = lane.width_request();
-        // The request is exactly what `narrate_band::note_lane_size` handed the widget after that notch, computed
-        // through the same door the program uses.
         let want =
             naivepost::ui::narrate_band::lane_width(ui::narrate_band::zoom(), seconds, viewport);
         assert_eq!(
@@ -819,7 +743,7 @@ fn second_round(app: &adw::Application) {
         settle();
     }
 
-    // --- paused wheel steps one frame on the picture (§1) ---------------------------
+    // Paused, the wheel steps one frame on the picture (§1).
     {
         let mut state = base_state();
         state.playing = false;
@@ -850,16 +774,12 @@ fn second_round(app: &adw::Application) {
             "a notch on a moving picture changes nothing"
         );
         RAN_FRAME_STEP.store(true, Ordering::SeqCst);
-        // Close, not drop: `narrate_page` keeps a strong hold on the window it built, so this is the
-        // only thing that lets `app.run()` in the test above return.
+        // Close, not drop: `narrate_page` holds the window, so only this lets `app.run()` return.
         window.close();
         settle();
     }
 }
 
-// --- §1's numbered widgets, the take row's glyph, and the Inputs readout -----------
-
-/// The page's own widget lookups, so a missing control fails with its §1 number rather than a bare panic.
 fn found(window: &adw::ApplicationWindow, name: &str) -> gtk::Widget {
     naivepost::ui::find_source_widget(window, name)
         .unwrap_or_else(|| panic!("the Narrate page drew no `{name}`"))
@@ -889,15 +809,11 @@ fn text_of(widget: &gtk::Widget) -> String {
         .unwrap_or_default()
 }
 
-/// **s9** — the take row's − is an icon, not a CJK-only sign, and its press still removes the dragged span.
-///
-/// §1's Prototype note rejects U+FF0B because only CJK fonts carry it; U+FF0D was the same hazard on this
-/// row. The check is on the BUILT button (what the user sees), and the removal goes through the real click
-/// so the icon swap cannot have broken the wire.
+/// **s9** — the take row's − is an icon (U+FF0D needs a CJK font), and its real click still removes the span.
 fn s9_glyph_round(app: &adw::Application) {
     let window = narrate_page(app, base_state());
     let gesture = ui::narrate_band::band_gesture_for_test().expect("the band gesture");
-    // Make a take first, by dragging and pressing the real ＋, so there is something to take away.
+    // Make a take first so there is something to remove.
     ui::narrate_band::clear_hand();
     gesture.emit_by_name::<()>("drag-begin", &[&100.0f64, &20.0f64]);
     gesture.emit_by_name::<()>("drag-update", &[&300.0f64, &0.0f64]);
@@ -918,7 +834,7 @@ fn s9_glyph_round(app: &adw::Application) {
         !tip_of(&remove).is_empty(),
         "the \u{2212} keeps its tooltip even without a text label"
     );
-    // And the icon name is one this theme actually carries (bare `list-remove` resolves to nothing here).
+    // The icon name is one this theme carries (bare `list-remove` resolves to nothing here).
     assert_eq!(
         naivepost::narrate_screen::TAKE_REMOVE_ICON,
         "list-remove-symbolic"
@@ -935,11 +851,10 @@ fn s9_glyph_round(app: &adw::Application) {
     settle();
 }
 
-/// **s10** — every widget §1 numbers **1**-**22** is on the built page, carrying its wording. A loop, so a
-/// control that was never built (or lost its tooltip when it grew an icon face) fails by its number.
+/// **s10** — every widget §1 numbers 1–22 is on the built page with its wording, failing by its number.
 fn s10_widgets_round(app: &adw::Application) {
     let mut state = base_state();
-    // One written line and one caption, so the row's own parts (**14**, **16**-**21**) exist to be found.
+    // One line and one caption, so the row's parts (14, 16–21) exist.
     state.entries = vec![
         naivepost::narration::Entry {
             s: 0.0,
@@ -960,7 +875,7 @@ fn s10_widgets_round(app: &adw::Application) {
     state.clips = 2;
     let window = narrate_page(app, state);
 
-    // **1**-**13**: the left column, in §1's order, each checked for the thing §1 says it shows.
+    // 1–13: the left column, in §1's order.
     assert_eq!(
         text_of(&found(&window, "sample-sentence")),
         narrate_screen::DEFAULT_SAMPLE,
@@ -997,32 +912,28 @@ fn s10_widgets_round(app: &adw::Application) {
         "sample-reroll",      // **12**
         "pitch-slider",       // **13**
         "narrate-lines",      // the rows below
-        "inputs-readout", // **22** — §A.8 puts the readouts on the window's bottom bar, not in the page
+        "inputs-readout",     // **22** (on the bottom bar, §A.8)
     ] {
         let widget = found(&window, name);
         assert!(widget.is_visible(), "`{name}` is drawn, not hidden away");
     }
-    // **10** the take band: its lane is on the page but stays hidden until the voice has a recording to
-    // draw across (§A.7), so it is checked by presence, not with the visible ones above.
+    // **10** the take band stays hidden until the voice has a recording (§A.7), so it is checked by presence.
     assert!(found(&window, "take-band")
         .upcast_ref::<gtk::Widget>()
         .parent()
         .is_some());
-    // **3** the transport's three buttons are clickable buttons, not labels.
     for name in ["narrate-back-3s", "narrate-play", "narrate-forward-3s"] {
         assert!(
             found(&window, name).downcast_ref::<gtk::Button>().is_some(),
             "`{name}` is a button the toolkit can click"
         );
     }
-    // **5** the clock reads "session · cut/length": one separator, then position over length.
     let clock = text_of(&found(&window, "narrate-clock"));
     assert_eq!(
         (clock.matches('\u{b7}').count(), clock.matches('/').count()),
         (1, 1),
         "**5** the clock is \"session · cut/length\": {clock:?}"
     );
-    // **13** pitch spans ±6 semitones.
     let pitch = found(&window, "pitch-slider")
         .downcast::<gtk::Scale>()
         .expect("`pitch-slider` is a scale");
@@ -1034,8 +945,7 @@ fn s10_widgets_round(app: &adw::Application) {
         tip_of(&found(&window, "pitch-slider")).contains("reference"),
         "**13** the pitch slider explains itself"
     );
-    // **13** as spec/img/07-narrate.png draws it: `pitch: ─── 0.0` — a label, the slider and the number,
-    // on ONE row. A bare slider (which is what this page had) shows neither the label nor the value.
+    // **13** as spec/img/07-narrate.png draws it: label, slider and number on one row.
     assert_eq!(
         text_of(&found(&window, "pitch-label")),
         "pitch:",
@@ -1064,7 +974,7 @@ fn s10_widgets_round(app: &adw::Application) {
         "**13** the readout shares that row too"
     );
 
-    // **14**-**21**: row 0's parts. The time field, the status, the four row buttons and the text box.
+    // 14–21: row 0's parts.
     assert_eq!(
         text_of(&found(&window, "line-time-0")),
         narrate_screen::time_field(1.0),
@@ -1092,7 +1002,6 @@ fn s10_widgets_round(app: &adw::Application) {
         "[top] a caption",
         "**20** a caption prints its placement tag in the box"
     );
-    // **21** the fit warning exists as its own widget per row (empty where the line fits).
     assert!(
         found(&window, "line-warning-0").is_visible(),
         "**21** the fit warning has a place on every row"
@@ -1103,11 +1012,7 @@ fn s10_widgets_round(app: &adw::Application) {
     settle();
 }
 
-/// **s11** — the Inputs readout prints §1's sentences, both of them. §A.8 puts that row on the window's
-/// BOTTOM BAR ("Bottom bar") and §3 §1 draws it on every tab, so the label checked is the shell's
-/// `inputs-readout`, repainted over a session staged to make each sentence true: a cut of four clips with one
-/// left unwritten and two lines off it; the same cut with every clip written and no timeline file; no cut at
-/// all. The wording is asserted byte for byte, because §1 spells it.
+/// **s11** — the bottom bar's Inputs readout prints §1's sentences byte for byte, over a session staged for each.
 fn s11_inputs_round(app: &adw::Application) {
     let mut stale = base_state();
     stale.clips = 4;
@@ -1162,13 +1067,8 @@ fn s11_inputs_round(app: &adw::Application) {
     settle();
 }
 
-/// **s13** — the pitch control as badge 13 draws it, driven the way GTK drives it.
-///
-/// Two halves: at build the row is `pitch:` · slider · `0.0` on one line (spec/img/07-narrate.png), and both
-/// program paths that move the shift — a drag's `value-changed`, and the keyboard step `press_pitch` — leave
-/// the number beside the slider reading the state the slider wrote. The readout is asserted AFTER waiting on
-/// the page's own 400 ms apply timer (`common::wait_until`, wall-clock deadline), so it cannot be the test's
-/// own number echoed back: the state check goes through `read_state()`, the door the logic tests read.
+/// **s13** — the pitch row is `pitch:` · slider · `0.0`, and a drag or a key step leaves the number reading the
+/// state, read after the page's 400 ms apply timer.
 fn s13_pitch_round(app: &adw::Application) {
     let window = narrate_page(app, base_state());
     assert_eq!(text_of(&found(&window, "pitch-label")), "pitch:");
@@ -1177,7 +1077,7 @@ fn s13_pitch_round(app: &adw::Application) {
         "0.0",
         "one decimal, as the picture shows it"
     );
-    // The drag path: setting a GtkScale's value emits `value-changed`, exactly as a pointer drag does.
+    // Setting a GtkScale's value emits `value-changed`, as a pointer drag does.
     let scale = found(&window, "pitch-slider")
         .downcast::<gtk::Scale>()
         .expect("`pitch-slider` is a scale");
@@ -1191,13 +1091,10 @@ fn s13_pitch_round(app: &adw::Application) {
         -2.5,
         "the face follows the state the slider wrote"
     );
-    // The drag's own apply timer is what moved the state (§1: `applied 400 ms after the last move`), so a
-    // later stage of this application must not start while it is still pending — otherwise its write lands on
-    // the previous stage's value. Waiting on the condition, not on a guessed pause.
+    // Wait out the 400 ms apply timer, or the next stage's write lands on this value.
     wait_until("the slider's apply timer to settle at -2.5", || {
         ui::narrate_page::read_state().pitch == -2.5
     });
-    // The other path: the keyboard step, which moves the same state by a delta.
     let said = ui::narrate_page::apply_pitch(
         &window,
         naivepost::ui::narrate_page::read_state().pitch + 1.0,
@@ -1211,7 +1108,7 @@ fn s13_pitch_round(app: &adw::Application) {
         "the pitch readout to follow the keyboard step to -1.5",
         || text_of(&found(&window, "pitch-value")) == "-1.5",
     );
-    // And past the top of the slider the face reads the end it acts as, not a number nothing can do.
+    // Past the top the face reads the end it acts as.
     ui::narrate_page::apply_pitch(
         &window,
         naivepost::ui::narrate_page::read_state().pitch + 9.0,
@@ -1221,7 +1118,6 @@ fn s13_pitch_round(app: &adw::Application) {
     });
     RAN_PITCH_ROW.store(true, Ordering::SeqCst);
     eprintln!("SEC07-1 s13 (labelled pitch row) done");
-    // Back to no shift, so a later stage of this application sees the default face.
     ui::narrate_page::apply_pitch(
         &window,
         naivepost::ui::narrate_page::read_state().pitch - 6.0,
@@ -1230,7 +1126,6 @@ fn s13_pitch_round(app: &adw::Application) {
     settle();
 }
 
-/// The three checks above run as stages of the same application (see the note on `round`).
 fn third_round(app: &adw::Application) {
     s9_glyph_round(app);
     s10_widgets_round(app);
@@ -1238,8 +1133,7 @@ fn third_round(app: &adw::Application) {
     s13_pitch_round(app);
 }
 
-/// A tiny valid mono 16-bit PCM wav: enough header for `voice_ref::wav_header` and enough bytes for
-/// the band's own seconds arithmetic, without ffmpeg or a server.
+/// A tiny valid mono 16-bit PCM wav, enough for `voice_ref::wav_header` and the band's seconds arithmetic.
 fn write_wav(path: &std::path::Path, rate: u32, samples: u32) {
     let data_bytes = samples * 2;
     let mut bytes: Vec<u8> = Vec::new();

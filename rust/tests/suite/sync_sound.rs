@@ -1,7 +1,5 @@
-//! spec/04-prepare.md F1.14: line the recordings up by sound.
-//!
-//! The measuring is driven with made talk (noise in syllable-sized bursts), so every offset here is known
-//! to the sample; the door is driven with real FLAC files through ffmpeg.
+//! 04-prepare F1.14: line the recordings up by sound. Measured on made talk (noise in syllable-sized bursts), so
+//! every offset is known to the sample; the door runs real FLAC files through ffmpeg.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,7 +9,7 @@ use naivepost::layout::Tree;
 use naivepost::project::{Project, Source};
 use naivepost::sync_sound::{self, Move, Verdict, RATE};
 
-/// A small generator of its own, so the same seed is the same talk on every machine.
+/// Its own generator, so a seed is the same talk on every machine.
 struct Dice(u64);
 impl Dice {
     fn next(&mut self) -> f32 {
@@ -23,7 +21,7 @@ impl Dice {
     }
 }
 
-/// How loud the talk is, 100 times a second: bursts of a fifth to half a second, some of them pauses.
+/// Loudness 100 times a second: bursts of a fifth to half a second, some of them pauses.
 fn loudness(seconds: f64, seed: u64) -> Vec<f32> {
     let mut dice = Dice(seed);
     let mut curve = Vec::new();
@@ -40,7 +38,7 @@ fn loudness(seconds: f64, seed: u64) -> Vec<f32> {
     curve
 }
 
-/// Talk: noise through a gentle low-pass, as loud as `curve` says.
+/// Noise through a gentle low-pass, as loud as `curve` says.
 fn voiced(curve: &[f32], seed: u64) -> Vec<f32> {
     let mut dice = Dice(seed);
     let mut held = 0.0f32;
@@ -62,7 +60,7 @@ fn samples(seconds: f64) -> usize {
     (seconds * RATE as f64).round() as usize
 }
 
-/// The pure measurement with a search these short recordings can afford in an unoptimised test build.
+/// With a search these short recordings can afford in an unoptimised test build.
 fn measured(reference: &[f32], other: &[f32]) -> Verdict {
     let rough = sync_sound::coarse(
         &sync_sound::envelope(reference),
@@ -75,7 +73,7 @@ fn measured(reference: &[f32], other: &[f32]) -> Verdict {
     sync_sound::verdict(&sync_sound::windows(reference, other, rough))
 }
 
-/// S3/S4: a recorder started 4.4375 s after the camera is found to the sample.
+/// S3/S4: 4.4375 s late.
 #[test]
 fn f1_14_s4_a_recording_started_later_is_found_to_the_sample() {
     let camera = talk(90.0, 7);
@@ -96,7 +94,6 @@ fn f1_14_s4_a_recording_started_later_is_found_to_the_sample() {
     assert_eq!(drift_ms_per_minute, None, "and nothing drifts");
 }
 
-/// S4: a recorder started before the camera comes out negative: its start is what has to go.
 #[test]
 fn f1_14_s4_a_recording_started_earlier_is_negative() {
     let camera = talk(90.0, 11);
@@ -111,8 +108,7 @@ fn f1_14_s4_a_recording_started_earlier_is_negative() {
     );
 }
 
-/// S4: where the camera's own sound loses a tenth of a second, the offset stays the start's and the jump is
-/// named with its moment and its size.
+/// Where the camera loses a tenth of a second, the offset stays the start's and the jump is named.
 #[test]
 fn f1_14_s4_a_jump_in_the_cameras_sound_is_said_and_the_start_decides() {
     let whole = talk(120.0, 23);
@@ -140,8 +136,6 @@ fn f1_14_s4_a_jump_in_the_cameras_sound_is_said_and_the_start_decides() {
     );
 }
 
-/// S4: two microphones in one room share how loud the talk is and not its samples; the offset is still
-/// found, on the loudness.
 #[test]
 fn f1_14_s4_two_microphones_are_lined_up_on_the_loudness() {
     let curve = loudness(90.0, 31);
@@ -158,13 +152,11 @@ fn f1_14_s4_two_microphones_are_lined_up_on_the_loudness() {
     assert!((offset - 1.5).abs() < 0.01, "within a hundredth: {offset}");
 }
 
-/// S4: two recordings of different talk are not placed.
 #[test]
 fn f1_14_s4_unrelated_sound_is_not_found() {
     assert_eq!(measured(&talk(60.0, 1), &talk(60.0, 2)), Verdict::NotFound);
 }
 
-/// S5: what is done about an offset depends on what the file is and where it lies.
 #[test]
 fn f1_14_s5_what_is_moved_and_how() {
     let sources = Path::new("/p/talk.naivepost/sources");
@@ -232,7 +224,6 @@ fn f1_14_s5_what_is_moved_and_how() {
     );
 }
 
-/// The made talk as a FLAC, through ffmpeg.
 fn write_flac(at: &Path, talk: &[f32]) {
     let raw: Vec<u8> = talk
         .iter()
@@ -300,8 +291,7 @@ fn session(tag: &str) -> (PathBuf, Tree) {
     (dir, tree)
 }
 
-/// S5/S6 through the door: the later recording gets its silence in front, its old transcript is cleared, and
-/// a second pass finds nothing left to do.
+/// S5/S6: the later recording gets its silence in front and its old transcript cleared.
 #[test]
 fn f1_14_s5_the_copy_is_written_again_and_a_second_pass_leaves_it() {
     let (dir, tree) = session("sync_sound_door");
@@ -365,7 +355,7 @@ fn f1_14_s5_the_copy_is_written_again_and_a_second_pass_leaves_it() {
     );
 }
 
-/// S1: takes one after another share no seconds, so nothing is measured and nothing is said.
+/// S1: nothing is measured and nothing is said.
 #[test]
 fn f1_14_s1_takes_one_after_another_are_left_alone() {
     let (dir, tree) = session("sync_sound_takes");
@@ -378,8 +368,7 @@ fn f1_14_s1_takes_one_after_another_are_left_alone() {
         &talk(20.0, 2),
     );
     let project = project_of(&["2026-11-08 10-00-00.flac", "2026-11-08 10-05-00.flac"]);
-    // An ffmpeg that writes down each call before it runs the real one: nothing is decoded for takes that share no
-    // seconds (first rewrite: every recording was decoded at 8 kHz before the pass found nothing to line up).
+    // An ffmpeg that writes down each call: nothing is decoded for takes that share no seconds.
     let calls = dir.join("ffmpeg-calls.txt");
     let wrapper = dir.join("ffmpeg-wrapper.sh");
     common::write_script(
@@ -410,7 +399,7 @@ fn f1_14_s1_takes_one_after_another_are_left_alone() {
     );
 }
 
-/// The plan: one row before the frames whenever two sources could share seconds, none for one recording.
+/// One row before the frames whenever two sources could share seconds, none for one recording.
 #[test]
 fn f1_14_s1_the_stage_is_first_in_prepares_plan() {
     let two = project_of(&["cam.flac", "mic.flac"]);
@@ -422,8 +411,7 @@ fn f1_14_s1_the_stage_is_first_in_prepares_plan() {
     assert!(plan.iter().all(|stage| stage.name != "sync"));
 }
 
-/// S3: a file whose sound cannot be read (a picture with no sound, a file ffmpeg refuses) is left where
-/// its name puts it and Prepare goes on; it never fails the run.
+/// S3: a picture with no sound, or a file ffmpeg refuses, stays where its name puts it.
 #[test]
 fn f1_14_s3_a_file_with_no_readable_sound_does_not_stop_the_run() {
     let (dir, tree) = session("sync_sound_unreadable");
@@ -442,7 +430,7 @@ fn f1_14_s3_a_file_with_no_readable_sound_does_not_stop_the_run() {
     );
 }
 
-/// A small picture with `sound` under it as its own (lossy) sound, as a camera file.
+/// A small picture with `sound` under it as its own (lossy) sound.
 fn write_camera(at: &Path, seconds: u32, sound: &Path) {
     let ok = std::process::Command::new("ffmpeg")
         .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
@@ -493,9 +481,8 @@ fn tag_of(path: &Path) -> String {
     String::from_utf8_lossy(&out.stdout).to_string()
 }
 
-/// F1.15: a camera with its sound off is given the separate recording's sound, its pictures untouched;
-/// the second such camera and the recording itself are listed as the same sound, so the words are
-/// transcribed once; and a second pass writes nothing.
+/// The second such camera and the recording are listed as the same sound, so the words are transcribed once;
+/// a second pass writes nothing.
 #[test]
 fn f1_15_a_camera_with_its_sound_off_hears_the_separate_recording() {
     let (dir, tree) = session("sync_sound_lend");
@@ -553,7 +540,6 @@ fn f1_15_a_camera_with_its_sound_off_hears_the_separate_recording() {
         "the transcript of its old sound is gone"
     );
 
-    // The camera now sounds like the recording: measured against it, it lines up and matches.
     assert_eq!(
         sync_sound::same_as(&tree, "cam2"),
         None,
@@ -589,7 +575,6 @@ fn f1_15_a_camera_with_its_sound_off_hears_the_separate_recording() {
         "and the camera's new sound is the recording's, to the sample: {again:#?}"
     );
 
-    // The button turned back on: the list is gone and the rows are transcribed as themselves again.
     for camera in &mut project.sources[..2] {
         camera.sound_off = false;
     }
@@ -597,7 +582,7 @@ fn f1_15_a_camera_with_its_sound_off_hears_the_separate_recording() {
     assert_eq!(sync_sound::same_as(&tree, "final"), None);
 }
 
-/// F1.15 S5: with its sound off and no separate recording over it, a camera keeps its own sound, said.
+/// F1.15 S5: said.
 #[test]
 fn f1_15_s5_a_camera_with_nothing_over_it_keeps_its_own_sound() {
     let (dir, tree) = session("sync_sound_alone");
@@ -621,7 +606,7 @@ fn f1_15_s5_a_camera_with_nothing_over_it_keeps_its_own_sound() {
     assert_eq!(fs::read(dir.join("sources/cam.mkv")).unwrap(), before);
 }
 
-/// The loudness of a file's first sound track (RMS over its decoded samples).
+/// RMS over the decoded samples of the first sound track.
 fn rms_of(path: &Path) -> f64 {
     let out = std::process::Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
@@ -641,10 +626,8 @@ fn rms_of(path: &Path) -> f64 {
     (samples.iter().map(|x| x * x).sum::<f64>() / samples.len().max(1) as f64).sqrt()
 }
 
-/// F1.15 S2a, the chooser's several ticks: a video linked to two sound recordings carries their mix, none
-/// turned down, its pictures untouched; both recordings are listed as the camera's sound, so the talk is
-/// transcribed once, from the mix; and a second pass writes nothing. Before the chooser a camera was given
-/// the one recording that shared the most seconds, and a second microphone was in no picture's sound at all.
+/// F1.15 S2a: none turned down, pictures untouched, both listed as the camera's sound so the talk is transcribed
+/// once from the mix, and a second pass writes nothing.
 #[test]
 fn f1_15_a_video_linked_to_two_recordings_carries_their_mix() {
     let (dir, tree) = session("sync_sound_mix");
@@ -710,9 +693,7 @@ fn f1_15_a_video_linked_to_two_recordings_carries_their_mix() {
     );
 }
 
-/// The chooser's one tick decides: of two recordings that both run the whole time, where ▶ alone would have
-/// picked one of them by itself (the later row), the video carries the one it is linked to, and the other
-/// stays a row of its own with its own transcript.
+/// The chooser's one tick decides between two recordings that both run the whole time; the other stays its own row.
 #[test]
 fn f1_15_a_video_linked_to_one_recording_carries_that_one() {
     let (dir, tree) = session("sync_sound_link");
@@ -762,8 +743,7 @@ fn f1_15_a_video_linked_to_one_recording_carries_that_one() {
     );
 }
 
-/// A link to a recording that is not in the list is said and left out; with nothing left the video keeps its
-/// own sound, untouched.
+/// With nothing left the video keeps its own sound, untouched.
 #[test]
 fn f1_15_a_link_to_a_recording_that_is_gone_is_said() {
     let (dir, tree) = session("sync_sound_gone");

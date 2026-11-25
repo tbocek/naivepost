@@ -1,12 +1,5 @@
-//! §07-narrate#1-screen, numbers **8** and **10**, through the WIRE: the band's own drag gesture selects
-//! seconds, the real `take-add` button commits them, and the lane then PAINTS the take it was given —
-//! shaded and labelled, which is the ink rule `sec_07_narrate_1_screen_take_band_ink.rs` pins from the
-//! other side. The same press has two refusals (§6 keeps each in its own sentence: too short, and "nothing
-//! was dragged at all"), and both are fired from the same button rather than called directly.
-//!
-//! Harness copied from `sec_07_narrate_1_screen_widgets.rs` (that file is the reference): one
-//! `adw::Application`, blocks as stages of one `connect_activate`, each block its own scratch session
-//! folder, every window closed before the next block. No sleeps, no server.
+//! §07-narrate#1-screen numbers 8 and 10 through the wire: a drag on the band, the real `take-add` press, the
+//! painted take, and the press's two refusals (too short, nothing dragged).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -23,7 +16,6 @@ use common::{fixture_dir, hold_last_window, release_last_window, settle, status_
 static RAN_WIRE: AtomicBool = AtomicBool::new(false);
 static RAN_REFUSALS: AtomicBool = AtomicBool::new(false);
 
-/// A session folder of our own, so nothing this test writes lands in a real project or another test's.
 fn scratch_root(tag: &str) -> std::path::PathBuf {
     let root = naivepost::startup::session_dir(&std::env::temp_dir().join(format!(
         "np-071-wire-{}-{}",
@@ -36,9 +28,8 @@ fn scratch_root(tag: &str) -> std::path::PathBuf {
     root
 }
 
-/// The project the shot's session holds: one narrator-tagged recording, because `takes.json` is keyed by
-/// that file's stem (§3-data) and without a tagged source `take_recording_key` answers None and the press
-/// files nothing at all.
+/// One narrator-tagged recording: `takes.json` is keyed by that file's stem (§3-data), so without it the press
+/// files nothing.
 fn stand_project() {
     let tree = ui::window::narrate_session_tree().expect("the scratch cwd is a session folder");
     std::fs::create_dir_all(tree.dir()).expect("session folder");
@@ -55,7 +46,6 @@ fn stand_project() {
         tree.dir(),
     )
     .expect("naivepost.json with a narrator");
-    // A real 45 s recording behind the narrator: the band shows it, and a take is filed under it.
     std::fs::create_dir_all(tree.dir().join("sources")).unwrap();
     naivepost::snapshot::write_silence_wav(
         &tree.dir().join("sources/lecture.wav"),
@@ -65,8 +55,7 @@ fn stand_project() {
     .expect("the recording");
 }
 
-/// The page with `state` published, sized before `present()` so the paned lays out both columns. Built the
-/// way the shell builds it, because the band's gesture and ＋ are wired by the page's own `wire`.
+/// Built the way the shell builds it: the band's gesture and ＋ are wired by the page's own `wire`.
 fn narrate_page(app: &adw::Application, state: ui::NarrateState) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -113,8 +102,7 @@ fn base_state() -> ui::NarrateState {
     }
 }
 
-/// A mono 16-bit PCM wav of `samples` silent samples at `rate`: what `voice_ref::wav_header` measures the
-/// band's seconds from, without ffmpeg.
+/// A silent mono 16-bit PCM wav: what `voice_ref::wav_header` measures the band's seconds from, without ffmpeg.
 fn write_wav(path: &std::path::Path, rate: u32, samples: u32) {
     let data_bytes = samples * 2;
     let mut bytes: Vec<u8> = Vec::new();
@@ -134,7 +122,6 @@ fn write_wav(path: &std::path::Path, rate: u32, samples: u32) {
     push(&mut bytes, data_bytes);
     bytes.resize((44 + data_bytes) as usize, 0);
     if let Some(folder) = path.parent() {
-        // `narrate/` exists only once something has written a file into it, and this is usually the first.
         std::fs::create_dir_all(folder).expect("the folder the wav goes in");
     }
     std::fs::write(path, bytes).expect("write the reference wav");
@@ -145,7 +132,7 @@ fn rgb(px: &[u8], width: i32, x: i32, y: i32) -> (i32, i32, i32) {
     (px[at] as i32, px[at + 1] as i32, px[at + 2] as i32)
 }
 
-/// Drag on the band the way GTK fires its own gesture, and hand back the seconds it stored.
+/// Drag on the band the way GTK fires its gesture; returns the seconds it stored.
 fn drag_on_band(from_px: f64, to_px: f64) -> Option<(f64, f64)> {
     let gesture =
         ui::narrate_band::band_gesture_for_test().expect("the page wired the band's gesture");
@@ -158,7 +145,6 @@ fn drag_on_band(from_px: f64, to_px: f64) -> Option<(f64, f64)> {
 }
 
 fn round(app: &adw::Application) {
-    // --- THE WIRE: drag → real ＋ press → state, file, status, and the painted take ----------
     {
         scratch_root("take");
         stand_project();
@@ -167,12 +153,8 @@ fn round(app: &adw::Application) {
         state.takes = vec![];
         let window = narrate_page(app, state);
         let tree = ui::window::narrate_session_tree().expect("a session folder");
-        // The band has seconds only over a recording it can measure (§A.7), and its px/s — the number every
-        // pixel in this block is converted with — comes from that length. A 45 s reference is what the shot
-        // and the ink test both stand, so the two files agree about the mapping too. It must also SURVIVE the
-        // press below: ＋ files the picks and then invalidates the reference cut (§F4.6 S4), which DELETES
-        // `voice_ref_base.wav` — after that the band falls back to its 0.1 s floor and every take maps off the
-        // edge of any image, so nothing is drawn or labelled.
+        // The band's px/s comes from this 45 s reference (as in the shot and the ink test); ＋ deletes it
+        // (§F4.6 S4), so it is written back after the press for the painted take to map by.
         write_wav(&tree.voice_ref_base_wav(), 16_000, 45 * 16_000);
         ui::refresh(&window);
         settle();
@@ -182,11 +164,8 @@ fn round(app: &adw::Application) {
             seconds > 30.0,
             "the lane is drawn across the 45 s reference: {seconds} s"
         );
-        // Pixels that map to seconds the band's OWN rule accepts (≥ P.eng.takeMinSeconds) and that stay
-        // inside the recording. The drag is placed by SECONDS converted through the band's live px/s, and it
-        // must be a LONG span (15 s): the take's own seconds decide where it lands once the recording is refit
-        // to the 500 px image painted below, and a short span near the left of the file can still end up too
-        // narrow there for §1's word — an ink failure that would say nothing about the ink.
+        // A long (15 s) span placed by seconds through the band's live px/s: a short one can end up too narrow
+        // for §1's word once refit to the 500 px image below.
         let from_px = 3.0 * pps;
         let to_px = 18.0 * pps;
         assert!(
@@ -199,9 +178,7 @@ fn round(app: &adw::Application) {
             "the dragged span reaches the floor: {:.2} s",
             dragged.1 - dragged.0
         );
-        // The button, fired the way the toolkit does — not `press_take_add`, which is the door the
-        // logic tests call. The wire reads the band's live selection itself. Then the reference goes back,
-        // because §F4.6 S4 has this very press delete it and the painted take below needs seconds to map by.
+        // The button as the toolkit fires it, not `press_take_add`; then the reference goes back (§F4.6 S4).
         common::widget(&window, "take-add").emit_by_name::<()>("clicked", &[]);
         settle();
         write_wav(&tree.voice_ref_base_wav(), 16_000, 45 * 16_000);
@@ -231,8 +208,7 @@ fn round(app: &adw::Application) {
             "the commit says what landed: {:?}",
             status_text(&window)
         );
-        // §3-data: the picks are the PROJECT's, filed under the recording's stem, and what a later page
-        // build re-seeds from. `load_takes` is that file's own reader.
+        // §3-data: the picks are the project's, filed under the recording's stem.
         let key =
             ui::narrate_seed::take_recording_key(&tree).expect("the narrator recording's key");
         let stored = narrate_data::load_takes(&tree).expect("takes.json reads");
@@ -256,18 +232,14 @@ fn round(app: &adw::Application) {
             ),
             "and nothing else is filed under it"
         );
-        // And the page's own seed door — what a rebuild re-reads that file through — shows the same span.
         assert_eq!(
             ui::narrate_seed::stored_takes(&tree, &ui::narrate_page::read_state().voice),
             vec![(stored_span.s, stored_span.e)],
             "the file and the page's seed agree: the take survives a rebuild"
         );
 
-        // Now the lane's own picture of it: §1 says each take is SHADED and carries its duration alone when
-        // it is wide. Every geometry number comes from the band's own plan for THIS image: `painted_plan_for_test`
-        // paints a scratch surface at exactly this width and returns the `Plan` `paint` built, and at fit
-        // `clamp_view` pins the offset to 0 — which is what a standalone surface draws with, so no zooming and
-        // no panning is needed to bring a take into the frame.
+        // §1: each take is shaded and carries its duration when wide; `painted_plan_for_test` gives the plan
+        // `paint` built at this width, offset 0 at fit.
         ui::narrate_band::clear_hand();
         let width = 500i32;
         let height = narrate_screen::BAND_LANE_PX as i32;
@@ -283,8 +255,7 @@ fn round(app: &adw::Application) {
             "the take the press made is drawn inside this image and wide enough for its word — if this fails \
              the dragged span is too short or off the frame, not the ink: {take_w} px in a {width} px image"
         );
-        // The word the plan drew is the one this take's seconds spell — read from the dragged span, never
-        // hardcoded: the drag's pixel ends land on their own seconds.
+        // Read from the dragged span, never hardcoded.
         assert_eq!(
             drawn_label,
             naivepost::narrate_band::label_in(dragged),
@@ -306,9 +277,8 @@ fn round(app: &adw::Application) {
             "the take the button made is SHADED across its own seconds ({left}..{} px)",
             left + take_w
         );
-        // The label's ink sits at `left + 3` on one baseline, so that box is the strip to read. Nothing else
-        // in those rows passes the strict near-white filter: the red ▶-start bar is (219,51,46) with r leading,
-        // and the waiting sentence is grey at 191 — both rejected by the filter itself, no exclusion needed.
+        // The label's ink sits at `left + 3`; the strict near-white filter already rejects the red ▶-start bar
+        // and the grey waiting sentence.
         let strip =
             (((left + 3.0) as i32).max(0))..(((left + 63.0).min((width - 1) as f64)) as i32);
         let glyphed = strip
@@ -329,7 +299,6 @@ fn round(app: &adw::Application) {
         settle();
     }
 
-    // --- THE OTHER BRANCHES of the same button: too short, and nothing dragged at all -------
     {
         scratch_root("refuse");
         stand_project();
@@ -339,10 +308,7 @@ fn round(app: &adw::Application) {
         write_wav(&tree.voice_ref_base_wav(), 16_000, 45 * 16_000);
         ui::refresh(&window);
         settle();
-        // Shorter than P.eng.takeMinSeconds but still a DRAG (§1's slop: 3 px of travel or less is a click).
-        // The slop is counted in PIXELS while the floor is in SECONDS, so both are read off this band's own
-        // fitted px/s — no zooming needed: at ~12 px/s for a 45 s reference in a 560 px column, 0.9 × the
-        // 0.4 s floor is ~4.3 px of travel, past the slop and under the floor at the same time.
+        // Under the 0.4 s floor but past the 3 px click slop: ~4.3 px at this band's fitted ~12 px/s.
         let (_seconds, pps) = ui::narrate_band::painted_view_for_test();
         assert!(
             pps >= 10.0,
@@ -380,8 +346,7 @@ fn round(app: &adw::Application) {
             narrate_screen::take_too_short(dragged_short.1 - dragged_short.0),
             "the button says the floor in §6's words"
         );
-        // A press with NOTHING dragged is a different sentence (§6 keeps the two apart, and it names the
-        // gesture to use). A click — begin and end within 3 px — is exactly that.
+        // Nothing dragged is a different sentence (§6); a click within 3 px is exactly that.
         let _ = drag_on_band(200.0, 202.0);
         assert_eq!(
             ui::narrate_band::live_selection(),
@@ -420,8 +385,7 @@ fn sec_07_narrate_1_screen_s10_drag_then_the_real_take_add_button_makes_a_labell
         .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.connect_activate(round);
-    // `run` returns when the last window closes and both blocks close their own; never `quit()` from
-    // inside `activate` — that fires before the loop starts and later `run()`s return without running.
+    // Never `quit()` from inside `activate`: it fires before the loop starts and later `run()`s return at once.
     app.run_with_args::<&str>(&[]);
     assert!(
         RAN_WIRE.load(Ordering::SeqCst),

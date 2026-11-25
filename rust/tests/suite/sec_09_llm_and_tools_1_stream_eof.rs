@@ -1,12 +1,5 @@
-//! §09-llm-and-tools#1-request-contract S4, the early-end half: a stream that closes without `[DONE]` keeps
-//! what arrived, and the reader says it knows the answer is a partial.
-//!
-//! The socket half of this clause — a server whose connection ends mid-stream, read through the program's own
-//! chat door — lives in `tests/suite/wire.rs::…_s3_eof_without_done_keeps_what_arrived`. What that cannot show is the
-//! OTHER thing §1 states: the reader reports HOW a stream ended, so a caller can tell "the model finished" from
-//! "the wire died". A decorations ask cannot be that witness: an EFFECTS document cut in half parses to no
-//! calls, which looks exactly like a model that proposed nothing. So this binary dials the fake through the same
-//! `server_leg::call` every step uses and reads the stream's own verdict off the framing.
+//! §09-llm-and-tools#1-request-contract S4, early end: a stream closing without `[DONE]` keeps what arrived, and
+//! the reader reports how it ended (finished or wire died), read through `server_leg::call`.
 
 use crate::suite::sec_09_stream_shared as stream;
 
@@ -37,7 +30,6 @@ fn sec_09_llm_and_tools_1_request_contract_s4_a_stream_that_ends_early_keeps_wha
         sent.content_type
     );
 
-    // The framing rule, on the bytes that actually arrived.
     let lines: Vec<&str> = sent.body.lines().collect();
     let got = llm::from_events(&lines);
     assert!(
@@ -45,8 +37,7 @@ fn sec_09_llm_and_tools_1_request_contract_s4_a_stream_that_ends_early_keeps_wha
         "EOF keeps what arrived rather than throwing it away: {:?}",
         got.reply.answer()
     );
-    // And the same bytes routed through the door every chat caller reads with answer, they do not fail: the
-    // partial IS the reply a step gets.
+    // Through the door every chat caller reads with, the partial is the reply a step gets.
     let reply =
         llm::reply_from(&sent.content_type, &sent.body).expect("a partial stream still answers");
     assert_eq!(
@@ -56,8 +47,7 @@ fn sec_09_llm_and_tools_1_request_contract_s4_a_stream_that_ends_early_keeps_wha
     );
 }
 
-/// One call through the leg every step dials with, unwrapped from the liveness watch: this check is about the
-/// framing, and the watch belongs to §F6.3's own tests.
+/// `server_leg::call` unwrapped from the liveness watch, which §F6.3's own tests cover.
 fn server_leg_call(
     tree: &naivepost::layout::Tree,
     base: &Request,

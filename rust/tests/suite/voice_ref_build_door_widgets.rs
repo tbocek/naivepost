@@ -1,18 +1,5 @@
-//! F4.6's BUILD DOOR over the real wire: with no `narrate/voice_ref.wav` on disk, the speak leg does
-//! not stop at F4.4's "go build it" refusal — S1's "it is re-cut from the recording on the next line
-//! spoken" means the line itself triggers the cut. This drives `speak_leg::speak` with the fake
-//! audio.cpp on a loopback port and a fake ffmpeg in Settings, and shows both halves:
-//!
-//! 1. the missing reference really was cut — the fake ffmpeg ran, and `narrate/voice_ref_base.wav`
-//!    and `narrate/voice_ref.wav` exist after the call, so the reference is made by the program and
-//!    not by a test planting it;
-//! 2. the line then went on to be spoken over the socket, which only happens because S1 stopped
-//!    refusing.
-//!
-//! The other half of F4.4 S1 — a session with nothing to cut from still refuses, and refuses BEFORE
-//! any dial — is `tests/suite/f4_4_s1_no_reference_refuses_before_the_server_is_asked.rs`.
-//!
-//! One scenario per binary (cwd and XDG are process-wide), the shape `speak_tts_wire_widgets` uses.
+//! F4.6 S1 over the real wire: with no `narrate/voice_ref.wav`, speaking a line first cuts the reference (fake
+//! ffmpeg in Settings, fake audio.cpp on loopback), then speaks it. One scenario per binary.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -25,10 +12,7 @@ use harness::{fake_audio, Script};
 
 static RAN_BUILD_DOOR: AtomicBool = AtomicBool::new(false);
 
-/// A fake ffmpeg that records each call's argv and writes a real, server-readable wav to whatever
-/// output path was passed last — which is how every pass here ends. Written into the scenario folder
-/// and named in Settings, so the seam is the program's own (`FFMPEG` / `settings.ffmpeg`), the same
-/// one the app uses in production: nothing in `src` knows the binary is a fake.
+/// Records each argv and writes a real wav to the last argument; named in Settings, so `src` cannot tell it is fake.
 fn plant_fake_ffmpeg(root: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
     let script = root.join("fake-ffmpeg.sh");
     let log = root.join("ffmpeg-argv.log");
@@ -56,7 +40,7 @@ fn run_round() {
 
     let root = fixture.root.clone();
     let (script, log) = plant_fake_ffmpeg(&root);
-    // The voice the session was left on: a slot the project tags. The build cuts from THAT recording.
+    // The voice the session was left on; the build cuts from that recording.
     naivepost::narrate_data::write_voice(&fixture.tree, "narrator1").expect("voice.txt written");
     {
         let paths = harness::settings_folder();
@@ -65,9 +49,7 @@ fn run_round() {
         settings::save(&paths, &conf).expect("the fake ffmpeg is what Settings name");
     }
 
-    // A project that tags a recording as narrator 1: that is what the reference gets cut from. The
-    // diarized turns and the transcript are planted too, so S2's automatic pick has real solo seconds
-    // and real words to clear its floors with, rather than the test telling the rule what to choose.
+    // Turns and transcript are planted so S2's automatic pick has real solo seconds and words to clear its floors.
     let mut project = naivepost::project::Project::default();
     project.policy.language.value = "pl".to_string();
     project.sources.push(naivepost::project::Source {
@@ -116,13 +98,11 @@ fn run_round() {
     naivepost::textfmt::write_lines(&lines, &fixture.tree.transcript_fixed_tsv(lane))
         .expect("transcript written");
 
-    // The state F4.4 S1 looks at: NO reference on disk at all.
     assert!(
         !fixture.tree.voice_ref_wav().exists() && !fixture.tree.voice_ref_base_wav().exists(),
         "the scenario starts with no reference"
     );
 
-    // The call. Everything after is the program's own legs: the reference build, then the speak.
     let outcome = harness::speak(&fixture, "calm", "pl");
     if let naivepost::narrate_tts::Outcome::Refused(why) = &outcome {
         panic!("F4.6's door should have built the reference instead of refusing: {why}");
@@ -155,8 +135,7 @@ fn run_round() {
         "two pieces were stitched by ffmpeg's concat demuxer: {argv}"
     );
 
-    // The reference the upload carried is the one that was just built, not a planted file: the fake
-    // saw the upload and the speech post after the ffmpeg legs, in that order.
+    // The fake saw the upload and the speech post after the ffmpeg legs, in that order.
     let seen = fake.rest();
     let paths: Vec<String> = seen
         .iter()

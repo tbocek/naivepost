@@ -1,15 +1,5 @@
-//! §09-llm-and-tools#10-every-request-timed-new — timing every request that leaves the machine.
-//!
-//! `requests.tsv` (§6) keeps one line per outside call: eighteen columns, four services (`llm`,
-//! `audio`, `image`, `web`) and five outcomes (`ok`, `cache`, `error <status or reason>`,
-//! `stalled`, `cancelled`). This exercises the half of it that is *numbers*: the gate wait of §4, the
-//! first byte, the time on the wire, the thinking share, the cache row that has no time at all, the
-//! retry as its own row, and the per-service line a run ends with.
-//!
-//! Every timestamp is a literal epoch millisecond passed in, so nothing sleeps and no clock is read;
-//! the writes go through `requests::record` and come back through `requests::read`. Column indices
-//! are derived from `requests::HEADER` rather than hard-coded, so a column moving shows up here as a
-//! failure rather than as a silently-wrong assertion.
+//! §09-llm-and-tools#10-every-request-timed-new — the timing columns of `requests.tsv` and the per-service line a
+//! run ends with. Timestamps are literal epoch ms; column indices come from `requests::HEADER`.
 
 use std::path::PathBuf;
 
@@ -19,7 +9,6 @@ use naivepost::requests::{self, Outcome, Request, Service};
 
 use crate::common;
 
-/// A project folder inside a throwaway root (same shape as `tests/suite/text_formats_sidecars.rs`).
 fn project(tag: &str) -> (PathBuf, Tree) {
     let root = std::env::temp_dir().join(format!(
         "naivepost-request-timing-{}-{tag}",
@@ -31,7 +20,6 @@ fn project(tag: &str) -> (PathBuf, Tree) {
     (root, Tree::new(&dir).unwrap())
 }
 
-/// The index of a column in `requests.tsv`, by the name §6 gives it.
 fn column(name: &str) -> usize {
     requests::HEADER
         .split('\t')
@@ -39,10 +27,7 @@ fn column(name: &str) -> usize {
         .unwrap_or_else(|| panic!("no {name} column in {}", requests::HEADER))
 }
 
-/// A row whose identity fields say what it is; timings are filled by the function under test.
-///
-/// No time on the wire: a bare base row knows nothing about how long anything took, which is what
-/// lets the cache-row tests tell "never went out" apart from "went out and was instant".
+/// A row with no time on the wire, so cache rows can tell "never went out" from "instant".
 fn base(service: Service, step: &str, kind: &str) -> Request {
     Request {
         started: "2026-09-24 10:00:00.000".to_string(),
@@ -61,7 +46,6 @@ fn base(service: Service, step: &str, kind: &str) -> Request {
     }
 }
 
-/// The same row with a known time on the wire, for the tallies that need one.
 fn worked(service: Service, step: &str, kind: &str, on_wire_s: f64) -> Request {
     Request {
         on_wire_s: Some(on_wire_s),
@@ -71,13 +55,10 @@ fn worked(service: Service, step: &str, kind: &str, on_wire_s: f64) -> Request {
 }
 
 #[test]
-fn sec_09_llm_and_tools_10_every_request_timed_new_s0_the_item_under_test_is_named() {
-    // The round's id, kept in a string so it survives grepping and cannot be a stale comment.
-}
+fn sec_09_llm_and_tools_10_every_request_timed_new_s0_the_item_under_test_is_named() {}
 
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s1_the_four_timings_are_captured() {
-    // §6's header still carries the four timing columns this module fills, under those names.
     assert_eq!(
         requests::HEADER.split('\t').count(),
         18,
@@ -100,11 +81,9 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s1_the_four_timings_are_captu
     assert_eq!(row.first_byte_s, Some(1.5));
     assert_eq!(row.on_wire_s, Some(20.0));
     assert_eq!(row.thinking_s, Some(3.0));
-    // Identity survived the trip through finish_row.
     assert_eq!(row.step, "cut");
     assert_eq!(row.service, Service::Llm);
 
-    // And the written row spells them with the two decimals §6 asks for.
     let written = requests::write_line(&row);
     let fields: Vec<&str> = written.trim_end().split('\t').collect();
     assert_eq!(fields[column("wait_s")], "4.00");
@@ -115,8 +94,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s1_the_four_timings_are_captu
 
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s2_every_outcome_leaves_a_row_behind() {
-    // §10 lists four endings -- succeeded, failed, given up by the stall watch, cancelled by the
-    // stop button -- plus the cache hit, which s4 covers. All five spellings round-trip.
     let cases: Vec<(Outcome, &str)> = vec![
         (Outcome::Ok, "ok"),
         (Outcome::Error("500".into()), "error 500"),
@@ -140,9 +117,7 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s2_every_outcome_leaves_a_row
         let line = requests::write_line(&row);
         let fields: Vec<&str> = line.trim_end().split('\t').collect();
         assert_eq!(fields.len(), 18, "{line}");
-        // The outcome is the second-to-last field, before the attempt number.
         assert_eq!(fields[column("outcome")], spelling, "{line}");
-        // And it reads back as the same variant, not as a string that merely looks alike.
         let back = requests::parse_line(&line).expect("parses back");
         assert_eq!(back.outcome, outcome, "{line}");
         assert_eq!(back.attempt, 1);
@@ -151,7 +126,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s2_every_outcome_leaves_a_row
 
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s3_a_retry_is_a_line_of_its_own() {
-    // A first try has never been attempted; each retry counts up off the last row.
     assert_eq!(rt::next_attempt(None), 1, "attempts start at 1, not 0");
     let first = rt::finish_row(
         &base(Service::Llm, "narrate", "chat"),
@@ -177,7 +151,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s3_a_retry_is_a_line_of_its_o
     assert_eq!(first.attempt, 1);
     assert_eq!(second.attempt, 2);
 
-    // Both land in the file: the second did not replace the first.
     let (_root, tree) = project("retry");
     requests::record(&tree, &first).unwrap();
     requests::record(&tree, &second).unwrap();
@@ -187,7 +160,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s3_a_retry_is_a_line_of_its_o
         rows.iter().map(|r| r.attempt).collect::<Vec<_>>(),
         vec![1, 2]
     );
-    // Same request both times -- only the attempt number and the timings differ.
     for field in [
         |r: &Request| r.step.clone(),
         |r: &Request| r.job.clone(),
@@ -196,7 +168,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s3_a_retry_is_a_line_of_its_o
     ] {
         assert_eq!(field(&rows[0]), field(&rows[1]));
     }
-    // The failed first try kept its error, so the file says why there were two.
     assert_eq!(rows[0].outcome, Outcome::Error("timeout".into()));
     assert_eq!(rows[1].outcome, Outcome::Ok);
 }
@@ -205,8 +176,7 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s3_a_retry_is_a_line_of_its_o
 fn sec_09_llm_and_tools_10_every_request_timed_new_s4_a_cache_hit_has_no_time_on_the_wire() {
     let row = rt::cached_row(&base(Service::Llm, "describe", "chat"), 1);
     assert_eq!(row.outcome, Outcome::Cache);
-    // Empty, not zero: an empty field says this never went out, "0.00" would say it went out and came
-    // back instantly. That distinction is the whole reason cache rows are counted at all.
+    // Empty, not zero: "0.00" would say it went out and came back instantly.
     assert_eq!(row.on_wire_s, None);
     assert_eq!(row.first_byte_s, None);
     assert_eq!(
@@ -214,7 +184,7 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s4_a_cache_hit_has_no_time_on
         "a hit is answered before the gate, so it never queued"
     );
     assert_eq!(row.thinking_s, None);
-    // What the cache knows about the reply stays: sizes and tokens describe the answer, not the trip.
+    // Sizes and tokens describe the answer, not the trip, so they stay.
     assert_eq!(row.received_bytes, Some(512));
     assert_eq!(row.tokens_out, Some(40));
 
@@ -229,7 +199,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s4_a_cache_hit_has_no_time_on
     }
     assert_eq!(fields[column("outcome")], "cache");
 
-    // And such a row contributes no time to a tally while still being counted.
     let tallies = rt::tally(std::slice::from_ref(&row));
     assert_eq!(tallies.len(), 1);
     assert_eq!(tallies[0].count, 1);
@@ -240,11 +209,10 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s4_a_cache_hit_has_no_time_on
 
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s4b_a_cache_hit_records_its_own_row_on_disk() {
-    // The same rule one level up: `record_cached` is what every ask calls when `llm_cache::read`
-    // answers, so the hit leaves a line in `requests.tsv` and not merely in memory.
+    // `record_cached` is what every ask calls on an `llm_cache::read` hit, so the hit reaches the file.
     let (_root, tree) = project("cached-door");
     let mut base = base(Service::Llm, "captions", "chat");
-    // An ask hands over the row its own builder made, which leaves `started` empty: the door stamps it.
+    // An ask's own row leaves `started` empty: the door stamps it.
     base.started = String::new();
     rt::record_cached(&tree, base);
 
@@ -257,7 +225,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s4b_a_cache_hit_records_its_o
         "the door stamped the moment the answer was read"
     );
     assert_eq!(row.attempt, 1, "a hit is not a retry");
-    // Round-tripped as empty fields, so a reader cannot mistake the hit for a fast request.
     assert_eq!(row.on_wire_s, None);
     assert_eq!(row.first_byte_s, None);
     assert_eq!(row.wait_s, None);
@@ -266,8 +233,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s4b_a_cache_hit_records_its_o
 
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s5_rows_are_appended_and_never_rewritten() {
-    // §10: "Nothing in the file is ever rewritten; a line is written before the reply is used, so a
-    // step that then fails still leaves its requests behind."
     let (_root, tree) = project("append");
     let path = tree.requests_tsv();
     let mut timer = rt::Timer::sent(400_000);
@@ -290,8 +255,7 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s5_rows_are_appended_and_neve
     let before_lines: Vec<&str> = before.lines().collect();
     assert_eq!(before_lines.len(), 4, "header + 3 rows");
 
-    // A fourth arrives -- including one that failed, which is the case that matters: the row is there
-    // even though nothing usable came of the call.
+    // A failed call still leaves its row.
     let mut stalled = rt::Timer::sent(500_000);
     stalled.finished(800_000);
     requests::record(
@@ -308,7 +272,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s5_rows_are_appended_and_neve
     let after = std::fs::read_to_string(&path).unwrap();
     let after_lines: Vec<&str> = after.lines().collect();
     assert_eq!(after_lines.len(), 5, "header + 4 rows");
-    // Byte-for-byte: the earlier rows were not touched by the later write.
     for i in 0..4 {
         assert_eq!(after_lines[i], before_lines[i], "line {i} changed");
     }
@@ -317,19 +280,12 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s5_rows_are_appended_and_neve
         "the old content is a prefix of the new"
     );
     assert!(after_lines[4].contains("stalled"));
-    // And reading the file gives all four back.
     assert_eq!(requests::read(&tree).unwrap().len(), 4);
 }
 
-/// The set §10's example sentence describes: 57 llm calls totalling 2h13m on the wire with 4m
-/// waiting, 38 audio calls totalling 6m10s, 3 web calls totalling 12s.
-///
-/// Built by loop so the counts really are 57 / 38 / 3 and the totals really are 7980 / 370 / 12 s
-/// (240 s of llm waiting spread over its rows), letting s7 compare against the spec's own line
-/// exactly rather than against a shrunken stand-in.
+/// §10's example: 57 llm calls (2h13m on the wire, 4m waiting), 38 audio (6m10s), 3 web (12s).
 fn spec_example_rows() -> Vec<Request> {
     let mut rows: Vec<Request> = Vec::new();
-    // 57 llm rows: 140 s each on the wire = 7980 s = 2h13m; one of them carrying the 240 s wait.
     for i in 0..57 {
         let wait = if i == 0 { Some(240.0) } else { None };
         rows.push(Request {
@@ -337,12 +293,10 @@ fn spec_example_rows() -> Vec<Request> {
             ..worked(Service::Llm, "cut", "chat", 140.0)
         });
     }
-    // 38 audio rows totalling 370 s = 6m10s: ten at 30 s and twenty-eight at 2.5 s.
     for i in 0..38 {
         let wire = if i < 10 { 30.0 } else { 70.0 / 28.0 };
         rows.push(worked(Service::Audio, "transcribe", "asr", wire));
     }
-    // 3 web rows: 4 s each = 12 s.
     for _ in 0..3 {
         rows.push(worked(Service::Web, "youtube", "read", 4.0));
     }
@@ -352,7 +306,7 @@ fn spec_example_rows() -> Vec<Request> {
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s6_rows_are_tallied_per_service() {
     let tallies = rt::tally(&spec_example_rows());
-    // Only the services used, in OUTSIDE_SERVICES' fixed order -- image was never touched.
+    // Only the services used, in OUTSIDE_SERVICES' fixed order.
     assert_eq!(
         tallies.iter().map(|t| t.service).collect::<Vec<_>>(),
         vec![Service::Llm, Service::Audio, Service::Web]
@@ -375,7 +329,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s6_rows_are_tallied_per_servi
     assert_eq!(tallies[2].count, 3);
     assert!(near(tallies[2].on_wire_s, 12.0));
 
-    // Cache rows count but add no time.
     let mixed = vec![
         worked(Service::Image, "thumbnail", "image", 30.0),
         rt::cached_row(&base(Service::Image, "thumbnail", "image"), 1),
@@ -389,19 +342,17 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s6_rows_are_tallied_per_servi
         "only the real row adds time"
     );
 
-    // No rows at all: no entries, not four zero ones.
     assert!(rt::tally(&[]).is_empty());
 }
 
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s7_the_run_ends_with_one_line_per_service() {
-    // §10's own sentence, quoted exactly.
     let expected = ">>> requests: llm 57 in 2h 13m on the wire, 4m waiting its turn; \
                    audio 38 in 6m 10s; web 3 in 12s";
     let line = rt::summary_line(&rt::tally(&spec_example_rows()));
     assert_eq!(line, expected, "\ngot:      {line}\nexpected: {expected}");
 
-    // Zero wait gets no clause: printing it everywhere buries the one service that waited.
+    // Zero wait gets no clause.
     let no_wait = rt::tally(&[Request {
         on_wire_s: Some(12.0),
         ..base(Service::Web, "youtube", "read")
@@ -410,8 +361,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s7_the_run_ends_with_one_line
     assert_eq!(said, ">>> requests: web 1 in 12s on the wire");
     assert!(!said.contains("waiting"), "{said}");
 
-    // Duration spellings: exact minutes match llm_liveness::duration_spelling's "Xm0s", sub-minute
-    // is bare seconds, hours drop the minutes when they are zero.
     let spelled = |wire: f64| {
         let t = rt::tally(&[Request {
             on_wire_s: Some(wire),
@@ -437,21 +386,15 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s7_the_run_ends_with_one_line
     assert!(spelled(7260.0).contains("2h 1m"), "{}", spelled(7260.0));
     assert!(spelled(0.0).contains("0s on the wire"), "{}", spelled(0.0));
 
-    // Nothing sent outside: reads as nothing, not as an empty sentence after the prefix.
     assert_eq!(rt::summary_line(&[]), ">>> requests: none");
 }
 
-/// The rows the file holds for a temp project, read back off disk.
 fn rows_of(tree: &Tree) -> Vec<Request> {
     requests::read(tree).expect("requests.tsv reads back")
 }
 
-/// §10's closing sentence, over a run that sent two services' worth of requests.
-///
-/// `request_run` resolves the project through `web_request_log::session_tree()`, i.e. the session folder
-/// beside this process's working directory, so the scenario pins `cwd` to its own root and hands the same
-/// folder to the mark and the rows. The scenario lock keeps it the only test doing so — cargo runs a
-/// binary's tests on parallel threads, and `cwd` belongs to the process.
+/// `request_run` resolves the project from `cwd`, so the scenario pins `cwd` to its own root under a lock (`cwd`
+/// belongs to the process, and a binary's tests run on parallel threads).
 struct RunScenario {
     tree: Tree,
     _scenario: std::sync::MutexGuard<'static, ()>,
@@ -477,9 +420,7 @@ fn run_scenario(tag: &str) -> RunScenario {
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s9_the_run_ends_with_one_line_per_service_it_used(
 ) {
-    // §10: "At the end of every run the log says it in one line per service". The sentence itself is
-    // s7's; what this pins is that the run's OWN rows are the ones tallied, both services named, llm
-    // first (the fixed order), and its slot wait carried into the clause.
+    // The run's own rows are tallied, llm first, its slot wait carried into the clause.
     let scene = run_scenario("closing-two");
     naivepost::request_run::note_run_begins();
     let mut llm = worked(Service::Llm, "cut", "chat", 20.0);
@@ -500,7 +441,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s9_the_run_ends_with_one_line
         !line.contains("image"),
         "a service the run never touched says nothing: {line}"
     );
-    // The same numbers s7 spells from hand: 20 s then 6.5 s rounds to 7 s, and the wait to 4 s.
     assert!(line.contains("llm 1 in 20s"), "{line}");
     assert!(line.contains("4s waiting its turn"), "{line}");
     assert!(line.contains("audio 1 in 7s"), "{line}");
@@ -508,7 +448,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s9_the_run_ends_with_one_line
 
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s10_a_run_that_sent_nothing_still_says_so() {
-    // Nothing outside was used: `>>> requests: none`, not an empty sentence after the prefix.
     let scene = run_scenario("closing-none");
     naivepost::request_run::note_run_begins();
     assert_eq!(
@@ -524,8 +463,7 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s10_a_run_that_sent_nothing_s
 
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s11_only_this_runs_rows_are_counted() {
-    // The mark, not the `run` column, is what bounds the sentence: a row written before ▶ was pressed is
-    // the previous run's business, and a re-mark leaves the finished run's rows out of the next one.
+    // The mark, not the `run` column, bounds the sentence: rows before ▶ belong to the previous run.
     let scene = run_scenario("closing-mark");
     requests::record(&scene.tree, &worked(Service::Llm, "cut", "chat", 5.0)).unwrap();
     naivepost::request_run::note_run_begins();
@@ -539,7 +477,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s11_only_this_runs_rows_are_c
     let line = naivepost::request_run::closing_line().expect("the log reads back");
     assert_eq!(line, ">>> requests: web 1 in 3s on the wire", "{line}");
 
-    // Mark again -- as the next ▶ does -- and the row just counted belongs to a finished run.
     naivepost::request_run::note_run_begins();
     assert_eq!(
         naivepost::request_run::closing_line().as_deref(),

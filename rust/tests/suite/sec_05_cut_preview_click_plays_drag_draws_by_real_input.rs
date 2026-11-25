@@ -1,8 +1,5 @@
-//! §06-effects F3.1, the rule after S5, and §05-cut F2.1 S2, by real input: on the Cut preview picture a click
-//! (press and release without the pointer passing GTK's drag threshold) only plays and pauses, whatever is placed
-//! under it, and a new zoom rectangle starts only once the pointer has travelled while pressed. The first rewrite
-//! ran both on one click: the picture's toggle AND the zoom-framing press, so a click over a placed zoom started
-//! playback and took the zoom (or opened a zoom form) in the same press.
+//! §06-effects F3.1 (after S5) and §05-cut F2.1 S2 by real input: a click on the Cut preview only plays and
+//! pauses, whatever is under it; a zoom rectangle starts only once the pointer passes GTK's drag threshold.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -45,8 +42,7 @@ fn project(root: &Path) -> PathBuf {
     )
     .unwrap();
     std::fs::create_dir_all(dir.join("cut")).unwrap();
-    // One zoom placed over the first five seconds, its box in the upper left of the picture, so the lower right
-    // is clear of every box; past it the line stands where nothing is placed.
+    // One zoom over the first five seconds, its box in the picture's upper left, so the lower right is clear.
     std::fs::write(
         dir.join("cut/cut.json"),
         r#"{"segs": [{"s": 1.0, "e": 20.0}], "fx": [{"kind": "zoom", "t": 0.0, "dur": 5.0, "trans": 1.0, "tout": 1.0, "cx": 0.3, "cy": 0.3, "hf": 0.4}]}"#,
@@ -122,7 +118,6 @@ fn sec_05_cut_a_click_on_the_preview_plays_and_a_drag_draws_by_real_input() {
         assert!(!playing(), "a fresh preview is paused");
         assert!(!undo_lit(&window), "a fresh page has nothing to undo");
 
-        // (3) Nothing placed under the line: a click plays, a second pauses.
         ui::set_playhead(&window, 10.0);
         common::settle();
         assert!(
@@ -145,8 +140,7 @@ fn sec_05_cut_a_click_on_the_preview_plays_and_a_drag_draws_by_real_input() {
             "no zoom, second click",
         );
 
-        // An effect in hand is not an arm: a click still plays, and a second pauses (first rewrite: refused,
-        // "no zoom armed").
+        // An effect in hand is not an arm: a click still plays, and a second pauses.
         let held = ui::window_preview::newest_review_cut().fx.first().cloned();
         ui::set_held_effect(held.clone());
         assert!(held.is_some(), "the project has a zoom to hold");
@@ -162,7 +156,6 @@ fn sec_05_cut_a_click_on_the_preview_plays_and_a_drag_draws_by_real_input() {
         assert!(!playing(), "and a second pauses");
         ui::set_held_effect(None);
 
-        // (1) A zoom under the line: a click clear of its box plays, a second pauses, and neither frames.
         ui::set_playhead(&window, 2.0);
         common::settle();
         assert!(
@@ -188,7 +181,6 @@ fn sec_05_cut_a_click_on_the_preview_plays_and_a_drag_draws_by_real_input() {
             false,
             "over a zoom, second click",
         );
-        // ...and a click INSIDE the zoom's box is the same click: it plays and pauses, and takes nothing in hand.
         let fit = ui::cut_preview_frame::fit_size_of(ui::PREVIEW_PANEL_W, ui::PREVIEW_PANEL_H);
         let line_at = ui::cut_paste_line::paste_line();
         let (_, zoom_box) =
@@ -210,7 +202,6 @@ fn sec_05_cut_a_click_on_the_preview_plays_and_a_drag_draws_by_real_input() {
             "inside the zoom's box, second click",
         );
 
-        // (2) A drag clear of the box draws a new rectangle: its form opens, and play does not start.
         let fx = ui::window_preview::newest_review_cut().fx;
         real_drag(&preview, (w * 0.6, h * 0.55), (w * 0.9, h * 0.9), 1);
         common::settle();

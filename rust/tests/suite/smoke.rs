@@ -66,19 +66,11 @@ fn fixture_project_loads() {
     assert!(!loaded.context.is_empty());
 }
 
-/// One running GTK application per test binary, taken in turn by the window tests.
-///
-/// `g_application_run` claims the process's default main context and refuses a second claimant ("it
-/// is already acquired"), and an application that has run cannot be run again — so a test binary gets
-/// exactly one. All three window checks therefore happen inside its single `activate`, in order, and
-/// each records that it ran; the `#[test]`s below assert on those flags, so a check that never
-/// happened is a failure rather than a quiet pass. The application is run by the first test to ask,
-/// and `window_round`'s `Once` makes every other test wait for it, which is what keeps GTK's own
-/// single-main-loop rule out of the tests' way.
+/// One GTK application per test binary (`g_application_run` claims the default main context once): the window
+/// checks run in its single `activate` and record that they ran; the `#[test]`s below assert on those flags.
 fn window_round() {
     common::one_app_round(|app| {
-        // Each check records itself only if it got that far, so the first one to fail does not
-        // leave the other two reported as never having run.
+        // Each check records itself only if it got that far.
         check_four_pages(app);
         RAN_FOUR_PAGES.store(true, std::sync::atomic::Ordering::SeqCst);
         check_locked_tab(app);
@@ -106,23 +98,19 @@ fn window_shows_the_four_pages() {
     ran(&RAN_FOUR_PAGES, "the four-page check");
 }
 
-/// F0.1 through the widgets: clicking a tab goes through the shell, so a locked one bounces and the
-/// status line says why.
 #[test]
 fn clicking_a_locked_tab_bounces_and_says_why() {
     common::pin_private_cwd();
     ran(&RAN_LOCKED, "the locked-tab check");
 }
 
-/// And an unlocked tab does move, with the status line left saying nothing.
 #[test]
 fn clicking_an_unlocked_tab_shows_its_page() {
     common::pin_private_cwd();
     ran(&RAN_UNLOCKED, "the unlocked-tab check");
 }
 
-/// GTK links and the window builds on a real display (the justfile runs tests under `xvfb-run`).
-/// The four pages are there and show the project's state.
+/// Needs a real display (the justfile runs tests under `xvfb-run`).
 fn check_four_pages(app: &adw::Application) {
     let model = project::load(&fixture_dir()).expect("fixture loads");
     let window = naivepost::ui::build_window(app, &model, "Prepare");
@@ -141,9 +129,7 @@ fn check_four_pages(app: &adw::Application) {
     );
 }
 
-/// F0.1 through the widgets: clicking a tab goes through the shell, so a locked one bounces and the
-/// status line says why. The click is real — `emit_clicked` is what a press on the tab does — and
-/// nothing about the decision is repeated here (spec/00-principles.md §5).
+/// The click is real (`emit_clicked`) and nothing about the decision is repeated here (§00 §5).
 fn check_locked_tab(app: &adw::Application) {
     // No source is marked footage, which is the state that locks Cut (§1).
     let model = Project {
@@ -177,7 +163,6 @@ fn check_locked_tab(app: &adw::Application) {
     assert_eq!(state.status, shell::CUT_LOCK, "status = the lock reason");
 }
 
-/// And an unlocked tab does move, with the status line left saying nothing.
 fn check_unlocked_tab(app: &adw::Application) {
     let model = project::load(&fixture_dir()).expect("fixture loads");
     let window = naivepost::ui::build_window(app, &model, "Prepare");
@@ -204,10 +189,7 @@ fn check_unlocked_tab(app: &adw::Application) {
     );
 }
 
-/// Depth-first walk of the window's widget tree.
-///
-/// Children are reached through `observe_children`'s element type: iterating it as
-/// `gtk::Widget` asserts on the first non-widget child (a GtkConstraint, …).
+/// Depth-first; children are iterated as objects, since a `gtk::Widget` iteration asserts on a GtkConstraint.
 fn widgets(root: &gtk4::Widget) -> Vec<gtk4::Widget> {
     let mut out = vec![root.clone()];
     for child in root.observe_children().iter::<glib::Object>().flatten() {
@@ -237,9 +219,7 @@ fn page_names(window: &adw::ApplicationWindow) -> Vec<&'static str> {
         .collect()
 }
 
-/// The User Context as the window shows it. §04 §1 puts that paragraph in the prompt bench, and the bench
-/// box is a `gtk::TextView` (`window_bench`), not a label — so walking labels finds nothing and the check
-/// would pass only by accident if the text ever moved. Read from the widget that actually holds it.
+/// The User Context as the window shows it: §04 §1 puts it in the bench's `gtk::TextView`, not a label.
 fn context_label(window: &adw::ApplicationWindow) -> String {
     common::widget_in(window, "bench-text")
         .and_then(|widget| widget.downcast::<gtk4::TextView>().ok())

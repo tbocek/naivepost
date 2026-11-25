@@ -1,10 +1,5 @@
-//! §07-narrate#1-screen, number **10**: the take band's INK and its refusal.
-//!
-//! Two things were wrong on this lane and neither was visible from a test: a take's duration label was inked
-//! near-black on a dark wash, so §1's "labelled with its duration alone" drew letters nobody could read; and
-//! when the envelope could not be decoded the lane printed one public sentence ("reading the recording…")
-//! while the reason went nowhere at all, against §00's "failure is specific and local". Both are pinned here
-//! as pixels and as a log line — the plan says where a take goes, the surface decides whether it can be read.
+//! §07-narrate#1-screen **10**: the take band's duration label reads on its wash, the wave draws once decoded,
+//! and an undecodable lane logs why (§00: failure is specific and local).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -21,7 +16,6 @@ static RAN_TAKE: AtomicBool = AtomicBool::new(false);
 static RAN_WAVE: AtomicBool = AtomicBool::new(false);
 static RAN_LOG: AtomicBool = AtomicBool::new(false);
 
-/// A session folder of our own, so nothing written here lands in a real project or another test's.
 fn scratch_root(tag: &str) -> std::path::PathBuf {
     let root = naivepost::startup::session_dir(&std::env::temp_dir().join(format!(
         "np-ink-{}-{}",
@@ -34,8 +28,7 @@ fn scratch_root(tag: &str) -> std::path::PathBuf {
     root
 }
 
-/// The page with `state` published, sized before `present()` so the paned lays out both columns. Built the
-/// way the shell builds it, because the band's seconds come off the session folder the window pins.
+/// Built the way the shell builds it: the band's seconds come off the session folder the window pins.
 fn narrate_page(app: &adw::Application, state: ui::NarrateState) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -82,8 +75,7 @@ fn base_state() -> ui::NarrateState {
     }
 }
 
-/// A mono 16-bit PCM wav of `samples` silent samples at `rate`: what `voice_ref::wav_header` measures the
-/// band's seconds from, and what `wave_build` folds, without ffmpeg.
+/// What `voice_ref::wav_header` measures and `wave_build` folds, without ffmpeg.
 fn write_wav(path: &std::path::Path, rate: u32, samples: u32) {
     let data_bytes = samples * 2;
     let mut bytes: Vec<u8> = Vec::new();
@@ -102,8 +94,7 @@ fn write_wav(path: &std::path::Path, rate: u32, samples: u32) {
     bytes.extend_from_slice(b"data");
     push(&mut bytes, data_bytes);
     bytes.resize(44 + data_bytes as usize, 0);
-    // Not all-zero: a flat fold reads as an empty lane, so every other bucket carries a tone burst that
-    // `wave_build::peak_byte` lands well above zero. Deterministic, so no pixel comparison is flaky.
+    // Not all-zero (a flat fold reads as an empty lane): a deterministic tone burst every other bucket.
     let period = (rate / 200).max(1) as usize;
     for at in 0..samples as usize {
         if at % 200 < 100 {
@@ -117,7 +108,6 @@ fn write_wav(path: &std::path::Path, rate: u32, samples: u32) {
     std::fs::write(path, bytes).expect("the wav is written");
 }
 
-/// One pixel of the flat RGB buffer `painted_pixels_for_test` hands back.
 fn rgb(px: &[u8], width: i32, x: i32, y: i32) -> (u16, u16, u16) {
     let stride = width as usize * 3;
     let at = y as usize * stride + x as usize * 3;
@@ -142,8 +132,7 @@ fn sec_07_narrate_1_screen_take_band_ink_the_lane_inks_its_takes_and_its_wave() 
         .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.connect_activate(round);
-    // One application, one main loop: GTK and libadwaita bind to the first thread that initialises them,
-    // so every check is a stage of this single activate rather than a second `run()` on another thread.
+    // GTK binds to the first thread that initialises it, so every check is a stage of this one activate.
     app.run_with_args::<&str>(&[]);
     assert!(
         RAN_TAKE.load(Ordering::SeqCst),
@@ -157,36 +146,25 @@ fn sec_07_narrate_1_screen_take_band_ink_the_lane_inks_its_takes_and_its_wave() 
 }
 
 fn round(app: &adw::Application) {
-    // The lane's own geometry, from the module that owns it: every block below paints a 500×lane image and
-    // reads pixels below the ruler strip.
     let lane_h = narrate_screen::BAND_LANE_PX as i32;
     let ruler = narrate_screen::BAND_RULER_PX as i32;
 
-    // --- a wide take is shaded, and its seconds can actually be READ -------------------
+    // A wide take is shaded, and its seconds can be read.
     {
         scratch_root("ink-take");
         let mut state = base_state();
-        // A LONG take (20 s of the 45 s reference) so the view needs no zooming: at the band's fit view
-        // `clamp_view` pins the offset to 0 and px/s is fixed by the fit, so in a 500 px image this take is
-        // ~222 px wide — far more than the ~24 px its word needs. Wheeling a zoom to get there was tried and
-        // cannot work from a test: `paint` maps with the live lane's px/s, which a test cannot know.
+        // 20 s of the 45 s reference is ~222 px of a 500 px fit view: no zoom (a test cannot know the live px/s).
         state.takes = vec![(5.0, 25.0)];
         ui::narrate_band::clear_hand();
         let window = narrate_page(app, state);
-        // The band has seconds only over a recording it can measure (§A.7), and its px/s comes from that
-        // length, so stand a real 45 s reference wav in the session folder first (§F4.6 S3's output; the
-        // bench seeds one the same way for `just snapshot 07-narrate`). No wave is staged, so the lane also
-        // prints its "reading the recording…" sentence — grey (191,199,204), which fails the r >= 200 filter
-        // below and so cannot be mistaken for glyph ink.
+        // The band has seconds only over a measured recording (§A.7). No wave is staged, so the lane prints its
+        // grey (191,199,204) waiting sentence, which the r >= 200 filter below rejects.
         let tree = naivepost::ui::window::narrate_session_tree().expect("a session folder");
         write_wav(&tree.voice_ref_base_wav(), 16_000, 45 * 16_000);
         ui::refresh(&window);
         settle();
         let width = 500i32;
-        // Every geometry number comes from the band's own plan for THIS image: `painted_plan_for_test` paints
-        // a scratch surface at exactly this width, at offset 0 like any standalone surface, and returns the
-        // `Plan` `paint` built — so the box, the word and the cue column are the ones the ink used. Deriving
-        // them by hand is what made this check sample pixels holding no part of the take.
+        // The box, word and cue column come from the plan `paint` built for this width, not derived by hand.
         let plan = ui::narrate_band::painted_plan_for_test(width as f64, lane_h as f64);
         let (left, w, drawn_label) = plan
             .takes
@@ -209,9 +187,7 @@ fn round(app: &adw::Application) {
                 .expect("the lane painted whole");
             (px, pw, ph)
         };
-        // The wash: green over the near-black ground, so g leads both of the others. Sampled across the
-        // whole lane height, not one row: where the wave reaches its full height inside a take, blue fills
-        // that column and the translucent green over it stays green-led but no longer passes a one-row test.
+        // Green-led over the whole lane height: where the wave fills a column, a one-row test would fail.
         let shaded = (((left as i32).max(0))..((left + w) as i32).min(pw)).any(|x| {
             ((ruler + 1)..lane_h).any(|y| {
                 let (r, g, b) = rgb(&px, pw, x, y);
@@ -223,11 +199,8 @@ fn round(app: &adw::Application) {
             "the take is SHADED across its own seconds ({left}..{} px)",
             left + w
         );
-        // The label strip: §1's seconds have to survive the dark wash, and the bug this pins was near-black
-        // letters, which leave it with no bright pixel at all. `paint` draws the word at `left + 3` on one
-        // baseline, so the box to read is that and nothing wider — sampling from the take's own left edge
-        // measured bare wash. Nothing else in those rows passes the strict near-white filter: the red ▶-start
-        // bar is (219,51,46) with r leading, and the waiting sentence is grey at 191.
+        // The word sits at `left + 3`; only its letters pass the near-white filter (the red ▶-start bar is r-led,
+        // the waiting sentence grey at 191).
         let columns = (((left + 3.0) as i32).max(0))..(((left + 63.0).min((pw - 1) as f64)) as i32);
         let readable = (ruler + 3..ruler + 16)
             .flat_map(|y| columns.clone().map(move |x| (x, y)))
@@ -247,13 +220,11 @@ fn round(app: &adw::Application) {
         settle();
     }
 
-    // --- the wave is drawn once its envelope is decoded ---------------------------------
+    // The wave is drawn once its envelope is decoded.
     {
         scratch_root("ink-wave");
         let window = narrate_page(app, base_state());
-        // Stage the two files the live path would build with the CONFIGURED ffmpeg (which may name a path
-        // that is not on this machine): the 16 kHz decode marker short-circuits `decode_audio::ensure`, and
-        // `wave_build::ensure` does the real fold into `cache/waves/<lane>.wave`. No ffmpeg runs here.
+        // Stage the decode marker and the wav so the configured ffmpeg never runs; `wave_build::ensure` folds.
         let tree = naivepost::ui::window::narrate_session_tree().expect("a session folder");
         let reference = tree.voice_ref_base_wav();
         // 16 kHz is the decode's own rate, so `wave_build::SAMPLES_PER_BUCKET` divides it exactly.
@@ -265,8 +236,7 @@ fn round(app: &adw::Application) {
             .expect("the wave cache is folded from the staged decode");
         ui::refresh(&window);
         settle();
-        // A draw func never decodes (§03-shell §1): the first paint asks a worker for the envelope and says
-        // the lane is still being read; the paint after the answer lands draws the wave.
+        // A draw func never decodes (§03-shell §1): the first paint says the lane is still being read.
         let (first, fw, fh, _, _) =
             ui::narrate_band::painted_pixels_for_test(500, lane_h).expect("the band painted");
         assert!(
@@ -283,7 +253,6 @@ fn round(app: &adw::Application) {
             any_blue(&px, pw, ph, ruler + 1),
             "the decoded envelope is drawn as BLUE ink below the ruler, not as the waiting sentence"
         );
-        // And the sentence is gone: its grey (191,199,204) belongs to a lane that has NO wave.
         let grey_rows = (ruler + 2..ruler + 14).any(|y| {
             (0..pw).any(|x| {
                 let (r, g, b) = rgb(&px, pw, x, y);
@@ -299,13 +268,11 @@ fn round(app: &adw::Application) {
         settle();
     }
 
-    // --- an undecoded lane says WHY somewhere a person can read -------------------------
+    // An undecoded lane says why somewhere a person can read.
     {
         scratch_root("ink-bare");
         let window = narrate_page(app, base_state());
-        // Painting is what turns that refusal into a log line: §1 gives the lane one public sentence, so the
-        // specifics have to go to the log or they exist nowhere (§00 failure-is-specific). The paint asks a
-        // worker (§03-shell §1), and the reason is logged once, when its answer lands.
+        // §1 gives the lane one public sentence, so the reason is logged once the paint's worker answers.
         let (px, pw, ph, _, _) =
             ui::narrate_band::painted_pixels_for_test(500, lane_h).expect("the band painted");
         assert!(

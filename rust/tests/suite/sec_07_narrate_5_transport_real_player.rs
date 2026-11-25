@@ -1,19 +1,12 @@
-//! §07-narrate's preview transport driven through its real buttons with the real built-in player: the page's ▶/⏸
-//! (`narrate-play`), back and forward three seconds, and the run bar's ⏹. Every press is asserted on the page (the
-//! ▶/⏸ face, ⏹'s grey) AND on the MEDIA: the playbin really playing, paused or stopped (F4.5 S1/S4/S6: ▶ plays the
-//! cut from the playhead, ⏸ holds both players where they stand, ▶ again plays on, a seek moves the picture, ⏹
-//! stops both players and hands ▶ back to the step).
-//!
-//! Needs GStreamer with `playbin` and `gtk4paintablesink` (the dev container installs both).
+//! §07-narrate preview transport through its real buttons and the built-in player, asserted on the page and on
+//! the media (F4.5 S1/S4/S6). Needs GStreamer with `playbin` and `gtk4paintablesink`.
 
 use std::process::Command;
 use std::time::Duration;
 
 use crate::common;
 
-/// Every voice the Narrate page plays goes through `audio_argv`, in the language of the player asked: the default
-/// `gst-play-1.0` really plays the file from the second asked (it is still sounding a moment later rather than
-/// gone with "Unknown option"), and ffplay is handed its own flags.
+/// The default `gst-play-1.0` plays from the second asked (still sounding a moment later), ffplay gets its flags.
 #[test]
 fn sec_07_narrate_5_the_voice_player_is_spoken_to_in_its_own_flags() {
     let root = common::temp_dir_created("voice-player-flags");

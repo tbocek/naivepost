@@ -1,10 +1,5 @@
-//! §07-narrate#3 Data (spec/07-narrate.md) — the files in `narrate/` that a page press is supposed to
-//! leave behind. `narration.json` and its previous generation have their own rounds; this file pins the
-//! two one-line settings and `takes.json`, each through the module that owns the format
-//! ([`naivepost::narrate_data`]) rather than through a second writer.
-//!
-//! Headless: these are file rules, so no widget is built here. The wire test that presses the slider and
-//! the take buttons lives in the same file under the item's name once the doors reach these writers.
+//! §07-narrate#3 Data: the files in `narrate/` a page press leaves behind (pitch, voice, `takes.json`, the
+//! previous generation), each through the module that owns the format ([`naivepost::narrate_data`]).
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -37,18 +32,12 @@ fn wav_bytes(rate: u32, channels: u16, frames: u32) -> Vec<u8> {
     out
 }
 
-/// The band's live selection, put there the way a drag leaves it: this file is about what the ＋ button
-/// WRITES, and the span itself is pinned in `tests/suite/voice_ref_wire_widgets.rs`, which drives the gesture.
+/// Where a drag leaves the band's span; the gesture itself is not this file's subject.
 fn put_selection(window: &adw::ApplicationWindow, span: (f64, f64)) {
-    // The band maps a pixel offset to seconds through its own px/s, which comes from the recording's length;
-    // a gesture here would be a second test of that mapping. The slope is what a drag's release stores, so
-    // the same call a release makes is what stands in for one here.
     ui::narrate_band::set_selection_for_test(window, span);
 }
 
-/// One `adw::Application` and one main loop for the whole binary, as every widget test here has to be: a
-/// second `adw::Application::run` in the same process aborts on the already-acquired default main context,
-/// so all three scenarios ride this single activation (`narrate_off_tick_widgets.rs` has the same shape).
+/// A second `adw::Application::run` in one process aborts, so every scenario rides this one activation.
 static RUN: std::sync::Once = std::sync::Once::new();
 static DOORS_RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SEEDED_RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -66,26 +55,18 @@ fn shared_loop() {
 }
 
 fn run_body(app: &adw::Application) {
-    // The two scenarios share the process's cwd, so they share one root; each writes the files it asserts on.
     let (tree, project) = session_project("data");
     doors_write_their_files(app, &tree, &project);
     stored_values_seed_the_page(app, &tree, &project);
     app.quit();
 }
 
-/// The project folder the page resolves as its session. The page reads
-/// `startup::session_dir(current_dir())`, so the cwd is pinned here and the project written BEFORE any
-/// window is built; a narrator source goes in the same file because `takes.json` is keyed by that recording.
-/// Both scenarios share ONE root and one cwd on purpose: `set_current_dir` is process-wide, so the second
-/// call would move the folder the first one's assertions still read. Everything the first round wrote is
-/// cleared here so the second starts as clean as it claims to.
+/// The cwd is pinned and the project written before any window is built. Both scenarios share one root:
+/// `set_current_dir` is process-wide.
 fn session_project(tag: &str) -> (naivepost::layout::Tree, naivepost::project::Project) {
     let root = std::env::temp_dir().join(format!("np-data-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root");
     std::env::set_current_dir(&root).expect("cwd pinned");
-    // The page resolves its session as `startup::session_dir(cwd)`, so the tree the assertions read is THIS
-    // folder rather than one named by hand: a mismatch here means the page writes somewhere and the test
-    // reads an empty path and calls that a missing write.
     let dir = std::env::current_dir()
         .expect("cwd just pinned")
         .join(naivepost::startup::SESSION_NAME);
@@ -102,8 +83,7 @@ fn session_project(tag: &str) -> (naivepost::layout::Tree, naivepost::project::P
         ..Default::default()
     };
     naivepost::project::save(&project, tree.dir()).expect("naivepost.json");
-    // The narrator's recording is a real file: the take band shows a narrator's recordings, and a take is filed
-    // under the recording it lies in.
+    // A real recording file: a take is filed under the recording it lies in.
     std::fs::create_dir_all(tree.dir().join("sources")).unwrap();
     naivepost::snapshot::write_silence_wav(
         &tree.dir().join("sources/lecture.wav"),
@@ -114,13 +94,9 @@ fn session_project(tag: &str) -> (naivepost::layout::Tree, naivepost::project::P
     (tree, project)
 }
 
-/// The same pair from a folder `tree_in` already made: a narrator-tagged recording, so `takes.json` has a key
-/// of its own and `stored_takes` can find it. Split from `session_project` because the headless cases need a
-/// tree but no window, and `session_project` moves the process's cwd.
+/// A narrator-tagged tree that leaves the cwd alone, for the headless cases.
 fn narrated_tree(tag: &str) -> naivepost::layout::Tree {
     let (_root, tree) = tree_in(tag);
-    // A real 12 s recording: the band shows a narrator's recordings, so a file that is not there has no seconds
-    // for a take to sit on.
     std::fs::create_dir_all(tree.dir().join("sources")).unwrap();
     naivepost::snapshot::write_silence_wav(
         &tree.dir().join("sources/lecture.wav"),
@@ -144,9 +120,7 @@ fn narrated_tree(tag: &str) -> naivepost::layout::Tree {
     tree
 }
 
-/// What a page build reads from `narrate/takes.json`: the narrator recording's own picks, and nobody else's.
-/// The seed rule this file is about, pinned headless so it does not depend on a window's state surviving the
-/// per-tab page rebuild.
+/// A page build reads `narrate/takes.json` for the narrator recording's own picks, nobody else's.
 #[test]
 fn sec_07_narrate_3_data_stored_takes_come_from_the_recording_key() {
     let tree = narrated_tree("data-stored");
@@ -164,7 +138,6 @@ fn sec_07_narrate_3_data_stored_takes_come_from_the_recording_key() {
     );
 }
 
-/// Open the shell on the Narrate tab, the way a person does: the tab's own clicked emission.
 fn narrate_tab(
     app: &adw::Application,
     project: &naivepost::project::Project,
@@ -197,18 +170,15 @@ fn widget_in(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Widget>
     walk(&window.content().expect("the window has content"), name)
 }
 
-/// (a) the slider's own path writes `narrate/pitch.txt`; (b) ＋ over a live span writes `narrate/takes.json`
-/// under the recording's key. Asserted through the FILES, which is what §3-data is about.
+/// (a) the slider writes `narrate/pitch.txt`; (b) ＋ over a live span writes `narrate/takes.json`.
 fn doors_write_their_files(
     app: &adw::Application,
     tree: &naivepost::layout::Tree,
     project: &naivepost::project::Project,
 ) {
     let window = narrate_tab(app, project);
-    // The door a keyboard step reaches — the same one `narrate_surface_widgets.rs` block (8) drives. Not the
-    // slider's own `value-changed`: with one page box built PER TAB, that wire belongs to whichever copy was
-    // wired last and is never painted, and its PITCH_APPLY_MS debounce cannot be waited out from a test. The
-    // clamp is still the rule being checked, so the file must hold P's maximum, not the number typed here.
+    // The keyboard-step door, not `value-changed` (wired on whichever per-tab copy was built last, and debounced).
+    // The file must hold P's clamped maximum, not the number typed here.
     assert!(
         ui::read_state().pitch.abs() < 1e-9,
         "the round starts unshifted, or the pitch move below is not what changes the file"
@@ -235,12 +205,8 @@ fn doors_write_their_files(
         naivepost::ui::window_logs()
     );
 
-    // (b) The band's gesture is pinned elsewhere; here the span is put where a drag would leave it and ＋ is
-    // pressed, which is the door §3-data says writes the file.
     put_selection(&window, (4.0, 9.0));
-    // The band shows only over a recording it can measure (§A.7), and `take-add`'s own sentence is about the
-    // span, so a readable wav header on the reference path is what makes the button exist at all. 44-byte
-    // header + 1 s of 16-bit mono at 8 kHz: enough for `recording_seconds` to answer.
+    // The band shows only over a measurable recording (§A.7): a 1 s 8 kHz wav makes `take-add` exist.
     let base = tree.voice_ref_base_wav();
     std::fs::create_dir_all(base.parent().expect("narrate/ has a parent")).expect("narrate/");
     std::fs::write(&base, wav_bytes(8000, 1, 8000)).expect("a reference wav the band can read");
@@ -251,8 +217,7 @@ fn doors_write_their_files(
         .expect("the Narrate page carries take-add")
         .emit_by_name::<()>("clicked", &[]);
     settle();
-    // `note_takes` files the picks under the project's narrator recording, and says nothing when no narrator
-    // is tagged — so the same press is silent in a project without one, which is the other half of the rule.
+    // `note_takes` files under the narrator recording, and is silent when none is tagged.
     let why = status_text(&window);
     assert!(
         tree.takes_json().is_file(),
@@ -269,7 +234,7 @@ fn doors_write_their_files(
     settle();
 }
 
-/// The seed: a voice id on disk must be what the freshly built page shows, in the state AND on the picker.
+/// A voice id on disk is what the freshly built page shows, in its state and on the picker.
 fn stored_values_seed_the_page(
     app: &adw::Application,
     tree: &naivepost::layout::Tree,
@@ -289,11 +254,7 @@ fn stored_values_seed_the_page(
         "and on the shift narrate/pitch.txt holds, read {}",
         state.pitch
     );
-    // The picker can only SHOW a voice once a narrator is published: its rows are
-    // `voice_options(state.narrators, &state.voice_files)`, and a state that names no narrator has the
-    // captions-only row alone. Publishing the count this project really has is the flow's job, not the page
-    // build's — so the face check has to follow a publish, while the assertions above (taken straight after
-    // `build`) are the seed this item was sent back for.
+    // The picker shows a voice only once a narrator count is published (the flow's job, not the build's).
     let mut st = ui::read_state();
     st.narrators = 1;
     ui::set_state(st);
@@ -302,7 +263,6 @@ fn stored_values_seed_the_page(
     let picker = widget_in(&window, "voice-picker")
         .and_then(|w| w.downcast::<gtk::DropDown>().ok())
         .expect("the Narrate page carries voice-picker");
-    // Row order is `voice_options(1, [])`'s, spelled by the rules module rather than counted here.
     let rows = naivepost::narrate_screen::voice_options(1, &[]);
     let want = rows
         .iter()
@@ -321,10 +281,8 @@ fn stored_values_seed_the_page(
         "and the slider stands at the stored shift, read {}",
         scale.value()
     );
-    // (c) The same door the slider uses, on a project whose narrator is tagged: the take lands under that
-    // recording's stem, which is the key §3-data says survives a re-tag. The band needs its reference here too.
-    // NOTE the span starts at 1.0 but `add_takes` MERGES it with the 4–9 pick block (b) left in the state —
-    // overlapping spans are one take, so the stored end is 9.0 and the file holds ONE entry, not two.
+    // (c) On a tagged project the take lands under that recording's stem. `add_takes` merges this 1.0 start
+    // with (b)'s 4–9 pick, so the file holds one entry ending at 9.0.
     let base = tree.voice_ref_base_wav();
     std::fs::write(&base, wav_bytes(8000, 1, 8000)).expect("a reference wav the band can read");
     ui::narrate_band::show_only_with_recording(&window);
@@ -344,7 +302,6 @@ fn stored_values_seed_the_page(
     settle();
 }
 
-/// A line of a narration record: the clip's bounds and what is said over it.
 fn entry(s: f64, e: f64, text: &str) -> Entry {
     Entry {
         s,
@@ -356,9 +313,7 @@ fn entry(s: f64, e: f64, text: &str) -> Entry {
     }
 }
 
-/// sec_07_narrate_3_data_pitch_survives_a_reload — `narrate/pitch.txt` holds one decimal, and reading it
-/// back is how the slider shows the shift a previous session left. A project that never touched the slider
-/// has no file at all and reads 0.0, which is "no shift", not an error.
+/// One decimal in `narrate/pitch.txt`; no file reads 0.0, "no shift", not an error.
 #[test]
 fn sec_07_narrate_3_data_pitch_survives_a_reload() {
     let (_root, tree) = tree_in("data-pitch");
@@ -385,15 +340,11 @@ fn sec_07_narrate_3_data_pitch_survives_a_reload() {
         "and the value comes back through the reader, which is what the next window seeds from"
     );
 
-    // A rewrite replaces rather than appends: the file is one line, whatever the last value was.
     narrate_data::write_pitch(&tree, 1.0).expect("the new shift replaces the old");
     assert_eq!(narrate_data::read_pitch(&tree), 1.0);
 }
 
-/// sec_07_narrate_3_data_takes_are_keyed_by_the_recording — `narrate/takes.json` is keyed by the RECORDING's
-/// stem, not by the narrator slot pointing at it, so re-tagging a source never hands one person's picks to
-/// another. Writing one recording's list leaves every other key exactly as it was, and an empty list deletes
-/// the key instead of storing a take of no seconds.
+/// Keyed by the recording's stem, not the narrator slot; writing one key leaves the rest, an empty list deletes it.
 #[test]
 fn sec_07_narrate_3_data_takes_are_keyed_by_the_recording() {
     let (_root, tree) = tree_in("data-takes");
@@ -406,7 +357,6 @@ fn sec_07_narrate_3_data_takes_are_keyed_by_the_recording() {
         "and it reads as an empty map"
     );
 
-    // Two recordings, so "untouched" can be shown rather than assumed.
     narrate_data::save_takes(
         &tree,
         "lecture",
@@ -435,7 +385,6 @@ fn sec_07_narrate_3_data_takes_are_keyed_by_the_recording() {
         "so a re-tagged slot still finds the same list"
     );
 
-    // Removing everything drops the key: "no takes" and "never had any" are the same file.
     narrate_data::save_takes(&tree, "lecture", &[]).expect("an empty list deletes the key");
     let after = narrate_data::load_takes(&tree).expect("still readable");
     assert!(
@@ -458,8 +407,6 @@ fn sec_07_narrate_3_data_widget_doors_write_their_files() {
     );
 }
 
-/// The fourth gap this item was sent back for: `narrate/voice.txt` was written by `press_voice` but never
-/// read back, so a project that had chosen a voice opened on the default row. Same loop, second scenario.
 #[test]
 fn sec_07_narrate_3_data_stored_values_seed_the_page() {
     shared_loop();
@@ -469,14 +416,10 @@ fn sec_07_narrate_3_data_stored_values_seed_the_page() {
     );
 }
 
-/// sec_07_narrate_3_data_previous_kept_only_after_a_valid_reply — `narration.prev.json` is the PREVIOUS
-/// generation, so it may only be copied once a valid reply is in hand. A call that fails (or answers nothing)
-/// must leave both files exactly as they were: throwing away the good record on the way to producing nothing
-/// is the one thing a one-deep backup cannot do.
+/// `narration.prev.json` is copied only once a valid reply is in hand; a failed call leaves both files alone.
 #[test]
 fn sec_07_narrate_3_data_previous_kept_only_after_a_valid_reply() {
     let (_root, tree) = tree_in("data-prev");
-    // What was there before this run: one line, which is what the copy has to preserve.
     let before = Narration {
         entries: vec![entry(0.0, 10.0, "the OLD first line")],
         silent: vec![],
@@ -499,16 +442,11 @@ fn sec_07_narrate_3_data_previous_kept_only_after_a_valid_reply() {
     );
 }
 
-/// sec_07_narrate_3_data_previous_reads_back_the_generation — what [`narrate_data::previous`] is for: a
-/// damaged `narration.json` does not have to mean starting from no lines. `load_or_previous` answers the kept
-/// generation and says it did; a MISSING current file is the opposite case and reads as an empty record.
-/// [`narrate_data::previous`] is what reads that generation back, and `load_or_previous` is the door the run
-/// goes through when the current file cannot be read at all.
+/// A damaged `narration.json` falls back to the kept generation and says so; a missing one reads as empty.
 #[test]
 fn sec_07_narrate_3_data_previous_reads_back_the_generation() {
     let (_root, tree) = tree_in("data-prev-back");
-    // Fresh session: no file at all is not damage, so no fallback and no sentence about one — `load` itself
-    // answers an empty record for a missing file, which is what keeps this case apart from a broken one.
+    // No file at all is not damage: `load` answers an empty record and no fallback sentence.
     assert!(
         narration::load(&tree).is_ok(),
         "an absent narration.json is a fresh session, not a broken one"

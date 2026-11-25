@@ -1,6 +1,5 @@
-//! §06-effects §3 Flows S1, the OFFER scenario: the captions request names the tools §F3.9's **Tools** line
-//! lists (`add_caption`, `finish`) -- the offer is what makes the answer shape a fair demand. Helpers and the
-//! other two scenarios: `sec_06_effects_3_flows_s1_shared.rs`.
+//! §06-effects §3 Flows S1, the offer scenario: the captions request names the tools §F3.9 lists (`add_caption`,
+//! `finish`). Helpers: `sec_06_effects_3_flows_s1_shared.rs`.
 
 use crate::suite::sec_06_effects_3_flows_s1_shared as shared;
 

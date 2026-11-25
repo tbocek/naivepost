@@ -1,9 +1,5 @@
-//! F1.9 Mark retakes — the pass's rules, tested without a window or a model.
-//!
-//! spec/04-prepare.md F1.9: whether there is anything to mark (S1), what the brief says (S2), how
-//! the pooled runs are keyed and pooled (S3), what the words say about a mark (S4), merging with
-//! edges placed by F1.11 (S5), the ceiling (S6) and the file and the log (S7). The §3.4 tool half
-//! lives in `naivepost::tools::retakes` and is exercised here through the flow that calls it.
+//! F1.9 Mark retakes (spec/04-prepare.md) — the pass's rules S1–S7 and the §3.4 tool it calls, without a window
+//! or a model.
 
 use std::fs;
 use std::path::PathBuf;
@@ -13,8 +9,6 @@ use naivepost::retakes;
 use naivepost::retakes_ask;
 use naivepost::tools::retakes::{Line, Mark, Marks, Trim};
 
-/// A scratch project folder, the way `tests/suite/prepare_run_flow.rs::scratch` makes one. Never cwd at
-/// the repo: a writer pointed at a session folder resolves through the tree we hand it.
 fn scratch(tag: &str) -> (PathBuf, Tree) {
     let root = std::env::temp_dir().join(format!("naivepost-f19-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -40,13 +34,9 @@ fn words(text: &str) -> Vec<String> {
     text.split(' ').map(|w| w.to_string()).collect()
 }
 
-// ---- S1 ---------------------------------------------------------------------
-
-/// S1: three spoken lines cannot hold a retake, and the empty marks file is still written -- its
-/// presence is what tells Cut the pass ran.
+/// S1: the empty marks file's presence is what tells Cut the pass ran.
 #[test]
 fn f1_9_s1_too_few_lines_marks_nothing_but_still_writes_the_file() {
-    // P.machine.retakeCeil is irrelevant at this size; the gate is a line count.
     let short = vec![
         Line {
             n: 1,
@@ -75,7 +65,6 @@ fn f1_9_s1_too_few_lines_marks_nothing_but_still_writes_the_file() {
     let lines = retakes::stage_marking(true, &short, &[], 0.0, 10.0);
     assert_eq!(lines.len(), 1, "the pass says one thing: {lines:?}");
     assert!(lines[0].contains("fewer than 4"), "and says why: {lines:?}");
-    // The empty file is written on purpose, so the caller writes even when nothing was found.
     retakes::write_marks(&tree, &[], &[], &[]).expect("empty file written");
     assert!(
         tree.retakes_tsv().exists(),
@@ -88,11 +77,7 @@ fn f1_9_s1_too_few_lines_marks_nothing_but_still_writes_the_file() {
     );
 }
 
-// ---- S2 ---------------------------------------------------------------------
-
-/// S2: a gap of exactly the threshold draws the pause marker on its own line in front of the line; just under it draws
-/// nothing.
-/// P.machine.retakePauseSeconds
+/// P.machine.retakePauseSeconds: the marker goes on its own line in front of the line.
 #[test]
 fn f1_9_s2_a_pause_of_1_5_seconds_is_drawn_and_1_4_is_not() {
     // Gap before line 2 is 1.5 s; before line 3 it is 1.4 s.
@@ -137,9 +122,7 @@ fn f1_9_s2_a_pause_of_1_5_seconds_is_drawn_and_1_4_is_not() {
     );
 }
 
-/// S2: every line carries what the retake prompt promises -- its number, its own seconds, who said it and the words
-/// ("the words themselves are the whole of the evidence"). The first rewrite sent the number alone, and the model, with
-/// no word to compare, read frames and events for eight rounds and marked nothing (11-news, 2026-11-21).
+/// S2: the words themselves are the whole of the evidence the model gets.
 #[test]
 fn f1_9_s2_every_line_carries_its_seconds_its_speaker_and_its_words() {
     let lines = vec![
@@ -169,7 +152,6 @@ fn f1_9_s2_every_line_carries_its_seconds_its_speaker_and_its_words() {
     );
 }
 
-/// S2: a source change inserts the literal separator line in front of the line that begins it.
 #[test]
 fn f1_9_s2_a_source_change_inserts_the_separator() {
     let brief = retakes::brief(&six_lines(), &[4]);
@@ -190,23 +172,15 @@ fn f1_9_s2_a_source_change_inserts_the_separator() {
     assert_eq!(lines.len(), 7, "six numbered lines plus one separator");
 }
 
-// ---- S3 ---------------------------------------------------------------------
-
-/// The slot name `retakes_ask::ask_run` spells for one draw — the door the program itself uses
-/// (rust/src/retakes_ask.rs names its cache file with this before it dials), so what is pinned is the
-/// digest the pool really files under and not a look-alike. The system half is §8's assembled message,
-/// because that is the text the pool sends and §6 keys a slot on what went out.
+/// The slot name `retakes_ask::ask_run` files a draw under; the system half is §8's assembled message.
 fn slot_for(paths: &naivepost::settings::Paths, brief: &str, model: &str, run: usize) -> String {
     retakes_ask::run_key(&retakes_ask::system_message(paths, ""), brief, model, run)
         .expect("a brief always keys")
 }
 
-/// S3: each pooled run gets its own cache slot -- the run index is in the key, or the pool collapses
-/// to one draw read back three times. P.machine.retakeRuns
+/// P.machine.retakeRuns: without the run index in the key the pool is one draw read back three times.
 #[test]
 fn f1_9_s3_each_pooled_run_gets_its_own_cache_slot() {
-    // The live door: `retakes_ask::ask_run` asks for this name before it dials and files under it, so
-    // what is pinned here is the digest the pool actually uses — system wording, brief, model, draw.
     let paths = naivepost::settings::Paths {
         config_dir: std::env::temp_dir().join("naivepost-retake-slot-cfg"),
         data_dir: std::env::temp_dir().join("naivepost-retake-slot-data"),
@@ -228,7 +202,7 @@ fn f1_9_s3_each_pooled_run_gets_its_own_cache_slot() {
         slot_for(&paths, "brief b", "qwen3", 0),
         "a different brief is a different question"
     );
-    // §6's format: sha256 hex over the deciding parts, the same digest every caching job gets.
+    // §6: sha256 hex over the deciding parts.
     let first = slot_for(&paths, "the brief", "qwen3", 0);
     assert_eq!(first.len(), 64, "a sha256 hex digest names the file");
     assert!(
@@ -237,7 +211,7 @@ fn f1_9_s3_each_pooled_run_gets_its_own_cache_slot() {
             .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
         "lowercase hex: {first}"
     );
-    // And the model that answered is part of it (§6's rewrite addition): another model draws again.
+    // The answering model is part of the key: another model draws again.
     assert_ne!(
         slot_for(&paths, "the brief", "qwen3", 0),
         slot_for(&paths, "the brief", "gemma3", 0),
@@ -245,8 +219,7 @@ fn f1_9_s3_each_pooled_run_gets_its_own_cache_slot() {
     );
 }
 
-/// S3: pooled answers dedupe on the stretch named, so three runs agreeing is one mark and not three
-/// counted against the ceiling.
+/// S3: three runs agreeing is one mark, not three counted against the ceiling.
 #[test]
 fn f1_9_s3_pooled_answers_dedupe_to_the_unique_set() {
     let mk = |from: u32, to: u32| Mark {
@@ -261,7 +234,7 @@ fn f1_9_s3_pooled_answers_dedupe_to_the_unique_set() {
     assert_eq!(deduped.len(), 2, "two distinct stretches: {deduped:?}");
     assert_eq!((deduped[0].from, deduped[0].to), (2, 4));
     assert_eq!((deduped[1].from, deduped[1].to), (7, 9));
-    // Same stretch, different `again`: still one stretch. The removal is what the cut acts on.
+    // Same stretch, different `again`: still one stretch.
     let mut other_again = mk(2, 4);
     other_again.again = None;
     let deduped = retakes::dedupe(vec![mk(2, 4), other_again]);
@@ -272,7 +245,6 @@ fn f1_9_s3_pooled_answers_dedupe_to_the_unique_set() {
     );
 }
 
-/// S3: the prototype's strict JSON shape parses, and a bad payload yields no answer instead of a panic.
 #[test]
 fn f1_9_s3_the_answer_shape_parses_and_a_bad_payload_is_not_fatal() {
     let good = r#"{"abandoned":[{"from":7,"to":12,"again":15},{"from":1,"to":2,"again":0}]}"#;
@@ -281,7 +253,6 @@ fn f1_9_s3_the_answer_shape_parses_and_a_bad_payload_is_not_fatal() {
         vec![(7, 12, 15), (1, 2, 0)],
         "1-based line numbers, `again` 0 meaning never picked up"
     );
-    // `again` absent entirely is the same as 0.
     assert_eq!(
         retakes::parse_answer(r#"{"abandoned":[{"from":3,"to":4}]}"#),
         vec![(3, 4, 0)]
@@ -300,9 +271,6 @@ fn f1_9_s3_the_answer_shape_parses_and_a_bad_payload_is_not_fatal() {
     );
 }
 
-// ---- S4 ---------------------------------------------------------------------
-
-/// S4: a removal shorter than the minimum is a breath, not an abandoned take.
 /// P.machine.retakeMinSeconds
 #[test]
 fn f1_9_s4_a_removal_under_the_minimum_is_dropped_as_a_breath() {
@@ -345,8 +313,7 @@ fn f1_9_s4_a_removal_under_the_minimum_is_dropped_as_a_breath() {
     );
 }
 
-/// S4: `again = 0` is honest only for a whole take; on a partial mark it means the replacement was
-/// not found, and cutting on that guess loses good material.
+/// S4: on a partial mark `again = 0` means the replacement was not found; cutting on it loses good material.
 #[test]
 fn f1_9_s4_again_zero_is_only_honest_for_a_whole_take() {
     let marks = Marks::new(six_lines(), 10.0);
@@ -364,21 +331,17 @@ fn f1_9_s4_again_zero_is_only_honest_for_a_whole_take() {
     );
 }
 
-/// S4: the fuzzy matcher finds a repeated tail across skips, a shared prefix and a one-edit word, and
-/// refuses below the 70 % bar.
 #[test]
 fn f1_9_s4_the_fuzzy_matcher_finds_a_repeat_with_skips_and_one_edit_words() {
     let attempt = words("so the ledger records every transfer in the chain");
-    // Three skips inside the run -- two interjections and one word the second take phrased
-    // differently -- while 6 of the attempt's 9 words (67 %) still match loosely.
+    // Three skips inside the run while only 6 of the attempt's 9 words (67 %) match.
     let later = words("hold on so the ledger writes down every transfer transfers in the chein");
     assert_eq!(
         retakes::repeated_tail_match(&attempt, &later),
         None,
         "67 % matched is under the 70 % bar, so this is NOT called a repeat"
     );
-    // Clearing the bar: 7 of the attempt's 9 words match (over 70 %) with two skips inside the run,
-    // a shared-prefix word ("transfer"/"transfers") and a one-edit word ("chain"/"chein").
+    // 7 of 9 words match (over 70 %) with two skips, a shared-prefix word and a one-edit word.
     let repeated = words("so the ledger records every transfer transfers in chain");
     assert_eq!(
         retakes::repeated_tail_match(&attempt, &repeated),
@@ -400,7 +363,6 @@ fn f1_9_s4_the_fuzzy_matcher_finds_a_repeat_with_skips_and_one_edit_words() {
         "at most 3 skips are allowed inside the run"
     );
 
-    // Equal words match outright.
     assert_eq!(
         retakes::repeated_tail_match(&words("alpha beta gamma"), &words("x alpha beta gamma")),
         Some(1)
@@ -422,8 +384,7 @@ fn f1_9_s4_the_fuzzy_matcher_finds_a_repeat_with_skips_and_one_edit_words() {
         retakes::word_matches("cat", "cats"),
         "one deletion is one edit"
     );
-    // "ab"/"ac" IS one edit apart (one substitution), so it matches: the prefix rule needs 3 bytes,
-    // but the one-edit rule has no length floor. Two edits is where it stops.
+    // "ab"/"ac" is one edit apart and matches: the one-edit rule has no length floor. Two edits do not.
     assert!(
         retakes::word_matches("ab", "ac"),
         "one substitution is one edit at any length"
@@ -453,7 +414,6 @@ fn f1_9_s4_the_fuzzy_matcher_finds_a_repeat_with_skips_and_one_edit_words() {
     );
 }
 
-/// S4: a rephrase keeps only the broken-off tail, and only while it is still fragment-sized.
 /// P.machine.retakeFragmentSeconds
 #[test]
 fn f1_9_s4_a_rephrase_is_trimmed_to_the_broken_off_tail() {
@@ -513,7 +473,6 @@ fn f1_9_s4_a_rephrase_is_trimmed_to_the_broken_off_tail() {
     );
 }
 
-/// S4: a mark refused for lack of a repeat comes back as a second hearing, not a discard.
 #[test]
 fn f1_9_s4_a_refused_mark_is_reheard_rather_than_discarded() {
     let out = retakes::reheat(5, 9);
@@ -533,7 +492,6 @@ fn f1_9_s4_a_refused_mark_is_reheard_rather_than_discarded() {
     );
 }
 
-/// S4: a found repeat trims the mark to the repeated tail rather than leaving the whole stretch.
 #[test]
 fn f1_9_s4_a_found_repeat_trims_the_mark_to_the_tail() {
     // Four lines spanning 0 .. 8; the repeat covers 2 of the 4 lines, so half the span stands.
@@ -553,9 +511,6 @@ fn f1_9_s4_a_found_repeat_trims_the_mark_to_the_tail() {
     );
 }
 
-// ---- S5 ---------------------------------------------------------------------
-
-/// S5: overlapping and touching marks merge into one span.
 #[test]
 fn f1_9_s5_overlapping_marks_merge_into_one_span() {
     let mk = |a: f64, b: f64| Mark {
@@ -574,17 +529,14 @@ fn f1_9_s5_overlapping_marks_merge_into_one_span() {
     assert_eq!(merged[0].removed, (5.0, 10.0), "the union of the spans");
     assert!(merged[0].trimmed, "merging moved the shape, and says so");
 
-    // Touching at a point merges too: they become one cut either way.
     let touching = retakes::merge_marks(vec![mk(0.0, 3.0), mk(3.0, 6.0)]);
     assert_eq!(touching.len(), 1, "adjacent removals merge: {touching:?}");
     assert_eq!(touching[0].removed, (0.0, 6.0));
 
-    // Separate stays separate.
     let apart = retakes::merge_marks(vec![mk(0.0, 1.0), mk(5.0, 6.0)]);
     assert_eq!(apart.len(), 2, "a gap keeps them two marks: {apart:?}");
 }
 
-/// S5: edge placement goes through F1.11's own function -- this module places no edge itself.
 #[test]
 fn f1_9_s5_edges_are_placed_by_f1_11_not_invented_here() {
     use naivepost::edges::AlignedWord;
@@ -613,17 +565,13 @@ fn f1_9_s5_edges_are_placed_by_f1_11_not_invented_here() {
         text: "two".into(),
         whole: String::new(),
     }];
-    // No envelope: the word pad stands in, which is F1.11's documented fallback.
+    // No envelope: the word pad stands in (F1.11's fallback).
     let (placed, notes) = retakes::place_edges(marks, &words, |_| None, &[(0.0, 4.0)]);
     assert_eq!(placed.len(), 1, "the mark comes back through F1.11");
-    // Whatever F1.11 decided, it decided it -- the span is inside the words' own bounds.
     assert!(placed[0].s >= 0.0 && placed[0].e <= 4.0, "{placed:?}");
     let _ = notes;
 }
 
-// ---- S6 ---------------------------------------------------------------------
-
-/// S6: strictly more than the ceiling is refused; sitting exactly on it is not.
 /// P.machine.retakeCeil
 #[test]
 fn f1_9_s6_more_than_40_percent_is_refused_and_exactly_40_is_not() {
@@ -642,7 +590,6 @@ fn f1_9_s6_more_than_40_percent_is_refused_and_exactly_40_is_not() {
         0.4,
         "P.machine.retakeCeil"
     );
-    // The refusal names both numbers in m:ss, because taking something back needs the size of it.
     assert_eq!(
         retakes::ceiling_refusal(41.0, 100.0),
         "!!! retakes: 0:41 of 1:40 of speech called abandoned -- refused, nothing is marked"
@@ -658,7 +605,6 @@ fn f1_9_s6_more_than_40_percent_is_refused_and_exactly_40_is_not() {
     );
 }
 
-/// S6: the ceiling refusal reaches the entry point and leaves nothing marked.
 #[test]
 fn f1_9_s6_the_entry_point_refuses_everything_over_the_ceiling() {
     let lines = six_lines();
@@ -675,9 +621,6 @@ fn f1_9_s6_the_entry_point_refuses_everything_over_the_ceiling() {
     assert!(out[0].contains("refused, nothing is marked"), "{out:?}");
 }
 
-// ---- S7 ---------------------------------------------------------------------
-
-/// S7: the completion line, exactly as worded, after a pass that marked something.
 #[test]
 fn f1_9_s7_the_completion_line_is_the_specs() {
     assert_eq!(
@@ -699,7 +642,6 @@ fn f1_9_s7_the_completion_line_is_the_specs() {
     );
 }
 
-/// S7: the file round-trips through the writer that Cut reads, so the format cannot drift.
 #[test]
 fn f1_9_s7_the_marks_round_trip_through_the_file_cut_reads() {
     let (_keep, tree) = scratch("s7");
@@ -734,27 +676,21 @@ fn f1_9_s7_the_marks_round_trip_through_the_file_cut_reads() {
     assert_eq!(read[1].again, 0.0, "no replacement is written as 0");
 }
 
-/// S7: the ceiling case also leaves an EMPTY file -- a refusal is a pass that ran and marked nothing.
 #[test]
 fn f1_9_s7_a_refused_pass_leaves_an_empty_file_too() {
     let (_keep, tree) = scratch("refused");
-    // The refusal decides nothing is marked, so the caller writes no marks...
     let lines = six_lines();
     let verdict = retakes::stage_marking(true, &lines, &[], 9.0, 10.0);
     assert!(verdict[0].contains("refused"), "{verdict:?}");
     retakes::write_marks(&tree, &[], &[], &[]).expect("empty write");
     assert!(tree.retakes_tsv().exists());
     assert_eq!(fs::read_to_string(tree.retakes_tsv()).unwrap(), "");
-    // ...and reading that file gives no marks rather than an error.
     assert!(naivepost::textfmt::read_retakes(&tree.retakes_tsv())
         .unwrap()
         .is_empty());
 }
 
-// ---- the gate --------------------------------------------------------------
-
-/// A marking pass that is not retakes contributes NOTHING -- F1.10's joins pass owns those lines and
-/// must not be spoken for twice by one press.
+/// F1.10's joins pass owns those lines, so a marking pass that is not retakes contributes nothing.
 #[test]
 fn f1_9_the_pass_is_gated_on_the_policy_naming_retakes() {
     let lines = six_lines();
@@ -775,7 +711,6 @@ fn f1_9_the_pass_is_gated_on_the_policy_naming_retakes() {
     );
 }
 
-/// The reach rule the tool enforces is the parameter the brief promises.
 /// P.machine.retakeReachSeconds
 #[test]
 fn f1_9_s3_the_reach_rule_is_the_parameter_named_in_the_spec() {

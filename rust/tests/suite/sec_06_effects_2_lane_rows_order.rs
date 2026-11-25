@@ -1,15 +1,5 @@
-//! §06-effects#2-the-lane-and-the-preview — the lane's ROWS as painted, not as counted.
-//!
-//! §2's Rows sentence says three things about where the bars go: the lane "sits between the selection band
-//! above and the picture rows below", its rows are "stacked top to bottom inside the lane", and an effect goes
-//! on "the topmost row where it fits". `cut_six_lane_preview.rs` already pins the packing itself (first-fit by
-//! seconds, the 0.4 s floor, one row deep when empty) from `fx_lane`'s numbers alone. What nothing pinned was
-//! that those row NUMBERS become ink in that order: row 0 must be the row nearest the top of the band, and the
-//! whole lane must land under the selection band and above the first picture row.
-//!
-//! So both checks here paint a real `Scene` onto a cairo `ImageSurface` through the same door the Cut page
-//! uses (`tracks::paint_at`) and read bytes back (§00-principles §5: measure the artifact, do not trust the
-//! arithmetic). Nothing is written to disk and nothing waits on time.
+//! §06-effects §2, the lane's rows as painted: row 0 nearest the top, the lane between the selection band and
+//! the first picture row, painted through `tracks::paint_at` onto an `ImageSurface` and read back.
 
 use naivepost::{
     cut::{EffectKind, Fx, Seg},
@@ -21,7 +11,6 @@ use naivepost::{
 const PPS: f64 = 20.0;
 const WIDTH: i32 = 300;
 
-/// The file's key for a kind — the record stores a string and §06#1 is what types it.
 fn key(kind: EffectKind) -> &'static str {
     match kind {
         EffectKind::Zoom => "zoom",
@@ -71,7 +60,7 @@ fn scene(fx: Vec<Fx>) -> Scene {
     }
 }
 
-/// Paint `scene` and hand back its bytes, stride and height — the route `sec_05_cut_1_band_paints.rs` uses.
+/// Paint `scene` and return its bytes, stride and height.
 fn painted(scene: &Scene) -> (Vec<u8>, usize, i32) {
     let height = tracks::band_height_px(scene, tracks::THUMB_DEFAULT_PX).ceil() as i32;
     let mut surface =
@@ -97,24 +86,18 @@ fn rgb(data: &[u8], stride: usize, x: i32, y: i32) -> (u8, u8, u8) {
     (data[base + 2], data[base + 1], data[base])
 }
 
-/// The lane's own top, spelled through the door the painter uses.
 fn lane_top() -> f64 {
     cut_band_rows::lane_top_px(naivepost::cut_trim::RULER_H, tracks::SELECTION_BAND_PX)
 }
 
-/// The colour a bar actually leaves on the surface. `fill` paints it at alpha 0.6 with NOTHING under it but
-/// the band's own ground (`GROUND`, painted over the whole surface first), so cairo's `OVER` gives
-/// `alpha * bar + (1 - alpha) * ground` — the pure triple never appears in the bytes and must be blended the same
-/// way here. The alpha is the lane's own wash (`fx_lane::bar_wash_alpha`), the number §A.2 spells for a speed bar
-/// and the one the shared bar painter lays every kind on, so this cannot drift from what is drawn.
+/// The colour a bar leaves over the band's ground at `alpha` (cairo OVER), the alpha being the lane's own wash.
 fn bar_ink(colour: (f64, f64, f64), alpha: f64) -> (u8, u8, u8) {
     let ground = naivepost::ui::cut_colours::GROUND;
     let mix = |c: f64| ((c * alpha + ground.0 * (1.0 - alpha)) * 255.0).round() as u8;
     (mix(colour.0), mix(colour.1), mix(colour.2))
 }
 
-/// Is any pixel of the bar's own ink present anywhere in rows `[from, to)`? Returns the first such y, if any.
-/// `first` asks for the topmost such row; `last` for the bottommost, which is what compares two stacked rows.
+/// The first y in `[from, to)` holding the bar's ink: `first` asks the topmost, `last` the bottommost.
 fn row_with(
     painted: &(Vec<u8>, usize, i32),
     colour: (f64, f64, f64),
@@ -124,7 +107,6 @@ fn row_with(
     first: bool,
 ) -> Option<i32> {
     let (data, stride, _) = painted;
-    // The wash alpha the painter lays this kind on, asked of the same door `cut_lane_paint::paint_bar` uses.
     let want = bar_ink(colour, fx_lane::bar_wash_alpha(kind));
     let range = if first {
         Box::new(from.max(0)..to) as Box<dyn Iterator<Item = i32>>
@@ -166,8 +148,7 @@ fn last_row_with(
     row_with(painted, colour, kind, from, to, false)
 }
 
-/// §2: the lane sits BETWEEN the selection band above and the picture rows below — in the arithmetic the
-/// painter uses and in the ink it leaves.
+/// §2: the lane sits between the selection band above and the picture rows below, in arithmetic and in ink.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s3_the_lane_sits_between_the_selection_band_and_the_pictures(
 ) {
@@ -201,7 +182,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_the_lane_sits_between_the_select
         in_lane.is_some(),
         "the zoom bar is painted inside the lane's own rows [{top}, {lane_bottom})"
     );
-    // Above the lane is the selection band; below it, the pictures. Neither may carry the bar's ink.
     let above = first_row_with(
         &painted_band,
         zoom,
@@ -226,15 +206,11 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_the_lane_sits_between_the_select
     );
 }
 
-/// §2: a bar that sits EXACTLY on the span floor is packed like any other effect, so it gets inked on its own
-/// row instead of being flattened onto row 0 over whatever shares it. The bug this pins was arithmetic, not
-/// intent: the packing measured the floor on `(t + dur) - t`, which for `t = 1.0, dur = 0.4` answers
-/// `0.3999999999999999` — under 0.4 — while the painted bar said it reserved a row.
+/// §2: a bar exactly on the span floor gets its own row (at `t = 1.0, dur = 0.4`, `(t + dur) - t` is
+/// 0.3999999999999999).
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s3_a_bar_at_the_floor_is_inked_on_its_own_row() {
-    // The reproduction's own numbers: `dur` EXACTLY the floor, and `t` chosen so recomputing the span length
-    // as `(t + dur) - t` lands below it (0.3999999999999999). At this scene's zoom those 0.4 s are only 8 px
-    // wide, too narrow to sample as ink — so what is measured here is which ROW each kind's ink lands on.
+    // At this zoom 0.4 s is 8 px, too narrow to sample, so what is measured is which row each kind's ink lands on.
     let pair = scene(vec![
         fx(EffectKind::Zoom, 1.0, fx_lane::PACK_MIN_SECONDS),
         fx(EffectKind::Text, 1.0, 5.0),
@@ -255,8 +231,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_a_bar_at_the_floor_is_inked_on_i
     let painted_band = painted(&pair);
     let text = fx_lane::bar_colour(EffectKind::Text, false);
     let row_one = cut_band_rows::lane_row_top_px(top, 1) as i32;
-    // Before the fix the floor bar reserved nothing, so the caption overlapping its seconds packed onto row 0
-    // beside it and the lane's second row carried no ink at all.
     let text_y = first_row_with(
         &painted_band,
         text,
@@ -274,14 +248,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_a_bar_at_the_floor_is_inked_on_i
     );
 }
 
-/// §2: a bar the span floor REFUSES is still drawn, and it is never painted as if it had claimed a row.
-///
-/// The completion check's finding was that the floor could be tested twice — once where the rows are packed and
-/// once where the bars are made — so a sub-floor effect reserved nothing in one answer while the painter (which
-/// iterates `lane_layout`) inked it over whatever shared its row. Both doors now read [`fx_lane::pack`], which
-/// tests the floor on `dur` alone; what no test pinned was the PAINTED consequence for a bar below the floor,
-/// so that is what is measured here: the tiny label sits on row 0 and reserves nothing, the zoom that overlaps
-/// its seconds gets the row below, and each kind's ink lands on its own row rather than both on the first.
+/// §2: a bar the span floor refuses is still drawn but reserves nothing: it shares row 0 with the zoom over it.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s3_a_bar_the_floor_refuses_is_never_painted_as_if_it_reserved(
 ) {
@@ -291,10 +258,8 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_a_bar_the_floor_refuses_is_never
         "the label is under the floor: {:?} s",
         short.dur
     );
-    // Its seconds belong to the zoom: the refused bar shares them and must not push the zoom off its row.
     let pair = vec![short, fx(EffectKind::Zoom, 1.0, 5.0)];
-    // The two doors agree: `rows_for_effects` (press readers, the band) and `lane_layout` (both painters) are
-    // `pack`'s rows and its reservation flag, so neither can call this bar a row's owner.
+    // `rows_for_effects` and `lane_layout` are both `pack`'s rows and its reservation flag.
     let bars = fx_lane::lane_layout(&pair);
     assert_eq!(
         (bars[0].row, bars[0].reserves_a_row),
@@ -305,9 +270,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_a_bar_the_floor_refuses_is_never
         bars[1].reserves_a_row,
         "the overlapping effect owns its row"
     );
-    // THE ONE DOOR: the row list the press readers and the band walk is `pack`'s, byte for byte, and so is
-    // each bar's reservation flag — which is what makes it impossible for a painter to treat a refused bar
-    // as the owner of the row it sits on.
     assert_eq!(
         bars.iter().map(|bar| bar.row).collect::<Vec<_>>(),
         fx_lane::rows_for_effects(&pair),
@@ -319,15 +281,13 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_a_bar_the_floor_refuses_is_never
         "a refused bar reserves nothing, so it never grows the lane"
     );
 
-    // Now paint through the page's own door and read the rows back off the pixels.
     let painted_scene = scene(pair.clone());
     let bytes = painted(&painted_scene);
     let top = lane_top();
     let row_h = fx_lane::lane_height_px(1);
     let row_zero_end = cut_band_rows::lane_row_top_px(top, 1) as i32;
     let lane_end = (top + 2.0 * row_h) as i32;
-    // The label lies wholly under the zoom's seconds, so its ink is never on bare ground: it is found as what the
-    // lane gains when the label is added to the zoom alone, which is also what proves it is drawn at all.
+    // The label lies under the zoom's seconds, so its ink is found as what the lane gains when it is added.
     let zoom_only = painted(&scene(vec![fx(EffectKind::Zoom, 1.0, 5.0)]));
     let label_y = (top as i32..lane_end)
         .find(|y| {
@@ -346,24 +306,17 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_a_bar_the_floor_refuses_is_never
     println!(
         "sub-floor label ink at y={label_y}, zoom ink at y={zoom_y}; row 0 ends {row_zero_end}"
     );
-    // The zoom OWNS row 0 and the refused bar merely shares it: the lane stays one row deep, so neither kind's
-    // ink may appear below row 0 where no row exists.
+    // The lane stays one row deep, so no ink below row 0.
     assert!(
         label_y < row_zero_end && zoom_y < row_zero_end,
         "both sit on the one row the lane has: label y={label_y}, zoom y={zoom_y}, row 0 ends {row_zero_end}"
     );
 }
 
-/// §2: THREE effects all over one another, one of them exactly on the span floor. `s10` pins the same floor in
-/// the packing alone and the check above paints a pair; what nothing pinned was that the STACK reaches past a
-/// pair — with three rows the lane must still be laid out row 0 nearest the top, row 1 under it and row 2 under
-/// that, and the floor bar must take part in that stack instead of being flattened onto row 0.
+/// §2: three overlapping effects, one on the span floor, stack as rows 0, 1, 2 from the top.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s3_three_rows_stack_past_the_floor_bar() {
-    // The zoom is EXACTLY the floor at `t = 1.0`, where recomputing its span as `(t + dur) - t` answers
-    // 0.3999999999999999 — under it. That is the bug's own numbers, kept as a guard here too. The three spans
-    // are written so they really do overlap in pairs (row 0 / row 1 / row 2), which first-fit needs to reach a
-    // third row at all.
+    // The zoom is exactly the floor at `t = 1.0`; the three spans overlap in pairs so first-fit reaches a third row.
     let triple = scene(vec![
         fx(EffectKind::Zoom, 1.0, fx_lane::PACK_MIN_SECONDS),
         fx(EffectKind::Text, 1.0, 5.0),
@@ -374,7 +327,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_three_rows_stack_past_the_floor_
         "the floor test on a recomputed span would call the first bar sub-floor: {:?}",
         (triple.fx[0].t + triple.fx[0].dur) - triple.fx[0].t
     );
-    // Pairwise overlap, spelled out rather than trusted: each pair shares seconds, so no two can share a row.
     for (a, b) in [(0, 1), (0, 2), (1, 2)] {
         let (sa, ea) = triple.fx[a].spans();
         let (sb, eb) = triple.fx[b].spans();
@@ -392,9 +344,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_three_rows_stack_past_the_floor_
     );
 
     let painted_band = painted(&triple);
-    // The floor bar's own 8 px are too narrow to sample as ink (see the note above), so the two wide bars carry
-    // the measurement and the floor bar is read where its own painter puts it: through `lane_layout`, the very
-    // door `draw_effects_lane` iterates to decide each bar's row.
+    // The floor bar is too narrow to sample, so its row is read through `lane_layout`, as `draw_effects_lane` does.
     let layout = fx_lane::lane_layout(&triple.fx);
     let mut seen = Vec::new();
     for kind in [EffectKind::Text, EffectKind::Svg] {
@@ -417,14 +367,12 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_three_rows_stack_past_the_floor_
         cut_band_rows::lane_row_top_px(top, 1),
         cut_band_rows::lane_row_top_px(top, 2)
     );
-    // The floor bar owns the TOP row and claims its seconds — the bug gave it row 0 unclaimed, so the caption
-    // below could not tell it was taken and packed beside it.
+    // The floor bar owns the top row and claims its seconds.
     assert_eq!(
         (layout[0].row, layout[0].reserves_a_row),
         (0, true),
         "the 0.4 s floor bar fits the topmost row and CLAIMS those seconds"
     );
-    // One row each, in order: §2's "rows stacked top to bottom inside the lane", read off the pixels.
     for (index, kind) in [EffectKind::Text, EffectKind::Svg].iter().enumerate() {
         let from = cut_band_rows::lane_row_top_px(top, index + 1) as i32;
         let to = cut_band_rows::lane_row_top_px(top, index + 2) as i32;
@@ -442,8 +390,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_three_rows_stack_past_the_floor_
     );
 }
 
-/// §2: rows stack TOP TO BOTTOM, so "the topmost row where it fits" is the SMALLEST painted y — and the
-/// stacking is by seconds, so zooming cannot reorder it.
+/// §2: "the topmost row where it fits" is the smallest painted y, and packing by seconds survives a zoom.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s3_the_topmost_row_is_the_smallest_y() {
     let pair = scene(vec![
@@ -496,9 +443,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_the_topmost_row_is_the_smallest_
         "the zoom took the TOP row and the overlapping text the one below it: zoom y={zoom_y}, text y={text_y}"
     );
 
-    // Packed by SECONDS: the same two effects at a different zoom keep the same rows. `rows_for_effects` is
-    // the packing the painter then draws, so this is the promise §2 makes ("first-fit BY SECONDS") and it does
-    // not depend on what fits in the painted surface -- at 240 px/s the bars run off its right edge.
+    // Packed by seconds (`rows_for_effects`): the same two effects keep their rows at another zoom.
     let mut far = pair.clone();
     far.pps = 240.0;
     assert_eq!(

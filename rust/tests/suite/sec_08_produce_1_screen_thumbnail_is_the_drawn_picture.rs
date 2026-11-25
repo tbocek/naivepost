@@ -1,9 +1,5 @@
-//! §08-produce#1-screen **7**: the thumbnail is the DRAWN picture (`thumbnail-plain.png`, the words printed over
-//! it as the render prints them), and a word box is a fraction of that picture wherever it sits on the plate.
-//! The first rewrite showed the image row's base there instead, measured a dragged box against the whole plate
-//! and printed the words against the picture, so on a letterboxed thumbnail a box landed below where it was
-//! drawn. Also the page's other readings off the project: the base's shape and the video's (the crop box's
-//! rule) and the separate recordings the tooltip names as mixed.
+//! §08-produce#1-screen 7: the thumbnail is the drawn picture (`thumbnail-plain.png` with the words printed as the
+//! render prints them), and a word box is a fraction of that picture wherever it sits on the plate.
 
 use std::path::{Path, PathBuf};
 

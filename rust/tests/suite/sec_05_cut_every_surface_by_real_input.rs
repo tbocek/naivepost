@@ -1,7 +1,5 @@
-//! §05-cut through the pointer and the keyboard: every surface of the Cut page driven with REAL input
-//! (`common::real_input`: xdotool on the test's X display, GTK's own event route), and each effect asserted on
-//! the page's state. The signal-emitting tests drive one gesture alone and skip the competition a real press
-//! meets on the band; these do not.
+//! §05-cut through the pointer and the keyboard: every surface of the Cut page driven with real input (xdotool),
+//! each effect asserted on the page's state, including the competition a real press meets on the band.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -92,18 +90,17 @@ fn sec_05_cut_every_surface_answers_real_input() {
         common::settle();
         common::settle_workers();
         let band = common::widget_in(&window, "track-band").expect("the tracks band");
-        // Zoomed so a second is wide enough to aim at.
         for _ in 0..3 {
             ui::line_step_button(&window, "zoom-in-button")
                 .expect("zoom +")
                 .emit_clicked();
             common::settle_workers();
         }
-        // + zooms about the view's centre, so scroll back to the start, where the seconds below are.
+        // + zooms about the view's centre, so scroll back to the start.
         ui::cut_view::set_origin(0.0, f64::MAX, 1.0);
         ui::cut_view::repaint_page(&window);
         common::settle();
-        // The rows as the page lays them out: an effects lane is always drawn, even an empty one.
+        // An effects lane is always drawn, even an empty one.
         let bands = ui::cut_tracks::bands_for(naivepost::fx_lane::row_count(
             &ui::window_preview::newest_review_cut().fx,
         ));
@@ -114,8 +111,7 @@ fn sec_05_cut_every_surface_answers_real_input() {
         real_click(&band, x_of(3.0), picture_y, 1);
         assert!(near(line(), 3.0, 0.2), "click: line at {}", line());
 
-        // F2.4 S1 on a scrolled band: the press is measured with the scroll the band is drawn with. (The
-        // first rewrite subtracted the scroll, so once the band was scrolled a click landed seconds away.)
+        // F2.4 S1 on a scrolled band: the press is measured with the band's scroll.
         ui::cut_view::set_origin(300.0, f64::MAX, 1.0);
         ui::cut_view::repaint_page(&window);
         common::settle();
@@ -148,13 +144,10 @@ fn sec_05_cut_every_surface_answers_real_input() {
             selected.end,
             status(&window)
         );
-        // Esc and a click elsewhere: the click clears it (F2.4 S1).
         real_click(&band, x_of(4.0), picture_y, 1);
         assert!(ui::selection().is_none(), "a click clears the selection");
 
-        // F2.8 S1: the pointer shows what a press would take. Near clip 1's end border (6 s), on the pictures and
-        // on its green bar, the resize arrow; over the middle of the bar and over plain picture ground, the page's
-        // own pointer (the open hand went with the right-drag slide, 2026-11-19). The first rewrite never changed it.
+        // F2.8 S1: the resize arrow near clip 1's end border (6 s); the page's own pointer over the bar and ground.
         let bar_y = (bands.selection.0 + bands.selection.1) / 2.0;
         let cursor =
             |band: &gtk4::Widget| band.cursor().and_then(|c| c.name()).map(|n| n.to_string());
@@ -170,8 +163,7 @@ fn sec_05_cut_every_surface_answers_real_input() {
             Some("col-resize"),
             "near a border on the green bar"
         );
-        // And on the row's sound strip, which the border is drawn down through (first rewrite: there it drew a
-        // sound selection). Below the strip's top grip (3 px), so the press is the border's, not the strip size's.
+        // Below the sound strip's top grip (3 px), so the press is the border's, not the strip size's.
         let wave_y = bands.first_picture + bands.row_height + (bands.wave_height / 2.0).max(4.0);
         crate::common::real_input::real_hover(&band, x_of(6.0) + 2.0, wave_y);
         assert_eq!(
@@ -179,7 +171,6 @@ fn sec_05_cut_every_surface_answers_real_input() {
             Some("col-resize"),
             "near a border on the sound strip"
         );
-        // The bar's ✕ sits in its middle: a button, so the pointing hand; the bar beside it, the page's pointer.
         crate::common::real_input::real_hover(&band, x_of(3.5), bar_y);
         assert_eq!(
             cursor(&band).as_deref(),
@@ -204,13 +195,11 @@ fn sec_05_cut_every_surface_answers_real_input() {
             after,
             status(&window)
         );
-        // Ctrl+Z puts it back, Ctrl+Y redoes it.
         real_key(&window, "ctrl+z");
         assert!(near(segs()[0].1, 6.0, 0.01), "Ctrl+Z: {:?}", segs());
         real_key(&window, "ctrl+y");
         assert!(near(segs()[0].1, 7.0, 0.15), "Ctrl+Y: {:?}", segs());
         real_key(&window, "ctrl+z");
-        // The same drag on the sound strip under the pictures.
         real_drag(&band, (x_of(6.0), wave_y), (x_of(7.0), wave_y), 1);
         assert!(
             near(segs()[0].1, 7.0, 0.15),
@@ -222,7 +211,7 @@ fn sec_05_cut_every_surface_answers_real_input() {
         real_key(&window, "ctrl+z");
         assert!(near(segs()[0].1, 6.0, 0.01), "Ctrl+Z: {:?}", segs());
 
-        // F2.8 (removed 2026-11-19): a right drag in the middle of clip 2 slides nothing — no clip moves.
+        // F2.8: a right drag in the middle of clip 2 slides nothing.
         let box_before = ui::cut_view::band_clip_boxes_for_test()[1];
         let segs_before = segs();
         real_drag(&band, (x_of(10.5), picture_y), (x_of(11.5), picture_y), 3);
@@ -234,8 +223,7 @@ fn sec_05_cut_every_surface_answers_real_input() {
         );
         assert_eq!(segs(), segs_before, "and changes no scene");
 
-        // F2.4 S1/S2: a click on a clip puts it in hand, and `.` then nudges THAT clip one frame (the line
-        // stays); Esc puts it down, and from then on `.` steps the line one frame forward and `,` one back.
+        // F2.4 S1/S2: a clicked clip is in hand and `.` nudges it; after Esc, `.` and `,` step the line.
         real_click(&band, x_of(4.0), picture_y, 1);
         assert!(
             ui::cut_hand::held_clip().is_some(),
@@ -256,8 +244,7 @@ fn sec_05_cut_every_surface_answers_real_input() {
             "Esc put the clip down (status \"{}\")",
             status(&window)
         );
-        // Esc's other layers by a real key: an armed ⊕ Zoom comes down (its own controller answers, which the
-        // copy's Esc used to swallow), and a selection is cleared.
+        // Esc's other layers: an armed ⊕ Zoom comes down, and a selection is cleared.
         ui::set_zoom_armed(true);
         real_key(&window, "Escape");
         assert!(
@@ -270,7 +257,7 @@ fn sec_05_cut_every_surface_answers_real_input() {
         real_key(&window, "Escape");
         assert!(ui::selection().is_none(), "Esc cleared the selection");
         real_click(&band, x_of(7.0), picture_y, 1);
-        // F2.4 S1b may pick the nearest clip up from the gap; Esc puts it down, so the steps below move the line.
+        // F2.4 S1b may pick the nearest clip up from the gap; Esc puts it down.
         real_key(&window, "Escape");
         assert!(ui::cut_hand::held_kind().is_none(), "nothing is in hand");
 
@@ -288,8 +275,7 @@ fn sec_05_cut_every_surface_answers_real_input() {
             line()
         );
 
-        // §1 wheel over the tracks: a notch up zooms in, Shift pans.
-        // The red line is on screen, so the zoom stays on it, wherever the pointer is.
+        // §1 wheel over the tracks: up zooms in (on the red line, which is on screen), Shift pans.
         let pps = ui::cut_view::band_scene_for().pps;
         let stands = x_of(line());
         real_scroll(&band, x_of(4.0), picture_y, -1, &[]);
@@ -299,7 +285,6 @@ fn sec_05_cut_every_surface_answers_real_input() {
             ui::cut_view::band_scene_for().pps,
             x_of( line())
         );
-        // Shift+wheel down pans later, as a scrolled list does.
         let origin = ui::cut_view::origin();
         real_scroll(&band, x_of(4.0), picture_y, 1, &["shift"]);
         assert!(
@@ -317,8 +302,7 @@ fn sec_05_cut_every_surface_answers_real_input() {
             "a wheel notch over the preview steps the line"
         );
 
-        // F2.6 S1 + Delete: a selection inside clip 2 and Delete takes it out of the cut. The wheel steps
-        // above zoomed and panned, so scroll back to where 9.5 s is on screen first.
+        // F2.6 S1 + Delete; scroll back first, since the wheel steps above moved the view.
         ui::cut_view::set_origin(0.0, f64::MAX, 1.0);
         ui::cut_view::repaint_page(&window);
         common::settle();
@@ -335,7 +319,6 @@ fn sec_05_cut_every_surface_answers_real_input() {
         );
         real_key(&window, "ctrl+z");
 
-        // ⌦ with a clip in hand: a click on clip 2 takes it, Delete takes it out of the cut and puts it down.
         real_click(&band, x_of(12.0), picture_y, 1);
         assert!(
             ui::cut_hand::held_clip().is_some(),
@@ -352,8 +335,7 @@ fn sec_05_cut_every_surface_answers_real_input() {
         real_key(&window, "ctrl+z");
         assert_eq!(segs().len(), 3, "Ctrl+Z put clip 2 back");
 
-        // The scrollbar: dragging its thumb scrolls the band while zoomed in.
-        // 24 s at this zoom is wider than the view, so the bar is up.
+        // The scrollbar's thumb scrolls the band while zoomed in.
         let bar = common::widget_in(&window, "track-scrollbar").expect("the band's scrollbar");
         assert!(
             bar.is_visible() && bar.width() > 0,
@@ -368,16 +350,14 @@ fn sec_05_cut_every_surface_answers_real_input() {
             ui::cut_view::origin()
         );
 
-        // F2.1 / F2.4 S1 during playback: a click while the recording plays moves the line there and playback
-        // goes on from it. The line starts near the view's left so the view does not follow it away meanwhile.
+        // F2.1 / F2.4 S1: a click during playback moves the line, and playback goes on from it.
         ui::cut_view::set_origin(0.0, f64::MAX, 1.0);
         ui::cut_view::repaint_page(&window);
         real_click(&band, x_of(2.0), picture_y, 1);
         let rec = ui::play_recording_button(&window).expect("\u{25b6}");
         real_click(&rec, 10.0, 10.0, 1);
         drain(Duration::from_millis(300), Duration::from_secs(1));
-        // The page animates while it plays, so the helpers' settling runs to its cap: the line is checked
-        // against the time that really passed since the click went in.
+        // The page animates while it plays, so the line is checked against the time that really passed.
         let before = line();
         let clicked = std::time::Instant::now();
         real_click(&band, x_of(9.0), picture_y, 1);
@@ -394,9 +374,7 @@ fn sec_05_cut_every_surface_answers_real_input() {
             real_click(&stop, 10.0, 10.0, 1);
         }
 
-        // §A: the zoom buttons zoom about the red line, so it stays in view. A line near the right edge stays
-        // where it stands on screen; a line scrolled off screen comes to the middle. The first rewrite zoomed
-        // about the middle of the view, and a few presses of + pushed the line off screen.
+        // §A: the zoom buttons zoom about the red line: near the right edge it stays, off screen it comes to centre.
         let zoom_in = ui::line_step_button(&window, "zoom-in-button").expect("zoom +");
         let width = band.width() as f64;
         real_click(&band, width - 60.0, picture_y, 1);
