@@ -58,7 +58,6 @@ pub(crate) struct WindowPage {
     pub(crate) narrate_stage: std::cell::RefCell<String>,
     /// Whether the last run reached its speaking job; ⏹ reads it to say `narration stopped` or `speaking stopped`.
     pub(crate) narrate_wrote: std::cell::Cell<bool>,
-    pub(crate) policy_senders: crate::ui::window_policy::PolicySenders,
     /// Per-window record of which User Context the policy was derived from (F0.7). Newest last.
     pub(crate) policy_trackers:
         std::cell::RefCell<Vec<std::rc::Rc<std::cell::RefCell<crate::policy::Tracker>>>>,
@@ -137,7 +136,6 @@ thread_local! {
         narrate_queue: std::cell::RefCell::new(crate::runqueue::Queue::new()),
         narrate_stage: std::cell::RefCell::new(String::new()),
         narrate_wrote: std::cell::Cell::new(false),
-        policy_senders: std::cell::RefCell::new(Vec::new()),
         policy_trackers: std::cell::RefCell::new(Vec::new()),
         policy_watch_window: std::cell::RefCell::new(None),
         preview_players: std::cell::RefCell::new(Vec::new()),

@@ -260,7 +260,7 @@ pub(crate) fn wire_play(
         if suggest_asked && !forwarded && !transport.started && bar.borrow().running.is_none() {
             let context = ui::user_context();
             if super::window_policy::derive_owed(&context) {
-                if super::window_policy::answerer_installed() || crate::policy::is_empty(&context) {
+                if crate::policy::is_empty(&context) {
                     let derived = ui::derive_policy();
                     if !derived.used_defaults {
                         ui::log_line(&format!("policy: {}", derived.status()));
@@ -360,10 +360,9 @@ pub(crate) fn wire_play(
                 .is_some_and(|tracker| tracker.borrow().needs_derive(&context))
             {
                 // The live model is asked on a worker (§03-shell §1): Prepare's own walk derives first, every other step's
-                // derivation lands before its ▶ is forwarded (below). A test's own answerer answers at once, and an empty
-                // context asks no model (F0.7 S1), so those are derived here and the press keeps its opening line.
-                if !super::window_policy::answerer_installed() && !crate::policy::is_empty(&context)
-                {
+                // derivation lands before its ▶ is forwarded (below). An empty context asks no model (F0.7 S1), so it is
+                // derived here and the press keeps its opening line.
+                if !crate::policy::is_empty(&context) {
                     derive_on_worker =
                         Some((context, crate::ui::window_policy::live_session_policy()));
                 } else {

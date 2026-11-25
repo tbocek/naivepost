@@ -74,17 +74,6 @@ fn stamp_origin(policy: &mut crate::project::Policy, field: &str, origin: Origin
     }
 }
 
-/// Who answers one derivation request, injected so a check can stub the HTTP layer (`POLICY_SENDERS`).
-pub(crate) type PolicySenders = std::cell::RefCell<
-    Vec<
-        Rc<
-            std::cell::RefCell<
-                dyn FnMut(&policy::DerivationRequest, &[String]) -> Vec<policy::Proposal>,
-            >,
-        >,
-    >,
->;
-
 pub fn main_window() -> adw::ApplicationWindow {
     built_window().expect("a policy request happens inside a built window")
 }
@@ -96,21 +85,6 @@ pub fn built_window() -> Option<adw::ApplicationWindow> {
              ..
          }| watch.borrow().clone(),
     )
-}
-
-pub fn set_policy_sender_for_tests(
-    sender: impl FnMut(&policy::DerivationRequest, &[String]) -> Vec<policy::Proposal> + 'static,
-) {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             policy_senders: senders,
-             ..
-         }| {
-            senders
-                .borrow_mut()
-                .push(Rc::new(std::cell::RefCell::new(sender)))
-        },
-    );
 }
 
 /// The window's User Context text, read through the session the bench writes.
@@ -169,25 +143,8 @@ pub fn derive_policy() -> policy::Derived {
         };
     };
     let mut policy = session.borrow().policy.clone();
-    let derived = match WINDOW_PAGE.with(
-        |WindowPage {
-             policy_senders: senders,
-             ..
-         }| senders.borrow().last().cloned(),
-    ) {
-        Some(sender) => policy::derive(&mut policy, &context, &mut *sender.borrow_mut()),
-        None => policy::derive(&mut policy, &context, &mut live_policy_answer),
-    };
+    let derived = policy::derive(&mut policy, &context, &mut live_policy_answer);
     finish_derivation(&session, policy, derived, &context)
-}
-
-pub(crate) fn answerer_installed() -> bool {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             policy_senders: senders,
-             ..
-         }| !senders.borrow().is_empty(),
-    )
 }
 
 pub(crate) fn apply_derivation(
@@ -209,7 +166,7 @@ pub(crate) fn apply_derivation(
 fn finish_derivation(
     session: &Rc<RefCell<crate::project::Project>>,
     policy: crate::project::Policy,
-    mut derived: policy::Derived,
+    derived: policy::Derived,
     context: &str,
 ) -> policy::Derived {
     let before = session.borrow().policy.clone();
@@ -258,9 +215,6 @@ fn finish_derivation(
             }
         }
     }
-    // Nothing refused and nothing landed but the model was reached: say so, rather than reporting a
-    // derivation of zero fields as if it were news.
-    let _ = &mut derived;
     // §4's Setup row: the derivation IS a model call (`policy ×1`), and this is the one door that makes
     // it, so the bill is printed here rather than on a page. Printed after the derivation, so the log
     // says what was asked rather than what is about to be.

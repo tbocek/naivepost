@@ -899,9 +899,7 @@ fn save_held_narration(held: &narration::Narration, tree: &crate::layout::Tree) 
     }
 }
 
-pub use crate::ui::window_policy::{
-    built_window, derive_policy, main_window, set_policy_sender_for_tests, set_session_context,
-};
+pub use crate::ui::window_policy::{built_window, derive_policy, main_window, set_session_context};
 pub(crate) use crate::ui::window_policy::{user_context, wire_settings};
 
 pub(crate) type LineStates =

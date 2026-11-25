@@ -66,9 +66,8 @@ fn round(app: &adw::Application) {
     point_llm_at(&llm.url());
     cut_suggest_land::point_session_at(Some(f.tree.clone()));
     let window = ui::build_window(app, &f.project, "Prepare");
-    // The fixture's User Context is one this window never derived from, so Cut's ▶ would ask the policy first
-    // (F0.7's second door) and spend a scripted reply on it; this test is about the suggestion, so the policy answers nothing.
-    ui::set_policy_sender_for_tests(|_req, _refusals| Vec::new());
+    // An empty User Context asks no policy first (F0.7 S1), so Cut's ▶ goes straight to the suggestion.
+    ui::set_session_context("");
     window.present();
     ui::tab_button(&window, Page::Cut)
         .expect("the shell has a Cut tab")

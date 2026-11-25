@@ -410,7 +410,6 @@ pub use window::session_sources;
 pub use window::set_bench_open_row;
 pub use window::set_line_position;
 pub use window::set_marking_pass;
-pub use window::set_policy_sender_for_tests;
 pub use window::set_session_context;
 pub use window::space_toggles;
 pub use window::state;

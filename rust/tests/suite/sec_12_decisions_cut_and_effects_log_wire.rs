@@ -9,42 +9,21 @@
 //! derived-field line — are F0.7's, not repeated here.
 //!
 //! One application, one `connect_activate`, one `#[test]`: the check mutates process-shared state (this
-//! thread's live session policy and the sender slot), so it runs once in sequence and reports through a
-//! flag its test asserts on.
+//! thread's live session policy, the settings folder), so it reports through a flag its test asserts on.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
-use naivepost::policy::{self, Proposal};
 use naivepost::ui;
 
 use crate::common;
+use crate::suite::policy_live_harness as harness;
 use common::{fake_audio_server, fixture_dir, settle, wait_until};
 
 static RAN_GAP_DOOR: AtomicBool = AtomicBool::new(false);
 
 /// The context: a length mentioned in words this build cannot spell in seconds, so the read lands as a gap.
 const CONTEXT: &str = "make it the length of a train journey";
-
-/// Point the settings this process reads at the loopback audio fake, so a real ▶ reaches the step body
-/// instead of refusing at F1.1's preflight. Copied from `f0_7_derive_doors.rs`: the program resolves the
-/// address through `settings`, which is the seam the spec's target asks for.
-fn serve_audio(url: &str) {
-    unsafe {
-        std::env::remove_var("AUDIOCPP_SERVER");
-        std::env::remove_var("NAIVEPOST_TTS_URL");
-    }
-    let config = std::env::temp_dir().join(format!("np-s12gap-cfg-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&config);
-    let paths = naivepost::settings::Paths {
-        config_dir: config.join("naivepost"),
-        data_dir: config.join("data"),
-    };
-    let mut conf = naivepost::settings::Conf::default();
-    conf.audio_server = url.to_string();
-    naivepost::settings::save(&paths, &conf).expect("the conf points at the fake server");
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", &config) };
-}
 
 fn fresh_window(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -68,12 +47,15 @@ fn gap_line(lines: &[String]) -> Option<String> {
 }
 
 fn check_the_gap_line_prints_from_the_press_door(app: &adw::Application) {
-    serve_audio(&fake_audio_server());
+    let _fixture = harness::fixture("gap-line");
     // A model that proposes nothing: the only thing this derivation can say is what the reader made of the
     // length the person wrote, so any target line on the log came from the program's own print site.
-    ui::set_policy_sender_for_tests(
-        |_: &policy::DerivationRequest, _: &[String]| -> Vec<Proposal> { Vec::new() },
-    );
+    let llm = harness::FakeLlm::start(vec![harness::chat("nothing to set")]);
+    harness::point_at(&llm.url());
+    let paths = naivepost::settings::from_environment().expect("the pinned settings folder");
+    let mut conf = naivepost::settings::read(&paths).expect("settings read back");
+    conf.audio_server = fake_audio_server();
+    naivepost::settings::save(&paths, &conf).expect("the conf points at the audio fake");
 
     let window = fresh_window(app);
     let log_mark = ui::window_logs().len();
