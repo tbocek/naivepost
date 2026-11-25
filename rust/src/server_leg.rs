@@ -97,9 +97,10 @@ impl std::fmt::Debug for LetGoTransport {
     }
 }
 
+/// Not `Interrupted`: `read_to_end` and friends retry that kind, so a stop mid-body would spin forever.
 fn let_go_error() -> ureq::Error {
     ureq::Error::Io(std::io::Error::new(
-        std::io::ErrorKind::Interrupted,
+        std::io::ErrorKind::ConnectionAborted,
         "let go: the run was stopped",
     ))
 }

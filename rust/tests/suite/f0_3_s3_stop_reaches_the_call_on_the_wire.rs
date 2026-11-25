@@ -43,6 +43,8 @@ enum Talk {
     Thinking,
     /// A server that took the work and has said nothing yet (an hour of audio; a model still reading its prompt).
     Silent,
+    /// A server that sent its head and is still sending the body (a wav on its way).
+    HeadOnly,
 }
 
 /// What the fake saw of its one request.
@@ -130,6 +132,18 @@ fn serve(mut stream: TcpStream, talk: Talk, hung_up: &Arc<Mutex<Option<Instant>>
             let _ = stream.write_all(
                 b"data: {\"choices\":[{\"delta\":{\"content\":\"done\"}}]}\n\ndata: [DONE]\n\n",
             );
+        }
+        Talk::HeadOnly => {
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: 44\r\nConnection: close\r\n\r\n";
+            if stream.write_all(head.as_bytes()).is_err() {
+                return;
+            }
+            let _ = stream.flush();
+            while started.elapsed() < SERVER_KEEPS && !gone() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            done.store(true, Ordering::SeqCst);
+            let _ = stream.write_all(&[0u8; 44]);
         }
         Talk::Silent => {
             while started.elapsed() < SERVER_KEEPS && !gone() {
@@ -462,5 +476,31 @@ fn f0_3_s3_the_shells_own_stop_reaches_a_synthesis_on_the_wire() {
         hung_up < AT_ONCE,
         "audio.cpp let go {hung_up:?} after the press"
     );
+    assert_eq!(last_row(&scene.tree).outcome, Outcome::Cancelled);
+}
+
+#[test]
+fn f0_3_s3_the_shells_own_stop_reaches_a_synthesis_whose_body_is_still_coming() {
+    let wire = fake(Talk::HeadOnly);
+    let scene = scene("speech-body", &wire.url);
+    let tree = scene.tree.clone();
+    let url = wire.url.clone();
+    let (sender, answered) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let reply = naivepost::speak_leg::speech_call(
+            &tree,
+            &endpoint(&url),
+            &serde_json::json!({"model": "tts-model", "input": "a long line"}),
+        );
+        let _ = sender.send(reply);
+    });
+    wire.wait_for_request();
+    std::thread::sleep(STOP_AFTER);
+    cancel_leg::cancel_now();
+    let reply = answered
+        .recv_timeout(AT_ONCE)
+        .expect("⏹ reaches a synthesis whose wav is still arriving");
+    let why = reply.expect_err("a stopped synthesis is no answer");
+    assert!(why.contains("cancelled"), "{why}");
     assert_eq!(last_row(&scene.tree).outcome, Outcome::Cancelled);
 }
