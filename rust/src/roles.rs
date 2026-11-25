@@ -1,33 +1,25 @@
-//! Which job asks which server, spec/02-services.md §2.
-//!
-//! The model jobs: whether each gets the web, and the cut's attempt rules. Lookups and small rules; no socket or file
-//! is read here (calls belong to §6's client, prompts to §3).
+//! Which job asks which server (spec/02-services.md §2): web tools per job and the cut's attempt rules.
 
-/// The diarization window ladder, biggest first (measured: 90 passes, 150 fails).
-/// P.machine.diarWindowsSeconds
+/// Biggest first (measured: 90 passes, 150 fails). P.machine.diarWindowsSeconds
 pub const DIAR_WINDOWS_SECONDS: [f64; 3] = [90.0, 45.0, 25.0];
 
-/// Frames per vision request — "four frames a call". P.machine.describeFramesPerReq
+/// "Four frames a call". P.machine.describeFramesPerReq
 pub const VISION_FRAMES_PER_CALL: u32 = 4;
 
-/// Pass 1's stride as a share of the diarization window: windows overlap by a third. P.machine.diarHopShare
+/// Windows overlap by a third. P.machine.diarHopShare
 pub const DIAR_HOP_SHARE: (u32, u32) = (2, 3);
 
-/// Seconds of each voice in the anchor at the biggest window; the lower rungs of
-/// [`DIAR_WINDOWS_SECONDS`] take a quarter of their own window instead. P.machine.anchorPerSeconds
+/// At the biggest window; lower rungs take a quarter of their own window. P.machine.anchorPerSeconds
 pub const ANCHOR_PER_SECONDS: f64 = 12.0;
 
-/// Identical retake calls pooled. P.machine.retakeRuns
 pub const RETAKE_RUNS_POOLED: u32 = 3;
 
-/// Validation attempts per job (cut, narrate, upload text). P.eng.llmAttempts
+/// Cut, narrate, upload text. P.eng.llmAttempts
 pub const LLM_ATTEMPTS: u32 = 3;
 
-/// Tool rounds per call; beyond it the step gets no answer from the model (09 §2).
-/// P.eng.llmToolRounds
+/// Beyond it the step gets no answer from the model (09 §2). P.eng.llmToolRounds
 pub const TOOL_ROUNDS: u32 = 8;
 
-/// One row of §2's table, in the order the spec lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Job {
     /// What is on screen: one EVENT per frame plus a running STATE.
@@ -50,46 +42,35 @@ pub enum Job {
     Subtitles,
 }
 
-/// Whether this job gets the web tools — the three rows §2 marks `(+ web tools)`.
 pub fn web_tools(job: Job) -> bool {
     matches!(job, Job::ModelCut | Job::Narrate | Job::UploadText)
 }
 
-/// How many vision calls `frames` frames take: four a call.
 pub fn vision_batches(frames: usize) -> usize {
     let per_call = VISION_FRAMES_PER_CALL as usize;
     frames / per_call + usize::from(!frames.is_multiple_of(per_call))
 }
 
-/// Whether thinking stays on for the next cut attempt.
-///
-/// A model that filled the reasoning block and produced no answer will not do better reasoning again, so the retry asks for the answer alone.
-/// Any other failure keeps thinking on: that answer was written, it was just wrong.
+/// A model that filled the reasoning block with no answer is asked for the answer alone; other failures keep thinking.
 pub fn cut_retry_thinking(previous_reasoned: bool, previous_answer_empty: bool) -> bool {
     !(previous_reasoned && previous_answer_empty)
 }
 
-/// Whether the model-cut attempt number `attempt` (counting from 1) is offered the web tools.
-///
-/// Web tools are withdrawn after the first rejected attempt: they cost a round each, and later attempts copy segments off the timeline already given.
+/// Withdrawn after the first rejected attempt: they cost a round each, and later attempts copy off the timeline.
 pub fn cut_attempt_web(attempt: u32) -> bool {
     attempt == 1
 }
 
-/// Whether attempt `attempt` was the last one allowed.
 pub fn cut_attempts_exhausted(attempt: u32) -> bool {
     attempt >= LLM_ATTEMPTS
 }
 
-/// Whether sd.cpp is asked for a thumbnail.
-///
-/// §2: "only when an instruction exists and no frame was named": a named frame is cut out of the source and needs no server.
+/// §2: "only when an instruction exists and no frame was named".
 pub fn thumbnail_wanted(instruction: &str, frame_named: bool) -> bool {
     !instruction.trim().is_empty() && !frame_named
 }
 
-/// One language from `SUBTITLE_LANGUAGES`: `code`, ISO-639-2 `tag` and `name`
-/// (00-principles.md §6).
+/// From `SUBTITLE_LANGUAGES`: `code`, ISO-639-2 `tag` and `name` (00-principles.md §6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Language {
     pub code: String,
@@ -98,16 +79,13 @@ pub struct Language {
 }
 
 impl Language {
-    /// What the translation call is asked for: the name (what a prompt reads as a language); code and tag are for filenames (`<stem>.de.srt`, 08 §7).
+    /// The name, what a prompt reads as a language; code and tag are for filenames (`<stem>.de.srt`, 08 §7).
     pub fn ask_for(&self) -> &str {
         &self.name
     }
 }
 
-/// The settings list of subtitle languages, in the order written.
-///
-/// Entries are comma-separated, fields colon-separated (03-shell.md §3, "code:tag:name list"). A field is trimmed, a shorter entry fills what it
-/// left out from the code, and an entry with no code is dropped.
+/// `code:tag:name` entries, comma-separated (03-shell.md §3); a short entry fills from the code, a codeless one drops.
 pub fn subtitle_languages(raw: &str) -> Vec<Language> {
     let mut out = Vec::new();
     for entry in raw.split(',') {
@@ -132,14 +110,13 @@ pub fn subtitle_languages(raw: &str) -> Vec<Language> {
     out
 }
 
-/// The languages known with no `SUBTITLE_LANGUAGES`: the prototype's three (`subLangs`) as ISO-639-1 code, ISO-639-2 tag and name.
 pub const BUILT_IN_LANGUAGES: [(&str, &str, &str); 3] = [
     ("en", "eng", "English"),
     ("de", "deu", "German"),
     ("fr", "fra", "French"),
 ];
 
-/// The settings list, or the built-in three when it names none: an empty `SUBTITLE_LANGUAGES` is an unfilled file, not a wish for untagged tracks.
+/// An empty `SUBTITLE_LANGUAGES` is an unfilled file, not a wish for untagged tracks.
 pub fn languages_or_built_in(raw: &str) -> Vec<Language> {
     let listed = subtitle_languages(raw);
     if !listed.is_empty() {
@@ -155,7 +132,7 @@ pub fn languages_or_built_in(raw: &str) -> Vec<Language> {
         .collect()
 }
 
-/// The code a language goes by, given its code or name (`German` and `de` both answer `de`): the page ticks by name, the policy holds codes; an unknown language is kept as given.
+/// `German` and `de` both answer `de`: the page ticks by name, the policy holds codes; unknown is kept as given.
 pub fn language_code(given: &str) -> String {
     let given = given.trim();
     BUILT_IN_LANGUAGES
@@ -166,8 +143,6 @@ pub fn language_code(given: &str) -> String {
         .map_or_else(|| given.to_string(), |(code, _, _)| code.to_string())
 }
 
-/// The languages Settings knows (its subtitle list, else the built-in three): what Produce ticks from, and what a
-/// render may find a sheet of beside the video.
 pub fn known_languages() -> Vec<Language> {
     languages_or_built_in(
         &crate::settings::from_environment()
@@ -177,11 +152,8 @@ pub fn known_languages() -> Vec<Language> {
     )
 }
 
-/// The name a language is asked for and said by: Settings' list's name for the code, else the built-in three's (`de`
-/// answers `German`); a code nobody names keeps its code.
 pub fn language_name(code: &str) -> String {
     let code = code.trim();
-    // Settings' list first (its name is what a prompt reads, [`Language::ask_for`]), then the built-in three.
     known_languages()
         .into_iter()
         .find(|language| language.code.eq_ignore_ascii_case(code))

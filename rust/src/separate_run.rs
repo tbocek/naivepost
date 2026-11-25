@@ -15,11 +15,10 @@ use crate::server_leg;
 use crate::services::{self, Server};
 use crate::settings::Paths;
 
-/// What [`crate::run_stages`] reads in a task's `args[0]` to tell a separation row from the other
-/// audio rows: same dial, different request, so the walk keeps one branch and the row says what it is.
+/// Marks a separation row in a task's `args[0]`: same dial as the other audio rows, different request.
 pub const SEPARATE_MARK: &str = "separate";
 
-/// The separation stage: one row per recording whose ✂ is ticked and still has a voice to split off.
+/// One row per recording whose ✂ is ticked and still has a voice to split off.
 pub fn stage(project: &Project) -> Stage {
     let tasks = project
         .sources
@@ -27,8 +26,6 @@ pub fn stage(project: &Project) -> Stage {
         .enumerate()
         .filter(|(_, source)| source.sepvoice && !source.clip && crate::sources::separable(source))
         .map(|(index, source)| Task {
-            // The lane is the same word the recording's own rows use (§F1.3's stem rule), so one
-            // recording reads as one thing in the run log however many stages touch it.
             label: format!(
                 "separating {}",
                 crate::audio_task::source_lane(&source.path)
@@ -51,7 +48,6 @@ pub fn stage(project: &Project) -> Stage {
     }
 }
 
-/// The row [`run_stages::drive_walk`] hands here: split one recording and say what came out.
 pub fn run_task(task: &Task, log: &mut impl FnMut(&str)) -> Result<(), String> {
     let paths = crate::settings::from_environment()
         .ok_or("nowhere to keep the settings -- neither XDG_CONFIG_HOME nor HOME is set")?;
@@ -63,9 +59,7 @@ pub fn run_task(task: &Task, log: &mut impl FnMut(&str)) -> Result<(), String> {
         )
     })?;
     let mut project = crate::project::load(tree.dir())?;
-    // The row is found by the recording it names, as the list stands NOW: a split before this one put its halves into
-    // the list and moved every row after it, so the index the plan wrote named another row, or a half just split
-    // (first rewrite: the index alone). The index is only a fallback for a plan that names no path.
+    // Found by the path it names, as the list stands now: an earlier split moved every row after it.
     let named = task.args.get(1).cloned().unwrap_or_default();
     let index = match project
         .sources
@@ -107,7 +101,6 @@ pub fn run_task(task: &Task, log: &mut impl FnMut(&str)) -> Result<(), String> {
     crate::project::save(&project, tree.dir())
 }
 
-/// Ask for the split, through the doors, and hand back what [`crate::separate`] decided.
 struct SplitWhere<'a> {
     paths: &'a Paths,
     model: &'a str,
@@ -138,15 +131,11 @@ fn split(
         ));
     }
     let video = crate::add_sources::is_video(Path::new(&source_path));
-    // S4/S5's products, and the scratch beside them (§inventory/prepare.md B.1: `stems/<base>.work`).
-    // Cleared on ENTRY: a run killed between the decode and the join leaves parts behind, and parts
-    // from an earlier take would be joined into this one's file.
+    // Scratch cleared on entry (§inventory/prepare.md B.1): an earlier take's parts would join into this one's file.
     let voice_path = tree.split_voice(&lane);
     let rest_path = tree.split_novoice(&lane, if video { "mkv" } else { "wav" });
     let work = media::work_dir(tree, &lane);
-    // Both halves already on disk is not a re-run, it is a second split: without this check ▶ would cut
-    // a voice off a voice and write `<base>.split-voice.split-voice.wav`. Asked BEFORE any ffmpeg runs,
-    // because the answer costs nothing and the decode does not.
+    // Both halves on disk means a second split, which would cut a voice off a voice; asked before any ffmpeg runs.
     if let Some(done) = separate::already_split(project, tree, index) {
         return Ok(done);
     }
@@ -175,13 +164,12 @@ fn split(
     let outcome = separate::finish(project, tree, tree.dir(), index, &logs, &mix, |path| {
         loudness(where_.configured_ffmpeg, path, log)
     });
-    // Success-only cleanup: after a failure the parts stay, because they are what a person can look at
-    // and what the resume rule reads.
+    // Success-only cleanup: after a failure the parts are what a person can look at and the resume rule reads.
     let _ = std::fs::remove_dir_all(&work);
     Ok(outcome)
 }
 
-/// S3/S4: every chunk up to the model, every stem down, both halves assembled in place.
+/// S3/S4: every chunk up, every stem down, both halves assembled in place.
 #[allow(clippy::too_many_arguments)]
 fn split_parts(
     ffmpeg: &str,
@@ -197,8 +185,7 @@ fn split_parts(
     rest_path: &Path,
     log: &mut impl FnMut(&str),
 ) -> Result<Vec<String>, String> {
-    // Said before the first chunk goes up: minutes of GPU with nothing on screen looks exactly like a
-    // hang, so the wait gets its number in front of it.
+    // Said before the first chunk goes up: minutes of GPU with nothing on screen looks like a hang.
     let logs = vec![separate::start_log(lane, total(plan), plan.len(), model)];
     let held = Some(tree.clone());
     let mut voices: Vec<Half> = Vec::new();
@@ -250,8 +237,7 @@ fn split_parts(
     Ok(logs)
 }
 
-/// What one half's pieces came back as: one file already joined by the model, or the list of files that
-/// still have to be joined in order (an HTDemucs rest is three stems per chunk).
+/// One file already joined by the model, or files still to join in order (an HTDemucs rest is three stems a chunk).
 enum Half {
     One(ServerPath),
     Parts(Vec<ServerPath>),
@@ -266,14 +252,12 @@ impl Half {
     }
 }
 
-/// The whole recording's length, as the plan's last edge: the plan covers the file exactly, so its end
-/// IS the duration, and reading it from the plan keeps the log line and the cuts describing one span.
+/// The plan's last edge: the plan covers the file exactly, so the log line and the cuts describe one span.
 fn total(plan: &[(f64, f64)]) -> f64 {
     plan.last().map(|(_, to)| *to).unwrap_or(0.0)
 }
 
-/// The ids [`separate::pick_stems`] reads, in the reply's own order: the names the server used, which
-/// is what makes that rule's `vocals`/`instrumental` test meaningful rather than decorative.
+/// In the reply's own order, as the server named them, which `pick_stems`' `vocals`/`instrumental` test reads.
 fn stem_names(parsed: &serde_json::Value, stems: &crate::audio_task::ChunkStems) -> Vec<String> {
     let reply = parsed
         .get("result")
@@ -320,8 +304,7 @@ fn fetch_halves(
 ) -> Result<(), String> {
     assemble(ffmpeg, tree, paths, voices, &work.join("v"), work, log)?;
     assemble(ffmpeg, tree, paths, rests, &work.join("r"), work, log)?;
-    // The voice half is always pcm-in-a-wav the model wrote, so it joins straight out; the REST of a
-    // VIDEO goes through the mux below, because its picture comes from the source, not from the model.
+    // The voice joins straight out; a video's rest goes through the mux, its picture coming from the source.
     media::join_parts(
         ffmpeg,
         &sorted_parts(&work.join("v")),
@@ -338,8 +321,7 @@ fn fetch_halves(
         .map(|ext| ext == "mkv")
         .unwrap_or(false)
     {
-        // S4/S5: the video's own picture, copied, with the joined rest as FLAC sound (lossless, because
-        // Cut splices on it later). `mux_video` names the source it takes the picture from.
+        // S4/S5: the source's picture copied, the joined rest as FLAC (lossless: Cut splices on it later).
         return media::mux_video(
             ffmpeg,
             source,
@@ -351,7 +333,6 @@ fn fetch_halves(
     media::join_parts(ffmpeg, &rest_parts, rest_path, work, log)
 }
 
-/// The rest's pieces joined into one audio file in the work dir, ready to be muxed with the picture.
 fn rest_joined(
     ffmpeg: &str,
     work: &Path,
@@ -366,7 +347,7 @@ fn rest_joined(
     Ok(joined)
 }
 
-/// One half's per-chunk outputs, each in place as `p###.*` so a listing of the folder is the timeline.
+/// Each in place as `p###.*`, so a listing of the folder is the timeline.
 fn assemble(
     ffmpeg: &str,
     tree: &Tree,
@@ -400,7 +381,7 @@ fn assemble(
     Ok(())
 }
 
-/// The folder's `p###.*` files in name order, which is chunk order.
+/// Name order is chunk order.
 fn sorted_parts(folder: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
@@ -418,12 +399,10 @@ fn sorted_parts(folder: &Path) -> Vec<PathBuf> {
     names
 }
 
-/// Bring one stem down off the server and write it where the split wants it.
 fn fetch_stem(tree: &Tree, paths: &Paths, stem: &ServerPath, out: &Path) -> Result<(), String> {
     let endpoint = services::endpoint_for(paths, Server::Audio, |name| std::env::var(name).ok());
     let url = format!("{}{}", endpoint.url.trim_end_matches('/'), stem.as_str());
-    // Same shape as `server_leg::send_pinged`: config first, then the headers on the request itself,
-    // and no overall timeout because this is an audio read (§1).
+    // As `server_leg::send_pinged`: config first, headers on the request, no overall timeout for an audio read (§1).
     let mut request = ureq::get(&url)
         .force_send_body()
         .config()
@@ -493,7 +472,6 @@ fn record_stem_row(
     let mut row = base.clone();
     row.received_bytes = Some(received as i64);
     row.on_wire_s = Some(wire);
-    // §10's run column, stamped by the same door every other leg uses.
     crate::request_timing::stamp_run(&mut row);
     row.outcome = match outcome {
         Ok(status) if (200..300).contains(&status) => RowOutcome::Ok,
@@ -503,18 +481,16 @@ fn record_stem_row(
     let _ = requests::record(tree, &row);
 }
 
-/// Seconds of an audio file, by ffprobe — the tool §1 names for reading, from the same folder as the
-/// configured ffmpeg ([`services::ffprobe_for`]'s rule).
 pub type RunTool = dyn Fn(&str, &[&str]) -> Result<String, String>;
 
+/// Seconds of an audio file, by ffprobe beside the configured ffmpeg ([`services::ffprobe_for`]'s rule).
 pub fn probe_duration(
     configured_ffmpeg: &str,
     path: &Path,
     log: &mut impl FnMut(&str),
     run: &RunTool,
 ) -> Result<f64, String> {
-    // The command line is logged by `run`'s own leg (`subprocess::run` prints it before starting,
-    // §8's subprocess rule); this rule adds no line of its own while the probe runs.
+    // `subprocess::run` logs the command line (§8); the probe adds no line of its own.
     let shown = path.display().to_string();
     let stamp = std::fs::metadata(path).ok().map(|meta| {
         let mtime = meta

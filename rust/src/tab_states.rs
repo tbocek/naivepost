@@ -18,23 +18,18 @@ pub enum Play {
     Refused,
 }
 
-/// What ▶ means on this page (§2's third column), plus the refusal sentence if there is one.
 pub fn play(page: Page, has_cut: bool, transport: run::Transport) -> (Play, Option<&'static str>) {
-    // Prepare: "runs Prepare", always. It owns no preview transport ([`run::transport_for`] is
-    // None), so neither the cut nor a playing preview can take the button away from it.
+    // Prepare owns no preview transport, so nothing takes the button from it.
     if page == Page::Prepare {
         return (Play::Step(run::step(page)), None);
     }
 
-    // Narrate and Produce refuse without a cut while still opening: §1 keeps both tabs unlocked and
-    // puts the refusal on ▶, which is why `opens` answers None for them.
+    // Narrate and Produce open without a cut (§1) and put the refusal on ▶.
     if !has_cut && matches!(page, Page::Narrate | Page::Produce) {
         return (Play::Refused, Some(cut::NO_CUT_YET));
     }
 
-    // "…until the preview started; then the preview's transport until ⏹": once something has been
-    // started on Cut or Narrate, the button belongs to it. ⏹ clears `started`, and the next press
-    // falls through to the page's step again.
+    // Once something was started on Cut or Narrate, the button is its transport's until ⏹ clears `started`.
     if run::transport_for(page, transport).is_some() && transport.started {
         return (
             Play::Transport {

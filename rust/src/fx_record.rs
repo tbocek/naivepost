@@ -1,13 +1,12 @@
-//! §06-effects#1-record — `spec/06-effects.md` §1, the effect record's field table.
+//! §06-effects §1 — the effect record's field table.
 
 use crate::cut::{EffectKind, Fx};
 use crate::cut_hear;
 
-/// §06-effects#1-record — one row of §1's table. `Words` and `Source` are the file's own two keys (`text`,
-/// `src`): one key serves a text's words and a label's name, exactly as the row reads.
+/// One row of §1's table; `Words` and `Source` are the file's `text` and `src` keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
-    /// Total length including the fades — the width of the bar.
+    /// Total length including the fades: the bar's width.
     Dur,
     Trans,
     Tout,
@@ -20,20 +19,17 @@ pub enum Field {
     Rate,
     Snd,
     Gain,
-    /// The `text` key: the words of a caption, the name of a label.
     Words,
-    /// The `src` key: an svg's file.
     Source,
     Cam,
 }
 
-/// §06-effects#1-record — does this kind read this field? §1 is normative for the answer and this function is
-/// that table transcribed once, so a form asked "what do I show for a volume?" never disagrees with the render.
+/// §1 transcribed once, so a form never disagrees with the render.
 pub fn uses(kind: EffectKind, field: Field) -> bool {
     use EffectKind as K;
     use Field as F;
     match field {
-        // `t` is not in the table because it needs no row: every effect happens at a session second.
+        // `t` needs no row: every effect happens at a session second.
         F::Dur => true,
         F::Trans | F::Tout | F::Ease => !matches!(kind, K::Label | K::AudioShift),
         F::Cx | F::Cy | F::Hf => matches!(kind, K::Zoom | K::Text | K::Svg),
@@ -47,36 +43,27 @@ pub fn uses(kind: EffectKind, field: Field) -> bool {
     }
 }
 
-/// §06-effects#1-record (`ease stores "" for linear, keeping old files byte-identical`): linear is the empty
-/// string, not a name. It stays the empty string on a save so a file this build has touched still reads as one
-/// it never wrote.
+/// Linear is the empty string, so a file this build touched reads as one it never wrote.
 pub const LINEAR_EASE: &str = "";
 
-/// §06-effects#1-record (`rate (1 own clock; 0 = stop)`): a stop is not a seventh kind, it is a speed whose
-/// rate is nought — [`crate::cut_hear::rate_under`]'s reading (`if effect.rate == 0.0 { 1.0 }`) of the same
-/// number, which plays the picture at its own clock while the seconds run out.
+/// §1: a stop is a speed of rate nought, not a seventh kind.
 pub fn is_stop(fx: &Fx) -> bool {
     fx.effect_kind() == Some(EffectKind::Speed) && fx.rate == 0.0
 }
 
-/// §06-effects#1-record (`gain … linear`): the loudest a volume effect may ask for. `// P.eng.maxGain`, read
-/// from [`crate::cut_hear`] where that row lives — it is playbin's own ceiling, so this cannot raise it.
+/// `P.eng.maxGain`, read from [`crate::cut_hear`]: playbin's own ceiling.
 pub fn gain_ceiling() -> f64 {
     cut_hear::MAX_GAIN
 }
 
-/// §06-effects#1-record: does this effect ride the whole bed? Every volume does (a volume for one lane went with the
-/// cut lanes, 2026-11-22); another kind rides nothing.
+/// Every volume does; another kind rides nothing.
 pub fn rides_whole_bed(fx: &Fx) -> bool {
     fx.effect_kind() == Some(EffectKind::Volume)
 }
 
-/// The length a hand-added effect starts with, so its bar is visible before F3.8 resizes it.
 pub const NEW_EFFECT_SECONDS: f64 = 2.0;
 
-/// The kind spelled the way `cut.json` writes it — [`crate::cut::EffectKind::parse`]'s table read
-/// backwards. `"speed"`, never `"stop"`: §1 says a stop is a rate of nought, and `parse` folds both
-/// spellings into Speed, so writing `"stop"` would put a second name on one kind.
+/// `"speed"`, never `"stop"`: `parse` folds both into Speed, and a second name for one kind would drift.
 fn spell(kind: EffectKind) -> &'static str {
     match kind {
         EffectKind::Zoom => "zoom",
@@ -89,8 +76,7 @@ fn spell(kind: EffectKind) -> &'static str {
     }
 }
 
-/// The word a person reads for this kind — the same words the `EFFECT_ITEMS` labels carry
-/// (`src/cut_screen.rs`), so the status line and the dropdown cannot disagree about what was added.
+/// The words the `EFFECT_ITEMS` labels carry, so status line and dropdown agree.
 pub fn label_of(kind: EffectKind) -> &'static str {
     match kind {
         EffectKind::Zoom => "Zoom",
@@ -103,7 +89,6 @@ pub fn label_of(kind: EffectKind) -> &'static str {
     }
 }
 
-/// §06-effects#1-record: creating a record — the mirror of [`uses`].
 pub fn blank(kind: EffectKind, at: f64, dur: f64) -> Fx {
     Fx {
         kind: spell(kind).to_string(),
@@ -113,16 +98,13 @@ pub fn blank(kind: EffectKind, at: f64, dur: f64) -> Fx {
     }
 }
 
-/// Add one record of this kind to the cut and hand it back, so the caller can place or report it
-/// without reaching into `cut.fx`.
 pub fn record_into(cut: &mut crate::cut::Cut, kind: EffectKind, at: f64, dur: f64) -> Fx {
     let made = blank(kind, at, dur);
     cut.fx.push(made.clone());
     made
 }
 
-/// What the page says after recording one. The undo clause is not decoration: recording goes through
-/// `ui::record_edit`, so ↶ does take it back (F2.13).
+/// Recording goes through `ui::record_edit`, so the undo clause holds (F2.13).
 pub fn recorded_status(kind: EffectKind) -> String {
     format!(
         "{} recorded \u{2014} \u{21b6} Undo takes it back",

@@ -5,16 +5,9 @@ use crate::cut_select::{Scope, Selection, MIN_SCENE_SECONDS};
 use crate::timeline::Recording;
 use crate::{timeline, tools};
 
-/// F2.9 S2: what Esc says when it drops the copy. Plain words, because the person asked for nothing
-/// to happen and the status line is where the app answers.
 pub const DROPPED: &str = "the copy is dropped";
 
-// --- S1: taking it in hand -------------------------------------------------------------------------------
-
-/// F2.9 S1: the copy in hand — where its seconds start, how long they are, and what they are of.
-/// "What was drawn on is what is copied": footage from the pictures (with the sound filmed with
-/// them), sound from a lane. The scope travels with the seconds so the paste never has to ask the
-/// band again.
+/// F2.9 S1: the copy in hand; "what was drawn on is what is copied": footage from the pictures, sound from a lane.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hand {
     pub from: f64,
@@ -27,7 +20,7 @@ impl Hand {
         matches!(self.scope, Scope::Footage { .. })
     }
 
-    /// F2.9: the file a sound copy came from; a footage copy is windowed from it too (S3).
+    /// The file a sound copy came from; a footage copy is windowed from it too (S3).
     pub fn recording(&self) -> Option<&str> {
         match &self.scope {
             Scope::Sound { recording } => Some(recording),
@@ -44,7 +37,6 @@ impl Hand {
     }
 }
 
-/// F2.9 S1: what ⧉ Copy did — took the seconds, refused for length, or found nothing marked.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Take {
     Taken(Hand),
@@ -52,17 +44,13 @@ pub enum Take {
     NothingSelected(&'static str),
 }
 
-/// F2.9 S1 (`Copy takes the selection in hand (≥ 1 s …)`; `// P.policy.minSceneSeconds`, read from
-/// [`crate::cut_select`] where §10's row is catalogued). `from` normalises to the lower end and
-/// `length` to the positive span, because F2.6 lets a drag run either way.
+/// F2.9 S1: at least `MIN_SCENE_SECONDS`; a drag may run either way (F2.6), so the band is normalised first.
 pub fn copy(selection: Option<&Selection>) -> Take {
     let Some(band) = selection else {
         return Take::NothingSelected(
             "select a stretch of the pictures or of their sound first \u{2014} \u{29c9} Copy takes the selection in hand",
         );
     };
-    // A drag may run either way (F2.6), so the length is measured before anything is compared with
-    // the floor.
     let (from, end) = if band.start <= band.end {
         (band.start, band.end)
     } else {
@@ -82,7 +70,6 @@ pub fn copy(selection: Option<&Selection>) -> Take {
     })
 }
 
-/// F2.9 S1: what the page says once the seconds are in hand.
 pub fn copied_status(hand: &Hand) -> String {
     let span = (hand.from, hand.from + hand.length);
     match &hand.scope {
@@ -101,14 +88,9 @@ pub fn copied_status(hand: &Hand) -> String {
     }
 }
 
-// --- S2: the paste at the red line ------------------------------------------------------------------------
-
-/// F2.9 S2: what a paste says when there is no line to paste at.
 pub const NO_LINE_YET: &str = "click the timeline where the copy goes first";
 
-/// F2.9 S2 (`footage → spliced insert copy:<seconds> · the video gets longer`): the card a footage
-/// paste/// puts in the cut. Three decimals, because a hand-placed second like 12.345 must survive
-/// the round trip through the file.
+/// F2.9 S2: a footage paste's spliced `copy:<seconds>` card, to three decimals so a hand-placed second survives.
 pub fn spliced(hand: &Hand, at: f64) -> Seg {
     Seg {
         s: at,
@@ -120,8 +102,7 @@ pub fn spliced(hand: &Hand, at: f64) -> Seg {
     }
 }
 
-/// F2.9 S2 (`sound → laid over the kept footage at the line, one piece per kept stretch`): the kept
-/// footage spans overlapping `[from, to)`, in time order.
+/// The kept footage spans overlapping `[from, to)`, in time order.
 pub fn footage_stretches(cut: &Cut, from: f64, to: f64) -> Vec<(f64, f64)> {
     let mut spans: Vec<(f64, f64)> = cut
         .segs
@@ -133,12 +114,10 @@ pub fn footage_stretches(cut: &Cut, from: f64, to: f64) -> Vec<(f64, f64)> {
     spans
 }
 
-/// The floor a piece of laid-over sound has to clear before it earns a segment: below it the sound
-/// would be a blink, and the footage either side of it would have been split for nothing.
+/// Below this a laid sound piece would be a blink, and the footage either side split for nothing.
 pub const MIN_SOUND_PIECE_SECONDS: f64 = 0.05;
 
-/// F2.9 S2: the part of `[from, to)` that a segment offers to a laid-over sound, or `None` when
-/// there is nothing worth laying.
+/// The part of `[from, to)` a segment offers a laid sound; `None` under the floor.
 pub fn sound_piece_overlap(seg: &Seg, from: f64, to: f64) -> Option<(f64, f64)> {
     if !seg.ins.is_empty() {
         return None;
@@ -153,15 +132,10 @@ pub fn sound_piece_overlap(seg: &Seg, from: f64, to: f64) -> Option<(f64, f64)> 
     }
 }
 
-/// F2.9 S2 (`sound → laid over the kept footage at the line, one piece per kept stretch`): the
-/// copied sound cut into one piece per kept stretch of `[at, at + length)` — each carrying its own
-/// part of the file, so pieces either side of a hole are parts of one sound and not its opening
-/// seconds twice.
+/// F2.9 S2: the copied sound in one piece per kept stretch, each with its own part of the file.
 pub fn lay_pieces(cut: &Cut, path: &str, hand: &Hand, at: f64, file_seconds: f64) -> Vec<Seg> {
     let to = at + hand.length;
-    // Filtered through the floor rather than straight off `footage_stretches`: a kept stretch
-    // shorter than MIN_SOUND_PIECE_SECONDS is not worth a piece, and laying none over it means no
-    // split either (see [`lay_over`], which asks the same helper for the same answer).
+    // Through the floor, as in [`lay_over`]: a stretch too short for a piece is not split either.
     cut.segs
         .iter()
         .filter_map(|seg| sound_piece_overlap(seg, at, to))
@@ -169,8 +143,7 @@ pub fn lay_pieces(cut: &Cut, path: &str, hand: &Hand, at: f64, file_seconds: f64
             s: start,
             e: stop,
             ins: path.to_string(),
-            // The sound starts where the piece starts, and a piece beginning after a hole resumes
-            // mid-file.
+            // A piece after a hole resumes mid-file.
             ss: file_seconds + (start - at),
             lane: hand.recording().unwrap_or_default().to_string(),
             ..Default::default()
@@ -178,23 +151,20 @@ pub fn lay_pieces(cut: &Cut, path: &str, hand: &Hand, at: f64, file_seconds: f64
         .collect()
 }
 
-/// F2.9 S2: lay the copied sound over the kept footage at `at` and return how many pieces were laid
-/// (zero means there was no picture under it).
+/// F2.9 S2: lay the copied sound over the kept footage at `at`; returns the pieces laid (0: no picture under it).
 pub fn lay_over(cut: &mut Cut, path: &str, hand: &Hand, at: f64, file_seconds: f64) -> usize {
     let to = at + hand.length;
     let pieces = lay_pieces(cut, path, hand, at, file_seconds);
     if pieces.is_empty() {
         return 0;
     }
-    // Every kept stretch the span touched is cut into before / piece / after.
     let mut out: Vec<Seg> = Vec::with_capacity(cut.segs.len() + pieces.len() * 2);
     for seg in &cut.segs {
         if !seg.ins.is_empty() || seg.e <= at || seg.s >= to {
             out.push(seg.clone());
             continue;
         }
-        // The important half of `P.eng.soundMinPieceSeconds`: an overlap under the floor lays no
-        // piece, and so must not split anything either.
+        // An overlap under the floor lays no piece, so it must not split anything either.
         if sound_piece_overlap(seg, at, to).is_none() {
             out.push(seg.clone());
             continue;
@@ -263,8 +233,7 @@ pub fn file_seconds(cut: &Cut, filmed: &[Recording], hand: &Hand) -> f64 {
     .max(0.0)
 }
 
-/// F2.9 S2 (`Pasting consumes the copy; Esc drops it`): the whole paste in one call, so "consumed
-/// only when it happened" is a rule with one home rather than three callers agreeing about it.
+/// F2.9 S2: the whole paste in one call, so the copy is consumed only when a paste happened.
 pub fn paste(
     cut: &mut Cut,
     hand: &mut Option<Hand>,
@@ -284,8 +253,7 @@ pub fn paste(
     if held.is_footage() {
         let was = crate::cut_screen::cut_seconds(cut);
         cut.segs.push(spliced(held, at));
-        // As Insert splices a card (F2.12 S5): the scene the line stands in splits at the card and the list is in
-        // time order again (first rewrite: the card went on the end, unsorted, and ▶✂✂ counted a join that was not one).
+        // As Insert splices a card (F2.12 S5): the scene at the line splits and the list is in time order again.
         cut.segs = crate::cut::spliced(std::mem::take(&mut cut.segs));
         let from = held.from;
         let length = held.length;
@@ -311,8 +279,7 @@ pub fn paste(
     Ok(laid_status(length, &recording, pieces, at))
 }
 
-/// F2.9 S2: what a footage paste says — the seconds, where they came from, where they went, and
-/// both totals, because "the video got longer" is only checkable against what it was.
+/// F2.9 S2: both totals, since "the video got longer" is only checkable against what it was.
 pub fn pasted_status(length: f64, from: f64, at: f64, now: f64, was: f64) -> String {
     format!(
         "pasted {} from {} at {} \u{2014} the cut is {}, was {}",
@@ -324,7 +291,6 @@ pub fn pasted_status(length: f64, from: f64, at: f64, now: f64, was: f64) -> Str
     )
 }
 
-/// F2.9 S2: what a sound paste says.
 pub fn laid_status(length: f64, recording: &str, stretches: usize, at: f64) -> String {
     let over = if stretches > 1 {
         format!("{stretches} stretches of footage")
@@ -338,7 +304,6 @@ pub fn laid_status(length: f64, recording: &str, stretches: usize, at: f64) -> S
     )
 }
 
-/// F2.9 S2 (`refused: "the cut keeps no footage at m:ss — a sound needs a picture under it"`).
 pub fn no_footage_status(at: f64) -> String {
     format!(
         "the cut keeps no footage at {} \u{2014} a sound needs a picture under it",
@@ -346,7 +311,6 @@ pub fn no_footage_status(at: f64) -> String {
     )
 }
 
-/// F2.9 S2: a sound copy whose recording left the session has nowhere to be read from.
 pub fn no_source(base: &str) -> String {
     format!(
         "{base} is not in the session any more \u{2014} the copied sound has nowhere to come from"

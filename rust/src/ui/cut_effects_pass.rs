@@ -1,11 +1,10 @@
-//! F3.11 S1–S5 (`✨ Decorations`) — the pass's own half of the shell: read the page, telephone, write back.
+//! F3.11 S1–S5 (`✨ Decorations`) — the pass's half of the shell: read the page, ask, write back.
 
 use crate::policy;
 use crate::tools::clips::Clips;
 use crate::ui::clip_pass;
 use crate::ui::window;
 
-/// F3.11 S1–S5.
 pub fn run_effects_pass(window: &adw::ApplicationWindow) -> String {
     let inputs = window::pass_inputs();
     let cut_ = window::newest_review_cut();
@@ -14,10 +13,8 @@ pub fn run_effects_pass(window: &adw::ApplicationWindow) -> String {
     out.said
 }
 
-/// The decorations pass over `cut_`, asking for real, with nothing read off the window: what a worker runs.
 pub fn walk_effects(inputs: &window::PassInputs, cut_: &crate::cut::Cut) -> window::PassOut {
-    // §09 §2 S8: an ask no answer reached is said by the pass as that, not as an answer of nothing (first rewrite: the
-    // failure was logged, then the status read "nothing proposed" as if the model had answered).
+    // An ask no answer reached is said as that, not as an answer of nothing (§09 §2 S8).
     let failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
     walk_effects_with(inputs, cut_, &failed, &|round, batch| {
         let (calls, why) = ask_effects(inputs, cut_, batch, round);
@@ -51,11 +48,10 @@ fn ask_effects(
         window::log_line("!!! effects: no project folder to ask from -- nothing asked");
         return (Vec::new(), None);
     };
-    // S1 says the call is told the captions AND the speeds, and both come off the batch itself so the brief
-    // cannot disagree with the rules that read it. `effects_ask::user_message` lays the brief out.
+    // Captions and speeds both come off the batch, so the brief cannot disagree with the rules that read it (S1).
     let rates = clip_rates(batch);
     let rows = clip_pass::rows_of(cut_);
-    // Who each clip shows and what is said over it, so the User Context's "whose answers come closer" can be followed.
+    // Who each clip shows, so the User Context's "whose answers come closer" can be followed.
     let people = crate::who::read(tree)
         .map(|who| who.people)
         .unwrap_or_default();
@@ -73,7 +69,6 @@ fn ask_effects(
         &crate::cancel_leg::cancel_check_now(),
     );
     if asked.failed {
-        // Said once, by the pass's own sentence.
         return (asked.calls, Some(asked.reason));
     }
     (asked.calls, None)
@@ -94,11 +89,9 @@ fn walk_effects_with(
     let mut cut_ = cut_.clone();
     let mut changed = false;
     let batch = clip_pass::visible_clips(&cut_);
-    // How many decorations this pass ended up placing, kept for the density sentence below (`None` is a pass
-    // that never got an usable answer, which has nothing to weigh against the guide).
+    // `None`: no usable answer, nothing to weigh against the density guide.
     let mut placed_count: Option<usize> = None;
-    // P.machine.maxProposedEffects: a runaway answer is unusable in the same way a bad clip number is. The density
-    // guide only says; this cap refuses.
+    // P.machine.maxProposedEffects: the density guide only says; this cap refuses.
     let (placed, skipped) = clip_pass::rounds(
         &|attempt| crate::cut_effects_pass::place(&batch, &ask(attempt, &batch)),
         &|effects| {
@@ -110,9 +103,7 @@ fn walk_effects_with(
     let mut said = match placed {
         Some(effects) => {
             if effects.is_empty() {
-                // Nothing landed, which is a right answer to a cut that wants no decoration (every gain was 1,
-                // every span empty) rather than a failed run -- so it is not [`cut_effects_pass::no_answer`]'s
-                // sentence, which promises the model was asked and gave nothing usable.
+                // Nothing landed: a right answer to a cut that wants no decoration, not `no_answer`'s failed run.
                 placed_count = Some(0);
                 "nothing proposed \u{2014} the cut stands as it is".to_string()
             } else {
@@ -127,10 +118,8 @@ fn walk_effects_with(
         None => crate::cut_effects_pass::no_answer(),
     };
     clip_pass::say_refusals(&mut said, skipped);
-    // §06-effects#6's "decorations density (prompt)", reported against what this pass actually placed.
     if let Some(count) = placed_count {
-        // The finished length is the cut's own total, through the same door the page's "Cut" readout uses
-        // (`cut_screen::cut_seconds`), so the seconds the guide is quoted against are the seconds the screen shows.
+        // The seconds the page's "Cut" readout shows (`cut_screen::cut_seconds`).
         let seconds = crate::cut_screen::cut_seconds(&cut_);
         let (low, high) = crate::cut_effects_pass::expected_decorations(seconds);
         if crate::cut_effects_pass::above_density_guide(count, seconds) {
@@ -142,7 +131,6 @@ fn walk_effects_with(
             ));
         }
     }
-    // An ask no answer reached is said as that, not as an answer of nothing (§09 §2 S8).
     if let (Some(why), false) = (failed.borrow().clone(), changed) {
         said = format!("effects: no answer came back ({why}) \u{2014} the cut stands as it was");
         window::log_line(&format!("!!! {said}"));
@@ -158,8 +146,7 @@ fn walk_effects_with(
 fn clip_rates(batch: &Clips) -> Vec<(u32, f64)> {
     let mut rates: Vec<(u32, f64)> = Vec::new();
     for clip in batch.clips() {
-        // The clip's own rate field, set by `set_clip_speed` or by a speed effect whose span covers it. A stop
-        // reports 0 and a fast clip its rate; anything else stays unlisted.
+        // A stop reports 0 and a fast clip its rate; anything else stays unlisted.
         if clip.rate != 1.0 {
             rates.push((clip.n, clip.rate));
         }

@@ -12,8 +12,7 @@ use crate::run;
 use crate::save_as;
 use crate::ui::save_apply;
 
-/// Where a press of Save goes: [`save_as::press`] decides whether it may happen; the chooser only names the project.
-/// Reads the LIVE session (swapped by [`wire_new`] and [`wire_open`]), not the `&Project` the window was built from.
+/// Reads the live session (swapped by [`wire_new`] and [`wire_open`]), not the `&Project` the window was built from.
 pub(crate) fn wire_save(
     save_: &gtk::Button,
     bar: &Rc<RefCell<run::RunBar>>,
@@ -33,7 +32,7 @@ pub(crate) fn wire_save(
     });
 }
 
-/// S2: the dialog that names the project. `select_folder` because a project is a folder (01 §1); starts as the open folder's name.
+/// S2: `select_folder` because a project is a folder (01 §1); starts as the open folder's name.
 fn ask_save_project(status: &gtk::Label, session: &Rc<RefCell<Project>>, open: &Path) {
     let dialog = gtk::FileDialog::builder()
         .title(save_as::TITLE)

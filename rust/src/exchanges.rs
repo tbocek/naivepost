@@ -5,27 +5,22 @@ use std::path::{Path, PathBuf};
 
 use crate::layout::Tree;
 
-/// The folder under the project these pages live in.
 pub const LLM_DIR: &str = "llm";
 
-/// Appended to a came-back line when the model stopped mid-answer.
 pub const CUT_OFF: &str = "\u{2014} cut off at the model's token limit";
 
 const PREVIEW_CHARS: usize = 110;
 
-/// What the meta line says while the answer is still on its way (§7).
 pub const REPLY_PENDING: &str = "reply pending";
 
 const CUT_OFF_PLAIN: &str = "cut off at the model's token limit";
 
-/// The stamp and first step name the page: `MMDD-HHMMSS-<first step>.html`, a space in the name written `-` so the
-/// link the log opens holds none.
+/// `MMDD-HHMMSS-<first step>.html`, spaces written `-` so the link the log opens holds none.
 pub fn page_name(stamp: &str, first_step: &str) -> String {
     format!("{stamp}-{}.html", first_step.replace(' ', "-"))
 }
 
-/// Which of the model's two jobs a call belongs to (spec/05-cut.md and
-/// spec/06-narrate.md both split thinking from executing).
+/// Which of the model's two jobs a call belongs to (05-cut and 06-narrate split thinking from executing).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Thinking,
@@ -41,16 +36,13 @@ impl Mode {
     }
 }
 
-/// One piece of a message: words, or a picture sent as a data URL so the page
-/// shows exactly what the model saw without keeping a second copy of frames.
+/// A picture goes as its data URL, so the page shows what the model saw without a second copy of frames.
 #[derive(Debug, Clone)]
 pub enum Part {
     Text(String),
     Image(String),
-    /// A tool the model called in this (assistant) turn, sent back with the turn so the next round knows what it
-    /// asked for and which answer is whose: `tool_calls` on the wire, each `tool` message after the turn answering
-    /// the next of them in order ([`crate::llm_request::body`]). Sent as an empty turn, the model saw anonymous
-    /// answers and asked for the same read six times (11-scaling's upload text, 2026-11-20).
+    /// A tool the model called in this assistant turn, sent back with it so the next round knows which answer is
+    /// whose (`tool_calls` on the wire, each `tool` message answering the next in order).
     Call {
         name: String,
         args: String,
@@ -67,7 +59,6 @@ impl Part {
     }
 }
 
-/// One message as it went to the model.
 #[derive(Debug, Clone)]
 pub struct Message {
     pub role: String,
@@ -80,7 +71,6 @@ impl Message {
     }
 }
 
-/// A tool the model asked for and whatever came back.
 #[derive(Debug, Clone)]
 pub struct ToolCall {
     pub name: String,
@@ -88,14 +78,13 @@ pub struct ToolCall {
     pub result: String,
 }
 
-/// One exchange: what went out, what came back, how long it took.
 #[derive(Debug, Clone)]
 pub struct Call {
     pub step: String,
     pub model: String,
     pub mode: Mode,
     pub took_secs: u64,
-    /// How much of `took_secs` went to reasoning rather than answering.
+    /// The share of `took_secs` spent reasoning.
     pub thinking_secs: Option<u64>,
     pub messages: Vec<Message>,
     pub reply: String,
@@ -106,7 +95,7 @@ pub struct Call {
 }
 
 impl Call {
-    /// Bytes of text and number of images sent.
+    /// Bytes of text and number of images.
     pub fn sent(&self) -> (usize, usize) {
         let text = self.messages.iter().map(Message::text_len).sum();
         let images = self
@@ -119,7 +108,6 @@ impl Call {
     }
 }
 
-/// A byte count the way a person reads one.
 pub fn size_of(bytes: usize) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = 1024.0 * 1024.0;
@@ -133,13 +121,11 @@ pub fn size_of(bytes: usize) -> String {
     }
 }
 
-/// A byte count the way §5's size line wants it: ALWAYS kilobytes, one decimal, whatever the size — `0.8 kB`,
-/// `451.3 kB`, and even a megabyte of it as `1536.0 kB`.
+/// §5's size line: always kB with one decimal, a megabyte too (`1536.0 kB`).
 pub fn kb_of(bytes: usize) -> String {
     format!("{:.1} kB", bytes as f64 / 1024.0)
 }
 
-/// A duration in the fewest units that still say how long it was.
 pub fn duration_of(secs: u64) -> String {
     let (hours, rest) = (secs / 3600, secs % 3600);
     if hours > 0 {
@@ -151,7 +137,6 @@ pub fn duration_of(secs: u64) -> String {
     format!("{secs}s")
 }
 
-/// The first words of the answer itself.
 pub fn preview(reply: &str) -> String {
     let tail = match reply.rfind("</think>") {
         Some(end) => &reply[end + "</think>".len()..],
@@ -166,9 +151,7 @@ pub fn preview(reply: &str) -> String {
     collapsed
 }
 
-/// What a call that answered puts in the log: how much came back and how long it
-/// took, with the reasoning time when the model spent any — four minutes of thinking
-/// behind two sentences is the fact worth naming (§8).
+/// With the reasoning time when there was any: minutes of thinking behind two sentences is worth naming (§8).
 fn came_back(call: &Call) -> String {
     let mut line = format!(
         ">>> {}: {} came back in {}",
@@ -185,8 +168,7 @@ fn came_back(call: &Call) -> String {
     line
 }
 
-/// The steps that ask the LLM once per piece of a stage — a fix block, a described stretch, a judged line, a join, a
-/// translated batch — hundreds of requests in one ▶ Prepare or Produce.
+/// Steps that ask once per piece of a stage: hundreds of requests in one ▶ Prepare or Produce.
 pub const BATCH_STEPS: &[&str] = &[
     crate::fix_transcripts::FIX_STEP,
     crate::describe::STEP,
@@ -195,11 +177,8 @@ pub const BATCH_STEPS: &[&str] = &[
     crate::produce_translate_ask::STEP,
 ];
 
-/// A batch step's routine line about one call: what went out, what came back, what it called. The log pane leaves
-/// these out ([`crate::log_shown`]); a failed call ("the call failed after …") and an empty answer ("answered nothing
-/// at all") are not routine and stay. The record and the log file keep every line, and every call is on the
-/// exchange page (review LLM #9, 2026-11-22; first rewrite: three lines a request in the pane, hundreds in one
-/// lecture's fix pass).
+/// A batch step's routine line about one call, left out of the log pane ([`crate::log_shown`]); failures and empty
+/// answers are not routine. The record and log file keep every line.
 pub fn is_batch_call_line(line: &str) -> bool {
     BATCH_STEPS.iter().any(|step| {
         let Some(said) = line.strip_prefix(&format!(">>> {step}: ")) else {
@@ -211,10 +190,8 @@ pub fn is_batch_call_line(line: &str) -> bool {
     })
 }
 
-/// The preview line that follows a call's "came back" line.
 pub const REPLY_BEGINS: &str = ">>>   the reply begins: ";
 
-/// The two lines one call puts in the app log, plus the reply preview.
 pub fn log_lines(call: &Call) -> Vec<String> {
     let (text, images) = call.sent();
     let mut lines = vec![format!(
@@ -234,8 +211,7 @@ pub fn log_lines(call: &Call) -> Vec<String> {
 
     lines.push(came_back(call));
 
-    // Only what the model called counts: with no call in the reply the record carries the request's own tool results,
-    // which have no name, and the line read "the model called  ×10" over an empty answer (11-news, 2026-11-21).
+    // Only what the model called counts: with no call the record carries the request's nameless tool results.
     let made: Vec<ToolCall> = call
         .tool_calls
         .iter()
@@ -243,8 +219,7 @@ pub fn log_lines(call: &Call) -> Vec<String> {
         .cloned()
         .collect();
     if call.reply.trim().is_empty() && !made.is_empty() {
-        // A reply made of tool calls alone has no text, and is an answer: "nothing at all" sent people looking for
-        // a fault in a run that was working (09-admin's cut, 2026-11-07).
+        // A reply of tool calls alone has no text and is an answer, not "nothing at all".
         lines.push(format!(
             ">>> {}: the model called {}",
             call.step,
@@ -261,7 +236,7 @@ pub fn log_lines(call: &Call) -> Vec<String> {
     lines
 }
 
-/// The tools one reply called, by name, a repeat counted: `add_segment ×3, finish_cut`.
+/// By name, a repeat counted: `add_segment ×3, finish_cut`.
 fn called_tools(calls: &[ToolCall]) -> String {
     let mut named: Vec<(&str, usize)> = Vec::new();
     for call in calls {
@@ -286,12 +261,10 @@ fn called_tools(calls: &[ToolCall]) -> String {
         .join(", ")
 }
 
-/// The one line per run naming the page.
 pub fn link_line(page_rel: &str) -> String {
     format!(">>>   this run's exchanges, images included: {page_rel}")
 }
 
-/// What a tool result says about itself.
 pub fn result_outcome(result: &str) -> Option<&'static str> {
     if result.trim().is_empty() {
         return Some("answered nothing");
@@ -316,7 +289,6 @@ fn esc(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// The page's `<head>`, written once before any section exists.
 pub fn page_head(name: &str) -> String {
     format!(
         "<!doctype html>\n<html><head><meta charset=\"utf-8\">\n\
@@ -335,8 +307,7 @@ pre{white-space:pre-wrap;margin:.2em 0}\
 img{max-width:480px;display:block;margin:.3em 0}\
 .note{color:#a00}";
 
-/// The meta line under a section's heading: model, mode, and either the pending marker or the
-/// outcome (§7).
+/// Model, mode, and the pending marker or the outcome (§7).
 pub fn meta_line(call: &Call, answered: bool) -> String {
     let tail = if !answered {
         REPLY_PENDING.to_string()
@@ -357,7 +328,6 @@ pub fn meta_line(call: &Call, answered: bool) -> String {
     )
 }
 
-/// The word the page puts in front of one tool block.
 fn tool_word(tool: &ToolCall, index: usize) -> String {
     if tool.name.is_empty() {
         return esc(&format!("result #{}", index + 1));
@@ -365,18 +335,15 @@ fn tool_word(tool: &ToolCall, index: usize) -> String {
     esc(&tool.name)
 }
 
-/// One call as a numbered section of the page, in its finished form.
 pub fn section_html(seq: usize, call: &Call) -> String {
     section_in_state(seq, call, true)
 }
 
-/// The same section before the reply has come back: the messages are already sent, so they belong on
-/// disk now, but there is no reply, reasoning, tool note or cut-off note to show yet.
+/// The messages are sent, so they belong on disk now; no reply or notes yet.
 pub fn section_html_pending(seq: usize, call: &Call) -> String {
     section_in_state(seq, call, false)
 }
 
-/// The section renderer behind both forms.
 fn section_in_state(seq: usize, call: &Call, answered: bool) -> String {
     let mut html = format!(
         "<section><h1>{seq}. {step}</h1>\n<p class=\"meta\">{meta}</p>\n",
@@ -420,8 +387,7 @@ fn section_in_state(seq: usize, call: &Call, answered: bool) -> String {
             tool_word(tool, index),
             esc(&tool.args),
             esc(&tool.result),
-            // §7's notes cover cut-off and empty answers; this is the same idea one level down, where a
-            // tool refused.
+            // §7's notes cover cut-off and empty answers; this is the same one level down, for a refused tool.
             match result_outcome(&tool.result) {
                 Some(outcome) => format!("<span class=\"note\">{outcome}</span>"),
                 None => String::new(),
@@ -439,11 +405,10 @@ fn section_in_state(seq: usize, call: &Call, answered: bool) -> String {
     } else if !call.reply.trim().is_empty() {
         html.push_str(&format!("<pre>{}</pre>\n", esc(&call.reply)));
     }
-    // §7's wording for the page: each tool call is noted on the reply as `[tool call name(args)]`. Only the model's
-    // own calls: a nameless entry is the previous round's result, read off the request and numbered in its block
-    // (first rewrite: each was noted here too, "[tool call ()]", under a reply that called nothing).
+    // §7 notes each of the model's own calls on the reply as `[tool call name(args)]`; a nameless entry is the
+    // previous round's result.
     for tool in call.tool_calls.iter().filter(|tool| !tool.name.is_empty()) {
-        // [tool name(args) → outcome] — the same verdict the block itself carries, so the two can never disagree.
+        // The block's own verdict, so the two can never disagree.
         let line = crate::exchange_leg::call_line(tool);
         html.push_str(&format!("<p>{}</p>\n", esc(&line)));
     }
@@ -454,8 +419,7 @@ fn section_in_state(seq: usize, call: &Call, answered: bool) -> String {
     html
 }
 
-/// One run's page: sections in call order, written when the request goes out, again
-/// as the reply streams, and whole at the end.
+/// Sections in call order, written when the request goes out, as the reply streams, and whole at the end.
 pub struct Page {
     name: String,
     dir: PathBuf,
@@ -466,7 +430,6 @@ pub struct Page {
 }
 
 impl Page {
-    /// Name the page for this run.
     pub fn start(tree: &Tree, stamp: &str, first_step: &str) -> Page {
         Page {
             name: page_name(stamp, first_step),
@@ -478,21 +441,18 @@ impl Page {
         }
     }
 
-    /// The page as the log names it.
     pub fn rel(&self) -> String {
         format!("{LLM_DIR}/{}", self.name)
     }
 
-    /// File one call and return what the app log should show for it: its own
-    /// lines, then the page link the first time round only.
+    /// The call's own lines, then the page link the first time only.
     pub fn record(&mut self, call: &Call) -> Vec<String> {
         let mut lines = self.begin(call);
         lines.extend(self.complete(call));
         lines
     }
 
-    /// The request half: filed as a section and on disk before the model has said a
-    /// word.
+    /// Filed and on disk before the model has said a word.
     pub fn begin(&mut self, call: &Call) -> Vec<String> {
         self.seq += 1;
         self.sections.push(section_html_pending(self.seq, call));
@@ -511,16 +471,13 @@ impl Page {
         lines
     }
 
-    /// Part of the reply arrived: append it to the open section and put the page back
-    /// on disk.
     pub fn stream(&mut self, text: &str) -> Option<String> {
         let open = self.open?;
         if text.is_empty() {
             return None;
         }
         let stored = std::mem::take(&mut self.sections[open]);
-        // Everything up to the marker is the section as it was written; the reply itself is carried
-        // in `streamed_raw`, never read back out of the escaped HTML.
+        // The reply is carried in `streamed_raw`, never read back out of the escaped HTML.
         let head = match stored.find(STREAM_MARK) {
             Some(at) => stored[..at].to_string(),
             None => stored.clone(),
@@ -532,16 +489,14 @@ impl Page {
             None => String::new(),
         };
         self.streamed_raw = Some(streamed.clone());
-        // The meta line changes with the first fragment: `reply pending` was true while nothing had arrived,
-        // and a page that still says it after words landed tells the reader the opposite of what is on disk.
+        // The meta line drops `reply pending` with the first fragment.
         let head = mark_answered(head);
         self.sections[open] = format!("{head}{STREAM_PRE}{}{CLOSE_PRE}\n{tail}", esc(&streamed));
         self.write();
         Some(streamed)
     }
 
-    /// The call is over: rewrite its section whole from the finished call — the
-    /// streamed fragment is replaced, not repeated — and return the verdict lines.
+    /// The streamed fragment is replaced, not repeated.
     pub fn complete(&mut self, call: &Call) -> Vec<String> {
         let began = self.open.is_some();
         if let Some(open) = self.open.take() {
@@ -549,8 +504,7 @@ impl Page {
             self.sections[open] = section_html(open + 1, call);
             self.write();
         }
-        // The size that went out was said when the request opened ([`Page::begin`]); said again here, every request
-        // put it in the log twice.
+        // The size that went out was said by [`Page::begin`].
         let lines = log_lines(call);
         if began {
             lines.into_iter().skip(1).collect()
@@ -559,31 +513,26 @@ impl Page {
         }
     }
 
-    /// Rewrite the page.
     fn write(&mut self) {
         let _ = write_page(&self.dir, &self.name, &self.sections);
     }
 }
 
-/// Which page a call belongs to, and when that page ends.
 #[derive(Default)]
 pub struct RunLog {
     page: Option<Page>,
 }
 
 impl RunLog {
-    /// No run open yet: nothing recorded, nothing on disk.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// The open page's project-relative name — what the log line points at.
     pub fn page_rel(&self) -> Option<String> {
         self.page.as_ref().map(Page::rel)
     }
 
-    /// File one call's REQUEST half before its answer exists, so a page opened mid-call shows the request
-    /// with `reply pending` and then grows.
+    /// A page opened mid-call shows the request with `reply pending`, then grows.
     pub fn begin(&mut self, tree: &Tree, stamp: &str, step: &str, call: &Call) -> Vec<String> {
         if self.page.is_none() {
             self.page = Some(Page::start(tree, stamp, step));
@@ -591,13 +540,10 @@ impl RunLog {
         self.page.as_mut().expect("just opened above").begin(call)
     }
 
-    /// Part of the reply arrived: grow the open section and put the page back on disk.
     pub fn stream(&mut self, text: &str) -> Option<String> {
         self.page.as_mut()?.stream(text)
     }
 
-    /// The call is over: rewrite its open section whole from the finished call and hand back the verdict
-    /// lines.
     pub fn complete(&mut self, tree: &Tree, stamp: &str, step: &str, call: &Call) -> Vec<String> {
         if self.page.is_none() {
             self.page = Some(Page::start(tree, stamp, step));
@@ -608,7 +554,6 @@ impl RunLog {
             .complete(call)
     }
 
-    /// Record one call, opening the run's page under `stamp`/`step` if none is open.
     pub fn record(&mut self, tree: &Tree, stamp: &str, step: &str, call: &Call) -> Vec<String> {
         if self.page.is_none() {
             self.page = Some(Page::start(tree, stamp, step));
@@ -617,30 +562,25 @@ impl RunLog {
         page.record(call)
     }
 
-    /// A queue reset ends the run: close the page so the next call starts a fresh one, and hand
-    /// back the closed page's relative name so the caller can still point at what just finished.
+    /// A queue reset ends the run; answers the closed page's name.
     pub fn reset(&mut self) -> Option<String> {
         self.page.take().map(|page| page.rel())
     }
 }
 
-/// Marks where a call's streamed reply begins inside its own section, so `stream` can
-/// grow it and `complete` replace it wholesale.
+/// Where a call's streamed reply begins, so `stream` grows it and `complete` replaces it wholesale.
 const STREAM_MARK: &str = "<!--streamed:";
 
-/// What the streamed block opens with: the reply grows inside a `<pre>` of its own, so a reader
-/// watching the file during a call sees the words arriving in the shape they will end in (§7:
+/// The reply grows inside its own `<pre>`, in the shape it will end in (§7).
 const STREAM_PRE: &str = "<pre><!--streamed:";
 
-/// What closes that `<pre>`.
 const CLOSE_PRE: &str = concat!("</", "pre>");
 
 fn mark_answered(section: String) -> String {
     section.replace(REPLY_PENDING, "arriving")
 }
 
-/// The whole page in one write: a half-written file would look like an exchange
-/// that never happened.
+/// One write: a half-written file would look like an exchange that never happened.
 fn write_page(dir: &Path, name: &str, sections: &[String]) -> Result<(), String> {
     let mut body = page_head(name);
     for section in sections {

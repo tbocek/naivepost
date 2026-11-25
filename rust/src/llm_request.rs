@@ -7,7 +7,6 @@ use crate::exchanges::{Message, Mode, Part, ToolCall};
 use crate::llm_budget;
 use crate::tools::Tool;
 
-/// §1's own sentence for the one thing a request cannot do without.
 pub const NO_MODEL: &str = "no LLM model configured -- use the gear button";
 
 pub fn model_required(model: &str) -> Result<&str, String> {
@@ -18,37 +17,21 @@ pub fn model_required(model: &str) -> Result<&str, String> {
     Ok(model)
 }
 
-/// What a streaming response is recognised by, and what the request asks for. Compared by prefix
-/// because a server is free to append `; charset=utf-8`.
+/// Compared by prefix: a server may append `; charset=utf-8`.
 pub const EVENT_STREAM: &str = "text/event-stream";
 
-// ---- S2: the body -------------------------------------------------------------------
-
-// The sampling four (§1 verbatim): `top_p 0.95, top_k 20, min_p 0, presence_penalty 0`. They are sent whatever
-// the mode, because they describe how the model samples rather than how much it is allowed to think.
-/// machine.topP — §1's `top_p 0.95`.
+// The sampling four are sent whatever the mode: they describe how the model samples, not how much it thinks (§1).
 pub const TOP_P: f64 = 0.95;
-/// machine.topK — §1's `top_k 20`.
 pub const TOP_K: u32 = 20;
-/// machine.minP — §1's `min_p 0`: no floor under a token's probability, so a rare-but-right word
-/// survives.
+/// No floor under a token's probability, so a rare-but-right word survives.
 pub const MIN_P: f64 = 0.0;
-/// machine.presencePenalty — §1's `presence_penalty 0`: nothing is discouraged from repeating
-/// itself, which matters because the pipeline asks for structured answers that legitimately repeat
-/// field names.
+/// Nothing is discouraged from repeating: structured answers legitimately repeat field names.
 pub const PRESENCE_PENALTY: f64 = 0.0;
 
-/// machine.thinkingTemperature — §1's thinking mode runs at full temperature: reasoning that has to
-/// reach a surprising connection is hurt by a greedy sample.
+/// Full temperature: reasoning that has to reach a surprising connection is hurt by a greedy sample.
 pub const THINKING_TEMPERATURE: f64 = 1.0;
-/// machine.thinkingMaxTokens — §1's 65536, the ceiling on an answer plus everything thought about
-/// it.
 pub const THINKING_MAX_TOKENS: u32 = 65536;
-/// machine.executeTemperature — §1's execute mode at 0.6: a call that fills in a tool's arguments
-/// wants to be dull about it.
 pub const EXECUTE_TEMPERATURE: f64 = 0.6;
-/// machine.executeMaxTokens — §1's 8192: an executing call answers with tool calls and short text,
-/// not prose.
 pub const EXECUTE_MAX_TOKENS: u32 = 8192;
 
 pub fn thinking_switch(mode: Mode) -> Value {
@@ -60,8 +43,7 @@ pub fn thinking_switch(mode: Mode) -> Value {
     })
 }
 
-/// A picture sent as a data URL, so the exchange page shows exactly what the model saw without
-/// keeping a second copy of the frame ([`crate::exchanges`]'s reason for data URLs).
+/// A data URL, so the exchange page shows exactly what the model saw without a second copy of the frame.
 pub fn data_url(bytes: &[u8], mime: &str) -> String {
     format!("data:{mime};base64,{}", checks::base64(bytes))
 }
@@ -77,9 +59,7 @@ pub fn message_parts(parts: &[Part]) -> Vec<Value> {
         .collect()
 }
 
-/// The messages as the wire carries them. An assistant turn's [`Part::Call`]s go out as its `tool_calls`, each with
-/// an id, and every `tool` message after it carries the id of the next call in order: without them the model reads
-/// anonymous answers to calls it was never shown making.
+/// An assistant turn's [`Part::Call`]s go out as `tool_calls` with ids; each later `tool` message carries the next id.
 pub fn wire_messages(messages: &[Message]) -> Vec<Value> {
     let mut waiting: std::collections::VecDeque<String> = std::collections::VecDeque::new();
     messages
@@ -137,8 +117,7 @@ pub fn body(
     streaming: bool,
 ) -> Result<Value, String> {
     let model = model_required(model)?;
-    // §09 §5: the cap is judged at the one place every chat request is built, so no call site can
-    // forget it.
+    // §09 §5: the cap is checked where every chat request is built.
     llm_budget::check(step, llm_budget::chars(messages))?;
     let (temperature, max_tokens) = match mode {
         Mode::Thinking => (THINKING_TEMPERATURE, THINKING_MAX_TOKENS),
@@ -154,8 +133,7 @@ pub fn body(
         "temperature": temperature,
         "max_tokens": max_tokens,
     });
-    // The switch merges in rather than nesting: its two copies sit at the top level and inside
-    // `chat_template_kwargs`, not under a key of their own.
+    // Merged in, not nested: the switch's two copies sit at the top level and inside `chat_template_kwargs`.
     let switch = thinking_switch(mode);
     for (key, value) in switch
         .as_object()
@@ -164,9 +142,7 @@ pub fn body(
         body[key] = value.clone();
     }
     if let Some(tools) = tools.filter(|offered| !offered.is_empty()) {
-        // The name the model calls and §3's arguments (without them a llama.cpp server's grammar allows only
-        // `{}`, [`Tool::parameters`]), and the description where §2 S1 has one: it is the only place the model
-        // is told when to reach for `web_search` and `web_read`.
+        // With arguments (else llama.cpp's grammar allows only `{}`); the description says when to reach for each tool.
         body["tools"] = json!(crate::web_tools::schemas(tools));
     }
     if streaming {
@@ -174,8 +150,6 @@ pub fn body(
     }
     Ok(body)
 }
-
-// ---- S3: the response ---------------------------------------------------------------
 
 #[derive(Debug, Clone, Default)]
 pub struct Reply {
@@ -190,14 +164,12 @@ impl Reply {
         &self.content
     }
 
-    /// Whether the model stopped because it ran out of room, which is [`crate::degraded`]'s
-    /// question to answer.
     pub fn cut_off(&self) -> bool {
         crate::degraded::cut_off(&self.finish_reason)
     }
 }
 
-/// A field that may be absent, `null`, or the wrong type: read as text, never a panic.
+/// Absent, `null` or the wrong type reads as text, never a panic.
 fn text(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
@@ -261,9 +233,7 @@ pub fn is_event_stream(content_type: &str) -> bool {
         .starts_with(EVENT_STREAM)
 }
 
-/// §1's response contract in one door: read a chat reply the way its `content-type` says. Every
-/// chat route goes through here rather than parsing the body itself, because a server that streams
-/// cannot otherwise be answered at all.
+/// §1's response contract: every chat route reads its reply here, as the `content-type` says (stream or JSON).
 pub fn reply_from(content_type: &str, body: &str) -> Result<Reply, String> {
     if is_event_stream(content_type) {
         let lines: Vec<&str> = body.lines().collect();
@@ -298,9 +268,7 @@ pub fn from_events(lines: &[&str]) -> Streamed {
             continue;
         };
         let choice = chunk.get("choices").and_then(|c| c.get(0));
-        // The reason is read before the delta: a server's last chunk usually carries the final
-        // piece of text and its finish_reason together, and reading it only when no delta came
-        // along would lose it.
+        // Before the delta: a last chunk often carries the final text and its finish_reason together.
         let reason = finish(choice.and_then(|c| c.get("finish_reason")));
         let delta = choice.and_then(|c| c.get("delta"));
         let Some(delta) = delta else { continue };
@@ -363,8 +331,7 @@ pub fn from_events(lines: &[&str]) -> Streamed {
 
 pub const DONE: &str = "[DONE]";
 
-/// §4's heartbeat counts: the text one event line of a stream carries, each piece with whether it is reasoning. A
-/// tool call's arguments are the reply's text. Anything that is not an event with a delta carries nothing.
+/// §4's heartbeat counts: one event line's text pieces, each with whether it is reasoning (tool arguments are text).
 pub fn delta_text(line: &str) -> Vec<(String, bool)> {
     let Some(payload) = line.trim().strip_prefix("data:") else {
         return Vec::new();
@@ -411,8 +378,7 @@ pub fn delta_text(line: &str) -> Vec<(String, bool)> {
 }
 
 fn assemble(content: String, reasoning: String, mut calls: Vec<(usize, ToolCall)>) -> Reply {
-    // Back in index order for the caller: the wire may interleave two calls, the model asked for
-    // them in a row.
+    // Back in index order: the wire may interleave two calls.
     calls.sort_by_key(|(index, _)| *index);
     Reply {
         content,
@@ -421,5 +387,3 @@ fn assemble(content: String, reasoning: String, mut calls: Vec<(usize, ToolCall)
         finish_reason: String::new(),
     }
 }
-
-// ---- S4: the cancel context ----------------------------------------------------------

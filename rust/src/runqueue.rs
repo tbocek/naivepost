@@ -1,6 +1,5 @@
-//! F0.5: a run's bookkeeping (spec/03-shell.md F0.5), the port of `go/runqueue.go`. Nothing here touches a widget.
-//! * The **fraction** is never the queue's length (work is found mid-run and a growing total drags the needle back). Each track reports its absolute contribution and the bar shows the sum, mapped through [`Queue::phase`].
-//! * The **words** are two or three per job, no filename or count; the counting goes in the tooltip: `describe 1/2: chunk 4/12`.
+//! F0.5: a run's bookkeeping (spec/03-shell.md F0.5). The bar shows the sum of each track's absolute contribution,
+//! never the queue's length; the words are two or three per job, the counting goes in the tooltip.
 
 use std::time::Duration;
 
@@ -8,22 +7,19 @@ use crate::exchanges::RunLog;
 use crate::run::{Run, RunBar, Snapshot, Step};
 use crate::services::Kind;
 
-/// S3: how often a paused run re-asks whether it may go on. §10 gives it no `P.` id (only prose), so it takes the bare `machine.` prefix, like `machine.jpegQuality`.
+/// S3: how often a paused run re-asks whether it may go on; §10 gives it no `P.` id.
 pub const CHECKPOINT_POLL: Duration = Duration::from_millis(200);
 
-/// The bar's idle pulse while a model thinks, until something countable arrives (§10 "progress pulse 150 ms"; prototype `pulseUntilCounted`).
+/// The idle pulse while a model thinks, until something countable arrives (§10 "progress pulse 150 ms").
 pub const PROGRESS_PULSE: Duration = Duration::from_millis(150);
 
-/// Which half of the bar. Each track owns half and reports its absolute contribution, concurrent (Prepare) or sequential (Describe + Transcript); a raw fraction would make the bar bounce.
+/// Each track owns half and reports its absolute contribution; a raw fraction would make the bar bounce.
 pub const TRACK_STT: usize = 0;
 pub const TRACK_FRAMES: usize = 1;
-/// The same halves under Describe + Transcript's names.
 pub const TRACK_DESCRIBE: usize = TRACK_STT;
 pub const TRACK_FIX: usize = TRACK_FRAMES;
 
-/// §2: the tracks' lines are joined by a middle dot with TWO spaces each side (spec/03-shell.md §2); one const so joiner and test agree.
 pub const TRACK_JOIN: &str = "  \u{00B7}  ";
-/// §2: the bar's tooltip when nothing is queued.
 pub const STANDING_TIP: &str =
     "The run: the job, which of the run's jobs it is, and the task it is on";
 
@@ -41,16 +37,7 @@ pub struct Track {
 }
 
 impl Track {
-    /// A track's whole contribution to the bar's text:
-    ///
-    /// ```text
-    /// describe 1/2 · chunk 4/12
-    /// transcript 2/2 · fixing block 3/7
-    /// speech · recognising 2/3
-    /// ```
-    ///
-    /// Every piece is dropped when it has nothing to say, so a job with one task and no phases is
-    /// simply `thumbnail: drawing`.
+    /// `describe 1/2 · chunk 4/12`; a piece with nothing to say is dropped, so one bare task is `thumbnail: drawing`.
     pub fn line(&self) -> String {
         if self.done_job {
             return if self.job.is_empty() {
@@ -78,7 +65,6 @@ impl Track {
         })
     }
 
-    /// This track's part of the tooltip, where the counting is spelled out. Empty for a track with no job or never filled.
     pub fn tip(&self) -> String {
         if self.job.is_empty() || !self.ever_filled {
             return String::new();
@@ -111,7 +97,7 @@ impl Queue {
         Self::default()
     }
 
-    /// S1 (`qReset`): empty both halves; the tracks are summed, so leftovers would add to the next run.
+    /// S1 (`qReset`): the tracks are summed, so leftovers would add to the next run.
     pub fn reset(&mut self) {
         self.tracks = Default::default();
         self.parts = [0.0; 2];
@@ -119,7 +105,6 @@ impl Queue {
         self.share = 0.0;
     }
 
-    /// Say where in the bar the next jobs are drawn (`base`, `share`) and clear the queue. Prepare's ▶ is two steps back to back, each reporting its own whole bar; scaling happens here. A phase that reported nothing stands where the last finished.
     pub fn phase(&mut self, base: f64, share: f64) {
         self.base = base;
         self.share = share;
@@ -127,7 +112,6 @@ impl Queue {
         self.parts = [base / 2.0; 2];
     }
 
-    /// Map a track's fraction into the phase's slice. Share 0 means no phase: the whole bar.
     fn scaled(&self, fraction: f64) -> f64 {
         if self.share == 0.0 {
             fraction
@@ -136,7 +120,7 @@ impl Queue {
         }
     }
 
-    /// S2 (`qJob`): which job now owns a track and which of the run's jobs it is ("describe 1/2"). `of = 0` for one job or concurrent named jobs.
+    /// S2 (`qJob`): "describe 1/2"; `of = 0` for one job or concurrent named jobs.
     pub fn job(&mut self, track: usize, name: &str, phase: usize, of: usize) {
         self.tracks[track] = Track {
             job: name.to_string(),
@@ -146,7 +130,7 @@ impl Queue {
         };
     }
 
-    /// S2 (`qPush`): queue `n` more tasks; called again as work is found. `n <= 0` is a no-op.
+    /// S2 (`qPush`): called again as work is found; `n <= 0` is a no-op.
     pub fn push(&mut self, track: usize, n: usize, kind: &str) {
         if n == 0 {
             return;
@@ -159,20 +143,19 @@ impl Queue {
         }
     }
 
-    /// S2 (`qTake`): pick the next task up, once per task whatever becomes of it; resumed work already on disk is a task too, else the queue stalls.
+    /// S2 (`qTake`): once per task whatever becomes of it; resumed work already on disk is a task too.
     pub fn take(&mut self, track: usize) {
         let t = &mut self.tracks[track];
         t.taken += 1;
         t.what = String::new();
     }
 
-    /// S2 (`prog`): the track's absolute contribution and what its task is doing (two or three words).
     pub fn prog(&mut self, track: usize, fraction: f64, text: &str) {
         self.parts[track] = self.scaled(fraction);
         self.tracks[track].what = text.to_string();
     }
 
-    /// S2 (`qDone`): end a track's job; it keeps its share of the bar and says only its name.
+    /// S2 (`qDone`): the track keeps its share of the bar and says only its name.
     pub fn done(&mut self, track: usize, share: f64) {
         self.parts[track] = self.scaled(share);
         self.tracks[track].done_job = true;
@@ -182,7 +165,6 @@ impl Queue {
         (self.parts[0] + self.parts[1]).clamp(0.0, 1.0)
     }
 
-    /// The status line's words and the bar's tooltip; the tooltip keeps counting for a job whose short line is quiet.
     pub fn text_and_tip(&self) -> (String, String) {
         let mut lines: Vec<String> = Vec::new();
         let mut tips: Vec<String> = Vec::new();
@@ -211,12 +193,11 @@ impl Queue {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Checkpoint {
     Ran,
-    /// Paused: wait [`CHECKPOINT_POLL`] and ask again; not a stop.
     Waited,
     Stopped,
 }
 
-/// S3: the check every long flow makes between subprocesses. Stop wins over pause; pause polls so the GUI thread can see ⏹.
+/// S3: stop wins over pause; pause polls so the GUI thread can see ⏹.
 pub fn checkpoint(paused: bool, stop_flag: bool) -> Checkpoint {
     if stop_flag {
         Checkpoint::Stopped
@@ -233,8 +214,8 @@ pub struct Started {
     pub closed_log_page: bool,
 }
 
-/// S1: `startRun`: running, flags cleared, fresh cancel context, queue reset (closing the model log page), controls, log expanded. Every ▶ and ↻ goes through here. Flags clear BEFORE the queue reset, else its repaint shows a stopped run as paused.
-/// The cancel context is a generation counter: a call asks [`is_cancelled`] with its start epoch, so an old `cancelled` cannot abort this run.
+/// S1 (`startRun`): every ▶ and ↻ goes through here. Flags clear before the queue reset, else its repaint shows a
+/// stopped run as paused; the cancel context is a generation, so an old `cancelled` cannot abort this run.
 pub fn start_run(
     bar: &mut RunBar,
     queue: &mut Queue,
@@ -250,7 +231,7 @@ pub fn start_run(
         sources,
     });
     queue.reset();
-    // Closing the old exchange page here, the one call every run makes at its start, so the next LLM call opens a new one. The recorder's boundary closes in the same breath (§7).
+    // The one call every run makes at its start, so the next LLM call opens a new exchange page (§7).
     crate::exchange_leg::note_run_started();
     crate::request_run::note_run_begins();
     let closed_log_page = log.reset().is_some();
@@ -260,54 +241,46 @@ pub fn start_run(
     }
 }
 
-/// S1: the fresh cancel context on its own for callers with no queue or log; bumps the generation and clears stop and pause.
 pub fn bump_cancel_context(bar: &mut RunBar) -> u64 {
     bar.run_epoch += 1;
     bar.stop_flag = false;
-    // The pause flag lives on the run (F0.2's ▶ toggles `Run::paused`), so a fresh context clears it.
     if let Some(run) = bar.running.as_mut() {
         run.paused = false;
     }
     bar.cancelled = false;
-    // Open the matching [`crate::cancel_leg`] switch at the SAME generation, so a leg that captured this epoch is cancellable by the next ⏹ only.
+    // The same generation, so a leg that captured this epoch is cancellable by the next ⏹ only.
     crate::cancel_leg::reset_to(cancel_epoch(bar));
     bar.run_epoch
 }
 
-/// The generation of the cancel context a leg rides; a flow hands it to [`crate::cancel_leg::cancel_check`] at request start so a stop cancels THIS run's legs only (F0.5 S1).
+/// Handed to [`crate::cancel_leg::cancel_check`] at request start, so a stop cancels this run's legs only (F0.5 S1).
 pub fn cancel_epoch(bar: &RunBar) -> u64 {
     bar.run_epoch
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EndRun {
-    /// The audio server housekeeping call: `unload_all_models`, best-effort, 20 s deadline. Always present, even for runs using no audio.
     pub audio_unload: Kind,
 }
 
-/// S4: `endRun`: running off, controls refreshed, audio models unloaded off-thread. The unload is recorded, not performed here.
+/// S4 (`endRun`): the audio unload is recorded, not performed here.
 pub fn end_run(bar: &mut RunBar) -> EndRun {
     bar.running = None;
     bar.status.clear();
-    // F0.3 S4: the run has unwound, so its stop is spent; clearing the shared switch keeps a stale ⏹ from cancelling the next run.
+    // F0.3 S4: the stop is spent; clearing the switch keeps a stale ⏹ from cancelling the next run.
     crate::cancel_leg::clear();
-    // §7: with the run gone the next chat call opens a fresh page.
     crate::exchange_leg::note_run_ended();
     EndRun {
         audio_unload: Kind::UnloadAll,
     }
 }
 
-/// What stands between the parts of one track's status: the stage, the task, the step inside it.
 pub const PART_JOIN: &str = " \u{b7} ";
 
-/// One spelling for every status, whoever wrote its words: a count is "3/12" (never "3 of 12"), and the parts
-/// are joined by " · " (never ": ", ", " after a count, or " -- "). The flows keep saying what they do in their
-/// own words; this is where the line is made to read as one.
+/// One spelling for every status: a count is "3/12", parts are joined by " · ".
 pub fn compact(status: &str) -> String {
     let count = regex::Regex::new(r"(\d[\d:.]*) of (\d[\d:.]*)").expect("a fixed pattern");
     let counted = count.replace_all(status, "$1/$2");
-    // A comma after a count separated two parts as well.
     let after_count = regex::Regex::new(r"(\d/\d[\d:.]*), ").expect("a fixed pattern");
     after_count
         .replace_all(&counted, format!("$1{PART_JOIN}").as_str())

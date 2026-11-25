@@ -1,5 +1,4 @@
-// §07-narrate#6's reply rules are the module's own: an entry is matched forward-only, so a repeat
-// of a clip already passed matches nothing and is refused with its bounds named.
+// §07-narrate#6: entries match forward-only, so a repeat of a clip already passed is refused with its bounds.
 use serde::Deserialize;
 
 pub const ENTRY_MATCH_TOLERANCE_SECONDS: f64 = 0.5;
@@ -17,8 +16,6 @@ pub struct PlainEntry {
     pub emotion: String,
 }
 
-/// How much of an unreadable answer is quoted back in the refusal: enough to see what came instead
-/// (an apology, an error page, half a document) without pasting a whole transcript into the log.
 const SHAPE_QUOTE_CHARS: usize = 120;
 
 pub fn entries_of(answer: &str) -> Result<Vec<PlainEntry>, String> {
@@ -60,9 +57,7 @@ pub fn unmatched_entry_fault(start: f64, end: f64) -> String {
     format!("an entry says {start}-{end}, which matches no clip (or is out of order)")
 }
 
-/// A clip nobody answered at all — the same fault [`crate::narrate_pass::missing_clip_fault`]
-/// names, kept here so §6's wording is pinned in one file. Bounds are echoed back because they are
-/// what the reply was asked to copy.
+/// A clip nobody answered; its bounds are echoed because the reply was asked to copy them.
 pub fn clip_without_entry(clip: u32, segs: &[crate::cut::Seg]) -> String {
     match segs.get(clip as usize) {
         Some(seg) => crate::narrate_pass::missing_clip_fault(clip + 1, seg.s, seg.e),

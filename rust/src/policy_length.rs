@@ -1,18 +1,15 @@
 //! §12 entry 21 — reading a target length out of the User Context's own words.
 
-/// One read of a User Context: the seconds, and whether the text actually spoke a length.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Reading {
     /// The length in seconds, or [`crate::tools::cutpass::NO_TARGET`] when nothing was understood.
     pub seconds: f64,
-    /// Whether the text named a length at all, even one that could not be parsed. A `false` here is the
-    /// ordinary case (most contexts talk only about style) and must not be reported as a failure.
+    /// Whether the text named a length at all, even an unparsed one; `false` is the ordinary case, not a failure.
     pub mentioned: bool,
 }
 
 impl Reading {}
 
-/// Spelled number words, lower case, as they appear inside a length phrase ("twenty minutes", "two hours").
 const SPELLED_NUMBERS: [(&str, f64); 20] = [
     ("one", 1.0),
     ("two", 2.0),
@@ -36,12 +33,9 @@ const SPELLED_NUMBERS: [(&str, f64); 20] = [
     ("twenty", 20.0),
 ];
 
-/// `half` on its own, which is not in the list above because it is never a count of anything.
 const HALF: &str = "half";
 
-/// The unit words, mapped to the seconds one of them counts. Plurals are handled by trimming an `s`, so
-/// only the singular is listed. A phrase must carry exactly one of these; that is also what makes a number
-/// a length rather than a stray digit in the prose.
+/// Unit words, singular (plurals trim an `s`); a number is a length only beside one of these.
 const UNITS: [(&str, f64); 5] = [
     ("second", 1.0),
     ("sec", 1.0),
@@ -50,59 +44,48 @@ const UNITS: [(&str, f64); 5] = [
     ("hour", 3600.0),
 ];
 
-/// Read a plain length out of the User Context's words. Returns [`Reading::NONE`] when the text speaks no
-/// length, and a `mentioned: true` reading with 0 seconds when it speaks one this reader cannot spell —
-/// the caller tells those two apart in its log, which is the whole point of the entry.
+/// [`Reading::NONE`] when the text speaks no length; `mentioned` with 0 seconds when it speaks one unread here.
 pub fn target_length_of(context: &str) -> Reading {
     let text = context.to_lowercase();
-    // Half FIRST, and before any article rule: "half an hour" contains the phrase "an hour", so a reader that
-    // looked for `an hour` first would answer 3600 for a stated 1800. §12's own example is this one.
+    // Half first: "half an hour" contains "an hour", which would read 3600 for a stated 1800 (§12's example).
     if let Some(seconds) = read_half(&text) {
         return Reading {
             seconds,
             mentioned: true,
         };
     }
-    // `an hour`, `a minute` — the indefinite article is a count of one, and nothing else reads it because no
-    // digit or spelled number sits before the unit.
     if let Some(seconds) = read_article(&text) {
         return Reading {
             seconds,
             mentioned: true,
         };
     }
-    // `1h20`: the hour form with minutes glued on. Checked before the general digit arm because the same
-    // digits read as `1 h` = 3600 would otherwise swallow the `20`.
+    // Before the digit arm, which would read `1h20` as `1 h` and drop the `20`.
     if let Some(seconds) = read_hour_minutes(&text) {
         return Reading {
             seconds,
             mentioned: true,
         };
     }
-    // A spelled count next to a spelled unit: "twenty minutes", "two hours".
     if let Some(seconds) = read_spelled(&text) {
         return Reading {
             seconds,
             mentioned: true,
         };
     }
-    // A digit next to a unit, spelled or abbreviated: "45 min", "90 seconds", "2h", "30m".
     if let Some(seconds) = read_digits(&text) {
         return Reading {
             seconds,
             mentioned: true,
         };
     }
-    // Nothing parseable. Did the text still try to name a length? "a while", "short and punchy", "the length
-    // of a train journey" all mention duration without a number this reader can act on, and the log has to
-    // say "a length was mentioned and not understood" rather than "no length".
+    // Nothing parseable: still say whether the text tried to name a length ("a while", "short and punchy").
     Reading {
         seconds: crate::tools::cutpass::NO_TARGET,
         mentioned: mentions_length(&text),
     }
 }
 
-/// `half an hour`, `half hour`, `half-hour`, and `an hour and a half`.
 fn read_half(text: &str) -> Option<f64> {
     if !text.contains(HALF) {
         return None;
@@ -111,7 +94,6 @@ fn read_half(text: &str) -> Option<f64> {
     if !text.contains(HALF) {
         return None;
     }
-    // "an hour and a half" has no leading `half`, so a bare hour plus the phrase counts as 1.5.
     if text.contains("half an hour") || text.contains("half hour") || text.contains("half-hour") {
         return Some(hour * 0.5);
     }
@@ -121,15 +103,13 @@ fn read_half(text: &str) -> Option<f64> {
     None
 }
 
-/// `1h20` — an hour count glued to two-digit minutes. Only the glued form: a space means the digit arm
-/// reads it, and two numbers with a space between them are more likely two separate thoughts.
+/// `1h20`, glued form only: with a space the digit arm reads it.
 fn read_hour_minutes(text: &str) -> Option<f64> {
     let bytes: Vec<char> = text.chars().collect();
     for (index, ch) in bytes.iter().enumerate() {
         if *ch != 'h' {
             continue;
         }
-        // The digits before `h` are the hours...
         let mut hour_start = index;
         while hour_start > 0 && bytes[hour_start - 1].is_ascii_digit() {
             hour_start -= 1;
@@ -142,7 +122,6 @@ fn read_hour_minutes(text: &str) -> Option<f64> {
             .collect::<String>()
             .parse()
             .ok()?;
-        // ...and up to two digits straight after it are the minutes.
         let mut end = index + 1;
         let mut digits = String::new();
         while end < bytes.len() && bytes[end].is_ascii_digit() && digits.len() < 2 {
@@ -161,8 +140,7 @@ fn read_hour_minutes(text: &str) -> Option<f64> {
     None
 }
 
-/// `an hour`, `a minute`, `a few seconds`-free: the indefinite article standing in for the count one.
-/// Matched with a following space so the unit is a word boundary, and only for units that spell a length.
+/// The indefinite article as a count of one (`an hour`); the trailing space makes the unit a whole word.
 fn read_article(text: &str) -> Option<f64> {
     for unit in ["hour", "minute", "second"] {
         for article in ["an ", "a "] {
@@ -178,12 +156,10 @@ fn read_article(text: &str) -> Option<f64> {
     None
 }
 
-/// A spelled count immediately before a spelled unit: `twenty minutes`, `three hours`.
 fn read_spelled(text: &str) -> Option<f64> {
     for (unit, seconds_each) in UNITS {
         for suffix in ["s", ""] {
             let word = format!("{unit}{suffix}");
-            // Search for the unit as a whole word, then read the word just before it.
             let Some(at) = find_word(text, &word) else {
                 continue;
             };
@@ -200,7 +176,6 @@ fn read_spelled(text: &str) -> Option<f64> {
     None
 }
 
-/// A digit run followed by a unit word or its one-letter abbreviation: `45 min`, `90s`, `2h`, `30m`.
 fn read_digits(text: &str) -> Option<f64> {
     let chars: Vec<char> = text.chars().collect();
     let mut index = 0;
@@ -214,8 +189,6 @@ fn read_digits(text: &str) -> Option<f64> {
             number.push(chars[index]);
             index += 1;
         }
-        // Skip one space, then look for a unit: `45 min` and `45min` both count; `45 minutes` counts
-        // through the plural.
         let mut after = index;
         while after < chars.len() && (chars[after] == ' ' || chars[after] == '-') {
             after += 1;
@@ -229,15 +202,13 @@ fn read_digits(text: &str) -> Option<f64> {
     None
 }
 
-/// The unit seconds when `tail` starts with a unit word (plurals trimmed), else `None`.
 fn unit_at_start(tail: &str) -> Option<f64> {
     for (unit, seconds_each) in UNITS {
         if tail.starts_with(unit) {
             return Some(seconds_each);
         }
     }
-    // The one-letter abbreviations, and only as a word: `s` inside "seconds" is already handled above, and
-    // matching `m` in "minutes" here would answer twice for the same phrase.
+    // One-letter abbreviations only as a word, so the `m` of "minutes" does not answer twice.
     let first = tail.chars().next()?;
     match first {
         's' => Some(1.0),
@@ -247,7 +218,6 @@ fn unit_at_start(tail: &str) -> Option<f64> {
     }
 }
 
-/// Whether the text talks about a length at all, for the log line that says a mentioned one went unread.
 fn mentions_length(text: &str) -> bool {
     for word in [
         "length",
@@ -262,8 +232,7 @@ fn mentions_length(text: &str) -> bool {
             return true;
         }
     }
-    // "a while", "a bit", "ages": indefinite durations. Phrased as a phrase, not a bare word, so "while
-    // editing" (a perfectly ordinary clause about workflow) does not read as a mentioned length.
+    // Phrases, not bare words, so "while editing" is not a mentioned length.
     for phrase in [
         "a while",
         "for ages",
@@ -278,7 +247,6 @@ fn mentions_length(text: &str) -> bool {
     false
 }
 
-/// The seconds one unit counts, looked up by its singular name.
 fn unit_seconds(unit: &str) -> Option<f64> {
     UNITS
         .iter()
@@ -286,7 +254,6 @@ fn unit_seconds(unit: &str) -> Option<f64> {
         .map(|(_, seconds)| *seconds)
 }
 
-/// Position of `word` in `text` when it stands as a whole word (not a piece of a longer one).
 fn find_word(text: &str, word: &str) -> Option<usize> {
     let mut from = 0;
     while let Some(offset) = text[from..].find(word) {

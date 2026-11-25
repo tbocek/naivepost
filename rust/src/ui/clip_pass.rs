@@ -5,12 +5,8 @@ use crate::cut_speed_pass::{Answer, Reply};
 use crate::tools::clips::Clips;
 use crate::ui::window;
 
-/// The clips a pass asks about: the VISIBLE SEGMENTS of the cut, numbered from 1 in play order with their session
-/// starts. NOT `cut_play::kept_runs`: it MERGES touching segments for preloading, so three adjoining segments would be
-/// one clip to the model and every clip number above 1 would fall outside the batch.
-///
-/// The captions already on the cut go in too, since the briefs and the refusal rule read them. One hanging across a
-/// clip boundary is CLAMPED to the overlap, not skipped, or it would hide from the rules that read it.
+/// Visible segments in play order, numbered from 1 — not `cut_play::kept_runs`, which merges touching ones and
+/// shifts clip numbers. A caption across a clip boundary is clamped to the overlap, not skipped.
 pub(crate) fn visible_clips(cut_: &Cut) -> Clips {
     let mut segs: Vec<(f64, f64)> = cut_
         .segs
@@ -35,7 +31,7 @@ pub(crate) fn visible_clips(cut_: &Cut) -> Clips {
             let from = fx.t.max(start);
             let to = (fx.t + fx.dur).min(start + length);
             if to - from > 0.0 {
-                // Whether a caption fits is not this pass's question, so the tool's answer is not acted on.
+                // Whether a caption fits is not this pass's question.
                 let _ = batch.add_caption(n, from - start, to - start, &fx.text);
             }
         }
@@ -43,8 +39,7 @@ pub(crate) fn visible_clips(cut_: &Cut) -> Clips {
     batch
 }
 
-/// §9 (`the caption, speed and decoration briefs name no camera`): the camera rows the brief names once there is
-/// more than one to tell apart.
+/// The camera rows the brief names, once there is more than one to tell apart (§9).
 pub(crate) fn rows_of(cut_: &Cut) -> Vec<String> {
     let mut rows: Vec<String> = cut_
         .segs
@@ -57,9 +52,7 @@ pub(crate) fn rows_of(cut_: &Cut) -> Vec<String> {
     rows
 }
 
-/// Two rounds at most, as F3.9: one rejection owes one retry, a third ask never happens. A fault, or what `over_limit`
-/// says of a reply's effects, is an UNUSABLE reply and costs the round; a per-call refusal does not. Answers with the
-/// effects to place, if any round gave some, and every refusal, which the caller must say.
+/// Two rounds at most (F3.9): a fault or an `over_limit` reply costs the round; a per-call refusal does not.
 pub(crate) fn rounds(
     round: &dyn Fn(u32) -> Reply,
     over_limit: &dyn Fn(&[Fx]) -> Option<String>,
@@ -85,8 +78,7 @@ pub(crate) fn rounds(
     (None, refused)
 }
 
-/// A refused call is SAID, in the sentence and the log: dropped silently, the lane shows less than the reply proposed
-/// with no reason printed anywhere.
+/// A refused call is said in the sentence and the log, or the lane shows less than the reply with no reason.
 pub(crate) fn say_refusals(said: &mut String, refused: Vec<String>) {
     for reason in refused {
         said.push_str(" \u{2014} ");

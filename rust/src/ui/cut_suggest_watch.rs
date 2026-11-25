@@ -2,30 +2,25 @@
 //! the answer is not a cut.
 
 use crate::cut_suggest;
-/// §S2b's first attempt, counted from 1 — the same number the attempt loop starts at, restated here rather
-/// than imported so this module keeps no dependency on the UI layer.
+/// §S2b's first attempt, restated rather than imported so this module keeps no UI dependency.
 const FIRST_ATTEMPT: u32 = 1;
 use crate::tool_loop::Turn;
 use crate::tools::Tool;
 
-/// The attempt state §8 reads, and the lines it produces on the way to changing it.
 #[derive(Debug, Clone)]
 pub struct Call {
     rejections: u32,
-    /// Whether this attempt should ask for reasoning. Starts at §2's table for the cut model.
+    /// Starts at §2's table for the cut model.
     thinking: bool,
-    /// Whether the web tools are still being offered.
     web: bool,
-    /// Whether the web pair was TAKEN away this run, as opposed to never offered (§2's no-browser case).
+    /// TAKEN away this run, as opposed to never offered (§2's no-browser case).
     withdrawn: bool,
-    /// Whether an earlier attempt of this run was asked WITH thinking: that is what makes switching it off a
-    /// change worth announcing rather than a fact the model never had a chance to notice.
+    /// An earlier attempt asked WITH thinking, so switching it off is worth announcing.
     asked_thinking_before: bool,
     announced: bool,
 }
 
 impl Call {
-    /// A first attempt: thinking per the role table, web tools offered.
     pub fn new() -> Self {
         Self {
             rejections: 0,
@@ -37,7 +32,6 @@ impl Call {
         }
     }
 
-    /// Whether THIS attempt asks for reasoning.
     pub fn thinking(&self) -> bool {
         self.thinking
     }
@@ -49,7 +43,7 @@ impl Call {
     pub fn offer(&mut self) -> (Vec<Tool>, Option<String>) {
         let mut offered = crate::tools::offered(crate::roles::Job::ModelCut);
         if !self.web {
-            // No browser on this machine (§2, via [`Call::with_web`]): keep the web rows out silently.
+            // No browser (§2, [`Call::with_web`]): keep the web rows out silently.
             offered.retain(|tool| !crate::tools::is_web_tool(*tool));
         }
         if self.web && !cut_suggest::offers_web(self.rejections) {
@@ -84,7 +78,7 @@ impl Call {
         self.rejections += 1;
     }
 
-    /// Whether the last reply answered at all, which is what the loop tests before charging a rejection.
+    /// What the loop tests before charging a rejection.
     pub fn answered(&self, text: &str) -> bool {
         !text.trim().is_empty()
     }
@@ -114,8 +108,7 @@ impl Default for Call {
     }
 }
 
-/// §8's progress line over one run: the session length it is measured against, the segments earlier chunks of the
-/// answer kept (S2b), and where it last stood.
+/// §8's progress line over one run, counted from the segments earlier chunks kept (S2b).
 #[derive(Debug, Clone, Default)]
 pub struct Live {
     total: f64,
@@ -125,7 +118,6 @@ pub struct Live {
 }
 
 impl Live {
-    /// A run over a session `total` seconds long, nothing counted yet.
     pub fn new(total: f64) -> Self {
         Self {
             total,
@@ -133,12 +125,10 @@ impl Live {
         }
     }
 
-    /// The list being written now follows `kept` segments earlier chunks kept; 0 for a new answer.
     pub fn after(&mut self, kept: usize) {
         self.kept = kept;
     }
 
-    /// The progress the answer written so far allows, placed exactly as §8 requires.
     pub fn report(&mut self, text: &str) -> Progress {
         let (closed, last_end) = cut_suggest::streamed(text, "segments").unwrap_or((0, None));
         let counted = self.kept + closed;
@@ -158,8 +148,7 @@ impl Live {
     }
 }
 
-/// One reply's whole text in the shape the rules read it: the content field, then a line per tool call, so a
-/// reply that placed segments counts as having written something and a reply that only thought does not.
+/// Content then a line per tool call, so placing segments counts as writing and thinking alone does not.
 pub fn reply_text(turn: &Turn) -> String {
     let mut text = turn.content.clone();
     for call in &turn.calls {
@@ -171,8 +160,7 @@ pub fn reply_text(turn: &Turn) -> String {
     text
 }
 
-/// One tick's worth of progress for the page to paint: the status sentence, the bar's fraction, and whether
-/// it is pulsing because nothing has closed yet.
+/// The status sentence, the bar's fraction, and whether it pulses because nothing has closed yet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Progress {
     pub line: String,

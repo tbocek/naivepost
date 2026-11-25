@@ -1,13 +1,5 @@
-//! F5.5 The `<video>` tag — `spec/08-produce.md` §F5.5, wording in `spec/inventory/produce.md:35`. Browsers play no in-band subtitle tracks and `<track>` parses WebVTT alone,
-//! so the page needs the `.vtt` files the render wrote beside the video and a tag pointing at them; they are written out with the video.
-//!
-//! When it runs:
-//! - **After both halves of ▶.** The poster is the thumbnail, drawn by the other half of the press.
-//! - **The tracks come off the disk, not out of the render.** A ▶ that found everything up to date wrote no subtitles, but the earlier ones are still this video's ([`crate::produce_stamp`]).
-//! - **Never a failed render.** A tag that could not be written is said in the log and changes nothing else ([`render_verdict`]).
-//!
-//! webm carries no subtitle track ([`crate::produce_screen::apply_container_rules`]), yet its `.vtt` files sit beside it and its tag lists them.
-//! No GTK, nothing spawned: this builds argv and text; the poster is an ffmpeg job ([`poster_command`]).
+//! F5.5 The `<video>` tag: `<track>` parses WebVTT alone, so the page points at the `.vtt` files beside the video.
+//! Written after both halves of ▶; the tracks come off the disk, and a failed tag never fails the render.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,9 +8,6 @@ use crate::layout::Tree;
 use crate::project::{Codec, Container};
 use crate::roles::Language;
 
-// ---- the tag ---------------------------------------------------------------------
-
-/// One caption track: `srclang` code, the name in a player's menu, and the **base name** of its file (the html lives beside the video).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Track {
     pub code: String,
@@ -26,11 +15,7 @@ pub struct Track {
     pub file: String,
 }
 
-/// F5.5's tag, exactly as the spec writes it: a bare `<video poster controls src preload="none">` and one
-/// `<track>` per language, each indented two spaces, the file ending `</video>\n`.
-///
-/// *Bare* is the spec's word: a track carries `src`, `srclang` and `default` and nothing else. The prototype's `label="…" kind="subtitles"` and self-closed tag
-/// (`spec/inventory/produce.md:35`) are left out: a browser labels a track from `srclang`.
+/// F5.5's bare tag: `src`, `srclang` and `default` per track and nothing else; a browser labels from `srclang`.
 pub fn tag(video: &str, poster: Option<&str>, tracks: &[Track]) -> String {
     let mut out = String::from("<video ");
     if let Some(poster) = poster {
@@ -53,7 +38,6 @@ pub fn tag(video: &str, poster: Option<&str>, tracks: &[Track]) -> String {
     out
 }
 
-/// The characters that would end an attribute or start a tag, plus `&` for entities.
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -68,17 +52,9 @@ fn escape(text: &str) -> String {
     out
 }
 
-// ---- which tracks, read off the files that are there ------------------------------
-
-/// The `.vtt` sidecars that are actually beside the video, in the order a player should offer them: the
-/// video's own language first (and `default`), the translations after it by name.
-///
-/// `names` is what the caller found on disk (pure, so ordering is testable). `<stem>.vtt` is the session's own language; `<stem>.de.vtt` names its own between the dots;
-/// anything not starting from this stem, or an `.srt`, stays out. The stem is [`crate::produce_render::final_srt_name`] minus its extension (§A), so `<stem>.html`, `<stem>.jpg` and the sidecars are one family.
-///
-/// An empty answer is legal — a video with no captions still gets a tag.
+/// This video's `.vtt` files among `names`: its own language first (and `default`), translations by name.
 pub fn tracks(names: &[String], own_language: &str, known: &[Language]) -> Vec<Track> {
-    // §A fixes the video's name, so its sidecars are `final.vtt` (own language, no code) and `final.<code>.vtt` per translation; anything else is another video's file or an `.srt`.
+    // §A fixes the name: `final.vtt` is the own language, `final.<code>.vtt` a translation, nothing else counts.
     let stem = crate::produce_render::final_srt_name()
         .strip_suffix(".srt")
         .unwrap_or_default()
@@ -86,7 +62,7 @@ pub fn tracks(names: &[String], own_language: &str, known: &[Language]) -> Vec<T
     let mut own: Option<Track> = None;
     let mut translations: Vec<Track> = Vec::new();
     for name in names {
-        // A code sits between the stem and the extension; none is the video's own track (stripping the prefix alone would read `final.vtt` as a language called "vtt").
+        // Stripping the prefix alone would read `final.vtt` as a language called "vtt".
         let code = match name.strip_prefix(&format!("{stem}.")).and_then(|rest| {
             if rest == "vtt" {
                 Some("")
@@ -115,13 +91,13 @@ pub fn tracks(names: &[String], own_language: &str, known: &[Language]) -> Vec<T
             name: known
                 .iter()
                 .find(|language| language.code == code)
-                // §2's fill-in rule: a code nobody knows stands in as its own label rather than an empty menu entry.
+                // §2's fill-in rule: an unknown code stands in as its own label.
                 .map_or_else(|| code.clone(), |language| language.name.clone()),
             file: name.clone(),
             code,
         });
     }
-    // Translations by name (what a player's menu shows); by code `final.de.vtt` would beat the video's own track and make German the `default`.
+    // Translations by name, as a player's menu shows them, not by code.
     translations.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.code.cmp(&b.code)));
     let mut found = Vec::with_capacity(translations.len() + 1);
     if let Some(own) = own {
@@ -131,8 +107,7 @@ pub fn tracks(names: &[String], own_language: &str, known: &[Language]) -> Vec<T
     found
 }
 
-/// The `.vtt` sidecars beside the video as base names, sorted for stable listings; NOT own-language first, that is [`tracks`]' decision. An unreadable folder reads as empty,
-/// so a ▶ that skipped the encode still gets its tag.
+/// The `.vtt` base names beside the video, sorted; an unreadable folder reads as empty.
 pub fn list_vtt(dir: &Path) -> Vec<String> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -148,40 +123,31 @@ pub fn list_vtt(dir: &Path) -> Vec<String> {
     names
 }
 
-// ---- the poster -------------------------------------------------------------------
-
-/// `tool:ffmpeg.encode` — `-q:v` runs 2..31, lower is better, and 2 is the nearest step to the "JPEG 90" §F5.5 asks of the poster.
+/// `-q:v` runs 2..31, lower is better; 2 is the nearest step to §F5.5's "JPEG 90".
 pub const POSTER_QSCALE: &str = "2";
 
-/// The poster: `<stem>.jpg` beside the video, made from `produce/publish/thumbnail.png`; a `.jpg` because 200 kB of PNG is not worth it for one frame of decoration.
 pub fn poster_command(thumbnail: &Path, poster: &Path) -> Vec<String> {
     vec![
         "ffmpeg".into(),
         "-y".into(),
         "-i".into(),
         thumbnail.display().to_string(),
-        // The ladder rung, not a percentage: see POSTER_QSCALE.
         "-q:v".into(),
         POSTER_QSCALE.into(),
         poster.display().to_string(),
     ]
 }
 
-/// Why the poster could not be written, in the one case the caller cannot work out for itself.
-///
-/// "Drawn" covers BOTH files the run can leave behind (`thumbnail.png` and `thumbnail-plain.png`); only reached when neither exists.
 pub fn no_poster_reason() -> &'static str {
     "no thumbnail has been drawn yet"
 }
 
-// ---- what the log has to say ------------------------------------------------------
-
-/// The tag is a bonus: F5.2's render verdict is the run's verdict, so the tag's failure is an input here and never the answer.
+/// F5.2's render verdict is the run's verdict; the tag's failure never changes it.
 pub fn render_verdict(render_failed: bool, _tag_failed: bool) -> bool {
     render_failed
 }
 
-/// F5.5's first note: a container or codec no browser plays, worded as the prototype's (`go/produce_embed.go`) naming the browser to blame and the format to move to. mp4 + h264 and webm + vp9 say nothing.
+/// F5.5's first note: a container or codec no browser plays; mp4 + h264 and webm + vp9 say nothing.
 pub fn web_unplayable(container: Container, codec: Codec) -> Option<&'static str> {
     match container {
         Container::Mkv => Some("no browser plays Matroska \u{2014} render to mp4 or webm for a page"),
@@ -193,22 +159,20 @@ pub fn web_unplayable(container: Container, codec: Codec) -> Option<&'static str
     }
 }
 
-/// F5.5's second note: the tag works when the folder is served and not as a `file://` page (a browser refuses `<track>` across origins). The page looks fine and shows no captions, so the log says it.
+/// F5.5's second note: a browser refuses `<track>` on a `file://` page, which otherwise looks fine.
 pub fn needs_http_log() -> &'static str {
     "    (subtitles need it served over http \u{2014} opened as a file:// page the browser refuses every <track>)"
 }
 
-/// The note is worth its line only when there is a track to refuse.
 pub fn note_http(subtitles: &[Track]) -> Option<&'static str> {
     (!subtitles.is_empty()).then(needs_http_log)
 }
 
-/// The line that tells a person the four lines they want exist, and where.
 pub fn wrote_tag_log(path: &str) -> String {
     format!(">>> the <video> tag for it: {path}")
 }
 
-/// A missing poster is not a failed page, so it is said at the quiet indent of the other notes, not with `!!!`.
+/// A missing poster is not a failed page: the quiet indent, not `!!!`.
 pub fn no_poster_log(reason: &str) -> String {
     format!("    produce: no poster for the <video> tag ({reason})")
 }
@@ -217,9 +181,6 @@ pub fn unwritable_log(path: &str) -> String {
     format!("    produce: could not write {path}")
 }
 
-// ---- where the three files live, and writing the one we own -----------------------
-
-/// The video, its poster and its tag, beside each other so `src` and `poster=` need no path.
 pub fn paths(tree: &Tree, container: Container) -> (PathBuf, PathBuf, PathBuf) {
     let stem = match container {
         Container::Mp4 => "mp4",
@@ -229,7 +190,6 @@ pub fn paths(tree: &Tree, container: Container) -> (PathBuf, PathBuf, PathBuf) {
     (tree.final_video(stem), tree.final_jpg(), tree.final_html())
 }
 
-/// Write `<stem>.html`. The folder is created because a first render has never had one.
 pub fn write_tag(tree: &Tree, body: &str) -> Result<(), String> {
     let path = tree.final_html();
     if let Some(dir) = path.parent() {

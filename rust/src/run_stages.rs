@@ -9,19 +9,14 @@ use std::path::Path;
 
 pub const FFMPEG: &str = "ffmpeg";
 
-/// One unit of subprocess work: what to run, and what the bar says while it runs.
 #[derive(Debug, Clone)]
 pub struct Task {
-    /// Two or three words for the bar — "extracting frames", never a filename (§2).
     pub label: String,
-    /// The program to spawn.
     pub program: String,
-    /// Its arguments, exactly as a shell would take them.
     pub args: Vec<String>,
 }
 
 impl Task {
-    /// A task that must run.
     pub fn run_it(label: &str, program: &str, args: Vec<String>) -> Self {
         Task {
             label: label.to_string(),
@@ -31,28 +26,30 @@ impl Task {
     }
 }
 
-/// One job on one track of the bar: the stage's name, which of the run's jobs it is, its tasks.
 #[derive(Debug, Clone)]
 pub struct Stage {
     pub track: usize,
     pub name: &'static str,
     pub phase: usize,
     pub of: usize,
-    /// What `qPush` calls this kind of task ("frame", "clip", "file").
     pub kind: &'static str,
     pub tasks: Vec<Task>,
 }
 
-/// How a walked plan ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Drive {
-    /// Every stage finished. `lines` are what the walk logged, newest last.
-    Done { ran: usize },
-    /// §S3: ⏹ was up at a checkpoint, so the walk stopped between tasks. Not a failure.
-    Stopped { ran: usize, left: usize },
-    /// A task failed. The error names the program, because "a step failed" three stages in says
-    /// nothing about which box to look at (§Failure-is-specific).
-    Failed { stage: &'static str, error: String },
+    Done {
+        ran: usize,
+    },
+    /// §S3: ⏹ at a checkpoint, between tasks; not a failure.
+    Stopped {
+        ran: usize,
+        left: usize,
+    },
+    Failed {
+        stage: &'static str,
+        error: String,
+    },
 }
 
 pub fn say_outcome(drive: &Drive, mut log: impl FnMut(&str)) -> bool {
@@ -69,13 +66,11 @@ pub fn say_outcome(drive: &Drive, mut log: impl FnMut(&str)) -> bool {
     }
 }
 
-/// The work one page step consists of, planned from the live project.
 pub fn plan(step: run::Step, project: &Project) -> Vec<Stage> {
     match step {
         run::Step::Prepare => {
             let mut stages = Vec::new();
-            // §F1.14 first: every time written after it is on the session clock, so the recordings are
-            // lined up by their sound before a frame is named or a word is timed.
+            // §F1.14 first: every later time is on the session clock, so recordings are lined up by sound first.
             let sync = crate::sync_sound::stage(project);
             if !sync.tasks.is_empty() {
                 stages.push(sync);
@@ -92,32 +87,25 @@ pub fn plan(step: run::Step, project: &Project) -> Vec<Stage> {
             if !separation.tasks.is_empty() {
                 stages.push(separation);
             }
-            // §F1.6 S6, the text gate: every recording judged before any is described, so a decision model
-            // and a describe model sharing one server are each loaded once. Always planned: the main model judges when no
-            // decision model is set.
+            // §F1.6 S6: every recording judged before any is described, so two models sharing a server each load once.
             let gate = crate::text_gate::stage(project);
             if !gate.tasks.is_empty() {
                 stages.push(gate);
             }
-            // §F1.7 describe → §F1.8 fix come after the ingest stages: understanding is what reads
-            // the frames and the transcript the stages above just produced.
             let describe = crate::describe_call::stage(project);
             if !describe.tasks.is_empty() {
                 stages.push(describe);
             }
-            // §F1.8 fix after §F1.7 describe: the respelling reads the transcript ingest wrote, and
-            // §04 S6's understand phase runs describe → fix → marking in that order.
+            // §F1.8 fix after describe: §04 S6's understand phase runs describe → fix → marking.
             let fix = crate::fix_call::stage(project);
             if !fix.tasks.is_empty() {
                 stages.push(fix);
             }
-            // §F1.16 last: who is who reads the session the fix stage merged.
             let who = crate::who::stage(project);
             if !who.tasks.is_empty() {
                 stages.push(who);
             }
-            // §F1.17 after everything a cut needs: smoothing a choppy recording takes a second a picture, and
-            // nothing made before it reads the pictures it replaces.
+            // §F1.17 last: nothing made before it reads the pictures it replaces.
             let smooth = crate::smooth::stage(project);
             if !smooth.tasks.is_empty() {
                 stages.push(smooth);
@@ -129,14 +117,11 @@ pub fn plan(step: run::Step, project: &Project) -> Vec<Stage> {
     }
 }
 
-/// The marker [`drive_walk`] reads as “dial the vision server for this row” rather than “spawn this”.
 pub const VISION_TASK: &str = "naivepost:vision";
 
-/// The marker [`drive_walk`] reads as “dial the text model for this row” rather than “spawn this”: the
-/// clean-transcript job of §2, one chat request per block of lines.
+/// "Dial the text model for this row": the clean-transcript job of §2, one request per block of lines.
 pub const TEXT_TASK: &str = "naivepost:text";
 
-/// The marker [`drive_walk`] reads as “dial the servers for this row” rather than “spawn this”.
 pub const AUDIO_TASK: &str = "naivepost:audio";
 
 fn speech_stage(project: &Project) -> Stage {
@@ -166,7 +151,6 @@ fn speech_stage(project: &Project) -> Stage {
     }
 }
 
-/// Which phase of Prepare's bar a stage belongs to (§S6), by the name [`plan`] gives it.
 pub fn phase_of_stage(name: &str) -> Option<prepare_run::Phase> {
     match name {
         "separation" => Some(prepare_run::Phase::Separate),
@@ -209,7 +193,6 @@ pub fn phase_slices(stages: &[Stage], separation_asked: bool) -> Vec<(f64, f64)>
 static PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Copy the bar's pause and stop where the walk reads them. Called by every press that changes either.
 pub fn mirror_switches(bar: &run::RunBar) {
     use std::sync::atomic::Ordering;
     PAUSED.store(
@@ -219,12 +202,10 @@ pub fn mirror_switches(bar: &run::RunBar) {
     STOPPED.store(bar.stop_flag, Ordering::SeqCst);
 }
 
-/// How often a parked walk looks at ⏸ and ⏹ again (§03-shell §2's "poll 200 ms").
 const PARK_POLL: std::time::Duration = std::time::Duration::from_millis(200);
 
 static PARKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Hold the walk for as long as it is paused. False when it was stopped instead, parked or not.
 pub fn park_while(paused: impl Fn() -> bool, stopped: impl Fn() -> bool) -> bool {
     use std::sync::atomic::Ordering;
     while paused() && !stopped() {
@@ -235,7 +216,6 @@ pub fn park_while(paused: impl Fn() -> bool, stopped: impl Fn() -> bool) -> bool
     !stopped()
 }
 
-/// [`park_while`] on the run's own ⏸ and ⏹: a walk's checkpoint for a step that drives itself.
 pub fn park_at_checkpoint() -> bool {
     use std::sync::atomic::Ordering;
     park_while(
@@ -244,18 +224,14 @@ pub fn park_at_checkpoint() -> bool {
     )
 }
 
-/// Whether the walk is standing at a checkpoint on ⏸, rather than still finishing what it was doing.
 pub fn parked() -> bool {
     PARKED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// What a step that drives itself is doing, for the window to paint: the sentence and, once there is one to give, how
-/// far along the bar it is.
+/// A self-driving step's sentence and, once it has one, its fraction of the bar.
 static PROGRESS: std::sync::Mutex<Option<(String, Option<f64>)>> = std::sync::Mutex::new(None);
 
-/// The last fraction such a step reported, kept (not taken) until its run closes: the shell's repaint after every
-/// worker line draws the bar from the run queue, which a self-driving step leaves empty, so without this the bar
-/// fell back to empty at each log line (first worker version: an empty bar through Produce's whole translation).
+/// Kept until the run closes: the repaint after each worker line draws from the run queue, which such a step empties.
 static SHOWN: std::sync::Mutex<Option<f64>> = std::sync::Mutex::new(None);
 
 pub fn report_progress(status: &str, fraction: Option<f64>) {
@@ -267,7 +243,6 @@ pub fn report_progress(status: &str, fraction: Option<f64>) {
     }
 }
 
-/// How far the bar stands for a self-driving step, `None` when no such step has reported since its run opened.
 pub fn shown_fraction() -> Option<f64> {
     SHOWN.lock().ok().and_then(|held| *held)
 }
@@ -279,11 +254,9 @@ pub fn forget_shown() {
     }
 }
 
-/// The clip an encode is on: its sentence, where its share of the bar starts, how big the share is, and how many seconds
-/// of picture it writes. The stats ffmpeg prints as it goes fill the share ([`encoded_to`]).
+/// The clip being encoded: sentence, share start, share size and seconds of picture ([`encoded_to`] fills it).
 static ENCODING: std::sync::Mutex<Option<(String, f64, f64, f64)>> = std::sync::Mutex::new(None);
 
-/// A clip encode starts: report where it starts, and let [`encoded_to`] move the bar through its share.
 pub fn encoding(status: &str, from: f64, share: f64, seconds: f64) {
     if let Ok(mut held) = ENCODING.lock() {
         *held = Some((status.to_string(), from, share, seconds));
@@ -291,14 +264,12 @@ pub fn encoding(status: &str, from: f64, share: f64, seconds: f64) {
     report_progress(status, Some(from));
 }
 
-/// The encodes are over: a later ffmpeg's stats (the join, the mux) move nothing.
 pub fn encoding_done() {
     if let Ok(mut held) = ENCODING.lock() {
         *held = None;
     }
 }
 
-/// The running clip encode has written `t` seconds: the bar goes that far through the clip's share.
 pub fn encoded_to(t: f64) {
     let held = ENCODING.lock().ok().and_then(|held| held.clone());
     if let Some((status, from, share, seconds)) = held {
@@ -311,28 +282,24 @@ pub fn encoded_to(t: f64) {
     }
 }
 
-/// The newest report, taken: the next look finds nothing until the walk says something new.
 pub fn take_progress() -> Option<(String, Option<f64>)> {
     PROGRESS.lock().ok().and_then(|mut held| held.take())
 }
 
 static RUNNING_CHILDREN: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
-/// List a child a run on a worker has started, so ⏹ reaches it. Every listed child is unlisted once reaped.
 pub fn list_child(pid: u32) {
     if let Ok(mut running) = RUNNING_CHILDREN.lock() {
         running.push(pid);
     }
 }
 
-/// Take a reaped child off the list ⏹ signals: the pid may be somebody else's from here on.
 pub fn unlist_child(pid: u32) {
     if let Ok(mut running) = RUNNING_CHILDREN.lock() {
         running.retain(|listed| *listed != pid);
     }
 }
 
-/// Every child a worker's walk has running now, taken off the list: what ⏹ signals.
 pub fn take_running_children() -> Vec<u32> {
     RUNNING_CHILDREN
         .lock()
@@ -351,8 +318,7 @@ pub fn drive_worker(
     if stages.is_empty() {
         return Drive::Done { ran: 0 };
     }
-    // §S6: hand the walk the bar's slices, so a Prepare run moves 0–10 / 10–30 / 30–100 instead of
-    // reporting each stage as a whole bar. Empty for every other step, which is what they do today.
+    // §S6: Prepare moves through the bar's slices (0–10 / 10–30 / 30–100); other steps get none.
     let slices = if step == run::Step::Prepare {
         phase_slices(&stages, prepare_run::separation_asked(project))
     } else {
@@ -372,8 +338,6 @@ pub fn drive_worker(
     )
 }
 
-/// Walk a prepared plan under the run's bookkeeping: the S2 sequence per stage, with §S3's
-/// checkpoint asked between every task.
 pub fn drive_walk<FN, FS>(
     stages: &[Stage],
     queue: &mut Queue,
@@ -398,8 +362,6 @@ where
     )
 }
 
-/// [`walk`] with its `on_queue` hook, under its test name: what the window would be shown after every change of
-/// the bar, which is how a test sees a stage move the bar inside one task.
 pub fn drive_walk_watched_for_test(
     stages: &[Stage],
     queue: &mut Queue,
@@ -419,8 +381,6 @@ pub fn drive_walk_watched_for_test(
     )
 }
 
-/// [`walk`] with slices, under its test name: the slices are the only thing this differs by, and
-/// a private helper cannot be reached from an integration test.
 pub fn drive_walk_with_slices_for_test<FN, FS>(
     stages: &[Stage],
     queue: &mut Queue,
@@ -479,7 +439,6 @@ where
         queue.push(stage.track, stage.tasks.len(), stage.kind);
         on_queue(queue, stage.name);
         let total = stage.tasks.len();
-        // The change of stage is what the log is read for; a stage with nothing to do changes nothing.
         if total > 0 {
             log(&crate::log_shown::stage_line(
                 stage.name,
@@ -487,12 +446,9 @@ where
                 stage.of,
             ));
         }
-        // The walk's own position. A stop reports THIS, not an arithmetic guess off the loop index:
-        // a run stopped between two tasks leaves exactly the tasks that were never reached.
+        // A stop reports this, the tasks never reached, not a guess off the loop index.
         let mut progress = Progress::at_start(total);
-        // A describe stage counts its requests over the whole stage, not per recording: what there is and how
-        // much is done, both updated as they change. The total is each row's planned chunks, summed before the
-        // first row runs, and a row whose own plan comes out different (or that sends nothing) corrects it.
+        // A describe stage counts requests over the whole stage: each row's planned chunks, corrected as rows run.
         let mut planned: Vec<usize> = stage
             .tasks
             .iter()
@@ -555,7 +511,6 @@ where
             } else {
                 task.label.clone()
             };
-            // What the task before this one finished is shown before this one starts.
             on_queue(queue, stage.name);
             // §S3: ask before every task. A pause waits one poll and asks again; a stop leaves now.
             if !wait_for_go(&paused, &stop_flag) {
@@ -564,11 +519,8 @@ where
                     left: progress.left,
                 };
             }
-            // §S2: taken whatever happens next.
             queue.take(stage.track);
-            // The status names the task that is running, from its first moment: before, the line kept the label
-            // of the task that had just ENDED (Prepare said "building the word list" for the minutes the joins
-            // repair after it took).
+            // The status names the task now running from its first moment, not the label of the one that ended.
             queue.prog(stage.track, stage_at(stage, progress.done), &label);
             on_queue(queue, stage.name);
             if task.program == AUDIO_TASK {
@@ -627,7 +579,6 @@ where
                 queue.prog(stage.track, stage_at(stage, progress.done), &label);
                 continue;
             }
-            // The text gate's rows (F1.6 S6) are chat requests too, a stage of their own before describe.
             if task.program == crate::text_gate::TEXT_GATE_TASK {
                 let done = progress.done;
                 let mut reached = |at: crate::text_gate::Reached| {
@@ -683,8 +634,7 @@ where
                 queue.prog(stage.track, stage_at(stage, progress.done), &label);
                 continue;
             }
-            // §F1.13's word list is a dial of the same fix stage: it reads the files the rows above just
-            // wrote and contacts no model, so the row only costs the bar one task.
+            // §F1.13's word list reads the files the rows above wrote and contacts no model.
             if task.program == crate::word_list::WORDS_TASK {
                 if let Err(error) = crate::word_list::run_task(task, &mut log) {
                     return ended_by(&stop_flag, stage.name, error, ran, progress.left);
@@ -736,7 +686,7 @@ where
     Drive::Done { ran }
 }
 
-/// A row that came back with an error. Under ⏹ the error is the stop's own doing (the dial was cancelled), so the run was stopped, not failed.
+/// Under ⏹ the error is the stop's own doing (the dial was cancelled): stopped, not failed.
 fn ended_by(
     stopped: &dyn Fn() -> bool,
     stage: &'static str,
@@ -753,8 +703,7 @@ fn ended_by(
 
 pub const MERGE_ROW_SHARE: f64 = 0.75;
 
-/// Where the bar stands in `stage` with `done` of its tasks finished, 0..1. Tasks share the stage evenly, except
-/// that a last task running the marking pass has [`MERGE_ROW_SHARE`] of it.
+/// 0..1; tasks share the stage evenly, except a last marking-pass task takes [`MERGE_ROW_SHARE`].
 pub fn stage_at(stage: &Stage, done: usize) -> f64 {
     let total = stage.tasks.len();
     let merges_last = stage
@@ -787,7 +736,6 @@ pub(crate) fn report_within(
     on_queue(queue, stage.name);
 }
 
-/// How far a walk has got: tasks finished, and how many are still ahead of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
     pub done: usize,
@@ -795,7 +743,6 @@ pub struct Progress {
 }
 
 impl Progress {
-    /// Nothing done yet, `total` still ahead.
     pub fn at_start(total: usize) -> Self {
         Progress {
             done: 0,
@@ -803,7 +750,6 @@ impl Progress {
         }
     }
 
-    /// One task finished: it moves from `left` into `done`.
     pub fn advanced(self) -> Self {
         Progress {
             done: self.done + 1,
@@ -822,7 +768,6 @@ fn wait_for_go(paused: &impl Fn() -> bool, stop_flag: &impl Fn() -> bool) -> boo
     }
 }
 
-/// The fraction after `done` of `total` tasks, guarded against an empty stage.
 fn position(done: usize, total: usize) -> f64 {
     if total == 0 {
         1.0
@@ -839,14 +784,11 @@ fn dial_task(task: &Task, log: &mut impl FnMut(&str)) -> Result<(), String> {
     let lane = crate::audio_task::source_lane(&source);
     let conf = crate::settings::read(&paths).unwrap_or_default();
     let language = task.args.get(1).cloned().unwrap_or_default();
-    // §F1.3 S1 first: the row's recording becomes `voice16k.wav` if it is not there yet, because every
-    // step of the pass (and the duration probed below) counts samples of THAT file.
     let Some(tree) = tree else {
         return Err("no project folder to write the transcript into".to_string());
     };
     let source_path = crate::layout::resolve(tree.dir(), tree.dir(), &source);
-    // A row whose recording is not on disk stops here, before anything is asked of ffmpeg: §Failure-is-
-    // specific names the file that is missing rather than blaming the tool that never got to run.
+    // A missing recording is named before ffmpeg is asked (§Failure-is-specific).
     if !source_path.exists() {
         return Err(format!(
             "{lane}: no decoded audio to transcribe -- {} is not there",
@@ -855,12 +797,9 @@ fn dial_task(task: &Task, log: &mut impl FnMut(&str)) -> Result<(), String> {
     }
     let pcm = crate::decode_audio::ensure(&tree, &lane, &source_path, &conf.ffmpeg, log)?;
     crate::wave_build::ensure(&tree, &lane, &source_path, log)?;
-    // §F1.15: a row that carries the same sound as another is not transcribed again; it is written up as
-    // silence, as a start/stop is, so every later step finds its files and adds nothing from it.
+    // §F1.15: a row carrying another's sound is written up as silence, so later steps find its files.
     if let Some(carrier) = crate::sync_sound::same_as(&tree, &lane) {
-        // The start/stop path of F1.3 S2 (a length under the shortest take): the row's files are written
-        // whole with nothing in them and no server is asked. Its own lines would call the row a start/stop,
-        // so this one is said in their place.
+        // F1.3 S2's start/stop path, with its own line said in place of theirs.
         let _ = pcm;
         crate::audio_task::transcribe_source(&tree, &paths, &lane, 0.0, &language, log)?;
         log(&format!(
@@ -897,8 +836,7 @@ pub fn probe_duration(
     Ok(out)
 }
 
-/// Spawn one task, registering its pid so ⏹ can reach it, and keep `subprocess`'s logging rule:
-/// the command goes to the log before it runs, and a failure carries the command plus its tail.
+/// The pid is registered so ⏹ can reach it; the command is logged first, and a failure carries it and its tail.
 pub fn spawn_task(
     task: &Task,
     procs: &mut Subprocesses,
@@ -922,7 +860,6 @@ pub fn spawn_task(
     Err(subprocess::failure(&task.program, &owned, &combined))
 }
 
-/// Prepare's status line before its first stage: the job's name and what is being waited for.
 pub const BEFORE_JOB: &str = "prepare";
 pub const BEFORE_POLICY: &str = "reading the User Context";
 pub const BEFORE_AUDIO: &str = "asking the audio server";

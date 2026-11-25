@@ -1,15 +1,13 @@
-//! F4.7 — editing the lines: where a new one goes, how a moved one lands, what a delete leaves behind,
-//! and what a typed box means.
+//! F4.7: editing the lines: where a new one goes, how a moved one lands, what a delete leaves, what a box means.
 
 use crate::cut::Seg;
 use crate::narration::{Entry, Silent};
 use crate::{narrate_pass, narrate_screen, preview, tools};
 
-/// §F4.7 (row ＋): the gap after a row that has words — "previous audio's end + 0.5 s".
+/// §F4.7 (row ＋): the gap after a row that has words.
 pub const BELOW_WORDED_SECONDS: f64 = 0.5;
 
-/// §F4.7 (row ＋): the flat gap after a wordless row — "else flat +1.2 s". §10 gives this number no
-/// `P.` id, so it lives with the rule that reads it rather than in a table nothing consults.
+/// §F4.7 (row ＋): the flat gap after a wordless row (§10 gives it no `P.` id).
 pub const BELOW_WORDLESS_SECONDS: f64 = 1.2;
 
 pub fn below_gap(entry: &Entry) -> f64 {
@@ -43,10 +41,9 @@ pub fn silent_marker_on(clip_s: f64, entries: &[Entry]) -> Option<usize> {
     is_marker.then_some(on_clip[0])
 }
 
-/// Where a move landed: the new offset into the target clip, or the reason it did not move at all.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MoveResult {
-    /// Adopted the target clip's bounds; `at` is the offset into it.
+    /// `at` is the offset into the target clip.
     Moved {
         at: f64,
     },
@@ -61,14 +58,12 @@ pub fn move_line(entry: &Entry, target: &Seg, requested: f64) -> MoveResult {
             said: narrate_screen::time_refused(requested, entry.s, entry.e, entry.s + entry.at),
         };
     }
-    // Never in the clip's last second: the clamp is the same one the `@N` tag obeys, taken through
-    // `tag_moves_line` so the bound is stated once in this tree.
+    // Never in the clip's last second: the same clamp the `@N` tag obeys.
     let (clamped, _) = narrate_screen::tag_moves_line(target.s, target.e, requested, entry.at);
     MoveResult::Moved { at: clamped }
 }
 
-/// §F4.7 (time field): "moved this line to the clip at m:ss.s — it now starts at m:ss.s". Both
-/// seconds are named because the person typed one number and needs to see which two the app used.
+/// Both seconds are named: the person typed one number and needs to see which two the app used.
 pub fn moved_said(target: &Seg, at: f64) -> String {
     format!(
         "moved this line to the clip at {} \u{2014} it now starts at {}",
@@ -83,19 +78,16 @@ pub fn delete_leaves_clip_silent(entries: &[Entry], removed: &Entry) -> bool {
         .any(|other| other.s == removed.s && other.at != removed.at)
 }
 
-/// What one typed text box means: the words to keep, the delivery to speak with, where a caption sits,
-/// and the second a `[tag @N]` asked the line to move to.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ParsedLine {
     pub words: String,
     pub emotion: String,
     pub pos: String,
-    /// Seconds a `[tag @N]` asked the line to move to, if the tag carried one.
     pub moves_to: Option<f64>,
     pub kept_old_emotion: bool,
 }
 
-/// The three placements §1 lists for a caption, matched case-insensitively.
+/// §1's caption placements, matched case-insensitively.
 const PLACEMENTS: [&str; 3] = ["top", "center", "bottom"];
 
 pub fn parsed_text(raw: &str, old_emotion: &str) -> ParsedLine {
@@ -134,7 +126,7 @@ pub fn parsed_text(raw: &str, old_emotion: &str) -> ParsedLine {
     parsed
 }
 
-/// A plain seconds value as typed inside a tag (`@12`, `@12.5`). Non-numeric is no move at all.
+/// Non-numeric is no move at all.
 fn parse_seconds(text: &str) -> Option<f64> {
     if text.is_empty() {
         return None;
@@ -167,18 +159,14 @@ pub fn parse_clock(text: &str) -> Option<f64> {
     Some(minutes * 60.0 + seconds)
 }
 
-/// A clip the edit left with nothing to say, in the two forms the record needs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EmptiedClip {
-    /// The clip's bounds on the session clock — what a status sentence names.
     pub s: f64,
     pub e: f64,
-    /// Whether this clip is already remembered as deliberately silent in `narration.json`.
     pub already_marked: bool,
 }
 
 impl EmptiedClip {
-    /// The marker for `narration.json`'s `silent` list.
     pub fn marker(&self) -> Silent {
         Silent {
             s: self.s,

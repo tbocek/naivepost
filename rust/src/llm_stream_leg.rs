@@ -1,32 +1,25 @@
-//! The one reading of a streamed reply that §7's live page needs: the words, as they arrive.
-//!
-//! [`crate::llm_request::from_events`] reads an event stream into the answer a step must trust; this keeps
-//! only `choices[0].delta.content`, so the exchange page can show what the model has said SO FAR. Bytes
-//! arrive unaligned to lines (§9 §1), so a partial line waits for its rest. A line that cannot be read costs
-//! nothing (§7: "recording never fails the call"); the step still gets its answer from `server_leg`'s copy.
+//! §7's live page: a streamed reply's words as they arrive (`choices[0].delta.content`). A line that cannot be read
+//! costs nothing; the step still gets its answer from `server_leg`'s copy.
 
 #[derive(Default)]
 pub struct Delta {
-    /// A line the socket cut in half, kept until its newline lands; bounded so a server that never sends one
-    /// cannot grow it without limit.
+    /// A line the socket cut in half, kept until its newline lands (bounded by [`MAX_PENDING_BYTES`]).
     pending: String,
 }
 
-/// Longest unterminated line tolerated. A whole base64 image on one SSE line would exceed it; a text delta never does.
+/// A whole base64 image on one SSE line would exceed it; a text delta never does.
 const MAX_PENDING_BYTES: usize = 1 << 20;
 
 impl Delta {
-    /// Take the next raw bytes of the body and return the new words they carry, in arrival order. Empty when
-    /// nothing completed (a chunk ending mid-line, or garbage).
+    /// The new words these bytes complete, in arrival order; empty when no line completed.
     pub fn push(&mut self, bytes: &[u8]) -> String {
         let mut text = String::new();
-        // Bytes, not chars: a UTF-8 sequence cut in half is normal on a socket. Lossy conversion happens per LINE, once whole.
+        // Bytes, not chars: a socket cuts UTF-8 sequences in half; lossy conversion runs per whole line.
         let mut start = 0usize;
         for (at, byte) in bytes.iter().enumerate() {
             if *byte != b'\n' {
                 continue;
             }
-            // Finish the line that started before this chunk, then take each complete line after it.
             self.pending
                 .push_str(&String::from_utf8_lossy(&bytes[start..at]));
             text.push_str(&self.take_line());
@@ -36,22 +29,19 @@ impl Delta {
             self.pending
                 .push_str(&String::from_utf8_lossy(&bytes[start..]));
             if self.pending.len() > MAX_PENDING_BYTES {
-                // Never terminated, so it will never be parsed: give up rather than grow forever.
                 self.pending.clear();
             }
         }
         text
     }
 
-    /// One line out of `pending` and into the decoder.
     fn take_line(&mut self) -> String {
         let line = std::mem::take(&mut self.pending);
         content_of(&line)
     }
 }
 
-/// The words one SSE line carries: `data: {…}` → `choices[0].delta.content`. Everything else (keep-alive,
-/// comment, `[DONE]`, other or malformed JSON) answers empty, deliberately.
+/// `data: {…}` → `choices[0].delta.content`; anything else (keep-alive, `[DONE]`, malformed) answers empty.
 fn content_of(line: &str) -> String {
     let Some(payload) = line.trim().strip_prefix("data:") else {
         return String::new();

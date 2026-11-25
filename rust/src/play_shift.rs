@@ -1,16 +1,5 @@
-//! F3.13 in the preview — `spec/06-effects.md` F3.13: a camera's sound MOVED against its picture, heard from a second,
-//! sound-only pipeline of the same file.
-//!
-//! playbin's `av-offset` (the first build) only delays one stream against the other from the seek point on: a sound
-//! moved later starts with seconds of silence after every seek and at every scene, because the sound from before the
-//! seek is never decoded. Here the picture's pipeline ([`crate::play_built_in`]) keeps playing the picture, its own
-//! sound muted, and a second playbin of the same file, sound only, plays from `picture − delay`. Both run on the
-//! picture pipeline's clock, and the sound pipeline's base time is set from the picture's so that its running time
-//! maps the picture's: sound sample `y` is due when the picture is at `y + delay`. Sound from before the file's first
-//! second does not exist and is silence (the sound pipeline waits); past its end it runs out.
-//!
-//! Every move of the picture pipeline (cue, swap, pause, resume, rate, volume, stop) calls [`follow`], and while a
-//! sound pipeline exists a 40 ms watch calls it too, so a cue still prerolling is followed when it lands.
+//! F3.13 in the preview: a camera's sound moved against its picture, played by a second, sound-only playbin of the
+//! same file on the picture's clock (not `av-offset`, which leaves silence after every seek).
 
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,14 +8,11 @@ use std::sync::Arc;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 
-/// How often the watch follows the picture pipeline while a shifted sound plays.
 const FOLLOW_MS: u64 = 40;
 
 /// A delay this small is no delay (the stepper's values are whole milliseconds).
 const NO_DELAY_S: f64 = 0.0005;
 
-/// What the sound pipeline was last lined up with: the picture pipeline (by pointer), its cue and seek counts, its
-/// rate, and the delay.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Key {
     main: usize,
@@ -42,11 +28,9 @@ struct Sound {
     file: String,
     /// The silence second (▶✂) on this pipeline's own clock: the picture's less the delay.
     silence: Arc<AtomicU64>,
-    /// The line-up its last seek made, and the file second that seek put its stream at.
+    /// The line-up of its last seek, and the file second it seeked to.
     seeked: Option<(Key, f64)>,
-    /// The base time it was last set playing with.
     based: Option<gst::ClockTime>,
-    /// The stream ran out (the sound past the file's end).
     ended: bool,
 }
 
@@ -58,9 +42,8 @@ thread_local! {
     static SAID: Cell<bool> = const { Cell::new(false) };
 }
 
-/// F3.13: the camera sound of the second the picture shows moved `delay` seconds (+ later than its picture); 0 plays
-/// the picture pipeline's own sound as before, with no second pipeline. Asked at every cue, swap and follow tick.
-/// Answers whether a sound pipeline runs for it.
+/// F3.13: the shown second's camera sound moved `delay` s (+ later); 0 plays the picture's own sound with no second
+/// pipeline. Answers whether a sound pipeline runs for it.
 pub fn set_sound_shift(delay: f64) -> bool {
     let delay = (delay * 1000.0).round() / 1000.0;
     WANTED.with(|cell| cell.set(delay));
@@ -68,19 +51,17 @@ pub fn set_sound_shift(delay: f64) -> bool {
     SOUND.with(|slot| slot.borrow().is_some())
 }
 
-/// The delay last asked.
 pub fn wanted_shift() -> f64 {
     WANTED.with(|cell| cell.get())
 }
 
-/// Drop the sound pipeline and give the picture pipeline its own sound back.
 pub fn drop_sound() {
     if let Some(sound) = SOUND.with(|slot| slot.borrow_mut().take()) {
         let _ = sound.playbin.set_state(gst::State::Null);
     }
     crate::play_built_in::set_picture_quiet(false);
     if let Some(main) = crate::play_built_in::main_for_shift() {
-        // A mute the sound server remembered for this app (from builds that muted with it) is undone here.
+        // Undo a mute the sound server remembered for this app.
         if main.playbin.property::<bool>("mute") {
             main.playbin.set_property("mute", false);
         }
@@ -124,8 +105,7 @@ pub fn follow() {
         drop_sound();
         return;
     }
-    // The picture's own sound is not heard while the moved one plays: it is the same sound at the wrong second. It
-    // is silenced in the app's own filter, never with `mute` (see `play_built_in::set_picture_quiet`).
+    // The picture's own sound is the same sound at the wrong second: silenced in the filter, never with `mute`.
     crate::play_built_in::set_picture_quiet(true);
     let failed = SOUND.with(|slot| -> Option<String> {
         let mut slot = slot.borrow_mut();
@@ -173,8 +153,7 @@ fn secs(at: f64) -> gst::ClockTime {
     gst::ClockTime::from_nseconds((at.max(0.0) * 1e9).round() as u64)
 }
 
-/// One step of the line-up: seek the sound to the picture's start less the delay when the picture seeked, then play
-/// it on the picture's clock with the base time that maps the two, or hold it paused with the picture.
+/// Seek the sound to the picture's start less the delay after a picture seek, then play or pause it with the picture.
 fn line_up(sound: &mut Sound, main: &crate::play_built_in::Main, delay: f64) -> Result<(), String> {
     if let Some(bus) = sound.playbin.bus() {
         while let Some(message) = bus.pop() {
@@ -248,9 +227,8 @@ fn line_up(sound: &mut Sound, main: &crate::play_built_in::Main, delay: f64) -> 
     let Some((_, at)) = sound.seeked else {
         return Ok(());
     };
-    // Sound second `y` runs at the sound's running time (y − at)/rate and is due with the picture's second y + delay,
-    // at the picture's running time (y + delay − start)/rate: the bases differ by (at − (start − delay))/rate, which is
-    // 0 unless the sound would start before the file does.
+    // Sound second y plays at its running time (y − at)/rate and is due at the picture's (y + delay − start)/rate, so
+    // the bases differ by (at − (start − delay))/rate: 0 unless the sound would start before the file does.
     let offset = (at - (main.start - delay)) / rate;
     let wanted = base + secs(offset);
     if sound.based == Some(wanted) {
@@ -270,7 +248,6 @@ fn line_up(sound: &mut Sound, main: &crate::play_built_in::Main, delay: f64) -> 
     Ok(())
 }
 
-/// Test evidence: where the sound pipeline stands in its file, in seconds; `None` with none.
 pub fn sound_position_for_test() -> Option<f64> {
     SOUND.with(|slot| {
         slot.borrow().as_ref().and_then(|sound| {
@@ -282,7 +259,6 @@ pub fn sound_position_for_test() -> Option<f64> {
     })
 }
 
-/// Test evidence: the sound pipeline's state (current, pending); `None` with none.
 pub fn sound_state_for_test() -> Option<(gst::State, gst::State)> {
     SOUND.with(|slot| {
         slot.borrow().as_ref().map(|sound| {
@@ -292,12 +268,10 @@ pub fn sound_state_for_test() -> Option<(gst::State, gst::State)> {
     })
 }
 
-/// Test evidence: the file the sound pipeline holds.
 pub fn sound_file_for_test() -> Option<String> {
     SOUND.with(|slot| slot.borrow().as_ref().map(|sound| sound.file.clone()))
 }
 
-/// Test evidence: the sound pipeline's volume property.
 pub fn sound_volume_for_test() -> Option<f64> {
     SOUND.with(|slot| {
         slot.borrow()
@@ -306,13 +280,11 @@ pub fn sound_volume_for_test() -> Option<f64> {
     })
 }
 
-/// Test evidence: whether the picture pipeline's own sound is silenced (in the app's filter; its `mute` stays off).
 pub fn picture_muted_for_test() -> Option<bool> {
     crate::play_built_in::main_for_shift()
         .map(|main| crate::play_built_in::picture_quiet() || main.playbin.property::<bool>("mute"))
 }
 
-/// Test evidence: whether any pipeline of the preview is muted with playbin's `mute`, which reaches the sound server.
 pub fn any_mute_for_test() -> bool {
     let main = crate::play_built_in::main_for_shift()
         .is_some_and(|main| main.playbin.property::<bool>("mute"));

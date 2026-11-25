@@ -1,5 +1,4 @@
-//! Describe — spec/04-prepare.md F1.7, the stage that turns a footage source's frames into an event
-//! log.
+//! F1.7 Describe (`spec/04-prepare.md`): a footage source's frames into an event log.
 
 use std::path::Path;
 
@@ -9,25 +8,20 @@ use crate::prepare::EXTRACTION_GRID;
 use crate::roles::VISION_FRAMES_PER_CALL;
 use crate::tools::describe::{self, Batch, Event};
 
-/// The cache folder name under `cache/llm/<step>/` and the name the progress line uses.
 pub const STEP: &str = "describe";
 
-/// Frames per vision request. P.machine.describeFramesPerReq
+/// `P.machine.describeFramesPerReq`
 pub const FRAMES_PER_REQ: usize = VISION_FRAMES_PER_CALL as usize;
 
-/// The width the sent copies are scaled to. P.machine.describeFrameWidth
+/// `P.machine.describeFrameWidth`
 pub const FRAME_WIDTH: u32 = describe_frame_width();
 
-/// Read from F1.6's own constant rather than restated, so the two cannot drift apart.
 const fn describe_frame_width() -> u32 {
     crate::frames::LLM_FRAME_WIDTH
 }
 
-// ---- S0: which frames go ------------------------------------------------------
-
-/// S0: the frames that go to the model, out of the 250 ms grid F1.6 extracted, with the heartbeat stretching inside a scene: the wait to the next frame doubles from `freq`
-/// up to `longest` (F1.6 S6's back-off: the gate found no change in the scene, so it is looked at less and less
-/// often); a new scene starts at `freq` again. `longest` = `freq` is the even heartbeat.
+/// S0: frames off F1.6's 250 ms grid; inside a scene the wait doubles from `freq` up to `longest` (F1.6 S6's
+/// back-off), a new scene starts at `freq` again.
 pub fn pick_frames_backed(
     changes: &[f64],
     duration: f64,
@@ -50,8 +44,7 @@ pub fn pick_frames_backed(
     let mut out: Vec<f64> = Vec::new();
     for (index, start) in starts.iter().enumerate() {
         let end = starts.get(index + 1).copied().unwrap_or(duration);
-        // The scene's first frame: snapped onto the grid it was actually extracted on, up rather
-        // than down, so a change at 3.12 s names the frame at 3.25 s and not one before the change.
+        // Snapped up onto the grid, so a change at 3.12 s names the frame at 3.25 s, not one before the change.
         let first = snap_up(*start, grid, duration);
         push_frame(&mut out, first);
         let (mut at, mut wait) = (first, freq);
@@ -71,8 +64,7 @@ fn snap_up(at: f64, grid: f64, duration: f64) -> f64 {
     let steps = (at / grid).ceil();
     let snapped = steps * grid;
     if snapped >= duration {
-        // The last grid step inside the take; a scene change in the final quarter second still has
-        // to be described by the frame that exists rather than by one that was never extracted.
+        // The last grid step inside the take: a change in the final quarter second gets a frame that exists.
         let last = ((duration - grid).max(0.0) / grid).floor() * grid;
         last.max(0.0)
     } else {
@@ -87,12 +79,10 @@ fn push_frame(out: &mut Vec<f64>, at: f64) {
     out.push(at);
 }
 
-/// S0: the refusal for a folder extracted frame-by-frame.
 pub fn every_frame_refusal(base: &str) -> String {
     format!("{base} was extracted as every-frame; describe needs the 250 ms grid -- rerun Prepare")
 }
 
-/// S0: does this folder look like an every-frame extraction rather than F1.6's?
 pub fn is_every_frame(frames: &[f64], grid: f64) -> bool {
     if frames.len() < 2 || grid <= 0.0 {
         return false;
@@ -100,9 +90,6 @@ pub fn is_every_frame(frames: &[f64], grid: f64) -> bool {
     frames.windows(2).all(|pair| pair[1] - pair[0] < grid / 2.0)
 }
 
-// ---- S1: sorted, scaled, and heard alongside ---------------------------------
-
-/// S1: refuse when there are no frames to describe.
 pub fn refuse_missing(frames: &[f64]) -> Option<String> {
     if frames.is_empty() {
         return Some("no frames to describe -- the frames folder is empty".to_string());
@@ -110,26 +97,21 @@ pub fn refuse_missing(frames: &[f64]) -> Option<String> {
     None
 }
 
-/// S1: sort by stamp.
 pub fn sorted(frames: &[f64]) -> Vec<f64> {
     let mut out = frames.to_vec();
     out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     out
 }
 
-/// S1: the ffmpeg arguments that scale each frame ONCE into `.llmframes/`.
 pub fn scale_plan(width: u32) -> Vec<String> {
     vec!["-vf".to_string(), format!("scale={width}:-2")]
 }
 
-/// S1: the name the scaled copy is written under — the same clock name the stored frame has (`base` is the
-/// instant the stored folder's first picture names, [`crate::describe_scale::name_base`]; `at` counts from it), so a
-/// row in `events.tsv` and a file in `.llmframes/` point at the same instant.
+/// The stored frame's own clock name (`base` + `at`), so `events.tsv` and `.llmframes/` name the same instant.
 pub fn scaled_name(base: f64, at: f64) -> String {
     format!("{}.jpg", frame_name(base + at))
 }
 
-/// S1: the alongside-recording note.
 pub fn hearing_log(video: &str, audio: &str, offset_secs: f64) -> String {
     format!(
         ">>> [{video}] hearing {audio} alongside it, starting {} s in",
@@ -145,17 +127,12 @@ pub(crate) fn trim_seconds(secs: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-// ---- S2: resume ------------------------------------------------------------
-
-/// One row of `events.tsv` as far as resuming is concerned: the frame's session second and the text
-/// written against it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EventRow {
     pub at: f64,
     pub text: String,
 }
 
-/// S2: read `events.tsv`.
 pub fn parse_events(tsv: &str) -> Vec<EventRow> {
     let mut out = Vec::new();
     for line in tsv.lines() {
@@ -185,7 +162,7 @@ pub fn parse_events(tsv: &str) -> Vec<EventRow> {
     out
 }
 
-/// S2: the chunks that are already done, as start indices into `frames`.
+/// S2: the chunks already done, as start indices into `frames`.
 pub fn starts_already_logged(rows: &[EventRow], frames: &[f64], per_req: usize) -> Vec<usize> {
     chunk_plan(frames, per_req)
         .into_iter()
@@ -199,8 +176,7 @@ pub fn starts_already_logged(rows: &[EventRow], frames: &[f64], per_req: usize) 
         .collect()
 }
 
-/// S2: the rolling window seeded from disk — the LAST [`describe::RECENT_EVENTS`] rows, oldest
-/// first.
+/// S2: the last [`describe::RECENT_EVENTS`] rows, oldest first.
 pub fn seed_history(rows: &[EventRow]) -> Vec<String> {
     let keep = describe::RECENT_EVENTS;
     rows.iter()
@@ -211,7 +187,6 @@ pub fn seed_history(rows: &[EventRow]) -> Vec<String> {
         .collect()
 }
 
-/// S2: the STATE the next chunk carries.
 pub fn seed_state(state_txt: Option<&str>) -> String {
     match state_txt.map(str::trim) {
         Some(text) if !text.is_empty() => text.to_string(),
@@ -219,28 +194,22 @@ pub fn seed_state(state_txt: Option<&str>) -> String {
     }
 }
 
-/// S2: read `state.txt` if it is there.
 pub fn read_state(tree: &Tree, lane: &str) -> Option<String> {
     std::fs::read_to_string(tree.describe_state(lane)).ok()
 }
 
-/// S2: read `events.tsv` if it is there.
 pub fn read_events(tree: &Tree, lane: &str) -> Vec<EventRow> {
     std::fs::read_to_string(tree.events_tsv(lane))
         .map(|text| parse_events(&text))
         .unwrap_or_default()
 }
 
-// ---- S3: the message --------------------------------------------------------
-
-/// One frame's place in the request: its own session second and whether it opens a scene.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stamp {
     pub at: f64,
     pub new_scene: bool,
 }
 
-/// The speech the request carries, already split into the three sections.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Speech {
     pub before: Vec<String>,
@@ -292,15 +261,11 @@ pub fn message(
     out
 }
 
-/// A frame's stamp: its own second to one decimal, no unit inside the brackets — `[+0.8s]`, the
-/// shape §F1.7's layout shows.
+/// `[+0.8s]`: one decimal, no unit inside the brackets (§F1.7's layout).
 fn stamp_text(at: f64) -> String {
     format!("{at:.1}")
 }
 
-// ---- S4: cache on the whole content ----------------------------------------
-
-/// S4: the key naming this request's reply in `cache/llm/describe/`.
 pub fn cache_key(system: &str, content: &str, images: &[Vec<u8>], model: &str) -> String {
     let request = crate::llm_cache::Request {
         system,
@@ -313,23 +278,18 @@ pub fn cache_key(system: &str, content: &str, images: &[Vec<u8>], model: &str) -
             .map(|bytes| crate::llm_request::data_url(bytes, "image/jpeg"))
             .collect(),
         run_index: None,
-        // §6's rewrite addition: whose answer this was.
         model,
-        // §2's row says thinking OFF for this job, so the flag never changes here — but it stays a
-        // part, spelled once in [`crate::llm_cache::parts`] rather than assumed away.
+        // §2: thinking is off for this job.
         thinking: false,
     };
-    // Text parts always key: `key` refuses only an empty list or a value JSON cannot encode, and
-    // neither is reachable from a message plus a list of strings.
+    // `key` refuses only an empty list or a value JSON cannot encode; neither is reachable here.
     crate::llm_cache::key(&crate::llm_cache::parts(&request)).expect("a describe ask always keys")
 }
 
-/// S4: the stored reply for this key, if any.
 pub fn cached_reply(tree: &Tree, key: &str) -> Option<String> {
     crate::llm_cache::read_at(tree, STEP, key)
 }
 
-/// S4: store one reply under its key.
 pub fn store_reply(tree: &Tree, key: &str, reply: &str) -> Result<(), String> {
     match crate::llm_cache::store_at(tree, STEP, key, reply) {
         crate::llm_cache::Stored::Failed(reason) => Err(reason),
@@ -337,16 +297,11 @@ pub fn store_reply(tree: &Tree, key: &str, reply: &str) -> Result<(), String> {
     }
 }
 
-// ---- S5: the tools, through one door ---------------------------------------
-
-/// §3.2's prose floor: a reply written as the shipped prompt shows it ("EVENT [+14.2s]: …" lines and a
-/// "STATE: …" line) read into the `record_event` / `set_state` calls it stands for, so it goes through the
-/// same tool surface as a reply made of calls.
+/// §3.2's prose floor: "EVENT [+14.2s]: …" and "STATE: …" lines read into the tool calls they stand for.
 pub fn prose_calls(reply: &str, stamps: &[f64]) -> Vec<(String, serde_json::Value)> {
     let mut calls = Vec::new();
-    // A label counts only where it STARTS a line. A model that thinks in its answer writes "**Drafting EVENT:**",
-    // "Final STATE: …" and bullet notes between them; read anywhere, the first such label made its notes the
-    // event (10-htlc, 2026-11-13). The LAST labelled line is the answer: drafts come before it.
+    // A label counts only where it starts a line, and the last labelled line is the answer: a thinking model writes
+    // drafts ("**Drafting EVENT:**") before it.
     let state_label = regex::Regex::new(r"(?m)^[ \t]*STATE:").expect("a fixed pattern");
     let (rest, state) = match state_label.find_iter(reply).last() {
         Some(found) => (
@@ -397,32 +352,21 @@ pub fn prose_calls(reply: &str, stamps: &[f64]) -> Vec<(String, serde_json::Valu
     calls
 }
 
-/// The longest a line read out of prose may be: an event is a sentence or two, and what is longer is the
-/// model's notes with a label in front.
+/// An event is a sentence or two; a longer line is the model's notes with a label in front.
 pub const PROSE_LINE_MAX: usize = 400;
 
-/// Whether a line read out of prose is a description and not working notes: not empty, no longer than
-/// [`PROSE_LINE_MAX`], and free of the marks notes are written in ("**" headings).
 pub fn reads_as_an_event(text: &str) -> bool {
     !text.is_empty() && text.chars().count() <= PROSE_LINE_MAX && !text.contains("**")
 }
 
-/// How far a prose line's stamp may sit from a frame's and still be that frame's: the request prints the
-/// stamps to a tenth of a second, so a model copying them lands well inside this.
 pub const PROSE_SNAP_SECONDS: f64 = 1.0;
 
 pub(crate) fn flatten_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// One answer's calls with its frames counted from 1, as the request numbers them ("FRAME 1 of 4"). An answer
-/// that names frame 0 and no frame past `count - 1` counted from zero, so every `record_event` of that answer moves
-/// up by one; any other answer is left as it is. Applied per answer, never across answers: the next one is asked for frames by the
-/// request's numbers again.
-///
-/// 10-admin, 2026-11-14: the model answered `frame 0` (the outdoor shot) and `frame 1` (the title slide). Frame 0 was
-/// refused and the title slide's line landed on FRAME 1, so every picture of the recording was described one place
-/// off and the thumbnail asked for by its picture was taken from the wrong second.
+/// Frames counted from 1 as the request numbers them: an answer naming frame 0 and none past `count - 1` counted
+/// from zero, so its `record_event`s move up by one. Per answer, never across answers.
 pub fn counted_from_one(
     calls: Vec<(String, serde_json::Value)>,
     count: usize,
@@ -431,8 +375,7 @@ pub fn counted_from_one(
     let from_zero = calls
         .iter()
         .any(|(name, args)| name == "record_event" && frame_of(args) == Some(0));
-    // Counting from zero names 0..count-1 and nothing else; an answer that also names a frame by its stamped
-    // second, or the last frame by its own number, did not count that way.
+    // An answer that also names a frame by its stamped second, or the last frame by its number, did not count from 0.
     let all_from_zero = calls
         .iter()
         .filter(|(name, _)| name == "record_event")
@@ -453,7 +396,6 @@ pub fn counted_from_one(
         .collect()
 }
 
-/// S5: apply one tool call to the batch.
 pub fn apply_tool(batch: &mut Batch, name: &str, args: &serde_json::Value) -> String {
     match name {
         "record_event" => {
@@ -486,10 +428,6 @@ pub fn apply_tool(batch: &mut Batch, name: &str, args: &serde_json::Value) -> St
     }
 }
 
-// ---- S6: writing the log ---------------------------------------------------
-
-/// S6: the rows to append for one chunk — one per frame, in frame order, each an §6 events row
-/// ([`crate::textfmt::event_row`], times with two decimals).
 pub fn events_rows(
     frames: &[f64],
     events: &[Event],
@@ -514,12 +452,10 @@ pub fn events_rows(
     rows
 }
 
-/// S6: the whole contents of `state.txt` after a chunk.
 pub fn state_line(state: Option<&str>) -> String {
     state.unwrap_or("").to_string()
 }
 
-/// S6: append this chunk's rows and rewrite `state.txt`.
 pub fn write_chunk(
     tree: &Tree,
     lane: &str,
@@ -529,15 +465,14 @@ pub fn write_chunk(
     std::fs::create_dir_all(tree.describe_dir(lane))
         .map_err(|err| format!("{}: {err}", tree.describe_dir(lane).display()))?;
     if !rows.is_empty() {
-        // The chunk's rows take the seconds they cover: rows an earlier run logged there (under another scene pick, so
-        // under other chunk starts) are replaced, not kept beside them. The file is written whole, in time order,
-        // through a `.part` (first rewrite: appended, so a changed scene pick left two EVENT rows for every second).
+        // The chunk's rows replace any an earlier run logged over the same seconds (under another scene pick); the file
+        // is written whole, in time order, through a `.part`.
         let at_of = |row: &str| {
             row.split('\t')
                 .next()
                 .and_then(|at| at.trim().parse::<f64>().ok())
         };
-        // The seconds the chunk covers: from its first row's start to its last row's end (the start where a row names no end).
+        // First row's start to last row's end (the start where a row names no end).
         let end_of = |row: &str| {
             row.split('\t')
                 .nth(1)
@@ -576,11 +511,6 @@ pub fn write_chunk(
         .map_err(|err| format!("state.txt: {err}"))
 }
 
-// ---- S7: what gets said ----------------------------------------------------
-
-// ---- the chunk plan --------------------------------------------------------
-
-/// The start index of each chunk: `per_req` frames at a time, the last one allowed to be short.
 pub fn chunk_plan(frames: &[f64], per_req: usize) -> Vec<usize> {
     if per_req == 0 {
         return Vec::new();
@@ -588,8 +518,6 @@ pub fn chunk_plan(frames: &[f64], per_req: usize) -> Vec<usize> {
     (0..frames.len()).step_by(per_req).collect()
 }
 
-/// Whether a frame opens a scene: it is the first frame of the take, or a change falls between it
-/// and the frame before.
 pub fn is_new_scene(at: f64, previous: Option<f64>, changes: &[f64]) -> bool {
     match previous {
         None => true,
@@ -599,7 +527,6 @@ pub fn is_new_scene(at: f64, previous: Option<f64>, changes: &[f64]) -> bool {
     }
 }
 
-/// The stage's opening summary for one footage source: what goes, and therefore what it costs.
 pub fn pick_log(base: &str, frames: &[f64]) -> String {
     format!(
         ">>> [{base}] describe: {} frames -> {} requests",
@@ -608,7 +535,7 @@ pub fn pick_log(base: &str, frames: &[f64]) -> String {
     )
 }
 
-/// [`stage_log`] with the stretching heartbeat: `beat` is the first wait and the longest ([`pick_frames_backed`]).
+/// `beat` is the first wait and the longest ([`pick_frames_backed`]).
 pub fn stage_log_backed(
     base: &str,
     frames_on_disk: &[f64],
@@ -619,7 +546,6 @@ pub fn stage_log_backed(
 ) -> Vec<String> {
     let (freq, longest) = beat;
     let grid = GRID;
-    // S0: an every-frame extraction stops here.
     if is_every_frame(frames_on_disk, grid) {
         return vec![every_frame_refusal(base)];
     }
@@ -631,8 +557,7 @@ pub fn stage_log_backed(
         return vec![format!(">>> [{base}] {refusal}")];
     }
     let mut lines = Vec::new();
-    // S1: which recordings are heard alongside this video, and from what offset — said before the
-    // count, because the words are what the descriptions will be built from.
+    // Said before the count: the words are what the descriptions are built from.
     for (audio, offset) in alongside {
         lines.push(hearing_log(base, audio, *offset));
     }
@@ -640,8 +565,6 @@ pub fn stage_log_backed(
     lines
 }
 
-/// The frames that go to the model for one footage source, read off disk: S0's pick over the frames F1.6
-/// extracted and the scene changes the text gate (else the pixel pass) logged, in stamp order.
 pub fn picked_for(tree: &Tree, lane: &str, frames_on_disk: &[f64]) -> Vec<f64> {
     let changes = read_changes(tree, lane);
     let duration = frames_on_disk.last().copied().unwrap_or(0.0) + GRID;
@@ -654,8 +577,7 @@ pub fn picked_for(tree: &Tree, lane: &str, frames_on_disk: &[f64]) -> Vec<f64> {
     ))
 }
 
-/// The longest wait between two frames of one scene: the back-off's ([`crate::text_gate::UNSEEN_S`]) where the text
-/// gate vouches for the scenes, the plain heartbeat where only the pixel pass did.
+/// The back-off's ([`crate::text_gate::UNSEEN_S`]) where the text gate vouches for the scenes, else the heartbeat.
 pub fn longest_heartbeat(tree: &Tree, lane: &str) -> f64 {
     if crate::text_gate::changes_for_describe(tree, lane).is_some() {
         crate::text_gate::UNSEEN_S
@@ -664,7 +586,7 @@ pub fn longest_heartbeat(tree: &Tree, lane: &str) -> f64 {
     }
 }
 
-/// The pixel pass's scene changes with their scores (`time\tscore`); a row without a score scores 0.
+/// `time\tscore` rows; a row without a score scores 0.
 pub fn read_pixel_changes_scored(tree: &Tree, lane: &str) -> Vec<(f64, f64)> {
     let Ok(text) = std::fs::read_to_string(tree.scenes_tsv(lane)) else {
         return Vec::new();
@@ -681,8 +603,6 @@ pub fn read_pixel_changes_scored(tree: &Tree, lane: &str) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// How many requests describing one footage source takes, read off disk: its chunks, four picked frames a
-/// request.
 pub fn planned_requests(tree: &Tree, lane: &str) -> usize {
     let frames = frames_on_disk(&tree.frames_dir(lane));
     if frames.is_empty() || is_every_frame(&frames, GRID) {
@@ -691,8 +611,6 @@ pub fn planned_requests(tree: &Tree, lane: &str) -> usize {
     chunk_plan(&picked_for(tree, lane, &frames), FRAMES_PER_REQ).len()
 }
 
-/// The stage's entry point for one footage source, read off disk: what ▶ prints before any request
-/// is made.
 pub fn stage_log_for(tree: &Tree, lane: &str, alongside: &[(String, f64)]) -> Vec<String> {
     let frames = frames_on_disk(&tree.frames_dir(lane));
     let changes = read_changes(tree, lane);
@@ -707,9 +625,7 @@ pub fn stage_log_for(tree: &Tree, lane: &str, alongside: &[(String, f64)]) -> Ve
     )
 }
 
-/// S1 at ▶ for every footage source at once: a refusal stays on its own line, and the plans are summed into
-/// one (a line a recording was 95 lines at the press of a resumed 11-scaling, 2026-11-20). A project with one
-/// planned source keeps that source's own line.
+/// S1 at ▶ for every source: refusals keep their own lines, the plans sum into one (one source keeps its own).
 pub fn plan_lines(tree: &Tree, lanes: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
     let mut plans: Vec<(String, usize)> = Vec::new();
@@ -744,14 +660,12 @@ fn base_of_lane(lane: &str) -> &str {
     lane
 }
 
-/// This source's scene changes as F1.7 describes by: the text gate's (`textscenes.tsv`, F1.6 S6) when it ran and
-/// is no older than the pixel pass, else the pixel pass's own ([`read_pixel_changes`]).
+/// The text gate's (`textscenes.tsv`, F1.6 S6) when it ran and is no older than the pixel pass's, else the pixel's.
 pub fn read_changes(tree: &Tree, lane: &str) -> Vec<f64> {
     crate::text_gate::changes_for_describe(tree, lane)
         .unwrap_or_else(|| read_pixel_changes(tree, lane))
 }
 
-/// The pixel pass's scene changes out of `scenes.tsv` (`time\tscore`, one row per change).
 pub fn read_pixel_changes(tree: &Tree, lane: &str) -> Vec<f64> {
     let Ok(text) = std::fs::read_to_string(tree.scenes_tsv(lane)) else {
         return Vec::new();
@@ -761,17 +675,14 @@ pub fn read_pixel_changes(tree: &Tree, lane: &str) -> Vec<f64> {
         .collect()
 }
 
-/// The grid this stage assumes when none is given: the extraction grid, which is the finer of the two.
 pub const GRID: f64 = EXTRACTION_GRID;
 
-/// Read the frames this source has, as offsets into the take, from the names F1.6 wrote.
+/// Offsets into the take, read from the names F1.6 wrote.
 pub fn frames_on_disk(dir: &Path) -> Vec<f64> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
-    // The seconds are read out of the file names with `clock::read_frame`, the inverse of the
-    // `frame_name` F1.6 wrote them with — parsing the fields rather than a slice of the tail, so a
-    // name that is not the fixed shape reports nothing instead of reporting nonsense.
+    // Parsed with `clock::read_frame` (the inverse of `frame_name`), so a name of another shape reports nothing.
     let mut out: Vec<f64> = entries
         .filter_map(|entry| entry.ok())
         .filter_map(|entry| {
@@ -780,9 +691,7 @@ pub fn frames_on_disk(dir: &Path) -> Vec<f64> {
             crate::clock::read_frame(stem)
         })
         .collect();
-    // Rebased on the earliest picture that IS on disk: the grid is named from the recording's own
-    // clock, but every rule here works in seconds-from-the-start of the take, which is what the
-    // request's `t=` line and the `[+N.Ns]` stamps count from.
+    // Rebased on the earliest picture on disk: these rules, `t=` and `[+N.Ns]` count from the take's start.
     out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let Some(&first) = out.first() else {
         return Vec::new();

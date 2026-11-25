@@ -7,16 +7,15 @@ use crate::ui::produce_page_state::{ProducePage, PAGE};
 use adw::prelude::*;
 use gtk4 as gtk;
 
-/// Attach every handler, from `build_window` after `set_content`. `build()` runs once per window and each publishes
-/// ITS OWN root, so calling this again for a second window is safe.
+/// From `build_window` after `set_content`; safe for a second window, as each `build()` publishes its own root.
 pub fn wire(window: &adw::ApplicationWindow) {
-    // The page is the opened project's, loaded whole: the state is one per process, so a later project kept the first one's.
+    // The opened project's page, loaded whole: the state is one per process.
     if let Ok(tree) = crate::layout::Tree::new(crate::startup::open_dir()) {
         set_state(load_page(&tree));
     }
-    // A profile edited while this project was closed still sets its encoder rows, which are greyed here as the profile's.
+    // A profile edited while this project was closed still sets (and greys) its encoder rows.
     crate::ui::profile_form::follow_profile_produce();
-    // Hold the WINDOW: the slot row looks up its per-slot buttons by name from the window root.
+    // The slot row looks up its per-slot buttons by name from the window root.
     PAGE.with(|ProducePage { root: held, .. }| *held.borrow_mut() = Some(window.clone().upcast()));
     let win = window.clone();
     for name in [
@@ -34,7 +33,7 @@ pub fn wire(window: &adw::ApplicationWindow) {
                 "add-image-button" => {
                     crate::ui::produce_choosers::open_image_chooser(&w, None);
                 }
-                // The five presses that call a model, sd.cpp or ffmpeg walk on a worker (§03-shell §1): the button greys until the sentence lands.
+                // Presses that call a model, sd.cpp or ffmpeg walk on a worker (§03-shell §1); the button greys.
                 "title-suggest" => {
                     crate::ui::produce_press_wiring::reword_from_button(&w);
                 }
@@ -77,8 +76,7 @@ pub fn wire(window: &adw::ApplicationWindow) {
     refresh(&win);
 }
 
-/// Attach every settings control to `set_setting` / `set_toggle` (§1 items 11–14): bail when the guard says the
-/// emission is our own repaint, read the widget, hand it to the seam that owns the rule.
+/// §1 items 11–14: skipped when the guard says the emission is our own repaint.
 pub(crate) fn wire_settings(window: &adw::ApplicationWindow) {
     for row in [
         "Container",
@@ -173,7 +171,7 @@ pub(crate) fn wire_settings(window: &adw::ApplicationWindow) {
     );
 }
 
-/// The row's widget name, the page's ONE spelling: "Quality (CRF)" → `setting-quality--crf`.
+/// "Quality (CRF)" → `setting-quality--crf`.
 pub fn row_widget(row: &str) -> String {
     format!(
         "setting-{}",

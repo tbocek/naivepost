@@ -1,7 +1,4 @@
-//! The data Prepare writes (spec/04-prepare.md §3 → spec/01-project-and-files.md §1): the `prepare/`
-//! tree and the one file that records what was read, `inputs/meta.env`.
-//!
-//! [`crate::layout`] spells every path in §1's block; this adds what a path cannot say: which recording a run chose, and the whole set of files as data a test can walk.
+//! The data Prepare writes (04-prepare §3 → 01-project-and-files §1): the `prepare/` tree and `inputs/meta.env`.
 
 use std::path::Path;
 
@@ -12,11 +9,10 @@ use crate::project::Project;
 use crate::requests;
 use crate::sources;
 
-/// `SCALE`, as this rewrite spells it: §1 lists `INTERVAL, SCALE always`, but §7 makes `frame_scale` prototype-only (frames keep the video's own size, [F1.7](spec) scales on the way to the model),
-/// so the file says `native` rather than dropping the key, which would break the scripts §1 writes it for.
+/// `SCALE`: frames keep the video's own size (§7), so the key says `native` rather than going missing (§1).
 pub const SCALES: &str = "native";
 
-/// A number the way §1's file wants it: `1`, not `1.0` (readers of a `.env` would otherwise trim the tail).
+/// `1`, not `1.0`, as §1's `.env` readers want it.
 fn number(value: f64) -> String {
     let text = value.to_string();
     match text.strip_suffix(".0") {
@@ -25,12 +21,7 @@ fn number(value: f64) -> String {
     }
 }
 
-/// S2: the pairs `meta.env` holds — §1's own conditionals, in its own order.
-///
-/// `INTERVAL` and `SCALE` are always there (`INTERVAL` is the extraction grid the frames sit on); the video pair only with footage, the audio pair only when narrator 1 resolves.
-/// *The* footage row is the first with 🎥 ticked whose file is a video (the row the rest of Prepare treats as primary); slot 1's holder is the narrator's microphone ([`sources::narrator_of`]).
-///
-/// Paths go through [`layout::write_path`] (§1's one path rule: `project:` inside the project, root-relative under the application root, absolute otherwise).
+/// S2: the pairs of `meta.env`, §1's conditionals in §1's order; paths go through [`layout::write_path`].
 pub fn meta(project: &Project, root: &Path, tree_dir: &Path) -> Vec<(String, String)> {
     let mut pairs = vec![
         (
@@ -62,15 +53,12 @@ pub fn meta(project: &Project, root: &Path, tree_dir: &Path) -> Vec<(String, Str
     pairs
 }
 
-/// S2: write `inputs/meta.env`. Its existence is §1's "the sources were read" marker, so a rewrite replaces the file.
+/// S2: §1's "the sources were read" marker; a rewrite replaces the file.
 pub fn write_meta(tree: &Tree, project: &Project, root: &Path) -> Result<(), String> {
     requests::write_meta(tree, &meta(project, root, tree.dir()))
 }
 
-/// §3 (▶ Prepare): stamp `inputs/meta.env` at the start of a run, before any stage reads a source.
-///
-/// §1 treats this file as the sources-were-read marker. The spec gives no failure rule for a marker, so by Failure-is-specific a `meta.env` that will not write does NOT refuse the press:
-/// the sentence comes back for the log. `Ok(None)` is success: S4's own lines already report the inputs.
+/// §3: stamped before any stage reads a source; a failed write returns its sentence for the log, not a refusal.
 pub fn stamp_meta(tree: &Tree, project: &Project) -> Option<String> {
     write_meta(tree, project, &crate::startup::open_dir())
         .err()

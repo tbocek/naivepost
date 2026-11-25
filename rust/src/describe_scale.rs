@@ -1,9 +1,5 @@
-//! Describe's S1 media leg: the scaled copies the vision request sends, made by ffmpeg for real.
-//!
-//! [`crate::describe`] holds the F1.7 rules and spawns nothing; this runs them, as [`crate::frames_run`] does
-//! for `frames::extract_plan`: one ffmpeg per frame needing a copy, on every core, written into `.llmframes/` and checked
-//! for the file before the pass claims the frame exists. Stored frames stay at the video's size; only the
-//! copies sent are 896 wide (a 71-minute take: ~0.9 GB sent instead of 2.7 GB, §F1.1 S1).
+//! F1.7 S1's media leg: the 896-wide copies the vision request sends, one ffmpeg per frame on every core, into
+//! `.llmframes/`; stored frames stay at the video's size.
 
 use std::path::Path;
 
@@ -11,8 +7,7 @@ use crate::layout::Tree;
 use crate::settings;
 use crate::{clock, describe, frames, separate_media, subprocess};
 
-/// Which of these frames have no scaled copy yet, the pure half of [`ensure`]. Resume is the copy's own
-/// existence ("scaled ONCE", §F1.7 S1), so a half-written run costs only the frames it had not reached.
+/// Resume is the copy's own existence ("scaled once", §F1.7 S1).
 pub fn missing(dir: &Path, base: f64, frames: &[f64]) -> Vec<f64> {
     frames
         .iter()
@@ -21,8 +16,7 @@ pub fn missing(dir: &Path, base: f64, frames: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-/// The instant the stored folder's first picture names: what a picked second (counted from that picture,
-/// `describe::frames_on_disk`) is added to for a scaled copy's name. 0 for a folder with nothing readable.
+/// The instant the stored folder's first picture names (picked seconds count from it); 0 for nothing readable.
 pub fn name_base(tree: &Tree, lane: &str) -> f64 {
     earliest_name(&tree.frames_dir(lane))
         .and_then(|name| {
@@ -31,15 +25,8 @@ pub fn name_base(tree: &Tree, lane: &str) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// Scale every frame that still needs it into `.llmframes/` and say how many were made.
-///
-/// `start` is this source's first second on the session clock (as F1.6 gave `frames::extract_plan`): stored
-/// files are named on the FILE's clock (`frame_name(start + at)`), while `describe` works in seconds from the
-/// start of the take. The offset finds the input file and is NOT used to name the copy: `read_images` looks it
-/// up as `describe::scaled_name(at)` at the rebased second, and both halves must agree.
-///
-/// A command that exits 0 having written nothing is an error naming the file (as `frames_run::extract_chunk`),
-/// or it would surface three chunks later as "no scaled frame to describe".
+/// `start` is the source's first session second: stored files are named on the file's clock, but the copy is
+/// named at the rebased second `read_images` looks up. A command that exits 0 having written nothing is an error.
 pub fn ensure(
     tree: &Tree,
     conf: &settings::Conf,
@@ -57,14 +44,11 @@ pub fn ensure(
     std::fs::create_dir_all(&out_dir).map_err(|why| format!("{}: {why}", out_dir.display()))?;
     let ffmpeg = separate_media::program(&conf.ffmpeg);
     let stored = tree.frames_dir(lane);
-    // Undo the rebasing `describe::frames_on_disk` does: its seconds are measured from the earliest picture,
-    // while files carry their own clock names. A scene may plant frames at any instant, so the offset is read
-    // off the folder; otherwise ffmpeg is asked for a file whose name was never written.
+    // Undo `describe::frames_on_disk`'s rebasing: files carry their own clock names, read off the folder.
     let zero = earliest_name(&stored)
         .and_then(|name| stored_seconds(&name.to_string_lossy(), start))
         .unwrap_or(0.0);
-    // One ffmpeg (and one probe) per frame is two short processes; a recording's grid is thousands of them, so
-    // they go out on every core, each worker a contiguous run of the frames. Lines are said in frame order after
+    // Thousands of short processes, so every core, each worker a contiguous run; lines are said in frame order after
     // the join, and the failure reported is the earliest frame's.
     let cpus = std::thread::available_parallelism()
         .map(|n| n.get())
@@ -121,7 +105,6 @@ pub fn ensure(
     }
 }
 
-/// One frame's scaled copy, its lines collected for the caller to say in order.
 fn scale_one(
     ffmpeg: &str,
     configured: &str,
@@ -137,11 +120,8 @@ fn scale_one(
             input.display()
         ));
     }
-    // The scale filter is an OUTPUT option: ffmpeg applies options to the file named AFTER them, so a `-vf`
-    // before the `-i` becomes an input option, scales nothing, and ffmpeg COPIES the JPEG (exit 0, native
-    // width). That silent no-op is why the width written is READ BACK below instead of trusted.
-    // `-update 1` lets one still image be written under a plain literal name, which must be the frame's own
-    // clock name because `missing`, `read_images` and S2's resume rule resolve `describe::scaled_name`.
+    // `-vf` is an output option: before `-i` it scales nothing and ffmpeg copies the JPEG (exit 0), so the width is
+    // read back below. `-update 1` writes one still under the frame's own clock name.
     let mut plan: Vec<String> = vec![
         "-y".to_string(),
         "-an".to_string(),
@@ -156,9 +136,7 @@ fn scale_one(
     plan.push(out.display().to_string());
     let owned: Vec<&str> = plan.iter().map(String::as_str).collect();
     subprocess::run(ffmpeg, &owned, |line| lines.push(line.to_string()))?;
-    // The width is read back rather than trusted, but a probe that cannot answer (no ffprobe beside the
-    // configured ffmpeg, or a stub) is not a failed scale: the copy exists and ffmpeg exited 0. Only a
-    // number that DISAGREES is an error.
+    // A probe that cannot answer (no ffprobe, a stub) is not a failed scale; only a width that disagrees is.
     if let Some(made) = image_width(out, configured) {
         if made != describe::FRAME_WIDTH {
             return Err(format!(
@@ -169,7 +147,6 @@ fn scale_one(
             ));
         }
     } else {
-        // The probe could not answer: say so once instead of failing (absence is `checks.rs`'s diagnosis).
         lines.push(format!(
             "    {} scaled without a measurable width: no ffprobe at {}",
             out.display(),
@@ -179,16 +156,12 @@ fn scale_one(
     Ok(())
 }
 
-/// Which probe answers the scaling leg: ffprobe beside the configured ffmpeg ([`crate::services::ffprobe_for`]),
-/// so a made file is probed by the install that made it. An empty box means the plain name off PATH.
+/// Beside the configured ffmpeg ([`crate::services::ffprobe_for`]); an empty box means the plain name off PATH.
 fn ffprobe_for(configured: &str) -> String {
     crate::services::ffprobe_for(&crate::separate_media::program(configured), "ffprobe")
 }
 
-/// The width of a picture on disk, read with ffprobe, or `None` when nothing readable is there. A test that
-/// only checked the file exists could not tell a scaled copy from a byte-for-byte copy.
-///
-/// A probe that cannot be asked is also `None`, and `ensure` keeps the proof it had (the copy exists).
+/// `None` when nothing readable is there or the probe cannot be asked.
 pub fn image_width(path: &Path, configured_ffmpeg: &str) -> Option<u32> {
     let probe = std::process::Command::new(ffprobe_for(configured_ffmpeg))
         .args([
@@ -197,7 +170,7 @@ pub fn image_width(path: &Path, configured_ffmpeg: &str) -> Option<u32> {
             "-select_streams",
             "v:0",
             "-show_entries",
-            // ONE field: a width is all this leg enforces, and `width,height` would make a stub ffprobe invent a height.
+            // One field: `width,height` would make a stub ffprobe invent a height.
             "stream=width",
             "-of",
             "csv=p=0",
@@ -208,13 +181,11 @@ pub fn image_width(path: &Path, configured_ffmpeg: &str) -> Option<u32> {
     if !probe.status.success() {
         return None;
     }
-    // Trimmed before parsing: ffprobe answers `896` plus a newline, which read as "the filter did not reach the picture".
     String::from_utf8_lossy(&probe.stdout).trim().parse().ok()
 }
 
-/// The offset a source's stored frames are named at: its first second on the session clock, computed over
-/// the WHOLE session because leaving one file out slides every other (`fix_transcripts::placement`). An
-/// unreadable project sits at the session's start, where an unstamped file sits anyway (§8).
+/// Over the whole session, since leaving one file out slides every other (`fix_transcripts::placement`); an
+/// unreadable project sits at the session's start.
 pub fn clock_start(project: Option<&crate::project::Project>, index: usize) -> f64 {
     let Some(project) = project else {
         return 0.0;
@@ -230,8 +201,6 @@ pub fn clock_start(project: Option<&crate::project::Project>, index: usize) -> f
         .unwrap_or(0.0)
 }
 
-/// [`clock_start`] of the row filed under `lane`, by the name every stage files it under; the session's start for a
-/// lane no row names.
 pub fn lane_clock(project: Option<&crate::project::Project>, lane: &str) -> f64 {
     let index = project.and_then(|project| {
         project
@@ -242,8 +211,7 @@ pub fn lane_clock(project: Option<&crate::project::Project>, lane: &str) -> f64 
     index.map_or(0.0, |index| clock_start(project, index))
 }
 
-/// The recordings heard alongside this video, each with the offset its words are placed at (§F1.7 S1 wants
-/// the sentence before the count). "Alongside" is every non-footage row of the session (§4).
+/// Every non-footage row of the session (§4), each with the offset its words are placed at.
 pub fn alongside(project: Option<&crate::project::Project>, index: usize) -> Vec<(String, f64)> {
     let Some(project) = project else {
         return Vec::new();
@@ -272,7 +240,7 @@ pub fn alongside(project: Option<&crate::project::Project>, index: usize) -> Vec
         .collect()
 }
 
-/// The earliest frame name in a folder: the instant `describe::frames_on_disk` calls second nought.
+/// The instant `describe::frames_on_disk` calls second nought.
 pub fn earliest_name(dir: &Path) -> Option<std::ffi::OsString> {
     let mut names: Vec<std::ffi::OsString> = std::fs::read_dir(dir)
         .ok()?
@@ -284,8 +252,7 @@ pub fn earliest_name(dir: &Path) -> Option<std::ffi::OsString> {
     names.into_iter().next()
 }
 
-/// The instant a stored frame's name claims, in seconds from the start of the take: `frame_name`'s inverse
-/// minus this source's clock offset, to say which file on disk a picked second is.
+/// `frame_name`'s inverse minus this source's clock offset: seconds from the take's start.
 pub fn stored_seconds(name: &str, start: f64) -> Option<f64> {
     clock::read_frame(name.strip_suffix(".jpg").unwrap_or(name)).map(|at| at - start)
 }

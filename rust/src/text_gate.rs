@@ -4,29 +4,23 @@ use std::path::PathBuf;
 
 use crate::layout::Tree;
 
-/// The step and prompt key ([`crate::prompts::KEYS`]).
 pub const STEP: &str = "textgate";
-/// The walk's program word for a gate row ([`crate::run_stages`]).
 pub const TEXT_GATE_TASK: &str = "naivepost:textgate";
-/// Longest stretch of a scene left unjudged: probes are at most this far apart.
+/// Probes are at most this far apart.
 pub const PROBE_GAP_S: f64 = 20.0;
 /// A CHANGED pair is halved until it is this short; the change is placed at its later frame.
 pub const MIN_SPAN_S: f64 = 1.0;
 /// Changes no further apart than this are one run (a scroll), kept as the run's last point.
 pub const RUN_MERGE_S: f64 = 1.0;
-/// With the gate's changes, F1.7 sends one frame per change and one every this many seconds between.
+/// F1.7 sends one frame per change and one every this many seconds between.
 pub const HEARTBEAT_S: f64 = 20.0;
-/// The longest a change may go unseen (the one knob of the back-off): while the answers are SAME the gate looks
-/// less often, the wait doubling from [`PROBE_GAP_S`] up to this, and the first CHANGED puts it back. F1.7's
-/// heartbeat stretches inside a scene the same way. Set to [`PROBE_GAP_S`] there is no back-off.
+/// Longest a change may go unseen: the wait doubles from [`PROBE_GAP_S`] while SAME; a CHANGED resets it.
 pub const UNSEEN_S: f64 = 160.0;
 /// The pixel pass's changes are each judged until this many in a row were SAME; from then on one per wait.
 pub const SAME_RUN: usize = 3;
-/// The gate gives up after this many failed calls in a row (the server is not there, or no longer): the scenes stay
-/// the pixel pass's rather than every judge being asked into a dead socket.
+/// Failed calls in a row before giving up: the scenes stay the pixel pass's.
 const GIVE_UP_AFTER: usize = 3;
 
-/// Who found a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Found {
     Pixel,
@@ -42,37 +36,28 @@ impl Found {
     }
 }
 
-/// What the gate came to for one recording.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Gate {
-    /// The scene changes, in seconds into the file, oldest first, each with who found it.
     pub changes: Vec<(f64, Found)>,
-    /// Judge calls asked (cached answers included).
     pub calls: usize,
-    /// Pixel-pass changes the gate confirmed and dropped.
     pub kept: usize,
     pub dropped: usize,
-    /// Pixel-pass changes not judged: they fell inside a wait of the back-off, and a stronger one beside them was SAME.
+    /// Not judged: inside a back-off wait, beside a stronger one judged SAME.
     pub skipped: usize,
-    /// Judges that failed, each its own sentence; a failed judge keeps a pixel change and finds nothing.
+    /// A failed judge keeps a pixel change and finds nothing.
     pub failures: Vec<String>,
 }
 
-/// How far the gate has got through one recording, said after every judge: the bar moves inside the stage and
-/// the status line says where, instead of standing on the recording's name for the minutes its judges take.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Reached {
     /// 1 while the pixel pass's changes are judged, 2 while the scenes are probed and halved.
     pub pass: u8,
-    /// Seconds into the recording of the last frame judged.
     pub at: f64,
     pub duration: f64,
-    /// Judges asked so far.
     pub judges: usize,
 }
 
 impl Reached {
-    /// The share of this recording's gate done: each pass sweeps the recording once, and they share it evenly.
     pub fn fraction(&self) -> f64 {
         let swept = if self.duration > 0.0 {
             (self.at / self.duration).clamp(0.0, 1.0)
@@ -82,7 +67,6 @@ impl Reached {
         ((f64::from(self.pass.clamp(1, 2)) - 1.0 + swept) / 2.0).clamp(0.0, 1.0)
     }
 
-    /// "pass 2 of 2, 12:30 of 45:00, 87 judge(s)".
     pub fn words(&self) -> String {
         let clock = |s: f64| {
             let s = s.max(0.0).round() as u64;
@@ -115,10 +99,8 @@ fn longer(wait: f64, longest: f64) -> f64 {
     }
 }
 
-/// The gate over one recording, with the back-off: `rough` carries each pixel-pass change with its score, `duration`
-/// is the file's length as F1.7 reads it (last frame plus one grid step), `grid` the extraction grid, `longest` the
-/// longest a change may go unseen ([`UNSEEN_S`]; [`PROBE_GAP_S`] or less means every change is judged and every 20 s
-/// probed); `judge(a, b)` answers whether the text changed between the frames at `a` and `b`.
+/// `rough`: pixel-pass changes with scores; `duration`: F1.7's length (last frame plus one grid step);
+/// `longest`: [`UNSEEN_S`]; `judge(a, b)`: did the text change between the frames at `a` and `b`.
 pub fn run_backed(
     rough: &[(f64, f64)],
     duration: f64,
@@ -149,8 +131,7 @@ pub fn run_backed(
             }
         }
     };
-    // §09 §2 S8: given up after GIVE_UP_AFTER failed calls in a row, whether or not some answered before (first
-    // rewrite: only when every call had failed, so a server that died part-way was asked for every judge left).
+    // §09 §2 S8: give up after GIVE_UP_AFTER failures in a row, whether or not some answered before.
     let dead = |_gate: &Gate| in_a_row.get() >= GIVE_UP_AFTER;
 
     let mut starts = vec![0.0];
@@ -159,8 +140,7 @@ pub fn run_backed(
         .filter(|(at, _)| *at > 0.0 && *at < duration)
         .copied()
         .collect();
-    // Pass 1's back-off: after SAME_RUN changes in a row judged SAME, one change per wait is judged, the strongest
-    // of those inside it, and the others are skipped; a kept change puts the gate back to judging every one.
+    // Pass 1: after SAME_RUN SAMEs in a row, one change per wait is judged (the strongest); a kept one resets.
     let (mut same_run, mut wait, mut next) = (0usize, 0.0f64, 0usize);
     while next < candidates.len() {
         let group_end = if backs_off && wait > 0.0 {
@@ -216,8 +196,7 @@ pub fn run_backed(
             continue;
         }
         if backs_off {
-            // Pass 2's back-off: the next probe comes a wait after the last, the wait doubling while the pairs are
-            // SAME; a CHANGED pair is halved as ever and the wait starts again.
+            // Pass 2: the wait doubles while pairs are SAME; a CHANGED pair is halved and the wait starts again.
             let (mut a, mut gap) = (first, PROBE_GAP_S);
             while final_ - a > grid / 2.0 {
                 let mut b = snap_down(a + gap, grid);
@@ -300,13 +279,11 @@ fn halve(
     }
 }
 
-/// `textscenes.tsv`, beside the pixel pass's `scenes.tsv`.
 pub fn path(tree: &Tree, lane: &str) -> PathBuf {
     let scenes = tree.scenes_tsv(lane);
     scenes.with_file_name("textscenes.tsv")
 }
 
-/// Write what the gate found: one `seconds\tpixel|text` line per change, through the tree's writer.
 pub fn write(tree: &Tree, lane: &str, gate: &Gate) -> Result<(), String> {
     let body: String = gate
         .changes
@@ -320,9 +297,7 @@ pub fn write(tree: &Tree, lane: &str, gate: &Gate) -> Result<(), String> {
     tree.write_file(rel, body.as_bytes())
 }
 
-/// The scene changes F1.7 describes by, and the spacing between frames inside a scene: the gate's, with
-/// [`HEARTBEAT_S`], when `textscenes.tsv` exists and is no older than `scenes.tsv` (a re-extraction makes it
-/// stale); else `None`, and F1.7 keeps the pixel pass's changes and Freq.
+/// The gate's changes when `textscenes.tsv` is no older than `scenes.tsv`, else `None` (F1.7 keeps the pixel's).
 pub fn changes_for_describe(tree: &Tree, lane: &str) -> Option<Vec<f64>> {
     let gated = path(tree, lane);
     let modified = |file: &std::path::Path| std::fs::metadata(file).and_then(|m| m.modified()).ok();
@@ -341,7 +316,6 @@ pub fn changes_for_describe(tree: &Tree, lane: &str) -> Option<Vec<f64>> {
     )
 }
 
-/// The log line for one recording.
 pub fn done_log(lane: &str, gate: &Gate) -> String {
     let text = gate
         .changes
@@ -370,14 +344,12 @@ pub fn done_log(lane: &str, gate: &Gate) -> String {
     line
 }
 
-/// The gate's stage: one row per footage source, always (the decision model judges, else the main one).
+/// One row per footage source, always (the decision model judges, else the main one).
 pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
     let tasks = project
         .sources
         .iter()
-        // The row's place among ALL the project's rows, as the frames stage numbers it: the clock helpers
-        // (`describe_scale::clock_start`, `alongside`) read it so (first rewrite: counted among footage rows only, so a
-        // microphone listed before a camera put the camera on the microphone's clock).
+        // The row's place among all the project's rows, as the frames stage numbers it, for the clock helpers.
         .enumerate()
         // A clip from elsewhere is not the session's picture: it is not read or described.
         .filter(|(_, source)| source.footage && !source.clip)
@@ -402,7 +374,6 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
     }
 }
 
-/// One row of the walk: the gate over one footage source, its answer written to `textscenes.tsv`.
 pub fn run_task(
     task: &crate::run_stages::Task,
     log: &mut impl FnMut(&str),
@@ -425,7 +396,6 @@ pub fn run_task(
     Ok(())
 }
 
-/// The gate for one source, from a tree and settings the caller resolved (a test drives this directly).
 pub fn gate_source(
     tree: &Tree,
     paths: &crate::settings::Paths,
@@ -450,8 +420,7 @@ pub fn gate_source(
         ));
         return None;
     }
-    // The spacing of the frames this source HAS: the 250 ms grid, or one a second from an older extraction; the
-    // probes and the halving land only on pictures that exist.
+    // The grid this source has (250 ms, or 1 s from an older extraction), so probes land on real pictures.
     let grid = frames
         .windows(2)
         .map(|pair| pair[1] - pair[0])

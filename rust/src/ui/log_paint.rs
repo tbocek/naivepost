@@ -1,14 +1,11 @@
 //! §7's exchange lines as they reach the shell's log, and the log's own text view.
-//!
-//! Neither door belongs in `log_link` (which owns which line is clickable) nor `exchanges` (the page format, free of widgets): this is where a recorded line becomes something on screen.
 
 use adw::prelude::*;
 use gtk4 as gtk;
 
 use super::window;
 
-/// The log's text view, for a reader that has the window but not the expander. The expander's child is the log's OWN scroller (an uncapped text view as direct child reported the whole document as the window's minimum height;
-/// see `tests/suite/window_shrinks.rs`), so the walk goes expander → scroller → text view.
+/// Expander → scroller → text view: the expander's child is the log's own scroller.
 pub fn log_view(window: &adw::ApplicationWindow) -> Option<gtk::TextView> {
     let child = window::log_expander(window)?.child()?;
     if let Some(view) = child.downcast_ref::<gtk::TextView>() {
@@ -21,9 +18,8 @@ pub fn log_view(window: &adw::ApplicationWindow) -> Option<gtk::TextView> {
         .ok()
 }
 
-/// A §7 exchange line written into the shell's log: the door §7's recorder writes its per-call lines and once-per-run link through. The expander opens and the body is repainted through [`window::paint_progress`], so the link is clickable while the run is going.
-///
-/// With no window on this thread the line still goes to the sink and nothing is painted: recording never fails the thing that recorded.
+/// A §7 exchange line into the shell's log, repainted at once so the link is clickable during the run. With no
+/// window on this thread the line still goes to the sink: recording never fails the thing that recorded.
 pub fn note_exchange_line(line: &str) {
     window::log_line(line);
     let Some(window) = window::built_window() else {
@@ -51,10 +47,10 @@ pub fn note_exchange_line(line: &str) {
     );
 }
 
-/// How close to the end counts as "at the end": a line's worth, so a hand-scrolled bottom still follows.
+/// "At the end" within a line's worth, so a hand-scrolled bottom still follows.
 const AT_END_SLACK_PX: f64 = 24.0;
 
-/// TEMPORARY diagnosis: with `NAIVEPOST_TRACE_LOG=1` every move of the log's scroll position and follow decision goes to stderr as `[log-follow]`. Remove once the log's follow bug (it sometimes stops following on the user's machine, never on the test display) is fixed.
+/// Temporary diagnosis: `NAIVEPOST_TRACE_LOG=1` traces the log's scroll and follow decisions to stderr.
 fn trace(what: &str, adj: &gtk::Adjustment) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *ON.get_or_init(|| std::env::var_os("NAIVEPOST_TRACE_LOG").is_some()) {
@@ -72,20 +68,18 @@ fn trace(what: &str, adj: &gtk::Adjustment) {
     }
 }
 
-/// A log view and whether it is pinned to its end.
 type Pin = (
     glib::WeakRef<gtk::TextView>,
     std::rc::Rc<std::cell::Cell<bool>>,
 );
 
 thread_local! {
-    /// Each log view built on this thread, newest last.
     static PINS: std::cell::RefCell<Vec<Pin>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// §1: the log follows its newest line while the person is at its end. Installed once on the log's scroller: while pinned, every growth of the text (GTK measures wrapped lines late) puts the view back at the end;
-/// a wheel turn upwards unpins it, and each repaint pins it again only if the person is then at the end.
+/// §1: the log follows its newest line while the person is at its end: while pinned, each growth (GTK measures
+/// wrapped lines late) goes back to the end; a wheel turn up unpins, a repaint re-pins only at the end.
 pub(crate) fn follow_end(scroller: &gtk::ScrolledWindow, view: &gtk::TextView) {
     let pinned = std::rc::Rc::new(std::cell::Cell::new(true));
     {
@@ -134,7 +128,7 @@ fn pin_of(view: &gtk::TextView) -> Option<std::rc::Rc<std::cell::Cell<bool>>> {
     })
 }
 
-/// §1: opening the log shows its newest line. A collapsed log is not repainted while a run writes, so opening repaints it from `lines` and pins it to the end.
+/// §1: opening shows the newest line; a collapsed log is not repainted during a run, so this repaints it.
 pub(crate) fn open_at_end(view: &gtk::TextView, lines: &[String]) {
     if let Some(pin) = pin_of(view) {
         pin.set(true);
@@ -142,7 +136,6 @@ pub(crate) fn open_at_end(view: &gtk::TextView, lines: &[String]) {
     repaint_lines(view, lines);
 }
 
-/// Whether this view follows its newest line now (what a person scrolling the log would find).
 pub fn follows_end_for_test(view: &gtk::TextView) -> bool {
     pin_of(view).is_none_or(|pin| pin.get())
 }
@@ -153,14 +146,12 @@ fn at_end(view: &gtk::TextView) -> bool {
 }
 
 thread_local! {
-    /// What each log view shows: how many lines, and the last of them. A repaint whose lines continue exactly
-    /// that only appends.
+    /// Each log view's line count and last line: a repaint continuing exactly that only appends.
     static PAINTED: std::cell::RefCell<Vec<(glib::WeakRef<gtk::TextView>, usize, String)>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Where `lines` continues what `view` already shows: the index of the first new line, or `None` when the
-/// view shows something else (a cleared log, a new run) and has to be painted whole.
+/// The index of the first new line, or `None` when the view shows something else and is painted whole.
 fn painted_before(view: &gtk::TextView, lines: &[String]) -> Option<usize> {
     PAINTED.with(|slots| {
         slots.borrow().iter().find_map(|(held, count, last)| {
@@ -185,8 +176,7 @@ fn remember_painted(view: &gtk::TextView, lines: &[String]) {
     });
 }
 
-/// Replace the log's text with `lines`, keeping the person's place: pinned to the end when they were at it,
-/// where they were otherwise.
+/// Keeping the person's place: pinned to the end when they were at it, where they were otherwise.
 pub(crate) fn repaint_lines(view: &gtk::TextView, lines: &[String]) {
     let pin = pin_of(view);
     let following = pin.as_ref().is_some_and(|pin| pin.get()) || at_end(view);
@@ -206,7 +196,7 @@ pub(crate) fn repaint_lines(view: &gtk::TextView, lines: &[String]) {
         pin.set(following);
     }
     let buffer = view.buffer();
-    // Only new lines are added when the log is the one already on screen plus more: emptying and refilling at every repaint made the view jump back near the top after the follow had put it at the end.
+    // Only new lines are added: refilling at every repaint made the view jump near the top.
     match painted_before(view, lines) {
         Some(from) => super::log_link::paint_lines(&buffer, &lines[from..]),
         None => {
@@ -220,7 +210,7 @@ pub(crate) fn repaint_lines(view: &gtk::TextView, lines: &[String]) {
             adj.set_value((adj.upper() - adj.page_size()).max(0.0));
         }
     } else if let (Some(adj), Some(at)) = (view.vadjustment(), kept) {
-        // Put back once the new text is measured; an emptied-then-refilled view starts at the top.
+        // Put back once the new text is measured; a refilled view starts at the top.
         glib::idle_add_local_once(move || {
             adj.set_value(at.min((adj.upper() - adj.page_size()).max(0.0)));
         });

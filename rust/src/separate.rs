@@ -1,5 +1,5 @@
-//! Voice separation (spec/04-prepare.md F1.2): the 🗣 rows' wish, granted by ▶.
-//! The audio server splits a recording into the voice and the rest (they add back to the original); the row becomes two ordinary rows. This module only writes files and edits [`Project::sources`]; chunk boundaries, stem names and loudness arrive as arguments (spec/00-principles.md §5).
+//! Voice separation (spec/04-prepare.md F1.2): the audio server splits a 🗣 row into the voice and the rest (which
+//! add back to the original), and the row becomes two ordinary rows.
 
 use std::path::Path;
 
@@ -7,31 +7,28 @@ use crate::add_sources::is_video;
 use crate::layout::{self, Tree};
 use crate::project::{Project, Source};
 
-/// Audio per request (`P.machine.sepChunkMaxSeconds`): a whole session in one base64 reply would be hundreds of megabytes.
-// P.machine.sepChunkMaxSeconds
+/// A whole session in one base64 reply would be hundreds of megabytes. P.machine.sepChunkMaxSeconds
 pub const CHUNK_MAX_SECONDS: f64 = 300.0;
 
-/// S1: what goes up. The separation models are trained on 44.1 kHz stereo, not the ASR's 16 kHz mono.
+/// S1: the separation models are trained on 44.1 kHz stereo, not the ASR's 16 kHz mono.
 pub const SAMPLE_RATE: &str = "44100";
 pub const CHANNELS: &str = "2";
 
-/// How far either side of a nominal chunk edge the cut may move to find a silence; wider drifts past [`CHUNK_MAX_SECONDS`], narrower cuts mid-word.
+/// Wider drifts past [`CHUNK_MAX_SECONDS`]; narrower cuts mid-word.
 pub const SEEK_WINDOW: f64 = 20.0;
 
-/// S6: how far under the mix the rest must sit to be worth a note. §10 files this as `P.eng.sepLopsidedDB` (10) and `params::prepare()` rows it from this constant. The app marks the split and keeps both halves rather than dropping one.
+/// S6 (`P.eng.sepLopsidedDB`): how far under the mix the rest must sit to be worth a note; both halves are kept.
 pub const LOPSIDED_DB: f64 = 10.0;
 
-/// S3's mix of "everything that isn't the voice": `normalize=0` so the sum gives the recording back.
 pub fn amix(stems: usize) -> String {
     format!("amix=inputs={stems}:normalize=0")
 }
 
-/// S1/S2: the pieces one recording is sent up as, each ≤ [`CHUNK_MAX_SECONDS`], each cut moved to the nearest silence inside [`SEEK_WINDOW`]. Nominal edges are fixed, so no piece grows past the ceiling.
+/// S1/S2: each piece ≤ [`CHUNK_MAX_SECONDS`], each cut moved to the nearest silence inside [`SEEK_WINDOW`].
 pub fn chunk_plan(seconds: f64, silences: &[f64]) -> Vec<(f64, f64)> {
     if seconds <= CHUNK_MAX_SECONDS {
         return vec![(0.0, seconds)];
     }
-    // Nominal edges at the ceiling, then each moved to a silence (640 s is 300 + 300 + 40).
     let mut plan = Vec::new();
     let mut from = 0.0;
     while seconds - from > CHUNK_MAX_SECONDS {
@@ -60,7 +57,6 @@ fn nearest_silence(silences: &[f64], edge: f64) -> Option<f64> {
         .copied()
 }
 
-/// S1's decode: the source at [`SAMPLE_RATE`] Hz, [`CHANNELS`] channels, pcm; not the ASR's 16 kHz mono. Returns the ffmpeg arguments after the input; the caller prepends the output path (F0.5).
 pub fn decode_plan() -> Vec<String> {
     vec![
         "-vn".into(),
@@ -76,7 +72,7 @@ pub fn decode_plan() -> Vec<String> {
     ]
 }
 
-/// S3: which returned stem is the voice and which the rest. RoFormer gives `vocals` and `instrumental`; HTDemucs gives four, the rest being the other three mixed with [`amix`]. A model giving neither fails here, not at the render.
+/// S3: RoFormer gives `vocals` and `instrumental`; HTDemucs four, the rest mixed with [`amix`]; neither fails here.
 pub fn pick_stems(ids: &[String]) -> Result<(String, Vec<String>), String> {
     let is = |id: &str, want: &str| id.eq_ignore_ascii_case(want);
     let voice = ids
@@ -114,7 +110,6 @@ pub fn loudness_log(base: &str, mix: &str, voice: &str, rest: &str) -> String {
     format!(">>> [{base}] the mix averaged {mix}: the voice half {voice}, the rest {rest}")
 }
 
-/// S6's warning when the rest sits [`LOPSIDED_DB`] or more under the mix. An unmeasurable level says nothing.
 pub fn lopsided(mix: &str, rest: &str) -> Option<String> {
     let gap = mean_db(mix)? - mean_db(rest)?;
     if gap < LOPSIDED_DB {
@@ -127,7 +122,6 @@ pub fn lopsided(mix: &str, rest: &str) -> Option<String> {
     ))
 }
 
-/// The `volumedetect` mean out of a line like `-20.3 dB`; `None` when no number. Public because [`crate::separate_run`] parses through it.
 pub fn mean_db(level: &str) -> Option<f64> {
     let digits = level
         .split_whitespace()
@@ -149,7 +143,6 @@ pub struct Outcome {
     pub logs: Vec<String>,
 }
 
-/// S6/S7's ending once both halves are on disk: loudness report, "split into" line, and the row turned into two. `logs` is what the caller said getting here and comes back as the whole log for this row.
 pub fn finish(
     project: &mut Project,
     tree: &Tree,
@@ -191,7 +184,7 @@ pub fn finish(
     Outcome { logs }
 }
 
-/// "Both halves already there?" for the run path to ask before any work. A row that IS a half has no live scissors (`sources::separable`); splitting again would make `<base>.split-voice.split-voice.wav`. `Some` means nothing to do and no row split.
+/// A row that is a half has no live scissors: splitting again would make `<base>.split-voice.split-voice.wav`.
 pub fn already_split(project: &Project, tree: &Tree, index: usize) -> Option<Outcome> {
     let source = project.sources.get(index)?;
     let base = base_name(&source.path).to_string();
@@ -215,7 +208,7 @@ pub fn already_split(project: &Project, tree: &Tree, index: usize) -> Option<Out
     })
 }
 
-/// S7: the row becomes two: the rest where the file was, and the voice as a track of its own. The rest keeps 🎥 footage, both keep the row's voice, and both have their wish cleared so a second ▶ does not split a voice off a voice.
+/// S7: the rest keeps 🎥 footage, both keep the row's voice, and both lose the wish so ▶ does not split a voice again.
 pub fn split_rows(project: &mut Project, index: usize, rest: &str, voice: &str) {
     let held = project.sources.remove(index);
     let rest_row = Source {

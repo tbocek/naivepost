@@ -1,5 +1,5 @@
-//! §09 §4: a stage of independent LLM rows, run side by side up to the slots the server says it has. Each recording has its
-//! own frames, its own `textscenes.tsv` and its own `events.tsv` and `state.txt`; only the chunks inside one recording chain.
+//! §09 §4: a stage of independent LLM rows, run side by side up to the server's slots; only chunks inside one
+//! recording chain.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -9,10 +9,8 @@ use crate::run_stages::{Stage, Task, VISION_TASK};
 use crate::runqueue::Queue;
 use crate::services::{Kind, Server};
 
-/// How often the walk reads ⏸ and ⏹ while the rows work.
 const POLL: Duration = Duration::from_millis(100);
 
-/// What a stage of rows came to.
 pub enum Walked {
     Done { ran: usize },
     Stopped { ran: usize, left: usize },
@@ -25,9 +23,8 @@ enum Said {
     Within {
         row: usize,
         fraction: f64,
-        /// Requests answered or judges asked by this row so far.
         count: usize,
-        /// The requests this row plans; a judge row cannot know how many it will ask.
+        /// A judge row cannot know how many it will ask.
         planned: Option<usize>,
     },
     Finished {
@@ -42,7 +39,7 @@ fn independent(task: &Task) -> bool {
         || task.program == crate::run_stages::TEXT_TASK
 }
 
-/// Do two or more independent rows to run start at `index`? Asks no server, so the walk asks the slots at most once a stage.
+/// Asks no server, so the walk asks the slots at most once a stage.
 pub fn starts_run(stage: &Stage, index: usize) -> bool {
     run_end(stage, index) > index && run_end(stage, index) - index >= 2
 }
@@ -54,20 +51,18 @@ fn run_end(stage: &Stage, index: usize) -> usize {
         .map_or(stage.tasks.len(), |rows| index + rows)
 }
 
-/// The rows from `index` that run side by side and how many at once; `None` when the server says it has one slot or says nothing.
+/// `None` when the server says it has one slot or says nothing.
 pub fn at_once_for(stage: &Stage, index: usize) -> Option<(usize, std::ops::Range<usize>)> {
     let slots = llm_slots()?;
     (slots > 1).then(|| (slots as usize, index..run_end(stage, index)))
 }
 
-/// `/health`'s `slots`, within the gate's range.
 pub fn slots_in(health: &str) -> Option<u32> {
     let health: serde_json::Value = serde_json::from_str(health).ok()?;
     let slots = u32::try_from(health.get("slots")?.as_u64()?).ok()?;
     Some(crate::llm_liveness::clamped_slots(slots))
 }
 
-/// The LLM server's slots, asked of `/health`.
 pub fn llm_slots() -> Option<u32> {
     let paths = crate::settings::from_environment()?;
     let conf = crate::settings::read(&paths).ok()?;
@@ -97,7 +92,6 @@ pub fn llm_slots() -> Option<u32> {
     slots_in(&reply.ok()?.body)
 }
 
-/// One row on this worker's thread, with a page of its own (a page holds one open call).
 fn run_row(row: usize, task: &Task, tell: &mpsc::Sender<Said>) -> Result<(), String> {
     let _page = crate::exchange_leg::RowPage::open(&format!("r{}", row + 1));
     let mut log = |line: &str| {
@@ -134,8 +128,7 @@ fn run_row(row: usize, task: &Task, tell: &mpsc::Sender<Said>) -> Result<(), Str
     }
 }
 
-/// The stage's rows, `at_once` at a time. Workers only ask and tell; the bar, the log and ⏸ ⏹ stay on the walk's thread.
-/// ⏹ ends what is on the wire through the dial's own check, and no row starts after it or after a failure.
+/// Workers only ask and tell; the bar, the log and ⏸ ⏹ stay on the walk's thread. No row starts after ⏹ or a failure.
 #[allow(clippy::too_many_arguments)] // the walk's own state, passed through
 pub fn walk(
     stage: &Stage,
@@ -169,8 +162,7 @@ pub fn walk(
     let mut failure: Option<String> = None;
     let mut within = vec![0.0f64; stage.tasks.len()];
     let mut counts = vec![0usize; stage.tasks.len()];
-    // The stage's whole count, the row's own being a number nobody can read progress from: each row's plan, summed
-    // before the first one runs, and corrected by a row whose plan comes out different.
+    // Each row's plan summed before the first runs, corrected by a row whose plan comes out different.
     let mut planned: Vec<usize> = stage
         .tasks
         .iter()

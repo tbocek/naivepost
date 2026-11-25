@@ -8,27 +8,21 @@ use crate::timeline;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::{cut_folds, cut_tracks, cut_view, window as ui};
 
-/// The band's geometry and pointer maths for one press, in one place so the widget handler and a test
-/// answer with the same numbers.
+/// The band's geometry for one press, so the widget handler and a test answer with the same numbers.
 #[derive(Debug, Clone)]
 pub struct Geometry {
-    /// The band's pixels-per-second (`cut_view::strip_pps` on the placeholder strip, `cut_view::pps` on
-    /// the painted band — each surface is measured at the zoom it is actually drawn at).
+    /// Each surface is measured at the zoom it is drawn at (`cut_view::strip_pps` / `cut_view::pps`).
     pub pps: f64,
-    /// Scroll into the timeline, px (`cut_view::origin`).
+    /// Px into the timeline (`cut_view::origin`).
     pub origin: f64,
-    /// The press bands the painter's own row arithmetic produces (`cut_tracks::bands_for`).
+    /// From the painter's own row arithmetic (`cut_tracks::bands_for`).
     pub bands: crate::cut_select::SurfaceBands,
-    /// Rows the page draws, so `surface_at` knows where the last row ends.
     pub row_count: usize,
-    /// The tape as the painter lays it out (`cut_tracks::band_span`): the filmed runs at this zoom, folds and
-    /// the gaps between recordings taking no width.
+    /// The painter's layout (`cut_tracks::band_span`): folds and gaps between recordings take no width.
     pub span: timeline::Span,
 }
 
 impl Geometry {
-    /// The live page's geometry: the zoom and scroll the band paints with, the row count the cut says, and
-    /// the lane depth the lane paints with.
     pub fn of() -> Self {
         let cut_ = ui::newest_review_cut();
         let scene = cut_view::band_scene_for();
@@ -41,36 +35,30 @@ impl Geometry {
         }
     }
 
-    /// The session second a press x is at: the painter's own inverse (`cut_tracks::span_t_at`, the scroll
-    /// added back), never negative.
+    /// The painter's own inverse (`cut_tracks::span_t_at`, scroll added back), never negative.
     pub fn second_at(&self, x_px: f64) -> f64 {
         cut_tracks::span_t_at(&self.span, x_px + self.origin)
     }
 
-    /// A band's seconds as pixels inside the band, which is the space `part_at` measures grips in.
+    /// In the band's own pixels, where `part_at` measures grips.
     pub fn px_of(&self, seconds: f64) -> f64 {
         cut_tracks::span_x_of(&self.span, seconds) - self.origin
     }
 
-    /// Which ground a press y was drawn on.
     pub fn surface_at(&self, y_px: f64) -> Surface {
         cut_select::surface_at(y_px, &self.bands, self.row_count)
     }
 
-    /// Whether a y is on ground the band can name (a row, the ruler, a lane or the selection band) rather
-    /// than blank gutter outside the rows — S1's "the click lands on ground the band cannot name".
+    /// S1: a row, the ruler, a lane or the selection band — not the blank gutter outside the rows.
     pub fn names_ground(&self, y_px: f64) -> bool {
         if self.row_count == 0 || y_px < 0.0 {
             return false;
         }
-        // Named ground runs from the ruler at the top of the band through the last row's bottom; the
-        // selection band and the effects lane above the rows name ground too, and a y below the rows on a
-        // session that has lanes is a lane, which is named ground as well.
+        // Ruler through the last row; the selection band, the lanes above and any lanes below are named too.
         y_px <= self.bands.first_picture
             + self.row_count as f64 * (self.bands.row_height + self.bands.wave_height)
     }
 
-    /// S2: which part of the band already drawn this press lands on, with the reach the press's surface earns.
     pub fn part_of_on(&self, x_px: f64, band: &cut_select::Selection, surface: Surface) -> Part {
         cut_select::part_at_reach(
             x_px,
@@ -81,7 +69,6 @@ impl Geometry {
     }
 }
 
-/// What one press means, decided from the geometry and the band that was there.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Press {
     Draws { from: f64, surface: Surface },
@@ -89,15 +76,13 @@ pub enum Press {
     Click,
 }
 
-/// S1/S2: what the press at `(x_px, y_px)` means, given the band (if any) that was on screen when the hand
-/// went down.
 pub fn press_at(
     geo: &Geometry,
     x_px: f64,
     y_px: f64,
     held_band: Option<&cut_select::Selection>,
 ) -> Press {
-    // S1's one refusal: the effects lane never takes a selection, whatever the y next says.
+    // S1's one refusal: the effects lane never takes a selection.
     let surface = geo.surface_at(y_px);
     if surface == Surface::FxLane {
         return Press::Draws {
@@ -118,11 +103,8 @@ pub fn press_at(
     }
 }
 
-/// S1: which camera the wave strip under row `row` belongs to — §B's `cam<N>` spelling, the same one
-/// `timeline::kept_footage_recordings` writes and a scene's `quiet` list stores. Row N is drawn for `cam<N>`
-/// whether or not a scene sits on it yet, so the row's own number names it; a row the page does not draw
-/// names nothing. First rewrite: the Nth of the cameras holding scenes, so with scenes only on row 1 the
-/// strip under row 0 said cam1 and row 1's said nothing.
+/// S1: the wave strip under row N is `cam<N>` (§B), whether or not a scene sits on it; an undrawn row names
+/// nothing.
 pub fn camera_for_row(row_count: usize, row: usize) -> Option<String> {
     (row < row_count).then(|| format!("cam{row}"))
 }
@@ -135,8 +117,7 @@ fn row_of(geo: &Geometry, y_px: f64) -> usize {
     (((y_px - geo.bands.first_picture) / pitch).floor().max(0.0)) as usize
 }
 
-/// The sound scope for a surface, resolved through live state: a wave strip names the camera of the row it
-/// hangs under.
+/// A wave strip names the camera of the row it hangs under.
 pub fn sound_scope(geo: &Geometry, surface: Surface, y_px: f64) -> Option<String> {
     match surface {
         Surface::WaveStrip => camera_for_row(geo.row_count, row_of(geo, y_px)),
@@ -144,7 +125,6 @@ pub fn sound_scope(geo: &Geometry, surface: Surface, y_px: f64) -> Option<String
     }
 }
 
-/// Remember where this window's drag started, in session seconds.
 pub(crate) fn set_drag_begin(at: f64) {
     CUT_PAGE.with(
         |CutPage {
@@ -160,7 +140,7 @@ pub(crate) fn set_drag_begin(at: f64) {
     );
 }
 
-/// The second this window's drag began at, `None` before any press.
+/// `None` before any press.
 pub(crate) fn drag_begin() -> Option<f64> {
     CUT_PAGE.with(
         |CutPage {
@@ -172,7 +152,7 @@ pub(crate) fn drag_begin() -> Option<f64> {
 #[derive(Debug, Clone)]
 pub(crate) struct Drag {
     from: f64,
-    /// The surface chosen at begin and never re-chosen (S1: scope is what it was DRAWN on).
+    /// Chosen at begin and never re-chosen (S1: scope is what it was DRAWN on).
     surface: Surface,
     part: Option<Part>,
     start_x: f64,
@@ -194,13 +174,11 @@ fn current_drag() -> std::rc::Rc<std::cell::RefCell<Option<Drag>>> {
     )
 }
 
-/// The drag in flight, if any — read out of its cell by value (`Drag` is `Clone`), because borrowing the
-/// cell while a handler runs would outlive the borrow the caller needs.
+/// By value: borrowing the cell while a handler runs would outlive the caller's borrow.
 fn held_drag() -> Option<Drag> {
     current_drag().borrow().clone()
 }
 
-/// S1/S2 at drag-begin: decide the scope or the grabbed part, and handle the effects lane there and once.
 pub fn begin(window: &adw::ApplicationWindow, x_px: f64, y_px: f64) -> Press {
     let scene = crate::ui::cut_view::band_scene_for();
     let rows = crate::ui::cut_tracks::rows_for_press(&scene);
@@ -214,8 +192,7 @@ pub fn begin(window: &adw::ApplicationWindow, x_px: f64, y_px: f64) -> Press {
     match &press {
         Press::Draws { from, surface } => {
             if *surface == Surface::FxLane {
-                // A click on an effect's bar or icon opens its form;
-                // with an effect in hand the press puts it down instead (F2.6 S1).
+                // A click on an effect's bar or icon opens its form; with an effect in hand it puts it down (F2.6 S1).
                 if crate::ui::cut_hand::held_effect().is_none() {
                     if let Some(index) =
                         crate::ui::cut_tracks_draw::effect_at(&scene, rows, x_px, y_px)
@@ -247,7 +224,6 @@ pub fn begin(window: &adw::ApplicationWindow, x_px: f64, y_px: f64) -> Press {
                 part: None,
                 start_x: x_px,
             });
-            // S1's scope is decided now, once.
         }
         Press::Adjusts { part } => {
             *current_drag().borrow_mut() = Some(Drag {
@@ -258,9 +234,7 @@ pub fn begin(window: &adw::ApplicationWindow, x_px: f64, y_px: f64) -> Press {
             });
         }
         Press::Click => {
-            // F2.6 S1: a click on ground the band cannot name (the blank gutter at its left, everything
-            // outside it) selects nothing, said here rather than silently drawing a band the user did not
-            // ask for.
+            // F2.6 S1: a click on ground the band cannot name selects nothing, and says so.
             if !geo.names_ground(y_px) {
                 ui::clear_selection(window);
             }
@@ -270,7 +244,6 @@ pub fn begin(window: &adw::ApplicationWindow, x_px: f64, y_px: f64) -> Press {
     press
 }
 
-/// S1/S2 per update: draw from the remembered begin second, or move/resize the grabbed part.
 pub fn update(window: &adw::ApplicationWindow, x_px: f64, y_px: f64) {
     let Some(drag) = held_drag() else {
         return;
@@ -289,20 +262,16 @@ pub fn update(window: &adw::ApplicationWindow, x_px: f64, y_px: f64) {
     ui::draw_selection(window, surface, recording.as_deref(), drag.from, at);
 }
 
-/// End of the drag: the band the last update left is the answer, so there is nothing to commit — this
-/// drops the drag so the next press decides afresh, and a press that never passed the slop has still
-/// drawn nothing.
+/// The last update's band is the answer: nothing to commit, only the drag dropped.
 pub fn end(window: &adw::ApplicationWindow) {
     *current_drag().borrow_mut() = None;
     cut_view::repaint_page(window);
 }
 
-/// The recording name a wave-strip selection is scoped to.
 pub fn recording_for_surface(surface: Surface, y_px: f64) -> Option<String> {
     sound_scope(&Geometry::of(), surface, y_px)
 }
 
-/// Attach this window's selection drag to the PAINTED band and store it for a test to fire.
 pub fn attach(window: &adw::ApplicationWindow) {
     let Some(content) = window.content() else {
         return;
@@ -316,8 +285,7 @@ pub fn attach(window: &adw::ApplicationWindow) {
     let gesture = gtk::GestureDrag::new();
     gesture.set_button(1);
     let win = window.clone();
-    // GTK hands `drag-update` the OFFSET from the press, not the pointer's place: the press point is kept so
-    // each update is asked at where the hand is now, in the band's own pixels.
+    // GTK hands `drag-update` the OFFSET from the press, so the press point is kept.
     let pressed: std::rc::Rc<std::cell::Cell<(f64, f64)>> = Default::default();
     let at_press = pressed.clone();
     gesture.connect_drag_begin(move |_g, x, y| {
@@ -342,7 +310,6 @@ pub fn attach(window: &adw::ApplicationWindow) {
     );
 }
 
-/// The PAINTED band's selection gesture ([`attach`]), for a test that fires it the way GTK does.
 pub fn band_selection_gesture_for_test() -> Option<gtk::GestureDrag> {
     CUT_PAGE.with(
         |CutPage {

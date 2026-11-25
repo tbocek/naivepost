@@ -5,9 +5,8 @@ use crate::project::{Produce, Subtitles};
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RawProduce {
-    /// `"sidecar"` is the only value §6 gives a meaning to; any other string is left alone rather than mapped.
+    /// `"sidecar"` is the only value §6 gives a meaning to; any other is left alone.
     pub subs: Option<String>,
-    /// Dropped: no current setting corresponds to it.
     pub subs_from: Option<serde_json::Value>,
     pub game_vol: Option<f64>,
     pub bare: Option<bool>,
@@ -16,8 +15,6 @@ pub struct RawProduce {
 }
 
 impl RawProduce {
-    /// Whether the block carried none of the names this raw view reads — the common case, and the one that must
-    /// add no note.
     pub fn is_empty(&self) -> bool {
         self.subs.is_none()
             && self.subs_from.is_none()
@@ -47,8 +44,7 @@ where
     Ok(serde_json::from_value(serde_json::Value::Object(only)).unwrap_or_default())
 }
 
-/// A value this module's fields can hold, or `None` (dropped from the second read) when it cannot: a
-/// `game_vol` of `"loud"` has no reading here, and keeping it would fail the whole block.
+/// `None` when this module's fields cannot hold it: a `game_vol` of `"loud"` would fail the whole block.
 fn keep_readable(key: &str, value: serde_json::Value) -> Option<(String, serde_json::Value)> {
     let ok = match key {
         "subs" | "subs_from" | "subtitles" | "resolution" => true,
@@ -68,25 +64,20 @@ const READ_KEYS: [&str; 6] = [
     "resolution",
 ];
 
-/// The stored `produce` block, read as plain JSON so the loader can keep the rows it understands when one
-/// row's word is not one this app writes.
+/// Read as plain JSON, so the loader keeps the rows it understands when one row's word is stale.
 pub struct Stored {
-    /// The settings the file could state, with §6's two fallbacks applied where a word was stale.
     pub settings: Produce,
-    /// What was folded or fell back, in §6's order; empty for a current project.
     pub report: Vec<String>,
 }
 
-/// Read the stored `produce` object. Anything that is not an object (absent key, `null`, a list) is no
-/// statement at all, so it answers with the defaults and says nothing.
+/// Anything but an object (absent, `null`, a list) is no statement: the defaults, and nothing said.
 pub fn read(block: Option<&serde_json::Value>) -> Stored {
     let mut settings = Produce::default();
     let mut report = Vec::new();
     let Some(map) = block.and_then(|value| value.as_object().cloned()) else {
         return Stored { settings, report };
     };
-    // Each row on its own: one unreadable value costs that row and never its neighbours, which is the whole
-    // point of reading the block this way instead of through the strict `Produce` deserializer.
+    // Each row on its own: one unreadable value costs that row, never its neighbours.
     let word = |key: &str| map.get(key).and_then(|value| value.as_str());
     if let Some(found) = word("container").and_then(parse_container) {
         settings.container = found;
@@ -150,8 +141,7 @@ pub fn read(block: Option<&serde_json::Value>) -> Stored {
     Stored { settings, report }
 }
 
-// The row labels §A spells, for a report line that says what a stale word became. Same three answers as
-// `produce_screen::{SUBTITLE_CHOICES, RESOLUTIONS}`, in that order.
+// §A's row labels; same three answers as `produce_screen::{SUBTITLE_CHOICES, RESOLUTIONS}`, in that order.
 fn subtitles_label(mode: Subtitles) -> &'static str {
     match mode {
         Subtitles::BurnedIn => "burned in",
@@ -244,8 +234,7 @@ pub fn fold_legacy(settings: &mut Produce, legacy: &RawProduce) -> Vec<String> {
             "produce.subs_from: dropped, the cues are built on the produced clock".to_string(),
         );
     }
-    // Present-and-zero is silence, which is what the file said; absent leaves the default alone, because the
-    // default IS §4's answer for a project that never set the bed's level.
+    // Present-and-zero is silence; absent leaves the default, which is §4's answer for a bed never set.
     if let Some(volume) = legacy.game_vol {
         settings.game_volume = volume;
         let said = if volume == 0.0 {

@@ -15,7 +15,6 @@ pub const ROW_KEY: &str = "\n\nThe symbols on every row, in order:\n\
     ✂ split the voice off — ▶ separates it into the voice and the rest\n\
     🗑 remove — off this list; the file itself is left alone";
 
-/// §4's strings, in the words the spec gives them.
 pub const ADD_TIP: &str =
     "Add recordings or footage \u{2014} several at once; each is copied into the \
     project's sources/ folder, so the project holds everything it needs";
@@ -58,13 +57,12 @@ impl TrackInfo {
     }
 }
 
-/// One control on a row, in the order §4 lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
     Footage,
-    /// §4 (new): whether a video's own sound is used (04 F1.15).
+    /// Whether a video's own sound is used (04 F1.15).
     Sound,
-    /// §4 (new, 2026-11-22): a clip from elsewhere, not a recording of the session (`Source::clip`).
+    /// A clip from elsewhere, not a recording of the session (`Source::clip`).
     Clip,
     Narrator,
     Name,
@@ -74,13 +72,11 @@ pub enum Control {
     Remove,
 }
 
-/// The row's name as §4 shows it: the file's own name, the last part of the stored path whichever
-/// of the one path rule's three spellings it uses (01 §2).
+/// The last part of the stored path, whichever of the path rule's three spellings it uses (01 §2).
 pub fn row_name(path: &str) -> String {
     base_name(path).to_owned()
 }
 
-/// The controls this row shows, in order.
 pub fn row_controls(source: &Source, stream_count: usize) -> Vec<Control> {
     let mut controls = vec![];
     if is_video(Path::new(base_name(&source.path))) {
@@ -97,15 +93,12 @@ pub fn row_controls(source: &Source, stream_count: usize) -> Vec<Control> {
     if !source.clip && clock::name_stamp(base_name(&source.path)).is_none() {
         controls.push(Control::Warning);
     }
-    // Greyed on a split product (see `separable`), never dropped: a row without it would pull the
-    // trash to a different x than its neighbours.
+    // Greyed on a split product, never dropped: the trash must keep its x.
     controls.push(Control::Separate);
     controls.push(Control::Remove);
     controls
 }
 
-/// §4's three-line explanation over the track checks: what a tick means, said once instead of on
-/// every check.
 pub const TRACKS_HELP: &str =
     "Each ticked track becomes a lane of its own, mixed like a separate\n\
     recording. Untick one and its audio leaves the session; the last one\n\
@@ -115,8 +108,7 @@ pub fn last_track_says(track: u32) -> String {
     format!("track {track} is the only one left -- a row must hear something")
 }
 
-/// Whether this row's voice can still be split off: a half of a split has no voice left to take off
-/// a voice, so its scissors are dead rather than gone.
+/// A half of a split has no voice left to take off, so its scissors are dead rather than gone.
 pub fn separable(source: &Source) -> bool {
     const SUFFIXES: [&str; 4] = [".split-voice", ".split-novoice", ".voice", ".novoice"];
     let name = base_name(&source.path);
@@ -147,17 +139,13 @@ pub fn toggle_footage(project: &mut Project, index: usize, on: bool) -> bool {
     true
 }
 
-/// §4's sound button: `on` = the video's own sound is used. Only a video has the button: a sound
-/// recording with its sound off would be a row that is nothing.
-/// §4's 🎞: what a clip from elsewhere is, said where the switch is.
 pub const CLIP_TIP: &str =
     "Clip from elsewhere \u{2014} not a recording of this session (a demo filmed apart,\n\
     a video from the web). \u{25b6} Prepare takes only its frames. On the Cut page it has a row\n\
     of its own, starting at 0:00: drag its name to where it belongs, then select on its row\n\
     and press \u{ff0b} Add to show it there.";
 
-/// §4's 🎞 on a video row: a clip from elsewhere, or a recording of the session again. A clip is footage (its
-/// frames are taken), so marking one marks it footage too. `false` for a row that is not a video.
+/// A clip is footage (its frames are taken), so marking one marks it footage too; `false` for a non-video.
 pub fn set_clip(project: &mut Project, index: usize, on: bool) -> bool {
     let Some(source) = project.sources.get_mut(index) else {
         return false;
@@ -172,7 +160,6 @@ pub fn set_clip(project: &mut Project, index: usize, on: bool) -> bool {
     true
 }
 
-/// 🎞 on the header: every video of the group a clip from elsewhere, or none.
 pub fn group_set_clip(project: &mut Project, group: &str, on: bool) -> usize {
     group_members(project, group)
         .into_iter()
@@ -191,7 +178,6 @@ pub fn set_own_sound(project: &mut Project, index: usize, on: bool) -> bool {
     true
 }
 
-/// §4's sound chooser lists these: the session's sound recordings (every row that is not a video), by row name.
 pub fn sound_recordings(project: &Project) -> Vec<String> {
     project
         .sources
@@ -201,8 +187,7 @@ pub fn sound_recordings(project: &Project) -> Vec<String> {
         .collect()
 }
 
-/// §4's sound chooser, one tick: link the video at `index` to the recording `name`, or take the link away.
-/// Only a video is linked, and only to a sound recording of the list.
+/// One tick: only a video is linked, and only to a sound recording of the list.
 pub fn set_sound_link(project: &mut Project, index: usize, name: &str, on: bool) -> bool {
     if !sound_recordings(project).iter().any(|each| each == name) {
         return false;
@@ -220,7 +205,6 @@ pub fn set_sound_link(project: &mut Project, index: usize, name: &str, on: bool)
     true
 }
 
-/// The chooser's face: what the video hears while its own sound is off.
 pub fn sound_from_face(linked: &[String]) -> String {
     match linked {
         [] => "auto".to_string(),
@@ -229,7 +213,6 @@ pub fn sound_from_face(linked: &[String]) -> String {
     }
 }
 
-/// The status line after a tick in the chooser.
 pub fn sound_from_status(name: &str, linked: &[String]) -> String {
     match linked {
         [] => format!("{name}: it hears the sound recording that ran at the same time"),
@@ -259,12 +242,10 @@ pub fn is_narrator_mic(source: &Source) -> bool {
     source.narrator != 0 && !source.footage
 }
 
-/// The tooltip §4 puts on the narrator button: what the row is now, and that a click moves it on.
-/// Slot 1 gets the extra sentence because it is the one that matters (F2.14 reads it as the
-/// narration's voice).
+/// Slot 1 gets an extra sentence: F2.14 reads it as the narration's voice.
 pub fn slot_tip(slot: u32) -> String {
     match slot {
-        // Nought is nobody (`is_narrator_mic`): not voice 1, which a click makes it (first rewrite: said voice 1).
+        // Nought is nobody (`is_narrator_mic`), not voice 1.
         0 => "no voice yet \u{2014} click for voice 1, the one the narration is spoken in".into(),
         1 => "voice 1: the narration is spoken in this voice \u{2014} click for voice 2".into(),
         slot if slot >= NARRATOR_SLOTS as u32 => {
@@ -274,17 +255,14 @@ pub fn slot_tip(slot: u32) -> String {
     }
 }
 
-/// The row's warning badge, or nothing when there is nothing to warn about: §4 puts ⚠ on a file
-/// whose name carries no timestamp, because such a file starts where the session does.
+/// §4's ⚠ on a file whose name carries no timestamp: such a file starts where the session does.
 pub fn warning(source: &Source) -> Option<&'static str> {
     clock::name_stamp(base_name(&source.path))
         .is_none()
         .then_some(WARN_TIP)
 }
 
-/// The recording a voice is taken from: its dedicated microphone when it has one, else the first
-/// recording with that number (§5's lane naming, Narrate's voice and Produce's readouts all want
-/// one file).
+/// Its dedicated microphone when it has one, else the first recording with that number.
 pub fn narrator_of(project: &Project, slot: u32) -> Option<&str> {
     if slot == 0 {
         return None;
@@ -316,14 +294,11 @@ pub fn remove(project: &mut Project, index: usize) -> Option<Source> {
     Some(removed)
 }
 
-/// The status line after a row was removed: which file left the list, and how many are left in it.
 pub fn removal_status(path: &str, left: usize) -> String {
     format!("removed {} -- {left} source(s) left", base_name(path))
 }
 
-/// Two sources Prepare would file under one folder: the name without its extension, as every stage names it
-/// ([`crate::audio_task::source_lane`]). First rewrite: whole names were compared, so `talk.mkv` beside `talk.wav`
-/// passed and both wrote into `inputs/talk`.
+/// Two sources Prepare would file under one folder: the same stem ([`crate::audio_task::source_lane`]).
 pub fn clash(project: &Project) -> Option<(String, String)> {
     let mut seen: Vec<(String, &str)> = vec![];
     for source in &project.sources {
@@ -343,7 +318,6 @@ pub fn clash_log(a: &str, b: &str) -> String {
     format!("!!! {a} and {b} are both inputs/{base} -- rename one")
 }
 
-/// The status line for a clash, in the words §4 gives it.
 pub fn clash_status(a: &str, b: &str) -> String {
     format!(
         "{} and {} have the same name \u{2014} rename one",
@@ -396,9 +370,7 @@ pub fn tick_track(project: &mut Project, index: usize, track: u32, on: bool) -> 
     true
 }
 
-/// The audio streams a row hears, as 0-based stream indices (01 §2's `tracks`): what it lists, or
-/// the first stream alone when it lists none, which is how a project written before the menu
-/// existed reads.
+/// 0-based stream indices (01 §2's `tracks`); none listed means the first stream alone.
 pub fn ticked_tracks(source: &Source) -> Vec<u32> {
     if source.tracks.is_empty() {
         vec![0]
@@ -407,9 +379,7 @@ pub fn ticked_tracks(source: &Source) -> Vec<u32> {
     }
 }
 
-/// Whether the row's track button is dimmed: §4 dims it "while any track is out", and which streams
-/// are still being read is probe state (§5), so the caller passes it in rather than this module
-/// guessing at it.
+/// Which streams are still read is probe state (§5), so the caller passes it in.
 pub fn tracks_dimmed(any_track_out: bool) -> bool {
     any_track_out
 }
@@ -421,9 +391,6 @@ pub fn tracks_face(source: &Source, stream_count: usize) -> Option<String> {
     Some(format!("{}/{}", ticked_tracks(source).len(), stream_count))
 }
 
-// ---- §4's groups -------------------------------------------------------------------------------------
-
-/// The group box beside "Add source files…".
 pub const GROUP_PLACEHOLDER: &str = "group (optional)";
 pub const GROUP_TIP: &str =
     "A name for the files added next \u{2014} one take, one camera, one day.\n\
@@ -433,22 +400,17 @@ pub const GROUP_FOLD_TIP: &str = "Show or hide the files of this group";
 pub const GROUP_REMOVE_TIP: &str =
     "Remove every file of this group from this session \u{2014} the files themselves are left alone";
 
-/// What the box holds, as a group name: the ends trimmed, nothing else changed.
 pub fn group_name(typed: &str) -> String {
     typed.trim().to_string()
 }
 
-/// One line of §4's list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Line {
-    /// A row with no group, drawn as it always was.
     Row(usize),
-    /// A group's header, then its rows (indices into `sources`), in the list's order.
     Group { name: String, members: Vec<usize> },
 }
 
-/// The list as it is drawn: rows in the session's order, a group standing where its first file does with
-/// all its files under it.
+/// Rows in the session's order; a group stands where its first file does, all its files under it.
 pub fn lines(project: &Project) -> Vec<Line> {
     let mut out: Vec<Line> = Vec::new();
     for (index, source) in project.sources.iter().enumerate() {
@@ -471,7 +433,6 @@ pub fn lines(project: &Project) -> Vec<Line> {
     out
 }
 
-/// The rows of one group.
 pub fn group_members(project: &Project, group: &str) -> Vec<usize> {
     project
         .sources
@@ -482,7 +443,6 @@ pub fn group_members(project: &Project, group: &str) -> Vec<usize> {
         .collect()
 }
 
-/// The header's name: the group and how many files it holds.
 pub fn group_face(group: &str, files: usize) -> String {
     format!(
         "{group} \u{2014} {files} file{}",
@@ -490,7 +450,6 @@ pub fn group_face(group: &str, files: usize) -> String {
     )
 }
 
-/// A header toggle is pressed in when every row that has the control has it on.
 pub fn group_all(project: &Project, group: &str, on: impl Fn(&Source) -> Option<bool>) -> bool {
     let held: Vec<bool> = group_members(project, group)
         .into_iter()
@@ -499,7 +458,6 @@ pub fn group_all(project: &Project, group: &str, on: impl Fn(&Source) -> Option<
     !held.is_empty() && held.iter().all(|each| *each)
 }
 
-/// Whether any row of the group has the control at all (a group of sound recordings has no 🎥).
 pub fn group_any(project: &Project, group: &str, has: impl Fn(&Source) -> bool) -> bool {
     group_members(project, group)
         .into_iter()
@@ -510,7 +468,6 @@ pub fn is_video_row(source: &Source) -> bool {
     is_video(Path::new(base_name(&source.path)))
 }
 
-/// The header's voice: the number every row carries, or none when they differ.
 pub fn group_voice(project: &Project, group: &str) -> Option<u32> {
     let members = group_members(project, group);
     let first = project.sources.get(*members.first()?)?.narrator.max(1);
@@ -527,7 +484,6 @@ pub fn group_voice_face(voice: Option<u32>) -> String {
     }
 }
 
-/// 🎥 on the header: every video of the group. Answers how many rows it set.
 pub fn group_set_footage(project: &mut Project, group: &str, on: bool) -> usize {
     group_members(project, group)
         .into_iter()
@@ -535,7 +491,6 @@ pub fn group_set_footage(project: &mut Project, group: &str, on: bool) -> usize 
         .count()
 }
 
-/// 🔈 on the header: every video of the group.
 pub fn group_set_own_sound(project: &mut Project, group: &str, on: bool) -> usize {
     group_members(project, group)
         .into_iter()
@@ -543,7 +498,6 @@ pub fn group_set_own_sound(project: &mut Project, group: &str, on: bool) -> usiz
         .count()
 }
 
-/// 🗣 on the header: every row of the group that can be split.
 pub fn group_set_sepvoice(project: &mut Project, group: &str, on: bool) -> usize {
     group_members(project, group)
         .into_iter()
@@ -551,8 +505,7 @@ pub fn group_set_sepvoice(project: &mut Project, group: &str, on: bool) -> usize
         .count()
 }
 
-/// 🎤 on the header: one voice for the whole group, the one after the header's (after the first row's
-/// when the rows differ).
+/// One voice for the whole group: the one after the header's (after the first row's when they differ).
 pub fn group_cycle_voice(project: &mut Project, group: &str) -> u32 {
     let members = group_members(project, group);
     let Some(first) = members.first().copied() else {
@@ -565,7 +518,6 @@ pub fn group_cycle_voice(project: &mut Project, group: &str) -> u32 {
     next
 }
 
-/// 🗑 on the header: every row of the group leaves the list. Answers how many left.
 pub fn group_remove(project: &mut Project, group: &str) -> usize {
     let mut members = group_members(project, group);
     members.reverse();
@@ -590,7 +542,6 @@ pub const ADD_MENU_TIP: &str =
 pub const ADD_FOLDER_TIP: &str =
     "Add every recording and video of a folder \u{2014} the files directly in it, not those of folders inside it";
 
-/// The groups of the list, in the order they stand.
 pub fn groups(project: &Project) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for source in &project.sources {
@@ -605,7 +556,6 @@ pub fn is_folded(project: &Project, group: &str) -> bool {
     project.folded_groups.iter().any(|each| each == group)
 }
 
-/// The fold arrow: kept in the project, so the list opens as it was left.
 pub fn set_folded(project: &mut Project, group: &str, on: bool) {
     project.folded_groups.retain(|each| each != group);
     if on {
@@ -613,13 +563,12 @@ pub fn set_folded(project: &mut Project, group: &str, on: bool) {
     }
 }
 
-/// A fold is a group's: one whose last file left is forgotten.
+/// A fold whose group's last file left is forgotten.
 pub fn prune_folded(project: &mut Project) {
     let standing = groups(project);
     project.folded_groups.retain(|each| standing.contains(each));
 }
 
-/// − on a row: the file leaves its group and is drawn flat again. Answers the group it left.
 pub fn leave_group(project: &mut Project, index: usize) -> Option<String> {
     let source = project.sources.get_mut(index)?;
     if source.group.is_empty() {
@@ -630,7 +579,6 @@ pub fn leave_group(project: &mut Project, index: usize) -> Option<String> {
     Some(left)
 }
 
-/// The dropdown on a flat row: the file joins a group that stands in the list.
 pub fn join_group(project: &mut Project, index: usize, group: &str) -> bool {
     if group.is_empty() || !groups(project).iter().any(|each| each == group) {
         return false;

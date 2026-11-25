@@ -19,41 +19,31 @@ pub const EDGE_TAIL_DB: f64 = 12.0;
 
 pub const EDGE_TAIL_MAX: f64 = 0.25;
 
-/// How far into the gap the quietest moment is looked for. Past the word's own tail the gap is breath
-/// and room; the cut goes where that is lowest, and a trough further off than this is a different gap.
+/// How far into the gap the quietest moment is looked for; a trough further off is a different gap.
 pub const TROUGH_REACH: f64 = 0.4;
 
-/// How long the silence after a recording's first word must be stamped for [`misplaced_first_word`] to look in it.
 pub const MISPLACED_GAP_SECONDS: f64 = 0.2;
 
-/// How finely the gap is walked for where the sound starts: the wave cache's own 5 ms bucket.
 const ONSET_STEP_SECONDS: f64 = 0.005;
-/// How long the pause between the stamped sound and the sound a first word is moved onto must be: a breath and the
-/// word after it are apart, a word's own syllables and the next word after a stop are not (11-scaling 09-52-00:
-/// "Ein" stamped on its own loudest 80 ms, "ZK" 40 ms after it; the move took "Ein" onto "ZK" and the cut began after it).
+/// The pause parting a breath from the word after it; one word's syllables, or a stop before the next, are closer.
 pub const MISPLACED_PAUSE_SECONDS: f64 = 0.1;
-/// How far before a recording's first word the sound is looked at for a voice already speaking ([`late_first_word`]).
+/// How far before a first word the sound is looked at for a voice already speaking ([`late_first_word`]).
 pub const LATE_LOOK_SECONDS: f64 = 0.1;
-/// How far back that voice is followed to where it starts; a voice longer than this before the stamp is left alone.
+/// A voice longer than this before the stamp is left alone.
 pub const LATE_REACH_SECONDS: f64 = 2.0;
-/// The quiet a voice starts out of, as a share of the words' level: under a sixteenth (24 dB down).
+/// The quiet a voice starts out of: under a sixteenth of the words' level (24 dB down).
 const LATE_QUIET_SHARE: i32 = 16;
-/// How long that quiet must last, in 5 ms buckets: a dip inside a word is shorter (11-scaling 09-44-30, 15 ms).
+/// In 5 ms buckets; a dip inside a word is shorter.
 const LATE_QUIET_BUCKETS: usize = 8;
-/// How far either side of an aligned boundary between two touching words the place they part is looked for: one step
-/// of the aligner's 80 ms grid. `P.eng.partReachSeconds`; `params::prepare()` rows it from here.
+/// One step of the aligner's 80 ms grid either side of a touching boundary (`P.eng.partReachSeconds`).
 pub const PART_REACH: f64 = 0.08;
-/// F1.11's hiss: a 5 ms bucket whose sound crosses zero at least this often per sample is an s, z or sch, not a
-/// vowel. 0.375 is 30 crossings in a 16 kHz bucket of 80 samples; measured 09-account "Tokens signiert": the hiss
-/// 42-67, the vowels around it 1-8.
+/// Zero crossings per sample that make a 5 ms bucket an s, z or sch, not a vowel (30 in 80 samples).
 pub const HISS_CROSSINGS: f64 = 0.375;
 /// A hiss is only that loud a share of the loudest sound around it, so a breath or the room's noise is none.
 const HISS_SHARE: i32 = 10;
 /// Nor quieter than this on the s16 scale, whatever is around it.
 const HISS_FLOOR: i32 = 300;
-/// The shortest hiss that is a sound of its own; a lone noisy bucket inside a vowel is not one.
 const HISS_MIN: f64 = 0.03;
-/// How much sound either side of the boundary the hiss is looked for in.
 const HISS_LOOK: f64 = 0.3;
 /// Two word times this close are one boundary (`retakes.tsv` keeps two decimals).
 const TOUCH: f64 = 0.006;
@@ -77,11 +67,7 @@ pub fn misplaced_first_word(
     let mut at = first.1;
     while at < next.0 {
         if peak(at, at + ONSET_STEP_SECONDS).is_some_and(|here| here * 2 >= in_gap) {
-            // Only across a pause: between the stamped sound and this one the sound must fall under half the stamp's
-            // for [`MISPLACED_PAUSE_SECONDS`]. Without it the sound after the stamp is the stamped word going on, or
-            // the next word after a stop, and the stamp is on its own word (08-dex: 380 ms between the breath and
-            // "Dass", moved; 11-scaling 09-52-00: 60 ms inside "Ein" and before "ZK", and 02-eth 18-00-42: none
-            // before "wie" rose, both left).
+            // Only across a pause (under half the stamp's sound for MISPLACED_PAUSE_SECONDS); else it is on its word.
             let (mut quiet, mut longest, mut t) = (0.0f64, 0.0f64, first.1);
             while t < at {
                 if peak(t, t + ONSET_STEP_SECONDS).unwrap_or(0) * 2 < own {
@@ -102,11 +88,8 @@ pub fn misplaced_first_word(
     None
 }
 
-/// A recording's first word stamped late, inside a voice that was already speaking: where that voice starts, or `None`
-/// when the stamp is where it starts. 11-scaling 09-44-30: "Zero-Knowledge-Rollups" stamped at 2061.26, a second
-/// into its own sound; the cut began there and lost "Zero-Know". The voice is the words' own level less
-/// [`EDGE_TAIL_DB`] (a breath is not one), followed back over dips shorter than [`LATE_QUIET_BUCKETS`] to the quiet it
-/// rose out of, never before `from` and never further than [`LATE_REACH_SECONDS`].
+/// A first word stamped late inside a voice already speaking: where that voice starts (back over short dips, never
+/// before `from` nor past [`LATE_REACH_SECONDS`]), or `None` when the stamp is there.
 pub fn late_first_word(
     words: &[(f64, f64)],
     from: f64,
@@ -120,9 +103,7 @@ pub fn late_first_word(
         .collect();
     loud.sort_unstable();
     let median = *loud.get(loud.len() / 2)?;
-    // What still counts as a word, as for a word's tail: the words' level less EDGE_TAIL_DB. A breath under that is no
-    // voice (05-tokens 17-02-33: a breath at 13 before "und", the words at 70, left; 11-scaling 09-44-30: 73 against
-    // 186, followed back).
+    // A voice is the words' level less EDGE_TAIL_DB, as for a word's tail; a breath under that is none.
     let voice = (f64::from(median) * 10f64.powf(-EDGE_TAIL_DB / 20.0)).round() as i32;
     let earliest = from.max(first.0 - LATE_REACH_SECONDS);
     if peak((first.0 - LATE_LOOK_SECONDS).max(earliest), first.0)? < voice.max(1) {
@@ -134,8 +115,7 @@ pub fn late_first_word(
         if peak(at - ONSET_STEP_SECONDS, at).unwrap_or(0) < quiet {
             run += 1;
             if run >= LATE_QUIET_BUCKETS {
-                // Only a stamp later than the start edge's own walk back over a word's onset reaches
-                // ([`EDGE_TAIL_MAX`]): a few tens of ms are that walk's to place, and no word moves for them.
+                // Only a stamp later than the start edge's own onset walk ([`EDGE_TAIL_MAX`]) moves.
                 return (first.0 - onset > EDGE_TAIL_MAX).then_some(onset);
             }
         } else {
@@ -147,26 +127,20 @@ pub fn late_first_word(
     None
 }
 
-/// Whether the sound has clearly come up again from the lowest level of a trough: more than twice it, and by
-/// more than the envelope's own grain (a few of 255), so the ripple inside a quiet stretch is not a rise.
+/// More than twice the trough's low and by more than the envelope's grain, so ripple is no rise.
 fn rises(here: u8, low: u8) -> bool {
     u16::from(here) > (u16::from(low) * 2).max(u16::from(low) + TROUGH_RISE)
 }
 
-/// How many 5 ms buckets under the tail's level in a row are still the word: a ripple, not its end.
+/// 5 ms buckets under the tail's level in a row that are still the word: a ripple, not its end.
 pub const TAIL_DIP: i64 = 4;
 
-/// The least a level must come up from a trough's floor to count as the next sound, in envelope bytes.
 pub const TROUGH_RISE: u16 = 6;
 
-/// How far under the last word's own peak a sound after it still counts as a voice coming back (a mumble, a word
-/// the transcript never wrote) rather than breathing or the room. Measured on 09-rest's 15 breaths a voice would
-/// cut short: the 5 the person shortened by hand came back within 15 dB of the word, 7 of the 10 they kept at
-/// 19 to 27 dB under it.
+/// Within this of the last word's peak a sound after it is a voice coming back, not breathing or the room.
 pub const BREATH_VOICE_DB: f64 = 17.0;
 
-/// Buckets in a row over the room's level that say the sound is back (5 ms each): one is a click of the
-/// envelope's own ripple, two are something heard.
+/// One bucket over the room is the envelope's ripple, two are something heard.
 pub const SOUND_BACK_BUCKETS: i64 = 2;
 
 #[derive(Debug, Clone)]
@@ -177,15 +151,13 @@ pub struct Lane {
     pub mtime: i64,
 }
 
-/// The envelopes this session's `cache/waves` actually holds, in the lane order handed in.
 pub fn load(tree: &crate::layout::Tree, lanes: &[Lane]) -> Vec<(Lane, Edges)> {
     lanes
         .iter()
         .filter_map(|lane| {
             let mut wave = crate::wave::read(tree, &lane.key, lane.size, lane.mtime).ok()??;
             let voice = tree.voice16k_wav(&lane.key);
-            // Every rule below asks "sound or quiet" of this envelope, so it is read on the recording's own
-            // level: from the 16-bit sound where that is there (same clock, same 200 Hz), else from the bytes.
+            // On the recording's own level: the 16-bit sound where there (same clock, 200 Hz), else the bytes.
             let levelled = crate::wave_build::read_wav_samples(&voice)
                 .ok()
                 .filter(|_| (wave.hz - crate::wave_build::PEAK_HZ).abs() < 1e-9)
@@ -218,8 +190,7 @@ pub fn finder<'a>(held: &'a [(Lane, Edges)]) -> impl Fn(f64) -> Option<&'a Edges
     }
 }
 
-/// One aligned word on the session clock. Seconds rather than samples so placing an edge needs nothing
-/// but the envelope's own rate — the conversion belongs to whoever read `words.aligned.json`.
+/// Seconds, not samples: the conversion belongs to whoever read `words.aligned.json`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AlignedWord {
     pub word: String,
@@ -227,17 +198,13 @@ pub struct AlignedWord {
     pub e: f64,
 }
 
-/// The mono envelope of one recording, with that recording's place in the session so a session second
-/// can be looked up in it.
 #[derive(Debug, Clone)]
 pub struct Edges {
-    /// Peaks per second in `wave`'s first channel — the timeline's own cache, 200 Hz, so a bucket is the
-    /// 5 ms the spec counts silence in.
+    /// 200 Hz peaks of the first channel, so a bucket is the 5 ms the spec counts silence in.
     pub wave: Wave,
     /// The session second this file's first sample lands on.
     pub off: f64,
-    /// The recording's own sound (`voice16k.wav`, 16 kHz, on the same clock as `wave`), read around an edge for
-    /// the hiss rule. None: the rule is skipped and the loudness alone places the edge.
+    /// `voice16k.wav` on `wave`'s clock, for the hiss rule; `None` skips it.
     pub voice: Option<std::path::PathBuf>,
 }
 
@@ -250,18 +217,13 @@ impl Edges {
         }
     }
 
-    /// The same envelope with the recording's 16 kHz sound beside it, for [`Self::hiss`].
     pub fn with_voice(mut self, voice: std::path::PathBuf) -> Self {
         self.voice = Some(voice);
         self
     }
 
-    /// The hiss (an s, z or sch) nearest the session second `t`, as its first and last session second: a run of 5 ms
-    /// buckets that cross zero at [`HISS_CROSSINGS`] and carry sound, at least [`HISS_MIN`] long, holding `t` or
-    /// ending within [`PART_REACH`] of it. One quiet bucket inside does not break it. None without the sound file.
-    ///
-    /// Two words that share a hiss have no quieter moment between them: 09-account "Tokens signiert" said the two s
-    /// as one 215 ms hiss, and the loudness put the cut after it, keeping the s of the dropped "signiert".
+    /// The hiss (s, z, sch) nearest session second `t`: 5 ms buckets crossing zero at [`HISS_CROSSINGS`] with sound, at
+    /// least [`HISS_MIN`] long, holding `t` or ending within [`PART_REACH`]; `None` without the sound file.
     pub fn hiss(&self, t: f64) -> Option<(f64, f64)> {
         const RATE: f64 = crate::transcribe::SAMPLE_RATE as f64;
         let voice = self.voice.as_ref()?;
@@ -325,7 +287,6 @@ impl Edges {
             .unwrap_or_default()
     }
 
-    /// The bucket a session second falls in, or −1 outside the file.
     fn at(&self, t: f64) -> i64 {
         let i = ((t - self.off) * self.wave.hz) as i64;
         if i < 0 || i >= self.peaks().len() as i64 {
@@ -334,14 +295,8 @@ impl Edges {
         i
     }
 
-    /// Where two words that touch in the aligner's times part in the sound: the quietest 5 ms nearest the boundary `t`
-    /// in the valley between them, the valley `t` sits in or the one a slope down from `t` runs into, within
-    /// [`PART_REACH`]. Quiet is under half the loudest bucket in reach. A boundary inside a stretch that stays loud
-    /// (two words said in one breath) has no valley to go to and stays: `None`, as for one already at the valley's
-    /// quietest. The answer is the start of that bucket, so the cut keeps none of it.
-    ///
-    /// The aligner's 80 ms grid puts such a boundary up to a step off: 09-account 69.36, the cut after "Ethereum," kept
-    /// the first 12 ms of the dropped "wie", a soft onset from 69.3475; the two part at 69.340.
+    /// Where two touching words part: the start of the quietest 5 ms in the valley at or downhill of `t`, within
+    /// [`PART_REACH`]; `None` in a stretch that stays loud, or already at the quietest.
     pub fn parting(&self, t: f64) -> Option<f64> {
         let i = self.at(t);
         if i < 0 {
@@ -358,8 +313,7 @@ impl Edges {
             return None;
         }
         let quiet = |j: i64| level(j) * 2 < loudest;
-        // The valley `t` sits in, or the one a slope down from it reaches: each step no louder than the one before
-        // (one byte of give), and never more than two steps along a loud stretch that does not fall.
+        // Each step no louder than the last (a byte of give), at most two along a loud stretch that does not fall.
         let seed = if quiet(i) {
             Some(i)
         } else {
@@ -386,7 +340,6 @@ impl Edges {
                 })
                 .min_by_key(|j| (j - i).abs())
         }?;
-        // The valley: every quiet bucket joined to the seed, within reach.
         let (mut from, mut to) = (seed, seed);
         while from > lo && quiet(from - 1) {
             from -= 1;
@@ -404,7 +357,6 @@ impl Edges {
         Some(self.off + best as f64 / self.wave.hz)
     }
 
-    /// The loudest bucket between two session seconds; `None` where the span holds no bucket of this file.
     pub fn peak_between(&self, from: f64, to: f64) -> Option<i32> {
         let peaks = self.peaks();
         let lo = ((from - self.off) * self.wave.hz).floor().max(0.0) as usize;
@@ -436,14 +388,12 @@ impl Edges {
         (quiet * 3).max(quiet + 8).min(u16::from(u8::MAX)) as u8
     }
 
-    /// Whether this bucket is above the floor.
     fn sound(&self, i: i64, thr: u8) -> bool {
         let peaks = self.peaks();
         (0..peaks.len() as i64).contains(&i) && peaks[i as usize] >= thr
     }
 
-    /// What still counts as the word between these buckets: its own peak less [`EDGE_TAIL_DB`], and never
-    /// under the room.
+    /// The word's own peak less [`EDGE_TAIL_DB`], never under the room.
     fn tail_level(&self, i0: i64, i1: i64) -> u8 {
         let peaks = self.peaks();
         let (start, end) = (
@@ -451,9 +401,7 @@ impl Edges {
             (i1.max(0) as usize).min(peaks.len().saturating_sub(1)),
         );
         let peak = peaks[start..=end].iter().copied().max().unwrap_or(0);
-        // The envelope is linear (a peak as a share of full scale), so EDGE_TAIL_DB under the word's peak is a
-        // FACTOR of it. (First rewrite: 12 dB taken off as 44 of 255, as if the bytes were decibels; a word
-        // peaking at 200 then had its "tail" end at 156, two decibels down, and none was ever followed.)
+        // The envelope is linear, so EDGE_TAIL_DB under the peak is a factor of it.
         let thr = (f64::from(peak) * 10f64.powf(-EDGE_TAIL_DB / 20.0)).round() as i16;
         let room = self.floor(
             self.off + f64::from(i32::try_from(i0.max(0)).unwrap_or(i32::MAX)) / self.wave.hz,
@@ -479,16 +427,12 @@ impl Edges {
 
         let thr = self.tail_level(i0, i1);
         let tail_end = (i1 + (EDGE_TAIL_MAX * self.wave.hz) as i64).min(lim);
-        // The tail runs on while there is sound, a dip of up to TAIL_DIP buckets aside: at 5 ms a voice's
-        // envelope ripples, and one low bucket at the aligner's boundary ended a tail that went on for 60 ms.
+        // A dip of up to TAIL_DIP buckets does not end the tail: a voice's 5 ms envelope ripples.
         let mut end = i1;
         while end < tail_end && (end..=end + TAIL_DIP).any(|k| self.sound(k, thr)) {
             end += 1;
         }
-        // Down the slope into the FIRST trough after the word, not the quietest moment of the whole reach: what
-        // comes after that trough (a breath, the onset of the word that is dropped) belongs to what is cut, and
-        // the quietest 5 ms within 0.4 s was often the instant before the dropped word began (10-htlc: the cut
-        // stood 0.4 s after "…sechsundfünfzig", on the first sound of the removed "und").
+        // Into the first trough after the word, not the reach's quietest moment: what follows it belongs to the cut.
         let mut best = end;
         let trough_end = (end + (TROUGH_REACH * self.wave.hz) as i64).min(lim);
         for k in end..=trough_end {
@@ -499,13 +443,11 @@ impl Edges {
                 break;
             }
         }
-        // On the trough's floor, with no pad: a tail fades into it, and anything past it leans toward the sound
-        // that is dropped. (A start keeps its pad, below: an onset is sharp and must not be clipped.)
+        // On the trough's floor, unpadded: a tail fades into it (a start keeps its pad: an onset is sharp).
         limit.min((self.off + best as f64 / self.wave.hz).max(w.e))
     }
 
-    /// The same the other way: where the cut resumes before a word that starts again, given how far back
-    /// it may go (the last dropped word's end, which it never reaches).
+    /// The same toward a word that starts again; `limit` is the last dropped word's end, never reached.
     pub fn start_before(&self, w: &AlignedWord, limit: f64) -> f64 {
         if limit >= w.s {
             return w.s;
@@ -523,9 +465,8 @@ impl Edges {
         while start > tail_start && (start - 1 - TAIL_DIP..start).any(|k| self.sound(k, thr)) {
             start -= 1;
         }
-        // The same toward the front: back into the first trough before the word and no further.
         let mut best = start;
-        // Where the sound before the trough stands: the pad never reaches back into it.
+        // The pad never reaches back into the sound before the trough.
         let mut wall: Option<i64> = None;
         let trough_start = (start - (TROUGH_REACH * self.wave.hz) as i64).max(lim);
         for k in (trough_start..=start).rev() {
@@ -538,9 +479,7 @@ impl Edges {
             }
         }
         let floor = self.off + best as f64 / self.wave.hz;
-        // EDGE_PAD ahead of the trough's floor, so a sharp onset is not clipped: only where there IS a trough
-        // (with none the edge is still on sound and stays where the walk stopped), and never past the sound
-        // on the trough's far side.
+        // EDGE_PAD ahead of the floor only where there is a trough, and never past the sound on its far side.
         let padded = if best < start {
             let held = wall.map_or(f64::MIN, |k| self.off + (k + 1) as f64 / self.wave.hz);
             (floor - EDGE_PAD).max(held)
@@ -550,10 +489,8 @@ impl Edges {
         limit.max(padded.min(w.s))
     }
 
-    /// How long the recording stays quiet after `word`, from `from` up to `limit`: the session second where a voice
-    /// comes back ([`SOUND_BACK_BUCKETS`] buckets in a row over the room's level, [`Self::floor`], and within
-    /// [`BREATH_VOICE_DB`] of the word's own peak, on the recording's own level), or `limit` when it does not. A
-    /// second outside this recording answers `from`: nothing is known of the sound there, so nothing is waited for.
+    /// The second a voice comes back after `word` ([`SOUND_BACK_BUCKETS`] over [`Self::floor`] and within
+    /// [`BREATH_VOICE_DB`] of its peak), else `limit`; a second outside this recording answers `from`.
     pub fn quiet_until(&self, word: &AlignedWord, from: f64, limit: f64) -> f64 {
         let (start, last) = (self.at(from), self.at(limit));
         if start < 0 {
@@ -620,8 +557,7 @@ impl Edges {
 
         let mut j = i;
         if !self.sound(i, thr) {
-            // Back over the quiet to the run before it, if the quiet is short enough to be the tail of a
-            // late stamp.
+            // Back over a quiet short enough to be a late stamp's tail.
             let late = (LATE_STAMP * self.wave.hz) as i64;
             while j > 0 && i - j <= late && !self.sound(j - 1, thr) {
                 j -= 1;
@@ -640,12 +576,11 @@ impl Edges {
     }
 }
 
-/// Does a word end at `t` and another start there: a boundary with no sound asked of it (§F1.11).
+/// A boundary with no sound asked of it (§F1.11).
 fn touching(words: &[AlignedWord], t: f64) -> bool {
     words.iter().any(|w| (w.e - t).abs() <= TOUCH) && words.iter().any(|w| (w.s - t).abs() <= TOUCH)
 }
 
-/// The last word ending at or before this second.
 fn last_word(words: &[AlignedWord], t: f64) -> Option<&AlignedWord> {
     words
         .iter()
@@ -653,12 +588,11 @@ fn last_word(words: &[AlignedWord], t: f64) -> Option<&AlignedWord> {
         .max_by(|a, b| a.e.total_cmp(&b.e))
 }
 
-/// Is any word inside this stretch? "Nothing was said between" is what lets the whole gap go.
 fn words_between(words: &[AlignedWord], from: f64, to: f64) -> bool {
     words.iter().any(|w| w.s > from && w.s < to)
 }
 
-/// The word a stamp names: the one starting closest to it, within one [`WORD_PAD`].
+/// The word starting closest to `t`, within one [`WORD_PAD`].
 fn word_at(words: &[AlignedWord], t: f64) -> Option<&AlignedWord> {
     words
         .iter()
@@ -666,13 +600,11 @@ fn word_at(words: &[AlignedWord], t: f64) -> Option<&AlignedWord> {
         .min_by(|a, b| (a.s - t).abs().total_cmp(&(b.s - t).abs()))
 }
 
-/// Was anything spoken in this stretch? Other recordings' rows count: a mark cannot resume over the top
-/// of a sentence somebody else is saying.
+/// Other recordings' rows count: a mark cannot resume over somebody else's sentence.
 fn spoken_between(spoken: &[(f64, f64)], from: f64, to: f64) -> bool {
     spoken.iter().any(|(s, e)| *e > from && *s < to)
 }
 
-/// Does the word begin with a hiss (s, z, sch, x, ß, a soft c)? The aligner's word names are lower case.
 fn hiss_first(word: &str) -> bool {
     let mut letters = word.chars();
     match letters.next() {
@@ -682,15 +614,12 @@ fn hiss_first(word: &str) -> bool {
     }
 }
 
-/// Does the word end in a hiss (s, z, tz, sch, x, ß, ce)?
 fn hiss_last(word: &str) -> bool {
     word.ends_with(['s', 'z', 'x', 'ß']) || word.ends_with("sch") || word.ends_with("ce")
 }
 
-/// Where two touching words part when a hiss is at their boundary `t`, by which of them the hiss belongs to: both
-/// ("Tokens signiert") → its middle, half to each; one → the edge goes round it, taking the kept word's own hiss in
-/// whole and leaving the dropped word's out. `keep_after` says the word after `t` is the kept one (the cut resumes
-/// there). Already clear of a dropped word's hiss, the edge stays: it never moves to take in more of a dropped word.
+/// A hiss shared by both words parts in its middle; one word's hiss goes whole to its side. `keep_after`: the word
+/// after `t` is kept. The edge never moves to take in more of a dropped word.
 fn hiss_parting(edges: &Edges, words: &[AlignedWord], t: f64, keep_after: bool) -> Option<f64> {
     let before = words.iter().rfind(|w| (w.e - t).abs() <= TOUCH)?;
     let after = words.iter().find(|w| (w.s - t).abs() <= TOUCH)?;
@@ -709,19 +638,13 @@ fn hiss_parting(edges: &Edges, words: &[AlignedWord], t: f64, keep_after: bool) 
     ((at - t).abs() > 1e-9).then_some(at)
 }
 
-/// A word the aligner gave less than this share of the time its letters take at the speaker's own pace is squeezed:
-/// its boundary with the word it touches is not where the sound parts them, and [`crate::retime`] times it again.
+/// Under this share of its letters' time at the speaker's pace a word is squeezed; [`crate::retime`] times it again.
 pub const SQUEEZED_SHARE: f64 = 0.35;
-/// The fewest letters a word needs to be called squeezed: a shorter word ("die", "the") is said in one breath of the
-/// aligner's 80 ms step and is no evidence of a misplaced boundary (09-rest: 224 words flagged without this, nearly
-/// all of them three letters at 80 ms).
+/// A shorter word ("die", "the") fits one 80 ms aligner step and is no evidence of a misplaced boundary.
 pub const SQUEEZED_MIN_LETTERS: usize = 4;
-/// How far either side of a boundary the speaker's pace is read: the neighbouring words of the same stretch of talk.
 pub const PACE_REACH_SECONDS: f64 = 30.0;
 
-/// The speaker's pace around `t`: the median seconds per letter (or per character, in a script without letters
-/// apart) of the words within [`PACE_REACH_SECONDS`]. Read off the words themselves, so it holds for any language
-/// and any speaker.
+/// Median seconds per letter (or character) of the words within [`PACE_REACH_SECONDS`]: any language, any speaker.
 pub fn pace(words: &[AlignedWord], t: f64) -> Option<f64> {
     let mut each: Vec<f64> = words
         .iter()
@@ -754,7 +677,7 @@ fn parting_note(was: f64, at: f64) -> String {
     )
 }
 
-/// S1–S7 of the placement: every mark's two edges moved onto the sound.
+/// S1–S7: every mark's two edges moved onto the sound.
 pub fn place_edges<'a>(
     marks: Vec<Retake>,
     words: &[AlignedWord],
@@ -779,8 +702,7 @@ pub fn place_edges<'a>(
                         before - s
                     ));
                 } else if touching(words, mark.s) {
-                    // The kept word and the dropped one touch in the word times: the cut goes where they part, in
-                    // the hiss when one is at the boundary, else at the quietest moment between them.
+                    // Touching words part where the sound does: in the hiss at the boundary, else the quietest moment.
                     if let Some(e) = edge_of(mark.s) {
                         if let Some(at) = hiss_parting(e, words, mark.s, false) {
                             notes.push(hiss_note(mark.s, at));
@@ -807,7 +729,6 @@ pub fn place_edges<'a>(
                         mark.to = to;
                     }
                 }
-                // The same where the cut resumes on a kept word that touches the last dropped one.
                 if mark.to > mark.s && touching(words, mark.to) {
                     if let Some(e) = edge_of(mark.to) {
                         let hissed =

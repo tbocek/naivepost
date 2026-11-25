@@ -1,8 +1,5 @@
-//! F4.5: the leg the preview runs ON, over the two real players (§A.3: video `n.player`, narration audio `n.voice`).
-//! Decides nothing: every answer is a call into [`crate::narrate_preview`], which holds the rules and no process state.
-//! The seam is the player PROGRAM, read per spawn from Settings (`llm.conf`) or `NAIVEPOST_*_PLAYER` (§02-services#1).
-//! No sound hardware here (`/dev/snd` is absent), so tests assert the argv, the registered pid, the duck/rate
-//! numbers and the synthesized file, not what is heard.
+//! F4.5: the leg the preview runs on, over the two real players (§A.3: video `n.player`, narration `n.voice`).
+//! Decides nothing: every answer is a call into [`crate::narrate_preview`].
 
 use std::process::Child;
 use std::rc::Rc;
@@ -14,20 +11,17 @@ use crate::narrate_tts;
 use crate::narration::{self, Entry};
 use crate::settings::{self, Conf};
 
-/// `P.eng.picturePlayer`. Spec silent on the program (only §A.3 "Two players" and §F4.5 S6 "⏹ stops both"): the
-/// GStreamer CLI, as its OWN process because S6 needs two pids to kill and a paintable sink in the window has none.
+/// `P.eng.picturePlayer`: its own process, since S6 needs two pids to kill and an in-window sink has none.
 pub const PICTURE_PLAYER: &str = "gst-play-1.0";
 
-/// `P.eng.voicePlayer`: spec silent, same default as [`PICTURE_PLAYER`].
 pub const VOICE_PLAYER: &str = "gst-play-1.0";
 
 pub const PICTURE_PLAYER_KEY: &str = "PICTURE_PLAYER";
 pub const VOICE_PLAYER_KEY: &str = "VOICE_PLAYER";
 
-/// What spawns a player; injectable so a test can watch the argv while still getting a real pid (as `produce_exec::spawn_tool`).
+/// Injectable so a test can watch the argv while still getting a real pid.
 pub type Spawn = dyn FnMut(&str, &[String]) -> Result<Child, String>;
 
-/// [`crate::subprocess::spawn_piped`], which never reaps, so the pid stays killable.
 pub fn spawn_player(program: &str, args: &[String]) -> Result<Child, String> {
     let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
     crate::subprocess::spawn_piped(program, &borrowed).map_err(|err| {
@@ -44,7 +38,6 @@ pub struct Preview {
     paused: bool,
     waiting: Option<usize>,
     speaking: Option<usize>,
-    /// The second to resume at when the wait ends, per [`narrate_preview::resume_after_synthesis`].
     frozen: f64,
     failed: Failed,
     picture: Option<Picture>,
@@ -55,10 +48,7 @@ pub struct Preview {
 
 pub enum Picture {
     Process(Child),
-    /// `start` is the session second of the file's first second.
-    BuiltIn {
-        start: f64,
-    },
+    BuiltIn { start: f64 },
 }
 
 impl Picture {
@@ -96,8 +86,7 @@ impl Default for Preview {
 }
 
 impl Preview {
-    /// S1: start the preview at `from`, with S3's rate from [`cut_hear::rate_under`]. A picture that will not
-    /// spawn is reported, not swallowed: it is the "nothing to show" case for the person.
+    /// S1, at S3's rate. A picture that will not spawn is reported, not swallowed.
     fn start(
         &mut self,
         tree: &crate::layout::Tree,
@@ -120,16 +109,14 @@ impl Preview {
         ))
     }
 
-    /// S2's wait: the picture is PAUSED at `t` (its child stays) while line `line` is synthesized; `t` feeds
-    /// [`narrate_preview::resume_after_synthesis`] on failure.
+    /// S2's wait: the picture is paused at `t` (its child stays) while `line` is synthesized.
     pub fn pause_for(&mut self, line: usize, t: f64) {
         self.paused = true;
         self.waiting = Some(line);
         self.frozen = t;
     }
 
-    /// S2: the take arrived. Resume at the LINE's start and point the voice at the written file (S3: the take's own
-    /// floor, never the duck, which is for the game bed). Returns the second the picture moved to.
+    /// S2: resume at the line's start with the voice on the written file at its own floor, never the duck.
     pub fn resume_spoken(
         &mut self,
         line: usize,
@@ -141,7 +128,7 @@ impl Preview {
         self.paused = false;
         self.waiting = None;
         self.speaking = Some(line);
-        // Drop the old voice first so one preview never has two wavs over the same second; dropping a child does not end it.
+        // Drop the old voice first (never two wavs over one second); dropping a child does not end it.
         end_child(self.voice.take());
         if let Ok(child) = spawn(
             &VOICE_PROGRAM.with(|name| name.borrow().clone()),
@@ -160,10 +147,9 @@ impl Preview {
         at
     }
 
-    /// S6: stop BOTH players, reporting through the rules module's struct, and hand back the pids killed
-    /// ([`crate::stop_legs::signal`]: TERM then KILL) so F0.3's ⏹ drain cannot signal one twice.
+    /// S6: stop both players; the pids killed are handed back so F0.3's ⏹ drain cannot signal one twice.
     pub fn stop(&mut self) -> (narrate_preview::Stopped, Vec<u32>) {
-        // Take both children out FIRST; an unreaped killed `Child` stays a zombie and reads as alive.
+        // Take both children out first; an unreaped killed `Child` stays a zombie and reads as alive.
         let picture = match self.picture.take() {
             Some(Picture::Process(child)) => Some(child),
             Some(Picture::BuiltIn { .. }) => {
@@ -180,7 +166,7 @@ impl Preview {
             .map(Child::id)
             .collect();
         let actually = crate::stop_legs::signal(&pids);
-        // Reaped on a thread: a child ignoring SIGTERM lives until the KILL, and the window thread never waits (§03-shell §1).
+        // Reaped on a thread: a child ignoring SIGTERM lives until the KILL (§03-shell §1).
         let reaped: Vec<Child> = picture.into_iter().chain(voice).collect();
         std::thread::spawn(move || {
             for mut child in reaped {
@@ -209,13 +195,11 @@ impl Preview {
             .collect()
     }
 
-    /// §6 (`Preview`): has the PICTURE player run to its end by itself? `try_wait` reaps it. Only the picture answers:
-    /// the voice outliving the picture is the bug, and asking about it would stop the preview for a take that finished first.
+    /// Only the picture answers: asking the voice would stop the preview for a take that finished first.
     pub fn picture_finished(&mut self) -> bool {
         match self.picture.as_mut() {
             Some(Picture::Process(child)) => matches!(child.try_wait(), Ok(Some(_))),
             Some(Picture::BuiltIn { .. }) => crate::play_built_in::ended(),
-            // No picture means no answer: the press that tried reports it.
             None => false,
         }
     }
@@ -224,8 +208,7 @@ impl Preview {
         self.picture = None;
     }
 
-    /// End the narration half only: the take still speaking when the picture stops. Ended outright, not with SIGTERM
-    /// (this container's `sleep` carries on, [`crate::stop_legs::signal`] escalates, and per-tick escalation would stall the beat), then reaped.
+    /// Ended outright, not via [`crate::stop_legs::signal`], whose escalation would stall the beat; then reaped.
     pub fn end_voice(&mut self) -> Option<u32> {
         let mut child = self.voice.take()?;
         let pid = child.id();
@@ -235,7 +218,7 @@ impl Preview {
         Some(pid)
     }
 
-    /// Freeze both players (`SIGSTOP`/`SIGCONT`); they stay in the slot so ⏹ still owns them. A freeze also ends the take's wait (S2: a STILL, not a dial).
+    /// `SIGSTOP`/`SIGCONT`; both stay in the slot so ⏹ still owns them. A freeze also ends the take's wait (S2).
     pub fn set_paused(&mut self, hold: bool) -> bool {
         let was = std::mem::replace(&mut self.paused, hold);
         if hold {
@@ -256,7 +239,7 @@ impl Preview {
         &mut self.failed
     }
 
-    /// S3's stamp: whether `gain` is a NEW answer; re-cuing every 100 ms beat would seek mid-clip for an unmoved duck.
+    /// S3: re-cuing every 100 ms beat would seek mid-clip for an unmoved duck.
     pub fn bed_gain_ask(&mut self, gain: f64) -> bool {
         let changed = self.bed_gain != Some(gain);
         if changed {
@@ -296,8 +279,7 @@ impl Preview {
         }
     }
 
-    /// S3: the bed's level lives in its command line, so a new answer needs a new process. Kill and re-cue the bed at `gain`
-    /// over `at`, keeping the hold; answers the argv before and after, `None` when there is no picture or it will not spawn.
+    /// S3: the bed's level is in its command line, so a new gain is a new process. `None`: no picture, or no spawn.
     pub fn recue_bed(
         &mut self,
         gain: f64,
@@ -318,7 +300,7 @@ impl Preview {
             narrate_preview_media::footage_second(cut, at),
             gain.clamp(0.0, 1.0),
         );
-        // Kill first: two beds over one second is double sound, and §F4.5 S6 counts ONE picture pid.
+        // Kill first: two beds over one second is double sound, and §F4.5 S6 counts one picture pid.
         self.picture = None;
         self.bed_gain = Some(gain);
         let program = PICTURE_PROGRAM.with(|name| name.borrow().clone());
@@ -330,7 +312,6 @@ impl Preview {
 
 thread_local! {
     static RUNNING: std::cell::RefCell<Option<Preview>> = const { std::cell::RefCell::new(None) };
-    /// F3.13: the lead the built-in picture was cued at ([`narrate_preview_media::shift_at`]).
     static LEAD: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
     static PICTURE_PROGRAM: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     static VOICE_PROGRAM: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
@@ -365,8 +346,7 @@ fn named_program(conf_key: &str, env_key: &str, fallback: &str) -> String {
     }
 }
 
-/// A key the settings writer carried through untouched. `Conf::unknown` is private, so the value is taken from the
-/// rendered file and unquoted.
+/// `Conf::unknown` is private, so the value is read from the rendered file and unquoted.
 fn unknown_value(conf: &Conf, key: &str) -> Option<String> {
     let rendered = settings::render(conf);
     for line in rendered.lines() {
@@ -380,7 +360,6 @@ fn unknown_value(conf: &Conf, key: &str) -> Option<String> {
     None
 }
 
-/// What one tick did, for the status line and the clock.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stepped {
     Same,
@@ -392,8 +371,6 @@ pub enum Stepped {
     Paused,
 }
 
-/// Advance one tick. `now` is the second the picture would be at if nothing held it; `entries` is the narration
-/// record and `tree` the project folder (a take's existence is a file check, which makes S2's branches real).
 pub fn step(
     preview: &mut Preview,
     tree: &crate::layout::Tree,
@@ -409,7 +386,7 @@ pub fn step(
                 "preview: the picture ended, so the narration stopped with it (killed pid {pid})"
             ));
         }
-        // The CALLER (`tick_loop`) empties the slot: it already holds the borrow, and re-borrowing here would panic.
+        // The caller (`tick_loop`) empties the slot: re-borrowing here would panic.
         return Stepped::Paused;
     }
     let takes = take_states(tree, entries, &preview.failed);
@@ -454,8 +431,6 @@ pub fn step(
     }
 }
 
-/// S1/S3/S6: one tick of the thread-local preview: starts it if none runs (the picture click's S1), else advances it,
-/// and returns the sentence to print. Keeps `ui/narrate_page.rs` to one call per tick.
 #[allow(clippy::too_many_arguments)] // one beat of the preview reads all eight
 pub fn tick_loop(
     tree: &crate::layout::Tree,
@@ -480,10 +455,8 @@ pub fn tick_loop(
     })
 }
 
-/// What the tick loop needs from the page, so this module holds no GTK-slot knowledge (as [`crate::cut_play_leg::CutPreviewPage`]).
 pub trait PreviewPage {
-    /// Is the page's window still the app's? A closed one ends its tick (first rewrite: it ticked on beside the
-    /// window Open or New built). Defaults to alive (a test's page).
+    /// A closed window ends its tick. Defaults to alive.
     fn alive(&self) -> bool {
         true
     }
@@ -492,18 +465,15 @@ pub trait PreviewPage {
     fn set_head(&self, at: f64);
     fn cut(&self) -> Cut;
     fn entries(&self) -> Vec<Entry>;
-    /// The project folder the takes live in; `None` with no session open, and the timer then does nothing.
     fn tree(&self) -> Option<crate::layout::Tree>;
     fn game_volume(&self) -> f64;
     fn volume(&self) -> f64;
     fn say(&self, said: &str);
-    /// The preview ended on its own (walked off the last clip), so the page clears its flags (§5's `started` half).
+    /// The preview ended on its own, so the page clears its flags (§5's `started` half).
     fn stopped(&self) {}
 }
 
-/// F4.5 S2: the Narrate preview's 100 ms tick (§A.3), started once per window from the page's `wire`, like
-/// [`crate::cut_play_leg::start_cut_preview_tick`]. A missing take pauses the picture and dials the speech server on
-/// a worker ([`ask_for_take`]). No-ops when the preview is not running.
+/// F4.5 S2: the 100 ms tick (§A.3), started once per window; a missing take is dialled on a worker.
 pub fn start_tick(page: Rc<dyn PreviewPage>) {
     glib::timeout_add_local(
         std::time::Duration::from_millis(crate::narrate_screen::TICK_MS),
@@ -532,8 +502,7 @@ pub fn start_tick(page: Rc<dyn PreviewPage>) {
                     .is_some()
             });
             let heard = heard_at(&cut, from, speaking, game_volume);
-            // S3: the mix this second is owed must REACH the bed, whose level lives in `--volume=`, so a new answer is a new
-            // process; `bed_gain_ask` says whether this beat changed anything.
+            // S3: the bed's level lives in `--volume=`, so a new mix is a new process, only when it changed.
             let bed_gain =
                 narrate_preview_media::bed_gain(&cut, heard.at, speaking, game_volume, volume);
             RUNNING.with(|slot| {
@@ -544,15 +513,13 @@ pub fn start_tick(page: Rc<dyn PreviewPage>) {
                     preview.recue_bed(bed_gain, from, &tree, &cut, &mut spawn_player)
                 })
             });
-            // The re-cue itself is not logged: the mix line below names the duck once when it changes, and a bed line
-            // too said every spoken line twice, down as it began and up as it ended (first rewrite).
-            // S2: the picture's second moves here, one tick at a time at the cut's rate; otherwise `tick` is asked the same second forever.
+            // S2: the picture's second moves here, one tick at a time at the cut's rate (the re-cue is not logged).
             let at =
                 narrate_preview::advance(from, crate::preview::TICK_SECONDS, heard.rate, &cut.segs);
             if at != from {
                 page.set_head(at);
             }
-            // A pause for a missing take is a dial to a server, so it is handled here and `step` stays testable without a socket.
+            // A missing take is a dial to a server, handled here so `step` stays testable without a socket.
             let stepped = {
                 match waiting_on() {
                     Some(line) => match entries.get(line) {
@@ -582,9 +549,7 @@ pub fn start_tick(page: Rc<dyn PreviewPage>) {
                     }
                 }
             };
-            // §6's ending is news only about a preview that was actually heard. `running()` only says a slot is held, and a slot can
-            // hold exited children, so read life from THIS beat's children; otherwise "spoken — <take>" gets talked over.
-            // The line may have jumped (a skip, a resume): the built-in picture goes with it.
+            // `running()` only says a slot is held (it can hold exited children): read life from this beat's children.
             let head = page.head();
             RUNNING.with(|slot| {
                 if let Some(preview) = slot.borrow_mut().as_mut() {
@@ -599,7 +564,6 @@ pub fn start_tick(page: Rc<dyn PreviewPage>) {
             {
                 page.say(&said);
             }
-            // S3: name the mix on the log only, so a hush typed into a scene shows on the run; once when it changes.
             let news = MIX_SAID
                 .with(|said| mix_news(&mut said.borrow_mut(), heard.at, heard.duck, heard.rate));
             if let Some(line) = news {
@@ -607,7 +571,7 @@ pub fn start_tick(page: Rc<dyn PreviewPage>) {
             }
             if ends_a_preview {
                 let _ = stop_running();
-                // No ⏹ was pressed, so nothing else tells the page the preview is over (§5); only when one was actually going.
+                // No ⏹ was pressed, so nothing else tells the page the preview is over (§5).
                 page.stopped();
             }
             glib::ControlFlow::Continue
@@ -616,13 +580,10 @@ pub fn start_tick(page: Rc<dyn PreviewPage>) {
 }
 
 thread_local! {
-    /// The mix the log last named, so [`mix_news`] says a change once rather than every tick.
     static MIX_SAID: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
-/// §07 S3: the log line for the mix the preview plays at `at`, only when it is news: a duck or a rate that differs
-/// from the one last said. A plain mix says nothing and forgets the last, so the next duck is said again.
-/// First rewrite: the line went out on every tick of the preview, ten a second for as long as a voice spoke.
+/// §07 S3: the mix line only when it is news; a plain mix forgets the last, so the next duck is said again.
 pub fn mix_news(last: &mut Option<String>, at: f64, duck: f64, rate: f64) -> Option<String> {
     if duck >= 1.0 {
         *last = None;
@@ -648,8 +609,7 @@ fn clear_waiting() {
     });
 }
 
-/// S2: which takes exist: a file check per line against [`narrate_tts::take_path`], the refused set winning over
-/// an older file (or S2's sticky branch is unreachable). A blank line is a deliberate silence ([`crate::narration::lines_to_speak`]).
+/// S2: the refused set wins over an older file (or S2's sticky branch is unreachable); a blank line is a silence.
 pub fn take_states(tree: &crate::layout::Tree, entries: &[Entry], failed: &Failed) -> Vec<Take> {
     let speakable = crate::narration::lines_to_speak(entries);
     entries
@@ -686,13 +646,12 @@ pub fn take_file(
         .map(|key| narrate_tts::take_path(tree, &key))
 }
 
-/// The voice this line's take was keyed to; the entry carries none, so this is the page's published voice.
 fn voice_of(_entry: &Entry) -> String {
     VOICE_CHOICE.with(|voice| voice.borrow().clone())
 }
 
 thread_local! {
-    /// The voice the session synthesizes with, part of the take key so the preview finds the file the row's ▶ wrote.
+    /// Part of the take key, so the preview finds the file the row's ▶ wrote.
     static VOICE_CHOICE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
@@ -700,11 +659,8 @@ pub fn set_voice(voice: &str) {
     VOICE_CHOICE.with(|slot| *slot.borrow_mut() = voice.to_string());
 }
 
-/// S3: how loud the voice plays while it speaks: in full, as the render mixes every take over the bed turned down to
-/// the game volume (§08 F5.2); `game_volume` is the BED's level ([`narrate_preview::duck`]) and never the voice's.
-/// Public because the row's ▶ audition (`ui::narrate_page::speak_this_line`) must ask the level a running preview
-/// would give. First rewrite: the voice played at the game volume, so at Original audio 0.22 the preview spoke at a
-/// fifth of what the finished video says.
+/// S3: the voice plays in full, as the render mixes it (§08 F5.2); `game_volume` is the bed's, never the voice's.
+/// Public: the row's ▶ audition asks the level a running preview would give.
 pub fn voice_gain(game_volume: f64) -> f64 {
     let _ = game_volume;
     1.0
@@ -726,8 +682,7 @@ pub fn voice_player_bounds_spans() -> bool {
     speaks_ffplay(&voice_program())
 }
 
-/// One sound file on a voice player, from `from` up to `to` where the player can be told an end, at `gain` (0..1),
-/// with no window or keyboard, in the program's own flags: ffplay's `-nodisp -autoexit -ss -t` are refused by `gst-play-1.0`.
+/// `to` only where the player can be told an end; ffplay's `-nodisp -autoexit -ss -t` are refused by `gst-play-1.0`.
 pub fn audio_argv(program: &str, file: &str, from: f64, to: Option<f64>, gain: f64) -> Vec<String> {
     let gain = gain.clamp(0.0, 1.0);
     if speaks_ffplay(program) {
@@ -758,9 +713,7 @@ pub fn audio_argv(program: &str, file: &str, from: f64, to: Option<f64>, gain: f
     ]
 }
 
-/// Spawn the picture through the seam over the cut's OWN footage files at S3's level (argv from
-/// [`narrate_preview_media::bed_argv`]). `gst-play-1.0` has no rate flag, so the
-/// rate is expressed by `-s` and applied at seeks.
+/// `gst-play-1.0` has no rate flag, so the rate is expressed by `-s` and applied at seeks.
 fn player(
     program: &str,
     tree: &crate::layout::Tree,
@@ -773,7 +726,7 @@ fn player(
     if uses_built_in(program) {
         return built_in(tree, cut, offset, gain, hold);
     }
-    // A running preview's cue is never the still-frame one; §6 reserves that for an audition over a clip with no footage.
+    // A running preview's cue is never the still-frame one (§6 keeps that for an audition with no footage).
     narrate_preview_media::cue_picture(
         program,
         tree,
@@ -811,9 +764,7 @@ fn built_in(
         .into_iter()
         .next()
         .ok_or_else(|| narrate_preview::NO_RECORDING_AT_START.to_string())?;
-    // F3.13 (2026-11-20): the picture at the second it shows (on by a shift that moves the picture), the camera's sound
-    // moved back by the delay — the Cut page's preview rule, so both pages play a shift alike (before, this page applied
-    // none, and a delay left by the Cut page's player could linger).
+    // F3.13: the picture at the second it shows, the camera's sound moved back by the delay, as on the Cut page.
     let local = narrate_preview_media::shown_second(cut, at);
     let (lead, delay) = narrate_preview_media::shift_at(cut, at);
     crate::play_built_in::cue(&file, local, !hold)?;
@@ -830,7 +781,6 @@ fn built_in(
     ))
 }
 
-/// Cue a STILL frame at `at` (§6: a line auditioned from its own ▶ over a clip with no footage); see [`narrate_preview_media::cue_picture`].
 pub fn still_frame(
     tree: &crate::layout::Tree,
     cut: &Cut,
@@ -850,7 +800,6 @@ pub fn still_frame(
     )
 }
 
-/// S1/S6: start the one running preview from `from` and hand back the sentence; a press and its ticks share one `Preview` and its pids.
 pub fn start_running(
     tree: &crate::layout::Tree,
     cut: &Cut,
@@ -859,7 +808,6 @@ pub fn start_running(
     volume: f64,
     spawn: &mut Spawn,
 ) -> Result<String, String> {
-    // Stop the earlier pair first (§F4.5 S6's "both players" is ALL of them).
     let _ = stop_running();
     PICTURE_PROGRAM.with(|slot| *slot.borrow_mut() = picture_program());
     VOICE_PROGRAM.with(|slot| *slot.borrow_mut() = voice_program());
@@ -877,18 +825,16 @@ pub fn running() -> bool {
     RUNNING.with(|slot| slot.borrow().is_some())
 }
 
-/// The line the running preview waits on a take for (S2's pause), if any.
 pub fn waiting_on() -> Option<usize> {
     RUNNING.with(|slot| slot.borrow().as_ref().and_then(Preview::waiting_line))
 }
 
-/// S6: freeze or thaw BOTH players. `None` = no preview, so the press starts one; thawing `false` means nothing was held, so it re-cues.
+/// S6: `None` = no preview, so the press starts one; thawing `false` means nothing was held, so it re-cues.
 pub fn hold_paused(hold: bool) -> Option<bool> {
     RUNNING.with(|slot| slot.borrow_mut().as_mut().map(|p| p.set_paused(hold)))
 }
 
-/// S6: stop the running preview and kill both children, reporting the rules module's struct. A never-started preview
-/// stops nothing, reports both players paused, and has no pids.
+/// S6: a never-started preview stops nothing, reports both players paused, and has no pids.
 pub fn stop_running() -> (narrate_preview::Stopped, Vec<u32>) {
     next_audition();
     let said = RUNNING.with(|slot| {
@@ -898,7 +844,7 @@ pub fn stop_running() -> (narrate_preview::Stopped, Vec<u32>) {
             None => (narrate_preview::stop(), Vec::new()),
         }
     });
-    // `hold_paused` reads the slot: a stopped preview left in it would make the next ⏸ a hold over nothing and ▶ thaw dead pids.
+    // A stopped preview left in the slot would make the next ⏸ hold nothing and ▶ thaw dead pids.
     RUNNING.with(|slot| *slot.borrow_mut() = None);
     said
 }
@@ -946,8 +892,7 @@ fn held_children(held: &mut Option<Preview>) -> Vec<u32> {
     held.as_ref().map(Preview::children).unwrap_or_default()
 }
 
-/// S4: a seek that lands on the cut. Restarts the picture player at that second and rate so the snap is the number the
-/// player was asked for. Cues a running, held or unstarted (still) preview alike; `None` when no recording covers the cut.
+/// S4: restarts the picture at that second and rate, running, held or unstarted; `None` when no recording covers it.
 pub fn seek(
     tree: &crate::layout::Tree,
     cut: &Cut,
@@ -974,9 +919,7 @@ pub fn seek(
             }
             return;
         };
-        // A jump ends the take that was speaking and any wait for one: the next tick speaks whatever line the new
-        // second is in, from that second's offset (first rewrite: the old take talked on over the new picture, and a
-        // take that landed after the jump pulled the picture back to its line's start).
+        // A jump ends the speaking take and any wait: the next tick speaks the line the new second is in, from there.
         if preview.waiting.take().is_some() {
             preview.paused = false;
         }
@@ -1008,15 +951,13 @@ pub fn seek(
     Some((snapped, rate))
 }
 
-/// S5: where the preview goes when a row is selected (the line's lead-in); `None` with no such row.
 pub fn lead_in_of(entries: &[Entry], index: usize) -> Option<f64> {
     entries
         .get(index)
         .map(|_| narrate_preview::lead_in(index, entries))
 }
 
-/// S2: free this take before the row ▶ dials the speech server, so a second failure reads as one (`failed.retry`
-/// over the ONE set the preview reads). True = this press was a retry.
+/// S2: free this take before the row ▶ dials, so a second failure reads as one. True = this press was a retry.
 pub fn retry_wav(wav: &str) -> bool {
     RUNNING.with(|slot| {
         let mut held = slot.borrow_mut();
@@ -1050,14 +991,13 @@ pub fn stepped_said(step: &Stepped) -> Option<String> {
     }
 }
 
-/// S3: the game volume this preview ducks by, loaded per press so an edit during a preview is heard; the project's default with none to read.
+/// S3: loaded per press, so an edit during a preview is heard.
 pub fn game_volume_for(tree: &crate::layout::Tree) -> f64 {
     crate::project::load(tree.dir())
         .map(|project| project.produce.game_volume)
         .unwrap_or_else(|_| crate::project::Produce::default().game_volume)
 }
 
-/// S3: the three numbers handed to the players for one second, read once per tick so they cannot drift apart.
 pub struct Heard {
     pub duck: f64,
     pub rate: f64,
@@ -1073,12 +1013,10 @@ pub fn heard_at(cut: &Cut, at: f64, line_speaking: bool, game_volume: f64) -> He
 }
 
 thread_local! {
-    /// The line a worker is dialling a take for, so the tick (which keeps beating while the picture waits) asks once.
     static ASKING: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
 
-/// S2's pause for a missing take: dial the speech server for `line` on a worker (§03-shell §1: the window thread never
-/// waits). When the take lands the voice picks the line up from its start; a refusal is made sticky and the picture plays on mute.
+/// S2: dial for `line` on a worker (§03-shell §1); a refusal is made sticky and the picture plays on mute.
 fn ask_for_take(page: Rc<dyn PreviewPage>, tree: &crate::layout::Tree, entry: &Entry, line: usize) {
     if ASKING.with(|asking| asking.get()) == Some(line) {
         return;
@@ -1116,8 +1054,7 @@ fn ask_for_take(page: Rc<dyn PreviewPage>, tree: &crate::layout::Tree, entry: &E
     );
 }
 
-/// A take landed: the preview still waiting on that line resumes with it (or, refused, plays mute, sticky). `None`
-/// when the preview was stopped or moved on; the take is just filed.
+/// `None` when the preview was stopped or moved on; the take is just filed.
 fn land_take(
     line: usize,
     line_start: f64,
@@ -1157,7 +1094,6 @@ fn land_take(
     })
 }
 
-/// The cut this leg needs from segments and effects (S3's rate and hush read the effects).
 pub fn cut_of(segs: Vec<Seg>, fx: Vec<Fx>) -> Cut {
     Cut {
         segs,

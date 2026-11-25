@@ -1,7 +1,5 @@
-//! §F3.9 / §F3.10 / §F3.11 — the ✐ Captions, ⏩ Speeds and ✨ Decorations passes that run AFTER the cut, and
-//! the policy switch each one reads before it is asked. Split out of `window.rs`, which is past its size budget;
-//! its doors are re-exported through `window`. None of them has a control: F3.9-F3.11 are jobs of the run after
-//! the cut (`cut_suggest_land` → `cut_suggest_passes::run_after_cut`), not buttons on the run bar.
+//! §F3.9 / §F3.10 / §F3.11 — the Captions, Speeds and Decorations passes that run after the cut, and the policy
+//! switch each reads. No controls: they are jobs of the run after the cut, not run-bar buttons.
 
 use crate::cut_play;
 use crate::hand_edit;
@@ -13,31 +11,24 @@ use crate::ui::window as ui;
 use crate::ui::window::refresh_effects_lane;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
-/// F3.9 S4's second door: what the model answered for one batch.
 pub struct CaptionBatch {
-    /// `(clip number, length)` for the clips this batch was about, in clip order.
+    /// `(clip number, length)`, in clip order.
     pub clips: Vec<(u32, f64)>,
-    /// What came back: the `add_caption` calls, before any validation.
     pub calls: Vec<crate::cut_captions::Call>,
 }
 
-/// What the three passes read off the window before they run, so their walks need nothing else from it and can
-/// run on a worker (§03-shell §1, "The window thread never waits"): the policy whose switches gate them, the User
-/// Context their briefs carry, the project folder they ask from, and the sources the captions' words come from.
+/// Read off the window so the walks can run on a worker (§03-shell §1, "The window thread never waits").
 #[derive(Debug, Clone)]
 pub struct PassInputs {
     pub policy: crate::project::Policy,
     pub context: String,
     pub tree: Option<crate::layout::Tree>,
     pub sources: Vec<String>,
-    /// The recording on each camera row (index = row), read on the window thread: what the decorations brief names a
-    /// clip's camera by.
+    /// Index = row, read on the window thread: what the decorations brief names a clip's camera by.
     pub cameras: Vec<String>,
-    /// The cameras whose own sound is off, for the sync check (05 F2.16): each one's file, clock and row.
     pub sync_cameras: Vec<crate::sync_check::Camera>,
 }
 
-/// Read [`PassInputs`] off the window, on the window thread.
 pub fn pass_inputs() -> PassInputs {
     PassInputs {
         policy: crate::ui::window_policy::live_session_policy(),
@@ -50,9 +41,7 @@ pub fn pass_inputs() -> PassInputs {
     }
 }
 
-/// 05 F2.16: every footage recording whose own sound is off — its picture plays against another recording's sound,
-/// which is where the two can run out of step — with its file, the session second its file starts at (less the hand
-/// shift that slides it) and the camera row it is shown from. Read on the window thread.
+/// 05 F2.16: footage whose picture plays against another recording's sound. Read on the window thread.
 fn sync_cameras() -> Vec<crate::sync_check::Camera> {
     let Some((root, dir)) = crate::ui::cut_session::open_roots() else {
         return Vec::new();
@@ -81,8 +70,7 @@ fn sync_cameras() -> Vec<crate::sync_check::Camera> {
         .collect()
 }
 
-/// 05 F2.16: the sync check over `cut_`, on a worker: each camera measured, and an audio shift placed only where its
-/// picture is off its sound. One line per camera to the log; the status says how many were shifted.
+/// 05 F2.16: an audio shift is placed only where a camera's picture is off its sound; one log line per camera.
 pub fn walk_sync(inputs: &PassInputs, cut_: &crate::cut::Cut) -> PassOut {
     let Some(tree) = inputs.tree.as_ref() else {
         return PassOut {
@@ -117,7 +105,6 @@ pub fn walk_sync(inputs: &PassInputs, cut_: &crate::cut::Cut) -> PassOut {
     }
 }
 
-/// The recording each camera row shows (row = index), by the page's own row rule; a row with none is "".
 fn camera_names() -> Vec<String> {
     let recordings = crate::ui::cut_folds::page_recordings();
     let cut_ = crate::ui::window_preview::newest_review_cut();
@@ -135,17 +122,14 @@ fn camera_names() -> Vec<String> {
         .collect()
 }
 
-/// Where a pass's walk ended: the sentence for the status line, and the cut to write when it placed something.
 #[derive(Debug, Clone)]
 pub struct PassOut {
     pub said: String,
     pub cut: Option<crate::cut::Cut>,
 }
 
-/// Land one pass's walk on the window: what it did to `over`, the cut it was asked over, put onto the cut on screen
-/// (`cut_suggest_passes::onto`, 05 F2.14), written and recorded as its own undo step (one ↶ takes the whole pass back),
-/// the effects lane redrawn, the sentence on the status line. A pass whose work would overwrite a hand edit is not
-/// placed: its sentence goes on the status line and once in the log, and is returned.
+/// Put onto the cut on screen (`cut_suggest_passes::onto`, 05 F2.14) as its own undo step. A pass whose work would
+/// overwrite a hand edit is not placed: its sentence goes on the status line and once in the log.
 pub fn land_pass(
     window: &adw::ApplicationWindow,
     over: &crate::cut::Cut,
@@ -173,7 +157,6 @@ pub fn land_pass(
     refused
 }
 
-/// F3.9 S1–S6: run the captions pass over this window's newest cut and say what happened.
 pub fn run_captions_pass(window: &adw::ApplicationWindow) -> String {
     let inputs = pass_inputs();
     let over = ui::newest_review_cut();
@@ -182,7 +165,6 @@ pub fn run_captions_pass(window: &adw::ApplicationWindow) -> String {
     out.said
 }
 
-/// The captions pass over `cut_`, asking for real, with nothing read off the window: what a worker runs.
 pub fn walk_captions(inputs: &PassInputs, cut_: &crate::cut::Cut) -> PassOut {
     if !policy::pass_runs(&inputs.policy, policy::Pass::Captions) {
         return PassOut {
@@ -190,9 +172,8 @@ pub fn walk_captions(inputs: &PassInputs, cut_: &crate::cut::Cut) -> PassOut {
             cut: None,
         };
     }
-    // The clips the pass asks about are the KEPT runs of the cut, numbered from 1 in play order: the model is
-    // shown one clip at a time and cannot know where it sits in the session, which is why it answers in offsets
-    // and this module turns those into seconds (`spec/00-principles.md`).
+    // The kept runs, numbered from 1 in play order: the model sees one clip at a time, so it answers in offsets that
+    // this module turns into seconds.
     let runs = cut_play::kept_runs(&cut_.segs);
     if runs.is_empty() {
         return PassOut {
@@ -226,7 +207,6 @@ pub fn walk_captions(inputs: &PassInputs, cut_: &crate::cut::Cut) -> PassOut {
                 }
                 crate::cut_captions::Reply::Rejected(problem) => {
                     ui::log_line(&format!(">>> captions: {problem}"));
-                    // `retries(runs)` says whether another round is owed: true after ONE rejection only.
                     if !crate::cut_captions::retries(runs_so_far) {
                         break;
                     }
@@ -244,7 +224,6 @@ pub fn walk_captions(inputs: &PassInputs, cut_: &crate::cut::Cut) -> PassOut {
     let changed = placed_total > 0 || !skipped_ranges.is_empty();
     let mut said = format!("{} caption(s) placed", placed_total);
     for range in skipped_ranges {
-        // §F3.9's own sentence, verbatim, once per batch that would not answer.
         let (a, b) = range.split_once('\u{2013}').unwrap_or(("0", "0"));
         let line = crate::cut_captions::skipped(a.parse().unwrap_or(0), b.parse().unwrap_or(0));
         ui::log_line(&line);
@@ -257,8 +236,7 @@ pub fn walk_captions(inputs: &PassInputs, cut_: &crate::cut::Cut) -> PassOut {
     }
 }
 
-/// F3.9 S2/S3: ask one batch of clips of the model, over HTTP at the address the settings hold
-/// (re-read per call).
+/// F3.9 S2/S3: over HTTP at the address the settings hold (re-read per call).
 fn ask_captions(
     inputs: &PassInputs,
     clips: &[(u32, f64)],
@@ -303,7 +281,6 @@ pub fn run_captions_pass_with_reply(
             batch.clips.first().map(|(n, _)| *n).unwrap_or(0),
             batch.clips.last().map(|(n, _)| *n).unwrap_or(0),
         );
-        // The batch names its clips by number and length; where they are is the cut's own kept runs, as the live pass reads them.
         let numbers: Vec<u32> = batch.clips.iter().map(|(n, _)| *n).collect();
         let placed_clips = crate::cut_captions::clips_on_the_session(
             &crate::cut_play::kept_runs(&cut_.segs),
@@ -349,7 +326,6 @@ pub fn run_captions_pass_with_reply(
     }
     said
 }
-/// F3.9: set this session's captions gate directly, the same way `set_marking_pass` sets its switch.
 pub fn set_captions_pass_for_test(on: bool) {
     if let Some(session) =
         WINDOW_PAGE.with(|WindowPage { session: slots, .. }| slots.borrow().last().cloned())
@@ -357,7 +333,6 @@ pub fn set_captions_pass_for_test(on: bool) {
         session.borrow_mut().policy.captions_pass.value = on;
     }
 }
-/// F3.10: move this session's speeds gate directly, the way [`set_captions_pass_for_test`] moves its own.
 pub fn set_speeds_pass_for_test(on: bool) {
     if let Some(session) =
         WINDOW_PAGE.with(|WindowPage { session: slots, .. }| slots.borrow().last().cloned())
@@ -365,7 +340,6 @@ pub fn set_speeds_pass_for_test(on: bool) {
         session.borrow_mut().policy.speed_pass.value = on;
     }
 }
-/// F3.11: move this session's decorations gate directly, the way [`set_captions_pass_for_test`] moves its own.
 pub fn set_decorations_pass_for_test(on: bool) {
     if let Some(session) =
         WINDOW_PAGE.with(|WindowPage { session: slots, .. }| slots.borrow().last().cloned())

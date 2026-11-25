@@ -1,6 +1,5 @@
-//! §08-produce#1-screen item **7** — the thumbnail's text-overlay editor: the ✎ chips and dashed boxes over
-//! the picture, and the drag on the plate that draws a new box or moves and resizes one. Owns no state; it
-//! reads and writes the page's through [`produce_page`]'s doors.
+//! §08-produce#1-screen item **7** — the thumbnail's text-overlay editor: the ✎ chips and dashed boxes over the
+//! picture, and the drag that draws, moves or resizes a box. Owns no state.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -9,8 +8,7 @@ use crate::produce_screen as screen;
 use crate::ui::produce_page::{read_state, widget_in, widget_in_root, ProduceState};
 use crate::ui::produce_page_state::{ProducePage, PAGE};
 
-/// One ✎ chip per word box on the picture (§1 item 7: "✎ to reword"). Rebuilt whole so a removed mark
-/// leaves no chip behind.
+/// §1 item 7: "✎ to reword". Rebuilt whole so a removed mark leaves no chip behind.
 pub fn draw_word_chips(window: &adw::ApplicationWindow, s: &ProduceState) {
     let Some(holder) = widget_in_root("thumbnail-word-chips") else {
         return;
@@ -18,7 +16,6 @@ pub fn draw_word_chips(window: &adw::ApplicationWindow, s: &ProduceState) {
     while let Some(child) = holder.first_child() {
         holder.remove(&child);
     }
-    // The dashed boxes live over the plate in their own holder, rebuilt by the same door.
     crate::ui::produce_paint::clear_overlay_boxes();
     if s.title_seeded && !s.thumb_title.trim().is_empty() {
         let chip = gtk::Button::with_label(&format!("\u{270e} {}", s.thumb_title));
@@ -33,8 +30,7 @@ pub fn draw_word_chips(window: &adw::ApplicationWindow, s: &ProduceState) {
         holder.append(&chip);
     }
     for (index, mark) in s.texts.iter().enumerate() {
-        // §A: the box is visible ON the picture (dashed violet), not only as its chip. `produce_paint::place_overlay_box`
-        // moves it into the holder floating over the plate; a box in the column would be beside the thumbnail.
+        // §A: the box is visible on the picture (dashed violet), in the holder floating over the plate.
         let box_on_picture = gtk::Box::new(gtk::Orientation::Vertical, 0);
         box_on_picture.set_widget_name(&format!("words-box-{index}"));
         box_on_picture.add_css_class("produce-word-box");
@@ -51,14 +47,12 @@ pub fn draw_word_chips(window: &adw::ApplicationWindow, s: &ProduceState) {
     }
 }
 
-/// Which box a drag on the picture holds: the title band or one marked text.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Hold {
     Title,
     Mark(usize),
 }
 
-/// A drag that took hold of a box: which box, by what, where the hand pressed and the box as it was (picture px).
 #[derive(Clone, Copy)]
 struct Grab {
     hold: Hold,
@@ -67,8 +61,6 @@ struct Grab {
     was: (f64, f64, f64, f64),
 }
 
-/// The boxes on the picture in picture pixels, bottom first, as the plate paints them: the title band while
-/// the picture prints the title, then every marked text.
 fn boxes_on_picture(s: &ProduceState, wide: f64, high: f64) -> Vec<(Hold, (f64, f64, f64, f64))> {
     let painted = crate::ui::produce_paint::layout_marks(
         &s.texts,
@@ -93,7 +85,6 @@ fn boxes_on_picture(s: &ProduceState, wide: f64, high: f64) -> Vec<(Hold, (f64, 
         .collect()
 }
 
-/// The box a press at `(x, y)` (picture px) takes hold of: the topmost whose border or middle is under it.
 fn grab_at(s: &ProduceState, x: f64, y: f64, wide: f64, high: f64) -> Option<Grab> {
     boxes_on_picture(s, wide, high)
         .into_iter()
@@ -109,7 +100,6 @@ fn grab_at(s: &ProduceState, x: f64, y: f64, wide: f64, high: f64) -> Option<Gra
         })
 }
 
-/// What a held box lands on: the picture's edges and middles and every OTHER box's edges and middle.
 fn targets_beside(s: &ProduceState, held: Hold, wide: f64, high: f64) -> (Vec<f64>, Vec<f64>) {
     let mut xs = vec![0.0, wide / 2.0, wide];
     let mut ys = vec![0.0, high / 2.0, high];
@@ -122,8 +112,7 @@ fn targets_beside(s: &ProduceState, held: Hold, wide: f64, high: f64) -> (Vec<f6
     (xs, ys)
 }
 
-/// Where a held box is after the hand moved `(dx, dy)`: a border drag resizes (the edge under the hand
-/// snaps), a drag from the middle slides the whole box (any of its lines snaps).
+/// A border drag resizes (the edge under the hand snaps), a middle drag slides the box (any of its lines snaps).
 fn moved(grab: &Grab, dx: f64, dy: f64, xs: &[f64], ys: &[f64]) -> (f64, f64, f64, f64) {
     let (x0, y0, w0, h0) = grab.was;
     if grab.grip.horiz || grab.grip.vert {
@@ -139,7 +128,6 @@ fn moved(grab: &Grab, dx: f64, dy: f64, xs: &[f64], ys: &[f64]) -> (f64, f64, f6
     )
 }
 
-/// The lines a drag lands on: none while Shift is held, so the box follows the hand smoothly.
 fn unless_shift(gesture: &gtk::GestureDrag, targets: (Vec<f64>, Vec<f64>)) -> (Vec<f64>, Vec<f64>) {
     let shift = gesture
         .current_event_state()
@@ -151,7 +139,6 @@ fn unless_shift(gesture: &gtk::GestureDrag, targets: (Vec<f64>, Vec<f64>)) -> (V
     }
 }
 
-/// The marked text's own dashed widget, hidden while the painted box follows the hand, so it is not seen twice.
 fn show_widget_of(hold: Hold, shown: bool) {
     if let Hold::Mark(index) = hold {
         if let Some(widget) = widget_in_root(&format!("words-box-{index}")) {
@@ -160,17 +147,14 @@ fn show_widget_of(hold: Hold, shown: bool) {
     }
 }
 
-/// The drag on the picture (§A, the prototype's `textOverlay`). A border press resizes, a middle press moves
-/// (title band included); a press clear of every box draws a new one. Boxes are kept as FRACTIONS of the
-/// picture so a saved mark survives another size; edges snap to [`screen::overlay_snap_targets`]' lines, and
-/// a new box under §A's 28 px floor is a look, not a box. The pointer says what a press would do.
+/// The drag on the picture (§A): a border press resizes, a middle press moves, a press clear of every box draws
+/// a new one. Boxes are fractions of the picture; a new box under §A's 28 px floor is not a box.
 pub fn install_words_gesture(window: &adw::ApplicationWindow) {
-    // The gesture goes on the PLATE (the `DrawingArea`); the overlay floating the word boxes is its parent and takes no pointer.
+    // On the plate; the overlay floating the word boxes takes no pointer.
     let Some(picture) = widget_in(window, "thumbnail-picture") else {
         return;
     };
-    // Measured on the PICTURE where it sits on the plate: a mark is a fraction of the picture (§A), and a wide
-    // thumbnail letterboxed in a taller plate would put every box below where it was drawn.
+    // Measured on the picture where it sits on the plate, not the letterboxed plate.
     let on_picture = {
         let plate = picture.clone();
         move || {
@@ -197,8 +181,7 @@ pub fn install_words_gesture(window: &adw::ApplicationWindow) {
 
     let gesture = gtk::GestureDrag::new();
     gesture.set_button(1);
-    // `drag-begin` carries the ABSOLUTE press position, `drag-update`/`drag-end` only the OFFSET (the F2.8
-    // lesson), so the press is kept across the signals with the box it took.
+    // `drag-begin` carries the absolute press position, `drag-update`/`drag-end` only the offset.
     let start = std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64)));
     let held = std::rc::Rc::new(std::cell::Cell::new(None::<Grab>));
     let (start_begin, held_begin, where_) = (start.clone(), held.clone(), on_picture.clone());
@@ -227,7 +210,7 @@ pub fn install_words_gesture(window: &adw::ApplicationWindow) {
         if let Some(grab) = held.take() {
             PAGE.with(|ProducePage { dragging: now, .. }| *now.borrow_mut() = None);
             show_widget_of(grab.hold, true);
-            // A press that never travelled is not an edit of the box it landed on: its ✎ is the chip below.
+            // A press that never travelled is not an edit: its ✎ is the chip.
             if offset_x.abs() < 2.0 && offset_y.abs() < 2.0 {
                 crate::ui::produce_paint::repaint_plates();
                 return;
@@ -243,7 +226,6 @@ pub fn install_words_gesture(window: &adw::ApplicationWindow) {
         }
         let (start_x, start_y) = start.get();
         let (start_x, start_y) = (start_x - left, start_y - top);
-        // Targets are read when the drag ENDS: whatever boxes the page holds then are what this box may line up with.
         let (xs, ys) = unless_shift(
             g,
             screen::overlay_snap_targets(wide, high, &read_state().texts),
@@ -276,13 +258,10 @@ pub fn install_words_gesture(window: &adw::ApplicationWindow) {
     );
 }
 
-/// The box being dragged and where the hand has it now, in fractions of the picture, or `None` between
-/// drags. The plate paints a held box from here so the words follow the hand.
 pub fn dragging() -> Option<(Hold, crate::project::TitleBox)> {
     PAGE.with(|ProducePage { dragging: now, .. }| *now.borrow())
 }
 
-/// The thumbnail picture's drag gesture, for a test driving the overlay editor through the real widget. Program code never calls this.
 pub fn words_gesture_for_test(_window: &adw::ApplicationWindow) -> Option<gtk::GestureDrag> {
     PAGE.with(
         |ProducePage {

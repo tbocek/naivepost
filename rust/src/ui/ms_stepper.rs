@@ -1,10 +1,5 @@
-//! The time stepper (F3.13 S3): a linked box of an entry showing time ("20ms" under 100 ms, else "0.12s") and
-//! − and + buttons. The rules are [`crate::ms_stepper`]'s; this is only their widget.
-//!
-//! ↑ and ↓ step it, and so does the scroll wheel — the wheel only while the field has the focus, so scrolling
-//! the column past it does not change it. Typing commits after the forms' pause, or at once on Enter; a
-//! half-typed value that does not read as time keeps the last good one. Every commit hands the new value to
-//! `on_change`.
+//! The time stepper (F3.13 S3): an entry showing time with − and +; the rules are [`crate::ms_stepper`]'s.
+//! The wheel steps it only while the field has focus; a half-typed value keeps the last good one.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -14,12 +9,10 @@ use gtk4 as gtk;
 
 use crate::ms_stepper::{banded_down, banded_up, clamp, format_ms, parse_ms, scroll_steps};
 
-/// A stepper whose typed text waits: its entry, and what settles the text.
 type Waiting = (glib::WeakRef<gtk::Entry>, Rc<dyn Fn(bool)>);
 
 thread_local! {
-    /// Steppers whose typed text is still inside its pause: the entry, and what to do with the text — land it now
-    /// (`true`) or forget it (`false`). Either way its timer then lands nothing.
+    /// Steppers whose typed text is still inside its pause, and what lands it (`true`) or forgets it (`false`).
     static WAITING: std::cell::RefCell<Vec<Waiting>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -42,8 +35,7 @@ fn take_waiting_under(root: &gtk::Widget) -> Vec<Rc<dyn Fn(bool)>> {
     })
 }
 
-/// F3.8 S5 (`a play press lands what is pending`): a time typed into any stepper under `root` and still inside its
-/// pause lands now, as the pause would have landed it. Says whether one was waiting.
+/// F3.8 S5 (`a play press lands what is pending`): typed times under `root` still in their pause land now.
 pub fn flush_under(root: &gtk::Widget) -> bool {
     let taken = take_waiting_under(root);
     for settle in &taken {
@@ -52,7 +44,6 @@ pub fn flush_under(root: &gtk::Widget) -> bool {
     !taken.is_empty()
 }
 
-/// F3.8 S5: forget the typed time of every stepper under `root` that is still inside its pause.
 pub fn drop_under(root: &gtk::Widget) -> bool {
     let taken = take_waiting_under(root);
     for settle in &taken {
@@ -61,14 +52,11 @@ pub fn drop_under(root: &gtk::Widget) -> bool {
     !taken.is_empty()
 }
 
-/// An entry's own padding either side of its text, and room for the caret.
 const FIELD_PADDING: i32 = 22;
 
-/// The widest a short value shows, for the field's floor: three digits and the unit.
 const FLOOR_TEXT: &str = "000ms";
 
-/// Keep an entry as wide as the text in it, never narrower than [`FLOOR_TEXT`]: measured in pixels, because
-/// GTK sizes a character as a digit and the "m" of "ms" is wider.
+/// Measured in pixels, never narrower than [`FLOOR_TEXT`]: GTK sizes a character as a digit, and "m" is wider.
 fn fit_to_text(entry: &gtk::Entry) {
     entry.set_width_chars(0);
     entry.set_max_width_chars(0);
@@ -81,8 +69,7 @@ fn fit_to_text(entry: &gtk::Entry) {
     entry.connect_changed(fit);
 }
 
-/// The stepper: `name` names the entry `<name>-entry` and the buttons `<name>-minus` and `<name>-plus`, so a
-/// test or a reader finds them. `value` is whole milliseconds, held within `lower..=upper`.
+/// The entry is `<name>-entry`, the buttons `<name>-minus` and `<name>-plus`; `value` is whole milliseconds.
 pub fn ms_stepper(
     name: &str,
     value: i64,
@@ -93,7 +80,7 @@ pub fn ms_stepper(
 ) -> gtk::Box {
     let current = Rc::new(Cell::new(clamp(value, lower, upper)));
     let on_change: Rc<dyn Fn(i64)> = Rc::new(on_change);
-    // Bumped by every keystroke, so only the timer of the last one acts: a debounce, not a write per character.
+    // Bumped by every keystroke, so only the last one's timer acts.
     let typed_generation = Rc::new(Cell::new(0u64));
     // Set while a step writes the text, so the write is not taken for typing.
     let writing = Rc::new(Cell::new(false));
@@ -108,8 +95,7 @@ pub fn ms_stepper(
     EditableExt::set_alignment(&entry, 1.0);
     fit_to_text(&entry);
 
-    // What the field says right now, for a step to start from: the typed text when it reads, the last good value
-    // when it does not.
+    // The typed text when it reads, the last good value when it does not.
     let read = {
         let entry = entry.clone();
         let current = current.clone();
@@ -128,7 +114,6 @@ pub fn ms_stepper(
         move |next: i64| {
             let next = clamp(next, lower, upper);
             current.set(next);
-            // A pending typed commit is overtaken by this one.
             typed_generation.set(typed_generation.get() + 1);
             writing.set(true);
             entry.set_text(&format_ms(next));
@@ -138,7 +123,7 @@ pub fn ms_stepper(
         }
     };
 
-    // The typed text, landed: only a value that reads and lies in range lands; a half-typed one waits for more typing.
+    // Only a value that reads and lies in range lands; a half-typed one waits for more typing.
     let land_typed: Rc<dyn Fn()> = {
         let entry = entry.clone();
         let current = current.clone();
@@ -152,7 +137,7 @@ pub fn ms_stepper(
             }
         })
     };
-    // What a play press (land) or ↶ (forget) does with text still inside its pause: either way the timer is overtaken.
+    // Land (a play press) or forget (↶) text still inside its pause; either way the timer is overtaken.
     let settle_typed: Rc<dyn Fn(bool)> = {
         let typed_generation = typed_generation.clone();
         let land_typed = land_typed.clone();
@@ -206,7 +191,7 @@ pub fn ms_stepper(
         entry.connect_activate(move |_| commit(read()));
     }
 
-    // Captured before the text inside the entry sees them, which would take ↑ and ↓ as a request to move focus.
+    // Captured before the entry's text sees them, which would take ↑ and ↓ as focus moves.
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     {
@@ -239,7 +224,6 @@ pub fn ms_stepper(
                 .state_flags()
                 .contains(gtk::StateFlags::FOCUS_WITHIN)
             {
-                // The column's scroll, not ours.
                 return glib::Propagation::Proceed;
             }
             let (steps, left) = scroll_steps(carried.get(), dy);

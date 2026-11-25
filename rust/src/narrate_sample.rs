@@ -1,12 +1,11 @@
-//! F4.6 S5: the sample's own legs: is a take on disk, speak one that isn't, play it, stop it.
-//! Takes inputs as arguments and returns the sentence to print, so a test needs no window. Test seams: the TTS address (`speak_leg` re-reads Settings per call, §02-services#1) and the player binary [`narrate_preview_leg::voice_program`].
+//! F4.6 S5: the sample's legs — is a take on disk, speak one that isn't, play it, stop it.
 
 use crate::layout::Tree;
 use crate::narrate_details;
 use crate::narrate_preview_leg;
 use crate::voice_ref;
 
-/// S5's door before any dial: is this voice with these words already on disk? Hearing an existing take is instant, so it must not make the page look busy.
+/// Hearing a take already on disk is instant, so it must not make the page look busy.
 pub fn already_heard(tree: &Tree, voice: &str, text: &str) -> Option<String> {
     let file = voice_ref::sample_file(tree, voice, text);
     let cached = voice_ref::sample_cached(tree, voice, text)?;
@@ -18,8 +17,7 @@ pub fn already_heard(tree: &Tree, voice: &str, text: &str) -> Option<String> {
     play_file(&file).ok()
 }
 
-/// S5's speech, shared by ▶ and ⟳. `roll` is absent from the log line for a first take (`>>> sample:` vs `>>> sample take 2:`).
-/// Returns the status to print; the press owns the bar, so this does not write it.
+/// Shared by ▶ and ⟳; returns the status to print (the press owns the bar).
 pub fn speak(
     tree: &Tree,
     voice: &str,
@@ -27,7 +25,7 @@ pub fn speak(
     text: &str,
     roll: usize,
 ) -> Result<String, String> {
-    // §6: log WHO spoke WHAT first; a sample has no output file to inspect.
+    // §6: log who spoke what first; a sample has no output file to inspect.
     crate::ui::window::log_line(&narrate_details::sample_log(
         voice,
         pitch,
@@ -51,7 +49,7 @@ pub fn speak(
         crate::narrate_tts::Outcome::Refused(why) => Err(why),
         crate::narrate_tts::Outcome::Take(take) => {
             let bytes = std::fs::read(&take).map_err(|err| format!("{}: {err}", take.display()))?;
-            // §6 (`an under-sized answer`): name the file and byte count and store NOTHING, else a header-only reply is cached as the take and every later press succeeds in silence.
+            // §6: an under-sized answer is named and not stored, else every later press succeeds in silence.
             if (bytes.len() as u64) < MIN_REPLY_BYTES {
                 let file = voice_ref::sample_file(tree, voice, text);
                 let said =
@@ -71,10 +69,9 @@ pub fn speak(
     }
 }
 
-/// A reply this small carries no audio (a wav header is 44 bytes plus one 16-bit frame); `speak` refuses it and logs [`crate::narrate_details::sample_too_small_log`].
+/// A reply this small carries no audio (a wav header is 44 bytes plus one 16-bit frame).
 pub const MIN_REPLY_BYTES: u64 = 46;
 
-/// Hear one file on the voice player; public because the take band's ▶ plays the same reference (§1).
 pub fn play_file(file: &std::path::Path) -> Result<String, String> {
     let player = narrate_preview_leg::voice_program();
     let path = file.to_string_lossy().into_owned();
@@ -92,7 +89,7 @@ pub fn play_file(file: &std::path::Path) -> Result<String, String> {
     Ok(narrate_details::sample_playing_status().to_string())
 }
 
-/// §1 **8** ▶: play seconds `from`..`to` of a recording (sound only), held with the sample players so ⏹ and a second ▶ reach it.
+/// §1 **8** ▶: seconds `from`..`to` of a recording, sound only, held with the sample players so ⏹ reaches it.
 pub fn play_span(file: &std::path::Path, from: f64, to: f64) -> Result<(), String> {
     let player = narrate_preview_leg::voice_program();
     // An endless `to` plays to the file's end; a player with no end is ended by `narrate_page_take::walk_on`.
@@ -110,7 +107,7 @@ pub fn play_span(file: &std::path::Path, from: f64, to: f64) -> Result<(), Strin
 static PLAYERS: std::sync::LazyLock<std::sync::Mutex<Vec<std::process::Child>>> =
     std::sync::LazyLock::new(|| std::sync::Mutex::new(Vec::new()));
 
-/// Freeze or thaw every sample player (§6 "sample paused"), like [`crate::narrate_preview_leg::hold_paused`]; `None` when none is playing, so the page starts a sample instead.
+/// Freeze or thaw every sample player (§6 "sample paused"); `None` when none is playing.
 pub fn hold_paused(hold: bool) -> Option<bool> {
     let mut held = false;
     PLAYERS
@@ -132,7 +129,6 @@ pub fn hold_paused(hold: bool) -> Option<bool> {
     held.then_some(hold)
 }
 
-/// Players not yet reaped, each slot holding its exit status once gone, to tell "takes played" from "stopped playing the takes".
 fn alive() -> Vec<Option<std::process::ExitStatus>> {
     PLAYERS
         .lock()
@@ -142,13 +138,12 @@ fn alive() -> Vec<Option<std::process::ExitStatus>> {
         .collect()
 }
 
-/// Whether every spawned player ran to the end ("takes played") against ⏹ ("stopped playing the takes"). Empty is `false`.
+/// Every spawned player ran to the end ("takes played"), none stopped by ⏹; empty is `false`.
 pub fn all_finished() -> bool {
     let statuses = self::alive();
     !statuses.is_empty() && statuses.iter().all(|status| status.is_some())
 }
 
-/// ⏹ for the sample: kill every running sample player and say how many. Separate from the preview's `stop_running`.
 pub fn stop() -> usize {
     let mut killed = 0usize;
     PLAYERS

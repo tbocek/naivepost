@@ -1,10 +1,5 @@
-//! F2.1's media leg: the doors the rest of the app asks ▶'s player through ([`running`], [`halt`], [`set_volume`]).
-//!
-//! The footage plays only through the built-in player ([`crate::play_built_in`]: a `playbin` into the preview's own
-//! picture); these doors route to it. (Removed 2026-11-19: a named player program, `NAIVEPOST_PLAYER`, playing the
-//! footage in a process of its own, with its `--volume` re-cues.)
+//! F2.1's media leg: the doors to ▶'s player, routed to the built-in one ([`crate::play_built_in`]).
 
-/// Is ▶'s player playing?
 pub fn running() -> bool {
     crate::play_built_in::playing()
 }
@@ -14,8 +9,7 @@ pub fn halt() -> bool {
     crate::play_built_in::pause()
 }
 
-/// Ask the footage to play at `gain`: playbin's live volume property, muted and levelled by property, never by
-/// stopping. Answers whether a pipeline was there to ask.
+/// Muted and levelled by playbin's volume property, never by stopping; answers whether a pipeline was there.
 pub fn set_volume(gain: f64) -> bool {
     crate::play_built_in::set_volume(gain)
 }

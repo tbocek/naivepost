@@ -1,53 +1,36 @@
-//! F2.4 Place and step the line — `spec/05-cut.md` §1 S1, S1b, S2, S3, S4.
-//!
-//! The screen answers three questions about a press on the tracks: where the red line goes, what it takes into its hand, and whether a row is watched.
-//! Every rule is a plain function; the widget layer reports pixels and draws what they return. ▶/⏸ belongs to [`crate::preview`] (F2.1).
-//!
-//! Spec contradiction: §1 S1 says the scene under the click comes into its hand, but `spec/inventory/cut.md` §A and `spec/05-cut.md` §11.7/§11.16 say the hand
-//! closes only on a scene's own picture on the picture band. The later wording wins: see [`click_takes_scene`].
+//! F2.4 Place and step the line — `spec/05-cut.md` §1 S1, S1b, S2, S3, S4. ▶/⏸ belongs to [`crate::preview`] (F2.1).
+//! The hand closes only on a scene's own picture (inventory §A, §11.7/§11.16 over §1 S1): see [`click_takes_scene`].
 
 use std::path::{Path, PathBuf};
 
-/// F2.4 S1b: the reach of an edge grab over a clip's own edge (`spec/10-parameters.md` "timeline:" block; 12 px in `spec/inventory/cut.md` §A).
-/// The first left press measures this instead of the ordinary reach, so a clip edge beats a card only on the boundary.
+/// F2.4 S1b: the edge-grab reach (`spec/inventory/cut.md` §A); a clip edge beats a card only on the boundary.
 pub const EDGE_REACH_PX: f64 = 12.0;
 
-/// F2.4 S1: the picture band's row (`spec/inventory/cut.md` §A); only this row can be watched.
 pub const PICTURE_ROW: usize = 0;
 
-/// F2.4 S2/S3: the three things a press can hold, in the order the spec steps them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Held {
-    /// A clip's edge, on its own side only.
     Edge,
-    /// A whole clip.
     Clip,
-    /// An effect card.
     Effect,
 }
 
-/// F2.4 S1: what one press on the tracks does, in §1 S1's order (the row is watched before the selection is cleared).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClickOutcome {
-    /// The session second the red line goes to.
     pub line_at: f64,
-    /// Whether the line moved at all — a gutter press leaves it alone.
+    /// A gutter press leaves the line alone.
     pub line_moved: bool,
-    /// The scene taken into the line's hand, if the click landed on its picture.
     pub takes_scene: bool,
-    /// Whether the selection is cleared; every track press clears it, a gutter press does not.
+    /// Every track press clears the selection; a gutter press does not.
     pub clears_selection: bool,
-    /// The row that starts being watched, when all of S1's watch rules answer yes.
     pub watches: Option<usize>,
 }
 
-/// F2.4 S1: does this press watch the row it landed on? `on_picture` is true only for the picture band; `playing` covers any ▶; `sources` is
-/// false before the first source loads; a gutter click answers no.
+/// F2.4 S1: `on_picture` is the picture band only, `playing` any ▶, `sources` false before the first source loads.
 pub fn watches_row(on_picture: bool, playing: bool, sources: bool, gutter: bool) -> bool {
     on_picture && !playing && sources && !gutter
 }
 
-/// F2.4 S1: WHICH row starts being watched: the one the pointer landed on, since a multi-camera session has several.
 pub fn watches_index(
     on_picture: bool,
     playing: bool,
@@ -58,11 +41,7 @@ pub fn watches_index(
     watches_row(on_picture, playing, sources, gutter).then_some(row)
 }
 
-/// F2.4 S1 (new): the row a press ends up watching. Inside a kept scene the preview shows what the cut shows
-/// there, the row tinted green, whichever row the pointer was on: the press places the line, it does not choose a
-/// camera. Outside every kept scene the cut shows nothing, so the row under the pointer is watched, as before.
-/// First rewrite: every press on a picture watched its row, so placing the line on the upper row inside a scene
-/// shown from the lower one put the upper camera in the preview (10-interview, 2026-11-12).
+/// F2.4 S1: inside a kept scene the press watches what the cut shows there, whichever row it hit; outside, the row hit.
 pub fn watch_after_press(watches: Option<usize>, line_in_kept_scene: bool) -> Option<usize> {
     if line_in_kept_scene {
         None
@@ -71,26 +50,20 @@ pub fn watch_after_press(watches: Option<usize>, line_in_kept_scene: bool) -> Op
     }
 }
 
-/// F2.4 S1: everything the widget layer knows about one press, travelling together instead of as six positional booleans.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hit {
-    /// The session second the pointer was over, converted at the zoom the band is drawn at.
     pub at: f64,
-    /// Which picture row the y fell in; meaningless unless [`Hit::on_picture`].
     pub row: usize,
-    /// The y landed on a picture row (a wave strip, a lane, the ruler or the effects lane answers no).
+    /// A wave strip, a lane, the ruler or the effects lane answers no.
     pub on_picture: bool,
-    /// A kept scene's own picture covers `at` — what decides whether the hand closes.
+    /// A kept scene's own picture covers `at`: what decides whether the hand closes.
     pub on_scene_picture: bool,
-    /// Something is playing: the transport's own flag OR a live media leg.
+    /// The transport's own flag or a live media leg.
     pub playing: bool,
-    /// The session has footage loaded, so there is a row to watch.
     pub sources: bool,
-    /// The x landed in the band's left gutter rather than on the timeline.
     pub gutter: bool,
 }
 
-/// F2.4 S1 on a named row: the same rule, with the clicked row recorded in `watches`.
 pub fn click_outcome_in_row(
     at: f64,
     on_picture: bool,
@@ -118,18 +91,15 @@ pub fn click_outcome_in_row(
     }
 }
 
-/// F2.4 S1: the scene comes into the line's hand only when the click lands on its picture on the picture band (see the module doc).
 pub fn click_takes_scene(on_picture: bool, on_scene_picture: bool) -> bool {
     on_picture && on_scene_picture
 }
 
-/// F2.4 S1b: is this press one the wider 12 px reach may answer? Only a picture-band press clear of the green and the gutter:
-/// the reach exists to take a clip whose green sits on ANOTHER row; a press on the green is S1's click.
+/// F2.4 S1b: the reach takes a clip whose green sits on another row, so a press on the green or gutter is not tried.
 pub fn press_tries_reach(on_picture: bool, gutter: bool, on_scene_picture: bool) -> bool {
     on_picture && !gutter && !on_scene_picture
 }
 
-/// F2.4 S1b: which of the three things under the pointer a first left press over the picture band answers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PressPick {
     Edge,
@@ -137,8 +107,7 @@ pub enum PressPick {
     Clip,
 }
 
-/// F2.4 S1b: edge beats border beats clip. `edge_px` is the distance to the nearer clip edge, `inside` whether the pointer is in the clip's box:
-/// within [`EDGE_REACH_PX`] the edge; otherwise inside the box a whole clip; else the line. Only the first press is a grab (F1.3).
+/// F2.4 S1b: within [`EDGE_REACH_PX`] of the nearer clip edge the edge, else inside the box the clip, else the line.
 pub fn first_press_pick(edge_px: f64, inside: bool) -> PressPick {
     if edge_px <= EDGE_REACH_PX {
         PressPick::Edge
@@ -149,7 +118,6 @@ pub fn first_press_pick(edge_px: f64, inside: bool) -> PressPick {
     }
 }
 
-/// F2.4 S2: frames per press: one for `f` and ← / →, five with `Shift` (or ‹‹ / ››).
 pub fn step_frames(shift: bool) -> i64 {
     if shift {
         5
@@ -158,38 +126,34 @@ pub fn step_frames(shift: bool) -> i64 {
     }
 }
 
-/// F2.4 S2: the step rate when the file cannot be asked (no footage row, no tool, unparsable answer). No `P.*` row; 25 fps is the prototype's.
-/// The real number comes from [`crate::cut_fps::session_fps`]: a frame step is a frame OF THE RECORDING.
+/// F2.4 S2: the step rate when the file cannot be asked; [`crate::cut_fps::session_fps`] asks it.
 pub const FALLBACK_FPS: f64 = 25.0;
 
-/// F2.4 S2: with nothing held a frame step pauses the preview and moves the line by `frames` frames at `fps`. No clamping here:
-/// running into an end is F2.1 S5's rule, and a clamp in two places is two rules.
+/// F2.4 S2: no clamping here: running into an end is F2.1 S5's rule.
 pub fn step_line(line: f64, frames: i64, fps: f64) -> f64 {
     line + frames as f64 / fps
 }
 
-/// F2.4 S3: ← and → mean the same as ‹f / f›, but only while the line holds something; otherwise the press belongs to the focused box.
+/// F2.4 S3: ← and → step the line only while it holds something; otherwise they belong to the focused box.
 pub fn arrow_moves_line(held: Option<Held>) -> bool {
     held.is_some()
 }
 
-/// F2.4 S3: Space toggles the preview ([`crate::preview`] decides which) from any focus but a text box or multi-line entry.
 pub fn space_toggles_preview(text_focus: bool) -> bool {
     !text_focus
 }
 
-/// F2.4 S4: the contents of `cut/line.json`. Its own file: the cut appearing wakes Narrate and Produce, and the project file is rewritten by a comparing autosave.
+/// F2.4 S4: the contents of `cut/line.json`, kept apart from the cut and the project file.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LinePos {
     pub t: f64,
 }
 
-/// F2.4 S4: `{"t": <session second>}` plus the trailing newline, as the prototype's `lineFile` wrote it.
 pub fn line_json(pos: LinePos) -> String {
     format!("{{\"t\":{}}}\n", pos.t)
 }
 
-/// F2.4 S4: read `cut/line.json` back. Anything unreadable or without a usable `t` is no remembered line; an integer `t` counts (`as_f64` falls back to `as_i64`).
+/// F2.4 S4: unreadable or without a usable `t` is no line; an integer `t` counts.
 pub fn parse_line_json(text: &str) -> Option<LinePos> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     let raw = value.get("t")?;
@@ -200,30 +164,21 @@ pub fn parse_line_json(text: &str) -> Option<LinePos> {
     Some(LinePos { t })
 }
 
-/// F2.4 S4: is the remembered line worth restoring? Only when the recording covers that second (sources may have changed).
 pub fn restores_line(t: f64, recording_start: f64, recording_end: f64) -> bool {
     t >= recording_start && t < recording_end
 }
 
-/// F2.4 S4: the least time between two writes of the line; no `spec/10-parameters.md` row (the prototype's `lineSaveMs`).
 pub const LINE_WRITE_MS: u64 = 1000;
 
-/// F2.4 S4: may this write go out? At most one a second while the line moves (playback moves it ten times a second); the last position lands.
-/// `last_write_ms` is the previous write's clock; a closing window always writes.
+/// F2.4 S4: at most one write a second while the line moves; a closing window always writes.
 pub fn may_write_line(last_write_ms: Option<u64>, now_ms: u64, closing: bool) -> bool {
     closing || last_write_ms.is_none_or(|then| now_ms.saturating_sub(then) >= LINE_WRITE_MS)
 }
 
-// --- S4: the file itself ---------------------------------------------------------------------------
-
-/// The path S4 writes to, resolved off a project root so callers without a [`crate::layout::Tree`] (the window) can reach it.
 pub fn line_file(root: &Path) -> PathBuf {
     root.join("cut/line.json")
 }
 
-/// S4: write the line to `<root>/cut/line.json`, creating `cut/` if it is not there.
-///
-/// Bytes exactly as [`line_json`] formats them. Errors are returned: a line that could not be saved is worth knowing about.
 pub fn write_line(root: &Path, pos: LinePos) -> std::io::Result<()> {
     let file = line_file(root);
     if let Some(dir) = file.parent() {
@@ -232,20 +187,17 @@ pub fn write_line(root: &Path, pos: LinePos) -> std::io::Result<()> {
     std::fs::write(&file, line_json(pos))
 }
 
-/// S4: read the saved line back. A missing or half-written file is `None`, the normal no-position case.
 pub fn read_line(root: &Path) -> Option<LinePos> {
     let text = std::fs::read_to_string(line_file(root)).ok()?;
     parse_line_json(&text)
 }
 
-/// S4: the rate limit with its memory: the line moves ten times a second but is saved once a second.
 #[derive(Debug, Default, Clone)]
 pub struct LineWriter {
     last_write_ms: Option<u64>,
 }
 
 impl LineWriter {
-    /// One move of the line. Writes only when [`may_write_line`] allows it; returns whether a write happened, so a test sees the limit working.
     pub fn note_move(&mut self, pos: LinePos, root: &Path, now_ms: u64) -> bool {
         if !may_write_line(self.last_write_ms, now_ms, false) {
             return false;
@@ -255,7 +207,6 @@ impl LineWriter {
         write_line(root, pos).is_ok()
     }
 
-    /// Closing the window: always writes, whatever the rate limit says.
     pub fn flush(&mut self, pos: LinePos, root: &Path, now_ms: u64) -> bool {
         if !may_write_line(self.last_write_ms, now_ms, true) {
             return false;
@@ -268,16 +219,13 @@ impl LineWriter {
         self.last_write_ms
     }
 
-    /// Record a throttled write that happened elsewhere (a caller with no filesystem yet), as `note_move` does to the timestamp.
+    /// A throttled write that happened elsewhere, recorded as `note_move` records it.
     pub fn note_throttled(&mut self, now_ms: u64) {
         self.last_write_ms = Some(now_ms);
     }
 }
 
-/// S4: the line to restore on opening a project, if any.
-///
-/// Kept only when some recording still covers it ([`restores_line`]). `recordings` is merged, sorted, disjoint session spans
-/// as [`crate::timeline::filmed_runs`] produces.
+/// S4: the line to restore, kept only if a recording covers it; `recordings` as [`crate::timeline::filmed_runs`].
 pub fn restore(root: &Path, recordings: &[(f64, f64)]) -> Option<LinePos> {
     let pos = read_line(root)?;
     recordings

@@ -1,10 +1,5 @@
-//! spec/05-cut.md F2.15: the camera follows the speaker.
-//!
-//! Two cameras that filmed the same seconds are two rows, and a suggested scene is shown from one of them.
-//! In a conversation with a camera on each person the picture has one rule a machine can keep: show
-//! whoever is speaking. It is kept here, by rule and not by a model, as the last step of a suggestion:
-//! who has the floor is read off the session's spoken lines, each speaker's camera off `prepare/who.json`
-//! ([`crate::who`]), and every kept scene is split where the floor changes hands.
+//! spec/05-cut.md F2.15: the camera follows the speaker. By rule, as a suggestion's last step: every kept scene is
+//! split where the floor changes hands, each speaker's camera read off `prepare/who.json` ([`crate::who`]).
 
 use crate::cut::Seg;
 use crate::layout::Tree;
@@ -21,7 +16,6 @@ const SAME_TALK_GAP: f64 = 1.0;
 /// After an interjection the other goes on within this, or it was a turn after all.
 const RESUME_SECONDS: f64 = 2.0;
 
-/// One stretch of one speaker's talk, on the session clock, with the camera row that shows them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Talk {
     pub s: f64,
@@ -29,22 +23,19 @@ pub struct Talk {
     pub row: i32,
 }
 
-/// A change of camera: from `at` on, the picture is `row`'s.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Switch {
     pub at: f64,
     pub row: i32,
 }
 
-/// S3: the lines of speakers who have a camera, as stretches of talk: one speaker's lines less than a
-/// second apart are one stretch. `lines` are `(start, end, row)`, in any order.
+/// S3: speakers' lines as stretches of talk, one speaker's within [`SAME_TALK_GAP`]; `lines` are `(start, end, row)`.
 pub fn stretches(lines: &[(f64, f64, i32)]) -> Vec<Talk> {
     let mut sorted = lines.to_vec();
     sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut out: Vec<Talk> = Vec::new();
     for (s, e, row) in sorted {
-        // The last stretch of the SAME row, even with the other's interjection in between: two lines of
-        // one person are one stretch when they are close, whoever coughed meanwhile.
+        // The last stretch of the same row, even across the other's interjection.
         match out.iter_mut().rev().find(|talk| talk.row == row) {
             Some(last) if s - last.e < SAME_TALK_GAP => last.e = last.e.max(e),
             _ => out.push(Talk { s, e, row }),
@@ -54,8 +45,7 @@ pub fn stretches(lines: &[(f64, f64, i32)]) -> Vec<Talk> {
     out
 }
 
-/// S3: is this stretch an interjection, given the stretches around it? Short, and either inside the
-/// other's talk or followed by the other going on within two seconds.
+/// S3: short, and inside the other's talk or followed by the other going on within [`RESUME_SECONDS`].
 fn is_interjection(talk: &Talk, all: &[Talk]) -> bool {
     if talk.e - talk.s >= INTERJECTION_SECONDS {
         return false;
@@ -64,7 +54,6 @@ fn is_interjection(talk: &Talk, all: &[Talk]) -> bool {
         other.row != talk.row
             && ((other.s <= talk.s && other.e >= talk.e)
                 || (other.s < talk.s && other.e > talk.s - RESUME_SECONDS && {
-                    // The same other speaker is heard again soon after.
                     all.iter().any(|next| {
                         next.row == other.row
                             && next.s >= talk.s
@@ -74,8 +63,7 @@ fn is_interjection(talk: &Talk, all: &[Talk]) -> bool {
     })
 }
 
-/// S3 + S4: who has the floor, as the switches of the picture. Returns the switches (the first is where
-/// the picture starts, at minus infinity) and how many interjections were left on the other's camera.
+/// S3 + S4: the picture's switches (the first at minus infinity) and how many interjections stayed on the other camera.
 pub fn switches(lines: &[(f64, f64, i32)]) -> (Vec<Switch>, usize) {
     let all = stretches(lines);
     let floor: Vec<Talk> = all
@@ -94,15 +82,13 @@ pub fn switches(lines: &[(f64, f64, i32)]) -> (Vec<Switch>, usize) {
             }),
             Some(held) if held.row == talk.row => {}
             Some(held) => {
-                // A moment before the first word, never before the one before has finished; while both
-                // talk, at the first word.
+                // A moment before the first word, never before the previous talk ends; while both talk, at the word.
                 let at = if last_end > talk.s {
                     talk.s
                 } else {
                     (talk.s - LEAD_SECONDS).max(last_end)
                 };
-                // S4: a shot that would be shorter than the shortest is not made: the picture stays
-                // where it was before it, and this switch is judged from there.
+                // S4: no shot under the shortest: the picture stays, and this switch is judged from there.
                 if at - held.at < MIN_SHOT_SECONDS && out.len() >= 2 {
                     out.pop();
                     if out.last().is_some_and(|before| before.row == talk.row) {
@@ -118,7 +104,6 @@ pub fn switches(lines: &[(f64, f64, i32)]) -> (Vec<Switch>, usize) {
     (out, interjections)
 }
 
-/// The row the picture is on at `t`.
 fn row_at(switches: &[Switch], t: f64) -> Option<i32> {
     switches
         .iter()
@@ -127,10 +112,8 @@ fn row_at(switches: &[Switch], t: f64) -> Option<i32> {
         .map(|switch| switch.row)
 }
 
-/// S5: every kept scene split at the switches inside it, each piece shown from the camera of whoever holds
-/// the floor. A switch nearer than [`MIN_SHOT_SECONDS`] to a scene's edge moves onto that edge; a second a
-/// camera did not film is shown from the scene's own row. Inserts are left alone. `filmed(row, s, e)` says
-/// whether that row's camera filmed the whole stretch.
+/// S5: every kept scene split at the switches inside it; one near an edge moves onto it, and a second the camera
+/// did not film stays on the scene's row. `filmed(row, s, e)` says whether that row filmed the whole stretch.
 pub fn apply(
     segs: &[Seg],
     switches: &[Switch],
@@ -138,13 +121,11 @@ pub fn apply(
 ) -> Vec<Seg> {
     let mut out = Vec::new();
     for seg in segs {
-        // Only a camera's own footage follows the speakers: an insert, spliced or laid over the footage, shows its
-        // file whoever speaks, and is left whole (first rewrite: a laid-over insert was cut at every switch).
+        // Only a camera's own footage follows the speakers; an insert shows its file whoever speaks.
         if !seg.ins.is_empty() || seg.e <= seg.s {
             out.push(seg.clone());
             continue;
         }
-        // The switches that fall well inside this scene.
         let inside: Vec<&Switch> = switches
             .iter()
             .filter(|switch| {
@@ -159,8 +140,7 @@ pub fn apply(
         }
         pieces.push((from, seg.e));
         for (index, (s, e)) in pieces.iter().enumerate() {
-            // A switch pulled onto the scene's start decides the first piece; the picture at the
-            // piece's own middle decides the rest (a switch pulled onto the end is the next scene's).
+            // A switch pulled onto the start decides the first piece, the picture at its middle the rest.
             let ask = if index == 0 {
                 (s + MIN_SHOT_SECONDS).min((s + e) / 2.0)
             } else {
@@ -182,7 +162,6 @@ pub fn apply(
             });
         }
     }
-    // Two pieces of one scene that ended on the same camera are one piece again.
     let mut merged: Vec<Seg> = Vec::new();
     for seg in out {
         match merged.last_mut() {
@@ -202,7 +181,6 @@ pub fn apply(
     merged
 }
 
-/// How many changes of camera a cut holds, and the seconds shown from each row.
 pub fn tally(segs: &[Seg]) -> (usize, Vec<(i32, f64)>) {
     let footage: Vec<&Seg> = segs
         .iter()
@@ -223,9 +201,7 @@ pub fn tally(segs: &[Seg]) -> (usize, Vec<(i32, f64)>) {
     (changes, shown)
 }
 
-/// The whole flow for a landed cut: S1's who.json, S3's lines, S5 onto the scenes. `recordings` and `rows`
-/// are the page's (each footage recording and the row it is drawn on). `None` when there is nothing to
-/// follow, with the sentence why; `Some` with the new scenes and the log's lines.
+/// The whole flow for a landed cut; `None` with the reason when there is nothing to follow.
 pub fn follow(
     tree: &Tree,
     segs: &[Seg],

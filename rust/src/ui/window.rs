@@ -1,5 +1,5 @@
-//! The window: renders a [`Project`]'s state and nothing else. No rules live here
-//! (spec/00-principles.md §5); every value on screen traces back to the model.
+//! The window: renders a [`Project`]'s state and nothing else. No rules live here (00 §5); every value on
+//! screen traces back to the model.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -35,7 +35,7 @@ use crate::ui::cut_text_hand::wire_text_esc;
 use crate::ui::cut_volume_hand::wire_volume_esc;
 
 pub(crate) const OUTPUTS_FOLDER_TIP: &str = "Open this project's output folder";
-/// §1 badge **15**'s word, its own label before the folder button; the count carries no prefix.
+/// §1 badge 15's word, its own label before the folder button.
 pub(crate) const OUTPUTS_PREFIX: &str = "Outputs:";
 
 pub const APP_ID: &str = "ch.bocek.naivepost";
@@ -57,7 +57,6 @@ pub(crate) use crate::ui::window_bench::{
     depth, has_label, paint_readouts, paint_tabs, paint_tabs_for, refresh_cut_readouts, tab_buttons,
 };
 pub use crate::ui::window_bench::{paint_progress, paint_run_bar, set_bench_open_row};
-/// Repaint the bottom bar for a folder: the door Open and Rescan go through.
 pub use crate::ui::window_bench::{paint_readouts_for, readouts_read_here_for_test};
 
 pub(crate) use crate::ui::window_session::{holder_children_named, session_reads, start_shell};
@@ -94,12 +93,10 @@ pub(crate) use crate::ui::window_run_press::{
 pub struct UiState {
     pub page: Page,
     pub status: String,
-    /// F0.5 S1: read from the widget, so a test checks what the user sees.
     pub log_expanded: bool,
     pub progress: f64,
 }
 
-/// Build the window showing `project`, living in the working copy beside the working directory; see [`build_window_at`].
 pub fn build_window(
     app: &impl IsA<gtk::Application>,
     project: &Project,
@@ -113,7 +110,7 @@ pub fn build_window(
     )
 }
 
-/// Build the window showing `project`, which lives in `dir`: the folder every step, save and read works on ([`startup::open_dir`]).
+/// Build the window showing `project`, which lives in `dir`: the folder every step, save and read works on.
 pub fn build_window_at(
     app: &impl IsA<gtk::Application>,
     project: &Project,
@@ -123,8 +120,7 @@ pub fn build_window_at(
     // FIRST: everything below asks `startup::open_dir`, which still names the previous window's folder.
     startup::set_open_dir(dir);
     let window = adw::ApplicationWindow::new(app);
-    // §1: minimum size 1240×900. GTK 4 refuses to shrink under its size request, which makes it a floor
-    // (`tests/suite/window_shrinks.rs`).
+    // §1: minimum size 1240×900 (GTK 4 will not shrink under its size request).
     window.set_default_size(crate::shell::WINDOW_MIN_W, crate::shell::WINDOW_MIN_H);
     window.set_size_request(crate::shell::WINDOW_MIN_W, crate::shell::WINDOW_MIN_H);
     window.set_title(Some(crate::shell::WINDOW_TITLE));
@@ -138,8 +134,7 @@ pub fn build_window_at(
          }| shells.borrow_mut().push(Rc::clone(&shell)),
     );
 
-    // S5 refits on entering Narrate and S3 writes it out on leaving, so the lines must survive between the
-    // two; re-reading per switch (`session_reads`) would flush the pre-refit file. F4.7's text view edits this copy too.
+    // S5 refits on entering Narrate and S3 writes it on leaving, so the lines are held between the two.
     let held_narration = Rc::new(RefCell::new(session_reads().2));
     WINDOW_PAGE.with(
         |WindowPage {
@@ -148,7 +143,6 @@ pub fn build_window_at(
          }| held.borrow_mut().push(Rc::clone(&held_narration)),
     );
 
-    // F0.7: which User Context this window's policy answers to; fresh, so the first ▶ asks.
     WINDOW_PAGE.with(
         |WindowPage {
              policy_trackers: trackers,
@@ -166,12 +160,10 @@ pub fn build_window_at(
          }| *watch.borrow_mut() = Some(window.clone()),
     );
 
-    // Rescan (F0.11) and Add sources (F0.12) work on one private session copy shared between them;
-    // made before the pages so Prepare's rows can hold a handle to it.
+    // Rescan and Add sources share one private session copy, made before the pages so Prepare's rows can hold it.
     let session = Rc::new(RefCell::new(project.clone()));
     WINDOW_PAGE
         .with(|WindowPage { session: slots, .. }| slots.borrow_mut().push(Rc::clone(&session)));
-    // F1.1: ▶ asks `prepare_run` about the LIVE session, not the build-time `project`.
     WINDOW_PAGE.with(
         |WindowPage {
              play_session: slots,
@@ -179,7 +171,7 @@ pub fn build_window_at(
          }| slots.borrow_mut().push(Rc::clone(&session)),
     );
 
-    // §2 S6: remembered before anything can move the cwd; the close hook must not write into `project_autosave::session_dir()`'s cwd-based folder.
+    // §2 S6: remembered before anything can move the cwd, so the close hook writes into this folder.
     let session_folder = dir.to_path_buf();
     WINDOW_PAGE.with(
         |WindowPage {
@@ -189,7 +181,6 @@ pub fn build_window_at(
     crate::project_autosave::install(Rc::clone(&session), session_folder.clone());
     crate::project_autosave::start();
     crate::watchdog::arm();
-    // A fresh window installs its own session rather than one an earlier window left behind.
     crate::ui::window_line_step::push_session_tree(layout::Tree::new(&session_folder).ok());
 
     let status = gtk::Label::new(Some(""));
@@ -201,7 +192,6 @@ pub fn build_window_at(
     status.set_margin_end(8);
 
     let stack = adw::ViewStack::new();
-    // §1: measure each tab on its own, so `main-divider` shrinks to what THIS page needs.
     super::window_log::per_tab_stack(&stack);
     let mut prepare_add: Option<gtk::Button> = None;
     for page in Page::all() {
@@ -223,7 +213,6 @@ pub fn build_window_at(
     paint_tabs(&switcher, &shell.borrow(), project);
 
     let bar = Rc::new(RefCell::new(run::RunBar::default()));
-    // Published so a test can read which step the bar holds; `last()` is this window.
     WINDOW_PAGE.with(|WindowPage { run_bars: bars, .. }| bars.borrow_mut().push(Rc::clone(&bar)));
     WINDOW_PAGE.with(
         |WindowPage {
@@ -231,7 +220,6 @@ pub fn build_window_at(
          }| slots.borrow_mut().push(Rc::clone(&bar)),
     );
 
-    // The children a run has out there, so ⏹ can reach them (F0.3 S3).
     let procs = Rc::new(RefCell::new(run::Subprocesses::default()));
 
     let guard = Rc::new(std::cell::Cell::new(false));
@@ -242,8 +230,7 @@ pub fn build_window_at(
          }| *latch.borrow_mut() = Some(Rc::clone(&guard)),
     );
 
-    // §1's badges **14** and **15**: window-level so a switch updates one pair; built before the switch is wired
-    // because a tab click repaints them. Their texts come from `Shell::inputs` / `Shell::outputs`.
+    // §1 badges 14/15: window-level, built before the switch is wired because a tab click repaints them.
     let readout_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     readout_row.set_widget_name("readout-row");
     readout_row.set_margin_start(8);
@@ -261,15 +248,12 @@ pub fn build_window_at(
     outputs_folder.set_widget_name("outputs-folder-button");
     outputs_folder.set_tooltip_text(Some(OUTPUTS_FOLDER_TIP));
     outputs_folder.set_valign(gtk::Align::Center);
-    // §1 badge **15**: the press opens the folder the row names, read at press time (`window_outputs`).
     super::window_outputs::wire(&outputs_folder);
     readout_row.append(&outputs_folder);
     let outputs_readout = gtk::Label::new(None);
     outputs_readout.set_widget_name("outputs-readout");
     outputs_readout.set_xalign(0.0);
-    // Ellipsize the count: at §1's minimum GTK must shrink something, and a label without `ellipsize(End)` is drawn
-    // 0 px wide. It stays an expander: a non-expanding count makes `readout-row` natural 0,
-    // which `window_run_scroller::share_the_free_width` sizes §1's progress bar from.
+    // Ellipsize the count (without it the label is drawn 0 px wide at the minimum); it stays an expander.
     outputs_readout.set_hexpand(true);
     outputs_readout.set_ellipsize(gtk::pango::EllipsizeMode::End);
     outputs_readout.add_css_class("dim-label");
@@ -288,7 +272,6 @@ pub fn build_window_at(
         &held_narration,
     );
 
-    // S4 at startup: same read and painter as the switch handler.
     {
         let (tree, cut, narration) = session_reads();
         paint_readouts(
@@ -312,14 +295,12 @@ pub fn build_window_at(
     );
     let exchange_log = Rc::new(RefCell::new(exchanges::RunLog::new()));
 
-    // Idle is 0 rather than hidden: a vanishing bar makes the row jump when a run starts.
     let progress = gtk::ProgressBar::new();
     progress.set_widget_name("run-progress");
     progress.set_hexpand(true);
     progress.set_valign(gtk::Align::Center);
     progress.set_tooltip_text(Some(runqueue::STANDING_TIP));
 
-    // §1: the log header is "Log" plus the status label; `state()` still reads the label by name.
     let log_view = gtk::TextView::new();
     crate::ui::margins::text_box(&log_view);
     log_view.set_widget_name("log-view");
@@ -329,11 +310,9 @@ pub fn build_window_at(
     log_view.set_monospace(true);
     log_view.set_wrap_mode(gtk::WrapMode::WordChar);
     log_view.set_vexpand(true);
-    // §10 gives the log heights only in prose ("log heights 220/110"), so no `P.` id.
     // A TextView without its own scroller reports the whole document's height as its minimum.
     let log_scroller = gtk::ScrolledWindow::new();
     log_scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-    // 220 px is the OPEN height, not a floor: the text view vexpands, so the shell can be dragged under it.
     log_scroller.set_widget_name("log-scroller");
     log_scroller.set_min_content_height(super::window_bench::LOG_MIN_BODY_PX);
     log_scroller.set_child(Some(&log_view));
@@ -352,7 +331,6 @@ pub fn build_window_at(
     log.set_child(Some(&log_scroller));
     log.set_vexpand(true);
     log.set_expanded(false);
-    // A collapsed expander must claim nothing, or the band it belongs to is charged a body that is never drawn.
     super::window_log::hide_body_while_collapsed(&log, log_scroller.upcast_ref());
     log.connect_expanded_notify({
         let view = log_view.clone();
@@ -379,15 +357,11 @@ pub fn build_window_at(
     );
 
     let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    // §1: this box is what scrolls; the scroller around it (`window_run_scroller`) carries the name `run-controls`.
     controls.set_widget_name("run-controls-inner");
     controls.append(&play);
     controls.append(&stop_);
-    // F0.15's ↺ is last; `paint_run_bar` greys it during a run by finding it after ⏹.
     controls.append(&super::window_reset::button(&window));
-    // §2's row holds only the controls and the readouts: F0.7's derivation and F3.9-F3.11 are jobs of the run, not buttons.
-    // The controls live in `run-controls-inner`, which `window_divider::install` puts in a scroller so a
-    // narrow window scrolls them sideways; the progress bar stays in this OUTER row so shrinking squeezes the buttons.
+    // The controls sit in a scroller so a narrow window scrolls them; the progress bar stays in this outer row.
     let run_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     run_row.set_widget_name("run-bar");
     run_row.append(
@@ -414,8 +388,7 @@ pub fn build_window_at(
     );
 
     let box_ = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    // §1's header bar: **1** New · **2** Open · **3** Save · **8** Rescan, with Settings (F0.13) and Profiles (F0.14).
-    // Open replaces the window's one live project (`session`) so every flow sharing the handle reads it.
+    // Open replaces the window's one live `session`, so every flow sharing the handle reads it.
     let header = adw::HeaderBar::new();
     let new_ = gtk::Button::from_icon_name("document-new-symbolic");
     new_.set_widget_name("new-button");
@@ -437,14 +410,12 @@ pub fn build_window_at(
 
     super::window_doors::install_project_title(&header);
 
-    // **8** is `pack_end`, so it sits at the right end and not with New and Save.
     let rescan_ = gtk::Button::from_icon_name("view-refresh-symbolic");
     rescan_.set_widget_name("rescan-button");
     rescan_.set_tooltip_text(Some(RESCAN_TIP));
     header.pack_end(&rescan_);
     wire_rescan(&rescan_, &status, &session, &shell);
 
-    // F0.13's Settings, packed after Rescan so Rescan stays rightmost.
     let settings_ = gtk::Button::from_icon_name("emblem-system-symbolic");
     settings_.set_widget_name("settings-button");
     settings_.set_tooltip_text(Some(SETTINGS_TIP));
@@ -463,8 +434,7 @@ the Produce settings",
         crate::ui::profiles_dialog::open_edit(Some(parent.upcast_ref()), None);
     });
 
-    // §1's badge **6**: the only ⓘ, packed after Settings (each `pack_end` lands left of the previous). F0.7 has no
-    // policy form, so its whole job is the tooltip `Shell::info_tip`, synced by `paint_readouts` on every switch.
+    // §1 badge 6: the only ⓘ; its whole job is the tooltip `Shell::info_tip`, synced on every switch.
     let tab_info = gtk::Button::from_icon_name("help-about-symbolic");
     tab_info.set_widget_name("tab-info-button");
     tab_info.set_tooltip_text(Some(&shell.borrow().info_tip()));
@@ -475,10 +445,9 @@ the Produce settings",
     );
     header.pack_end(&tab_info);
 
-    // Handed over rather than found by name: `page_box` runs once per tab, so `find` would return an arbitrary page's button.
+    // Handed over, not found by name: `page_box` runs once per tab, so `find` would return any page's button.
     if let Some(add_) = prepare_add {
         wire_add(&window, &add_, &bar, &status, &session);
-        // Its neighbour on the same row, found from the button handed over (not by name across pages).
         let mut beside = add_.next_sibling();
         while let Some(each) = beside {
             if each.widget_name() == "add-folder-button" {
@@ -491,17 +460,14 @@ the Produce settings",
     }
 
     box_.append(&header);
-    // §1 badge **5**: the tab row is the header bar's TITLE widget, in its centre.
     switcher.set_widget_name("page-tabs");
     switcher.set_hexpand(false);
     switcher.set_halign(gtk::Align::Center);
-    // Keep the tab words whole; badge 4 (the path) ellipsizes first (§1).
     super::window_tabs::keep_labels_whole(&switcher);
     super::window_tabs::style_as_joined(&switcher);
     // STRICT: libadwaita's LOOSE default slid the tab row ~80 px right of centre (§1: "in its centre").
     header.set_centering_policy(adw::CenteringPolicy::Strict);
     header.set_title_widget(Some(&switcher.upcast::<gtk::Widget>()));
-    // §1's draggable divider; `window_divider` owns the band's height ask (`band_px`).
     super::window_divider::install(
         &box_,
         stack.upcast_ref(),
@@ -514,13 +480,11 @@ the Produce settings",
     super::margins::install_once();
     window.set_content(Some(&box_));
 
-    // Registered only now that the content tree exists: a widget handle from before `set_content` leaves the
-    // click handler unreached.
+    // Registered only now that the content tree exists: a handle from before `set_content` is never reached.
     if let Some(play_) = play_recording_button(&window) {
         register_preview_player_slot();
         wire_play_recording(&play_, &window);
     }
-    // F2.5 S6: this window's one preview volume, after `set_content`; only the Cut page builds one slider.
     if preview_volume_scale(&window).is_some() {
         WINDOW_PAGE.with(
             |WindowPage {
@@ -532,13 +496,12 @@ the Produce settings",
                 )))
             },
         );
-        // §05-cut#8 bullet 2: stream volume to full ONCE, through this app's own element, not the sound server's remembered one.
+        // §05-cut#8: stream volume to full once, through this app's own element.
         crate::ui::preview_sound::reset_stream_volume_once();
         if let Some(scale) = preview_volume_scale(&window) {
             wire_preview_volume(&scale);
         }
     }
-    // F2.6: drag surface and cross, wired after `set_content`; the seam takes the drag's seconds so both paths meet in `draw_selection`.
     if select_surface(&window).is_some() {
         WINDOW_PAGE.with(
             |WindowPage {
@@ -560,30 +523,25 @@ the Produce settings",
             },
         );
         wire_select_surface(&window);
-        // F2.4 S1: the click that places the red line; the drag above selects.
         wire_line_click_surface(&window);
         if let Some(cross) = clear_selection_button(&window) {
             wire_clear_selection(&cross, &window);
         }
-        // Verb buttons are built insensitive; read the state once so none sits greyed until the first drag.
         refresh_verb_buttons(&window);
     }
-    // F2.2: ▶✂ shares ▶'s player slot: two views of one preview.
     if let Some(cut_) = play_cut_button(&window) {
         wire_play_cut(&cut_, &window);
     }
-    // F2.2 S5/S6: the tick loop that skips removed stretches and arms the spare pipeline.
     cut_play_leg::start_cut_preview_tick(Rc::new(CutPreviewSlot(window.clone())));
     crate::ui::cut_record_tick::start(Rc::new(window.clone()));
     crate::ui::cut_review_play::start(Rc::new(window.clone()));
-    // F2.3: this window's cut slot, seeded from the project's `cut/cut.json` (the file IS the cut, §3).
-    // F2.4 S4: the saved line is restored once per project open, kept only while a filmed span still covers it.
+    // F2.4 S4: the saved line is restored once per project open, kept only while a filmed span covers it.
     let project_tree = layout::Tree::new(crate::startup::open_dir()).ok();
     let (opened_cut, converted) = project_tree
         .as_ref()
         .and_then(|tree| cut::load_noted(tree).ok())
         .unwrap_or_default();
-    // A still laid over the footage as a scene (until 2026-11-19) was read as a full-frame ▨ Image: said once, here.
+    // An old still laid over the footage as a scene is read as a full-frame ▨ Image: said once, here.
     if let Some(said) = converted {
         log_line(&said);
     }
@@ -596,12 +554,9 @@ the Produce settings",
                 .push(Rc::new(std::cell::RefCell::new(opened_cut.clone())))
         },
     );
-    // F2.13: the history opens on the SAME cut just published, so Revert returns to what this page opened with.
     reopen_history_on(&opened_cut);
-    // F2.11/F2.10: SESSION recordings, pushed beside the cut. A dropped stretch only exists inside a run LONGER than
-    // the kept clips, so the fold half reads these ([`crate::ui::cut_session`]); the cut's own spans are the fallback.
+    // F2.11/F2.10: session recordings beside the cut; a dropped stretch only exists inside a longer run.
     push_session_recordings(crate::ui::cut_session::session_or_kept(&opened_cut));
-    // The spans come from the session list just given, so the line and its tape cannot disagree on folder.
     let runs = crate::timeline::filmed_runs(page_recordings().as_slice());
     if let Some(review_) = review_cuts_button(&window) {
         wire_review_cuts(&review_, &window);
@@ -642,20 +597,18 @@ the Produce settings",
         }
     }
     wire_line_keys(&window);
-    // F2.4 S4: closing saves the line where it stands, whatever the rate limit says; `Proceed` so the close happens.
+    // F2.4 S4: closing saves the line whatever the rate limit says.
     {
         let closing = window.clone();
         window.connect_close_request(move |_| {
-            // One non-blocking main-loop beat first: `set_text` during a repaint fires `changed`, and a missed beat leaves the close nothing to flush.
+            // One non-blocking main-loop beat first, or a pending `changed` leaves the close nothing to flush.
             let pending = glib::MainContext::default();
             while pending.iteration(false) {}
             flush_line_on_close();
             crate::ui::narrate_text::flush_owed(&closing);
-            // Also flush the WINDOW'S OWN held record: `flush_owed` reads process-global page state of the last Narrate page refreshed.
+            // Also the window's own held record: `flush_owed` reads the last refreshed Narrate page's state.
             crate::ui::window_close::flush_held_narration();
-            // §2 S6: resolved through this window's own folder, not the process cwd.
             flush_session_on_close();
-            // §6/§5: a settings dialog is a separate top level, so its own close hook does not run.
             crate::ui::settings::flush_owed();
             glib::Propagation::Proceed
         });
@@ -700,8 +653,7 @@ the Produce settings",
         }
     }
     wire_copy_esc(&window);
-    // F3.8 S3: wire FIRST among the Esc controllers: the first to stop wins, so a per-kind controller wired earlier
-    // would claim the key and the hold would never drop. Order is load-bearing.
+    // F3.8 S3: wired first among the Esc controllers: the first to stop wins. Order is load-bearing.
     wire_band_esc(&window);
     wire_zoom_drag(&window);
     wire_zoom_esc(&window);
@@ -712,16 +664,13 @@ the Produce settings",
     wire_text_esc(&window);
     wire_svg_esc(&window);
     crate::ui::window_insert::wire_insert_esc(&window);
-    // Esc's last layer: the clip or edge in hand, then the selection.
     crate::ui::window_trim_strip::wire_hand_esc(&window);
     wire_aspect_choice(&window);
     wire_history_and_zoom(&window);
     wire_history_keys(&window);
     wire_track_strip(&window);
     crate::ui::cut_band_trim::wire(&window);
-    // F2.10: fill `camera-rows` once the page is in the tree, so lookups by name succeed.
     refresh_camera_rows(&window);
-    // §06-effects#2: `page_box` builds the lane and preview holders empty, as the window is not in the tree yet.
     refresh_effects_lane(&window);
     wire_fold_all(&window);
     refresh_fold_badges(&window);
@@ -758,14 +707,11 @@ the Produce settings",
         }
         status.set_text(&progress.line);
     });
-    // §07-narrate#1-screen: the volume slider needs a slot before it is wired (F2.5 S6), or a drag writes into nothing.
     crate::ui::narrate_volume::ensure_slot(&window);
     crate::ui::narrate_page::wire(&window);
     crate::ui::produce_page::wire(&window);
-    // The Cut page opens on the cut the project holds: readings and the frame at the restored line.
     refresh_cut_readouts(&window);
-    // The line restored above went into the preview slot that was newest THEN; seat it in the Narrate page's
-    // slot too, or ▶ plays from 0:00. Inventory §D: one of ▶, ▶✂, ▶✂✂ is lit from the first frame.
+    // Seat the restored line in the Narrate page's slot too, or ▶ plays from 0:00.
     crate::ui::cut_record_play::light_lit(&window);
     match restored {
         Some(pos) => set_playhead(&window, pos.t),
@@ -776,11 +722,8 @@ the Produce settings",
     window
 }
 
-/// F2.11 S1: create `fold-all-button` in the `gutter-badges` overlay (§B's 30 px gutter) and wire it to
-/// [`press_fold_all`]; the beside-the-rows holder is the fallback for a page without a band.
 fn wire_fold_all(window: &adw::ApplicationWindow) {
-    // Look in the holder, not tree-wide: a closed window's widgets live while another window's tree exists, so
-    // a name search can return a button parented to a DIFFERENT window and this one never gets its badge.
+    // The holder, not tree-wide: a closed window's widgets live on, so a name search can find another window's.
     let Some(holder) = crate::ui::cut_tracks::gutter_badges_box(window) else {
         return;
     };
@@ -800,9 +743,7 @@ fn wire_fold_all(window: &adw::ApplicationWindow) {
     holder.append(&button);
 }
 
-/// Where a tab click is decided: ask the shell, redraw from what it says, and put the strip back if it refused.
-#[allow(clippy::too_many_arguments)] // one handler needs every tab's own widgets: the switcher, its
-                                     // guard, and the readouts a tab change repaints — none of them belong together in a struct
+#[allow(clippy::too_many_arguments)] // one handler needs every tab's own widgets
 fn wire_switching(
     stack: &adw::ViewStack,
     switcher: &adw::ViewSwitcher,
@@ -835,9 +776,7 @@ fn wire_switching(
         };
         // The LIVE session, read at the click: the build-time copy knows nothing of later added sources.
         let project = session.borrow().clone();
-        // S1-S5 are in shell.rs. A folder that is not a project leaves `tree` None: the page shows what it has (§1).
         let (tree, cut, _) = session_reads();
-        // The window's held copy: S5 refits on arrival and S3 writes on leaving, two separate switches.
         let held = Rc::clone(&held_narration);
         // S3: ask BEFORE the switch clears the flag.
         let owed = shell.borrow().narration_pending.owe();
@@ -856,7 +795,7 @@ fn wire_switching(
                 save_held_narration(&held.borrow(), tree);
             }
         }
-        // §F4.7 (Refit): the refit is work the app did, so it reaches disk even if nobody typed; the `owed` flush covers typing only.
+        // §F4.7: the refit reaches disk even if nobody typed; the `owed` flush covers typing only.
         if let Outcome::Shown {
             refresh: Refresh::NarrateRefit { moved, orphan },
             ..
@@ -865,7 +804,6 @@ fn wire_switching(
             if moved + orphan > 0 {
                 if let Some(tree) = tree.as_ref() {
                     save_held_narration(&held.borrow(), tree);
-                    // The rows draw from the page's own copy: publish the refitted lines there too.
                     crate::ui::narrate_page::publish_lines(held.borrow().entries.clone());
                 }
             }
@@ -891,8 +829,6 @@ fn wire_switching(
     });
 }
 
-/// Write the window's held narration, saying a failure in the log (03 §1: a write a person's action asks for never
-/// fails silently).
 fn save_held_narration(held: &narration::Narration, tree: &crate::layout::Tree) {
     if let Err(why) = narration::save_held(held, tree) {
         crate::ui::window_logs::say_failure(&format!("!!! could not save the narration -- {why}"));
@@ -949,7 +885,7 @@ pub(crate) use crate::ui::window_insert::{
 
 pub const STRIP_HEIGHT: i32 = crate::ui::cut_trim_press::STRIP_H as i32;
 
-/// F2.8 S1: placeholder strip width; at [`crate::cut_screen::ZOOM_AT_OPEN`] 480 px covers two minutes, keeping the first ticks and the clips on screen.
+/// F2.8 S1: placeholder strip width in px; 480 covers two minutes at [`crate::cut_screen::ZOOM_AT_OPEN`].
 pub const STRIP_WIDTH: i32 = 480;
 
 pub(crate) use crate::ui::window_narrate::live_project;
@@ -982,7 +918,7 @@ pub(crate) use crate::ui::window_history_zoom::{
 
 struct CutPreviewSlot(adw::ApplicationWindow);
 
-/// Is `window` still one of the app's? A closed window leaves the application, and every per-window tick stops on it.
+/// A closed window leaves the application, and every per-window tick stops on it.
 pub fn window_alive(window: &adw::ApplicationWindow) -> bool {
     window.application().is_some()
 }
@@ -1041,7 +977,6 @@ impl cut_play_leg::CutPreviewPage for CutPreviewSlot {
         if let Some(status) = find_status(self.0.upcast_ref()) {
             status.set_text(&cut_play_leg::clock_line(clock, ended));
         }
-        // §D: the ✂ clock carries its own explanation as a tooltip: cut time, total, session second.
         let len = cut_play_leg::kept_length(&newest_review_cut());
         crate::ui::cut_cut_play::set_clock_tooltip(&self.0, clock, len, preview_playhead());
     }
@@ -1081,8 +1016,7 @@ thread_local! {
     static OWN_ICONS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The app's own button icons ([`crate::icons::own_icons_dir`]) on the display's icon search path, once: the run bar's
-/// ▶ with a cog is found by name like any theme icon, and coloured by the theme.
+/// The app's own icons on the display's icon search path, once, so they are found by name and theme-coloured.
 pub fn install_own_icons(widget: &gtk::Widget) {
     if OWN_ICONS.with(std::cell::Cell::get) {
         return;

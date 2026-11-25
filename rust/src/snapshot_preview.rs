@@ -1,7 +1,5 @@
-//! The `06-preview` screen (§06-effects#2): the preview DURING a zoom and a caption. The shared fixture
-//! cannot show either record, so they are staged here the way `06-lane` stages its bars, and the caption
-//! lands through ❝ Text's own doors rather than being pushed in. Split out of `snapshot.rs`, which is past
-//! the size another staging block fits in.
+//! The `06-preview` screen (§06-effects §2): the preview during a zoom and a caption, both staged here,
+//! the caption through ❝ Text's own doors.
 
 use std::path::Path;
 
@@ -15,8 +13,7 @@ use crate::ui;
 
 use crate::snapshot_face::seed_snapshot_frame;
 
-/// The staged zoom's camera, as fractions of the source frame: `hf` is the height fraction and the rect takes the
-/// same share of the width, so these three numbers are the whole crop (§2's `camera_rect_px`).
+/// The zoom's camera as source-frame fractions; the width takes the same share as `hf` (`camera_rect_px`).
 const ZOOM_CX: f64 = 0.5;
 const ZOOM_CY: f64 = 0.5;
 const SURROUND_SHARE: f64 = 1.0 / 16.0;
@@ -79,14 +76,11 @@ pub fn staged_cut() -> cut::Cut {
     }
 }
 
-/// The second §06's screenshot stands on: 1:22, four seconds into the staged zoom and inside the stop's seconds.
 pub const LINE_SECONDS: f64 = 82.0;
 
-/// The second this screen's frame image is painted at. The caption is placed through the same doors at the same
-/// second, so the page shot and the frame image cannot show one record in two places.
+/// The caption is placed at the same second, so the page shot and the frame image cannot disagree.
 pub const SHOT_SECONDS: f64 = LINE_SECONDS;
 
-/// Paint the preview mid-zoom-and-caption onto `window`. Returns true when this module owned `screen`.
 pub(crate) fn paint(window: &adw::ApplicationWindow, dir: &Path, out: &Path, screen: &str) -> bool {
     if screen == "06-preview" {
         let staged = staged_cut();
@@ -101,8 +95,6 @@ pub(crate) fn paint(window: &adw::ApplicationWindow, dir: &Path, out: &Path, scr
         ui::cut_picture::set_snapshot_dir(dir);
         ui::set_line_position(window, cut_line::LinePos { t: LINE_SECONDS });
         ui::set_playhead(window, LINE_SECONDS);
-        // The caption through its real doors: arm ❝ Text, land a box on the panel, type; the typed words write through
-        // `record_edit`, so this is the caption the lane and the frame both already hold.
         let staged_frame =
             crate::snapshot_face::seed_structured_frame(dir, "session-tape", LINE_SECONDS);
         if let Some(shape) = staged_frame
@@ -140,17 +132,12 @@ pub(crate) fn paint(window: &adw::ApplicationWindow, dir: &Path, out: &Path, scr
         }
         let said = ui::land_text_form(window);
         println!("snapshot: 06-preview | {said}");
-        // Back to the spec's own second now that the caption is on the cut: everything after this line reads
-        // the plate, the debt and the camera at 1:22, which is where §06's screenshot stands.
+        // Back to 1:22 now the caption is on the cut, where §06's screenshot stands.
         ui::set_line_position(window, cut_line::LinePos { t: LINE_SECONDS });
         ui::refresh_effects_lane(window);
         let _ = ui::cut_picture::refresh(window);
-        // §2's second image is the FRAME, not the page: painted on its own at 960x540 through the preview's own
-        // painters (dim, stroked rect, caption, stop's still) so each of them actually reads, beside the window
-        // shot as `<name>-frame.png`. Paused, because the spec's picture is the red line standing on a second.
+        // §2's second image is the frame, painted on its own at 960x540 by the preview's own painters; paused.
         let still = ui::cut_picture::frame_shown();
-        // §2's second image is the FRAME, not the page: painted on its own at 960x540 through the preview's own
-        // painters (dim, stroked rect, caption, stop's still) so each of them actually reads.
         let picture =
             crate::snapshot_face::seed_structured_frame(dir, "session-tape", LINE_SECONDS)
                 .or_else(|| still.clone());

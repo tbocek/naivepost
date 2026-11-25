@@ -11,7 +11,6 @@ pub(crate) fn store_setting(row: &str, value: &str) -> String {
     mutate(|s| store_setting_on(s, row, value))
 }
 
-/// One setting on a page state, shared by a hand on the page and a profile's `## produce` rows.
 pub(crate) fn store_setting_on(s: &mut ProduceState, row: &str, value: &str) -> String {
     match row {
         "Container" => {
@@ -56,11 +55,11 @@ pub(crate) fn store_setting_on(s: &mut ProduceState, row: &str, value: &str) -> 
     }
 }
 
-/// One setting changed on the row. Container carries §A's forcing rule (webm forces vp9); what got forced is said.
+/// Container carries §A's forcing rule (webm forces vp9); what got forced is said.
 pub fn set_setting(window: &adw::ApplicationWindow, row: &str, value: &str) -> String {
     let said = store_setting(row, value);
     keep_settings();
-    // The save dialog opens on this row's own offer, so an unanswered chooser still leaves the press naming it (`produce_press_wiring::asked_path`).
+    // The save dialog opens on this row's offer, so an unanswered chooser still names it.
     if row == "Container" {
         crate::ui::produce_press_wiring::answer_path(None);
     }
@@ -68,14 +67,13 @@ pub fn set_setting(window: &adw::ApplicationWindow, row: &str, value: &str) -> S
     say(window, &said)
 }
 
-/// A scale moved: stored without [`refresh`], which would rebuild the grid and end the drag after its first step.
+/// Stored without [`refresh`], which would rebuild the grid and end the drag after its first step.
 pub(crate) fn set_scale(window: &adw::ApplicationWindow, row: &str, value: &str) -> String {
     let said = store_setting(row, value);
     keep_settings();
     say(window, &said)
 }
 
-/// One of the two TICK rows changed (§A); separate from `set_setting`, as a tick has no value string.
 pub fn set_toggle(window: &adw::ApplicationWindow, row: &str, on: bool) -> String {
     mutate(|s| match row {
         "Channels" => s.mono = on,
@@ -87,8 +85,7 @@ pub fn set_toggle(window: &adw::ApplicationWindow, row: &str, on: bool) -> Strin
     say(window, &format!("{row} {}", if on { "on" } else { "off" }))
 }
 
-/// F0.14 S9: a profile's `## produce` rows on the encoder settings, each as a hand would set it (ticks take on/off,
-/// `Translate` takes `none` or comma-separated languages). Unlisted rows keep the project's value.
+/// F0.14 S9: a profile's `## produce` rows, each as a hand would set it; unlisted rows keep the project's value.
 pub fn apply_rows(
     produce: &crate::project::Produce,
     rows: &[(String, String)],
@@ -118,15 +115,12 @@ pub fn apply_rows(
     produce_settings(&s)
 }
 
-/// The narration's original-audio level, set on the Narrate page (§07 §1) and kept with the encoder settings.
 pub fn set_game_volume(value: f64) {
     mutate(|s| s.game_volume = value.clamp(0.0, 1.0));
     keep_settings();
 }
 
-/// The voice picked on the Narrate page, on the Produce page's state as Original audio is: ▶'s gate, stamp and speaking
-/// pass read it from there (first rewrite: read once when the page was wired, so the render spoke every line with the
-/// voice the project had opened with, and looked for takes that voice never made).
+/// The Narrate page's voice, on this page's state: ▶'s gate, stamp and speaking pass read it from there.
 pub fn set_voice(voice: &str) {
     mutate(|s| s.voice = voice.to_string());
 }
@@ -211,22 +205,20 @@ pub(crate) fn parse_subtitles(value: &str) -> Subtitles {
     }
 }
 
-/// The encoder rows as the project keeps them (`naivepost.json`'s `produce`, §01 §3), written on every change.
-/// A failed write is said on the log; the row keeps the choice.
+/// `naivepost.json`'s `produce` (§01 §3), written on every change; a failed write is logged, the row keeps the choice.
 pub(crate) fn keep_settings() {
     if let Err(why) = keep_produce(&produce_settings(&read_state())) {
         crate::ui::window::log_line(&format!("!!! the encoder settings were not kept: {why}"));
     }
 }
 
-/// The thumbnail's words kept in the window's session so autosave and close write them. Kept in the project's
-/// `publish` record, not `publish.json`, which a RUN wrote and whose existence says the upload text was written.
+/// Kept in the project's `publish` record, not `publish.json`, whose existence says a run wrote the upload text.
 pub(crate) fn keep_page_publish() {
     keep_record();
     reprint_picture();
 }
 
-/// The page onto the project's record, which wins when the project opens. `own` is the page's outright, as the merge only adds it.
+/// The record wins when the project opens; `own` is the page's outright, as the merge only adds it.
 pub(crate) fn keep_record() {
     let Some(session) = WINDOW_PAGE.with(
         |WindowPage {
@@ -244,7 +236,6 @@ pub(crate) fn keep_record() {
     session.borrow_mut().publish = Some(merged);
 }
 
-/// The publish record the window's session holds: what [`keep_record`] last kept.
 pub fn kept_publish() -> Option<crate::project::Publish> {
     WINDOW_PAGE.with(
         |WindowPage {
@@ -259,8 +250,7 @@ pub fn kept_publish() -> Option<crate::project::Publish> {
     )
 }
 
-/// The encoder settings kept in both places: the window's session (written whole by autosave and close) and the file.
-/// The file alone let the next autosave put back the settings the window opened with.
+/// In both the window's session and the file: the file alone let the next autosave put the old settings back.
 pub(crate) fn keep_produce(produce: &crate::project::Produce) -> Result<(), String> {
     if let Some(session) = WINDOW_PAGE.with(
         |WindowPage {
@@ -310,7 +300,6 @@ pub fn rendered_video() -> std::path::PathBuf {
     }
 }
 
-/// The page's row as the settings struct the transcode log reads; the page holds the row's truth until a run saves it.
 pub fn row_settings() -> crate::project::Produce {
     produce_settings(&read_state())
 }
@@ -352,13 +341,11 @@ pub(crate) fn produce_settings(s: &ProduceState) -> crate::project::Produce {
         crf: s.crf as u32,
         mono: s.mono,
         blurred_edges: s.blurred_edges,
-        // The ticked languages travel with the settings (§F5.4 S7/S9 write one sidecar per language, in this order).
+        // §F5.4 S7/S9 write one sidecar per language, in this order.
         translate: s.translate.clone(),
     }
 }
 
-/// Store one typed box's whole text under the widget's own name. Verbatim: §1 gives no trimming rule for the four
-/// boxes, and their spacing belongs to whoever wrote them.
 pub fn set_text_field(field: &str, text: &str) -> String {
     let stored = mutate(|s| {
         match field {

@@ -14,22 +14,17 @@ use crate::settings::{self, Conf, Paths};
 use crate::tool_loop;
 use crate::tools::Tool;
 
-/// The step name on this call's rows in `requests.tsv` (§09 §10: one line per request), in its log lines and on its
-/// exchange page: what Produce calls the job everywhere else ("writing the upload text and the thumbnail"), not the
-/// prompt key `youtube` (§09 §2; first rewrite: the key).
+/// The job's name on its rows, log lines and exchange page: Produce's word, not the prompt key `youtube` (§09 §2).
 pub const STEP: &str = "upload text";
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Collected {
     pub publish: Publish,
     pub wrote: bool,
-    /// Every tool's answer text, in the order it was given, so a test can pin §3.9's wording.
     pub answers: Vec<String>,
 }
 
-/// S5's resend: the SAME messages and mode with no `tools` field, dialled through the same timed
-/// leg so the refused request and its resend both leave a row behind (§09 §10: one line per
-/// request).
+/// S5's resend: the same messages and mode with no `tools` field, through the same timed leg (§09 §10).
 #[allow(clippy::too_many_arguments)]
 fn resend_without_tools(
     tree: &Tree,
@@ -43,7 +38,6 @@ fn resend_without_tools(
     spoken: &std::rc::Rc<std::cell::RefCell<String>>,
 ) -> Result<tool_loop::Turn, String> {
     let bare = llm_request::body(STEP, model, conversation, mode, None, true)?.to_string();
-    // §3's patience is for a transient.
     let reply = crate::llm_retry_leg::dial(
         STEP,
         tree,
@@ -64,10 +58,7 @@ fn resend_without_tools(
     }
 }
 
-/// Say S5's refusal where every headless flow says its lines: the run's own `log` closure cannot be
-/// reached from inside the ask closure (it borrows the loop's state), and the window's log is the
-/// sink both a test and the user read. §2 wants this line said ONCE per server, which
-/// [`crate::llm_tools_offer`] is what guarantees.
+/// S5's refusal goes to the window's log (the run's `log` is unreachable from the ask closure); once per server.
 fn say_refused(why: &str) {
     crate::ui::window::log_line(&tool_loop::refused_log(STEP, why));
 }
@@ -95,7 +86,6 @@ fn read_turn(
     Ok(turn)
 }
 
-/// The system message; a User Context adds the precedence rule, as on every other job.
 pub fn system(paths: Option<&Paths>, context: &str) -> String {
     crate::prompt_assembly::system_message(
         &wording(paths, "system"),
@@ -107,13 +97,10 @@ pub fn system(paths: Option<&Paths>, context: &str) -> String {
     )
 }
 
-/// Room left in the request for what the model reads back on later rounds of the same conversation: about three
-/// `get_lines` answers of `narrate_pass::GET_LINES_MAX_ROWS` rows.
+/// Room for later rounds' read-backs: about three `get_lines` answers of `narrate_pass::GET_LINES_MAX_ROWS` rows.
 pub const READ_ROOM_CHARS: usize = 24_000;
 
-/// What the brief may take of the request ([`crate::llm_budget::PROMPT_MAX_CHARS`]): the bound less the system message,
-/// the User Context the user message carries ahead of it, and [`READ_ROOM_CHARS`]. 11-scaling's context holds its
-/// 45 000-character script, and a brief measured against the whole bound took the request to 164 270 characters.
+/// [`crate::llm_budget::PROMPT_MAX_CHARS`] less the system message, the User Context and [`READ_ROOM_CHARS`].
 pub fn brief_budget(system: &str, context: &str) -> usize {
     let around = system.chars().count() + user(context, "x").chars().count();
     crate::llm_budget::PROMPT_MAX_CHARS
@@ -121,8 +108,7 @@ pub fn brief_budget(system: &str, context: &str) -> usize {
         .min(crate::produce_upload::BRIEF_MAX_CHARS)
 }
 
-/// The user message: the User Context block ahead of the brief. The context is what says "pick a frame" or
-/// "draw it", what the title should carry and how the description reads, so the call is not made without it.
+/// The User Context ahead of the brief: it says "pick a frame" or "draw it", so the call never goes without it.
 pub fn user(context: &str, brief: &str) -> String {
     crate::prompt_assembly::user_message(context, "youtube", brief)
 }
@@ -140,15 +126,11 @@ pub fn messages(system: &str, brief: &str) -> Vec<Message> {
     ]
 }
 
-/// The frames this call may choose from, as produced-clock moments, plus where each clip begins.
 pub struct Frames<'a> {
-    /// Every extracted frame on the produced clock, sorted.
     pub moments: &'a [f64],
-    /// Each kept clip's start on the produced clock, 1-based `clip` numbers index into this.
     pub starts: &'a [f64],
     pub interval: f64,
-    /// The clips [`crate::produce_upload::brief`] was built from, and the narration over them: `get_lines` reads back
-    /// through these what the brief's fold left out, stamped as the brief stamps it.
+    /// What `get_lines` reads the brief's fold back from, stamped as the brief stamps it.
     pub clips: &'a [crate::produce_upload::BriefClip],
     pub narration: &'a [crate::narration::Entry],
 }
@@ -181,8 +163,7 @@ where
         edited_by_hand,
     };
     let offered = crate::tools::offered(Job::UploadText);
-    // §2: the web tools ride on this job only if a browser can actually be driven, and the reason
-    // they do not is said once.
+    // §2: the web tools ride only if a browser can be driven; the reason they do not is said once.
     let web_firefox = paths
         .as_ref()
         .and_then(|paths| settings::read(paths).ok())
@@ -192,19 +173,12 @@ where
     if let Some(line) = web_line {
         log(&line);
     }
-    // The first dial error, kept so a call that never got an answer can name the model and the
-    // reason instead of reporting an empty success.
     let dial_error: std::rc::Rc<std::cell::RefCell<Option<String>>> =
         std::rc::Rc::new(std::cell::RefCell::new(None));
     let spoken_ref = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
     let mut rounds = 0u32;
-    // Read one dialled response as the loop's turn, recording the prose it spoke. Declared before
-    // `ask` because every leg -- the ordinary one and S5's resend-without-tools -- ends by calling
-    // it.
     let mut conversation = messages(&system, &user(context, brief));
     let mut ask = |conversation: &[Message], tools: &[Tool]| -> Result<tool_loop::Turn, String> {
-        // Settings are re-read per round so an address edited mid-call lands on the next request
-        // (§1).
         let conf = match paths.as_ref().map(settings::read) {
             Some(Ok(conf)) => conf,
             Some(Err(reason)) => {
@@ -231,9 +205,7 @@ where
             };
         let endpoint = services::llm_endpoint(&conf);
         let base = server_leg::base_row(Server::Llm, &model, "chat", "", STEP, "upload");
-        // §3's patience, except for a 4xx that refuses the `tools` field: that answer is not
-        // transient and the caller's own resend-without-tools is the next move, so the door hands
-        // it back unretried.
+        // §3's patience, except a 4xx refusing the `tools` field: that comes back unretried for the resend.
         let reply = crate::llm_retry_leg::dial(
             STEP,
             tree,
@@ -248,10 +220,7 @@ where
             Ok(sent) => sent,
             Err(why) => {
                 let why = format!("{STEP} call to {model}: {why}");
-                // S5: the loop's first round, offered with tools, and an error that says the FIELD
-                // is the problem -- resend the identical request without it, said once. A
-                // remembered refusal or a dead server falls through to the plain failure, because
-                // re-asking a down box answers the same way.
+                // S5: the first round's field was refused: resend without it, said once; a dead server falls through.
                 if offered.is_some()
                     && rounds == 1
                     && crate::llm_tools_offer::honour_refusal(&endpoint.url, &why, 1)
@@ -275,18 +244,13 @@ where
             }
         };
         if !sent.ok() {
-            // The server's OWN message is what says whether this is a refusal of the `tools` field:
-            // §1 keeps the body beside the status for exactly this reason, and "answered 400" alone
-            // cannot tell a schema it dislikes from a broken server.
+            // The server's own message says whether the `tools` field was refused; a bare 400 cannot tell.
             let why = format!(
                 "{STEP} call to {model} at {} answered {}: {}",
                 endpoint.url,
                 sent.status,
                 sent.body.trim()
             );
-            // A status answering "the tools field is not supported" arrives as a 400, not as a
-            // transport error, so the same door applies here: honour it once and resend without the
-            // field.
             if offered.is_some()
                 && rounds == 1
                 && crate::llm_tools_offer::honour_refusal(&endpoint.url, &why, 1)
@@ -311,8 +275,6 @@ where
         read_turn(&sent, &dial_error, &spoken_ref)
     };
     let mut run_tool = |asked: &ToolCall| -> String {
-        // The web tools are answered by the real browser leg (§2), everything else by §3.9's own
-        // tools.
         if let Some(answer) = crate::web_browser::dispatch(STEP, &web_firefox, asked) {
             return answer;
         }
@@ -323,7 +285,6 @@ where
             answer
         }
     };
-    // The round lines are said as each round goes, between that round's exchange lines and the next's.
     let run = tool_loop::run_saying(
         STEP,
         std::mem::take(&mut conversation),
@@ -332,11 +293,7 @@ where
         &mut run_tool,
         &mut |line| log(line),
     );
-    // A round that could not be made is the call's own failure, named: §Failure is specific says
-    // which server and why, and the caller writes nothing (S5 keeps the thinking only for a FAILED
-    // DRAW).
-    // §09 §2 S8: the loop ends a failed ask as `Failed`, with the ask's own sentence (it once ended it as
-    // `Exhausted`, and only this side channel told the two apart). What was written before it stands.
+    // §09 §2 S8: a failed ask ends `Failed` with its own sentence; what was written before it stands.
     if let tool_loop::Outcome::Failed(why) = &run.outcome {
         if !state.wrote {
             return Err(dial_error
@@ -356,9 +313,7 @@ where
         &state.starts,
         &state.frames_moments,
     );
-    // A run that ended with the model still asking (§2 S4) and nothing written is no answer: handed on as an empty
-    // one, the walk filled the gap with three frames off the cut and made the first the thumbnail (11-scaling,
-    // 2026-11-20, a slide where the context asked for the title slide).
+    // Ending still asking (§2 S4) with nothing written is no answer, not an empty one the walk fills with frames.
     if run.outcome == tool_loop::Outcome::Exhausted && !state.wrote {
         return Err(no_answer_reason());
     }
@@ -369,7 +324,6 @@ where
     })
 }
 
-/// Why a call that ran out of rounds with nothing written fails.
 pub fn no_answer_reason() -> String {
     format!(
         "{STEP}: the model gave no upload text -- it was still asking for tools after {} rounds",
@@ -387,7 +341,6 @@ struct State {
     clips: Vec<crate::produce_upload::BriefClip>,
     narration: Vec<crate::narration::Entry>,
     edited_by_hand: bool,
-    /// The User Context, which `get_context` hands back (§3.1).
     context: String,
 }
 
@@ -486,10 +439,7 @@ impl State {
                 self.answers.push(answer.clone());
                 answer
             }
-            // S1's escape hatch: a folded brief tells the model to read the rest with `get_lines`,
-            // so this arm is what makes that sentence a promise rather than a dead end.
-            // `get_events` reads the same clip blocks: what was on screen is their SEEN lines, on the produced clock this brief speaks
-            // (first rewrite: offered, and answered "no such tool for this job").
+            // S1: a folded brief promises `get_lines`; `get_events` reads the same blocks' SEEN lines.
             n if n == Tool::GetLines.name() || n == Tool::GetEvents.name() => {
                 let from = number_of(&args, "from").unwrap_or(0.0);
                 let to = number_of(&args, "to").unwrap_or(f64::MAX);
@@ -503,8 +453,7 @@ impl State {
                 let answer = if missing.is_empty() {
                     "finished".to_string()
                 } else {
-                    // S8 keeps the previous value for what is missing, so `finish` NAMES it rather
-                    // than quietly shipping last run's words under this video.
+                    // S8 keeps the previous value, so `finish` names what is missing.
                     format!("still missing: {}", missing.join(", "))
                 };
                 self.answers.push(answer.clone());
@@ -547,7 +496,6 @@ impl State {
     }
 }
 
-/// A clip's `(start, end)` on the produced clock.
 fn clip_span(starts: &[f64], clip: usize) -> (f64, f64) {
     let Some(index) = clip.checked_sub(1) else {
         return (0.0, f64::MAX);
@@ -559,8 +507,7 @@ fn clip_span(starts: &[f64], clip: usize) -> (f64, f64) {
     (start, end)
 }
 
-/// Apply §3.9's prose fallback to the record: `TITLE:`/`THUMBNAIL:`/description off the front of the reply.
-/// Returns whether anything landed.
+/// §3.9's prose fallback onto the record; whether anything landed.
 fn peel_into(publish: &mut Publish, reply: &str, starts: &[f64], frames: &[f64]) -> bool {
     let (title, thumbnail, description) = upload::peel(reply);
     let mut wrote = false;

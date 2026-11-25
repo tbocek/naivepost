@@ -1,13 +1,11 @@
-//! §09-llm-and-tools#5-context-budgets-new — every prompt is bounded.
+//! §09 §5 — every prompt is bounded.
 
 use crate::exchanges::{Message, Part};
 
-/// P.machine.promptMaxChars — §10 §1's bound: the most one request may carry. Default 120 000.
+/// `P.machine.promptMaxChars`
 pub const PROMPT_MAX_CHARS: usize = 120_000;
 
-/// Characters of TEXT in a message list. A picture counts nothing: an image is not context the
-/// model reads as prose, and counting its base64 would make the cap a limit on how many frames a
-/// call may carry, which is `P.machine.describeFramesPerReq`'s business instead.
+/// Text only: counting a picture's base64 would make the cap a frame limit, `P.machine.describeFramesPerReq`'s job.
 pub fn chars(messages: &[Message]) -> usize {
     messages
         .iter()
@@ -25,8 +23,7 @@ pub fn chars(messages: &[Message]) -> usize {
         .sum()
 }
 
-/// Whether a request of this many characters may go. The boundary is inclusive: exactly
-/// [`PROMPT_MAX_CHARS`] is within the budget, one char more is refused.
+/// Inclusive: exactly [`PROMPT_MAX_CHARS`] fits.
 pub fn fits(text_chars: usize) -> bool {
     text_chars <= PROMPT_MAX_CHARS
 }

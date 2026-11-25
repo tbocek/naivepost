@@ -1,10 +1,5 @@
-//! F5.6 S3/S6: the PIXELS behind the image row.
-//!
-//! [`crate::produce_upload`] holds the words half and touches no tool, so rows arrive as strings (`frame:34.0`, `project:produce/publish/chosen-0.jpg`). This module keeps that promise: it resolves an entry to a file,
-//! crops it to the video's shape, and renders the `data:image/...;base64,` URL the sd.cpp body carries (§F5.6 S6: "base cropped, references raw"); the result lands as `thumbnail-plain.png`,
-//! which [`crate::produce_upload_print`] prints onto.
-//!
-//! ffmpeg runs through [`crate::subprocess::run`]; its program follows `produce_probe::ffprobe_program`: `NAIVEPOST_FFMPEG`, else the settings box, read per call.
+//! F5.6 S3/S6: the pixels behind the image row — an entry resolved to a file, cropped to the video's shape, and
+//! the data URL the sd.cpp body carries ("base cropped, references raw").
 
 use std::path::{Path, PathBuf};
 
@@ -12,7 +7,7 @@ use crate::produce_details as details;
 use crate::produce_upload_frames as spread;
 use crate::project::Publish;
 
-/// The program ffmpeg runs from: `NAIVEPOST_FFMPEG` when set and non-empty, else the settings box, else the name itself (as [`crate::produce_probe`]'s ffprobe rule).
+/// `NAIVEPOST_FFMPEG` when set and non-empty, else the settings box, else the name itself.
 pub fn ffmpeg_program() -> String {
     let pointed = std::env::var("NAIVEPOST_FFMPEG").unwrap_or_default();
     if !pointed.trim().is_empty() {
@@ -23,14 +18,13 @@ pub fn ffmpeg_program() -> String {
         .unwrap_or_default()
         .trim()
         .to_string();
-    // An empty box means "the usual one", not "run a program called nothing".
     if program.trim().is_empty() {
         return crate::produce_exec::FFMPEG.to_string();
     }
     program
 }
 
-/// The mime sd.cpp expects; the extension is the only claim available and every frame Prepare writes is a `.jpg`.
+/// The extension is the only claim available; every frame Prepare writes is a `.jpg`.
 fn mime_of(path: &Path) -> &'static str {
     match path
         .extension()
@@ -44,15 +38,14 @@ fn mime_of(path: &Path) -> &'static str {
     }
 }
 
-/// One row entry → the file it names. `frame:<seconds>` resolves through `frames` (moments on disk beside their paths); `project:`, absolute and root-relative entries go through [`crate::layout::resolve`].
-/// `None` when the file is not there; the caller logs [`crate::produce_details::reference_skipped_log`].
+/// `frame:<seconds>` resolves through `frames`, the rest through [`crate::layout::resolve`]; `None` when not there.
 pub fn entry_file(
     tree: &crate::layout::Tree,
     entry: &str,
     frames: &[(f64, PathBuf)],
 ) -> Option<PathBuf> {
     if let Some(named) = details::frame_line(entry) {
-        // `clip n +s` means the same moment as the seconds it adds up to, so one resolution rule serves both.
+        // `clip n +s` is the moment its seconds add up to, so one rule serves both.
         let at = details::frame_moment(named, &[])?;
         let (_, path) = frames.iter().min_by(|(a, _), (b, _)| {
             (a - at)
@@ -70,7 +63,6 @@ pub fn entry_file(
     path.is_file().then_some(path)
 }
 
-/// A file as the data URL the image server takes: RAW bytes (§F5.6 S6), base64 from [`crate::checks::base64`].
 pub fn data_url(path: &Path) -> Option<String> {
     let bytes = std::fs::read(path).ok()?;
     if bytes.is_empty() {
@@ -83,7 +75,7 @@ pub fn data_url(path: &Path) -> Option<String> {
     ))
 }
 
-/// ffmpeg's argv for one centre-crop-and-scale: the source scaled to cover `wide`x`high` then trimmed to it, centred on `crop` (a fraction of each axis, §5's `Crop`).
+/// Scaled to cover `wide`x`high`, then trimmed to it centred on `crop` (a fraction of each axis, §5's `Crop`).
 pub fn crop_args(from: &Path, to: &Path, crop: (f64, f64), wide: u32, high: u32) -> Vec<String> {
     vec![
         "-y".into(),
@@ -97,20 +89,14 @@ pub fn crop_args(from: &Path, to: &Path, crop: (f64, f64), wide: u32, high: u32)
     ]
 }
 
-/// `scale=W:H:force_original_aspect_ratio=increase,crop=W:H:x:y`, the crop centred on `crop` and clamped inside the source; one filter serves any frame size with no probe.
-/// `wide`/`high` already ARE the video's shape (`frame_size_from_aspect`).
-///
-/// Scale comes FIRST: a crop is a fraction OF THE SOURCE, and feeding the draw size to `crop` makes ffmpeg refuse the filtergraph on a narrower frame
-/// (`Invalid too big or non positive size`). Scaling to cover first makes every source at least target-sized.
-///
-/// The chain stays ONE unquoted argument: a quote inside `-vf` reads as an argument separator ("Error parsing filterchain"); no shell sits between.
+/// Scale first: `crop` is a fraction of the source, and cropping to the draw size fails on a narrower frame.
+/// One unquoted argument: a quote inside `-vf` reads as a separator, and no shell sits between.
 pub fn crop_filter(crop: (f64, f64), wide: u32, high: u32) -> String {
     let cx = crop.0.clamp(0.0, 1.0);
     let cy = crop.1.clamp(0.0, 1.0);
     format!("scale={wide}:{high}:force_original_aspect_ratio=increase,crop={wide}:{high}:(iw-{wide})*{cx:.4}:(ih-{high})*{cy:.4}")
 }
 
-/// Crop one picture to the video's shape and the draw size, writing a PNG at `out`. `Err` carries ffmpeg's complaint ([`crate::subprocess::failure`]'s shape).
 pub fn crop_to_shape(
     from: &Path,
     out: &Path,
@@ -127,7 +113,7 @@ pub fn crop_to_shape(
     crate::subprocess::run(&ffmpeg_program(), &args, &mut log).map(|_| ())
 }
 
-/// The base cropped to the video's shape, then the data URL. Written to a scratch file beside the pictures so the crop that went out can be inspected.
+/// Written to a scratch file beside the pictures so the crop that went out can be inspected.
 pub fn cropped_data_url(
     from: &Path,
     scratch: &Path,
@@ -138,7 +124,7 @@ pub fn cropped_data_url(
 ) -> Option<String> {
     match crop_to_shape(from, scratch, crop, wide, high, log) {
         Ok(()) => data_url(scratch),
-        // A failed crop is said where a person reads, and the base is sent uncropped: the wrong shape still shows the server the video.
+        // Said where a person reads; the base goes uncropped, since the wrong shape still shows the server the video.
         Err(why) => {
             crate::ui::window::log_line(&why);
             data_url(from)
@@ -146,20 +132,14 @@ pub fn cropped_data_url(
     }
 }
 
-/// The request's images as sd.cpp takes them. `base_url` is `None` when the row holds nothing that exists (§S6's "drawn from the instruction alone"); `urls` holds only what DID resolve.
+/// `base` is `None` when nothing in the row exists (§S6: "drawn from the instruction alone").
 #[derive(Debug, Default, PartialEq)]
 pub struct Sent {
-    /// The base, cropped to the video's shape and rendered as a data URL. `None` = nothing to edit.
     pub base: Option<String>,
-    /// The base plus every reference, in the row's order — exactly what `ref_images` gets.
     pub urls: Vec<String>,
-    /// The base file's name, which is what the request line prints as "editing <base>".
     pub base_name: String,
-    /// The base's crop as a percentage of the source's width, measured off that file's own edges.
     pub crop_percent: u32,
-    /// The crop centre that went into the filter, so the request line states what was actually asked for.
     pub centre: (f64, f64),
-    /// Row entries with no picture behind them, already logged by name.
     pub skipped: Vec<String>,
 }
 
@@ -203,7 +183,6 @@ pub fn request_images(
             }
         }
     }
-    // Measured off the file that was actually cropped: 100% means the source already had the video's shape.
     let percent = match &base_source {
         Some(source) => crop_percent_of(source, (wide, high)),
         None => 100,
@@ -218,7 +197,6 @@ pub fn request_images(
     }
 }
 
-/// The shape back down to its ratio (1280x720 is 16:9, 1080x1080 is 1:1), so a percentage reads proportions rather than a pixel box.
 fn ratio_of(shape: (u32, u32)) -> (u32, u32) {
     let (wide, high) = (shape.0.max(1), shape.1.max(1));
     let gcd = (1..=wide.min(high))
@@ -228,17 +206,14 @@ fn ratio_of(shape: (u32, u32)) -> (u32, u32) {
     (wide / gcd, high / gcd)
 }
 
-/// How much of the source's width the crop to `shape` keeps, measured off the file actually cropped (ffprobe reads its edges back): a 4:3 frame cropped to 16:9 keeps three quarters.
-/// No probe (no ffprobe, an unreadable file) answers 100: absence is "nothing was trimmed", never a guessed fraction.
+/// A 4:3 frame cropped to 16:9 keeps three quarters; no probe answers 100 ("nothing was trimmed"), never a guess.
 pub fn crop_percent_of(source_file: &Path, shape: (u32, u32)) -> u32 {
     let Some(source) = crate::produce_probe::size_of(source_file) else {
         return 100;
     };
     let source_ratio = f64::from(source.0.max(1)) / f64::from(source.1.max(1));
-    // Compare ratios, never pixel boxes, so a 1080p source and a 4K one answer the same percentage.
     let (rw, rh) = ratio_of(shape);
     let want = f64::from(rw) / f64::from(rh);
-    // Wider than the shape: all the height survives and the width is trimmed to `height * want`.
     let kept = if source_ratio >= want {
         want / source_ratio
     } else {
@@ -247,7 +222,7 @@ pub fn crop_percent_of(source_file: &Path, shape: (u32, u32)) -> u32 {
     ((kept * 100.0).round() as u32).clamp(1, 100)
 }
 
-/// The chosen or picked frame as the plain picture (§F5.6 S3: "the nearest frame, cropped to the video's shape, IS the thumbnail"). Without it `thumbnail-plain.png` never exists.
+/// §F5.6 S3: "the nearest frame, cropped to the video's shape, IS the thumbnail".
 pub fn write_own_picture(
     tree: &crate::layout::Tree,
     publish: &Publish,
@@ -272,20 +247,17 @@ pub fn write_own_picture(
         high,
         log,
     )?;
-    // Stands as the thumbnail until words are printed on it; a picture with none gets no print pass.
     std::fs::copy(tree.thumbnail_plain_png(), tree.thumbnail_png())
         .map(|_| ())
         .map_err(|why| format!("{}: {why}", tree.thumbnail_png().display()))
 }
 
-/// The JPEG ladder's rung as ffmpeg's `-q:v` (mjpeg takes 2..31, LOWER is better): linear in the useful band and clamped, so 92 asks for near-lossless (2) and 40 for 12.
-/// §F5.7 names the rungs, not their encoder dial, so this table is the app's decision.
+/// mjpeg's 2..31, lower is better: linear in the useful band and clamped (92 asks for 2, 40 for 12).
 pub fn q_v_of_quality(quality: u32) -> u32 {
     let rung = 2u32.saturating_add(60u32.saturating_sub(quality.min(100)) / 5);
     rung.clamp(2, 31)
 }
 
-/// ffmpeg's argv for one rung: the PNG re-encoded as a JPEG at that quality. Single frame, no audio.
 pub fn jpeg_args(png: &Path, out: &Path, quality: u32) -> Vec<String> {
     vec![
         "-y".into(),
@@ -299,10 +271,8 @@ pub fn jpeg_args(png: &Path, out: &Path, quality: u32) -> Vec<String> {
     ]
 }
 
-/// ⤓ export's real ladder: encode `png` at each rung of [`crate::produce_runs::JPEG_QUALITIES`] INTO `out`, stopping at the FIRST rung whose weight fits [`crate::produce_runs::JPEG_MAX_BYTES`] (§F5.7).
-/// The file left on disk IS the rung chosen; the vec holds the weights of the rungs actually encoded, best first. When nothing fits, the last attempt stays written.
-///
-/// Every rung is measured, so [`crate::produce_runs::jpeg_rung`] answers from encoder output; a failed rung contributes the last good weight, never a free win.
+/// §F5.7: each rung of [`crate::produce_runs::JPEG_QUALITIES`] into `out` until one fits; the file left is that rung.
+/// The weights of the rungs encoded, best first; a failed rung contributes the last good weight, never a free win.
 pub fn jpeg_ladder(
     png: &Path,
     out: &Path,
@@ -318,7 +288,6 @@ pub fn jpeg_ladder(
             last = out.metadata().map(|meta| meta.len()).unwrap_or(0);
         }
         sizes.push(last);
-        // Stop the moment a rung fits: the file on disk is that rung, and no lower quality is wanted.
         if last <= crate::produce_runs::JPEG_MAX_BYTES {
             break;
         }
@@ -326,12 +295,8 @@ pub fn jpeg_ladder(
     sizes
 }
 
-/// The extracted frames the cut SHOWS, oldest first (05 F2.10): `cameras` is each footage source's frames, named by
-/// its stem. Inside a kept scene only the frames of the camera it is shown from (`Seg::cam`) stand — each camera's row
-/// is the Cut page's ([`crate::timeline::rows_for`], pins first) over the span its frames cover; a row no camera is on
-/// keeps them all. A second outside every kept scene keeps every camera's frames, as before. One rule for the run's
-/// thumbnail, the page's plates and Set Thumbnail (2026-11-20: every camera's frames stood at every second, so a
-/// `frame:` entry inside the guest's scene showed the host, the first camera listed).
+/// The extracted frames the cut shows (05 F2.10): inside a kept scene only its camera's (`Seg::cam`), per the Cut
+/// page's rows ([`crate::timeline::rows_for`]); outside every scene, every camera's.
 pub fn shown_frames(
     cut: &crate::cut::Cut,
     cameras: &[(String, Vec<(f64, PathBuf)>)],
@@ -370,8 +335,6 @@ pub fn shown_frames(
     out
 }
 
-/// Every frame this session has on disk, as `(produced-clock moment, path)` pairs for `entry_file`; `listed` is [`listed_frames`] per source with each moment already moved onto the produced clock by the caller.
-/// Duplicates collapse: the moment makes an instant, not the file name a second source writes it into.
 pub fn frame_files(listed: &[(f64, PathBuf)]) -> Vec<(f64, PathBuf)> {
     let mut out: Vec<(f64, PathBuf)> = Vec::with_capacity(listed.len());
     for (moment, path) in listed {
@@ -382,8 +345,7 @@ pub fn frame_files(listed: &[(f64, PathBuf)]) -> Vec<(f64, PathBuf)> {
     out
 }
 
-/// List one source's extracted frames as `(session seconds, path)` pairs, oldest first, by Prepare's naming rule: `zero` is the session's ([`crate::frames_run::session_zero`])
-/// that turns the name back into a session second ([`crate::clock::frame_session_seconds`]).
+/// `(session seconds, path)`, oldest first, by Prepare's naming; `zero` is [`crate::frames_run::session_zero`].
 pub fn listed_frames(dir: &Path, zero: f64) -> Vec<(f64, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();

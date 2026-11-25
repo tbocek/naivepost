@@ -1,5 +1,4 @@
-//! §F0.9 / §F0.10 / §F0.12 — the project dialogs: ＋ New, Open, Save, Rescan and Add sources, plus the
-//! import run they drive. Doors are re-exported through `window`.
+//! §F0.9 / §F0.10 / §F0.12: the project dialogs (＋ New, Open, Save, Rescan, Add sources) and the import run.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -26,15 +25,13 @@ use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 pub(crate) const NEW_TIP: &str =
     "New project \u{2014} name it, put it where you want it, and start over";
 
-/// S3's confirmation, drawn from [`new_project`]'s strings: "Start new…" is destructive, and Cancel keeps the
-/// focus so a blind Enter does nothing.
+/// S3's confirmation: "Start new…" is destructive, and Cancel keeps the focus so a blind Enter does nothing.
 pub fn new_project_confirm(
     parent: Option<&adw::ApplicationWindow>,
     detail: &str,
 ) -> adw::MessageDialog {
     let dialog = adw::MessageDialog::new(parent, Some(new_project::QUESTION), Some(detail));
-    // The × answers exactly as Cancel does; `close-response` is set through the object because this binding
-    // only has the trait method on Window.
+    // The × answers as Cancel does; set through the object, as the binding has the method only on Window.
     dialog.set_property("close-response", "cancel");
     dialog.add_response("cancel", "Cancel");
     dialog.add_response("start", new_project::BUTTON);
@@ -47,13 +44,10 @@ thread_local! {
     static NEW_QUESTION: RefCell<Option<adw::MessageDialog>> = const { RefCell::new(None) };
 }
 
-/// The question the last ＋ New press asked (S3), if it asked one. What a widget test reads.
 pub fn new_question() -> Option<adw::MessageDialog> {
     NEW_QUESTION.with(|held| held.borrow().clone())
 }
 
-/// Where a press of ＋ New goes: ask [`new_project::press`], then draw what it says. Whether the session is
-/// empty comes from the live handle the pages mutate; a run under way comes from F0.2's [`run::RunBar`].
 pub(crate) fn wire_new(
     new_: &gtk::Button,
     bar: &Rc<RefCell<run::RunBar>>,
@@ -71,8 +65,7 @@ pub(crate) fn wire_new(
             new_project::Gate::Refused { reason } => status.set_text(reason),
             new_project::Gate::Name => ask_new_project(&status, &root, &open, &session),
             new_project::Gate::Confirm { detail } => {
-                // On the window the press came from, as ↺ Reset's question is (first rewrite: no parent, so the
-                // question opened as a window of its own, anywhere on the screen).
+                // On the window the press came from, as ↺ Reset's question is.
                 let parent = button
                     .root()
                     .and_then(|root| root.downcast::<adw::ApplicationWindow>().ok());
@@ -82,7 +75,6 @@ pub(crate) fn wire_new(
                 let open = open.clone();
                 let session = session.clone();
                 dialog.connect_response(None, move |dialog: &adw::MessageDialog, response| {
-                    // Cancel changes nothing.
                     if response == "start" {
                         ask_new_project(&status, &root, &open, &session);
                     }
@@ -94,11 +86,8 @@ pub(crate) fn wire_new(
     });
 }
 
-/// S4's sheet: where the new project goes AND what it is called, with the name editable.
-///
-/// A save-style dialog, not `select_folder`: a folder picker never shows an editable name, so S4's default
-/// name, its `.naivepost` appending and its `-2`/`-3` walk would be thrown away. "Create" is the accept label
-/// because "Save" would promise a file and a project is a folder (01 §1).
+/// S4's sheet: save-style, not `select_folder`, as only it shows an editable name; "Create", not "Save"
+/// (a project is a folder, 01 §1).
 pub fn new_project_dialog(dir: &Path, day: &str) -> gtk::FileDialog {
     let dialog = gtk::FileDialog::builder()
         .title(new_project::TITLE)
@@ -109,8 +98,7 @@ pub fn new_project_dialog(dir: &Path, day: &str) -> gtk::FileDialog {
     dialog
 }
 
-/// S4 answered, by the sheet or by a test handing over the same path. Each arm of [`new_project::answer`]
-/// gets one sentence: create and apply (S6), say the refusal (S5), or change nothing on a dismissal.
+/// S4 answered (by the sheet or a test): create and apply (S6), say the refusal (S5), or nothing on dismissal.
 pub fn name_chosen(
     root: &Path,
     chosen: Option<&Path>,
@@ -118,23 +106,19 @@ pub fn name_chosen(
     session: &Rc<RefCell<Project>>,
 ) {
     match new_project::answer(root, chosen) {
-        // S6: apply it: log, session swap, remembered pair, status.
         new_project::Answer::Created(created) => {
             crate::ui::new_apply::apply(&created, session, status)
         }
-        // S5: the name stays the project that is there; nothing is half-applied or logged.
         new_project::Answer::Refused(reason) => status.set_text(&reason),
         new_project::Answer::Dismissed => {}
     }
 }
 
-/// S4: ask where the new project goes and what it is called. The day is taken here because [`new_project`]
-/// is handed it rather than reading a clock; the answer goes through [`name_chosen`], the door a test uses.
+/// S4: the day is taken here because [`new_project`] is handed it rather than reading a clock.
 fn ask_new_project(status: &gtk::Label, root: &Path, open: &Path, session: &Rc<RefCell<Project>>) {
     let day = glib::DateTime::now_local()
         .and_then(|today| today.format("%F").map(|day| day.to_string()))
         .unwrap_or_else(|_| "new-project".to_string());
-    // S6's chooser rule: the free-name walk has to run where the person was last standing.
     let dir = crate::ui::new_apply::chooser_dir()
         .or_else(|| open.parent().map(Path::to_path_buf))
         .unwrap_or_else(|| root.to_path_buf());
@@ -159,8 +143,6 @@ fn ask_new_project(status: &gtk::Label, root: &Path, open: &Path, session: &Rc<R
     );
 }
 
-/// What the last ＋ New press asked for: a headless run cannot type into the sheet, so a check reads the
-/// title and default name here.
 pub fn last_ask() -> Option<gtk::FileDialog> {
     WINDOW_PAGE.with(
         |WindowPage {
@@ -169,8 +151,6 @@ pub fn last_ask() -> Option<gtk::FileDialog> {
     )
 }
 
-/// What the last Open press asked for, including the folder it should start in (compare `new_apply::chooser_dir()`).
-/// Test-only by name.
 pub fn last_open_ask_for_test() -> Option<gtk::FileDialog> {
     WINDOW_PAGE.with(
         |WindowPage {
@@ -179,17 +159,14 @@ pub fn last_open_ask_for_test() -> Option<gtk::FileDialog> {
     )
 }
 
-/// Prepare's button that adds files (F0.12); every added file is copied into the project, so there is no
-/// tick beside it. The ellipsis is the single character §1's screenshot shows.
+/// Prepare's add-files button (F0.12); every added file is copied in, so there is no tick beside it.
 pub(crate) const ADD_LABEL: &str = "Files…";
 
 pub(crate) const RESCAN_TIP: &str = "Rescan inputs and outputs";
 
-/// §1's wording for the Settings badge: names the two servers so the gear is never unlabelled.
 pub(crate) const SETTINGS_TIP: &str = "Settings \u{2014} the LLM and audio.cpp endpoints";
 
-/// Where a press of Rescan goes: [`rescan`] decides everything. S1 drops what has vanished whether or not a
-/// run is on, so this never reads [`run::RunBar`].
+/// Rescan: [`rescan`] decides; S1 drops what vanished whether or not a run is on, so no [`run::RunBar`] here.
 pub(crate) fn wire_rescan(
     button: &gtk::Button,
     status: &gtk::Label,
@@ -197,8 +174,7 @@ pub(crate) fn wire_rescan(
     shell: &Rc<RefCell<Shell>>,
 ) {
     let status = status.clone();
-    // The window holds no live project yet, so the scan works on the private copy shared with Add sources and
-    // [`rescan_apply`] writes the pruned list back. The folder is the same stand-in New and Save use.
+    // The scan works on the private copy shared with Add sources; [`rescan_apply`] writes the pruned list back.
     let root = std::env::current_dir().unwrap_or_default();
     let project = session.clone();
     let shell = shell.clone();
@@ -206,7 +182,6 @@ pub(crate) fn wire_rescan(
         let dir = startup::open_dir();
         let tree = layout::Tree::new(&dir).ok();
         let found = rescan::rescan(&mut project.borrow_mut(), &root, &dir, tree.as_ref());
-        // Every step with that answer is `rescan_apply`'s, in the spec's order.
         let scanned = project.borrow().clone();
         rescan_apply::apply(
             &found,
@@ -217,8 +192,7 @@ pub(crate) fn wire_rescan(
             &status,
             &shell,
         );
-        // The list is drawn again from the pruned session: a row dropped from it but left on screen sent every row
-        // button below it to the wrong source (first rewrite: nothing redrew it).
+        // Redraw from the pruned session: a stale row sends every row button below it to the wrong source.
         if let Some(list) = button
             .root()
             .and_then(|root| find_widget_by_name(root.upcast_ref(), "sources-list"))
@@ -233,11 +207,7 @@ pub(crate) fn wire_rescan(
     });
 }
 
-/// Where a press of "Add source files…" goes: [`add_sources`] decides whether it may happen and how each
-/// file is copied in.
-///
-/// A copy is a run of its own (F0.12 S0): it reports through the bookkeeping ▶ uses ([`add_files`] feeds
-/// `runqueue::Queue`) rather than a second bar. The session is the window's private copy, as in [`wire_rescan`].
+/// Add source files: [`add_sources`] decides; a copy is a run of its own (F0.12 S0) through ▶'s bookkeeping.
 pub(crate) fn wire_add(
     window: &adw::ApplicationWindow,
     button: &gtk::Button,
@@ -250,7 +220,6 @@ pub(crate) fn wire_add(
     let status = status.clone();
     let session = session.clone();
     button.connect_clicked(move |_| {
-        // S0 first: no chooser opens while something else runs.
         if let Err(reason) = add_sources::press(bar.borrow().running.is_some()) {
             status.set_text(reason);
             return;
@@ -259,8 +228,7 @@ pub(crate) fn wire_add(
     });
 }
 
-/// "Add folder…": the same refusal as Add, then a folder chooser; every recording and video directly in each
-/// picked folder goes through [`add_files`], so the group box, the copy and the bar are Add's own.
+/// "Add folder…": Add's refusal, then a folder chooser; each folder's files go through [`add_files`].
 pub(crate) fn wire_add_folder(
     window: &adw::ApplicationWindow,
     button: &gtk::Button,
@@ -312,7 +280,6 @@ fn ask_add_folder(window: &adw::ApplicationWindow, status: &gtk::Label) {
     crate::ui::chooser_hold::show(&chooser);
 }
 
-/// The seam a widget test drives: what the folder chooser's answer does.
 pub fn add_folders(
     window: &adw::ApplicationWindow,
     status: &gtk::Label,
@@ -331,11 +298,8 @@ pub fn add_folders(
     add_files(window, &files)
 }
 
-/// S1's chooser: titled for adding, filtered to audio and video, accepting a whole card at once. A headless
-/// test answers nobody; it asserts the press got this far.
-///
-/// GTK 4.10 deprecated the file chooser, but `gtk::FileDialog` has no multiple-selection filter that answers a
-/// *native* chooser, so this stays on the old calls and takes their warnings here.
+/// S1's chooser. `gtk::FileDialog` has no multiple-selection filter for a native chooser, so this stays on the
+/// deprecated calls.
 #[expect(
     deprecated,
     reason = "the 4.10 replacement cannot offer a filtered multi-select native chooser"
@@ -350,7 +314,6 @@ fn ask_add_sources(
         .modal(true)
         .action(gtk::FileChooserAction::Open)
         .build();
-    // `add_choice` is not the three-label call it looks like (it adds a combo), so the buttons are set here.
     chooser.set_accept_label(Some("Add"));
     chooser.set_cancel_label(Some("Cancel"));
     chooser.set_select_multiple(true);
@@ -367,7 +330,6 @@ fn ask_add_sources(
 
     let _status = status.clone();
     let _session = session.clone();
-    // The same stand-in New, Save and Rescan use.
     let _root = std::env::current_dir().unwrap_or_default();
     let window = window.clone();
     chooser.connect_response(move |chooser, response| {
@@ -380,10 +342,9 @@ fn ask_add_sources(
             .flatten()
             .filter_map(|file| file.path())
             .collect();
-        // The same body a widget test drives, so the chooser and the seam cannot drift apart.
         add_files(&window, &files);
     });
-    // Built is not shown: without this the chooser existed unseen and its response never came.
+    // Built is not shown: without this the chooser's response never comes.
     WINDOW_PAGE.with(
         |WindowPage {
              choosers_shown: shown,
@@ -393,7 +354,6 @@ fn ask_add_sources(
     crate::ui::chooser_hold::show(&chooser);
 }
 
-/// How many Add sources choosers have been raised so far.
 pub fn add_chooser_shown_count() -> usize {
     WINDOW_PAGE.with(
         |WindowPage {
@@ -405,8 +365,6 @@ pub fn add_chooser_shown_count() -> usize {
 
 pub(crate) const SAVE_TIP: &str = "Save this project to a file";
 
-/// The seam a widget test drives: the body the chooser's callback calls, reached through the window. It
-/// finds the widgets this window built and forwards to [`open_folder`].
 pub fn open_from(window: &adw::ApplicationWindow, picked: &Path) -> bool {
     let (Some(bar), Some(status), Some(session)) = (
         WINDOW_PAGE.with(
@@ -422,15 +380,8 @@ pub fn open_from(window: &adw::ApplicationWindow, picked: &Path) -> bool {
     open_folder(&bar, &status, &session, picked)
 }
 
-/// The seam a widget test drives for F0.12: the body the "Add source files…" response calls. [`add_sources`]
-/// decides; this is where the copy's bytes reach the bar.
-///
-/// A copy is a run of its own (F0.12 S0): one track, each file one task, each file's byte fraction what `prog`
-/// reports, so the bar moves with the bytes copied (`add_sources::Progress`).
-///
-/// The copy runs on a worker (§03-shell §1); each file's row is added and drawn here as it lands. ⏹ ends the
-/// copy between two files; what landed stays.
-/// Returns whether the copy started. Refused while another run is on (S0), leaving the session untouched.
+/// F0.12: the body the "Add source files…" response calls. One track, each file a task, the bar moving with the
+/// bytes; the copy runs on a worker and ⏹ ends it between files. Returns false while another run is on (S0).
 pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) -> bool {
     let (Some(bar), Some(status), Some(session), Some(queue), Some(progress)) = (
         WINDOW_PAGE.with(
@@ -450,22 +401,19 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
     ) else {
         panic!("the window has no run bar, status line, session, queue or progress bar");
     };
-    // F0.12 S2: every added file comes inside the project.
     let copy = true;
-    // §4: the group the box holds NOW, at the press; what is typed while the copy runs is for the next add.
+    // §4: the group the box holds at the press; what is typed during the copy is for the next add.
     let group = find_widget_by_name(window.upcast_ref(), "add-sources-group")
         .and_then(|widget| widget.downcast::<gtk::Entry>().ok())
         .map(|entry| crate::sources::group_name(&entry.text()))
         .unwrap_or_default();
     let root = std::env::current_dir().unwrap_or_default();
     let dir = startup::open_dir();
-    // S0 again at the seam: pressed while a run is on, it says the sentence and stops before any byte moves.
-    // Nothing here clears a ▶ run's flag; ⏹ owns that.
+    // S0 again at the seam; nothing here clears a ▶ run's flag (⏹ owns that).
     if let Err(reason) = add_sources::press(bar.borrow().running.is_some()) {
         status.set_text(reason);
         return false;
     }
-    // The folder a copy lands in must exist before the first `.part` is renamed into it (F0.12 S2).
     if copy && std::fs::create_dir_all(dir.join("sources")).is_err() {
         status.set_text(add_sources::NO_SOURCES_DIR);
         log_line(add_sources::NO_SOURCES_DIR);
@@ -478,8 +426,7 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
         log_expanded: true,
         sources: run::snapshot_sources(&session.borrow()),
     });
-    // The bar says it: ⏸/⏹ live for the copy, as for any run (first rewrite: the bar was never repainted, so ⏹ stayed
-    // grey through a copy of gigabytes and ▶ still looked pressable).
+    // ⏸/⏹ live for the copy, as for any run.
     repaint_run_bar(window, &bar);
     // One job on the first track; each file is one task, so the tooltip counts the pick, not survivors.
     queue.borrow_mut().job(TRACK_IMPORT, IMPORT_JOB, 0, 0);
@@ -499,12 +446,10 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
                 &format!("copying {}", landed.name),
             );
             paint_import(&progress, &queue);
-            // S2b: a recording that had to be mended on its way in says so.
             if let Some(said) = &landed.said {
                 log_line(said);
             }
-            // The bytes are in (the worker's `copy_one`); only the row is added here, so a mended copy is
-            // never written over by a second byte-for-byte copy.
+            // The bytes are in; only the row is added here, so a mended copy is never written over.
             let answer = add_sources::add_rows_grouped(
                 &mut session.borrow_mut(),
                 &root,
@@ -525,7 +470,6 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
         let window = window.clone();
         move |copied: Result<bool, String>| {
             queue.borrow_mut().done(TRACK_IMPORT, 1.0);
-            // Set the status by hand: `end_run` clears it, and this flow needs it for S5's sentence.
             bar.borrow_mut().running = None;
             bar.borrow_mut().stop_flag = false;
             crate::cancel_leg::clear();
@@ -555,7 +499,6 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
     true
 }
 
-/// One file of the pick: the file, its name for the bar, and the byte fraction of the pick landed so far.
 struct Landed {
     file: std::path::PathBuf,
     name: String,
@@ -564,7 +507,7 @@ struct Landed {
     said: Option<String>,
 }
 
-/// The copy half of a press, on the worker. `Ok(true)` when ⏹ ended it between two files.
+/// The copy half of a press, on the worker; `Ok(true)` when ⏹ ended it between two files.
 fn copy_files(
     files: &[std::path::PathBuf],
     dir: &Path,
@@ -577,7 +520,6 @@ fn copy_files(
         .map(|file| file.metadata().map(|meta| meta.len()).unwrap_or(0))
         .sum();
     let mut done_bytes = 0u64;
-    // The configured ffmpeg and the ffprobe beside it, as every other step finds them.
     let configured = crate::settings::from_environment()
         .map(|paths| crate::settings::read(&paths).unwrap_or_default().ffmpeg)
         .unwrap_or_default();
@@ -594,8 +536,6 @@ fn copy_files(
             .unwrap_or_default();
         let mut said = None;
         if copy {
-            // `add_sources`' own copy rule (`.part` then rename, same size skipped, a recording with no
-            // length in its header mended); not reimplemented here.
             let repair = add_sources::Repair {
                 ffprobe: &ffprobe,
                 ffmpeg: &ffmpeg,
@@ -606,13 +546,12 @@ fn copy_files(
                 &add_sources::copy_target(file, &dir.join("sources")),
             );
             said = add_sources::copy_one(file, dir, Some(&repair))?.said(&name);
-            // A file whose name another recording in sources/ already holds is said once, under its new name.
             if let Some(line) = renamed {
                 crate::ui::window::log_line(&line);
             }
         }
         done_bytes += size;
-        // The bar means bytes on disk, not task count: three tiny files beside one long recording are not mostly copied.
+        // The bar means bytes on disk, not task count.
         let fraction = if total == 0 {
             1.0
         } else {
@@ -628,8 +567,6 @@ fn copy_files(
     Ok(false)
 }
 
-/// Draw every row the list does not show yet, by the door the build used, so an added row carries every
-/// control §4 gives a row.
 fn draw_new_rows(
     window: &adw::ApplicationWindow,
     session: &Rc<std::cell::RefCell<Project>>,
@@ -647,9 +584,7 @@ fn draw_new_rows(
         .filter_map(|child| child.ok())
         .filter(|child| child.downcast_ref::<gtk::ListBoxRow>().is_some())
         .count();
-    // With a group in the list a new file may belong under a header drawn earlier, and a new sound recording
-    // changes the videos drawn earlier (their 🔈 goes to auto, their chooser gains a tick): the list is drawn
-    // again.
+    // A group or a new sound recording changes rows drawn earlier, so the list is drawn again.
     let regrouped = session
         .borrow()
         .sources
@@ -681,8 +616,6 @@ fn draw_new_rows(
     }
 }
 
-/// Draw the import on F0.5's bar; fraction and tooltip come from the queue as in [`paint_progress`]. The
-/// expander's body is left alone, since an import writes no run lines.
 fn paint_import(progress: &gtk::ProgressBar, queue: &std::cell::RefCell<runqueue::Queue>) {
     let (_text, tip) = queue.borrow().text_and_tip();
     progress.set_fraction(queue.borrow().fraction());
@@ -692,12 +625,10 @@ fn paint_import(progress: &gtk::ProgressBar, queue: &std::cell::RefCell<runqueue
 }
 
 const IMPORT_JOB: &str = "import";
-/// The copy gets one track: the whole pick is a single run of its own (hence S0 refuses while one is on).
 const TRACK_IMPORT: usize = 0;
 
 pub(crate) const OPEN_TIP: &str = "Load a project \u{2014} sources, prompts and settings";
 
-/// Where a press of Open goes. [`open_project`] decides everything; this asks for a folder, then draws.
 pub(crate) fn wire_open(
     open_: &gtk::Button,
     bar: &Rc<RefCell<run::RunBar>>,
@@ -708,13 +639,11 @@ pub(crate) fn wire_open(
     let status = status.clone();
     let session = session.clone();
     open_.connect_clicked(move |_| {
-        // A headless test cannot answer the chooser; rules live in `open_project` (see `tests/suite/open_project_widgets.rs`).
         ask_open_project(&bar, &status, &session);
     });
 }
 
-/// S1: the folder chooser, titled for opening. Folder-select because a project *is* a folder (01 §1); picking
-/// `naivepost.json` inside one still gets the folder ([`startup::project_folder`]).
+/// S1: a folder chooser, as a project is a folder (01 §1); a picked `naivepost.json` still gets its folder.
 fn ask_open_project(
     bar: &Rc<RefCell<run::RunBar>>,
     status: &gtk::Label,
@@ -724,7 +653,6 @@ fn ask_open_project(
         .title(open_project::TITLE)
         .accept_label("Open")
         .build();
-    // S6's chooser rule: the picker starts where a project created outside the root lives.
     if let Some(dir) = crate::ui::new_apply::chooser_dir() {
         dialog.set_initial_folder(Some(&gio::File::for_path(&dir)));
     }
@@ -750,15 +678,11 @@ fn ask_open_project(
     );
 }
 
-/// F0.9's refusal during a run, in the shape New's and Save's take.
 pub const OPEN_STOP_FIRST: &str =
     "stop the run first \u{2014} opening another project would leave it writing into this one";
 
-/// S1 → S4 for one picked path, with no chooser in the way: the chooser callback's body and a widget test's seam.
-///
-/// S4's "refresh every page" is done by building the window again on the opened folder (`build_window_at`):
-/// repainting some of it left the old project's sources and context under the new name. The old window is
-/// closed FIRST, so its close hook flushes into its own folder, never the one being opened.
+/// S1 → S4 for one picked path. S4 rebuilds the window on the opened folder; the old one is closed first, so its
+/// close hook flushes into its own folder.
 pub fn open_folder(
     bar: &Rc<RefCell<run::RunBar>>,
     status: &gtk::Label,
@@ -783,11 +707,9 @@ pub fn open_folder(
             for line in &applied.lines {
                 log_line(line);
             }
-            // S4: old folder names move, and each move is logged.
             for line in migration.lines.iter().chain(&migration.failures) {
                 log_line(line);
             }
-            // S4's last steps (remember, status) live in `ui::open_apply`, which owns their order and wording.
             let status = find_status(window.upcast_ref()).unwrap_or_else(|| status.clone());
             crate::ui::open_apply::finish(&applied, &opened_project, &status);
             true
@@ -815,7 +737,6 @@ pub(crate) fn reopen_window_on(project: &Project, dir: &Path) -> adw::Applicatio
     window
 }
 
-/// Put an opened project into the window's remembered list AND into `llm.conf`, the one conf door.
 pub(crate) fn remember_opened(
     root: &Path,
     file: &Path,
@@ -832,7 +753,6 @@ pub(crate) fn remember_opened(
     )
 }
 
-/// Paint ▶, ⏹ and ↺ from `bar` as it stands, the face every run's own press paints.
 fn repaint_run_bar(window: &adw::ApplicationWindow, bar: &Rc<RefCell<run::RunBar>>) {
     let (Some(play), Some(stop_)) = (
         crate::ui::window::play_button(window),

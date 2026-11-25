@@ -1,9 +1,5 @@
-//! F5.7 Page runs — the wiring that turns a Produce-page click into a `produce_presses` walk.
-//!
-//! `crate::produce_presses` decides the order (refuse → open → do → end, and the cost counts); this module
-//! builds the legs, i.e. what the page's held state, the live cut and the session folder answer; `produce_page`
-//! holds the widgets. Legs are built per press so each closure reads the world at call time and a test can
-//! swap a scripted seam between presses.
+//! F5.7 Page runs — the legs a Produce-page click hands a `produce_presses` walk, built per press so each reads
+//! the world at call time.
 
 use adw::prelude::*;
 
@@ -11,8 +7,7 @@ use crate::produce_runs as runs;
 use crate::ui::produce_page;
 use crate::ui::produce_page_state::{ProducePage, PAGE};
 
-/// [`session_frame_files`] over stems already taken: the folder listing, which a worker may do; inside a scene only
-/// the camera the cut shows there ([`crate::produce_upload_media::shown_frames`]).
+/// The folder listing (a worker may do it); inside a scene only the camera the cut shows there.
 fn frames_of(stems: &[String], cut: &crate::cut::Cut) -> Vec<(f64, std::path::PathBuf)> {
     let tree = crate::ui::produce_languages::session_tree();
     let zero = crate::frames_run::session_zero(&tree);
@@ -24,13 +19,10 @@ fn frames_of(stems: &[String], cut: &crate::cut::Cut) -> Vec<(f64, std::path::Pa
         })
         .collect();
     let out = crate::produce_upload_media::shown_frames(cut, &cameras);
-    // One rule for "the same picture twice": two cameras showing the same instant is one image to send.
     crate::produce_upload_media::frame_files(&out)
 }
 
-/// Which prepare folders hold frames a slot could be set from: one per footage recording of the live project,
-/// named as Prepare names them (the file's stem), the folders the run's request reads. Naming them after the
-/// cut's cameras (`cam0`) found no picture, as Prepare never writes that folder.
+/// One per footage recording, named by the file's stem as Prepare names them (it never writes a `cam0` folder).
 pub fn frame_source_stems() -> Vec<String> {
     crate::ui::window::live_project()
         .sources
@@ -40,8 +32,7 @@ pub fn frame_source_stems() -> Vec<String> {
         .collect()
 }
 
-/// The slot's ↻ Set Thumbnail as its button fires it: the choice is recorded and drawn at once; the crop
-/// and the print walk on a worker (§03-shell §1).
+/// The choice is recorded and drawn at once; the crop and the print walk on a worker (§03-shell §1).
 pub fn set_thumbnail_from_button(window: &adw::ApplicationWindow, index: usize) {
     let state = produce_page::read_state();
     let Some(path) = state.frames.get(index).cloned() else {
@@ -50,7 +41,6 @@ pub fn set_thumbnail_from_button(window: &adw::ApplicationWindow, index: usize) 
     };
     produce_page::set_own_thumbnail();
     produce_page::refresh(window);
-    // The stems and the size read the live cut, so they are taken here; the folders are listed on the worker.
     let stems = frame_source_stems();
     let cut = crate::ui::window_preview::newest_review_cut();
     let size = thumb_size();
@@ -62,15 +52,13 @@ pub fn set_thumbnail_from_button(window: &adw::ApplicationWindow, index: usize) 
     );
 }
 
-/// The chosen picture cropped where the print pass reads it, then the shared print.
 fn set_thumbnail_walk(
     path: &str,
     files: &[(f64, std::path::PathBuf)],
     (wide, high): (u32, u32),
     legs: &crate::produce_presses::Legs,
 ) -> crate::produce_presses::Outcome {
-    // Crop to the video's shape at the thumbnail tier (S6), looking the file up as the request does so a
-    // slot press and a draw cannot disagree about which JPEG an entry means.
+    // Crop at the thumbnail tier (S6), looking the file up as the request does.
     let tree = crate::ui::produce_languages::session_tree();
     let record = crate::project::Publish {
         frames: vec![path.to_string()],
@@ -84,9 +72,7 @@ fn set_thumbnail_walk(
         high,
         crate::ui::window::log_line,
     ) {
-        // The press asked for THIS picture: one that could not be cropped is not taken, whatever picture stood
-        // before, and the thumbnail stays as it was (first rewrite: with an earlier picture on disk the press went
-        // on and said "thumbnail taken from …" for the file that failed).
+        // The press asked for this picture: one that could not be cropped is not taken.
         crate::ui::window::log_line(&format!("!!! {why}"));
         return crate::produce_presses::Outcome {
             status: runs::ending("the thumbnail", "", false, false),
@@ -97,8 +83,7 @@ fn set_thumbnail_walk(
     crate::produce_presses::press_set_thumbnail(path, legs, crate::ui::window::log_line)
 }
 
-/// The size a chosen picture is cropped to: the cut's aspect at the thumbnail tier, falling back to the
-/// first footage frame's measured shape when the cut says "source" (§9). `pub` so a test measures the same number.
+/// The cut's aspect at the thumbnail tier, else the first footage frame's measured shape when the cut says "source".
 pub fn thumb_size() -> (u32, u32) {
     let tree = crate::ui::produce_languages::session_tree();
     let (w, h) = crate::ui::produce_snapshot::first_footage_shape(
@@ -111,11 +96,7 @@ pub fn thumb_size() -> (u32, u32) {
     crate::produce_screen::thumb_box(&aspect, w.max(1) as u32, h.max(1) as u32)
 }
 
-/// The path a save dialog would answer with, if anyone answered it.
-///
-/// A headless run has no dialog to answer, nor has the thumbnail's Change… door (`produce_slots::next_stood_in`):
-/// the convention is a STAND-IN at the seam so the press still runs the real copy. A real `FileChooserNative`
-/// response would forward here as `cut_svg::open_svg_chooser` forwards its pick to `svg_chosen`.
+/// A headless run has no dialog to answer, so a stand-in at this seam lets the press run the real copy.
 pub fn asked_path() -> Option<String> {
     PAGE.with(
         |ProducePage {
@@ -124,8 +105,6 @@ pub fn asked_path() -> Option<String> {
     )
 }
 
-/// Record the path a save dialog settled on (`None` clears it so the next press offers its default again).
-/// Called from `ui::produce_page::set_setting` when the Container row changes, and by tests.
 pub fn answer_path(answer: Option<&str>) {
     PAGE.with(
         |ProducePage {
@@ -134,13 +113,10 @@ pub fn answer_path(answer: Option<&str>) {
     );
 }
 
-/// What the save dialog would be OFFERED for ⤓ Save video: `<project>.<container>`.
 pub fn offered_save_name() -> String {
     runs::save_default(&project_name(), produce_page::container_of_row())
 }
 
-/// …and for ⤓ export: `<project>-thumbnail.jpg`, extension forced, beside the video. It is also the path the
-/// press writes when nobody answers the dialog.
 pub fn offered_export_name() -> String {
     crate::ui::produce_languages::session_tree()
         .export_jpg()
@@ -148,8 +124,6 @@ pub fn offered_export_name() -> String {
         .to_string()
 }
 
-/// The path ⤓ writes: the save dialog's answer (extension forced), else [`offered_export_name`], so the
-/// dialog's name and the written file cannot drift. `export_name("final")` is the `<video>` poster, not an upload.
 pub fn export_path(asked: Option<&str>) -> String {
     match asked.filter(|typed| !typed.trim().is_empty()) {
         Some(typed) => runs::force_suffix(typed, runs::EXPORT_SUFFIX),
@@ -157,7 +131,6 @@ pub fn export_path(asked: Option<&str>) -> String {
     }
 }
 
-/// With no run the press has already refused on its missing cut.
 fn with_run(
     run: Option<&crate::produce_flow::Run>,
     walk: impl FnOnce(&crate::produce_flow::Run) -> Result<(), String>,
@@ -165,15 +138,12 @@ fn with_run(
     run.map_or(Ok(()), walk)
 }
 
-/// What the press left in `publish.json` onto the page, whichever way it ended (a failed print still wrote the text).
 fn land_written(window: &adw::ApplicationWindow, out: crate::produce_presses::Outcome) -> String {
     crate::ui::produce_languages::report(&out);
     produce_page::take_written_publish(window);
     report(window, out.status)
 }
 
-/// **10** ⤓ Save video as the button fires it: the copy walks on a worker (§03-shell §1). Destination and
-/// weight as [`save_video_from_button`] reads them.
 pub fn save_video_on_worker(window: &adw::ApplicationWindow) {
     let to = save_destination();
     let bytes = std::fs::metadata(produce_page::rendered_video())
@@ -189,7 +159,6 @@ pub fn save_video_on_worker(window: &adw::ApplicationWindow) {
     );
 }
 
-/// Where ⤓ Save video copies to: the save door's answer, else its own offer `<project>.<container>`.
 pub(crate) fn save_destination() -> String {
     match asked_path().filter(|typed| !typed.trim().is_empty()) {
         Some(typed) => typed,
@@ -201,7 +170,6 @@ pub(crate) fn save_destination() -> String {
     }
 }
 
-/// The project's own name for the save default: the session folder's, else the app's name.
 fn project_name() -> String {
     let dir = crate::startup::open_dir();
     match crate::layout::Tree::new(dir) {
@@ -210,13 +178,11 @@ fn project_name() -> String {
     }
 }
 
-/// What a press's legs read off the window, taken before the press walks on its worker (§03-shell §1).
 struct Found {
     has_cut: bool,
     rendering: bool,
 }
 
-/// Take [`Found`] on the window thread, asking exactly what [`legs`] asks at call time.
 fn found() -> Found {
     let has_cut = produce_page::held_window()
         .map(|_| {
@@ -231,8 +197,6 @@ fn found() -> Found {
     Found { has_cut, rendering }
 }
 
-/// [`legs`] on the worker: the window's answers are those [`found`] took, the page's state is the copy
-/// [`crate::ui::produce_worker::Carried`] loaded. A cleared `own` is noted so the landing clears the window's copy too.
 fn worker_legs(
     found: Found,
 ) -> (
@@ -256,8 +220,7 @@ fn worker_legs(
     (pressed, cleared)
 }
 
-/// One page press on its worker (§03-shell §1): the press named `button` greys while `work` walks, and `land`
-/// takes the answer on the window thread. Ignored while another press walks.
+/// The button greys while `work` walks, `land` takes the answer on the window thread; ignored while another walks.
 fn on_worker<T: Send + 'static>(
     window: &adw::ApplicationWindow,
     button: &str,
@@ -282,16 +245,13 @@ fn on_worker<T: Send + 'static>(
     );
 }
 
-/// The ending every outcome-shaped press lands on: the failure in the log, the sentence on the status line.
 fn land_outcome(window: &adw::ApplicationWindow, out: crate::produce_presses::Outcome) {
     crate::ui::produce_languages::report(&out);
-    // The picture on disk is new: without a repaint the thumbnail plate kept showing the one it replaced until
-    // something else drew the page (10-admin, 2026-11-14: a frame set as thumbnail, the old picture still shown).
+    // The picture on disk is new: repainted, or the plate keeps the one it replaced.
     produce_page::refresh(window);
     report(window, out.status);
 }
 
-/// **8** ↻ beside Title, as the button fires it: [`reword`] on a worker.
 pub fn reword_from_button(window: &adw::ApplicationWindow) {
     let run = produce_page::press_run();
     on_worker(
@@ -318,7 +278,6 @@ pub fn redraw_from_button(window: &adw::ApplicationWindow) {
         move |legs| {
             crate::produce_presses::press_redraw_thumbnail(
                 legs,
-                // With no run the press has already refused on its missing cut.
                 || {
                     run.as_ref().map_or_else(
                         || Err(runs::REDRAW_NO_CUT.to_string()),
@@ -373,8 +332,6 @@ pub fn transcode_from_button(window: &adw::ApplicationWindow) {
     );
 }
 
-/// Put one press's sentence on the status line AND in the log: the ending is what a person reads now, the log
-/// afterwards. The `>>>` opening lines reach the log through the walk's own `log` leg.
 fn report(window: &adw::ApplicationWindow, said: String) -> String {
     if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
         status.set_text(&said);

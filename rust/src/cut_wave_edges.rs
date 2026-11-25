@@ -1,17 +1,15 @@
-//! §02-services.md §4.1 — no aligner: the cut points come off the waveform.
+//! §02-services §4.1 — no aligner: the cut points come off the waveform.
 
 use crate::degraded::{self, CutSource};
 use crate::layout::Tree;
 use crate::wave;
 
-/// §4.1's threshold in dBFS — a bucket quieter than this is a silence one may cut in.
 pub const SILENCE_THRESHOLD_DB: f64 = crate::degraded::SILENCE_THRESHOLD_DB;
 
-/// §4.1 / `P.machine.silenceMinSeconds` — a run of quiet shorter than this is the gap between two
-/// words, not a place to cut.
+/// `P.machine.silenceMinSeconds`: shorter quiet is the gap between two words, not a place to cut.
 pub const SILENCE_MIN_SECONDS: f64 = crate::degraded::SILENCE_MIN_SECONDS;
 
-/// §4.1's reach: how near a silence a red line has to sit to be moved onto it.
+/// How near a silence a red line has to sit to be moved onto it.
 pub const TOLERANCE_SECONDS: f64 = degraded::SNAP_TOLERANCE_SECONDS;
 
 pub struct Envelope {
@@ -21,9 +19,8 @@ pub struct Envelope {
     pub peaks: Vec<u8>,
 }
 
-/// Read every footage row's cached envelope, in row order, on the recording's own level: the silence threshold
-/// is a level under full scale, and a quiet recording's speech sat under it. `placed` is the cut's placement of its
-/// clips from elsewhere (`Cut::placed`, 05 F2.10 S5).
+/// Each footage row's cached envelope, in row order, on the recording's own level (a quiet recording's speech sits
+/// under a full-scale threshold); `placed` is `Cut::placed` (05 F2.10 S5).
 pub fn read_lanes(
     tree: &Tree,
     sources: &[crate::project::Source],
@@ -38,7 +35,7 @@ pub fn read_lanes(
         .collect()
 }
 
-/// The same envelopes as the cache holds them: how loud each recording really is.
+/// As the cache holds them: how loud each recording really is.
 pub fn read_lanes_as_stored(
     tree: &Tree,
     sources: &[crate::project::Source],
@@ -53,8 +50,7 @@ pub fn read_lanes_as_stored(
             )
         })
         .collect();
-    // Placed by the clock's names: a clip from elsewhere has none and sits at the session's start, or where the cut
-    // places it, as the page draws it.
+    // A clip from elsewhere has no clock name: it sits at the session's start, or where the cut places it.
     let offsets: Vec<f64> = crate::fix_transcripts::placement(
         &sources
             .iter()
@@ -96,8 +92,6 @@ fn lane_key(stored: &str) -> &str {
     }
 }
 
-/// A lane's silences as (start, end) session seconds, from [`crate::degraded::silence_spans`] over
-/// its peaks.
 pub fn silences_of(env: &Envelope) -> Vec<(f64, f64)> {
     let peaks: Vec<f64> = env.peaks.iter().map(|peak| f64::from(*peak)).collect();
     degraded::silence_spans(&peaks, env.hz, SILENCE_THRESHOLD_DB, SILENCE_MIN_SECONDS)
@@ -106,10 +100,8 @@ pub fn silences_of(env: &Envelope) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// Dead air across the session: the seconds some recording covers and none has sound in, as (start, end) session
-/// seconds of at least [`SILENCE_MIN_SECONDS`]. A recording's own silence while another one, running at the same time,
-/// hears someone is not dead air (first rewrite: every recording's silences were pooled, so a quiet camera beside the
-/// one recording the speaker cut that speaker's words out).
+/// Seconds some recording covers and none has sound in, at least [`SILENCE_MIN_SECONDS`] long: one recording's
+/// silence while another hears someone is not dead air.
 pub fn dead_air(lanes: &[Envelope]) -> Vec<(f64, f64)> {
     let mut covered: Vec<(f64, f64)> = Vec::new();
     let mut heard: Vec<(f64, f64)> = Vec::new();
@@ -152,7 +144,6 @@ pub fn dead_air(lanes: &[Envelope]) -> Vec<(f64, f64)> {
     out
 }
 
-/// Overlapping or touching spans joined, in time order.
 fn merged(mut spans: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     spans.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut out: Vec<(f64, f64)> = Vec::new();
@@ -165,8 +156,7 @@ fn merged(mut spans: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     out
 }
 
-/// §4.1 — the two ends of a band, each nudged onto the nearer end of the nearest silence on the
-/// row's own lane, or `None` when no silence is near.
+/// §4.1: each end nudged onto the nearer end of the nearest silence on the row's lane; `None` when none is near.
 pub fn band_edges(
     envs: &[Envelope],
     lane: &str,
@@ -181,8 +171,7 @@ pub fn band_edges(
     (both[0], both[1])
 }
 
-/// Whether this session's Cut page should snap ＋ Add's ends off the waveform: no aligner named in
-/// `aligner`, which is exactly the box §4.1 means (empty = none).
+/// No aligner named in `aligner` (empty = none), the case §4.1 means.
 pub fn waveform_mode(aligner: &str) -> bool {
     degraded::cut_source(aligner) == CutSource::Waveform
 }
@@ -196,11 +185,8 @@ pub fn aligner_from_settings() -> String {
     }
 }
 
-/// The lane a footage row's band belongs to: the footage sources in row order, nth one.
-/// F2.7: the recording whose sound a band on camera row `row` stands over: the one the page placed on that row
-/// (`rows`, in `recordings`' order) that covers most of `start..end`. A row holds every recording coloured onto
-/// it, so the row's number is not a source's index (first rewrite: the nth footage source, so on a session of
-/// several takes per camera the snap read another take's silences).
+/// F2.7: the recording on row `row` covering most of `start..end`; a row holds several recordings, so its number
+/// is not a source index.
 pub fn lane_for_band(
     recordings: &[crate::timeline::Recording],
     rows: &[usize],

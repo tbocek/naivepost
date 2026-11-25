@@ -1,5 +1,4 @@
-//! F2.10 cameras and hearing — the page half of the flow: the seams the badges and rows call, and
-//! the row list itself.
+//! F2.10 cameras and hearing — the page half: the seams the badges and rows call, and the row list itself.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -20,8 +19,7 @@ use crate::ui::window::{
     set_watched_row, watched_row,
 };
 
-/// F2.10 S3: this window's [`cut_cam::Watch`], created on first ask so a page that was never
-/// clicked still has an empty one to hand to ▶.
+/// F2.10 S3: created on first ask, so a page never clicked still has an empty one to hand to ▶.
 pub fn camera_watch() -> Rc<RefCell<cut_cam::Watch>> {
     CUT_PAGE.with(
         |CutPage {
@@ -38,7 +36,6 @@ pub fn camera_watch() -> Rc<RefCell<cut_cam::Watch>> {
     )
 }
 
-/// The session second the red line stands on — the `t` every F2.10 sentence is about.
 fn line_second() -> f64 {
     line_position().t
 }
@@ -51,8 +48,7 @@ fn badge_scene() -> Option<usize> {
     )
 }
 
-/// §9 (`While an effect form is open, the preview MUST show the lens camera`): which row the
-/// picture panel draws.
+/// §9: while an effect form is open the preview shows the lens camera.
 pub fn preview_row() -> usize {
     let cut_ = newest_review_cut();
     let form_open = super::cut_zoom_hand::zoom_form_open().is_some()
@@ -71,8 +67,7 @@ pub fn preview_row() -> usize {
     ) as usize
 }
 
-/// F2.10 S3 (`if the line is in a kept scene shown from another row, status says ONCE …`): the seam
-/// a row's name plate forwards to.
+/// F2.10 S3: the seam a row's name plate forwards to.
 pub fn press_watch_row(window: &adw::ApplicationWindow, row: i32) -> Option<String> {
     let cut_ = newest_review_cut();
     let at = line_second();
@@ -81,8 +76,7 @@ pub fn press_watch_row(window: &adw::ApplicationWindow, row: i32) -> Option<Stri
         let mut watch = watch.borrow_mut();
         cut_cam::click_row(&mut watch, row, &cut_.segs, Some(at))
     };
-    // Keep F2.4's slot in step: whatever the picture band click sets, a row click means the same
-    // thing about which row this window is looking at.
+    // Keep F2.4's slot in step: a row click means the same about which row this window watches.
     set_watched_row(Some(row.max(0) as usize));
     if let Some(line) = &said {
         if let Some(status) = find_status(window.upcast_ref()) {
@@ -91,18 +85,13 @@ pub fn press_watch_row(window: &adw::ApplicationWindow, row: i32) -> Option<Stri
     }
     // The dashed outline moves with the watch, so the rows are rebuilt rather than merely queued.
     refresh_camera_rows(window);
-    // F2.10 S3: watching a row IS what the preview shows, so the frame follows the watch.
     crate::ui::cut_picture::refresh(window);
     said
 }
 
-// --- F2.10: drawing the rows --------------------------------------------------------------------------
-
 pub const LENS_GLYPH: &str = "\u{1f50d}";
 pub const SPEAKER_GLYPH: &str = "\u{1f508}";
 
-/// Rebuild `camera-rows` from this window's own cut. Rebuilding rather than patching keeps the
-/// watched row's dashed outline STATE: it is added when the watch says so, never painted on luck.
 pub(crate) fn session_recordings(cut_: &Cut) -> Vec<crate::timeline::Recording> {
     let spans = crate::ui::cut_folds::page_recordings();
     if spans.is_empty() {
@@ -120,18 +109,15 @@ pub fn row_spans(cut_: &Cut) -> Vec<crate::timeline::Recording> {
             seeded
         }
     };
-    // A row held open by the floor (`cut.nrows`, §F2.11 S2) is a row the page draws and numbers, so
-    // the spans it holds must survive this filter or the emptied bottom row's ✕ is asked about a
-    // phantom instead of the row it was drawn over. The floor only ADDS rows, never removes them.
+    // A row held open by the floor (`cut.nrows`, §F2.11 S2) must survive this filter, or the emptied bottom row's ✕
+    // is asked about a phantom. The floor only adds rows.
     let rows_now: Vec<String> = crate::timeline::kept_footage_recordings(cut_)
         .iter()
         .map(|span| span.base.clone())
         .chain((0..cut_.nrows.max(0)).map(|row| format!("held-row-{row}")))
         .collect();
-    // A recording that is one of the session's own files is always kept: the name test below is for the cut's
-    // own row names (`cam<N>`, from 0), and a file has a name of its own. With files called `cam1` and `cam2`
-    // the name test alone kept `cam1` (it reads like row 2's name) and dropped `cam2`, so every scene shown from
-    // row 2 was looked up in a list without that camera and the preview showed the other one (10-interview).
+    // A session file is always kept: the name test below is for the cut's own row names (`cam<N>`), and a file
+    // called `cam2` would otherwise be dropped while `cam1` was kept.
     let files: Vec<String> = crate::ui::window::session_sources()
         .iter()
         .map(|path| crate::audio_task::source_lane(path))
@@ -140,17 +126,14 @@ pub fn row_spans(cut_: &Cut) -> Vec<crate::timeline::Recording> {
         .into_iter()
         .filter(|span| files.contains(&span.base) || rows_now.contains(&span.base))
         .collect();
-    // Nothing in the session list names a camera this cut shows — a declared take whose file the
-    // cut never reads.
     if held.is_empty() {
         return crate::ui::cut_folds::page_recordings();
     }
     held
 }
 
-/// The rail row a gutter control belongs to, in px: one row pitch per row above it, measured with
-/// the same thumbnail height the band paints at (`cut_tracks::thumb_px`, which the 🖼 ladder moves),
-/// so the switch and the row it mutes cannot drift apart.
+/// One row pitch per row above, at the thumbnail height the band paints (`cut_tracks::thumb_px`), so the switch
+/// and the row it mutes cannot drift apart.
 fn gutter_row_top(row: usize) -> i32 {
     crate::ui::cut_tracks::rows_pitch_px() * (row as i32 + 1)
 }
@@ -182,10 +165,7 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
              ..
          }| cell.set(true),
     );
-    // The dashed outline the spec's **4** asks for has to be painted, not merely named: GTK draws no
-    // class of its own, so a `watched-row` class with no CSS behind it is invisible. A frame around the
-    // row box is what reads as "this row is the one the preview shows", and it is installed once here
-    // rather than in a stylesheet because nothing else in this module adds display-wide CSS.
+    // GTK draws no `watched-row` class of its own, so the dashed outline needs this CSS to be visible.
     #[expect(
         deprecated,
         reason = "the 4.10/4.12 replacements have no drop-in for a display-wide provider"
@@ -214,15 +194,11 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
     }
     for index in 0..total.max(drawn) {
         let row = index as i32;
-        // F2.11 S2: is this the bottom row and empty?
         let cross_live =
             index + 1 == total && cut_fold::row_is_empty(index, &recordings, &placed, &cut_.segs);
 
-        // Reuse the row this window already drew rather than appending a second copy: `find_widget_by_name`
-        // matches GTK's widget name, so a duplicate `camera-row-1` would leave the FIRST one — the
-        // widget a test finds by that name — frozen at its old label while a hidden twin carried the
-        // new state. Building once and re-styling is what keeps the on-screen plate and the rule the
-        // same object.
+        // Reuse the row already drawn: a duplicate `camera-row-1` would leave the first one frozen at its old label
+        // while a hidden twin carried the new state.
         let holder =
             match find_widget_by_name(rows_box.upcast_ref(), &format!("camera-row-{}", index + 1))
                 .and_then(|found| found.downcast::<gtk::Box>().ok())
@@ -271,13 +247,7 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
         });
         holder.append(&plate_button);
 
-        // S1's lens control now lives on the SCENE (see the `scene-lens-<index>` buttons below), so
-        // the row header carries no lens badge: a button on the row prints "the scene at m:ss is
-        // shown from <cam> now" for a scene the row button never named, which is what this move
-        // fixes.
-
-        // §05-cut §1's per-row sound switch: the gutter holds the per-row sound switches, and a camera row's own sound (the scene's `mute`, S2) had none, so the row's
-        // sound could only be switched scene by scene.
+        // §05-cut §1: the gutter's per-row sound switch (the scene's `mute`, S2) for a camera row.
         if let Some(layer) = crate::ui::cut_tracks::gutter_row_switches(window) {
             let switch_name = format!("row-switch-{}", index + 1);
             let heard = cut_hear::row_is_heard_anywhere(&cut_, row);
@@ -317,8 +287,7 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
                 }
             }
         }
-        // F2.11 S2 (`An emptied bottom row stays until its \u{2715}`): the cross on the emptied
-        // bottom row, sensitive only where `cut_fold::kill_row` would answer.
+        // F2.11 S2: the emptied bottom row's ✕, sensitive only where `cut_fold::kill_row` would answer.
         let rail = crate::ui::cut_tracks::gutter_switches_box(window);
         let found = rail
             .as_ref()
@@ -334,9 +303,7 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
                 let fresh = gtk::Button::new();
                 fresh.set_widget_name(&format!("row-cross-{}", index + 1));
                 fresh.set_label(CROSS_GLYPH);
-                // F2.7 ✕ badges: the row's cross IS the `empty row` badge, so it fires through the
-                // one badge door (`cut_verb_press::press_badge`), which forwards to
-                // `press_row_cross`.
+                // F2.7: the row's cross is the `empty row` badge, so it fires through the one badge door.
                 fresh.set_tooltip_text(Some(cut_verbs::badge_action(Badge::EmptyRow)));
                 let win = window.clone();
                 fresh.connect_clicked(move |_| {
@@ -358,12 +325,9 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
             "this row still has footage \u{2014} nothing to remove here"
         }));
 
-        // NOT re-appended: `holder` is already inside `rows_box` — it was put there when first built.
-        // Appending it again is the `gtk_box_append: assertion 'gtk_widget_get_parent (child) == NULL'
-        // failed` that shows up on every refresh after the first.
+        // Not re-appended: `holder` is already inside `rows_box` (appending again trips a GTK parent assertion).
 
-        // F2.7 ✕ badges, the green bar's turn: the band is cairo-painted, so a scene's ✕ cannot
-        // live on the bar itself.
+        // F2.7: the band is cairo-painted, so a scene's ✕ cannot live on the bar itself.
         for (index, seg) in cut_.segs.iter().enumerate() {
             let mine = seg.ins.is_empty() && seg.cam == row;
             let name = format!("scene-cross-{index}");
@@ -395,15 +359,11 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
                     fresh
                 }
             };
-            // Sensitivity IS the rule: a bar too narrow to carry a ✕ clear of its grips offers
-            // none, asked of the same threshold the effect ✕ uses so the two can never disagree
-            // about width.
+            // The same width threshold the effect ✕ uses, so the two never disagree.
             let live = crate::ui::cut_verb_press::scene_cross_live(seg.e - seg.s);
             cross.set_sensitive(live);
 
-            // F2.10 S1: the 🔍 sits with ITS SCENE, beside that scene's ✕, because the question it
-            // answers is about one scene ("the scene at m:ss is shown from <cam> now") and a
-            // row-header badge could only answer it for whatever scene the line happened to sit in.
+            // F2.10 S1: the 🔍 sits with its scene, since its answer ("shown from <cam> now") is about one scene.
             let lens_name = format!("scene-lens-{index}");
             let found_lens = find_widget_by_name(rows_box.upcast_ref(), &lens_name)
                 .and_then(|found| found.downcast::<gtk::Button>().ok());
@@ -432,8 +392,7 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
                     fresh
                 }
             };
-            // The tooltip says what a press would DO, which for a cycle is the NEXT camera rather
-            // than the current one.
+            // The tooltip names what a press does: the NEXT camera, not the current one.
             let filming = cut_cam::filming_rows(seg, &placed_recordings, &placed_rows);
             let tip = match cut_cam::next_filming_row(seg.cam, &filming) {
                 Some(row) => format!(
@@ -467,8 +426,7 @@ fn refreshing() -> bool {
     )
 }
 
-/// Put a switch's face back to what the cut now says, inside the same guard a refresh holds, so the
-/// restate can never be taken for a person's press and fire the switch's handler again.
+/// Inside the refresh guard, so a restate is never taken for a person's press.
 fn restate_face(switch: &gtk::ToggleButton, active: bool) {
     CUT_PAGE.with(
         |CutPage {
@@ -482,7 +440,7 @@ fn restate_face(switch: &gtk::ToggleButton, active: bool) {
     );
 }
 
-/// F2.10 S1 (`🔍 lens badge: which row its picture comes from`): the seam a SCENE's 🔍 forwards to.
+/// F2.10 S1: the seam a scene's 🔍 forwards to.
 pub fn press_lens_scene(window: &adw::ApplicationWindow, scene: usize) -> Option<String> {
     let mut cut_ = newest_review_cut();
     let seg = cut_.segs.get(scene).filter(|seg| seg.ins.is_empty())?;
@@ -490,8 +448,6 @@ pub fn press_lens_scene(window: &adw::ApplicationWindow, scene: usize) -> Option
     let rows = crate::timeline::rows_for(&recordings, &cut_);
     let filming = cut_cam::filming_rows(seg, &recordings, &rows);
     let Some(row) = cut_cam::next_filming_row(seg.cam, &filming) else {
-        // The refusal says WHERE the person is and why there is nowhere to go, rather than doing
-        // nothing.
         let said = format!(
             "the scene at {} is the only footage there \u{2014} nothing else filmed those seconds",
             cut_hear::scene_clock(seg.s)
@@ -511,8 +467,7 @@ pub fn press_lens_scene(window: &adw::ApplicationWindow, scene: usize) -> Option
     Some(said)
 }
 
-/// F2.10 S2 for the scene's OWN sound: the speaker badge on the badge scene's wave strip, off or on
-/// for that scene (its `mute`, the property F2.5 S2 hushes the footage by).
+/// F2.10 S2: the scene's own sound (its `mute`), off or on for that scene.
 pub fn press_scene_sound(window: &adw::ApplicationWindow) -> Option<String> {
     let scene = badge_scene()?;
     let mut cut_ = newest_review_cut();
@@ -551,8 +506,7 @@ pub fn press_lens_row(window: &adw::ApplicationWindow, row: usize) -> Option<Str
     Some(said)
 }
 
-/// F2.10 S2 (`the gutter switch toggles a row's sound for the whole cut`): the seam the gutter forwards
-/// to.
+/// F2.10 S2: the gutter switch toggles a row's sound for the whole cut.
 pub fn press_row_switch(window: &adw::ApplicationWindow, row: i32, name: &str) -> String {
     let mut cut_ = newest_review_cut();
     let said = cut_hear::toggle_row_all(&mut cut_, row, name);
@@ -564,11 +518,9 @@ pub fn press_row_switch(window: &adw::ApplicationWindow, row: i32, name: &str) -
     said
 }
 
-/// A round gutter switch's height (`cut-gutter-col button.round`: 22 px).
 const ROW_SWITCH_PX: f64 = 22.0;
 
-/// F2.10 S3: ▶ hands the preview back — the seam [`hand_preview_back`] is reached through, kept
-/// separate so a test can count how many times the watch was released without a real ▶.
+/// F2.10 S3: ▶ hands the preview back.
 pub fn hand_preview_back(window: &adw::ApplicationWindow) -> Option<String> {
     let was = {
         let watch = camera_watch();
@@ -578,10 +530,7 @@ pub fn hand_preview_back(window: &adw::ApplicationWindow) -> Option<String> {
     if !was {
         return None;
     }
-    // The row's own name comes from this window's recordings, so the sentence names a camera rather
-    // than a number.
     let cut_ = newest_review_cut();
-    // F2.10: the SESSION's recordings, from the open project's own footage rows.
     let recordings = session_recordings(&cut_);
     let rows = crate::timeline::rows_for(&recordings, &cut_);
     let named = watched_row()
@@ -595,8 +544,6 @@ pub fn hand_preview_back(window: &adw::ApplicationWindow) -> Option<String> {
     ))
 }
 
-/// F2.10: the box holding this window's camera rows, by its stable name — `None` on a page that
-/// drew none.
 pub fn camera_rows_box(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
     let content = window.content()?;
     find_widget_by_name(&content, "camera-rows")?

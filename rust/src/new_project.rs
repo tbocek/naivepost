@@ -1,10 +1,10 @@
-//! Starting a project of one's own (spec/03-shell.md F0.8). ＋ New is refused while a run works and asks before throwing anything away; those decisions live here and the UI draws them (spec/00-principles.md §5).
+//! ＋ New, starting a project of one's own (spec/03-shell.md F0.8): the decisions; the UI draws them.
 
 use std::path::{Path, PathBuf};
 
 use crate::{project, startup};
 
-/// S1: a run reads this session's sources, so emptying it mid-run would pull them out. The em dash is the spec's.
+/// S1: a run reads this session's sources, so emptying it mid-run would pull them out.
 pub const RUN_REFUSAL: &str =
     "stop the run first \u{2014} a new project would pull its inputs out from under it";
 pub const QUESTION: &str = "Start a new project?";
@@ -21,8 +21,7 @@ pub enum Gate {
     Name,
 }
 
-/// S1 → S2 → S3 in that precedence: a run outranks everything, and an empty session has nothing to lose so is not asked (S2).
-/// Nothing here writes; Cancel just does not press on.
+/// S1 → S2 → S3: a run outranks everything; an empty session has nothing to lose so is not asked.
 pub fn press(running: bool, empty: bool, open: &Path) -> Gate {
     if running {
         return Gate::Refused {
@@ -37,7 +36,6 @@ pub fn press(running: bool, empty: bool, open: &Path) -> Gate {
     }
 }
 
-/// S3's body: what goes back to empty, plus what happens to the open project (named or working copy).
 pub fn confirm_detail(open: &Path) -> String {
     let named = open
         .file_name()
@@ -88,7 +86,6 @@ pub fn already_there(base: &str) -> String {
     format!("{base} is a project already \u{2014} open it, or pick another name")
 }
 
-/// What S6 did: the blank project to show, the status sentence, the log line, and where the source choosers open next. Only `PartialEq` because the project holds floats.
 #[derive(Debug, PartialEq)]
 pub struct Created {
     pub path: PathBuf,
@@ -106,8 +103,8 @@ pub enum Answer {
     Refused(String),
 }
 
-/// S4's answer as a rule: the path typed or picked (01 §1: a project IS a folder), or `None` when the sheet was closed.
-/// The `.naivepost` suffix is added inside [`create`], so a typed name and a browsed folder share one rule and S5 fires on a typed name.
+/// S4: the path typed or picked (01 §1: a project is a folder), or `None` when the sheet was closed. The
+/// `.naivepost` suffix is added in [`create`], so a typed name and a browsed folder share one rule.
 pub fn answer(root: &Path, chosen: Option<&Path>) -> Answer {
     let Some(path) = chosen else {
         return Answer::Dismissed;
@@ -124,8 +121,7 @@ pub fn answer(root: &Path, chosen: Option<&Path>) -> Answer {
     }
 }
 
-/// S5 + S6: refuse a name that is a project already, else write the blank session there.
-/// Only `naivepost.json` is created; the previously open project keeps its files (S3). Applying the blank project is F0.9's apply list; nothing here touches `llm.conf`.
+/// S5 + S6: refuse a name that is a project already, else write the blank `naivepost.json` there.
 pub fn create(root: &Path, dir: &Path, named: &str) -> Result<Created, String> {
     let path = dir.join(with_suffix(named));
     let base = path

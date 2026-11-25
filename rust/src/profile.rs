@@ -1,21 +1,11 @@
-//! §03-shell §5b / F0.14: profiles, User Context templates with fields. A profile is a plain-text file per
-//! machine (`<config>/profiles/<name>.txt`): an optional field block between two `---` lines, then the text, in
-//! which `{{name}}` stands where a field's value goes. Each field line names the control Prepare shows for it:
-//!
-//! ```text
-//! title:    text     required "Title"
-//! course:   choice+  "Course" = Distributed Systems & Blockchain | Software Engineering
-//! ```
-//!
-//! This module is the template's rules and its storage; the Profiles window is `ui::profiles_dialog` and the
-//! form on Prepare `ui::profile_form`.
+//! §03-shell §5b / F0.14: profiles — User Context templates with fields, one plain-text file per machine
+//! (`<config>/profiles/<name>.txt`): an optional `---` field block, then text where `{{name}}` takes a value.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::settings::Paths;
 
-/// The template syntax, as the Profiles window's ⓘ shows it (§03-shell §5b).
 pub const SYNTAX: &str = "A template: an optional field block between two --- lines, then the text.
 
 ---
@@ -64,7 +54,7 @@ are kept in the file as a \"## produce\" section and set on a project when the p
 switches are set with the checkboxes under it and kept as an \"## options\" section (\"Cut stutters: yes\": the
 cut takes out the sound of a word said twice in a row, or a filler, that the transcript fix wrote out of the text).";
 
-/// The template without its `## produce` section, and that section's rows (the Profiles window shows rows in the Produce form, never as text).
+/// The Profiles window shows these rows in the Produce form, never as text.
 pub fn split_produce(source: &str) -> (String, Vec<(String, String)>) {
     let (mut text, mut rows, mut inside) = (Vec::new(), Vec::new(), false);
     for line in source.lines() {
@@ -88,7 +78,6 @@ pub fn split_produce(source: &str) -> (String, Vec<(String, String)>) {
     (format!("{}\n", text.join("\n").trim_end()), rows)
 }
 
-/// The template with `rows` as its `## produce` section, at the end: what the Profiles window saves.
 pub fn join_produce(text: &str, rows: &[(String, String)]) -> String {
     if rows.is_empty() {
         return text.to_string();
@@ -104,7 +93,7 @@ pub fn join_produce(text: &str, rows: &[(String, String)]) -> String {
     )
 }
 
-/// What "New" holds in the Profiles window: one template with everything a profile can say, every step's section holding its shipped prompt, and the Produce rows at their defaults.
+/// "New" in the Profiles window: every step's section with its shipped prompt, the Produce rows at their defaults.
 pub fn starter() -> String {
     let mut out = String::from(
         "---\ntitle: text required \"Title\"\n---\nWhat this recording is, who speaks, what to keep and what to cut. \
@@ -128,15 +117,13 @@ The title of this one: {{title}}.\n",
     out
 }
 
-/// The control a field gets on Prepare (§5b's table).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Text,
     Number,
     TextArea,
-    /// A dropdown of exactly the listed values.
     Choice,
-    /// An entry with the listed values offered; any other value may be typed.
+    /// The listed values offered; any other may be typed.
     ChoiceCustom,
 }
 
@@ -167,20 +154,18 @@ impl Kind {
     }
 }
 
-/// One field of a template.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Field {
     pub name: String,
     pub kind: Kind,
     pub required: bool,
-    /// What Prepare writes beside the control; the name when the line gives none.
     pub label: String,
     /// A choice's values; a text, number or textarea's default (one value).
     pub values: Vec<String>,
 }
 
 impl Field {
-    /// The value a field starts with: a text's default, a choice's first value, nothing for a required choice.
+    /// A text's default, a choice's first value, nothing for a required choice.
     pub fn default_value(&self) -> String {
         if self.kind.is_choice() && self.required {
             return String::new();
@@ -189,24 +174,18 @@ impl Field {
     }
 }
 
-/// A parsed template: its fields in order, and the text the values go into.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Template {
     pub fields: Vec<Field>,
-    /// The User Context: the text before the first section.
     pub text: String,
-    /// Per-step sections, in the file's order: the step's prompt key (`narrate`, `youtube`, …) and what is added
-    /// to that step's shipped prompt for a project using this profile (§5b).
+    /// `(step key, words added to its shipped prompt)`, in the file's order (§5b).
     pub sections: Vec<(String, String)>,
-    /// The `## produce` rows: the Produce page's encoder rows, `(row, value)` as the page spells them (§5b),
-    /// set on the project when the profile is chosen.
+    /// `(row, value)` as the Produce page spells them, set on the project when the profile is chosen (§5b).
     pub produce: Vec<(String, String)>,
-    /// The `## options` rows: the cut's switches, `(option, value)` ([`OPTION_CUT_STUTTERS`]), read from the profile the
-    /// project carries whenever the cut runs.
+    /// `(option, value)`, read from the project's carried profile whenever the cut runs.
     pub options: Vec<(String, String)>,
 }
 
-/// Read a template, or say every error with its line.
 pub fn parse(source: &str) -> Result<Template, Vec<String>> {
     let lines: Vec<&str> = source.lines().collect();
     let mut errors = Vec::new();
@@ -240,7 +219,7 @@ pub fn parse(source: &str) -> Result<Template, Vec<String>> {
             Err(why) => errors.push(format!("line {number}: {why}")),
         }
     }
-    // The text, cut into the User Context (before the first `## step` line) and one section per step; other `##` lines are ordinary text.
+    // Text before the first `## step` line is the User Context; other `##` lines are ordinary text.
     let mut context: Vec<&str> = Vec::new();
     let mut sections: Vec<(String, Vec<&str>)> = Vec::new();
     for (offset, line) in lines[text_from.min(lines.len())..].iter().enumerate() {
@@ -266,7 +245,6 @@ pub fn parse(source: &str) -> Result<Template, Vec<String>> {
         }
     }
     let text = context.join("\n");
-    // `## produce` holds encoder rows and `## options` the cut's switches, not prompt words: read and checked line by line.
     let mut produce: Vec<(String, String)> = Vec::new();
     let mut options: Vec<(String, String)> = Vec::new();
     let mut in_rows: Option<&str> = None;
@@ -335,20 +313,15 @@ pub fn parse(source: &str) -> Result<Template, Vec<String>> {
     }
 }
 
-/// The section that holds encoder rows rather than prompt words.
 pub const PRODUCE: &str = "produce";
 
-/// The section that holds the cut's switches rather than prompt words.
 pub const OPTIONS: &str = "options";
 
-/// `Cut stutters: yes`: the cut takes out the sound of a stutter the transcript fix wrote out of the text, a word said
-/// twice in a row ("der der") or a filler ("ähm"), as well as the text. Off unless the profile says yes.
+/// `Cut stutters: yes` also cuts the sound of a stutter the transcript fix wrote out ("der der", "ähm"). Default off.
 pub const OPTION_CUT_STUTTERS: &str = "Cut stutters";
 
-/// Every option a profile may set, as its `## options` line names it.
 pub const KNOWN_OPTIONS: [&str; 1] = [OPTION_CUT_STUTTERS];
 
-/// One `## options` line: `Option: yes` or `Option: no`.
 fn option_row(line: &str) -> Result<(String, String), String> {
     let Some((name, value)) = line.split_once(':') else {
         return Err(format!("`{line}` is not `Option: yes` or `Option: no`"));
@@ -366,8 +339,7 @@ fn option_row(line: &str) -> Result<(String, String), String> {
     Ok((name.to_string(), value))
 }
 
-/// Whether a profile's text switches `option` on (`Option: yes` under `## options`); a profile that cannot be read, or
-/// says nothing, leaves it off.
+/// A profile that cannot be read, or says nothing, leaves it off.
 pub fn option_on(template: &str, option: &str) -> bool {
     parse(template).is_ok_and(|parsed| {
         parsed
@@ -377,8 +349,6 @@ pub fn option_on(template: &str, option: &str) -> bool {
     })
 }
 
-/// The template without its `## options` section, and that section's rows (the Profiles window shows them as
-/// switches, never as text).
 pub fn split_options(source: &str) -> (String, Vec<(String, String)>) {
     let (mut text, mut rows, mut inside) = (Vec::new(), Vec::new(), false);
     for line in source.lines() {
@@ -402,8 +372,6 @@ pub fn split_options(source: &str) -> (String, Vec<(String, String)>) {
     (format!("{}\n", text.join("\n").trim_end()), rows)
 }
 
-/// The template with `rows` as its `## options` section, at the end: what the Profiles window saves. Only an option
-/// switched on is written.
 pub fn join_options(text: &str, rows: &[(String, String)]) -> String {
     let on: Vec<String> = rows
         .iter()
@@ -416,14 +384,13 @@ pub fn join_options(text: &str, rows: &[(String, String)]) -> String {
     format!("{}\n\n## {OPTIONS}\n{}\n", text.trim_end(), on.join("\n"))
 }
 
-/// The row of the peak-rate (VFR) tick, gone (08 §1): an older profile's line for it is skipped, never an error.
+/// The gone peak-rate (VFR) tick's row (08 §1): an older profile's line for it is skipped, never an error.
 const DROPPED_ROW: &str = "Frame timing";
 
-/// Rows read under an older name (2026-11-22: "Game audio", the gaming videos' word, is "Original audio"): a profile
-/// or a project's carried template written before still reads, and is written back under the new name.
+/// Older row names: a profile written before still reads, and is written back under the new name.
 const RENAMED_ROWS: &[(&str, &str)] = &[("Game audio", "Original audio")];
 
-/// One `## produce` line: `Row: value`, the row and the value as the Produce page spells them; `None` for a dropped row.
+/// `Row: value` as the Produce page spells them; `None` for a dropped row.
 fn produce_row(line: &str) -> Result<Option<(String, String)>, String> {
     use crate::produce_screen as screen;
     // A `#` after the value is a comment (the ⓘ help lists each row's choices that way).
@@ -558,9 +525,7 @@ fn field_of(line: &str) -> Result<Field, String> {
     })
 }
 
-/// Is `value` one this field takes? A number field takes digits with one `.` or `,` and a leading `-`; a
-/// `choice` only its listed values; an empty value is always taken (whether it may stay empty is
-/// `missing`'s question).
+/// A number takes digits with one `.` or `,` and a leading `-`; a `choice` only its values; empty always passes.
 pub fn accepts(field: &Field, value: &str) -> bool {
     let value = value.trim();
     if value.is_empty() {
@@ -578,7 +543,6 @@ pub fn accepts(field: &Field, value: &str) -> bool {
     }
 }
 
-/// The values a project holds for this template: its own where it has them, each field's default otherwise.
 pub fn values_for(
     template: &Template,
     held: &BTreeMap<String, String>,
@@ -596,13 +560,11 @@ pub fn values_for(
         .collect()
 }
 
-/// The User Context: the text with every `{{name}}` replaced by its value. A line left holding nothing but
-/// whitespace after the replacement is dropped (an empty optional field leaves no blank line).
+/// A line left holding only whitespace after the replacement is dropped (an empty optional field leaves no blank).
 pub fn fill(template: &Template, values: &BTreeMap<String, String>) -> String {
     fill_text(&template.text, values)
 }
 
-/// A step's section filled in the same way, `None` when the template has none for it (or it is empty).
 pub fn section(
     template: &Template,
     key: &str,
@@ -613,7 +575,7 @@ pub fn section(
     (!filled.trim().is_empty()).then_some(filled)
 }
 
-/// The section for step `key` of the open project's profile, filled in: what `settings::prompt_text` sends in place of the shipped prompt. `None` with no profile, an unreadable one, or no section.
+/// What `settings::prompt_text` sends in place of the shipped prompt; `None` with no profile or no section.
 pub fn active_section(paths: &Paths, key: &str) -> Option<String> {
     let project = crate::project::load(&crate::startup::open_dir()).ok()?;
     let used = project.profile?;
@@ -649,7 +611,7 @@ fn fill_text(text: &str, values: &BTreeMap<String, String>) -> String {
     out.join("\n").trim_end().to_string()
 }
 
-/// The first required field left empty, in the form's order: what Prepare's ▶ refuses for (F0.14 S6).
+/// In the form's order: what Prepare's ▶ refuses for (F0.14 S6).
 pub fn first_missing<'a>(
     template: &'a Template,
     values: &BTreeMap<String, String>,
@@ -662,7 +624,6 @@ pub fn first_missing<'a>(
     })
 }
 
-/// F0.14 S1's line under the template: what it declares.
 pub fn summary(template: &Template) -> String {
     let mut keys: Vec<&str> = template
         .sections
@@ -699,14 +660,11 @@ pub fn summary(template: &Template) -> String {
     )
 }
 
-// ---- storage: one file per profile in the settings folder --------------------------------------------
-
-/// `<config>/profiles/`.
 pub fn dir(paths: &Paths) -> PathBuf {
     paths.config_dir.join("profiles")
 }
 
-/// A profile's file name: its name with `/` and control characters made `-`.
+/// `/` and control characters made `-`.
 pub fn file_of(paths: &Paths, name: &str) -> PathBuf {
     let safe: String = name
         .trim()
@@ -722,20 +680,17 @@ pub fn file_of(paths: &Paths, name: &str) -> PathBuf {
     dir(paths).join(format!("{safe}.txt"))
 }
 
-/// What a project's own copy of its profile asks of this machine (§5b "Carried in the project").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Carry {
     /// The project's copy and this machine's file are the same, or neither exists.
     Nothing,
-    /// This machine has the profile and the project's copy is missing or older: the project takes this text.
-    /// `replaced` says the project held a different copy before.
+    /// The project's copy is missing or older and takes this text; `replaced` says it held a different one.
     Keep { text: String, replaced: bool },
     /// This machine has no such profile and the project brought one: it is written here.
     Restore(String),
 }
 
-/// Compare the text a project carries (`stored`, empty for none) with this machine's file (`None` when
-/// there is none). This machine's profile always wins where it exists: it is the one a person edits.
+/// `stored` is empty for none; this machine's profile always wins where it exists: it is the one a person edits.
 pub fn carry(stored: &str, machine: Option<&str>) -> Carry {
     match machine {
         Some(text) if text == stored => Carry::Nothing,
@@ -748,7 +703,6 @@ pub fn carry(stored: &str, machine: Option<&str>) -> Carry {
     }
 }
 
-/// Every profile on this machine, by name, sorted.
 pub fn list(paths: &Paths) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir(paths))
         .map(|entries| {
@@ -770,7 +724,7 @@ pub fn load(paths: &Paths, name: &str) -> Result<String, String> {
     std::fs::read_to_string(&file).map_err(|why| format!("{}: {why}", file.display()))
 }
 
-/// Write a profile, refusing a template with errors (S2): the first error is the answer.
+/// Refuses a template with errors (S2): the first error is the answer.
 pub fn save(paths: &Paths, name: &str, source: &str) -> Result<PathBuf, String> {
     if name.trim().is_empty() {
         return Err("a profile needs a name".to_string());

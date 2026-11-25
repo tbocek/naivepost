@@ -1,16 +1,12 @@
-//! Cut and effects, `spec/12-decisions.md` §"Cut and effects" (rows 11–21): the walk-back's edge contest and the
-//! numbers the rows name. Where each row lives is checked in `tests/suite/cut_effect_decisions.rs`.
+//! `spec/12-decisions.md` §"Cut and effects" (rows 11–21): the walk-back's edge contest and the rows' numbers.
 
 pub use crate::tools::cutpass::SNAP_TOLERANCE_SECONDS;
 
 pub use crate::cut_effects_pass::ZOOM_HEIGHT;
 pub use crate::cut_speed::{DEFAULT_RATE, STOP_SECONDS};
 
-/// The "no target" value of P.policy.targetLengthSeconds, re-exported from
-/// [`crate::tools::cutpass::NO_TARGET`] so row 21's routing resolves without a second zero.
+/// The "no target" value of P.policy.targetLengthSeconds (row 21).
 pub use crate::tools::cutpass::NO_TARGET;
-
-// --- row 11: the weighted edge contest -----------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Candidate {
@@ -20,7 +16,7 @@ pub enum Candidate {
 }
 
 impl Candidate {
-    /// The weight §05 F2.14 S3 gives this kind of point, before distance and direction are applied.
+    /// §05 F2.14 S3's weight for this kind of point, before distance and direction.
     pub fn weight(self) -> f64 {
         match self {
             Self::SilenceMidpoint => WEIGHT_SILENCE,
@@ -30,12 +26,10 @@ impl Candidate {
     }
 }
 
-/// Silence midpoints score lowest: quiet is everywhere, so it is the weakest reason to cut there.
+/// Quiet is everywhere, so it is the weakest reason to cut there.
 pub const WEIGHT_SILENCE: f64 = 0.8;
-/// A word edge: the splice lands where a syllable ends.
 pub const WEIGHT_WORD_EDGE: f64 = 0.9;
-/// A picture change inside a silence is the best of the three: picture and sound both agree. (The first rewrite's
-/// line edge, 0.95, is gone: a snap never crosses a word, so it could only move an edge inside the pause it stood in.)
+/// A picture change inside a silence: picture and sound agree.
 pub const WEIGHT_VISUAL_CUT: f64 = 1.0;
 
 pub const OUTWARD_BONUS: f64 = 0.05;
@@ -57,15 +51,11 @@ pub fn edge_score(
     Some(kind.weight() - distance * DISTANCE_PENALTY_PER_SECOND + bonus)
 }
 
-// --- row 13: dead air ----------------------------------------------------------------------------------------------------
-
-/// Whether a silence inside a kept clip is long enough to be cut out.
 pub fn dead_air_is_cut(silence_seconds: f64, max: f64) -> bool {
     silence_seconds > max
 }
 
-/// What survives of a silenced stretch once the dead air is taken out: [`dead_air_is_cut`] decides
-/// whether anything goes, and `keep` is the beat left behind so the cut is not a hard stop.
+/// What a silence keeps once its dead air is cut: a `keep` beat, so the cut is not a hard stop.
 pub fn dead_air_kept(silence_seconds: f64, max: f64, keep: f64) -> f64 {
     if dead_air_is_cut(silence_seconds, max) {
         keep.max(0.0)
@@ -73,7 +63,3 @@ pub fn dead_air_kept(silence_seconds: f64, max: f64, keep: f64) -> f64 {
         silence_seconds
     }
 }
-
-// --- row 20: telling the model what was taken away ------------------------------------------------------------------------
-
-// --- the audit table -----------------------------------------------------------------------------------------------------

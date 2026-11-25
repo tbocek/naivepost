@@ -6,8 +6,7 @@ use crate::exchanges::{Message, Part};
 
 pub const BACKOFF_SECONDS: [u64; 5] = [5, 20, 60, 120, 240];
 
-/// The one short retry for anything else — a 4xx/5xx or an unusable answer, first failure only (§3's second
-/// bullet). Two seconds is not patience about the server; it covers a request that tripped over something local.
+/// The one short retry for a 4xx/5xx or an unusable answer, first failure only (§3): it covers a local stumble.
 pub const RETRY_SECONDS: u64 = 2;
 
 const DEATH_WORDS: [&str; 7] = [
@@ -22,16 +21,14 @@ const DEATH_WORDS: [&str; 7] = [
 
 pub const GONE_REPLY: &str = "is not answering";
 
-/// The ways a leg says the USER ended a call rather than the server dying: before it went out, on the wire, or while
-/// it waited for its server or for §3's next try.
+/// How a leg says the user ended the call (before sending, on the wire, while waiting), not the server dying.
 const CANCELLED_CASES: [&str; 3] = [
     "cancelled before sending",
     "cancelled mid-reply",
     "cancelled while waiting",
 ];
 
-/// Whether a leg's failure is ⏹ ending the call — before it went out or while it was on the wire — rather than the
-/// server failing: the retry leg spends no patience on it and the step reads it as stopped.
+/// ⏹ ended the call, not the server: the retry leg spends no patience on it and the step reads it as stopped.
 pub fn stopped_call(error: &str) -> bool {
     let lower = error.to_lowercase();
     CANCELLED_CASES.iter().any(|case| lower.contains(case))
@@ -42,9 +39,8 @@ fn leg_says_gone(lower: &str) -> bool {
     lower.contains(GONE_REPLY) && !CANCELLED_CASES.iter().any(|case| lower.contains(case))
 }
 
-/// §3's condition words — reset, refused, unreachable. `reset` and `refused` only count beside the noun that
-/// says what was reset or refused: net/http, Go's h2 transport and Rust's client all write `connection reset` /
-/// `connection refused`, so requiring the pair loses nothing real and keeps "the model refused to answer" out.
+/// §3's condition words. `reset` and `refused` count only as `connection reset`/`refused`, so "the model refused" is
+/// no death.
 const DEATH_CONDITIONS: [(&str, bool); 3] =
     [("reset", true), ("refused", true), ("unreachable", false)];
 
@@ -71,8 +67,7 @@ pub fn transport_death(error: &str) -> bool {
         })
 }
 
-/// A 5xx naming a device or memory failure. A 4xx never qualifies: that is the request's fault, and no wait
-/// changes what the server objects to.
+/// A 5xx naming a device or memory failure. A 4xx never qualifies: no wait changes what the request got wrong.
 pub fn device_failure(status: Option<u16>, body: &str) -> bool {
     if !matches!(status, Some(500..=599)) {
         return false;
@@ -83,7 +78,6 @@ pub fn device_failure(status: Option<u16>, body: &str) -> bool {
         .any(|phrase| contains_word(&lower, phrase))
 }
 
-/// The HTTP status a message names, if it names one.
 pub fn status_of(text: &str) -> Option<u16> {
     const LABELS: [&str; 5] = ["status", "http", "http/", "code", "response"];
     let lower = without_urls(text);
@@ -100,7 +94,7 @@ pub fn status_of(text: &str) -> Option<u16> {
             + padded[start..]
                 .find(|char: char| !digits(char))
                 .unwrap_or(padded.len() - start);
-        // Exactly three digits, bounded by non-digits on both sides: a port or a byte count is not a status.
+        // Exactly three digits between non-digits: a port or a byte count is not a status.
         if end - start == 3 {
             return padded[start..end].parse().ok();
         }
@@ -109,7 +103,6 @@ pub fn status_of(text: &str) -> Option<u16> {
     None
 }
 
-/// The message with every URL blanked, lower-cased.
 fn without_urls(text: &str) -> String {
     text.to_lowercase()
         .split_whitespace()
@@ -133,8 +126,7 @@ fn contains_word(lower: &str, word: &str) -> bool {
     false
 }
 
-/// The flowchart's two branches as one question: given what failed and how many failures this call has already
-/// seen, how long to wait before asking again — or `None`, which means the step fails.
+/// How long to wait before asking again, given what failed and how many failures came before; `None`: the step fails.
 pub fn wait_seconds(died: bool, failure: u32) -> Option<u64> {
     if died {
         return BACKOFF_SECONDS.get(failure as usize).copied();
@@ -150,9 +142,7 @@ pub fn wait_spelling(seconds: u64) -> String {
     format!("{seconds} s")
 }
 
-/// §3's line, byte for byte: `>>> <step>: the server went away mid-call (…) -- waiting T and asking again (i of
-/// 5)`. ASCII `--` because that is what the spec's bytes hold. `attempt` counts from zero, as the loop sees it;
-/// the log shows one-based, and the total is the ladder's length rather than a literal 5 that could drift.
+/// §3's line, byte for byte. `attempt` counts from zero; the log shows it one-based, out of the ladder's length.
 pub fn gone_log(step: &str, reason: &str, seconds: u64, attempt: u32) -> String {
     format!(
         ">>> {step}: the server went away mid-call ({reason}) -- waiting {} and asking again ({} of {})",
@@ -162,9 +152,7 @@ pub fn gone_log(step: &str, reason: &str, seconds: u64, attempt: u32) -> String 
     )
 }
 
-/// The short retry's line. §3 gives no wording for it — only the death branch has a log in the spec — but a retry
-/// nobody can see is indistinguishable from a call that hung for two seconds, and the difference matters to
-/// whoever reads a stalled run. Shape borrowed from the prototype's `>>>` lines.
+/// The short retry's line: §3 gives none, but an unseen retry looks like a call that hung for two seconds.
 pub fn waited_log(step: &str, reason: &str) -> String {
     format!(
         ">>> {step}: asked again after {} ({reason})",
@@ -172,27 +160,20 @@ pub fn waited_log(step: &str, reason: &str) -> String {
     )
 }
 
-/// What a retrying call ended with. `answer` is `None` when the step fails; `stopped` says ⏹ ended it, which the
-/// caller must not report as a server problem.
+/// `answer` is `None` when the step fails; `stopped` (⏹ ended it) must not be reported as a server problem.
 #[derive(Debug, Clone)]
 pub struct Run<T, E> {
     pub answer: Option<T>,
-    /// Every line this call logged, in order — including the ones from attempts that did not fail.
     pub logs: Vec<String>,
-    /// How many failures it took (0 when the first attempt answered).
     pub failures: u32,
     pub stopped: bool,
-    /// The last failure seen, so a caller can act on WHICH kind it was rather than only on there having been
-    /// one. `llm_retry_leg` uses this to hand a refusal the caller declined to retry back as the server's own
-    /// wording instead of as "the patience ran out".
+    /// So a caller can act on its kind, e.g. hand a declined refusal back in the server's own words.
     pub last: Option<E>,
 }
 
 impl<T, E> Run<T, E> {}
 
-/// [`run`], each line also said through `say` as it happens: a wait is said before it is waited out, not after the
-/// whole ladder (first rewrite: the lines reached the log only once every rung had run, minutes late). A ⏹ that has
-/// landed by the time a failure is read says no wait at all, since none will happen.
+/// [`run`], each line also said through `say` as it happens; a ⏹ already landed says no wait at all.
 pub fn run_saying<T, E: Display>(
     step: &str,
     call: &mut dyn FnMut() -> Result<T, E>,
@@ -221,15 +202,12 @@ pub fn run_saying<T, E: Display>(
                 let reason = problem.to_string();
                 out.last = Some(problem);
                 let Some(wait) = wait_seconds(died, attempt) else {
-                    // No patience left: the step fails, and says nothing about waiting because it is not.
                     return out;
                 };
                 if stopped() {
                     out.stopped = true;
                     return out;
                 }
-                // Only the death branch has a line in §3. The short retry gets one too: a run that pauses two
-                // seconds between two identical requests should say that it did.
                 let line = if died {
                     gone_log(step, &reason, wait, attempt)
                 } else {
@@ -246,12 +224,11 @@ pub fn run_saying<T, E: Display>(
     }
 }
 
-/// The correction for a reply with no answer in it at all: the thinking budget spent and not a word written.
 pub const NO_ANSWER: &str = "you returned no answer at all -- the whole reply was reasoning. \
                              Think briefly, then write the complete JSON: every segment and every effect, \
                              not a sample";
 
-/// The whole reply was reasoning: everything up to `</think>` and nothing after it, or simply no text.
+/// The text after the last `</think>`, or the whole reply when there is none.
 fn answer_of(reply: &str) -> &str {
     match reply.rfind("</think>") {
         Some(end) => &reply[end + "</think>".len()..],
@@ -259,8 +236,7 @@ fn answer_of(reply: &str) -> &str {
     }
 }
 
-/// Whether the reply holds an answer at all. Empty and all-reasoning are the same failure: there is nothing to
-/// parse, and the model has to be told the difference between that and a malformed answer.
+/// Empty and all-reasoning are the same failure: there is nothing to parse.
 pub fn no_answer(reply: &str) -> Option<&'static str> {
     if answer_of(reply).trim().is_empty() {
         return Some(NO_ANSWER);

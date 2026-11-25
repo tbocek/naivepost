@@ -1,12 +1,9 @@
-//! The `08-produce` screen (§08-produce#1): images in the row, an instruction written, settings at their
-//! §A defaults. The shared fixture carries no `produce/publish/` files, so the state is published through
-//! the page's own door rather than poked. Split out of `snapshot.rs`, which is past the size another staging
-//! block fits in; `set_setting_row` is the one place a §A row name maps to a state field.
+//! The `08-produce` screen (§08-produce §1), published through the page's own door: the fixture carries no
+//! `produce/publish/` files.
 
 use crate::ui;
 use adw::prelude::*;
 
-/// Publish the shot's publish state onto `window`, for the project in `dir`.
 pub(crate) fn paint(window: &adw::ApplicationWindow, screen: &str, dir: &std::path::Path) -> bool {
     if screen == "08-produce" {
         let mut state = ui::produce_page::read_state();
@@ -20,8 +17,7 @@ no words, no logos."
         state.negative = "watermarks, lettering, extra limbs".into();
         state.title = "Ethereum, one lecture at a time".into();
         state.thumb_title = state.title.clone();
-        // One marked box, so the shot shows the text-overlay editor's ✎ chip rather than an
-        // empty chip row (§A: "press its ✎ to reword or remove it").
+        // One marked box, so the shot shows the ✎ chip rather than an empty chip row.
         state.texts = vec![crate::project::TextMark {
             cx: 0.5,
             cy: 0.8,
@@ -29,10 +25,8 @@ no words, no logos."
             hf: 0.2,
             text: "one lecture at a time".into(),
         }];
-        // §1 prints the title across the picture, so the shot's picture carries its words.
         state.title_seeded = true;
-        // The crop box the base wears: §A draws it only when the base's shape differs from the
-        // video's, and both are unknown in the fixture, so a bare shot shows no crop box at all.
+        // §A draws the crop box only when the base's shape differs from the video's, unknown in the fixture.
         state.base_shape = Some((1080, 1920));
         state.video_shape = (1920, 1080);
         state.description =
@@ -40,7 +34,7 @@ no words, no logos."
 architecture behind them.
 "
             .into();
-        // §A's Default column, spelled from the rules module so the shot agrees with the tests.
+        // §A's Default column, from the rules module so the shot agrees with the tests.
         for (row, value) in crate::produce_screen::defaults() {
             match row {
                 "Container" | "Codec" | "Preset" | "Resolution" | "Frame rate" | "Audio"
@@ -54,8 +48,6 @@ architecture behind them.
         state.translate = vec!["German".into()];
         state.session_language = "English".into();
         ui::produce_page::set_state(state);
-        // §1's opening size (the spec picture is 1272x992) and the shell's page band, opened to what §1's
-        // minimum leaves the page — the same ask `snapshot.rs` makes for every page shot.
         window.set_default_size(1280, crate::shell::WINDOW_MIN_H);
         if let Some(band) = ui::find_source_widget(window, "main-divider")
             .and_then(|w| w.downcast::<adw::gtk::Paned>().ok())
@@ -67,8 +59,7 @@ architecture behind them.
             .emit_clicked();
         crate::snapshot_face::pump_context(16);
         ui::produce_page::refresh(window);
-        // §1's **15** is the bottom bar's readout, read off the project the way Open reads it
-        // (`paint_readouts_for`).
+        // §1's 15 is the bottom bar's readout, read as Open reads it.
         if let Ok(project) = crate::project::load(dir) {
             ui::window::paint_readouts_for(window, &project, dir);
         }
@@ -79,7 +70,6 @@ architecture behind them.
     false
 }
 
-/// Write one encoder row's default into the page's state, by the row name §A gives it.
 fn set_setting_row(state: &mut ui::produce_page::ProduceState, row: &str, value: &str) {
     match row {
         "Container" => state.container = value.to_string(),

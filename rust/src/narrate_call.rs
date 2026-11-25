@@ -1,9 +1,5 @@
-//! F4.2 The narration call — the two messages this crate sends, assembled from parts that already own their
-//! wording (`spec/07-narrate.md` F4.2 S1/S2), and the attempt loop that reads one answer back (S3/S4/S5).
-//!
-//! No file or socket: the reply arrives through a caller-supplied closure as in [`crate::describe`] and
-//! [`crate::fix_transcripts`]. The wordings are arguments (from [`crate::settings::prompt_text`] with the
-//! shipped text as fallback), so no builder here invents a load path for `spec/prompts/<key>.md`.
+//! F4.2 The narration call: the two messages this crate sends (S1/S2) and the attempt loop that reads one answer
+//! back (S3/S4/S5). The reply arrives through a caller's closure; the wordings are arguments.
 
 use crate::cut::{Fx, Seg};
 use crate::cut_captions::is_ok;
@@ -14,20 +10,14 @@ use crate::narrate_run;
 use crate::project::Project;
 use crate::textfmt::SessionLine;
 
-/// One narration call's two messages, as data, so a test can read each side and the request can be re-sent.
 #[derive(Debug, Clone)]
 pub struct Request {
     pub system: String,
     pub user: String,
 }
 
-/// §F4.2's message pair, pure: every string comes from a tested builder.
-///
-/// SYSTEM = the house rules cut to narrate's sections + the "narrate" prompt + the speech addendum when the
-/// clips play what people said + the captions addendum for a captions-only voice + the precedence rule when
-/// there is a User Context (§09 §8 puts that last). USER = [`crate::narrate_pass::user_message`]'s shape.
-///
-/// An empty piece adds nothing: no context means no precedence rule and no header over nothing.
+/// SYSTEM = house rules (narrate's sections) + the "narrate" prompt + speech/captions addenda + the precedence rule
+/// only with a User Context (§09 §8); USER = [`crate::narrate_pass::user_message`]'s shape.
 pub fn request(
     job_rules: &str,
     system_rules: &str,
@@ -41,8 +31,7 @@ pub fn request(
     let speech = crate::narrate_pass::speech_heard(segs, rows, narrator);
     let job = crate::narrate_pass::system(job_rules, speech, captions_only);
 
-    // Same join as `prompt_assembly::system_message`: house rules, then the job's wording with its addenda,
-    // then the precedence rule only when there is a context to rank above.
+    // Same join as `prompt_assembly::system_message`.
     let mut pieces: Vec<String> = Vec::new();
     let house = crate::prompt_assembly::cut_system(system_rules, "narrate");
     if !house.trim().is_empty() {
@@ -61,13 +50,8 @@ pub fn request(
     }
 }
 
-/// The pair filled from a live session folder for the clips a run writes, the only part that reads anything. A
-/// missing `cut.json` or `session.tsv` yields an empty brief, not a failed run (F4.1 S1's refusals are asked before
-/// this). The brief numbers exactly `segs`, the list its tools number
-/// (`write_line`, `leave_silent`, `get_lines`, `describe_insert`, `finish`), so clip N means one clip on both sides.
-/// First rewrite: the brief numbered the whole cut and the tools only the run's clips, so after one clip was added to a
-/// narrated cut the model's `write_line(1, …)`, written about the cut's first clip, landed on the new one, and a
-/// spliced card shifted every number after it.
+/// A missing `cut.json` or `session.tsv` yields an empty brief, not a failed run. The brief numbers exactly `segs`,
+/// the list the tools number, so clip N means one clip on both sides.
 pub fn request_for_clips(
     tree: &Tree,
     project: &Project,
@@ -91,21 +75,8 @@ pub fn request_for_clips(
     )
 }
 
-/// §F4.2's attempt loop: ask, read the echoed bounds forward, refuse what does not hold up, ask again with
-/// the reason, three times, then give up with nothing written.
-///
-/// Rejections go to `on_reject` ([`narrate_pass::rejected_log`], and [`narrate_pass::thinking_off_log`]
-/// when this attempt switched thinking off), as this crate has no log sink of its own.
-///
-/// The cursor over `clips` only advances, so a reply that walks back matches nothing and is refused rather
-/// than re-sorted (silent reordering speaks a narration out of order; [`narrate_reply::unmatched_entry_fault`]).
-/// Silence has to be *said*: a clip nobody answered fails the attempt like an empty line, and a reply of
-/// all-empty lines is a model refusing the job.
-///
-/// Owned elsewhere: the bound count [`narrate_pass::attempts`], the tolerance
-/// [`narrate_reply::ENTRY_MATCH_TOLERANCE_SECONDS`], completeness [`narrate_pass::finish`], bar monotonicity
-/// [`narrate_pass::progress_forward`]. Fitting (F4.3) is measured by the caller and handed to `finish` via
-/// `unfitted`. No cache is consulted ([`narrate_pass::served_from_cache`] is false): the TTS cache is the cache (§F4.2).
+/// §F4.2's attempt loop for a prose answer: match echoed bounds forward only, refuse with the reason, three times.
+/// A reply that walks back matches nothing and is refused, not re-sorted; an unanswered clip fails like an empty line.
 pub fn drive<FReply, FProgress, FUnfitted, FReject>(
     clips: &[Seg],
     mut reply: FReply,
@@ -120,15 +91,14 @@ where
     FReject: FnMut(&str),
 {
     let total = clips.len() as u32;
-    // Thinking starts on (§F4.2) and is switched off by the rule below; it never comes back on.
+    // Thinking starts on (§F4.2); once switched off it never comes back on.
     let mut thinking = true;
     let mut best = 0u32;
     let mut last_problem = String::new();
 
     for attempt in 1..=narrate_pass::attempts() {
         let answer = reply(attempt, thinking)?;
-        // `narrate_reply` accepts the wrapper document, a bare list and a single entry object; refusing two of
-        // them would burn an attempt over a wrapper nobody asked for.
+        // `entries_of` takes the wrapper, a bare list or one entry: refusing those would burn an attempt.
         let entries = match narrate_reply::entries_of(&answer) {
             Ok(entries) => entries,
             Err(problem) => {
@@ -154,7 +124,6 @@ where
                 problem = narrate_reply::unmatched_entry_fault(entry.start, entry.end);
                 break;
             };
-            // Land the line, take the clip.
             cursor = index + 1;
             answered.push(index as u32 + 1);
             written.push(narrate_run::Written {
@@ -164,7 +133,6 @@ where
                 text: entry.text.clone(),
                 emotion: entry.emotion.clone(),
             });
-            // Streaming progress = written clips / clips, only forward.
             best = narrate_pass::progress_forward(best, written.len() as u32);
             progress(best, total);
         }
@@ -184,14 +152,12 @@ where
             reject(&mut on_reject, attempt, &last_problem, false, &mut thinking);
             continue;
         }
-        // A clip nobody answered, said the way `finish` says it.
         let missing: Vec<u32> = (1..=total).filter(|n| !answered.contains(n)).collect();
         if let Some(first) = missing.first() {
             last_problem = narrate_reply::clip_without_entry(*first - 1, clips);
             reject(&mut on_reject, attempt, &last_problem, true, &mut thinking);
             continue;
         }
-        // Completeness and fit are `finish`'s answer, in its own words.
         let verdict = narrate_pass::finish(&answered, &unfitted(&written));
         if !is_ok(&verdict) {
             last_problem = verdict;
@@ -203,9 +169,8 @@ where
     Err(last_problem)
 }
 
-/// §12 #22 / #27: the SAME attempt loop, but a round that answered through tools is matched by CLIP NUMBER
-/// in ANY ORDER (a tool call names its clip outright; §12 #27's one policy). One clip skipped fails the whole
-/// attempt (#22) and says which, through `finish`'s sentence; a clip number outside this edit's clips fails it too.
+/// §12 #22/#27: the same loop, but a tool round matches by clip number in any order; a skipped clip, or a number
+/// outside these clips, fails the attempt by name.
 pub fn drive_by_clips<FReply, FProgress, FUnfitted, FReject>(
     clips: &[Seg],
     mut round: FReply,
@@ -229,7 +194,7 @@ where
 
     for attempt in 1..=narrate_pass::attempts() {
         let said = round(attempt, thinking)?;
-        // Prose instead of tool calls has no clip numbers to trust: hand it to `drive`, whose bound match carries the information.
+        // Prose has no clip numbers to trust: `drive`'s bound match takes it.
         if !said.used_tools {
             return drive(
                 clips,
@@ -240,8 +205,7 @@ where
             );
         }
         let mut problem = String::new();
-        // A second call for a clip already written is §12 #22's "thirty-nine good clips lost for the fortieth":
-        // refused by name rather than silently keeping the first or last.
+        // A second call for a written clip is refused by name (§12 #22), not silently kept first or last.
         let mut slots: Vec<Option<&crate::narrate_live::Picked>> = vec![None; clips.len()];
         for pick in &said.picks {
             let Some(index) = (1..=total).find(|n| *n == pick.clip) else {
@@ -309,9 +273,7 @@ where
     Err(last_problem)
 }
 
-/// Report one rejected attempt and apply the thinking rule to the next one. `wrote_anything` is whether the
-/// attempt placed any line: a call spent entirely thinking gets no reasoning budget again
-/// ([`narrate_pass::thinking_after`]).
+/// `wrote_anything`: a call spent entirely thinking gets no reasoning budget again ([`narrate_pass::thinking_after`]).
 fn reject<FReject>(
     on_reject: &mut FReject,
     attempt: u32,
@@ -336,7 +298,6 @@ mod smoke {
     #[test]
     fn a_request_carries_both_messages() {
         let got = request("JOB", "HOUSE", "", &[], &[], &[], "", false);
-        // The house rules lead and the job's own wording follows them, per §09 §8.
         assert_eq!(got.system, "HOUSE\n\nJOB");
         assert!(got.user.contains(crate::narrate_pass::CLIPS_HEADER));
     }

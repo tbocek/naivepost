@@ -8,15 +8,13 @@ pub const PROJECT_SUFFIX: &str = ".naivepost";
 
 const FILE_MODE: u32 = 0o644;
 
-/// A handle on one project folder.
 #[derive(Debug, Clone)]
 pub struct Tree {
     dir: PathBuf,
 }
 
 impl Tree {
-    /// The folder's name ending in `.naivepost` is the whole test of "is this a
-    /// project" — there is no marker file and no stored location.
+    /// A name ending in `.naivepost` is the whole test: no marker file, no stored location.
     pub fn new(dir: impl Into<PathBuf>) -> Result<Tree, String> {
         let dir = dir.into();
         let is_project = dir
@@ -45,19 +43,15 @@ impl Tree {
             .and_then(|n| n.strip_suffix(PROJECT_SUFFIX))
     }
 
-    // --- the project file and the folders beside it -------------------------
-
     /// Copies of added files, when "copy into project" is on.
     pub fn sources_dir(&self) -> PathBuf {
         self.dir.join("sources")
     }
 
-    /// A copy in flight: `<name>.part` beside its destination.
     pub fn copy_part(&self, name: &str) -> PathBuf {
         self.sources_dir().join(format!("{name}.part"))
     }
 
-    /// Voice-separation products.
     pub fn stems_dir(&self) -> PathBuf {
         self.dir.join("stems")
     }
@@ -72,14 +66,11 @@ impl Tree {
             .join(format!("{base}.split-novoice.{container}"))
     }
 
-    // --- prepare ------------------------------------------------------------
-
     /// `KEY=VALUE` lines; its existence says the sources were read.
     pub fn meta_env(&self) -> PathBuf {
         self.prepare_dir().join("inputs/meta.env")
     }
 
-    /// This page's own folder: what Prepare writes, and what its Outputs count counts.
     pub fn prepare_dir(&self) -> PathBuf {
         self.dir.join("prepare")
     }
@@ -124,24 +115,19 @@ impl Tree {
         self.input_file(source, "turns.json")
     }
 
-    /// ASR chunks (c00.wav…) — scratch while running.
     pub fn asr_scratch(&self, source: &str) -> PathBuf {
         self.input_dir(source).join("asr")
     }
 
-    /// Forced alignment scratch: `w<ms>.wav` per window and its `.plan`.
     pub fn align_scratch(&self, source: &str) -> PathBuf {
         self.input_dir(source).join("align")
     }
 
-    /// Diarization scratch: s.wav, a00.wav…, anchor.list, anchor.wav, seg.wav,
-    /// cc.list, win.wav.
     pub fn diar_scratch(&self, source: &str) -> PathBuf {
         self.input_dir(source).join("diar")
     }
 
-    /// `<YYYY-MM-DD_HH-MM-SS.mmm>.jpg` on the 250 ms grid restarted at each scene
-    /// change, plus scenes.tsv and the `.frames` marker.
+    /// `<YYYY-MM-DD_HH-MM-SS.mmm>.jpg` on the 250 ms grid, plus scenes.tsv and the `.frames` marker.
     pub fn frames_dir(&self, source: &str) -> PathBuf {
         self.prepare_dir().join("inputs/frames").join(source)
     }
@@ -160,7 +146,6 @@ impl Tree {
         self.prepare_dir().join("describe").join(source)
     }
 
-    /// One row per frame.
     pub fn events_tsv(&self, source: &str) -> PathBuf {
         self.describe_dir(source).join("events.tsv")
     }
@@ -169,13 +154,11 @@ impl Tree {
         self.describe_dir(source).join("state.txt")
     }
 
-    /// The frames actually sent, scaled to P.machine.describeFrameWidth — the
-    /// scaling itself belongs to Describe (F1.7).
+    /// The frames actually sent, scaled by Describe (F1.7).
     pub fn llm_frames_dir(&self, source: &str) -> PathBuf {
         self.describe_dir(source).join(".llmframes")
     }
 
-    /// The folder holding this run's model exchange pages (spec/03-shell.md §7).
     pub fn llm_dir(&self) -> PathBuf {
         self.dir().join(crate::exchanges::LLM_DIR)
     }
@@ -184,7 +167,6 @@ impl Tree {
         self.prepare_dir().join("transcript")
     }
 
-    /// The merged timeline, machine copy.
     pub fn session_tsv(&self) -> PathBuf {
         self.transcript_dir().join("session.tsv")
     }
@@ -194,79 +176,64 @@ impl Tree {
         self.transcript_dir().join("session.txt")
     }
 
-    /// video, audio, offset seconds.
+    /// video, audio, offset seconds
     pub fn offsets_tsv(&self) -> PathBuf {
         self.transcript_dir().join("offsets.tsv")
     }
 
-    /// One source's own folder under `transcript/`, where its fixed transcript lives (§1).
     pub fn transcript_source_dir(&self, source: &str) -> PathBuf {
         self.transcript_dir().join(source)
     }
 
-    /// The fixer's answer for one source (F1.8).
     pub fn transcript_fixed_tsv(&self, source: &str) -> PathBuf {
         self.transcript_source_dir(source)
             .join("transcript.fixed.tsv")
     }
 
-    /// The words of one source's fixed transcript written as its script writes them (F1.8 S4a): `start\theard\twritten`.
+    /// F1.8 S4a: `start\theard\twritten`.
     pub fn script_spelling_tsv(&self, source: &str) -> PathBuf {
         self.transcript_source_dir(source)
             .join("script_spelling.tsv")
     }
 
-    /// …or the recorder's, which is commentary rather than somebody's speech (§1).
+    /// The recorder's, which is commentary rather than somebody's speech (§1).
     pub fn commentary_fixed_tsv(&self, source: &str) -> PathBuf {
         self.transcript_source_dir(source)
             .join("commentary.fixed.tsv")
     }
 
-    /// Subtitles, for a video source only — an audio file has nothing to caption over.
     pub fn subtitles_srt(&self, source: &str) -> PathBuf {
         self.transcript_source_dir(source).join("subtitles.srt")
     }
 
-    /// The marks.
     pub fn retakes_tsv(&self) -> PathBuf {
         self.transcript_dir().join("retakes.tsv")
     }
 
-    /// F1.13's one session word list: the glued, re-timed, dressed and re-dressed words every later
-    /// pass reads (retakes, joins, `final.txt`, subtitles).
+    /// F1.13's one session word list every later pass reads.
     pub fn session_word_list_json(&self) -> PathBuf {
         self.prepare_dir().join("word_list.json")
     }
 
-    /// The words of the finished video (markingPass joins).
     pub fn final_txt(&self) -> PathBuf {
         self.transcript_dir().join("final.txt")
     }
 
-    // --- caches -------------------------------------------------------------
-
-    /// Cached model replies, keyed by the exact request.
     pub fn cache_llm(&self, step: &str, sha256: &str) -> PathBuf {
         self.dir.join("cache/llm").join(step).join(sha256)
     }
 
-    /// F3.5 S5 (`preview raster 512 px, cached per file`): where a drawing's preview copy is kept — one png per
-    /// source file, named by [`crate::fx_svg::raster_file_name`].
     pub fn svg_raster_dir(&self) -> PathBuf {
         self.dir.join("cache/svg")
     }
 
-    /// Waveform envelopes, one file per lane.
     pub fn wave(&self, lane: &str) -> PathBuf {
         self.dir.join("cache/waves").join(format!("{lane}.wave"))
     }
 
-    /// Mono envelopes for edge placement.
     pub fn edges_dir(&self) -> PathBuf {
         self.dir.join("cache/edges")
     }
-
-    // --- cut, narrate -------------------------------------------------------
 
     pub fn cut_json(&self) -> PathBuf {
         self.dir.join("cut/cut.json")
@@ -289,7 +256,7 @@ impl Tree {
         self.narrate_dir().join("voice.txt")
     }
 
-    /// The Cut page's last zoom, in pixels a second.
+    /// In pixels a second.
     pub fn zoom_txt(&self) -> PathBuf {
         self.dir.join("cut").join("zoom.txt")
     }
@@ -306,8 +273,6 @@ impl Tree {
         self.narrate_dir().join("voice_ref_base.wav")
     }
 
-    /// The folder the reference's own working files live in, under `narrate/`: the levelled pieces and
-    /// the concat list that stitches them.
     pub fn reference_dir(&self) -> PathBuf {
         self.narrate_dir().join("reference")
     }
@@ -321,21 +286,17 @@ impl Tree {
         self.narrate_dir().join("tts").join(format!("{hex16}.wav"))
     }
 
-    /// Reference samples per voice.
     pub fn sample_wav(&self, voice: &str, hex12: &str) -> PathBuf {
         self.narrate_dir()
             .join("samples")
             .join(format!("{voice}_{hex12}.wav"))
     }
 
-    // --- produce ------------------------------------------------------------
-
     /// Per-clip encodes, burn cues, filled cards, baked animations, final.srt.
     pub fn clips_dir(&self) -> PathBuf {
         self.produce_dir().join("clips")
     }
 
-    /// Where every rendered output lives: `final.<container>`, `final.jpg`, `final.html`, the stamp.
     pub fn produce_dir(&self) -> PathBuf {
         self.dir.join("produce")
     }
@@ -348,7 +309,6 @@ impl Tree {
         self.produce_dir().join("final.stamp")
     }
 
-    /// `final.srt`, or `final.<code>.srt` for a translated subtitle.
     pub fn final_srt(&self, code: Option<&str>) -> PathBuf {
         self.produce_dir().join(match code {
             Some(code) => format!("final.{code}.srt"),
@@ -363,7 +323,6 @@ impl Tree {
         })
     }
 
-    /// `<project>-thumbnail.jpg`: the export's default name, beside the video the uploader is paired with.
     pub fn export_jpg(&self) -> PathBuf {
         let project = self.name().unwrap_or("naivepost");
         self.produce_dir()
@@ -378,7 +337,6 @@ impl Tree {
         self.produce_dir().join("final.html")
     }
 
-    /// The upload text and thumbnail state.
     fn publish_new_dir(&self) -> PathBuf {
         self.produce_dir().join("publish")
     }
@@ -387,8 +345,7 @@ impl Tree {
         self.dir.join("publish")
     }
 
-    /// Where this project's upload text lives: the new place once it exists, else
-    /// the legacy one.
+    /// The new place once it exists, else the legacy one.
     pub fn publish_dir(&self) -> PathBuf {
         let now = self.publish_new_dir();
         if now.exists() {
@@ -418,16 +375,12 @@ impl Tree {
         self.publish_dir().join("description.txt")
     }
 
-    // --- the record of runs -------------------------------------------------
-
-    /// Every request sent outside, timed; appended to, never rewritten.
+    /// Appended to, never rewritten.
     pub fn requests_tsv(&self) -> PathBuf {
         self.dir.join("requests.tsv")
     }
 
-    // --- creating and writing ----------------------------------------------
-
-    /// Write a project file at 0644.
+    /// At 0644.
     pub fn write_file(&self, rel: &Path, bytes: &[u8]) -> Result<(), String> {
         let path = self.dir.join(rel);
         if let Some(parent) = path.parent() {
@@ -439,14 +392,12 @@ impl Tree {
     }
 }
 
-/// SVG cards and other inserts, shared by every project under the root.
+/// Shared by every project under the root.
 pub fn assets_dir(root: &Path) -> PathBuf {
     root.join("assets")
 }
 
-/// The `assets/` every chooser for an insert or a ▨ Image opens on: the open project's (F2.12 S2, F3.5 S1). One
-/// answer for both, so the cards seeded for Insert are the ones ▨ Image offers (first rewrite: ▨ Image opened the
-/// `assets/` of the folder the app was launched from).
+/// The open project's `assets/`, for both Insert and ▨ Image (F2.12 S2, F3.5 S1).
 pub fn open_assets_dir() -> PathBuf {
     assets_dir(&crate::startup::open_dir())
 }
@@ -462,8 +413,7 @@ pub fn resolve(root: &Path, project: &Path, written: &str) -> PathBuf {
     }
 }
 
-/// The one path rule, write side: inside the project → `project:<slash-relative>`;
-/// under the application root → root-relative; else absolute.
+/// Write side: inside the project `project:<rel>`, under the application root root-relative, else absolute.
 pub fn write_path(root: &Path, project: &Path, path: &Path) -> String {
     if let Ok(rel) = path.strip_prefix(project) {
         format!("project:{}", slashes(rel))

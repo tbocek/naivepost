@@ -1,5 +1,4 @@
-//! F5.6 S6: the drawing server over HTTP. sd.cpp is asked about once per second (§F5.6) and the address is re-read per request (§02-services#1), so a settings edit lands on the next poll.
-//! [`submit`] queues `POST /sdcpp/v1/img_gen`, [`poll`] asks `GET /sdcpp/v1/jobs/{id}`, [`wait_until_done`] drives the cadence logging through [`crate::produce_upload::poll_line`], [`cancel`] makes ⏹ an abort (`POST /sdcpp/v1/jobs/{id}/cancel`).
+//! F5.6 S6: the drawing server over HTTP, asked about once per second (§F5.6), its address re-read per request.
 
 use std::time::{Duration, Instant};
 
@@ -29,7 +28,7 @@ fn endpoint() -> Result<services::Endpoint, String> {
     }))
 }
 
-/// One draw request, held to its server's one turn (§02 §1) and timed; sd.cpp is asked every second, so ungating would queue in the server (§4). The guard lasts until `call_dialed` returns; the wait goes into `wait_s` (§10).
+/// Held to its server's one turn (§02 §1): a once-a-second ask ungated would queue in the server (§4).
 #[allow(clippy::too_many_arguments)]
 fn dialed(
     tree: &Tree,
@@ -76,7 +75,6 @@ fn dialed(
     out
 }
 
-/// Queue one draw: `POST /sdcpp/v1/img_gen`. `Err` names the server and reason when nothing answered; `Ok` carries the job id. Address from [`endpoint`], re-read each time.
 pub fn submit(tree: &Tree, body: &serde_json::Value) -> Result<DrawnJob, String> {
     let endpoint = endpoint()?;
     submit_with(tree, &endpoint, body)
@@ -137,8 +135,7 @@ pub fn poll(tree: &Tree, job: &DrawnJob) -> Result<PollState, String> {
     Ok(state_of(&parsed))
 }
 
-/// Ask once per second until the job reports done; returns the last state (`png` is the picture) or `Err` when a poll failed or the run was stopped.
-/// A stop cancels the job first (§1 puts submit and poll on the run's cancel context), else sd.cpp keeps drawing a picture nobody wants.
+/// Until done (`png` is the picture); a stop cancels the job first, else sd.cpp keeps drawing a picture nobody wants.
 pub fn wait_until_done<FLog>(
     tree: &Tree,
     job: &DrawnJob,
@@ -149,8 +146,6 @@ where
     FLog: FnMut(&str),
 {
     let gap = poll_interval();
-    // A line only when what the server says changed: sd.cpp is asked every second, and a drawing that runs a minute
-    // said "drawing (running)" sixty times (first rewrite).
     let mut said: Option<String> = None;
     loop {
         if cancelled() {
@@ -178,7 +173,7 @@ where
     }
 }
 
-/// Give up on a job: `POST /sdcpp/v1/jobs/{id}/cancel`. Sent with an always-false cancel check on purpose: it exists BECAUSE the run stopped.
+/// Sent with an always-false cancel check on purpose: it exists because the run stopped.
 pub fn cancel(tree: &Tree, job: &DrawnJob) -> Result<(), String> {
     let endpoint = endpoint()?;
     let base = server_leg::base_row(Server::Image, "sd.cpp", "job", "", STEP, "cancel");
@@ -201,7 +196,6 @@ pub fn cancel(tree: &Tree, job: &DrawnJob) -> Result<(), String> {
     Ok(())
 }
 
-/// The job id out of one answer: `{"id": …}`, also `job_id`/`job` since a proxy has renamed it.
 pub fn job_id(parsed: &serde_json::Value) -> Option<String> {
     ["id", "job_id", "job"]
         .iter()
@@ -210,8 +204,7 @@ pub fn job_id(parsed: &serde_json::Value) -> Option<String> {
         .filter(|id| !id.is_empty())
 }
 
-/// One job answer as the walk needs it: status word, queue position, readiness, picture. `done` covers `done`, `completed`, `success`, or a job that already returned its image.
-/// The bytes ride in the REPLY as `result.images[0].b64_json`; `spec/02-services.md` §1 lists no picture URL.
+/// `done` covers `done`, `completed`, `success`, or a job that already returned its image.
 pub fn state_of(parsed: &serde_json::Value) -> PollState {
     let status = ["status", "state", "phase"]
         .iter()
@@ -249,7 +242,7 @@ pub fn state_of(parsed: &serde_json::Value) -> PollState {
     }
 }
 
-/// The drawn picture in a job answer: `result.images[0].b64_json` or bare `images[0].b64_json` (proxy). Base64 is read leniently, so wrapped blobs decode; an empty payload is "no picture".
+/// `result.images[0].b64_json` or bare `images[0].b64_json` (proxy), read leniently; empty is "no picture".
 pub fn picture_of(parsed: &serde_json::Value) -> Vec<u8> {
     let found = ["b64_json", "b64", "base64", "image", "data"]
         .iter()
@@ -283,7 +276,6 @@ fn first_image(parsed: &serde_json::Value) -> Option<&serde_json::Value> {
         .and_then(|list| list.as_array()?.first())
 }
 
-/// Standard-alphabet base64, inverse of [`crate::checks::base64`]: padding and non-alphabet bytes are ignored.
 fn decode_base64(text: &str) -> Vec<u8> {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut bits: u32 = 0;

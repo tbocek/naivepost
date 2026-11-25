@@ -7,7 +7,7 @@ use crate::ui::cut_preview_frame::{self as picture, Frame};
 use crate::ui::narrate_frame_wheel::picture_of;
 use crate::ui::narrate_page_state::{NarratePage, PAGE as NARRATE_PAGE};
 
-/// Install the painter on `narrate-picture`. Called from the page's `wire`, once.
+/// Called from the page's `wire`, once.
 pub fn install_draw(window: &adw::ApplicationWindow) {
     let Some(area) = picture_of(window) else {
         return;
@@ -17,8 +17,7 @@ pub fn install_draw(window: &adw::ApplicationWindow) {
     });
 }
 
-/// Ask `narrate-picture` to paint again: from `refresh`, and from the 100 ms tick so the frame the
-/// person sees walks with ▶ instead of freezing at the second the press made.
+/// From `refresh`, and from the 100 ms tick so the frame walks with ▶.
 pub fn repaint(window: &adw::ApplicationWindow) {
     show_frame(window);
     if let Some(area) = picture_of(window) {
@@ -26,23 +25,17 @@ pub fn repaint(window: &adw::ApplicationWindow) {
     }
 }
 
-/// What `narrate-video` holds. Two kinds, not one `Option` doing both: the first rewrite spelled "the built-in
-/// player's frames" and "no still found" the same way, so a page whose first look found no still never put the
-/// player's frames up when ▶ started it, and the preview stayed black while the cut played.
+/// Two kinds, not one `Option` doing both: "the player's frames" and "no still found" must not read alike.
 #[derive(Clone, PartialEq)]
 pub(crate) enum Shown {
-    /// The built-in player's own frames.
     Player,
-    /// The still Prepare extracted for this second.
     Still(std::path::PathBuf),
 }
 
-/// How soon a picture still coming from a worker is looked for again.
 const RECHECK_MS: u64 = 100;
 
-/// Put the right frame on `narrate-video`: the built-in player's own while it is the preview's picture, else the
-/// frame Prepare extracted for the recording the cut shows at the page's second (the scene's camera, at that second
-/// of its file). Nothing extracted there leaves the dark plate.
+/// The built-in player's own frames while it is the preview's picture, else the still Prepare extracted for the
+/// cut's recording at the page's second; nothing extracted leaves the dark plate.
 fn show_frame(window: &adw::ApplicationWindow) {
     let Some(video) = video_of(window) else {
         return;
@@ -60,15 +53,12 @@ fn show_frame(window: &adw::ApplicationWindow) {
         }
         return;
     }
-    // The folder listing and the decode are the Cut page's caches (`cut_picture_cache`): a worker lists and
-    // decodes, the picture already up stays up meanwhile, and a recheck shortly after picks the answer up
-    // (§03-shell §1, the window thread never waits).
+    // The Cut page's caches: a worker lists and decodes, the picture up stays up, a recheck picks the answer up.
     let Some(still) = still_at(crate::ui::narrate_page::read_state().session) else {
         recheck(window);
         return;
     };
-    // No frame for this second: the dark plate, and nothing held, so the next look (a landed listing, a tick, a
-    // seek) tries again rather than taking "none yet" for an answer.
+    // No frame for this second: nothing held, so the next look tries again.
     let Some(path) = still else {
         video.set_paintable(None::<&gtk::gdk::Paintable>);
         NARRATE_PAGE.with(|NarratePage { shown, .. }| *shown.borrow_mut() = None);
@@ -90,15 +80,13 @@ fn show_frame(window: &adw::ApplicationWindow) {
     NARRATE_PAGE.with(|NarratePage { shown, .. }| *shown.borrow_mut() = Some(wanted));
 }
 
-/// The preview again, for a worker's answer that landed (a frame folder listed, a still decoded): the page's
-/// own repaint, on the window the page lives in.
+/// For a worker's answer that landed: the page's own repaint, on the window the page lives in.
 pub fn repaint_landed() {
     if let Some(window) = crate::ui::window::built_window() {
         repaint(&window);
     }
 }
 
-/// Look again in a moment, once: what a worker was asked for will have landed or still be coming.
 fn recheck(window: &adw::ApplicationWindow) {
     if NARRATE_PAGE.with(|NarratePage { recheck: set, .. }| set.replace(true)) {
         return;
@@ -110,8 +98,7 @@ fn recheck(window: &adw::ApplicationWindow) {
     });
 }
 
-/// The extracted frame the cut shows at session second `at`: `Some(None)` when Prepare left none there, `None`
-/// while a worker is still listing the recording's frames.
+/// `Some(None)` when Prepare left no frame there, `None` while a worker still lists the recording's frames.
 fn still_at(at: f64) -> Option<Option<std::path::PathBuf>> {
     let Some(tree) = crate::ui::window::narrate_session_tree() else {
         return Some(None);
@@ -124,7 +111,6 @@ fn still_at(at: f64) -> Option<Option<std::path::PathBuf>> {
     Some(crate::ui::cut_tracks::frame_near(&paths, zero + local))
 }
 
-/// This window's `narrate-video`.
 fn video_of(window: &adw::ApplicationWindow) -> Option<gtk::Picture> {
     let content = window.content()?;
     crate::ui::window::find_widget_by_name(&content, "narrate-video")?
@@ -132,9 +118,7 @@ fn video_of(window: &adw::ApplicationWindow) -> Option<gtk::Picture> {
         .ok()
 }
 
-/// The frame for one paint: the page's published second, the page's own cut, and no held effect — the
-/// Narrate page edits words, not the picture (§A.3: "No effect editing here"). The fitted box comes
-/// from [`cut_preview_frame::fit_size_of`], which is the one place the agreed source shape is read.
+/// The page's second, its own cut, and no held effect (§A.3: "No effect editing here").
 fn frame_of(fit: (f64, f64)) -> Frame {
     let state = crate::ui::narrate_page::read_state();
     let cut = current_cut();
@@ -145,27 +129,24 @@ fn frame_of(fit: (f64, f64)) -> Frame {
         drawing_box: false,
         box_px: None,
         playing: state.playing,
-        // The camera stays UP here: no zoom is being armed on this page, so nothing needs the whole
-        // source showing behind a box.
+        // No zoom is armed on this page, so the camera stays up.
         camera_down: false,
         fit,
     }
 }
 
-/// The cut the frame shows: the session's `cut.json`, which is what the Narrate page is keyed to (the
-/// Cut page's in-progress review cut is not this page's business).
+/// The session's `cut.json`, not the Cut page's in-progress review cut.
 fn current_cut() -> crate::cut::Cut {
     crate::ui::window::narrate_session_tree()
         .map(|tree| crate::cut::load(&tree).unwrap_or_default())
         .unwrap_or_default()
 }
 
-/// Paint one frame with the shared painter: mask for what the camera hides, the stop's still, and the
-/// burned text/svg overlays — the same calls the Cut page's surface makes.
+/// The shared painter: mask, the stop's still, and the burned overlays, as the Cut page's surface paints.
 fn paint(cr: &cairo::Context, width: f64, height: f64) {
     let fit = picture::fit_size_of(width, height);
     let frame = frame_of(fit);
     let seen = picture::observe(&frame, None);
-    // Only what the cut lays over the footage: the footage itself is `narrate-video` under this surface.
+    // Only what the cut lays over the footage: the footage is `narrate-video` under this surface.
     picture::paint(cr, &frame, &seen);
 }

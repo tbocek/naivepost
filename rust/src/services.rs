@@ -9,36 +9,26 @@ use crate::settings::{self, Conf, Paths};
 
 pub const LLM_PORT: u16 = 8731;
 
-/// audio.cpp: speech to text, alignment, diarization, separation, text to speech.
 pub const AUDIO_PORT: u16 = 8765;
 
-/// sd.cpp (sd-server), which draws the thumbnail when one is drawn.
 pub const SD_PORT: u16 = 1234;
 
-/// The four audio model ids, compiled in: they are what an empty box means, and a server that
-/// has not been configured still answers to them.
+/// The compiled-in audio model ids: what an empty box means.
 pub const ASR_MODEL: &str = "qwen3-asr";
 pub const DIAR_MODEL: &str = "sortformer-diar";
 pub const TTS_MODEL: &str = "index-tts2";
 pub const SEP_MODEL: &str = "bs-roformer";
 
-/// The aligner this stack is built around. A *preference*, not a demand: the server's own list
-/// of models declared for `align` decides, and an empty box means no aligner is required at all
-/// — see [`pick_aligner`] and the note on [`Conf::align_model`].
+/// A preference, not a demand: the server's models declared for `align` decide ([`pick_aligner`]).
 pub const ALIGN_PREFERENCE: &str = "qwen3-aligner";
 
-/// The packages the shipped defaults install from, named in the hint §1 asks for. Only these
-/// exist: a hand-picked id's weights would be a guess, and so would a package name for `qwen3-asr`.
+/// The packages the shipped defaults install from (§1's hint); only these exist.
 pub const DIAR_PACKAGE: &str = "sortformer_diar_4spk_v1_q8_0";
 pub const SEP_PACKAGE: &str = "bs_roformer_q8_0";
 
-/// Housekeeping gets a timeout of its own (§1): unloading the models is not work, and twenty
-/// seconds says as much.
 pub const UNLOAD_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// The loopback default for each server. `http`, not `https`: this is the machine talking to
-/// itself, which is why [server_url] hands `https` to a bare host and these do not — a server
-/// named by host is out on the network.
+/// Loopback defaults: `http`, since this is the machine talking to itself.
 pub fn llm_default() -> String {
     format!("http://127.0.0.1:{LLM_PORT}")
 }
@@ -51,7 +41,6 @@ pub fn image_default() -> String {
     format!("http://127.0.0.1:{SD_PORT}")
 }
 
-/// One server: its URL and the key that goes with it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
     pub url: String,
@@ -59,8 +48,7 @@ pub struct Endpoint {
     pub key: String,
 }
 
-/// What one settings box says about a server, or `None` when it says nothing and the loopback
-/// default applies (§1: "An empty server box means the loopback default").
+/// `None` when the box is empty and the loopback default applies (§1).
 pub fn server_url(raw: &str) -> Option<String> {
     let url = raw.trim().trim_end_matches('/');
     if url.is_empty() {
@@ -73,16 +61,13 @@ pub fn server_url(raw: &str) -> Option<String> {
     })
 }
 
-/// The header a key becomes, or `None` when there is no key to send (§1: keys go as
-/// `Authorization: Bearer …` only when non-empty — an empty one would be a credential that says
-/// "none", which some servers read as a bad request).
+/// `None` when there is no key: an empty Bearer reads as a bad request to some servers (§1).
 pub fn authorization(key: &str) -> Option<String> {
     let key = key.trim();
     (!key.is_empty()).then(|| format!("Bearer {key}"))
 }
 
-/// Which of the four servers a request is aimed at. ffmpeg and ffprobe are the fourth row of
-/// §1's table and are not a server: [`ffprobe_for`] is their half.
+/// Which server a request is aimed at; ffmpeg and ffprobe are not a server ([`ffprobe_for`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Server {
     Llm,
@@ -90,9 +75,7 @@ pub enum Server {
     Image,
 }
 
-/// The writing model's server. No environment override — §1 says so outright ("the LLM server
-/// has no env override"), and it is the one endpoint a user can see and clear on the dialog, so
-/// a stale export in the launching shell must not silently outrank what the box says.
+/// No environment override (§1): a stale export must not outrank what the box says.
 pub fn llm_endpoint(conf: &Conf) -> Endpoint {
     Endpoint {
         url: server_url(&conf.server).unwrap_or_else(llm_default),
@@ -100,7 +83,7 @@ pub fn llm_endpoint(conf: &Conf) -> Endpoint {
     }
 }
 
-/// A server that refuses uploads at all (§03-shell#8-details-confirmed-against-the-code-verification-pass).
+/// A server that refuses uploads at all (§03-shell §8).
 pub fn upload_refused(status: u16, body: &str) -> Option<String> {
     if !matches!(status, 401 | 403 | 405) {
         return None;
@@ -115,9 +98,7 @@ pub fn upload_refused(status: u16, body: &str) -> Option<String> {
     Some(fix)
 }
 
-/// The first absolute path in a server's message. Paths are how audio.cpp explains a
-/// folder it was not given, and quoting one back is the only part of its sentence that
-/// survives translation into advice.
+/// The first absolute path in a server's message: the part of audio.cpp's sentence worth quoting back.
 fn named_path(body: &str) -> Option<&str> {
     body.split_whitespace()
         .map(|word| {
@@ -172,36 +153,22 @@ pub fn endpoint_for(
     }
 }
 
-/// One kind of request in §1's API column. The path and the timeout follow from the kind, which
-/// is what lets a test pin the table and a caller stay honest about what it is sending.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// `POST /v1/chat/completions` — every text and vision job, streaming, with tools.
     Chat,
-    /// `GET /v1/models` — the LLM's model list, and audio.cpp's catalog.
     ListModels,
-    /// `GET /health`.
     Health,
-    /// `POST /v1/ui/upload` — raw body with `X-Audiocpp-Filename`.
     Upload,
-    /// `POST /v1/tasks/run` with `{"model","request"}`.
     RunTask,
-    /// `POST /v1/audio/speech`.
     Speech,
-    /// `POST /v1/tasks/unload_all_models`.
     UnloadAll,
-    /// `GET /sdcpp/v1/capabilities`.
     Capabilities,
-    /// `POST /sdcpp/v1/img_gen` → a job id.
     SubmitImage,
-    /// `GET /sdcpp/v1/jobs/{id}`.
     PollImage,
-    /// `POST /sdcpp/v1/jobs/{id}/cancel`.
     CancelImage,
 }
 
 impl Kind {
-    /// The method this kind is sent with.
     pub fn method(self) -> &'static str {
         match self {
             Self::Chat
@@ -215,8 +182,7 @@ impl Kind {
         }
     }
 
-    /// The path this kind is sent to. `job` is the sd.cpp job id, which the two job kinds need
-    /// and every other kind ignores.
+    /// `job` is the sd.cpp job id the two job kinds need.
     pub fn path(self, job: Option<&str>) -> String {
         match self {
             Self::Chat => "/v1/chat/completions".into(),
@@ -228,8 +194,7 @@ impl Kind {
             Self::UnloadAll => "/v1/tasks/unload_all_models".into(),
             Self::Capabilities => "/sdcpp/v1/capabilities".into(),
             Self::SubmitImage => "/sdcpp/v1/img_gen".into(),
-            // A job kind with no id is a caller bug, and an empty id would ask for `/jobs/` —
-            // which answers 404 and reads like the job having gone away. Better to say so.
+            // No id is a caller bug; an empty id would ask for `/jobs/`, which reads like a vanished job.
             Self::PollImage => format!("/sdcpp/v1/jobs/{}", job.unwrap_or("<no job id>")),
             Self::CancelImage => {
                 format!("/sdcpp/v1/jobs/{}/cancel", job.unwrap_or("<no job id>"))
@@ -238,7 +203,7 @@ impl Kind {
     }
 }
 
-/// How long this kind may take, `None` meaning no client timeout at all.
+/// `None` means no client timeout at all.
 pub fn timeout_for(kind: Kind) -> Option<Duration> {
     match kind {
         Kind::UnloadAll => Some(UNLOAD_TIMEOUT),
@@ -246,31 +211,24 @@ pub fn timeout_for(kind: Kind) -> Option<Duration> {
     }
 }
 
-/// Whether this kind is sent on the run's cancel context, so ⏹ aborts it.
 pub fn rides_cancel_context(kind: Kind) -> bool {
-    // The parameter stays because the answer is a table the spec could change per kind; today
-    // every row says yes, and §1 asks that it stays that way.
+    // A per-kind table the spec could change; today every row says yes (§1).
     let _ = kind;
     true
 }
 
-/// The speech-to-text model to ask for: `AUDIOCPP_ASR_MODEL`, or the compiled-in id when the box
-/// is empty.
 pub fn asr_model(conf: &Conf) -> &str {
     pick(&conf.asr_model, ASR_MODEL)
 }
 
-/// The diarization model (`AUDIOCPP_DIAR_MODEL`).
 pub fn diar_model(conf: &Conf) -> &str {
     pick(&conf.diar_model, DIAR_MODEL)
 }
 
-/// The voice-cloning model (`AUDIOCPP_TTS_MODEL`).
 pub fn tts_model(conf: &Conf) -> &str {
     pick(&conf.tts_model, TTS_MODEL)
 }
 
-/// The separation model (`AUDIOCPP_SEP_MODEL`).
 pub fn sep_model(conf: &Conf) -> &str {
     pick(&conf.sep_model, SEP_MODEL)
 }
@@ -283,8 +241,7 @@ fn pick<'a>(value: &'a str, default: &'a str) -> &'a str {
     }
 }
 
-/// One model a server declares. `task` is what the server says it does — and what §1's aligner
-/// rule keys off, which is why it is kept rather than thrown away after parsing.
+/// One model a server declares; `task` is what §1's aligner rule keys off.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct AudioModel {
     pub id: String,
@@ -294,9 +251,7 @@ pub struct AudioModel {
     pub task: String,
 }
 
-/// The catalog `GET /v1/models` answers with. A body that does not parse is an empty list: a
-/// server speaking some other dialect is reported by the missing model's own message, which
-/// names what the server does serve — nothing here should fail before then.
+/// A body that does not parse is an empty list: the missing model's own message reports it later.
 pub fn parse_models(body: &str) -> Vec<AudioModel> {
     #[derive(Deserialize)]
     struct Catalog {
@@ -308,13 +263,11 @@ pub fn parse_models(body: &str) -> Vec<AudioModel> {
         .unwrap_or_default()
 }
 
-/// The aligner to try, by task rather than by id (§1).
 pub fn pick_aligner(configured: &str, models: &[AudioModel]) -> Option<String> {
     let declared = |id: &str| models.iter().any(|m| m.task == "align" && m.id == id);
     let wanted = configured.trim();
     if !wanted.is_empty() {
-        // A hand-picked id the server does not serve stays a miss: guessing another one would
-        // align through a model the user never chose.
+        // A hand-picked id the server does not serve stays a miss: no guessing another.
         return declared(wanted).then(|| wanted.to_string());
     }
     let mut ids: Vec<&str> = models
@@ -326,8 +279,7 @@ pub fn pick_aligner(configured: &str, models: &[AudioModel]) -> Option<String> {
     ids.first().map(|id| id.to_string())
 }
 
-/// The package a shipped default's weights install from, `None` for any other id — the hint is
-/// only honest when the id is the one this build ships with.
+/// `None` for any id this build does not ship with.
 pub fn install_package(id: &str) -> Option<&'static str> {
     match id {
         DIAR_MODEL => Some(DIAR_PACKAGE),
@@ -336,7 +288,6 @@ pub fn install_package(id: &str) -> Option<&'static str> {
     }
 }
 
-/// What to say when a server does not have the model a step needs.
 #[derive(Debug, Clone, Copy)]
 pub struct Need<'a> {
     pub task: &'a str,
@@ -354,8 +305,7 @@ pub fn missing_model(
         step,
     } = needed;
     if let Some(model) = models.iter().find(|m| m.id == wanted_id) {
-        // Present, declared for something else — the usual cause is a catalog entry copied from
-        // another model with its task left as it was.
+        // Present but declared for another task: usually a catalog entry copied with its task unchanged.
         return format!(
             "{wanted_id:?} on {url} is declared task {:?}, but {step} needs {wanted_task:?} there",
             model.task
@@ -389,8 +339,7 @@ pub fn ffprobe_for(configured_ffmpeg: &str, on_path: &str) -> String {
                 .display()
                 .to_string()
         }
-        // A configured path that is not an ffmpeg binary gets its own directory and the plain
-        // name: better to look for ffprobe beside what the user pointed at than to fail.
+        // Not an ffmpeg binary: look for ffprobe in its directory.
         _ => Path::new(ffmpeg)
             .parent()
             .unwrap_or(Path::new(""))

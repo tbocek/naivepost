@@ -1,5 +1,4 @@
-//! The `05-words` screen's one network-free press: §F2.14 S2a, the WORDS mode — no model asked, so the
-//! whole job is reading a session and landing what the words say.
+//! The `05-words` screen's one network-free press: §F2.14 S2a, the words mode.
 
 use crate::layout::Tree;
 use crate::project::Project;
@@ -7,26 +6,18 @@ use crate::requests::{AlignedDoc, Word, WordsDoc};
 use crate::textfmt::Retake;
 use crate::wave::Wave;
 
-/// Peaks per second of the envelope staged here. Whole hertz because `wave::encode` stores it as a u16.
+/// Whole hertz: `wave::encode` stores it as a u16.
 const HZ: f64 = 5.0;
-/// A quiet byte: `degraded::dbfs(0)` is minus infinity, under `cut_wave_edges::SILENCE_THRESHOLD_DB`.
+/// `degraded::dbfs(0)` is minus infinity, under `SILENCE_THRESHOLD_DB`.
 const QUIET: u8 = 0;
-/// A byte that is sound by a wide margin, so rounding cannot make it quiet.
 const LOUD: u8 = 200;
-/// Where the second scene starts on the session clock, and on the tape: no hand shift and no offset, so
-/// `runs_of` moves its words by exactly `seg.s` (`timeline::session_at(local, seg.s, 0, 0)`).
+/// No hand shift and no offset, so `runs_of` moves its words by exactly `seg.s`.
 pub const SCENE_GAP_START: f64 = 6.0;
 pub const GAP_SECONDS: f64 = 1.0;
-/// The last word of the first scene, in that tape's seconds; the scene stops at `SCENE_GAP_START - GAP_SECONDS`.
 pub const FIRST_LAST: f64 = 4.5;
-/// The first word of the second scene, in that tape's seconds: 1.2 s after the first trimmed run ends
-/// (`FIRST_LAST + suggest::TRIM_REACH_SECONDS`), i.e. inside the seam the walk closes.
 pub const SECOND_FIRST_LOCAL: f64 = 0.1;
-/// The last word of the second scene, in that tape's seconds.
 pub const SECOND_LAST_LOCAL: f64 = 3.0;
-/// Seconds of the lane the envelope covers, matching the second scene's end.
 pub const LANE_SECONDS: f64 = 30.0;
-/// The recording's name on disk and the lane key its wave cache is filed under.
 const RECORDING: &str = "lecture.mkv";
 const LANE: &str = "lecture";
 
@@ -39,15 +30,12 @@ pub fn stage() -> Option<Tree> {
     Tree::new(&dir).ok()
 }
 
-/// Write everything the words door reads into `tree` and return the project whose footage row names the
-/// recording — `silences_of` reads the envelope only for a source the project lists.
+/// `silences_of` reads the envelope only for a source the project lists.
 pub fn stage_session(tree: &Tree) -> Option<Project> {
     write_words_files(tree).ok()?;
     write_marks(tree).ok()?;
     write_envelope(tree).ok()?;
-    // The page opens on THIS cut: `snapshot::run` seeds every Cut-page shot from the project folder's
-    // `cut/cut.json`, so the two-scene base has to be on disk before the window is built or the words arm
-    // finds one run covering the lane and there is no hole for the walk-back to close.
+    // On disk before the window is built: every Cut-page shot seeds from the project's `cut/cut.json`.
     crate::cut::save(&base_cut(), tree).ok()?;
     let mut project = Project::default();
     project.sources = vec![crate::project::Source {
@@ -60,7 +48,6 @@ pub fn stage_session(tree: &Tree) -> Option<Project> {
     Some(project)
 }
 
-/// Press ▶ in the WORDS mode through the window's own door and answer the sentence the status row shows.
 pub fn press_through_page(window: &adw::ApplicationWindow) -> String {
     let said = crate::cut_suggest_words_run::press_words(window);
     crate::ui::window::set_status_line(window, &said);
@@ -118,8 +105,7 @@ fn write_words_files(tree: &Tree) -> Result<(), String> {
     crate::requests::write_aligned(tree, "cam0", &AlignedDoc { words })
 }
 
-/// One retake mark, outside both trimmed spans, so the walk-back has a materialisation (§1's fourth row demands
-/// one) without cutting the closed hole back open.
+/// One retake mark outside both trimmed spans: §1's fourth row needs one, without reopening the hole.
 fn write_marks(tree: &Tree) -> Result<(), String> {
     crate::textfmt::write_retakes(
         &[Retake {
@@ -134,7 +120,6 @@ fn write_marks(tree: &Tree) -> Result<(), String> {
     )
 }
 
-/// The lane's envelope through `wave::write`, stamped against the recording it describes: talk, silence, talk.
 fn write_envelope(tree: &Tree) -> Result<(), String> {
     std::fs::create_dir_all(tree.sources_dir()).map_err(|err| err.to_string())?;
     let path = tree.sources_dir().join(RECORDING);

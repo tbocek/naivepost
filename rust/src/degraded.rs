@@ -2,20 +2,17 @@
 
 pub use crate::tools::cutpass::SNAP_TOLERANCE_SECONDS;
 
-/// A run of samples at or under this is silence. P.machine.silenceThresholdDB
+/// `P.machine.silenceThresholdDB`: a run at or under it is silence.
 pub const SILENCE_THRESHOLD_DB: f64 = -35.0;
 
-/// Shorter than this and it is a gap between words, not somewhere to cut. P.machine.silenceMinSeconds
+/// `P.machine.silenceMinSeconds`: shorter is a gap between words.
 pub const SILENCE_MIN_SECONDS: f64 = 0.4;
 
-/// `finish_reason` for a reply that ran into the token ceiling and was cut off mid-answer.
 pub const FINISH_LENGTH: &str = "length";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CutSource {
-    /// Word timings: an edge can land between two words of one breath.
     Words,
-    /// Waveform only: clean wherever a silence offers itself, and nowhere else.
     Waveform,
 }
 
@@ -59,7 +56,6 @@ pub fn silence_spans(
     spans
 }
 
-/// Close one run of quiet samples into a span, dropping it when it is too short to cut in.
 fn push_run(spans: &mut Vec<(f64, f64)>, from: usize, to: usize, hz: f64, min_seconds: f64) {
     let (start, end) = (from as f64 / hz, to as f64 / hz);
     if end - start >= min_seconds {
@@ -73,8 +69,7 @@ pub fn cut_points(wanted: &[f64], silences: &[(f64, f64)], tolerance: f64) -> Ve
         .map(|edge| {
             silences
                 .iter()
-                // The distance to a silence an edge is already inside is zero, so it wins over any
-                // nearby one and the edge keeps the second it asked for.
+                // An edge already inside a silence is at distance zero, so it keeps the second it asked for.
                 .map(|(from, to)| {
                     let distance = if edge >= from && edge <= to {
                         0.0
@@ -98,16 +93,13 @@ pub fn tools_refused(error: &str) -> bool {
     if crate::llm_retry::transport_death(&lower) {
         return false;
     }
-    // A server that broke (a 5xx) is no refusal, whatever its message says about tools; a 501 is one, the server
-    // saying it does not do that (first rewrite: any error mentioning a tool, a 500 too, was remembered as a refusal
-    // for the session and the tools were never offered again).
+    // A 5xx is a broken server, not a refusal, whatever it says about tools; a 501 is the server saying it does not.
     if answered_status(&lower).is_some_and(|status| (500..600).contains(&status) && status != 501) {
         return false;
     }
     lower.contains("tool")
 }
 
-/// The HTTP status an error sentence quotes ("… answered 500: …"), if it quotes one.
 fn answered_status(lower: &str) -> Option<u16> {
     let at = lower.find("answered ")? + "answered ".len();
     lower.get(at..at + 3)?.parse().ok()
@@ -128,12 +120,10 @@ pub fn refused_reason(status: u16, body: &str) -> String {
     )
 }
 
-/// What a `tools` problem means for the call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolsFallback {
     RunAsOneJsonAnswer,
     FailCall,
-    /// Not a tools problem; keep going with tools.
     KeepTools,
 }
 

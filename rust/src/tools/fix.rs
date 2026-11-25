@@ -4,14 +4,12 @@ use serde_json::json;
 
 pub const FIX_CONTEXT_SECONDS: f64 = 5.0;
 
-/// One line of a block, as ASR wrote it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
-    /// The number the model is shown and sends back — its position in this block, 1-based.
+    /// Its 1-based position in this block, as the model is shown and sends back.
     pub n: u32,
     /// Not an argument of `fix_line`: a fix cannot move a line in time.
     pub start: f64,
-    /// Nor this.
     pub end: f64,
     /// Nor this: a fix cannot change who spoke.
     pub speaker: String,
@@ -20,16 +18,13 @@ pub struct Line {
 
 impl Line {}
 
-/// A block of lines offered to one fix pass, and the fixes named so far.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Block {
     lines: Vec<Line>,
-    /// The fixes that landed, keyed by line number. A line absent from here keeps its ASR text.
     fixed: Vec<(u32, String)>,
 }
 
 impl Block {
-    /// A block of ASR lines, numbered as given — the numbers are the ones the model will send back.
     pub fn new(lines: Vec<Line>) -> Block {
         Block {
             lines,
@@ -37,7 +32,7 @@ impl Block {
         }
     }
 
-    /// `fix_line(n, text)` — ok, or an error when `n` is not in this block or the text has a tab.
+    /// An error when `n` is not in this block or the text has a tab.
     pub fn fix_line(&mut self, n: u32, text: &str) -> String {
         if !self.lines.iter().any(|line| line.n == n) {
             let (first, last) = match (self.lines.first(), self.lines.last()) {
@@ -62,7 +57,6 @@ impl Block {
         crate::tools::ok(&json!({"line": n, "text": text}))
     }
 
-    /// The fixes named so far.
     pub fn fixes(&self) -> &[(u32, String)] {
         &self.fixed
     }

@@ -10,9 +10,8 @@ use crate::ui::window::log_line;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 use crate::{layout, play_back, timeline, ui};
 
-/// The label the toolbar ships (§1's transport table): ▶ while nothing of ours runs.
 pub const PLAY_LABEL: &str = crate::cut_screen::PLAY_GLYPH_RECORDING;
-/// Inventory §D's three-▶ rule: "each wears ⏸ only while its thing runs".
+/// Inventory §D: "each wears ⏸ only while its thing runs".
 pub const PAUSE_LABEL: &str = "\u{23f8}";
 
 pub fn runs_now() -> Vec<(f64, f64)> {
@@ -23,8 +22,6 @@ fn source_file(base: &str) -> Option<String> {
     recording_file(base).map(|path| path.to_string_lossy().into_owned())
 }
 
-/// The file on disk a recording (by its base, the file's stem) is played and pictured from: the
-/// open project's source of that name, resolved by §2's one path rule.
 pub(crate) fn recording_file(base: &str) -> Option<std::path::PathBuf> {
     let root = std::env::current_dir().unwrap_or_default();
     let written = WINDOW_PAGE.with(|WindowPage { session: slots, .. }| {
@@ -41,19 +38,16 @@ pub(crate) fn recording_file(base: &str) -> Option<std::path::PathBuf> {
     path.is_file().then_some(path)
 }
 
-/// How near the line must be to the player's own second to be the player's move rather than a
-/// person's: two ticks.
+/// Nearer than this (two ticks), the line's move is the player's rather than a person's.
 const SAME_SECOND_S: f64 = 0.25;
 
-/// F2.1 through the built-in player: the recording the picture shows at session second `at`, from
-/// that second of its file, playing or held on the frame, on the preview's own picture.
+/// F2.1 through the built-in player: the recording the picture shows at session second `at`, playing or held.
 pub fn play_in_preview(window: &adw::ApplicationWindow, at: f64, play: bool) -> bool {
     if !crate::play_built_in::available() {
         say_unavailable_once();
         return false;
     }
-    // F3.13 (2026-11-20): `local` is the second of the file the picture shows — on by the lead of a shift that moves
-    // the picture; the moved sound ([`apply_audio_shift`]) brings the camera's sound back onto the session clock.
+    // F3.13: `local` is on by the lead of a shift that moves the picture; [`apply_audio_shift`] brings the sound back.
     let Some((recording, local, lead)) = crate::ui::cut_picture::shown_source(at) else {
         log_line(&preview::playback_failure(
             "Cut",
@@ -68,15 +62,13 @@ pub fn play_in_preview(window: &adw::ApplicationWindow, at: f64, play: bool) -> 
         ));
         return false;
     };
-    // The file starts at `at - local` on the session clock; the wanted silence goes on its clock before it decodes.
     // Only ▶✂ silences past a stretch's end; ▶ plays everything, cuts and all.
     let cutting = crate::ui::preview_player().cut_only;
     let silence = WANTED_SILENCE
         .with(|cell| cell.get())
         .filter(|_| cutting)
         .map(|t| t - (at - local));
-    // F2.2 S5: the jump the spare was prerolled for — the pipelines swap, nothing reloads, and the picture never shows
-    // the next file's first frame on the way to the seeked one.
+    // F2.2 S5: the pipelines swap, nothing reloads, so the next file's first frame never shows on the way.
     if play && crate::play_built_in::swap_in(&file, local, silence) {
         apply_audio_shift(at);
         LEAD.with(|cell| cell.set(lead));
@@ -104,8 +96,6 @@ pub fn play_in_preview(window: &adw::ApplicationWindow, at: f64, play: bool) -> 
     }
 }
 
-/// What the log says, once per process, when GStreamer has no `playbin` or no GTK4 sink: no other player
-/// stands in for the built-in one (removed 2026-11-19: a named player program in a process of its own).
 pub const UNAVAILABLE: &str =
     "GStreamer has no playbin or no gtk4paintablesink, so the preview cannot play the footage";
 
@@ -119,17 +109,13 @@ fn say_unavailable_once() {
 }
 
 thread_local! {
-    /// The session second ▶✂ wants the sound silenced from: what the next cue installs before it decodes.
     static WANTED_SILENCE: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
-    /// A jump was crossed by swapping the spare in since the tick last asked ([`take_swapped`]).
     static SWAPPED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// F3.13 (2026-11-20): the lead the picture playing was cued at; where the lead changes the picture is cued again.
+    /// F3.13: where the lead changes, the picture is cued again.
     static LEAD: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 
-/// F2.2 S5 through the built-in player: preroll the spare at session second `at` — the recording the picture will
-/// show there, at that second of its file, silenced from the end of the kept stretch it starts. Answers whether a
-/// pipeline is (or already was) prerolling there.
+/// F2.2 S5: silenced from the end of the kept stretch it starts. Answers whether a pipeline is prerolling there.
 pub fn preroll_in_preview(at: f64) -> bool {
     let Some((recording, local, _)) = crate::ui::cut_picture::shown_source(at) else {
         log_line(&format!(
@@ -160,14 +146,12 @@ pub fn preroll_in_preview(at: f64) -> bool {
     }
 }
 
-/// Whether a swap crossed a join since this was last asked; the tick reads it once per step.
 pub fn take_swapped() -> bool {
     SWAPPED.with(|cell| cell.replace(false))
 }
 
-/// Silence the built-in player's sound from this session second on (F2.2 S5). It is what every later cue installs
-/// before the pipeline decodes ([`play_in_preview`]); `now` also applies it to the file playing, on its own clock — not
-/// at a jump, where the stretch being left must stay silenced until the seek has flushed it.
+/// F2.2 S5: what every later cue installs. `now` also applies it to the file playing — not at a jump, where the
+/// stretch being left must stay silenced until the seek has flushed it.
 pub fn silence_after(session: Option<f64>, now: bool) {
     WANTED_SILENCE.with(|cell| cell.set(session));
     if now {
@@ -183,9 +167,7 @@ pub fn follow_in_video(window: &adw::ApplicationWindow, at: f64) -> bool {
         return false;
     };
     let Some(file) = source_file(&recording.base) else {
-        // The player stops here and the preview falls back to still frames, with no sound: said once per
-        // recording, so a camera that goes quiet in the preview names why (10-interview 2026-11-19: a row
-        // whose name matched no file of the project played silent with nothing in the log).
+        // Said once per recording, so a camera that goes quiet in the preview names why.
         if crate::play_built_in::playing() {
             say_no_file(&recording.base);
         }
@@ -193,7 +175,6 @@ pub fn follow_in_video(window: &adw::ApplicationWindow, at: f64) -> bool {
     };
     let same = crate::play_built_in::file().as_deref() == Some(file.as_str());
     let there = video_second().is_some_and(|stands| (stands - at).abs() < SAME_SECOND_S);
-    // A shift that moves the picture starts or ends here: the same file, read at another second.
     let led =
         (crate::ui::cut_picture::picture_lead(at) - LEAD.with(|cell| cell.get())).abs() < 1e-6;
     if same && there && led {
@@ -203,9 +184,8 @@ pub fn follow_in_video(window: &adw::ApplicationWindow, at: f64) -> bool {
     play_in_preview(window, at, crate::play_built_in::playing())
 }
 
-/// F3.13: the audio shift covering session second `at` on the camera the preview shows there, handed to the built-in
-/// player's moved sound ([`crate::play_shift`]: a second, sound-only pipeline from picture − delay); 0 where none
-/// covers it. Asked at every cue, swap and follow tick, so the sound switches where a shift starts or ends.
+/// F3.13: the shift under `at` on the shown camera, for [`crate::play_shift`]'s moved sound; 0 where none covers it.
+/// Asked at every cue, swap and follow tick, so the sound switches where a shift starts or ends.
 pub fn apply_audio_shift(at: f64) -> f64 {
     let cut = crate::ui::window::newest_review_cut();
     let cam = crate::ui::preview_row() as i32;
@@ -214,7 +194,6 @@ pub fn apply_audio_shift(at: f64) -> f64 {
     delay
 }
 
-/// Where the built-in player stands, as a session second: what ▶'s line follows (F2.1 S4).
 pub fn video_second() -> Option<f64> {
     let (start, end) = CUT_PAGE.with(|CutPage { in_video: cell, .. }| cell.get())?;
     if crate::play_built_in::ended() {
@@ -223,8 +202,7 @@ pub fn video_second() -> Option<f64> {
     crate::play_built_in::position().map(|local| start + local)
 }
 
-/// [`video_second`] while the built-in player is actually playing in the preview, `None` otherwise:
-/// what every preview tick starts its line from, so the line cannot drift from the picture.
+/// What every preview tick starts its line from, so the line cannot drift from the picture.
 pub fn playing_second() -> Option<f64> {
     if crate::ui::cut_picture::video_shown() && crate::play_built_in::playing() {
         video_second()
@@ -243,9 +221,7 @@ pub fn after_press(window: &adw::ApplicationWindow, pressed: &Press) {
     };
     match pressed {
         Press::Playing { from } => {
-            // The footage plays only in the preview's own picture (the built-in player). Where GStreamer
-            // lacks it, the press says so once in the log and the transport is left alone: the line still
-            // moves and every other preview rule still holds, which is the "carry on elsewhere" half of §0.
+            // Without GStreamer's player: said once, transport left alone, the line still moves (§0).
             play_in_preview(window, *from, true);
         }
         Press::Paused => {
@@ -263,8 +239,6 @@ pub fn paint_transport(window: &adw::ApplicationWindow) {
     crate::ui::window_bench::repaint_run_bar(window);
 }
 
-/// The button's face follows the preview's state, never its own memory: ⏸ only while OUR preview
-/// runs.
 pub fn paint_button(window: &adw::ApplicationWindow) {
     let Some(button) = ui::play_recording_button(window) else {
         return;
@@ -287,9 +261,7 @@ pub fn paint_button(window: &adw::ApplicationWindow) {
     light_lit(window);
 }
 
-/// Show `text` on a transport button whose face swaps (▶ and ⏸): its label is sized for the largest
-/// of `all`, so the swap never resizes the button. ⏸ comes from another font than ▶ and stands a
-/// pixel taller, so every press grew or shrank the button by a pixel.
+/// Sized for the largest of `all`: ⏸ comes from another font and stands a pixel taller, so the swap would resize.
 pub fn set_steady_label(button: &gtk4::Button, text: &str, all: &[&str]) {
     button.set_label(text);
     let Some(label) = button
@@ -305,8 +277,7 @@ pub fn set_steady_label(button: &gtk4::Button, text: &str, all: &[&str]) {
     label.set_size_request(wide, high);
 }
 
-/// All three are restated from [`crate::tab_states::preview_lits`] whichever button was painted,
-/// because a press on one changes which of the others is lit.
+/// All three are restated whichever button was painted: a press on one changes which of the others is lit.
 pub fn light_lit(window: &adw::ApplicationWindow) {
     let player = ui::preview_player();
     let lits = crate::tab_states::preview_lits(&crate::cut_screen::Preview {
@@ -333,7 +304,6 @@ thread_local! {
     static SAID_NO_FILE: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The line [`follow_in_video`] logs for a row with no file behind it.
 pub fn no_file_line(base: &str) -> String {
     format!("!!! preview: {base} names no file of the project -- its scenes are shown as still frames, with no sound")
 }

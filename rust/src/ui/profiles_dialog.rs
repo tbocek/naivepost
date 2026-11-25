@@ -1,7 +1,5 @@
-//! §03-shell §5b / F0.14 S1, S2, S5: the Profiles window. Edit mode (the header's Profiles button): the profile
-//! dropdown (New first, always there), Load…, Save, Save as…, 🗑 and ⓘ (the template syntax), the template in a
-//! monospace box, and one line saying what the template declares or its first error. View mode (Prepare's View): the User Context as sent,
-//! read-only, with Edit template. The template's rules are [`crate::profile`]'s; this is only its window.
+//! §03-shell §5b / F0.14 S1, S2, S5: the Profiles window — edit mode (the template, its dropdown and file
+//! buttons) and view mode (the User Context as sent). The template's rules are [`crate::profile`]'s.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -16,7 +14,6 @@ thread_local! {
     static OPEN: RefCell<Option<gtk::Window>> = const { RefCell::new(None) };
 }
 
-/// The window, while it is open.
 pub fn open_window() -> Option<gtk::Window> {
     OPEN.with(|open| open.borrow().clone())
 }
@@ -46,7 +43,6 @@ fn window(parent: Option<&gtk::Window>, title: &str) -> gtk::Window {
         if let Some(state) = pending {
             let closing = window.clone();
             ask_discard(&state, move || {
-                // Discarded: what is shown is what is kept, so the close goes through.
                 if let Some(state) = EDITOR.with(|slot| slot.borrow().clone()) {
                     *state.shown.borrow_mut() = composed(&state);
                 }
@@ -71,12 +67,10 @@ fn window(parent: Option<&gtk::Window>, title: &str) -> gtk::Window {
     window
 }
 
-/// The dropdown's first row: a starter template, always there, never saved over or deleted, only kept with
-/// Save as….
+/// A starter template, always there, never saved over or deleted, only kept with Save as….
 pub const NEW: &str = "New";
 
-/// The template box's floor, in px: on a small window the Produce form below it took the whole height and the
-/// template (its fields, User Context and `## step` sections) was squeezed out of sight.
+/// So a small window's Produce form cannot squeeze the template out of sight.
 pub const TEMPLATE_MIN_PX: i32 = 240;
 
 struct Editor {
@@ -91,7 +85,6 @@ struct Editor {
     /// `## options`' one switch: the cut takes out the sound of the stutters the transcript fix wrote out.
     stutters: gtk::CheckButton,
     painting: std::cell::Cell<bool>,
-    /// What the window showed when the profile was opened or last saved: anything else in it is unsaved.
     shown: RefCell<String>,
 }
 
@@ -193,13 +186,11 @@ fn select(state: &Editor, name: Option<&str>) {
     *state.shown.borrow_mut() = composed(state);
 }
 
-/// Whether the window holds edits not yet saved: its template and rows differ from what was opened or last saved.
 fn unsaved(state: &Editor) -> bool {
     composed(state) != *state.shown.borrow()
 }
 
 thread_local! {
-    /// The newest "discard the changes?" question, so a test answers the very dialog a person would.
     static LAST_ASK: RefCell<Option<adw::MessageDialog>> = const { RefCell::new(None) };
 }
 
@@ -207,8 +198,7 @@ pub fn discard_question_for_test() -> Option<adw::MessageDialog> {
     LAST_ASK.with(|slot| slot.borrow().clone())
 }
 
-/// Ask before unsaved edits are dropped (another profile picked, the window closed); `then` runs on Discard only.
-/// Keep editing is the default and Esc's answer. First rewrite: the edits were dropped without a word.
+/// Before unsaved edits are dropped; `then` runs on Discard only, Keep editing is the default and Esc's answer.
 fn ask_discard(state: &Editor, then: impl Fn() + 'static) {
     let name = state
         .current
@@ -238,7 +228,6 @@ fn ask_discard(state: &Editor, then: impl Fn() + 'static) {
     question.present();
 }
 
-/// Point the picker at `name` without loading it, so the text being edited stays in the box.
 fn select_keeping_text(state: &Editor, name: Option<&str>) {
     let names = crate::settings::from_environment()
         .as_ref()
@@ -282,8 +271,7 @@ fn profile_named(path: &std::path::Path) -> Option<String> {
     (in_folder && path.extension().is_some_and(|ext| ext == "txt")).then_some(stem)
 }
 
-/// S2's Save as…, for the path the chooser answered: in the profiles folder it is a profile, named by the file
-/// (refused with the template's error); anywhere else the box is written there as it stands, to share it.
+/// S2's Save as…: in the profiles folder a profile named by the file; anywhere else the box written as is.
 pub fn save_as_to(path: &std::path::Path) -> String {
     let Some(state) = EDITOR.with(|editor| editor.borrow().clone()) else {
         return String::new();
@@ -306,8 +294,7 @@ pub fn save_as_to(path: &std::path::Path) -> String {
     said
 }
 
-/// S2's Load…, for the path the chooser answered: a profile in the profiles folder is selected; any other file
-/// is read into the box as New, kept only once Save as… names it.
+/// S2's Load…: a profile in the profiles folder is selected; any other file is read into the box as New.
 pub fn load_from(path: &std::path::Path) -> String {
     let Some(state) = EDITOR.with(|editor| editor.borrow().clone()) else {
         return String::new();
@@ -355,8 +342,7 @@ fn choose_file(
     if let Some(name) = saving {
         chooser.set_current_name(name);
     }
-    // The answer is one door, shared by the chooser's response and a test answering it (a desktop chooser
-    // cannot be clicked in a headless run): what a test drives is what a person's pick runs.
+    // One door for the chooser's response and a test (a desktop chooser cannot be clicked headless).
     let then: Rc<dyn Fn(&std::path::Path)> = Rc::new(then);
     LAST_CHOOSER.with(|last| *last.borrow_mut() = Some((title.to_string(), Rc::clone(&then))));
     CHOOSERS_RAISED.with(|raised| raised.set(raised.get() + 1));
@@ -376,7 +362,6 @@ fn answer(then: &Rc<dyn Fn(&std::path::Path)>, picked: Option<&std::path::Path>)
     }
 }
 
-/// A raised chooser's title and what its answer does.
 type Chooser = (String, Rc<dyn Fn(&std::path::Path)>);
 
 thread_local! {
@@ -384,20 +369,16 @@ thread_local! {
     static CHOOSERS_RAISED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Answer the last chooser raised as a person would (a pick, or `None` for Cancel), through the same door its
-/// response runs; returns the chooser's title.
 pub fn answer_chooser_for_test(picked: Option<&std::path::Path>) -> Option<String> {
     let (title, then) = LAST_CHOOSER.with(|last| last.borrow().clone())?;
     answer(&then, picked);
     Some(title)
 }
 
-/// How many choosers the Profiles window has raised.
 pub fn choosers_raised_for_test() -> usize {
     CHOOSERS_RAISED.with(std::cell::Cell::get)
 }
 
-/// S1: edit mode, on `name` when given, else on the open project's profile, else New.
 pub fn open_edit(parent: Option<&gtk::Window>, name: Option<&str>) -> gtk::Window {
     let window = window(parent, "Profiles");
     let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -556,7 +537,6 @@ pub fn open_edit(parent: Option<&gtk::Window>, name: Option<&str>) -> gtk::Windo
                 .and_then(|item| item.downcast::<gtk::StringObject>().ok())
                 .map(|item| item.string().to_string());
             if unsaved(&state) {
-                // Put the picker back on the profile being edited until the question is answered.
                 let held = state.current.borrow().clone();
                 glib::idle_add_local_once({
                     let state = Rc::clone(&state);
@@ -651,13 +631,11 @@ fn delete_current(state: &Editor) {
     };
     select(state, None);
     state.summary.set_text(&said);
-    // The profile was deleted on purpose: the open project lets go of its copy too, or the next paint
-    // would write it straight back (§5b "Carried in the project").
+    // The open project lets go of its copy too, or the next paint would write it back (§5b).
     crate::ui::profile_form::forget_template(&name);
     crate::ui::profile_form::refresh_all();
 }
 
-/// The open edit window's profile (`None` = New) and whether Save and 🗑 are live, for a test.
 pub fn edit_state_for_test() -> Option<(Option<String>, bool, bool)> {
     EDITOR.with(|editor| {
         editor.borrow().as_ref().map(|state| {
@@ -670,14 +648,12 @@ pub fn edit_state_for_test() -> Option<(Option<String>, bool, bool)> {
     })
 }
 
-/// 🗑's confirmed answer, for a test (the confirmation dialog is the hand's).
 pub fn delete_for_test() {
     if let Some(state) = EDITOR.with(|editor| editor.borrow().clone()) {
         delete_current(&state);
     }
 }
 
-/// S5: view mode, the User Context as sent for `name`, with Edit template.
 pub fn open_view(parent: Option<&gtk::Window>, name: &str, context: &str) -> gtk::Window {
     let window = window(parent, &format!("{name} \u{2014} the User Context as sent"));
     let column = gtk::Box::new(gtk::Orientation::Vertical, 6);

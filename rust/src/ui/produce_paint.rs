@@ -1,9 +1,5 @@
-//! §08-produce#1-screen, numbers **2** and **7**: the pictures of the Produce page, PAINTED.
-//!
-//! Every plate (`thumbnail-picture`, each `image-picture-N`) is a bare `gtk::DrawingArea` with the
-//! `.produce-plate` class, which only gives a background colour; this module installs the draw funcs.
-//! Rules come from [`crate::produce_screen::shows_crop_box`]; [`layout_marks`] is a pure function over
-//! fractions so a test pins it without a window.
+//! §08-produce#1-screen, numbers **2** and **7**: the draw funcs of the Produce page's plates (bare
+//! `gtk::DrawingArea`s with the `.produce-plate` class).
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -15,9 +11,7 @@ use crate::ui::produce_page_state::{ProducePage, PAGE};
 
 pub type PaintedBox = (f64, f64, f64, f64, String);
 
-/// One box per word mark, plus the title band, in plate pixels (§1 item 7, §A's marks). Pure so a test can
-/// pin the geometry without GTK. The title prints in `band`, the box the render prints it into, and only
-/// while it prints.
+/// One box per word mark, plus the title band while it prints, in plate pixels (§1 item 7, §A's marks).
 pub fn layout_marks(
     marks: &[TextMark],
     title: &str,
@@ -38,8 +32,7 @@ pub fn layout_marks(
     boxes
 }
 
-/// A box stored as centre and size fractions of the plate, in plate px, clamped inside the plate (a box
-/// hanging off the edge prints nothing).
+/// Clamped inside the plate: a box hanging off the edge prints nothing.
 fn place(cx: f64, cy: f64, wf: f64, hf: f64, w: f64, h: f64) -> (f64, f64, f64, f64) {
     let bw = (wf * w).max(1.0);
     let bh = (hf * h).max(1.0);
@@ -48,12 +41,7 @@ fn place(cx: f64, cy: f64, wf: f64, hf: f64, w: f64, h: f64) -> (f64, f64, f64, 
     (x, y, bw, bh)
 }
 
-/// Put one word box where its mark says, over the plate. A child of `thumbnail-word-boxes` (the `Fixed`
-/// above `thumbnail-picture`), placed by the SAME fractions [`layout_marks`] strokes. Called from
-/// `draw_word_chips`; [`follow_plate`] moves them when the plate's size changes.
 pub fn place_overlay_box(box_on_picture: gtk::Box, mark: &TextMark) {
-    // The page's own root is the only tree that holds BOTH the plate and the word-box holder;
-    // `page_image_box_for_test` answers a box inside it, too small to see either name.
     let Some(root) = crate::ui::produce_page::page_root() else {
         return;
     };
@@ -70,8 +58,7 @@ pub fn place_overlay_box(box_on_picture: gtk::Box, mark: &TextMark) {
     holder.put(&box_on_picture, x, y);
 }
 
-/// Where a mark's box goes on the plate as it is now, in plate px. §A's box is a fraction OF THE PICTURE, so
-/// the plate's own size is used, falling back to its requested size until allocated ([`follow_plate`] corrects it).
+/// §A's box is a fraction of the picture; the plate's requested size stands in until allocated.
 fn box_px(mark: &TextMark) -> (f64, f64, i32, i32) {
     let (wide, high) = plate_px();
     let (px, py, pw, ph) = picture_on_plate(wide, high);
@@ -88,10 +75,8 @@ fn box_px(mark: &TextMark) -> (f64, f64, i32, i32) {
     (px + x, py + y, w.max(28.0) as i32, h.max(28.0) as i32)
 }
 
-/// Keep the word boxes on their marks when the plate changes size: the plate has its real size only after
-/// GTK lays the column out. A move during the plate's own allocation would resize inside a resize, so it
-/// runs once that allocation is done and is owed until then (`ui::settle`), keeping a snapshot from
-/// taking its picture between the two.
+/// The plate has its real size only after GTK lays the column out. A move during that allocation would resize
+/// inside a resize, so it runs once it is done and is owed until then (`ui::settle`).
 pub fn follow_plate(plate: &gtk::DrawingArea) {
     plate.connect_resize(|plate, _, _| {
         let owed = crate::ui::settle::owe("the thumbnail's word boxes on their marks", plate);
@@ -118,7 +103,6 @@ pub fn follow_plate(plate: &gtk::DrawingArea) {
     });
 }
 
-/// Walk down from `node` for the widget named `name`; this needs three different roots in one call.
 fn find_named(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     if node.widget_name() == name {
         return Some(node.clone());
@@ -138,7 +122,6 @@ fn word_box_holder() -> Option<gtk::Fixed> {
     find_named(&root, "thumbnail-word-boxes").map(|holder| holder_fixed(&holder))
 }
 
-/// Take every word box off the plate, before `draw_word_chips` puts the current ones back.
 pub fn clear_overlay_boxes() {
     if let Some(holder) = word_box_holder() {
         while let Some(child) = holder.first_child() {
@@ -154,7 +137,6 @@ fn holder_fixed(holder: &gtk::Widget) -> gtk::Fixed {
         .expect("the word-box holder is a Fixed")
 }
 
-/// The overlay the word boxes float in; `build_left_column` already made it, so this only finds it again.
 fn overlay_over_plate(plate: &gtk::Widget) -> gtk::Overlay {
     if let Some(existing) = plate
         .parent()
@@ -162,14 +144,11 @@ fn overlay_over_plate(plate: &gtk::Widget) -> gtk::Overlay {
     {
         return existing;
     }
-    // No overlay means the page was built without one, a build bug: the dashed box would land under the picture.
     panic!("the thumbnail plate is not inside its overlay - build_left_column must wrap it")
 }
 
-/// The plate's current px size, or the size it asked for before GTK laid it out.
 fn plate_px() -> (f64, f64) {
-    // Found from the page's root by name: `widget_in_root` answers only `gtk::Box`es, and the plate is a
-    // `DrawingArea`, so going through it always fell back to 320×180.
+    // By name from the page's root: `widget_in_root` answers only `gtk::Box`es, and the plate is a `DrawingArea`.
     let plate = crate::ui::produce_page::page_root()
         .and_then(|root| find_named(&root, "thumbnail-picture"));
     match plate {
@@ -180,12 +159,10 @@ fn plate_px() -> (f64, f64) {
     }
 }
 
-/// What `build_left_column` asks the plate for; the fallback until it has an allocation.
 const PLATE_W: f64 = 320.0;
 const PLATE_H: f64 = 180.0;
 
-/// Install the painter on the thumbnail and on every slot picture. Called again from `refresh`, because
-/// `draw_slots` rebuilds the slot widgets and a new `DrawingArea` carries no draw func.
+/// Called again from `refresh`: `draw_slots` rebuilds the slot widgets, and a new `DrawingArea` has no draw func.
 pub fn install(window: &adw::ApplicationWindow) {
     if let Some(area) = plate(window, "thumbnail-picture") {
         area.set_draw_func(move |area, cr, width, height| {
@@ -193,7 +170,6 @@ pub fn install(window: &adw::ApplicationWindow) {
         });
         area.queue_draw();
     }
-    // Slots are numbered 0..frames.len(); anything past the row is not found and costs nothing.
     for index in 0..crate::produce_screen::MAX_IMAGES {
         let name = format!("image-picture-{index}");
         let Some(area) = plate(window, &name) else {
@@ -212,7 +188,6 @@ fn plate(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::DrawingArea
         .ok()
 }
 
-/// The plate's own ground: a dark grey gradient, so a plate reads as a picture surface rather than a hole.
 fn ground(cr: &cairo::Context, w: f64, h: f64) {
     cr.set_source_rgb(0.16, 0.16, 0.18);
     cr.rectangle(0.0, 0.0, w, h);
@@ -222,7 +197,6 @@ fn ground(cr: &cairo::Context, w: f64, h: f64) {
     let _ = cr.fill();
 }
 
-/// A checkerboard for a slot whose file is not on disk; louder than black, which reads as "drew nothing".
 fn missing(cr: &cairo::Context, w: f64, h: f64) {
     let cell = (w / 8.0).max(6.0);
     let mut row = 0.0;
@@ -240,17 +214,13 @@ fn missing(cr: &cairo::Context, w: f64, h: f64) {
     }
 }
 
-/// What a plate's picture is when it is painted.
 enum Photo {
     Painted((f64, f64, f64, f64)),
-    /// Being decoded on a worker: the plate shows its ground until the picture lands.
     Coming,
-    /// No file, or a file that is not a picture: the missing marker.
     Missing,
 }
 
-/// Draw the frame's own picture into the plate, aspect-preserved (the difference in shape is what the crop
-/// box shows). Painted from [`decoded`]'s cache: a draw func never decodes (§03-shell §1).
+/// Aspect-preserved (the crop box shows the difference in shape), from [`decoded`]'s cache (§03-shell §1).
 fn photo_rect(
     area: &gtk::DrawingArea,
     cr: &cairo::Context,
@@ -283,13 +253,10 @@ fn photo_rect(
     }
 }
 
-/// The longest side a decoded plate picture is kept at: a full-size frame would be 8 MB of pixels per slot.
 const KEPT_SIDE: i32 = 1280;
 
-/// A file as the cache knows it: size and change time, so a rewritten file is decoded again.
 pub(crate) type Stamp = (u64, Option<std::time::SystemTime>);
 
-/// What [`decoded`] answers.
 enum Decoded {
     Ready(cairo::ImageSurface, i32, i32),
     Coming,
@@ -298,11 +265,9 @@ enum Decoded {
 
 pub(crate) type Held = Option<(cairo::ImageSurface, i32, i32)>;
 
-/// The session's frames as `(session second, path)`, shared by the slots of one paint.
 pub(crate) type SessionFrames = std::rc::Rc<Vec<(f64, std::path::PathBuf)>>;
 
-/// The picture at `path`, if a worker has decoded this version; otherwise ask for it once and answer
-/// [`Decoded::Coming`]. Reading the file's size and time is the only disk work a paint does.
+/// Decoded by a worker, else asked for once ([`Decoded::Coming`]); the file's stamp is a paint's only disk work.
 fn decoded(area: &gtk::DrawingArea, path: &std::path::Path) -> Decoded {
     let Ok(meta) = std::fs::metadata(path) else {
         return Decoded::Missing;
@@ -327,7 +292,7 @@ fn decoded(area: &gtk::DrawingArea, path: &std::path::Path) -> Decoded {
         true
     });
     if asked_now {
-        // Owed until it lands, so a snapshot of the page waits for the picture rather than shooting the ground.
+        // Owed until it lands, so a snapshot waits for the picture rather than shooting the ground.
         let owed = crate::ui::settle::owe("a Produce plate's picture", area);
         let file = path.to_path_buf();
         crate::ui::background::run(
@@ -356,7 +321,6 @@ fn decoded(area: &gtk::DrawingArea, path: &std::path::Path) -> Decoded {
     Decoded::Coming
 }
 
-/// Ask every plate on the page to paint again: a picture landed.
 fn redraw_plates() {
     let Some(window) = crate::ui::produce_page::held_window() else {
         return;
@@ -371,7 +335,6 @@ fn redraw_plates() {
     }
 }
 
-/// For a test: whether this plate picture has been decoded and is held (a paint never decodes).
 pub fn picture_held_for_test(path: &std::path::Path) -> bool {
     PAGE.with(|ProducePage { pictures, .. }| {
         pictures
@@ -381,8 +344,6 @@ pub fn picture_held_for_test(path: &std::path::Path) -> bool {
     })
 }
 
-/// For a test: paint slot `index`'s picture onto a surface of its own as the slot's draw func does, and
-/// answer whether the picture itself was painted. The first paint answers `false`: it only asks for the decode.
 pub fn paint_slot_for_test(window: &adw::ApplicationWindow, index: usize) -> bool {
     let Some(area) = plate(window, &format!("image-picture-{index}")) else {
         return false;
@@ -401,10 +362,8 @@ pub fn paint_slot_for_test(window: &adw::ApplicationWindow, index: usize) -> boo
     )
 }
 
-/// Cairo's surface over pixels [`pixels`] spelled.
 fn surface_of(bytes: &[u8], wide: i32, high: i32) -> Option<cairo::ImageSurface> {
-    // Hand cairo a COPY: `ImageSurface::data()` of a `create_for_data` surface came back EMPTY in this repo's
-    // cairo version, so such an image painted nothing while still reporting a good status.
+    // A copy: `create_for_data`'s `data()` came back empty in this cairo version and painted nothing.
     let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, wide, high).ok()?;
     {
         let mut target = surface.data().ok()?;
@@ -417,8 +376,6 @@ fn surface_of(bytes: &[u8], wide: i32, high: i32) -> Option<cairo::ImageSurface>
     Some(surface)
 }
 
-/// The violet dashed box §A draws for a word mark, with its words printed by the render's own rule
-/// ([`crate::produce_runs::reprint`]) scaled to `picture_w` px, so the editor shows the lines the thumbnail will carry.
 fn draw_words(cr: &cairo::Context, boxes: &[PaintedBox]) {
     for (x, y, bw, bh, text) in boxes {
         cr.set_line_width(2.0);
@@ -434,7 +391,6 @@ fn draw_words(cr: &cairo::Context, boxes: &[PaintedBox]) {
     }
 }
 
-/// The box the title prints in: the record's own when it has one, else the default, as the render reads it.
 pub fn title_band() -> TitleBox {
     // A title being dragged is painted where the pointer has it; then the page's own box; then the record's.
     if let Some((crate::ui::produce_words_press::Hold::Title, dragged)) =
@@ -452,7 +408,6 @@ pub fn title_band() -> TitleBox {
         .unwrap_or_default()
 }
 
-/// The marked texts as painted now: a box being dragged is painted where the pointer has it.
 fn texts_now(texts: &[crate::project::TextMark]) -> Vec<crate::project::TextMark> {
     let mut out = texts.to_vec();
     if let Some((crate::ui::produce_words_press::Hold::Mark(index), dragged)) =
@@ -468,21 +423,18 @@ fn texts_now(texts: &[crate::project::TextMark]) -> Vec<crate::project::TextMark
     out
 }
 
-/// The base slot's crop box: the video-shape rectangle the thumbnail keeps, drawn over the frame. Its centre
-/// is §10's `publish.crop` (fractions of the frame). `picture` is where the base landed on the slot; the crop
-/// is a part OF THE FRAME, so it is laid over the frame, not the slot's letterbox.
+/// The video-shape rectangle the thumbnail keeps, centred on §10's `publish.crop`, laid over the frame (not the
+/// slot's letterbox).
 fn draw_crop(cr: &cairo::Context, state: &ProduceState, picture: (f64, f64, f64, f64)) {
     if !produce_screen::shows_crop_box(state.base_shape, state.video_shape) {
         return;
     }
     let (left, top, w, h) = picture;
-    // Keep the video's aspect inside the frame; that kept rectangle IS the crop.
     let (vw, vh) = (state.video_shape.0 as f64, state.video_shape.1 as f64);
     let scale = (w / vw).min(h / vh);
     let bw = vw * scale;
     let bh = vh * scale;
-    // §A S8: the crop CENTRE in px is what the render wants, stored in §10 as fractions of the frame (the pair
-    // `produce_upload_media::request_images` hands ffmpeg). Read from the record, not guessed.
+    // §A S8: the crop centre is read from the record (§10's fractions of the frame), not guessed.
     let tree = crate::layout::Tree::new(session_dir()).ok();
     let crop = match tree.as_ref().map(crate::publish::load) {
         Some(Ok(record)) => (record.crop.x, record.crop.y),
@@ -503,17 +455,14 @@ fn draw_crop(cr: &cairo::Context, state: &ProduceState, picture: (f64, f64, f64,
     let _ = cr.stroke();
 }
 
-/// A `wide`×`high` picture fitted inside a `w`×`h` plate, centred, never stretched: `(x, y, width, height)`.
 fn fit(wide: f64, high: f64, w: f64, h: f64) -> (f64, f64, f64, f64) {
     let scale = (w / wide.max(1.0)).min(h / high.max(1.0));
     let (pw, ph) = (wide * scale, high * scale);
     (((w - pw) / 2.0).max(0.0), ((h - ph) / 2.0).max(0.0), pw, ph)
 }
 
-/// The picture the thumbnail plate shows: the drawn `thumbnail-plain.png` with the marked words printed over
-/// it HERE (answered `true`), so a just-marked box shows its words before any ▶; else the printed
-/// `thumbnail.png` (a run stopped between the two writes leaves only it); else nothing. Never the image row's
-/// base: that is what the model EDITS, not what the upload gets.
+/// The drawn `thumbnail-plain.png` with the marks printed here (`true`), else the printed `thumbnail.png`, else
+/// nothing. Never the image row's base: that is what the model edits.
 fn thumbnail_shown() -> Option<(std::path::PathBuf, bool)> {
     let tree = crate::layout::Tree::new(session_dir()).ok()?;
     let plain = tree.thumbnail_plain_png();
@@ -524,9 +473,7 @@ fn thumbnail_shown() -> Option<(std::path::PathBuf, bool)> {
     printed.is_file().then_some((printed, false))
 }
 
-/// Where the shown thumbnail sits on a `w`×`h` plate: `(x, y, width, height)`. Word marks are fractions OF THE
-/// PICTURE (§A), so paint, dashed boxes and drag measure from this one rectangle; with nothing drawn it is the
-/// whole plate. Only the file's header is read, per call, so a redraw is seen at once.
+/// `(x, y, width, height)`: word marks are fractions of the picture (§A), so paint, boxes and drag measure from it.
 pub fn picture_on_plate(w: f64, h: f64) -> (f64, f64, f64, f64) {
     thumbnail_shown()
         .and_then(|(path, _)| gtk::gdk_pixbuf::Pixbuf::file_info(&path))
@@ -535,8 +482,6 @@ pub fn picture_on_plate(w: f64, h: f64) -> (f64, f64, f64, f64) {
         })
 }
 
-/// The thumbnail plate, painted on its own surface (as `snapshot_lane` does) for the `08-produce` staging step:
-/// photo (or the missing marker), then the crop, then the words on top.
 fn paint_thumbnail(area: &gtk::DrawingArea, cr: &cairo::Context, w: f64, h: f64) {
     let state = crate::ui::produce_page::read_state();
     ground(cr, w, h);
@@ -553,13 +498,11 @@ fn paint_thumbnail(area: &gtk::DrawingArea, cr: &cairo::Context, w: f64, h: f64)
             None
         }
     };
-    // No crop box here: the thumbnail is already the video's shape. A printed `thumbnail.png` already carries
-    // its words; printing them again would double them.
+    // No crop box: the thumbnail is already the video's shape. A printed `thumbnail.png` already has its words.
     let Some((x, y, pw, ph)) = rect.filter(|_| shown.as_ref().is_some_and(|(_, live)| *live))
     else {
         return;
     };
-    // Marks are fractions OF THE PICTURE (§A): laid out over the picture where it landed, printed as the render prints them.
     let _ = cr.save();
     cr.translate(x, y);
     draw_words(
@@ -576,7 +519,6 @@ fn paint_thumbnail(area: &gtk::DrawingArea, cr: &cairo::Context, w: f64, h: f64)
     let _ = cr.restore();
 }
 
-/// One image slot's plate. Only the base (**2**) can differ in shape from the video, so only it draws a crop box.
 fn paint_slot(area: &gtk::DrawingArea, cr: &cairo::Context, w: f64, h: f64, index: usize) {
     let state = crate::ui::produce_page::read_state();
     ground(cr, w, h);
@@ -599,7 +541,6 @@ fn paint_slot(area: &gtk::DrawingArea, cr: &cairo::Context, w: f64, h: f64, inde
     }
 }
 
-/// For a test: the picture slot `index`'s last draw by the window showed, if any.
 pub fn slot_shown_for_test(index: usize) -> Option<std::path::PathBuf> {
     PAGE.with(
         |ProducePage {
@@ -608,10 +549,8 @@ pub fn slot_shown_for_test(index: usize) -> Option<std::path::PathBuf> {
     )
 }
 
-/// A stored row entry as the file it shows. A `frame:<seconds>` entry is the session's extracted frame nearest
-/// that second, through the request's rule ([`crate::produce_upload_media::entry_file`]); anything else is a
-/// `project:`-relative or absolute path against the session folder. No folder, no entry, or a frame list still
-/// being read answers a path that cannot exist, which the caller paints as "no picture".
+/// A `frame:<seconds>` entry is the extracted frame nearest that second
+/// ([`crate::produce_upload_media::entry_file`]); otherwise a path. Unresolvable answers a path that cannot exist.
 fn frame_path(entry: Option<&String>) -> std::path::PathBuf {
     let Some(stored) = entry else {
         return std::path::PathBuf::new();
@@ -628,12 +567,9 @@ fn frame_path(entry: Option<&String>) -> std::path::PathBuf {
         .unwrap_or_default()
 }
 
-/// Every extracted frame of the session's footage as `(session second, path)`, off the Cut page's frame cache,
-/// listed on a worker (§03-shell §1). `None` means a listing is still coming; its landing repaints ([`repaint_plates`]).
 fn session_frames(tree: &crate::layout::Tree) -> Option<SessionFrames> {
     let stems = crate::ui::produce_press_wiring::frame_source_stems();
-    // A paint asks this once per slot: a look at each folder's stamp says whether the frames can have changed, where
-    // walking every recording's frames again took 65 ms a paint on a 24,000-frame lecture.
+    // Each folder's stamp says whether the frames can have changed: walking them all per paint took 65 ms.
     let stamps = crate::ui::cut_picture_cache::folder_stamps(tree, &stems);
     let cut = crate::ui::window_preview::newest_review_cut();
     let cameras_now = scene_cameras(&cut);
@@ -652,7 +588,6 @@ fn session_frames(tree: &crate::layout::Tree) -> Option<SessionFrames> {
     let zero = crate::clock::clock(&names).zero;
     let mut cameras: Vec<(String, Vec<(f64, std::path::PathBuf)>)> = Vec::new();
     let mut complete = true;
-    // Every folder is asked in this one pass: stopping at the first still coming listed them one per repaint.
     for stem in &stems {
         let Some(paths) = crate::ui::cut_picture_cache::frames_or_coming(tree, stem) else {
             complete = false;
@@ -673,7 +608,6 @@ fn session_frames(tree: &crate::layout::Tree) -> Option<SessionFrames> {
     if !complete {
         return None;
     }
-    // Inside a scene, the camera the cut shows there: the run's own rule, so the plate is the picture the run prints on.
     let frames = crate::produce_upload_media::shown_frames(&cut, &cameras);
     let frames: SessionFrames = std::rc::Rc::new(frames);
     PAGE.with(|ProducePage { session_frames, .. }| {
@@ -682,7 +616,6 @@ fn session_frames(tree: &crate::layout::Tree) -> Option<SessionFrames> {
     Some(frames)
 }
 
-/// Which camera each kept scene is shown from, and the rows pinned: what decides whose frame a second shows.
 fn scene_cameras(cut: &crate::cut::Cut) -> String {
     let mut key: String = cut
         .segs
@@ -696,14 +629,12 @@ fn scene_cameras(cut: &crate::cut::Cut) -> String {
     key
 }
 
-/// A frame listing landed: the page's plates paint again.
 pub fn repaint_plates() {
     if let Some(window) = crate::ui::produce_page::held_window() {
         install(&window);
     }
 }
 
-/// The session folder this page's pictures live in: the opened project, else the launch's working copy beside cwd.
 fn session_dir() -> std::path::PathBuf {
     open_project()
         .or_else(crate::startup::open_dir_if_set)
@@ -718,7 +649,6 @@ fn open_project() -> Option<std::path::PathBuf> {
     )
 }
 
-/// Say which project this page renders, from the snapshot staging step; a live window answers through `save_apply::open_dir`.
 pub fn note_open_project(dir: &std::path::Path) {
     PAGE.with(
         |ProducePage {

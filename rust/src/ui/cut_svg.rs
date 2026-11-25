@@ -33,7 +33,6 @@ pub fn press_svg_item(window: &adw::ApplicationWindow) -> String {
     }
 }
 
-/// How many drawing choosers have been raised. A test's look; the program never asks.
 pub fn svg_chooser_asks_for_test() -> usize {
     CUT_PAGE.with(|page| page.svg_chooser_asks.get())
 }
@@ -61,7 +60,7 @@ fn open_svg_chooser(
         .build();
     let _ = chooser.set_current_folder(Some(&gio::File::for_path(dir)));
     let filter = gtk::FileFilter::new();
-    // §A.5: a drawing or a raster picture (2026-11-19: ▨ Image; the prototype's filter took `.svg` alone).
+    // §A.5: a drawing or a raster picture.
     filter.set_name(Some(filter_name));
     // By suffix, so `LOGO.PNG` is offered as `logo.png` is.
     for ext in fx_svg::CHOOSE_PATTERNS {
@@ -96,18 +95,13 @@ pub fn svg_chosen(window: &adw::ApplicationWindow, file: Option<&str>) -> String
         fx_svg::Chose::Armed(name) => {
             set_svg_armed(true);
             set_svg_file(Some(name.clone()));
-            // THE CAMERA STAYS UP. `fx_svg::camera_layer_stays_up()` is true (§A.5: a drawing is a text with ink,
-            // measured against the OUTPUT frame), so NO svg path calls `set_camera_layer_down` — stepping the
-            // camera aside would move the ground the box is being drawn on. That call belongs to ⊕ Zoom alone.
+            // The camera stays up (§A.5: a drawing is measured against the OUTPUT frame); only ⊕ Zoom steps it aside.
             request_svg_raster(&name);
-            // A raster that came back from disk (the file was seen before) is ready the instant the ask returns, so
-            // a form already open gets its picture now rather than on the next redraw.
+            // A raster already on disk is ready as the ask returns, so an open form gets its picture now.
             paint_svg_raster(window, &name);
             if svg_form_open().is_some() && svg_form_owner(window) {
-                // Choose… from an open form: the new drawing goes into the box already drawn, at once.
                 show_svg_file(window, &name);
                 let said = land_svg_form(window);
-                // A chosen file arms, as it always has: the next box drawn on the picture is a new drawing.
                 set_svg_armed(true);
                 return said;
             }
@@ -134,7 +128,6 @@ pub fn request_svg_raster(path: &str) {
         None => crate::run_stages::FFMPEG.to_string(),
     };
     let dir = raster_dir();
-    // A raster already on disk (the file was seen before) is a stat away, so it is ready at once, no worker.
     if let Some(on_disk) = dir
         .as_ref()
         .map(|dir| dir.join(fx_svg::raster_file_name(path)))
@@ -155,14 +148,12 @@ pub fn request_svg_raster(path: &str) {
             move |made| {
                 settle_raster(&path, made);
                 if let Some(window) = crate::ui::window::built_window() {
-                    // Into the form only when the form shows THIS file: a copy landing for another record (an
-                    // Insert's picture, a loaded project's) painted itself over the open form's own picture.
+                    // Only when the form shows THIS file: a copy landing for another record must not paint over it.
                     if svg_form_open().is_some()
                         && svg_chosen_file().as_deref() == Some(path.as_str())
                     {
                         paint_svg_raster(&window, &path);
                     }
-                    // The preview paints the copy too: an overlay on the picture gets its ink as it lands.
                     crate::ui::cut_preview_frame::repaint(&window);
                 }
             }
@@ -170,7 +161,6 @@ pub fn request_svg_raster(path: &str) {
     );
 }
 
-/// The raster's answer into the per-file cache, said once.
 fn settle_raster(path: &str, made: Result<std::path::PathBuf, String>) {
     match made {
         Ok(file) => {
@@ -186,8 +176,7 @@ fn settle_raster(path: &str, made: Result<std::path::PathBuf, String>) {
             ));
         }
         Err(reason) => {
-            // §A.5: said ONCE per file, in the spec's own words, because a broken drawing is asked about on every
-            // frame the preview draws. A repeat gets `None` and stays quiet.
+            // §A.5: said ONCE per file, since a broken drawing is asked about on every preview frame.
             let line = CUT_PAGE.with(
                 |CutPage {
                      svg_rasters: cell, ..
@@ -204,8 +193,7 @@ pub fn raster_dir() -> Option<std::path::PathBuf> {
     crate::ui::window::narrate_session_tree().map(|tree| tree.svg_raster_dir())
 }
 
-/// F3.5 S5: where this drawing's preview copy is, `None` when there is none yet (or its making failed). Read-only,
-/// so the form's picture and the preview's painter can ask without taking on a raster job themselves.
+/// F3.5 S5: this drawing's preview copy; `None` when there is none yet or its making failed. Starts no job.
 pub fn raster_of(path: &str) -> Option<std::path::PathBuf> {
     CUT_PAGE.with(
         |CutPage {
@@ -214,8 +202,7 @@ pub fn raster_of(path: &str) -> Option<std::path::PathBuf> {
     )
 }
 
-/// Where this file's raster stands, asked without taking on the job (a note that asked `request` marked the file
-/// busy and started nothing, so its raster was never made).
+/// Asked without taking on the job.
 pub fn svg_raster_state(path: &str) -> fx_svg::Slot {
     CUT_PAGE.with(
         |CutPage {
@@ -231,7 +218,7 @@ pub fn svg_drag_ended_with_source(
     source: (f64, f64),
 ) -> String {
     let choice = fx_text::drag_choice(from, to);
-    // The file must already be chosen — the arm carries it, and the record's `src` is that same string.
+    // The arm carries the file; the record's `src` is that same string.
     let Some(file) = svg_chosen_file().filter(|f| !f.trim().is_empty()) else {
         log_line(fx_svg::NO_FILE);
         return fx_svg::NO_FILE.to_string();
@@ -241,8 +228,7 @@ pub fn svg_drag_ended_with_source(
     match fx_svg::place(choice, &file, line, sel, source) {
         Some(fx) => {
             show_svg_form(window, &fx);
-            // The box drawn with a file in hand IS the first answer: the drawing lands on the picture now, and the
-            // form's later answers rewrite it in place.
+            // The box drawn with a file in hand IS the first answer; later answers rewrite it in place.
             let _ = land_svg_form(window);
             format!(
                 "{} \u{2014} the drawing is on the picture; the form changes it as you type",
@@ -256,16 +242,14 @@ pub fn svg_drag_ended_with_source(
     }
 }
 
-/// The gesture's door: `from`/`to` are pointer positions on the preview panel, mapped onto the picture
-/// ([`crate::ui::cut_preview_frame::drag_on_picture`]) exactly as a zoom's or a caption's box is.
+/// `from`/`to` are preview-panel positions, mapped onto the picture as a zoom's or caption's box is.
 pub fn svg_drag_ended(window: &adw::ApplicationWindow, from: (f64, f64), to: (f64, f64)) -> String {
     let (from, to, picture) = crate::ui::cut_preview_frame::drag_on_picture(window, from, to);
     svg_drag_ended_with_source(window, from, to, picture)
 }
 
-/// F3.5 / F3.8 S3: a drawing's box moved or sized on the preview. With the drawing form open on that record the new
-/// box is the form's answer and lands through its door ([`land_svg_form`], the visit's one ↶, the form holding the
-/// box); with none, the gesture is a step of its own. A box that moved nowhere writes nothing.
+/// F3.5 / F3.8 S3: a drawing's box moved or sized. With its form open it lands as the form's answer; a box that
+/// moved nowhere writes nothing.
 pub(crate) fn write_svg_record(window: &adw::ApplicationWindow, index: usize, record: &cut::Fx) {
     let mut edited = crate::ui::window_preview::newest_review_cut();
     let Some(was) = edited.fx.get(index).cloned() else {
@@ -299,8 +283,7 @@ fn cut_svg_form_name() -> String {
     format!("svg-form-{}", Page::Cut.label())
 }
 
-/// Resolve THIS window's svg-form holder through its own content, so a closed window's surviving tree cannot
-/// answer for a live one.
+/// Through THIS window's content, so a closed window's surviving tree cannot answer for a live one.
 fn svg_form_box_raw(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
     let content = window.content()?;
     find_widget_by_name(&content, &cut_svg_form_name())?
@@ -308,26 +291,22 @@ fn svg_form_box_raw(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
         .ok()
 }
 
-/// Hide and empty the drawing form. Used by the disarm path too, so a form left open from an earlier press
-/// cannot sit on screen after the entry that opened it has been released.
+/// Also used by the disarm path, so a form cannot outlive the entry that opened it.
 pub(crate) fn close_svg_form(window: &adw::ApplicationWindow) {
     cut_form_live::end("svg");
     set_svg_form(None);
     if let Some(holder) = svg_form_box_raw(window) {
         holder.set_visible(false);
     }
-    // The form is gone, so the pinned heading goes with it and the readings come back (as the zoom's does).
     crate::ui::cut_form_frame::set_pinned(
         window,
         crate::ui::cut_form_frame::open_form_title().as_deref(),
     );
 }
 
-/// F3.5 S4: draw the form "Image at m:ss" — the five fields in [`fx_svg::FORM_FIELDS`]'s order, with Choose… and the
-/// note at the foot. Built into locals and appended LAST in one pass, as `show_text_form` does.
+/// F3.5 S4: "Image at m:ss" — the fields in [`fx_svg::FORM_FIELDS`]'s order, appended LAST in one pass.
 pub(crate) fn show_svg_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
-    // Hidden FIRST, before anything is touched: while invisible its children cannot read as "already parented
-    // here" to a later pass, and the clear below then removes exactly what this holder owns.
+    // Hidden FIRST, so the clear below removes exactly what this holder owns.
     let Some(holder) = svg_form_box_raw(window) else {
         return;
     };
@@ -345,8 +324,7 @@ pub(crate) fn show_svg_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     heading.add_css_class("title-4");
     heading.set_widget_name("svg-heading");
 
-    // File row: a PICKER, not a plain value. A drawing is the only effect whose form can change what it is made
-    // of, so its first row shows the base name and offers Choose… beside it (§F3.4's "file + Choose…").
+    // File row is a picker: the base name plus Choose… (§F3.4 "file + Choose…").
     let file_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let file_key = gtk::Label::new(Some(fx_svg::FORM_FIELDS[0]));
     file_key.set_xalign(0.0);
@@ -389,19 +367,14 @@ pub(crate) fn show_svg_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     curve_row.append(&curve_key);
     curve_row.append(&curve_value);
 
-    // The preview raster row: the drawing's own 512 px copy, shown as a PICTURE (§F3.5's form line says "preview
-    // raster 512 px", and a picture is what that asks for), with the cache's sentence beside it underneath.
-    // // effects.previewRasterPx (512, transparent, cached per file).
+    // The drawing's 512 px preview raster shown as a picture (§F3.5), with the cache's sentence underneath.
     let raster = gtk::Picture::new();
     raster.set_widget_name("svg-preview-raster");
     raster.set_content_fit(gtk::ContentFit::Contain);
-    // 200 x 150: the form column is about 240 px wide and this row sits between the Curve row and the buttons, so
-    // a square-ish box at two thirds of the column shows a card or a badge without pushing the note off the
-    // shot. `Contain` keeps the raster's own shape inside it, which is the same bargain §S5 makes on the video.
+    // 200 x 150 fits the ~240 px form column without pushing the note off; `Contain` keeps the raster's shape.
     raster.set_size_request(200, 150);
     raster.set_margin_top(4);
     raster.set_margin_bottom(4);
-    // A form opened on a placed record (a loaded project, a click on its bar) asks for the copy as a chosen file does.
     if !fx.src.trim().is_empty() {
         request_svg_raster(&fx.src);
     }
@@ -413,7 +386,7 @@ pub(crate) fn show_svg_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     raster_note.set_wrap(true);
     raster_note.set_widget_name("svg-preview-raster-note");
 
-    // No Apply and no Cancel (F3.8 S5): every answer lands as it is given, and ↶ Undo is the way back.
+    // No Apply and no Cancel (F3.8 S5): every answer lands as given; ↶ Undo is the way back.
     let footer = super::cut_form_buttons::form_note("svg");
 
     holder.append(&heading);
@@ -426,20 +399,16 @@ pub(crate) fn show_svg_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     holder.append(&raster_note);
     holder.append(&footer);
     holder.set_visible(true);
-    // Stored only now that the widgets exist and belong to THIS window: `svg_form_open()` then always means
-    // "there is a form on screen behind it", never "a value was parked somewhere".
+    // Stored only once the widgets exist in THIS window, so `svg_form_open()` always means a form on screen.
     set_svg_form(Some(svg_form_of(fx)));
-    // The file the form shows is the one its answers write: a drawing chosen for an earlier box must not replace
-    // the file of the record this form was opened on.
+    // A drawing chosen for an earlier box must not replace the file of the record this form was opened on.
     if !fx.src.trim().is_empty() {
         set_svg_file(Some(fx.src.clone()));
     }
     cut_form_live::begin(window, "svg");
-    // Wired after the widgets are in the tree, so the lookup by name finds them.
     wire_svg_buttons(window);
 }
 
-/// Put this drawing's raster on the form's picture row, if there is one.
 pub fn paint_svg_raster(window: &adw::ApplicationWindow, path: &str) {
     let Some(picture) = find_widget_by_name(window.upcast_ref(), "svg-preview-raster")
         .and_then(|w| w.downcast::<gtk::Picture>().ok())
@@ -449,8 +418,7 @@ pub fn paint_svg_raster(window: &adw::ApplicationWindow, path: &str) {
     paint_svg_raster_in(&picture, path);
 }
 
-/// The same, against the widget itself — so the freshly built row gets its picture during `show_svg_form`, before
-/// anyone could look it up by name.
+/// Against the widget itself, so the row being built gets its picture before it can be looked up by name.
 fn paint_svg_raster_in(picture: &gtk::Picture, path: &str) {
     let texture = raster_of(path)
         .and_then(|file| gtk::gdk_pixbuf::Pixbuf::from_file(&file).ok())
@@ -461,7 +429,6 @@ fn paint_svg_raster_in(picture: &gtk::Picture, path: &str) {
     }
 }
 
-/// The raster row's sentence: the size, and what the per-file cache says about this file right now.
 fn svg_raster_note(path: &str) -> String {
     let state = match svg_raster_state(path) {
         fx_svg::Slot::Ready => "ready",
@@ -476,7 +443,6 @@ fn svg_raster_note(path: &str) -> String {
     )
 }
 
-/// Snapshot the landed Fx into the form's shape, so an answer reads the same values the widgets show.
 fn svg_form_of(fx: &cut::Fx) -> fx_svg::Form {
     fx_svg::Form {
         t: fx.t,
@@ -495,7 +461,7 @@ fn svg_form_of(fx: &cut::Fx) -> fx_svg::Form {
     }
 }
 
-/// F3.5: whether ▨ Image is armed right now — waiting for a click or a drag on the preview.
+/// F3.5: waiting for a click or a drag on the preview.
 pub fn svg_armed() -> bool {
     CUT_PAGE.with(
         |CutPage {
@@ -512,7 +478,6 @@ fn set_svg_armed(armed: bool) {
     );
 }
 
-/// The form's file row names the drawing its answers now write.
 fn show_svg_file(window: &adw::ApplicationWindow, file: &str) {
     if let Some(label) = find_widget_by_name(window.upcast_ref(), "svg-field-file")
         .and_then(|w| w.downcast::<gtk::Label>().ok())
@@ -527,7 +492,6 @@ pub fn release_svg_arm_only() {
     set_svg_file(None);
 }
 
-/// The drawing the chooser handed over, which the arm sentence and the record's `src` both use.
 pub fn svg_chosen_file() -> Option<String> {
     CUT_PAGE.with(|CutPage { svg_file: cell, .. }| cell.borrow().clone())
 }
@@ -536,8 +500,7 @@ fn set_svg_file(file: Option<String>) {
     CUT_PAGE.with(|CutPage { svg_file: cell, .. }| *cell.borrow_mut() = file);
 }
 
-/// F3.5 S4: the drawing form open on the page, as its latest answer left it. `None` is no form open, which is also what hides
-/// the holder — one slot answers both questions so they cannot disagree.
+/// F3.5 S4: `None` is no form open, which also hides the holder.
 pub fn svg_form_open() -> Option<fx_svg::Form> {
     CUT_PAGE.with(|CutPage { svg_form: cell, .. }| cell.borrow().clone())
 }
@@ -546,8 +509,7 @@ fn set_svg_form(form: Option<fx_svg::Form>) {
     CUT_PAGE.with(|CutPage { svg_form: cell, .. }| *cell.borrow_mut() = form);
 }
 
-/// Does THIS window own the live drawing form? Two windows both holding one would put an answer's write
-/// into whichever tree the reader reached first.
+/// Two windows both holding one would write an answer into whichever tree the reader reached first.
 fn svg_form_owner(window: &adw::ApplicationWindow) -> bool {
     CUT_PAGE.with(
         |CutPage {
@@ -557,7 +519,6 @@ fn svg_form_owner(window: &adw::ApplicationWindow) -> bool {
     )
 }
 
-/// Read a named Entry out of THIS window's tree, through the window that owns the form.
 fn svg_entry(name: &str) -> Option<gtk::Entry> {
     CUT_PAGE.with(
         |CutPage {
@@ -572,9 +533,7 @@ fn svg_entry(name: &str) -> Option<gtk::Entry> {
     )
 }
 
-/// F3.5 S4: one answer. Reads the fields back into an [`fx_svg::Form`] and hands them to [`fx_svg::apply`], which
-/// decides whether there is a file at all and shares the fades, then lands the drawing through
-/// [`cut_form_live::land`] — in place, or as the new record. A refusal keeps the form OPEN and says why in it.
+/// F3.5 S4: one answer, through [`fx_svg::apply`] and [`cut_form_live::land`]. A refusal keeps the form OPEN.
 pub fn land_svg_form(window: &adw::ApplicationWindow) -> String {
     if !svg_form_owner(window) {
         return "no drawing form on this page \u{2014} pick a drawing first".to_string();
@@ -588,8 +547,7 @@ pub fn land_svg_form(window: &adw::ApplicationWindow) -> String {
             .and_then(|text| text.parse::<f64>().ok())
             .unwrap_or(keep)
     };
-    // The file row is a Label + Choose…, not an Entry: it changes by choosing, never by typing. So the stored
-    // file stands unless a Choose… since the box landed replaced it.
+    // The file row changes only by Choose…, never by typing, so the stored file stands.
     let form = fx_svg::Form {
         t: stored.t,
         dur: read("svg-field-length", stored.dur),
@@ -605,7 +563,6 @@ pub fn land_svg_form(window: &adw::ApplicationWindow) -> String {
         Ok(fx) => {
             let said = fx_record::recorded_status(cut::EffectKind::Svg);
             cut_form_live::land(window, "svg", fx, &said);
-            // The box is on the picture now; the arm has done its work (as Apply took it down).
             set_svg_armed(false);
             said
         }
@@ -616,8 +573,7 @@ pub fn land_svg_form(window: &adw::ApplicationWindow) -> String {
     }
 }
 
-/// F3.5 S4 (`+ Choose…`): swap the drawing WITHOUT losing the box or the seconds. Same door the chooser answers
-/// through, so "a file was picked" is one code path whether it came from the row or from the form.
+/// F3.5 S4: swap the drawing WITHOUT losing the box or the seconds; same door as the chooser.
 pub fn press_svg_choose(window: &adw::ApplicationWindow) -> String {
     let dir = crate::layout::open_assets_dir();
     open_svg_chooser(window, fx_svg::CHOOSE_TITLE, &dir, fx_svg::CHOOSE_FILTER);
@@ -629,8 +585,7 @@ pub fn press_svg_choose(window: &adw::ApplicationWindow) -> String {
     said
 }
 
-/// F3.5: Esc releases the arm or closes an open drawing form (the drawing stays as last written), and claims no
-/// other key. Returns `None` when this window holds neither, so the key travels on to whatever else is listening.
+/// F3.5: Esc releases the arm or closes the form; `None` when this window holds neither, so the key travels on.
 pub fn press_svg_esc(window: &adw::ApplicationWindow) -> Option<String> {
     if svg_form_open().is_some() && svg_form_owner(window) {
         let said = cut_form_live::closed_words("svg");
@@ -645,7 +600,6 @@ pub fn press_svg_esc(window: &adw::ApplicationWindow) -> Option<String> {
     None
 }
 
-/// Wire the drawing form: Choose… by name, and the three numbers landing after their pause (F3.8 S5).
 fn wire_svg_buttons(window: &adw::ApplicationWindow) {
     if let Some(button) = line_step_button(window, "svg-choose-button") {
         let win = window.clone();
@@ -661,8 +615,6 @@ fn wire_svg_buttons(window: &adw::ApplicationWindow) {
     });
 }
 
-/// Esc releases the drawing arm / form, wired after `set_content` like every other control. Claims Escape only
-/// when this window owns something to release; otherwise the key travels on.
 pub(crate) fn wire_svg_esc(window: &adw::ApplicationWindow) {
     cut_form_buttons::wire_esc(window, press_svg_esc);
 }

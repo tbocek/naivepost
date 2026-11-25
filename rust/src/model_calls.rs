@@ -6,7 +6,6 @@ use crate::{
     roles::{self, Job},
 };
 
-/// The five rows of §4's table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
     Prepare,
@@ -28,26 +27,23 @@ impl Stage {
     }
 }
 
-/// The cache said in words after a step's calls, when every one of them is answered from it unchanged.
+/// Said after a step's calls when every one is answered from the cache unchanged.
 pub const CACHE_NOTE: &str = "an unchanged ask is answered from the cache";
-/// The same after the names of the calls it holds for, when only some are.
+/// Said after the calls it holds for, when only some are.
 pub const CACHE_NOTE_SOME: &str = "answered from the cache when unchanged";
 /// A Prepare bill said before the frames and the words exist ([`crate::prepare::ingest_pending`]).
 pub const COUNTED_LATER: &str = "describe and fix are counted once the frames and the words are in";
 
-/// One model's share of a step: how many requests it takes and what rode with them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
     pub model: &'static str,
     pub calls: usize,
-    /// The web tools went with the request (§2's `(+ web tools)` rows).
     pub web: bool,
-    /// An unchanged repeat of this call is answered from disk instead of asked again.
     pub cached: bool,
 }
 
 impl Call {
-    /// The count as the log says it: `describe ×10 (+web)`, the cache said once for the whole step ([`Summary::one_line`]).
+    /// `describe ×10 (+web)`; the cache is said once for the whole step ([`Summary::one_line`]).
     pub fn counted(&self) -> String {
         let mut out = format!("{} \u{d7}{}", self.model, self.calls);
         if self.web {
@@ -57,7 +53,6 @@ impl Call {
     }
 }
 
-/// One step's whole bill.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Summary {
     pub stage: Stage,
@@ -72,14 +67,11 @@ impl Summary {
         }
     }
 
-    /// Total requests this step makes.
     pub fn asked(&self) -> usize {
         self.calls.iter().map(|call| call.calls).sum()
     }
 
-    /// The step as the log says it: its calls joined by ` · `, then which of them an unchanged ask answers from the
-    /// cache, in words. Empty when the step asks nobody. (First rewrite: each call carried the table's `· cached`, and
-    /// a first run's "retake ×3 · cached" read as answers already in hand.)
+    /// The calls joined by ` · `, then which of them the cache answers when unchanged, in words; empty when none asks.
     pub fn one_line(&self) -> String {
         self.line_with(None)
     }
@@ -110,8 +102,7 @@ impl Summary {
         }
     }
 
-    /// This bill before the frames and the words exist: describe and fix left out, since what is on disk is not
-    /// what they will be asked ([`COUNTED_LATER`] says so instead).
+    /// Describe and fix left out: what is on disk is not what they will be asked ([`COUNTED_LATER`] says so).
     pub fn before_ingest(&self) -> Self {
         let mut out = self.clone();
         out.calls
@@ -120,7 +111,7 @@ impl Summary {
     }
 }
 
-/// A call whose flags come from §2's two tables rather than being typed here.
+/// Flags from §2's two tables rather than typed here.
 fn from_job(model: &'static str, job: Job, calls: usize) -> Call {
     Call {
         model,
@@ -221,7 +212,7 @@ pub fn produce(instruction: &str, frame_named: bool, cues: usize, languages: usi
     s
 }
 
-/// Setup: `policy ×1` — new, run on the next ▶ after the User Context changed.
+/// Setup: `policy ×1`, run on the next ▶ after the User Context changed.
 pub fn setup() -> Summary {
     let mut s = Summary::new(Stage::Setup);
     s.calls.push(Call {

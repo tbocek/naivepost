@@ -16,12 +16,11 @@ use crate::settings::Conf;
 pub use crate::ui::settings_doors::*;
 pub(crate) use crate::ui::settings_wire::*;
 
-/// What a probe hands back for one row: the detail that goes on the ✓, or the reason that goes on ✗.
 pub type Answer = Result<String, String>;
 
 pub type Provider = Arc<dyn Fn(&str, &str) -> Answer + Send + Sync>;
 
-/// The Timing check row's tooltip: what the model is for, and what empty and `none` mean (04 F1.11).
+/// What the model is for, and what empty and `none` mean (04 F1.11).
 pub const TIMING_TIP: &str = "A speech recognizer that times its own words (Parakeet-TDT, 25 European languages). Where \
 the aligner squeezed a word at a cut edge, Prepare asks it where that word starts. Empty = any Parakeet-TDT model the \
 server serves; none = no check, the word stays as the aligner placed it.";
@@ -72,7 +71,6 @@ fn name_for(key: &str) -> &'static str {
         .unwrap_or("setting")
 }
 
-/// The seam every Test button goes through: the TYPED value in, a finished [`checks::Phase`] out.
 pub fn press_test(key: &str, typed: &str, answer: Answer) -> checks::Phase {
     let mut row = checks::TestRow::new(name_for(key));
     row.press(typed);
@@ -80,7 +78,6 @@ pub fn press_test(key: &str, typed: &str, answer: Answer) -> checks::Phase {
     row.phase.clone()
 }
 
-/// A turning "busy" mark that is drawn whatever the icon theme holds.
 pub fn busy_spinner() -> gtk::Widget {
     let made = glib::Type::from_name("AdwSpinner")
         .filter(|kind| kind.is_a(gtk::Widget::static_type()))
@@ -96,14 +93,12 @@ pub const LOG_FILE_TIP: &str = "Every log line, with its time, is also written t
      For looking into a run afterwards.";
 
 pub fn paint_badge(badge: &gtk::Label, phase: &checks::Phase) {
-    // The row's spinner sits just before its badge in the same cell (`spinner-<key>`); rows without one (Fetch
-    // models, Use) show the mark alone.
     let spinner = badge
         .prev_sibling()
         .filter(|w| w.widget_name().starts_with("spinner-"));
     let running = matches!(phase, checks::Phase::Running);
     if let Some(spinner) = spinner.as_ref() {
-        // Shown is turning for libadwaita's spinner; GTK's own (the fallback) has to be told as well.
+        // libadwaita's spinner turns when shown; GTK's own (the fallback) has to be told as well.
         spinner.set_visible(running);
         if let Some(own) = spinner.downcast_ref::<gtk::Spinner>() {
             own.set_spinning(running);
@@ -115,8 +110,7 @@ pub fn paint_badge(badge: &gtk::Label, phase: &checks::Phase) {
             badge.set_tooltip_text(None::<&str>);
         }
         checks::Phase::Running => {
-            // §5: "shows a spinner then ✓/✗". The mark is blank while the spinner turns; a row with no spinner
-            // of its own keeps the ellipsis so the wait is still visible.
+            // §5: "shows a spinner then ✓/✗"; a row with no spinner keeps the ellipsis.
             badge.set_text(if spinner.is_some() { "" } else { "\u{2026}" });
             badge.set_tooltip_text(Some("testing\u{2026}"));
         }
@@ -139,16 +133,15 @@ thread_local! {
 pub(crate) struct Dialog {
     pub(crate) window: adw::Window,
     pub(crate) store: RefCell<Option<machine_store::Store>>,
-    /// Wall-clock origin for the 600 ms beat, so `flush`/`touched` get one consistent "now".
+    /// The 600 ms beat's origin, so `flush`/`touched` get one consistent "now".
     pub(crate) started: std::time::Instant,
-    /// The dialog's own bookkeeping, so a timer can reach it after `build_owned` returns.
     pub(crate) this: RefCell<Option<Rc<Dialog>>>,
     pub(crate) entries: RefCell<Vec<(String, gtk::Entry)>>,
     pub(crate) badges: RefCell<Vec<(String, gtk::Label)>>,
     pub(crate) buttons: RefCell<Vec<(String, gtk::Button)>>,
     pub(crate) fetched: RefCell<Vec<String>>,
     pub(crate) list: gtk::DropDown,
-    /// Set while a save timer is waiting, so a burst of keystrokes arms one timeout, not fifty.
+    /// Set while a save timer waits, so a burst of keystrokes arms one timeout, not fifty.
     pub(crate) save_armed: Rc<std::cell::Cell<bool>>,
     pub(crate) log_view: gtk::TextView,
     pub(crate) log_expander: gtk::Expander,
@@ -157,7 +150,6 @@ pub(crate) struct Dialog {
 }
 
 impl Dialog {
-    /// The moment the dialog opened, as the beat measures it.
     pub(crate) fn now(&self) -> std::time::Duration {
         self.started.elapsed()
     }
@@ -201,7 +193,6 @@ impl Dialog {
         conf
     }
 
-    /// The conf the boxes were seeded from, for the spin seeding above.
     pub(crate) fn store_base(&self) -> Conf {
         self.store
             .borrow()
@@ -210,8 +201,7 @@ impl Dialog {
             .unwrap_or_default()
     }
 
-    // what a real machine's settings look like while §5's no-Save beat stays unarmed (nothing to write
-    // to: a snapshot must not touch `$XDG_CONFIG_HOME`).
+    /// Seeds the boxes from `conf` with §5's no-Save beat unarmed: a snapshot must not touch `$XDG_CONFIG_HOME`.
     pub(crate) fn paint_from(&self, conf: &Conf) {
         for (key, entry) in self.entries.borrow().iter() {
             if let Some(value) = machine_store::text_for(conf, key) {
@@ -220,7 +210,6 @@ impl Dialog {
         }
     }
 
-    /// A keystroke anywhere: arm the beat, and make sure a timer is waiting to land it.
     pub(crate) fn touched(self: &Rc<Self>) {
         let owed = {
             let mut store = self.store.borrow_mut();
@@ -246,7 +235,6 @@ impl Dialog {
         glib::timeout_add_local(checks::CONF_SAVE_WAIT, move || owned.land_save());
     }
 
-    /// The timer's job: write if the beat elapsed, say so in both logs, and stop until the next key.
     pub(crate) fn land_save(self: &Rc<Self>) -> glib::ControlFlow {
         self.save_armed.set(false);
         let (line, still_due) = {
@@ -260,18 +248,15 @@ impl Dialog {
             self.note(&line);
         }
         settings_servers::persist(&|line: &str| self.note(line));
-        // A keystroke inside the beat moved the write back, and `touched` arms no second timer while this one
-        // waits: wait out the rest of the beat, or the file would only be written on close.
+        // A keystroke inside the beat moved the write back and `touched` arms no second timer: wait out the rest.
         if let Some(due) = still_due {
             self.save_armed.set(true);
             let owned = Rc::clone(self);
             glib::timeout_add_local(due.saturating_sub(self.now()), move || owned.land_save());
         }
-        // One shot: a later keystroke arms a fresh beat, so the file is written once typing stops.
         glib::ControlFlow::Break
     }
 
-    /// Closing the dialog: land whatever is still owed, then forget the store.
     pub(crate) fn close_store(&self) {
         let taken = self.store.borrow_mut().take();
         if let Some(mut store) = taken {
@@ -282,7 +267,6 @@ impl Dialog {
         settings_servers::close(&|line: &str| self.note(line));
     }
 
-    /// One line into the dialog's log pane and the main log, the way a Test verdict reports (§5).
     pub(crate) fn note(&self, line: &str) {
         let buffer = self.log_view.buffer();
         let mut end = buffer.end_iter();
@@ -290,7 +274,6 @@ impl Dialog {
         crate::ui::window::log_line(&format!("settings: {line}"));
     }
 
-    /// What the box named `entry-<key>` holds right now — the value the press tests.
     pub(crate) fn typed(&self, key: &str) -> String {
         self.entries
             .borrow()
@@ -308,7 +291,6 @@ impl Dialog {
             .map(|(_, label)| label.clone())
     }
 
-    /// The value box for `key` — what a Test press reads and what a test types into.
     pub(crate) fn entry(&self, key: &str) -> Option<gtk::Entry> {
         self.entries
             .borrow()
@@ -317,7 +299,6 @@ impl Dialog {
             .map(|(_, entry)| entry.clone())
     }
 
-    /// One verdict, painted and mirrored: badge, dialog log, main window log.
     pub(crate) fn report(&self, key: &str, phase: &checks::Phase) {
         if let Some(badge) = self.badge(key) {
             paint_badge(&badge, phase);
@@ -326,17 +307,14 @@ impl Dialog {
             return;
         };
         let line = checks::log_line(name_for(key), verdict);
-        // The dialog's own expander opens on the first failure and never closes itself again.
         self.test_log
             .borrow_mut()
             .push(line.clone(), verdict.is_ok());
         self.paint_log();
-        // It may open itself, never close: a log the person opened stays open through the next verdict that passed
-        // (first rewrite: every verdict set it to the log's own state, so a passing test folded it shut).
+        // It may open itself, never close: a log the person opened stays open through a passing verdict.
         if self.test_log.borrow().open {
             self.log_expander.set_expanded(true);
         }
-        // And the same line goes to the main log, where it is read after this dialog is gone (§5).
         crate::ui::window::log_line(&line);
     }
 
@@ -352,7 +330,6 @@ impl Dialog {
         buffer.set_text(&body);
     }
 
-    /// Ask the provider for one row and report what it said.
     pub(crate) fn ask(self: &Rc<Self>, key: &str) {
         let typed = self.typed(key);
         self.report(key, &checks::Phase::Running);
@@ -373,7 +350,7 @@ impl Dialog {
         let conf = self.typed_conf();
         let row = key.to_string();
         let worker = std::thread::spawn(move || {
-            // The typed boxes are a thread-local of the probe module, so they are laid over on THIS thread.
+            // The typed boxes are a thread-local of the probe module, so they are laid over on this thread.
             crate::settings_probe::with_typed(conf, || provider(&row, &typed))
         });
         IN_FLIGHT.with(|n| n.set(n.get() + 1));
@@ -399,10 +376,7 @@ impl Dialog {
         });
     }
 
-    /// Fetch models: ask the server what it serves and fill the dropdown.
     pub(crate) fn fetch_models(self: &Rc<Self>) {
-        // The Server box: the address to list from. The Model box had been passed here, so a listing asked
-        // the model's name as if it were a host.
         let typed = self.typed("server");
         self.report(FETCH_KEY, &checks::Phase::Running);
         let asked = typed.clone();
@@ -411,7 +385,6 @@ impl Dialog {
         });
     }
 
-    /// Fill the dropdown from what the listing answered, and report it.
     pub(crate) fn show_listing(&self, typed: &str, listed: Answer) {
         let typed = typed.to_string();
         match listed {
@@ -419,14 +392,11 @@ impl Dialog {
                 let ids = model_list::parse_ids(
                     &serde_json::from_str(&body).unwrap_or_else(|_| serde_json::json!({})),
                 );
-                // The list is rebuilt wholesale from a `gtk::StringList`, which is what gives a
-                // leave last fetch's ids under this one's.
                 let strings = gtk::StringList::new(&[]);
                 for id in &ids {
                     strings.append(id);
                 }
                 self.list.set_model(Some(&strings));
-                // Start on nothing chosen: adopting an id is a deliberate press of Use.
                 self.list.set_selected(gtk::INVALID_LIST_POSITION);
                 *self.fetched.borrow_mut() = ids;
                 let verdict = model_list::list_verdict(self.fetched.borrow().as_slice());
@@ -438,13 +408,11 @@ impl Dialog {
         }
     }
 
-    /// Use: copy the chosen id into Model, only if the server really listed it.
     pub(crate) fn use_model(&self) {
         let chosen = if self.list.selected() == gtk::INVALID_LIST_POSITION {
             String::new()
         } else {
-            // A `StringList` hands back a `StringObject`; `string()` is the only way to read it
-            // (`GStr` is unsized and cannot be a downcast target).
+            // `string()` is the only way to read a `StringObject` (`GStr` is unsized).
             self.list
                 .selected_item()
                 .and_then(|item| item.downcast::<gtk::StringObject>().ok())
@@ -452,8 +420,7 @@ impl Dialog {
                 .unwrap_or_default()
         };
         let ids = self.fetched.borrow().clone();
-        // Into the model box the person was last in, Model or Decision: the press itself takes the focus, so it
-        // is the box entered last that names the target (Model when neither was).
+        // Into Model or Decision, whichever was entered last: the press itself takes the focus.
         let target = USE_TARGET.with(|target| target.borrow().clone());
         match model_list::use_choice(&ids, &chosen) {
             Ok(id) => {
@@ -489,7 +456,6 @@ impl Dialog {
     }
 }
 
-/// Esc closes the window it is put on, through the same close request as the close button.
 pub fn close_on_escape() -> gtk::ShortcutController {
     let keys = gtk::ShortcutController::new();
     keys.set_name(Some("settings-escape"));
@@ -505,13 +471,10 @@ pub fn close_on_escape() -> gtk::ShortcutController {
     keys
 }
 
-/// The dialog's opening width (§5, inventory §D).
 pub const DIALOG_WIDTH_PX: i32 = 960;
 
-/// How many lines the dialog's log shows before it scrolls (§5).
 pub const LOG_LINES: i32 = 10;
 
-/// [`LOG_LINES`] lines of `view`'s own font, with the view's top and bottom margins.
 pub fn log_lines_px(view: &gtk::TextView) -> i32 {
     let rows = vec!["x"; LOG_LINES as usize].join("\n");
     view.create_pango_layout(Some(&rows)).pixel_size().1 + view.top_margin() + view.bottom_margin()
@@ -530,13 +493,12 @@ pub fn build_from(parent: Option<&gtk::Window>, provider: Provider, conf: &Conf)
     dialog.window.clone()
 }
 
-/// The same build, returning the bookkeeping so the caller can keep it live in [`OPEN`].
 fn build_owned(parent: Option<&gtk::Window>, provider: Provider) -> Rc<Dialog> {
     let window = adw::Window::new();
     window.set_title(Some("Settings"));
     window.set_modal(true);
     window.set_transient_for(parent);
-    // §5 (inventory §D): 960 wide, so the longest placeholder and a model id read whole in their boxes.
+    // §5: 960 wide, so the longest placeholder and a model id read whole.
     window.set_default_width(DIALOG_WIDTH_PX);
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -548,19 +510,14 @@ fn build_owned(parent: Option<&gtk::Window>, provider: Provider) -> Rc<Dialog> {
     let grid = gtk::Grid::new();
     grid.set_row_spacing(6);
     grid.set_column_spacing(8);
-    // §5's five columns: section | label | box | ✓/✗ | Test. Every row attaches its badge at `COL_BADGE`
-    // and its Test button at `COL_TEST`, so those two read as one column down the whole dialog.
     const COL_SECTION: i32 = 0;
     const COL_LABEL: i32 = 1;
     const COL_BOX: i32 = 2;
     const COL_BADGE: i32 = 3;
     const COL_TEST: i32 = 4;
-    /// Cells in one row, which is how wide a section divider spans.
     const CELLS: u32 = 6;
     let mut row = 0;
 
-    // Five columns: section | label | value | badge | Test. The section label appears once per
-    // group, on its first row, as the inventory draws it.
     let add = |section: Option<&str>,
                label: &str,
                entry_key: &str,
@@ -571,12 +528,8 @@ fn build_owned(parent: Option<&gtk::Window>, provider: Provider) -> Rc<Dialog> {
                row: i32,
                grid: &gtk::Grid| {
         if let Some(section) = section {
-            // §5: "Each section's ⓘ explains at length what the server is expected to speak." The
-            // heading, its ⓘ and (for the two optional servers) the word "optional" share one box in
-            // column 0, which is how spec/img/03-settings.png draws them: `Audio ⓘ optional`.
+            // §5: the heading, its ⓘ and "optional" share one box in column 0 (`Audio ⓘ optional`).
             let head = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-            // An unknown heading gets no ⓘ and keeps its own text as the box name: no other section's
-            // name is borrowed for it.
             let key = settings_info::section_key(section);
             head.set_widget_name(&format!("settings-section-{}", key.unwrap_or(section)));
             let title =
@@ -594,23 +547,18 @@ fn build_owned(parent: Option<&gtk::Window>, provider: Provider) -> Rc<Dialog> {
                     head.append(&optional);
                 }
             }
-            // §5: Writing, Audio and Drawing carry their named server entries under the heading: the
-            // dropdown, ＋ New and 🗑. The heading box keeps its name; a column holds the two lines.
             match key.and_then(settings_servers::section_of) {
                 Some(servers) => {
                     let column = gtk::Box::new(gtk::Orientation::Vertical, 4);
                     column.append(&head);
                     column.append(&settings_servers::row(servers));
                     column.set_valign(gtk::Align::Start);
-                    // Over the section's first TWO rows (server and key: every server section has both),
-                    // so the two lines do not make the server row twice as tall. Attached over one row,
-                    // they did, and the server box stretched to fill it.
+                    // Over the section's first two rows (server and key), so the server row is not twice as tall.
                     grid.attach(&column, COL_SECTION, row, 1, 2);
                 }
                 None => grid.attach(&head, COL_SECTION, row, 1, 1),
             }
         }
-        // §5: the field label is right-aligned, so every one of them ends on the same edge.
         let caption = gtk::Label::new(Some(label));
         caption.set_halign(gtk::Align::End);
         grid.attach(&caption, COL_LABEL, row, 1, 1);
@@ -619,21 +567,16 @@ fn build_owned(parent: Option<&gtk::Window>, provider: Provider) -> Rc<Dialog> {
         entry.set_widget_name(&format!("entry-{entry_key}"));
         entry.set_placeholder_text(Some(placeholder));
         entry.set_hexpand(true);
-        // A box is one line tall whatever its row holds beside it.
         entry.set_valign(gtk::Align::Center);
         if secret {
             entry.set_visibility(false);
         }
         grid.attach(&entry, COL_BOX, row, 1, 1);
 
-        // The badge cell holds the row's spinner (shown only while its Test runs) and its ✓/✗ mark.
         let cell = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         cell.set_halign(gtk::Align::Center);
-        // libadwaita's spinner, which draws itself. GTK's own paints the icon theme's `process-working-symbolic`,
-        // and current Adwaita icon themes ship none: it turned, invisibly.
-        // Made by its type's name: the binding only offers it from libadwaita 1.6, and asking the crate
-        // for 1.6 marks every `adw::MessageDialog` in the app as deprecated. An older libadwaita has no such
-        // type and gets GTK's spinner.
+        // libadwaita's spinner by type name: current Adwaita ships no `process-working-symbolic` for GTK's,
+        // and the binding offers it only from 1.6. An older libadwaita gets GTK's spinner.
         let spinner = busy_spinner();
         spinner.set_widget_name(&format!("spinner-{entry_key}"));
         spinner.set_visible(false);
@@ -652,7 +595,6 @@ fn build_owned(parent: Option<&gtk::Window>, provider: Provider) -> Rc<Dialog> {
         }
     };
 
-    // Writing.
     add(
         Some("Writing"),
         "Server",
@@ -717,10 +659,7 @@ model answers through judge_text that nothing changed",
     );
     row += 1;
 
-    // Fetch models: the list and the copy-into-Model button share the Writing block. Nothing on this row
-    // reaches past the Test buttons' column, where its two marks sit side by side: the dropdown takes the
-    // box column alone (a wider span pushed Use out to the dialog's edge), and an id longer than a box is
-    // ellipsised in the closed widget exactly as every other box here ellipsises long text.
+    // Fetch models: nothing on this row reaches past the Test column; the dropdown takes the box column alone.
     let fetch = gtk::Button::with_label("Fetch models");
     fetch.set_widget_name("fetch-models-button");
     fetch.set_tooltip_text(Some("List the models this server serves"));
@@ -733,7 +672,6 @@ model answers through judge_text that nothing changed",
     use_choice.set_tooltip_text(Some(
         "Copy the chosen id into the model box you were last in: Model, or Decision",
     ));
-    // §5 puts Use in the Test column — it is this line's action button, beside every other row's Test.
     grid.attach(&use_choice, COL_TEST, row, 1, 1);
     let marks = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     marks.set_halign(gtk::Align::Center);
@@ -747,7 +685,6 @@ model answers through judge_text that nothing changed",
     grid.attach(&marks, COL_BADGE, row, 1, 1);
     row += 1;
 
-    // Cutting.
     divider(&grid, row, "Cutting", CELLS);
     row += 1;
     add(
@@ -775,7 +712,6 @@ model answers through judge_text that nothing changed",
     );
     row += 1;
 
-    // Audio (optional): the endpoint, then one row per model box.
     divider(&grid, row, "Audio (optional)", CELLS);
     row += 1;
     add(
@@ -847,7 +783,6 @@ model answers through judge_text that nothing changed",
     );
     row += 1;
 
-    // Drawing (optional).
     divider(&grid, row, "Drawing (optional)", CELLS);
     row += 1;
     add(
@@ -875,7 +810,6 @@ model answers through judge_text that nothing changed",
     );
     row += 1;
 
-    // Video (optional): the frame-interpolation service a choppy recording is sent to (04 F1.17).
     divider(&grid, row, "Video (optional)", CELLS);
     row += 1;
     add(
@@ -907,8 +841,6 @@ model answers through judge_text that nothing changed",
     let all = gtk::Button::with_label("Test All");
     all.set_widget_name("test-all-button");
     all.set_tooltip_text(Some("Run every test above and report each one"));
-    // §5: Test All sits at the bottom right, under the sections and above the log.
-    // The same line holds, at its left, the tick that keeps the whole log on disk.
     let last_line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let log_file = gtk::CheckButton::with_label(LOG_FILE_LABEL);
     log_file.set_widget_name("log-file-tick");
@@ -925,8 +857,7 @@ model answers through judge_text that nothing changed",
     log_view.set_widget_name("settings-log");
     log_view.set_editable(false);
     log_view.set_monospace(true);
-    // §5: the log is LOG_LINES lines tall however many it holds, and scrolls. A bare TextView asks for its
-    // whole text's height, so every Test All pushed Test All and the sections further up the dialog.
+    // §5: LOG_LINES tall and scrolls; a bare TextView would push the sections up with every Test All.
     let log_scroller = gtk::ScrolledWindow::new();
     log_scroller.set_widget_name("settings-log-scroller");
     let tall = log_lines_px(&log_view);
@@ -937,19 +868,15 @@ model answers through judge_text that nothing changed",
     log_expander.set_child(Some(&log_scroller));
     root.append(&log_expander);
 
-    // §5's picture: a title bar reading "Settings" with its close button. Without one the dialog could only
-    // be closed by the window manager.
     let view = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     header.set_widget_name("settings-header");
     view.add_top_bar(&header);
     view.set_content(Some(&root));
     window.set_content(Some(&view));
-    // Esc closes it the way the close button does, so the owed write lands on the same close.
     window.add_controller(close_on_escape());
 
-    // Wire every Test button to the row it belongs to. The pairing is read back off the widget names
-    // rather than kept in a second list, so a row added above cannot be left unwired.
+    // The Test pairing is read off the widget names, so a row added above cannot be left unwired.
     let dialog = Rc::new(Dialog {
         window: window.clone(),
         entries: RefCell::new(vec![]),
@@ -963,8 +890,7 @@ model answers through judge_text that nothing changed",
         log_expander,
         test_log: RefCell::new(checks::TestLog::new()),
         provider,
-        // §5's no-Save write, over the conf as it stands now. No config folder at all (a bare test
-        // box with no XDG_HOME) leaves it `None`: the dialog still tests, it just has nowhere to save.
+        // No config folder at all leaves it `None`: the dialog still tests, with nowhere to save.
         store: RefCell::new(
             crate::settings::from_environment()
                 .and_then(|paths| machine_store::Store::open(&paths).ok()),
@@ -974,16 +900,13 @@ model answers through judge_text that nothing changed",
         this: RefCell::new(None),
     });
     *dialog.this.borrow_mut() = Some(Rc::clone(&dialog));
-    // The Test wiring is what fills `entries`, so the save wiring has to come after it: a box created
-    // before this point would be typed into with nothing listening.
+    // The Test wiring fills `entries`, so the save wiring comes after it.
     wire_buttons(&dialog);
     register_value_boxes(&dialog);
     wire_use_target(&dialog);
-    // The boxes show what is on disk, and every keystroke arms the 600 ms beat that writes it back.
     dialog.seed_entries();
     wire_entries_to_store(&dialog);
     wire_servers(&dialog);
-    // The tick shows what is on disk; a press changes the conf behind the boxes and arms the same write.
     log_file.set_active(
         dialog
             .store
@@ -1007,15 +930,13 @@ model answers through judge_text that nothing changed",
 
 pub const FETCH_KEY: &str = "fetch-models";
 
-/// The provider key for adopting the chosen id into Model.
 pub const USE_KEY: &str = "use-model";
 
 thread_local! {
-    /// The model box Use fills: the one of Model (`llm`) and Decision (`decision`) entered last.
+    /// The one of Model (`llm`) and Decision (`decision`) entered last.
     pub(crate) static USE_TARGET: RefCell<String> = RefCell::new("llm".to_string());
 }
 
-/// Every key that has a Test button, in dialog order.
 pub(crate) fn test_keys() -> [&'static str; 14] {
     [
         "llm",
@@ -1043,15 +964,11 @@ pub fn no_probe() -> Provider {
     })
 }
 
-/// Open the dialog over `parent`, answering from `provider`.
 pub fn open_with(parent: &adw::ApplicationWindow, provider: Provider) -> adw::Window {
     let dialog = build_owned(Some(parent.upcast_ref()), provider);
-    // Closing lands whatever the last keystroke still owes: "settings saved to <path>", again on close.
     let owned = Rc::clone(&dialog);
     dialog.window.connect_close_request(move |_| {
         owned.close_store();
-        // A closed dialog is open no more: off the list `dialog_open` and the accessors read (the first
-        // rewrite never took it off, so "is the dialog open" stayed yes for the rest of the session).
         OPEN.with(|open| open.borrow_mut().retain(|held| !Rc::ptr_eq(held, &owned)));
         glib::Propagation::Proceed
     });
@@ -1060,7 +977,6 @@ pub fn open_with(parent: &adw::ApplicationWindow, provider: Provider) -> adw::Wi
     dialog.window.clone()
 }
 
-/// Whether a settings dialog is open this session.
 pub fn dialog_open(_window: &adw::ApplicationWindow) -> bool {
     OPEN.with(|open| !open.borrow().is_empty())
 }
@@ -1077,7 +993,6 @@ pub fn flush_owed() -> usize {
     landed
 }
 
-/// The header bar's Settings button.
 pub fn settings_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
     crate::ui::window::find_widget_by_name(window.upcast_ref(), "settings-button")?
         .downcast()

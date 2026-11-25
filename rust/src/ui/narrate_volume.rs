@@ -1,4 +1,4 @@
-//! §07-narrate#1-screen (**6**) — the Narrate page's half of the ONE preview volume (F2.5 S6).
+//! §07-narrate#1-screen (**6**) — the Narrate page's half of the one preview volume (F2.5 S6).
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -9,21 +9,16 @@ use crate::ui::window::{self};
 use crate::ui::window_doors::find_widget_by_name;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
-/// The widget name §1's **6** answers to, spelled once so the build, the wire and the mirror cannot
-/// disagree about which scale on this page is the volume.
 pub(crate) const WIDGET: &str = "narrate-volume";
 
-/// This page's volume control, if this window has one. Only the Narrate page builds it, so `None` is
-/// "not this page" — the same reading `preview_volume_scale` gives the Cut page's slider.
+/// `None` is "not this page": only the Narrate page builds it.
 pub(crate) fn scale(window: &adw::ApplicationWindow) -> Option<gtk::Scale> {
     find_widget_by_name(window.upcast_ref(), WIDGET)?
         .downcast()
         .ok()
 }
 
-/// Give this window a slot for the one number. Called from `build_window` after `set_content`, beside
-/// the Cut page's own push: without a slot, `ui::set_preview_volume` finds none, mints a throwaway and
-/// the drag is silently lost — which is why the Narrate page needed this door at all.
+/// Called from `build_window` after `set_content`: without a slot `ui::set_preview_volume` would lose the drag.
 pub(crate) fn ensure_slot(window: &adw::ApplicationWindow) {
     if scale(window).is_none() {
         return;
@@ -51,8 +46,7 @@ pub(crate) fn ensure_slot(window: &adw::ApplicationWindow) {
          }| {
             let volume =
                 std::rc::Rc::new(std::cell::RefCell::new(cut_hear::PreviewVolume::default()));
-            // A slot of our own starts at the number the previous window was left at: one setting means a new
-            // window does not reset it (§A.4's "the same setting wherever it is shown").
+            // A new slot starts at the previous window's number: one setting wherever it is shown (§A.4).
             volume.borrow_mut().set_percent(current_percent());
             slots.borrow_mut().push(volume);
         },
@@ -65,9 +59,7 @@ pub(crate) fn ensure_slot(window: &adw::ApplicationWindow) {
     );
 }
 
-/// F2.5 S6: a drag here is the same hand on the Cut page's slider — the number goes to
-/// [`window::set_preview_volume`] and the widget decides no part of the rule, because the property is
-/// owned by [`cut_hear::PreviewVolume`] and every preview reads that same value back.
+/// F2.5 S6: the number goes to [`window::set_preview_volume`]; [`cut_hear::PreviewVolume`] owns the rule.
 pub(crate) fn wire(window: &adw::ApplicationWindow) {
     let Some(slider) = scale(window) else {
         return;
@@ -77,23 +69,19 @@ pub(crate) fn wire(window: &adw::ApplicationWindow) {
     });
 }
 
-/// The slider at rest: the shared scale (0..100, step 1). Its value is this slot's own number —
-/// [`ensure_slot`] has already pushed it and copied in what was last set, so a fresh page shows the one
-/// volume rather than a default of its own.
+/// 0..100, step 1, at this slot's own number, so a fresh page shows the one volume.
 pub(crate) fn build() -> gtk::Scale {
     let slider = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
     slider.set_widget_name(WIDGET);
     slider.set_draw_value(false);
     slider.set_size_request(90, -1);
-    // The shared sentence, verbatim from `cut_hear`: two wordings would be two settings, and §A says this
-    // slider is "shared with every preview".
+    // Verbatim from `cut_hear`: two wordings would be two settings (§A).
     slider.set_tooltip_text(Some(cut_hear::VOLUME_TIP));
     slider.set_value(current_percent());
     slider
 }
 
-/// The one number as this widget's position: whatever the newest slot holds, or the shared default when
-/// this thread has never opened one (a headless page build).
+/// The newest slot's number, or the shared default when this thread never opened one.
 pub(crate) fn current_percent() -> f64 {
     WINDOW_PAGE.with(
         |WindowPage {

@@ -1,23 +1,5 @@
-//! F6.2 §3's live half: the patience every chat ask rides.
-//!
-//! [`crate::llm_retry`] holds §3's rules as pure functions; this puts them on the wire through [`chat`]: a
-//! call that died in transit waits 5 s → 20 s → 1 min → 2 min → 4 min and asks the IDENTICAL request again;
-//! anything that got an answer gets one short retry after 2 s, first failure only.
-//!
-//! # What counts as which
-//!
-//! `server_leg` returns a 4xx/5xx as `Ok(Sent)`, so the door turns `!sent.ok()` into a failure and classifies
-//! it: a 5xx whose body names a device or memory failure backs off like a death (§3), every other status takes
-//! the short retry. A 2xx is an answer whatever its content; rejected ANSWERS have their own counters
-//! (`roles::LLM_ATTEMPTS`, `seam_retries`, `cut_captions::retries`) which this door does not touch.
-//!
-//! A connection refused or unreachable at connect time (`server_leg::down`'s "is not answering") rides the
-//! ladder too: the restart policy leaves the port closed while weights load (§3 lists "refused" outright).
-//!
-//! # Cancellable
-//!
-//! The wait is [`nap`], which polls the session's cancel switch, so ⏹ ends a four-minute wait. A stopped run
-//! reports itself through `Run::stopped`; the caller sees the last failure as the error.
+//! F6.2 §3's live half: the patience every chat ask rides, put on the wire through [`chat`]. A 4xx/5xx comes back
+//! from `server_leg` as `Ok(Sent)` and is classified here; a 2xx is an answer whatever its content.
 
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -30,16 +12,14 @@ use crate::requests::Request;
 use crate::server_leg::{self, Sent};
 use crate::services::{Endpoint, Kind};
 
-/// What a dial stopped before it went out says: §3's wait, or the gate's, was ended by ⏹.
 const STOPPED_WAITING: &str = "cancelled while waiting for the server to come back";
 
-/// How long [`nap`] sleeps per slice. `cancel_leg::POLL` is private; 50 ms is plenty against a five-second floor.
+/// Per slice; 50 ms is plenty against a five-second floor.
 const NAP_POLL: Duration = Duration::from_millis(50);
 
-/// Wait `seconds`, giving up the moment ⏹ lands. True = the whole wait happened; false = the run was stopped.
+/// Wait `seconds`, giving up the moment ⏹ lands: false means the run was stopped.
 pub fn nap(seconds: u64) -> bool {
     let left = nap_duration(seconds);
-    // One deadline read fresh each slice, so a starved thread cannot make the wait longer or shorter.
     let started = Instant::now();
     while started.elapsed() < left {
         if cancel_leg::cancelled() {
@@ -47,12 +27,11 @@ pub fn nap(seconds: u64) -> bool {
         }
         std::thread::sleep(NAP_POLL.min(left - started.elapsed()));
     }
-    // A stop landing in the last slice still counts as stopped: do not report a server problem for a run the user ended.
+    // A stop in the last slice still counts: no server problem for a run the user ended.
     !cancel_leg::cancelled()
 }
 
-/// How long a §3 wait actually takes. `NAIVEPOST_RETRY_SCALE` divides it so a live test can sit through the
-/// ladder in seconds; the log still names the SECONDS §3 spells. Unset in every real run.
+/// `NAIVEPOST_RETRY_SCALE` divides it so a live test sits through the ladder in seconds; the log keeps §3's numbers.
 fn nap_duration(seconds: u64) -> Duration {
     let scale = std::env::var("NAIVEPOST_RETRY_SCALE")
         .ok()
@@ -62,16 +41,14 @@ fn nap_duration(seconds: u64) -> Duration {
     Duration::from_millis(seconds * 1000 / scale)
 }
 
-/// Either leg's failure, unified so one loop can hold both. The status and body ride along (not a string) so
-/// §3's device rule is applied to the real status.
+/// Either leg's failure; the status and body ride along so §3's device rule reads the real status.
 enum Failure {
     Gone(String),
     Status {
         status: u16,
         body: String,
     },
-    /// ⏹ landed: before this attempt was dialled, or while it was on the wire (F0.3 S3). Not a server problem, and no
-    /// patience applies. Carries the words the call ended with.
+    /// ⏹ landed before the dial or on the wire (F0.3 S3): no server problem, no patience. Carries the call's words.
     Stopped(String),
 }
 
@@ -86,8 +63,7 @@ impl std::fmt::Display for Failure {
 }
 
 impl Failure {
-    /// §3's two patiences applied to this failure: a 5xx naming a device, or a socket death on an endpoint that
-    /// had already answered, walks the ladder. Everything else takes the one short retry.
+    /// §3: a 5xx naming a device, or a socket death on an endpoint that answered before, walks the ladder.
     fn went_away(&self, endpoint: &str) -> bool {
         match self {
             Failure::Gone(why) => llm_retry::transport_death(why) && has_answered(endpoint),
@@ -97,18 +73,14 @@ impl Failure {
     }
 }
 
-/// Endpoints that have answered at least once since the app started.
-///
-/// §3's ladder is for a server that "went away mid-call". A connection REFUSED by an endpoint that never
-/// replied (§02-services#1's "a service that is down gives an error") would otherwise hold a run for eight
-/// minutes over a box nobody started, so the ladder is gated on having been answered before; refused with
-/// no history takes the short patience and then reports the server as down.
+/// Endpoints that answered since the app started. A refused endpoint with no history takes the short patience and
+/// reports the server down (§02-services#1) instead of holding a run eight minutes over a box nobody started.
 fn answered_once() -> &'static Mutex<std::collections::HashSet<String>> {
     static ANSWERED: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
     ANSWERED.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
 }
 
-/// Has this endpoint ever answered? A poisoned lock only means a check panicked mid-call; the table is still ours.
+/// A poisoned lock only means a check panicked mid-call; the table is still ours.
 fn has_answered(endpoint: &str) -> bool {
     answered_once()
         .lock()
@@ -116,34 +88,21 @@ fn has_answered(endpoint: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Note that this endpoint answered, so a later death of it counts as mid-call.
-///
-/// Public because the table is process-wide, keyed by URL: a wire test wanting mid-call history on its own
-/// port would otherwise need an answered call on the very fake scripted to die. Only tests should call it.
+/// So a later death of this endpoint counts as mid-call.
 pub fn note_answer(endpoint: &str) {
     if let Ok(mut seen) = answered_once().lock() {
         seen.insert(endpoint.to_string());
     }
 }
 
-/// Forget that this endpoint ever answered; the mirror of [`note_answer`].
-///
-/// The table is process-wide and a test's dead server sits on an EPHEMERAL port that an earlier scenario in
-/// the same binary may have been answered on, which would spend §3's ladder where it should cost nothing.
-///
-/// Named `_for_test` because only a proof needs it: an endpoint that answered keeps its history for the run.
 pub fn forget_answer_for_test(endpoint: &str) {
     if let Ok(mut seen) = answered_once().lock() {
         seen.remove(endpoint);
     }
 }
 
-/// Ask the LLM for one chat turn and keep asking until it answers, the patience runs out, or ⏹ says otherwise.
-///
-/// The door every chat ask goes through: it writes a timed row per dial (§09 §10), logs each wait as §3
-/// spells it, and returns the `Sent` unchanged for `llm_request::reply_from`. `step` names the job in the
-/// log line (§3's `>>> <step>` / `!!! <step>`). The waits are [`llm_retry::BACKOFF_SECONDS`], long by design:
-/// the container has to stop, come back and read its weights.
+/// Ask the LLM for one chat turn and keep asking until it answers, the patience runs out, or ⏹. Writes a timed row
+/// per dial (§09 §10), logs each wait as §3 spells it, and returns the `Sent` unchanged.
 pub fn chat(
     step: &str,
     tree: &Tree,
@@ -156,8 +115,7 @@ pub fn chat(
     chat_on(step, tree, base, endpoint, body, cancelled, log, &nap)
 }
 
-/// A holder that is NOT this step. Holder names carry a per-ask `#N` suffix (`slot_gate::hold`), so the
-/// comparison is on the step prefix; only the first such holder is named, as the log lists every holder.
+/// A holder that is not this step, compared without the per-ask `#N` (`slot_gate::hold`); only the first is named.
 pub fn other_holder(step: &str, holders: &[String]) -> Option<String> {
     holders
         .iter()
@@ -166,11 +124,7 @@ pub fn other_holder(step: &str, holders: &[String]) -> Option<String> {
         .map(str::to_string)
 }
 
-/// [`chat`] with the wait supplied, so a test can watch the patience without living through eight minutes.
-/// The program calls [`chat`], which passes §3's own ladder and [`nap`].
-///
-/// Every request is filed in the run's exchange page on its way past [`dial`], so no chat ask records
-/// anything itself (§7: "recording never fails the call").
+/// [`chat`] with the wait supplied. Every request is filed in the run's exchange page by [`dial`] (§7).
 #[allow(clippy::too_many_arguments)]
 pub fn chat_on(
     step: &str,
@@ -182,18 +136,10 @@ pub fn chat_on(
     log: &dyn Fn(&str),
     sleep: &dyn Fn(u64) -> bool,
 ) -> Result<Sent, String> {
-    // A plain ask treats every failure as retryable.
     dial(step, tree, base, endpoint, body, cancelled, log, sleep).answer
 }
 
-/// File one dialled chat call in the run's exchange page (§7), and hand its log lines to the sink the
-/// caller writes its §3 patience lines to.
-///
-/// Called from all three endings of a dial (answered, refused, never answered); the last still belongs on the
-/// page, with the failure's wording as its error and no reply.
-///
-/// `streamed` is decided by the response's `content-type` (§9 §1: only `text/event-stream`). Chat asks read
-/// the body to its end first, so the section is closed straight away rather than left open to grow.
+/// File one dialled call in the run's exchange page (§7), answered, refused or never answered, and log its lines.
 #[allow(clippy::too_many_arguments)]
 fn record_dial(
     step: &str,
@@ -205,12 +151,10 @@ fn record_dial(
     log: &dyn Fn(&str),
     live: &exchange_leg::Live,
 ) {
-    // Decided by the body, not by what arrived: the page's live section was opened (or not) when the request
-    // went out and the two must agree. `asked_for_live` is that same decision on the request side.
+    // Decided by the request, not by what arrived: the page's live section was opened (or not) when it went out.
     let streamed = live.asked_for_live();
     let took = started.elapsed().as_secs();
     let (reply_body, content_type, failure) = match reply {
-        // A refused status is the failure this dial ended with, in the words `Failure::Status` prints.
         Ok(sent) => (
             sent.body.as_str(),
             sent.content_type.as_str(),
@@ -218,12 +162,10 @@ fn record_dial(
                 .then(String::new)
                 .unwrap_or_else(|| format!("answered {}: {}", sent.status, sent.body.trim())),
         ),
-        // A call with no reply still goes on the page, with the failure's wording.
         Err(why) => ("", "", why.to_string()),
     };
     let problem = (!failure.is_empty()).then_some(failure);
-    // A whole stream is read back through `call_of`'s stream parser, which keeps thinking and tool calls on the
-    // finished section. A call that ended without one shows the words the hook decoded, or else the raw body.
+    // A whole stream reads back through `call_of`'s parser; a cut-off one shows the hook's words or the raw body.
     let streamed_words = live.streamed_words();
     let partial = streamed
         && !streamed_words.is_empty()
@@ -255,17 +197,13 @@ fn record_dial(
     }
 }
 
-/// What one dialled chat call came to: the answer or the reason there is none, plus how many times the wire
-/// was touched, so "asked once and refused" differs from "waited through the ladder".
+/// Plus how often the wire was touched, so "asked once and refused" differs from "waited through the ladder".
 pub struct Dialled {
     pub answer: Result<Sent, String>,
 }
 
-/// [`chat_on`], the door itself.
-///
-/// Two things stop here before §3's patience: a 4xx refusing the `tools` field is not transient (F6.1 resends
-/// without the field), so it is handed back after a single dial ([`crate::degraded::refused_answer`] decides);
-/// and a socket death only walks the ladder when this endpoint has answered before ([`has_answered`]).
+/// [`chat_on`] itself. A 4xx refusing `tools` comes back after one dial (F6.1 resends without it), and a socket death
+/// walks the ladder only when this endpoint answered before ([`has_answered`]).
 #[allow(clippy::too_many_arguments)]
 pub fn dial(
     step: &str,
@@ -278,18 +216,17 @@ pub fn dial(
     sleep: &dyn Fn(u64) -> bool,
 ) -> Dialled {
     let mut attempts = 0u32;
-    // One dial, the answer read as it arrived, so a caller with its own next move (F6.1's resend-without-tools) sees it untouched.
+    // One dial, its answer untouched, so a caller with its own next move (F6.1's resend) sees it as it came.
     let mut one = || -> Result<Sent, Failure> {
         attempts += 1;
         let started = Instant::now();
-        // ⏹ between rungs: the dial never goes out and the loop must not spend another wait. Same check `server_leg` applies.
+        // ⏹ between rungs: nothing goes out and no other wait is spent.
         if cancelled() {
             return Err(Failure::Stopped(STOPPED_WAITING.to_string()));
         }
         // §02 §1: one request at a time per server; the wait goes in the row's wait column (§09 §10).
         let (slot, waited) = match crate::slot_gate::hold(&endpoint.url, step, cancelled) {
             Ok(got) => got,
-            // ⏹ landed while every slot was busy: nothing went out, so no patience applies.
             Err(crate::slot_gate::Wait::Cancelled) => {
                 return Err(Failure::Stopped(STOPPED_WAITING.to_string()))
             }
@@ -299,8 +236,7 @@ pub fn dial(
                 log(&crate::slot_gate::waited_log(step, &other));
             }
         }
-        // §7's live half: `chat_on` is the one door every chat ask goes through, so the page fills up while you
-        // wait with no flow changed. The recorder reads the body to decide whether to stream (§9 §1).
+        // §7's live half: the page fills while you wait; the recorder reads the body to decide whether to stream.
         let live = exchange_leg::Live::new(tree, step, &base.model, body);
         let hook = live.opened_then_hook(log);
         let (_row, reply) = server_leg::call_dialed(
@@ -314,20 +250,18 @@ pub fn dial(
                 body: Some(body.as_bytes()),
                 filename: None,
                 cancelled,
-                // §4: every chat call is streamed, so the stall rule holds for all (same decision as `"stream": true` in `llm_request::body`).
+                // §4: every chat call is streamed, so the stall rule holds for all.
                 liveness: Some(crate::llm_watch_leg::Liveness::streamed(step)),
                 waited_ms: (waited * 1000.0).round() as i64,
                 delta: hook,
                 budget: None,
-                // §10: "a retry is a line of its own", with its attempt number; this loop knows which rung it is on.
+                // §10: a retry is a line of its own, with its attempt number.
                 attempt: attempts,
             },
         );
-        // This attempt is over, so its hook writes nothing more: a §4 give-up leaves the reader alive and its late
-        // words must not land in the NEXT attempt's section.
+        // A §4 give-up leaves the reader alive: its late words must not land in the next attempt's section.
         live.close_attempt();
-        // The slot is given back before the reply is read (§4 holds it across the HTTP call only). Dropping the
-        // guard is the release, so an early `?` below releases too.
+        // Given back before the reply is read (§4 holds it across the HTTP call only).
         drop(slot);
         match reply {
             Ok(sent) if sent.ok() => {
@@ -371,7 +305,6 @@ pub fn dial(
                     log,
                     &live,
                 );
-                // ⏹ reached the call on the wire: a stop in the leg's own words, never a death to wait out.
                 if llm_retry::stopped_call(&why) {
                     return Err(Failure::Stopped(why));
                 }
@@ -380,8 +313,7 @@ pub fn dial(
         }
     };
     let first = one();
-    // A stop is the run's ending, not a failure: no wait is spent on it and no retry line is said (§3's patience is
-    // for a server that failed, and ⏹ is not one).
+    // A stop is the run's ending: no wait and no retry line (§3's patience is for a server that failed).
     if let Err(Failure::Stopped(why)) = &first {
         return Dialled {
             answer: Err(why.clone()),
@@ -392,15 +324,14 @@ pub fn dial(
         _ => false,
     };
     if refused_field {
-        // A `tools` refusal is not transient and the caller's resend is a DIFFERENT request: hand the verdict back, having dialled once.
+        // Not transient, and the resend is a different request: hand it back after one dial.
         let why = match &first {
             Err(Failure::Status { status, body }) => crate::degraded::refused_reason(*status, body),
             _ => unreachable!("only a refused answer reaches here"),
         };
         return Dialled { answer: Err(why) };
     }
-    // Everything else rides §3's patience. `attempts` already counts the dial above, so the loop's first call
-    // classifies that same result and must NOT dial again.
+    // The loop's first call classifies the dial above and must not dial again (`attempts` already counts it).
     let mut first_attempt = Some(first);
     let mut attempt = || match first_attempt.take() {
         Some(carried) => carried,
@@ -408,19 +339,14 @@ pub fn dial(
     };
     let outcome = llm_retry::run_saying(
         step,
-        // The first dial is already behind us (needed to see whether this was a `tools` refusal), so the loop starts
-        // its patience from there; re-running `one` would turn §3's one short retry into two.
         &mut attempt,
         sleep,
-        // The run's OWN switch, not the process-wide one: a never-cancelled test closure must not be stopped by another run's ⏹.
+        // The run's own switch, not the process-wide one: another run's ⏹ must not stop this one.
         cancelled,
         &|problem: &Failure| problem.went_away(&endpoint.url),
-        // Said as each wait begins, so the log shows a ladder while it climbs.
         log,
     );
-    // A stopped run reports itself through `Run::stopped`; nothing here may hand a stop back as a server failure.
-    // `server_leg`'s wording for a call with no reply names the server and address; keep it to the step's line
-    // (§Failure-is-specific), so the last failure's text is what comes back.
+    // The last failure's own text comes back (§Failure-is-specific); a stop never reads as a server failure.
     let last_reason = match &outcome.last {
         Some(Failure::Gone(why)) => why.clone(),
         Some(other) => other.to_string(),
@@ -428,8 +354,7 @@ pub fn dial(
     };
     let answer = match outcome.answer {
         Some(sent) => Ok(sent),
-        // Nothing arrived to report. A declined refusal comes back as the server's own wording (the tools-refusal
-        // check reads it); anything else gets a reason naming the patience that ran out.
+        // A refused status comes back in the server's own words; anything else names the patience that ran out.
         None => Err(match (outcome.stopped, outcome.last) {
             // ⏹ on the wire of a later attempt reads as stopped too.
             (_, Some(Failure::Stopped(why))) => why,

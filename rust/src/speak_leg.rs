@@ -1,13 +1,5 @@
-//! F4.4's wire: the three audio.cpp calls one spoken line needs, over real HTTP.
-//!
-//! [`crate::narrate_tts`] owns every S1–S6 rule and takes its two network steps as closures; this is the program's side of that seam. Settings are read on **every** call
-//! (§02-services#1), it dials through [`crate::server_leg`] so each trip leaves its timed `requests.tsv` row (§09 §10), and hands answers to `narrate_tts::speak_line`.
-//!
-//! - [`health`] — S2: `GET /health`, then `GET /v1/models` (health alone green-lights a server with only step-1 models); verdict in `checks::tts_endpoint_verdict`.
-//! - [`upload_reference`] — S3: `POST /v1/ui/upload` of `narrate/voice_ref.wav`, for EVERY line: a server path dies with a restart.
-//! - [`post_speech`] — S4/S5: `POST /v1/audio/speech`, answering `(status, bytes)`.
-//!
-//! A down server answers `Err` naming that server and the address tried, never `Ok` with nothing.
+//! F4.4's wire: the three audio.cpp calls one spoken line needs; every rule is [`crate::narrate_tts`]'s.
+//! Settings are re-read on every call (§02-services §1); a down server is an `Err` naming the address tried.
 
 use crate::bodies::ServerPath;
 use crate::layout::Tree;
@@ -18,27 +10,21 @@ use crate::services::{self, Endpoint, Kind, Server};
 use crate::settings::{self, Conf};
 use crate::voice_ref;
 
-/// The step column of every row this module lands; the job stays `narrate`, the run the user started.
 pub const STEP: &str = "speak";
 
-/// The job column: F4.4 speaks lines of the narration record, so its rows belong to `narrate`.
 pub const JOB: &str = "narrate";
 
-/// The settings as they are ON DISK now, re-read per call. An unreadable file resolves as empty: a file caught mid-write must not stop a speak (as `settings_probe::current_conf`).
 fn current_conf() -> Conf {
     settings::from_environment()
         .and_then(|paths| settings::read(&paths).ok())
         .unwrap_or_default()
 }
 
-/// audio.cpp's endpoint for this call: [`services::audio_endpoint`]'s precedence, unchanged. No override here, so a fake server replaces the real one by being the address.
 fn endpoint(conf: &Conf) -> Endpoint {
     services::audio_endpoint(conf, |name| std::env::var(name).ok())
 }
 
-/// Ask audio.cpp one thing, timed and recorded against this session's `requests.tsv`.
-///
-/// The cancel closure is the live switch ([`crate::cancel_leg::cancel_check_now`]): §02-services#1 puts every request on the run context, so ⏹ ends the wait.
+/// Timed and recorded in `requests.tsv`; ⏹ ends the wait (§02-services §1).
 fn ask(
     tree: &Tree,
     base: &TimedRow,
@@ -56,7 +42,6 @@ fn ask(
             endpoint,
             kind,
             job: None,
-            // Raw bytes: the voice reference is a WAV, and a lossy text copy of it is not one.
             body,
             filename,
             cancelled: &cancelled,
@@ -70,9 +55,7 @@ fn ask(
     .1
 }
 
-/// S2: is audio.cpp up, and what does it serve? Asked here, not read off cached state: speaking is not a repaint.
-///
-/// A `/health` that does not answer returns `Err` with `server_leg`'s sentence (naming the address tried), which the caller turns into the refusal.
+/// S2: `/health`, then `/v1/models`, asked live (health alone passes a server with only step-1 models).
 pub fn health(tree: &Tree) -> Result<Vec<services::AudioModel>, String> {
     let conf = current_conf();
     let endpoint = endpoint(&conf);
@@ -95,9 +78,7 @@ pub fn health(tree: &Tree) -> Result<Vec<services::AudioModel>, String> {
     Ok(services::parse_models(&models.body))
 }
 
-/// S3: put `narrate/voice_ref.wav` on the server and bring back the path the speech call will name.
-///
-/// The upload carries the file's bytes, not a local path: audio.cpp only sees inside its own container. A 401/403/405 is answered by [`services::upload_refused`] (the fix, not the status).
+/// S3, every line (a server path dies with a restart): bytes, not a path, since audio.cpp sees only its container.
 pub fn upload_reference(tree: &Tree) -> Result<ServerPath, String> {
     let conf = current_conf();
     let endpoint = endpoint(&conf);
@@ -138,8 +119,7 @@ pub fn upload_reference(tree: &Tree) -> Result<ServerPath, String> {
         .ok_or_else(|| format!("the upload named {path:?}, which is not a server path"))
 }
 
-/// The speech POST itself, tree explicit so [`speak`] can bind its session into the closure. Same endpoint rules, bearer header and cancel switch as every leg;
-/// dialled by hand rather than through `server_leg::send` because a wav is binary and `Sent.body` is a `String`.
+/// Dialled by hand, not through `server_leg::send`: a wav is binary and `Sent.body` is a `String`.
 pub fn speech_call(
     tree: &Tree,
     endpoint: &Endpoint,
@@ -153,9 +133,7 @@ pub fn speech_call(
         endpoint.url.trim_end_matches('/'),
         Kind::Speech.path(None)
     );
-    // ⏹ reaches the synthesis on the wire (F0.3 S3): the connection reads the shell's switch at every wait and closes,
-    // so a long line neither holds the stop nor keeps audio.cpp speaking for nobody (prototype: a synthesis in flight
-    // could not be stopped).
+    // ⏹ reaches the synthesis on the wire (F0.3 S3), so audio.cpp does not keep speaking for nobody.
     let agent = server_leg::agent_letting_go(std::sync::Arc::new(crate::cancel_leg::cancelled));
     let builder = agent
         .post(&url)
@@ -170,17 +148,16 @@ pub fn speech_call(
         None => builder,
     };
     let payload = body.to_string();
-    // The model id goes on the row: the column that says WHICH voice was dialled.
     let model = body
         .get("model")
         .and_then(|value| value.as_str())
         .unwrap_or_default()
         .to_string();
-    // §02 §1 on the voice: a TTS line takes its server BEFORE the socket opens and gives it back when the wav is in, or every synthesis queues inside audio.cpp unseen and `wait_s` stays empty.
+    // Take the server before the socket opens (§02 §1), or syntheses queue inside audio.cpp unseen.
     let (slot, waited) =
         match crate::slot_gate::hold(&endpoint.url, "speech", &|| crate::cancel_leg::cancelled()) {
             Ok(got) => got,
-            // ⏹ landed while every voice slot was busy: nothing went out, so this is the refusal, not a server failure.
+            // ⏹ while waiting for the server: nothing went out, so a refusal, not a server failure.
             Err(crate::slot_gate::Wait::Cancelled) => {
                 return Err("speech: cancelled before sending".to_string())
             }
@@ -188,16 +165,14 @@ pub fn speech_call(
     let base = row("speech", &model);
     let attempt = crate::request_timing::next_attempt(None);
     let started_ms = epoch_ms();
-    // The wait is reported beside the call rather than folded into it (§10).
     let mut timer =
         crate::request_timing::Timer::queued((waited * 1000.0).round() as i64, started_ms);
-    // One writer for the row however the dial ended: §09 §10 wants the request on file even when it died.
+    // One writer for the row however the dial ended: §09 §10 files even a request that died.
     let landed =
         |timer: &crate::request_timing::Timer, outcome: crate::requests::Outcome, got: i64| {
             let mut row = base.clone();
             row.sent_bytes = Some(payload.len() as i64);
             row.received_bytes = Some(got);
-            // §10's run column, stamped by the same door every other leg uses.
             crate::request_timing::stamp_run(&mut row);
             let _ = crate::requests::record(
                 tree,
@@ -244,7 +219,7 @@ pub fn speech_call(
         }
     }
     timer.finished(epoch_ms());
-    // §4's hold covers the call only, so the slot goes back before the caller looks at the bytes.
+    // The hold covers the call only, so the slot goes back before the bytes are read (§4).
     drop(slot);
     let outcome = if (200..300).contains(&status) {
         crate::requests::Outcome::Ok
@@ -258,9 +233,7 @@ pub fn speech_call(
     Ok((status, bytes))
 }
 
-/// The whole of F4.4 for one line over the real wire: S2, S3 and S4 dialled here, every rule (which step refused, which never ran) decided by [`narrate_tts::speak_line`].
-///
-/// `project_language` is P.policy.ttsLanguage and reaches [`narrate_tts::language`] unchanged; only an empty one falls back to "en".
+/// F4.4 for one line over the real wire; every rule is [`narrate_tts::speak_line`]'s.
 pub fn speak(
     tree: &Tree,
     text: &str,
@@ -270,9 +243,9 @@ pub fn speak(
     project_language: &str,
 ) -> Outcome {
     hold_tree(tree);
-    // S1 first, before ANY dial: with no reference there is nothing to clone, and a health check would put two requests on the wire for a line that cannot be spoken.
+    // S1 before any dial: with no reference a health check would be two requests for an unspeakable line.
     if let Some(problem) = narrate_tts::reference_problem(tree) {
-        // F4.6 S1: a voice pick re-cuts the reference on the next line, so a missing reference is BUILT here before it is refused; only a failed build says the F4.4 refusal, unchanged.
+        // F4.6 S1: a missing reference is built here first; only a failed build refuses.
         match build_missing_reference(tree) {
             Ok(built) => {
                 for line in &built.said {
@@ -304,12 +277,10 @@ pub fn speak(
         &models,
         &model,
         upload_reference,
-        // The tree and endpoint are bound here so the closure keeps `post_speech`'s one-argument shape.
         move |body| speech_call(tree, &dial, body),
     )
 }
 
-/// Under this many seconds a reference holds nothing to clone.
 const MIN_REFERENCE_SECONDS: f64 = 0.1;
 
 pub fn build_missing_reference(tree: &Tree) -> Result<voice_ref::Built, String> {
@@ -335,7 +306,6 @@ fn cut_reference(tree: &Tree) -> Result<voice_ref::Built, String> {
     let conf = current_conf();
     let ffmpeg = ffmpeg_program(&conf);
     if voice_ref::voice_slot(tree).is_none() && !voice_ref::has_picked_takes(tree, &source) {
-        // A voices-folder file with no picks is the reference whole.
         let built = voice_ref::build(
             tree,
             &source,
@@ -350,7 +320,6 @@ fn cut_reference(tree: &Tree) -> Result<voice_ref::Built, String> {
         &source,
         &turns,
         |from, until| words_in(&words, from, until),
-        // §6's narrowing: the transcript lines inside the turn give its spoken span; no lines means no candidate.
         |from, until| word_span(&words, from, until),
     )?;
     // ffmpeg answers success for seconds past a recording's end, leaving a file with no sound.
@@ -363,7 +332,7 @@ fn cut_reference(tree: &Tree) -> Result<voice_ref::Built, String> {
     Ok(built)
 }
 
-/// The span the transcript's own words occupy inside a window (earliest line start to latest line end fully inside); `None` when no words fall there.
+/// Earliest line start to latest line end fully inside the window; `None` when no words fall there.
 pub fn word_span(lines: &[(f64, f64, usize)], from: f64, until: f64) -> Option<(f64, f64)> {
     let mut span: Option<(f64, f64)> = None;
     for (start, end, _) in lines.iter().filter(|(s, e, _)| *s >= from && *e <= until) {
@@ -374,7 +343,6 @@ pub fn word_span(lines: &[(f64, f64, usize)], from: f64, until: f64) -> Option<(
     span
 }
 
-/// §6 (`Reference build`): the log names the recording the reference was cut FROM, by file name, not path.
 fn source_file_name(tree: &Tree) -> String {
     voice_source(tree)
         .ok()
@@ -387,7 +355,6 @@ fn source_file_name(tree: &Tree) -> String {
         .unwrap_or_else(|| "the tagged recording".to_string())
 }
 
-/// The recording the project's voice is cut from: a narrator's own, or a file in the voices folder.
 fn voice_source(tree: &Tree) -> Result<String, String> {
     let Some(slot) = voice_ref::voice_slot(tree) else {
         let voice = crate::narrate_data::read_voice(tree);
@@ -412,7 +379,6 @@ fn voice_source(tree: &Tree) -> Result<String, String> {
         .to_string())
 }
 
-/// Prepare keys everything per source by the file's stem; `prepare/inputs/<lane>/` is named after it.
 fn source_lane(source: &str) -> String {
     std::path::Path::new(source)
         .file_stem()
@@ -420,7 +386,7 @@ fn source_lane(source: &str) -> String {
         .unwrap_or_else(|| source.to_string())
 }
 
-/// The diarized turns of one source, in seconds: `turns.json` stores samples of the 16 kHz mono file Prepare transcribed (§6). No file is no turns (voice_ref's S2 answer).
+/// `turns.json` stores samples of the 16 kHz mono file (§6); no file is no turns.
 fn speaker_turns(tree: &Tree, lane: &str) -> Vec<(f64, f64, u32)> {
     const PREPARED_RATE: f64 = 16_000.0;
     let Ok(turns) = crate::requests::read_turns(tree, lane) else {
@@ -438,7 +404,6 @@ fn speaker_turns(tree: &Tree, lane: &str) -> Vec<(f64, f64, u32)> {
         .collect()
 }
 
-/// The transcript's lines, seconds and words, for the words-per-second floor: the fixed file when there is one, else the raw transcript; neither means zero words.
 fn transcript_words(tree: &Tree, lane: &str) -> Vec<(f64, f64, usize)> {
     for path in [
         tree.transcript_fixed_tsv(lane),
@@ -455,7 +420,6 @@ fn transcript_words(tree: &Tree, lane: &str) -> Vec<(f64, f64, usize)> {
     Vec::new()
 }
 
-/// How many transcript words fall inside a candidate window (S2's P.eng.refMinWordsPerSecond is checked against it).
 fn words_in(lines: &[(f64, f64, usize)], from: f64, until: f64) -> usize {
     lines
         .iter()
@@ -464,7 +428,6 @@ fn words_in(lines: &[(f64, f64, usize)], from: f64, until: f64) -> usize {
         .sum()
 }
 
-/// The ffmpeg this call runs: the Settings box, else the bare program name so PATH answers; a missing program is named by `voice_ref`'s error.
 fn ffmpeg_program(conf: &settings::Conf) -> String {
     if conf.ffmpeg.trim().is_empty() {
         "ffmpeg".to_string()
@@ -474,21 +437,17 @@ fn ffmpeg_program(conf: &settings::Conf) -> String {
 }
 
 thread_local! {
-    /// The session the current speak records into, read by [`post_speech`]: the closure `narrate_tts::speak_line` takes carries the body alone.
     static SPEAK_TREE: std::cell::RefCell<Option<Tree>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Remember the session for [`post_speech`]. Set by [`speak`] before it starts any leg.
 pub fn hold_tree(tree: &Tree) {
     SPEAK_TREE.with(|cell| *cell.borrow_mut() = Some(tree.clone()));
 }
 
-/// A row for one of this module's calls: service audio, step [`STEP`], job [`JOB`]; only the model id travels here (the URL is in the timing columns).
 fn row(kind: &str, model: &str) -> TimedRow {
     server_leg::base_row(Server::Audio, model, kind, "", STEP, JOB)
 }
 
-/// A reply trimmed and shortened enough for a log line.
 fn trim(body: &str) -> String {
     let one = body.trim();
     if one.chars().count() > 200 {
@@ -499,7 +458,6 @@ fn trim(body: &str) -> String {
     }
 }
 
-/// Milliseconds since the epoch, for the row's `started` column (`server_leg` keeps its copy private).
 fn epoch_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

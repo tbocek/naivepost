@@ -1,6 +1,4 @@
-//! §08-produce#1-screen — the render legs this page hands to `produce_exec`: the session folder, the
-//! speak call, the translation ask, the checkpoint answer, and the two failure notes. Split out of
-//! `produce_page.rs`, which is past its size budget; the page keeps every call site.
+//! §08-produce#1-screen — the render legs this page hands to `produce_exec`.
 
 pub(crate) use crate::ui::produce_languages::session_tree;
 pub(crate) fn speak_a_line(line: &crate::produce_exec::ToSpeak, voice: &str) -> Result<(), String> {

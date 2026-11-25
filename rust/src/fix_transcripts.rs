@@ -1,5 +1,4 @@
-//! Fix the transcripts (spec/04-prepare.md F1.8): what happens between a source's ASR rows and the
-//! one timeline the cut model reads.
+//! F1.8 Fix the transcripts (`spec/04-prepare.md`): from each source's ASR rows to the one timeline the cut reads.
 
 use std::path::PathBuf;
 
@@ -11,29 +10,19 @@ use crate::project::MarkingPass;
 use crate::textfmt::{self, FrameEvent, Line, SessionLine};
 use crate::tools::fix::{Block, FIX_CONTEXT_SECONDS};
 
-/// The cache/step key for these replies, so a re-run reads its own answers back.
 pub const FIX_STEP: &str = "fix";
 
-/// The transcript fixer's temperature: greedy, under the 0.6 of the other execute jobs (§09 §1). Repairing a heard line
-/// has one right answer, and sampling it lost one now and then: on 10-api (2026-11-22) "und mit warrants" came back as
-/// "Varints" in 6 of 8 asks at 0.6 and in 8 of 8 at 0 (the run had kept "warnts", and the join then cut the words as a
-/// stumble). It rides in the block's cache key, so an answer drawn at another temperature is asked again.
-/// `P.machine.fixTemperature`.
+/// `P.machine.fixTemperature`: greedy, since a heard line has one right repair; it rides in the block's cache key.
 pub const FIX_TEMPERATURE: f64 = 0.0;
 
 /// Tries per block before the ASR original is kept.
 pub const BLOCK_TRIES: u32 = 2;
 
-/// How many asks one block gets in all — the first plus the retries.
 pub fn attempts() -> u32 {
     BLOCK_TRIES
 }
 
-/// What a block that ran out of tries says.
-/// The one line for a recording whose fix no answer reached: its blocks keep their heard text, and the next run asks
-/// for them again since none of them was filed (§09 §2 S8; first rewrite: the wire error was refused back to the model
-/// as an unreadable answer, every try of every block dialled the dead server, and the session-wide walk filed each
-/// block's heard text in the cache as if it were the fix).
+/// Its blocks keep their heard text, unfiled, so the next run asks again (§09 §2 S8).
 pub fn unreached_log(base: &str, why: &str) -> String {
     format!("!!! {base}: the fix got no answer -- {why}; its text stays as heard, asked again on the next run")
 }
@@ -48,15 +37,12 @@ pub fn give_up_log(base: &str, index: usize, total: usize) -> String {
     )
 }
 
-/// One source as this step sees it: where it sits on the session clock and what kind of recording it
-/// is, since a video gets subtitles and a recorder gets `commentary.fixed.tsv`.
+/// Its place on the session clock and its kind (a video gets subtitles, a recorder `commentary.fixed.tsv`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Source {
-    /// The name every file and log line uses.
     pub base: String,
-    /// The stamped file name the session clock reads — not [`Source::base`], which is usually its stem.
+    /// The stamped file name the session clock reads, not [`Source::base`] (usually its stem).
     pub file_name: String,
-    /// Its first second on the session clock, from [`placement`].
     pub start: f64,
     pub duration: f64,
     pub is_video: bool,
@@ -85,8 +71,6 @@ pub fn offsets_rows(sources: &[Source]) -> Vec<(String, String, f64)> {
     rows
 }
 
-/// S1: what one pairing says — which recording starts how far into which, the sentence a reader of
-/// `offsets.tsv` needs beside the numbers.
 pub fn offsets_log(video: &str, audio: &str, offset: f64) -> String {
     format!(
         ">>> offset: {video} starts {} s into {audio}",
@@ -94,7 +78,6 @@ pub fn offsets_log(video: &str, audio: &str, offset: f64) -> String {
     )
 }
 
-/// S1: write `offsets.tsv`.
 pub fn write_offsets(tree: &Tree, sources: &[Source]) -> Result<usize, String> {
     let rows = offsets_rows(sources);
     let mut out = String::new();
@@ -105,18 +88,14 @@ pub fn write_offsets(tree: &Tree, sources: &[Source]) -> Result<usize, String> {
     Ok(rows.len())
 }
 
-/// S1: a source's own transcript, as its folder holds it.
 pub fn load_transcript(tree: &Tree, source: &str) -> Result<Vec<Line>, String> {
     textfmt::read_lines(&tree.transcript_tsv(source))
 }
 
-/// S1: a footage source's event log — what happened on screen, which is context for the words beside
-/// it.
 pub fn load_events(tree: &Tree, source: &str) -> Vec<FrameEvent> {
     textfmt::read_events(&tree.events_tsv(source)).unwrap_or_default()
 }
 
-/// Is this a tool refusal?
 pub(crate) fn refused(answer: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(answer)
         .ok()
@@ -141,7 +120,6 @@ fn refusal_reason(answer: &str) -> String {
         .unwrap_or_else(|| answer.to_string())
 }
 
-/// S2: the blocks one transcript goes out in.
 pub fn blocks(lines: &[Line]) -> Vec<Vec<Line>> {
     lines
         .chunks(FIX_BLOCK_LINES)
@@ -149,12 +127,10 @@ pub fn blocks(lines: &[Line]) -> Vec<Vec<Line>> {
         .collect()
 }
 
-/// S2: the grounding window around a block — five seconds either side ([`FIX_CONTEXT_SECONDS`]).
 pub fn context_window(start: f64, end: f64) -> (f64, f64) {
     (start - FIX_CONTEXT_SECONDS, end + FIX_CONTEXT_SECONDS)
 }
 
-/// S2: the grounding itself.
 pub fn context_text(
     from: f64,
     to: f64,
@@ -168,8 +144,7 @@ pub fn context_text(
         if base == own_base {
             continue;
         }
-        // Overlap, not containment: a sentence that started before the window and runs into it is
-        // exactly the grounding a respelling needs.
+        // Overlap, not containment: a sentence running into the window is exactly the grounding a respelling needs.
         if line.end <= from || line.start >= to {
             continue;
         }
@@ -190,7 +165,7 @@ pub fn context_text(
     out
 }
 
-/// One line of the ask: numbered as the model will send it back, with its times and speaker.
+/// Lines numbered as the model sends them back, with their times and speaker.
 pub fn ask_text(context: &str, lines: &[Line]) -> String {
     let mut rows = String::new();
     for line in lines {
@@ -209,7 +184,6 @@ pub fn ask_text(context: &str, lines: &[Line]) -> String {
     )
 }
 
-/// One row of a fixer's answer as it came back, before it is held against the block it answers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnsweredRow {
     pub start: f64,
@@ -271,33 +245,26 @@ pub fn rows_to_fixes(lines: &[Line], rows: &[AnsweredRow]) -> Result<Vec<Reply>,
     Ok(fixes)
 }
 
-/// S2: the checkpoint before a block goes out.
 pub fn checkpoint(block: usize, blocks: usize, source: &str) -> String {
     format!(">>> fixing {source}: block {block}/{blocks}")
 }
 
-/// What one block came back as.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BlockOutcome {
-    /// The block with the fixes applied: every time and speaker is the one that was there.
+    /// Every time and speaker is the one that was there.
     pub lines: Vec<Line>,
     pub fixed: usize,
-    /// False only when the tries ran out, in which case the caller keeps the ASR original.
+    /// False when the tries ran out; the caller keeps the ASR original.
     pub valid: bool,
-    /// Which try answered — 1 for the first ask, 2 once a refusal has been shown back to the model.
     pub attempt: u32,
-    /// No answer reached the block ([`Reply::Unreached`]): its lines stand as heard, it is NOT filed in the cache (its
-    /// heard text would replay as the fix), and the recording's later blocks are not asked of the same server.
+    /// No answer reached the block: lines stand as heard, unfiled, and its recording's later blocks are not asked.
     pub unreached: Option<String>,
 }
 
-/// What a model is told when its answer held no rows.
 pub const NO_LINES: &str =
     "the answer held no lines -- answer with the lines asked, start, end, speaker and text separated by tabs";
 
-/// What a model is told when it answered the cleaned text as one paragraph and the paragraph could not be laid back
-/// over the lines: the retry asks for the CLEANED lines, since told only to send the lines with their tabs, a model
-/// sent them back exactly as asked, raw (11-scaling, 2026-11-20).
+/// The retry asks for the cleaned lines: told only to send them with their tabs, a model sends them back raw.
 pub const ONE_PARAGRAPH: &str =
     "the answer was one paragraph -- answer with the lines asked, each line's start, end \
      and speaker as given and its own part of the cleaned text, separated by tabs";
@@ -310,8 +277,7 @@ fn bare_rows(lines: &[Line], reply: &[Reply]) -> Option<Vec<AnsweredRow>> {
     }
 }
 
-/// Whether a bare answer is the block's text (at least half its words are the block's) rather than a remark about it
-/// ("Sure, I can clean these lines for you."): only the text is told it came back as one paragraph.
+/// At least half its words are the block's: a remark ("Sure, I can clean these") is no paragraph to lay back.
 fn of_the_block(lines: &[Line], text: &str) -> bool {
     let heard: std::collections::HashSet<String> = lines
         .iter()
@@ -333,11 +299,8 @@ fn plain(word: &str) -> String {
         .collect()
 }
 
-/// A block of several lines answered as one paragraph (11-scaling 2026-11-20: two lines came back as one clean
-/// sentence and the block kept its ASR text). The paragraph's words are matched in order against the lines' words
-/// (the longest common run of them), and each line takes the paragraph from where its own words start to where the
-/// next line's start, punctuation and capitals as the model wrote them. Taken only when every line finds at least
-/// half its words, and no stretch runs past twice its line's length: otherwise nobody can say which words are whose.
+/// The paragraph's words matched in order (longest common run) against the lines', each line taking it from its
+/// own words' start to the next's; only when every line finds half its words and no stretch exceeds twice its line.
 fn spread_paragraph(lines: &[Line], reply: &[Reply]) -> Option<Vec<AnsweredRow>> {
     let [Reply::Bare(text)] = reply else {
         return None;
@@ -367,7 +330,6 @@ fn spread_paragraph(lines: &[Line], reply: &[Reply]) -> Option<Vec<AnsweredRow>>
             };
         }
     }
-    // For every line: how many of its words were found, and the last paragraph word one of them matched.
     let mut found = vec![0usize; lines.len()];
     let mut last = vec![None::<usize>; lines.len()];
     let (mut i, mut j) = (0, 0);
@@ -410,7 +372,6 @@ fn spread_paragraph(lines: &[Line], reply: &[Reply]) -> Option<Vec<AnsweredRow>>
     Some(rows)
 }
 
-/// A one-line block answered with the sentence alone: the time and speaker can only be its own.
 fn bare_row(lines: &[Line], reply: &[Reply]) -> Option<AnsweredRow> {
     let [line] = lines else { return None };
     let [Reply::Bare(text)] = reply else {
@@ -432,7 +393,6 @@ fn bare_row(lines: &[Line], reply: &[Reply]) -> Option<AnsweredRow> {
     })
 }
 
-/// S3: one block through the fixer's tools.
 pub fn fix_block<F>(lines: &[Line], context: &str, ask: F) -> Result<BlockOutcome, String>
 where
     F: FnMut(&str) -> Result<Vec<Reply>, String>,
@@ -440,7 +400,7 @@ where
     walk_block(lines, context, true, ask)
 }
 
-/// A block left as heard, not asked: its recording's server gave an earlier block no answer.
+/// Not asked: its recording's server gave an earlier block no answer.
 pub fn heard_block(lines: &[Line]) -> BlockOutcome {
     BlockOutcome {
         lines: lines.to_vec(),
@@ -451,7 +411,7 @@ pub fn heard_block(lines: &[Line]) -> BlockOutcome {
     }
 }
 
-/// A stored answer read back. It went through the checks when it was given, and a block that ran out of tries is stored as its own lines, which must not read as a raw answer to be refused.
+/// Checked when given; a block that ran out of tries is stored as its own lines, not a raw answer to refuse.
 pub fn stored_block(
     lines: &[Line],
     context: &str,
@@ -555,8 +515,7 @@ where
             }
         }
     }
-    // Out of tries: the originals stand, and only this block's are kept — which is why a block, and
-    // not a source or a session, is the unit of failure here.
+    // Out of tries: this block's originals stand; a block, not a source or session, is the unit of failure.
     Ok(BlockOutcome {
         lines: lines.to_vec(),
         fixed: 0,
@@ -571,7 +530,7 @@ const RAW_MIN_WORDS: usize = 6;
 
 const LEFT_RAW: &str = "the lines came back exactly as asked, with no capitals or punctuation -- write them as clean text";
 
-/// The block came back as it went out and still reads as the recogniser's bare words: an answer that passes every other check and cleans nothing.
+/// Came back as it went out, still the recogniser's bare words: passes every other check and cleans nothing.
 fn left_raw(lines: &[Line], answered: &[Line]) -> bool {
     let unchanged = lines.len() == answered.len()
         && lines
@@ -605,8 +564,7 @@ fn apply(block: &Block, lines: &[Line]) -> Vec<Line> {
         .collect()
 }
 
-/// S3: the cache key for a block — §6's digest over its own rows, times and text included, and over `prompt`,
-/// the wording and User Context the block is asked under ([`crate::fix_call::cache_prompt`]).
+/// §6's digest over the block's rows (times and text) and `prompt` ([`crate::fix_call::cache_prompt`]).
 pub fn block_key(prompt: &str, lines: &[Line]) -> String {
     let request = crate::llm_cache::Request {
         system: prompt,
@@ -616,20 +574,16 @@ pub fn block_key(prompt: &str, lines: &[Line]) -> String {
         context: "",
         images: Vec::new(),
         run_index: None,
-        // The fixer's ask goes to whatever model Settings names, but the caller here has no settings in
-        // hand: the block's rows decide the respelling, and the model that spelled it is unknown at this
-        // height.
+        // The caller has no settings in hand: the block's rows decide the respelling, the model is unknown here.
         model: "",
         thinking: false,
     };
     crate::llm_cache::key(&crate::llm_cache::parts(&request)).expect("a block of rows always keys")
 }
 
-/// S3: a block's stored reply, if it has one.
 pub fn cached_block(tree: &Tree, prompt: &str, lines: &[Line]) -> Option<Vec<Reply>> {
     let text = crate::llm_cache::read_at(tree, FIX_STEP, &block_key(prompt, lines))?;
-    // §09 §10: the block's stored reply writes its own `cache` line, with no time on the wire, so the
-    // file shows what the re-run saved.
+    // §09 §10: a stored reply writes its own `cache` line, with no time on the wire.
     crate::request_timing::record_cached(
         tree,
         crate::server_leg::base_row(
@@ -653,8 +607,7 @@ pub fn cached_block(tree: &Tree, prompt: &str, lines: &[Line]) -> Option<Vec<Rep
     Some(out)
 }
 
-/// S3: store a block's outcome, one line per row in the block's own order, under the block's input: the
-/// fixed lines whichever try earned them, or the ASR lines when every try was refused.
+/// One line per row in the block's order: the fixed lines, or the ASR lines when every try was refused.
 pub fn store_block(
     tree: &Tree,
     prompt: &str,
@@ -665,15 +618,13 @@ pub fn store_block(
         .iter()
         .map(|line| format!("{}\n", line.text))
         .collect();
-    // Through `llm_cache` so §6's store rules hold here too: an empty answer is never filed, and a
-    // cache that will not write comes back as a sentence for the log instead of failing the fix.
+    // Through `llm_cache` for §6's rules: an empty answer is never filed; a failed write is a log sentence.
     match crate::llm_cache::store_at(tree, FIX_STEP, &block_key(prompt, lines), &text) {
         crate::llm_cache::Stored::Failed(reason) => Err(reason),
         _ => Ok(()),
     }
 }
 
-/// S3: the tool calls one ask is allowed to make.
 pub fn apply_reply(block: &mut Block, reply: &[Reply]) -> Vec<String> {
     reply
         .iter()
@@ -689,7 +640,6 @@ pub fn apply_reply(block: &mut Block, reply: &[Reply]) -> Vec<String> {
         .collect()
 }
 
-/// One call in a reply, as §3's tool surface spells it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
     Bare(String),
@@ -697,17 +647,13 @@ pub enum Reply {
         n: u32,
         text: String,
     },
-    /// One row of a wire answer, held against the block by [`fix_block`] before it becomes a fix.
     Row(AnsweredRow),
     Unreadable(String),
-    /// No answer reached the block: the server down, refusing after §09 §3's patience, or ⏹, in the ask's own words.
-    /// Not the model's answer, so it is not refused back to it and asked again (§09 §2 S8).
+    /// No answer reached the block (server down, out of §09 §3's patience, or ⏹): not refused back to the model (S8).
     Unreached(String),
 }
 
-/// S4: the source's own fixed files.
-/// S4a: `lines` with each word the project's script writes otherwise written its way ([`crate::script_spelling`]), and
-/// each change with the second of its line. A project without a script keeps its lines as they are.
+/// S4a: words the project's script spells otherwise respelled its way ([`crate::script_spelling`]), each change timed.
 pub fn script_spelled(
     tree: &Tree,
     lines: &[Line],
@@ -733,7 +679,7 @@ pub fn script_spelled(
     (spelled, changes)
 }
 
-/// The record of S4a's respellings beside the fixed lines, so they can be read and checked; none, no file.
+/// Beside the fixed lines, so S4a's respellings can be checked; none, no file.
 fn write_spelling_record(
     tree: &Tree,
     source: &str,
@@ -768,27 +714,24 @@ pub fn write_fixed(
         true => tree.commentary_fixed_tsv(source),
         false => tree.transcript_fixed_tsv(source),
     };
-    // S4a: the words the script writes otherwise, written its way, and the list of them beside the lines.
     let (spelled, changes) = script_spelled(tree, lines);
     let lines = spelled.as_slice();
     write_spelling_record(tree, source, &changes)?;
     textfmt::write_lines(lines, &tsv)?;
     let mut written = vec![tsv];
     if is_video {
-        // The same writer the transcript step used, so both files carry §6's 0644 and one shape.
+        // The transcript step's writer, so both files carry §6's 0644 and one shape.
         textfmt::write_rows_or_none(
             &tree.subtitles_srt(source),
             &crate::transcribe::srt_text(lines),
         )?;
         written.push(tree.subtitles_srt(source));
     }
-    // Nothing heard, nothing written: neither file exists (§6), and the caller lists none.
     written.retain(|file| file.exists());
     Ok(written)
 }
 
-/// S5: everything on one timeline — each source's fixed rows plus the things that happened on screen,
-/// which are rows too because the cut has to know where the slide changed.
+/// S5: the fixed rows plus the on-screen events, rows too because the cut must know where the slide changed.
 pub fn merge_session(
     lines_by_source: &[(String, Vec<Line>)],
     events_by_source: &[(String, Vec<FrameEvent>)],
@@ -824,22 +767,19 @@ pub fn merge_session(
     rows
 }
 
-/// S5: what the merge says.
 pub fn timeline_log(rows: usize, sources: usize) -> String {
     format!(">>> session timeline: {rows} rows across {sources} source(s)")
 }
 
-/// A stretch the marking pass marked — an abandoned take, or a join to read straight past.
+/// An abandoned take, or a join to read straight past.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mark {
     pub start: f64,
     pub end: f64,
-    /// Where it was said again, when there is a take to read instead.
     pub again: Option<f64>,
 }
 
-/// S6: run the marking pass `P.policy.markingPass` names — retakes ([`crate::tools`]' F1.9 pass) or
-/// joins (F1.10's).
+/// S6: `P.policy.markingPass`: retakes (F1.9) or joins (F1.10).
 pub fn marks_for<F>(pass: MarkingPass, mut mark: F) -> Result<Vec<Mark>, String>
 where
     F: FnMut() -> Result<Vec<Mark>, String>,
@@ -850,8 +790,7 @@ where
     }
 }
 
-/// [`fold_marks`] with the narrator's row named: what the user opens and what the cut model reads are
-/// the same text, which is why `session.txt` is written from here rather than rendered later.
+/// What the user opens and what the cut model reads are the same text, so `session.txt` is written from here.
 pub fn labelled(rows: &[SessionLine], narrator: &str, marks: &[Mark]) -> String {
     let mut out = String::new();
     let mut folded: Vec<bool> = vec![false; marks.len()];
@@ -887,7 +826,6 @@ pub fn labelled(rows: &[SessionLine], narrator: &str, marks: &[Mark]) -> String 
     out
 }
 
-/// S6: what a marking pass that could not run says.
 pub fn marking_log(err: &str, pass: MarkingPass) -> String {
     let name = match pass {
         MarkingPass::Joins => "joins",
@@ -896,7 +834,6 @@ pub fn marking_log(err: &str, pass: MarkingPass) -> String {
     format!("!!! {name}: {err} -- the timeline stands unmarked")
 }
 
-/// S7: who a row is shown as.
 pub fn label(source_base: &str, speaker: &str, narrator: &str) -> String {
     if speaker == "EVENT" {
         return "EVENT".to_string();
@@ -910,7 +847,6 @@ pub fn label(source_base: &str, speaker: &str, narrator: &str) -> String {
     speaker.to_string()
 }
 
-/// S7: a stretch, `mm:ss-mm:ss`.
 pub fn stamp_span(start: f64, end: f64) -> String {
     format!(
         "{}-{}",
@@ -919,7 +855,6 @@ pub fn stamp_span(start: f64, end: f64) -> String {
     )
 }
 
-/// S7: the whole of one `session.txt` line, both clocks in front of the label.
 pub fn session_line(start: f64, end: f64, label: &str, text: &str) -> String {
     format!(
         "[{}s-{}s | {}] {}: {}",
@@ -935,16 +870,13 @@ fn covers(mark: &Mark, row: &SessionLine) -> bool {
     row.start >= mark.start && row.start < mark.end
 }
 
-/// S7: write `session.txt`.
 pub fn write_session_text(tree: &Tree, text: &str) -> Result<(), String> {
     textfmt::write_rows_or_none(&tree.session_txt(), text)
 }
 
-/// What the whole step produced.
 #[derive(Debug, Clone, Default)]
 pub struct Outcome {
     pub logs: Vec<String>,
-    /// What the progress bar was told; F0.5 owns the bar.
     pub steps: Vec<String>,
     pub fixed_lines: usize,
     pub blocks: usize,
@@ -955,7 +887,7 @@ pub struct Outcome {
     pub files: Vec<PathBuf>,
 }
 
-/// Does this source still owe the fixer anything? A recording nobody spoke in has nothing to fix and never gets a fixed file.
+/// A recording nobody spoke in has nothing to fix and never gets a fixed file.
 pub fn owes_the_fixer(tree: &Tree, source: &Source) -> bool {
     let path = match source.is_commentary {
         true => tree.commentary_fixed_tsv(&source.base),
@@ -964,7 +896,6 @@ pub fn owes_the_fixer(tree: &Tree, source: &Source) -> bool {
     !path.exists() && load_transcript(tree, &source.base).map_or(true, |lines| !lines.is_empty())
 }
 
-/// S1-S7 for one session.
 pub fn run<F, M>(
     tree: &Tree,
     sources: &[Source],
@@ -980,8 +911,7 @@ where
 {
     let mut out = Outcome::default();
 
-    // S1: the clock first, and `offsets.tsv` with it — before any block goes out, so the seconds a
-    // block's context names are ones the timeline on disk already agrees with.
+    // S1 first, so the seconds a block's context names agree with the timeline on disk.
     let names: Vec<&str> = sources
         .iter()
         .map(|source| source.file_name.as_str())

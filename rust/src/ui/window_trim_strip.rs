@@ -14,7 +14,7 @@ pub(crate) struct TrimDrag {
     index: usize,
     border: cut_trim::Border,
     scrubbed_ms: Option<u64>,
-    /// Whether THIS hold has spent its one Undo step (§7: one Undo per drag).
+    /// Whether this hold has spent its one Undo step (§7: one Undo per drag).
     pushed: bool,
 }
 
@@ -41,8 +41,7 @@ pub fn trim_gesture() -> Option<gtk::GestureDrag> {
          }| cell.borrow().clone(),
     )
 }
-/// F2.8 S1: drag one clip's border to `to` (session seconds); [`cut_trim::clamp_edge`] decides where it may
-/// go, the write is `cut_trim_press::press_border_move`.
+/// F2.8 S1: drag one clip's border to `to` (session seconds); [`cut_trim::clamp_edge`] decides where it may go.
 pub fn press_trim_border(
     window: &adw::ApplicationWindow,
     index: usize,
@@ -51,12 +50,10 @@ pub fn press_trim_border(
 ) -> f64 {
     crate::ui::cut_trim_press::press_border_move(window, index, border, to, false)
 }
-/// track: until the real bounds come with the tracks (F2.10/F2.11) a trim needs some wall to stop at.
+/// The wall a trim stops at, in seconds, until the real bounds come with the tracks (F2.10/F2.11).
 pub const TRACK_REC_END: f64 = 3600.0;
 
-/// F2.8 S1: where a clip at `s..e` may reach, `(start, end)`: the recording it stands in, once the session's
-/// takes are known. Before that the wall is the tape's end; a clip already past [`TRACK_REC_END`] alone had
-/// its end clamped to the 1 s minimum the moment a border was taken.
+/// F2.8 S1: where a clip at `s..e` may reach: the recording it stands in, else the tape's end.
 pub fn clip_wall(s: f64, e: f64) -> (f64, f64) {
     let recordings = crate::ui::cut_folds::page_recordings();
     let middle = (s + e) / 2.0;
@@ -72,7 +69,6 @@ pub fn clip_wall(s: f64, e: f64) -> (f64, f64) {
     (0.0, if e < wall { wall } else { f64::MAX })
 }
 
-/// Where a held clip's nudge may reach (`window_line_step`): the tape's end, or [`TRACK_REC_END`] on a shorter tape.
 pub fn session_wall() -> f64 {
     crate::ui::cut_folds::page_recordings()
         .iter()
@@ -80,10 +76,7 @@ pub fn session_wall() -> f64 {
         .fold(TRACK_REC_END, f64::max)
 }
 
-/// The row a press lands on, and the row a zoom records itself as framed on (§1's `cam` column):
-/// F2.4's watched row, else the row the preview shows (F2.10 S4: the camera of the scene under the line); clamped
-/// to the rows this cut has. First rewrite: row 0 with nothing watched, so a zoom drawn on a scene shown from
-/// camera 1 was framed on camera 0 and never drawn there (§9).
+/// The row a press lands on and a zoom is framed on: F2.4's watched row, else the row the preview shows, clamped.
 pub fn press_row(_window: &adw::ApplicationWindow) -> usize {
     let row = ui::watched_row().unwrap_or_else(crate::ui::preview_row);
     let rows = crate::timeline::rows_for(
@@ -95,7 +88,6 @@ pub fn press_row(_window: &adw::ApplicationWindow) -> usize {
     .map_or(1, |last| last + 1);
     row.min(rows - 1)
 }
-/// What is in hand right now, the read side of [`press_copy`].
 pub fn copy_hand() -> Option<cut_copy::Hand> {
     WINDOW_PAGE.with(
         |WindowPage {
@@ -111,8 +103,7 @@ pub fn copy_esc_controller() -> Option<gtk::EventControllerKey> {
          }| cell.borrow().clone(),
     )
 }
-/// F2.9 S1: ⧉ Copy. [`cut_copy::copy`] decides everything; this keeps the answer if it took one and returns
-/// the sentence. A refusal leaves no hand, so ⧉ Paste stays greyed.
+/// F2.9 S1: ⧉ Copy; a refusal leaves no hand, so ⧉ Paste stays greyed.
 pub fn press_copy(_window: &adw::ApplicationWindow) -> String {
     // F2.7 S2: with no band up, ⧉ Copy takes the half a | Split at the red line put in the verb hand.
     if ui::selection().is_none() {
@@ -124,7 +115,6 @@ pub fn press_copy(_window: &adw::ApplicationWindow) -> String {
                          copy_hand: cell, ..
                      }| *cell.borrow_mut() = Some(hand.clone()),
                 );
-                // The hand is spent: taking it twice would be two pastes of one split.
                 crate::ui::cut_verb_press::take_into_hand(None);
                 return cut_copy::copied_status(hand);
             }
@@ -161,9 +151,7 @@ fn hand_file(hand: &cut_copy::Hand, sources: &[String]) -> Option<String> {
         .and_then(|rec| named(&rec.base))
 }
 
-/// F2.9 S2: ⧉ Paste at the red line. [`cut_copy::paste`] decides and refuses with its own sentence; this
-/// supplies the line, the copied recording's project path and the file second, writes the cut back and
-/// mirrors the hand so a refusal keeps the copy.
+/// F2.9 S2: ⧉ Paste at the red line; the hand is mirrored so a refusal keeps the copy.
 pub fn press_paste(window: &adw::ApplicationWindow) -> String {
     let mut hand = copy_hand();
     let sources = ui::session_sources();
@@ -197,7 +185,6 @@ pub fn press_paste(window: &adw::ApplicationWindow) -> String {
         file_seconds,
         &session,
     );
-    // Only a paste that landed writes.
     if outcome.is_ok() {
         ui::save_insert_cut(&cut_);
     }
@@ -212,8 +199,7 @@ pub fn press_paste(window: &adw::ApplicationWindow) -> String {
         Err(refusal) => refusal,
     }
 }
-/// Record whether a second has been placed. `false` clears the flag AND drops the line to zero, so the page
-/// never says it has no target while showing one. `true` only claims the target.
+/// `false` also drops the line to zero, so the page never says it has no target while showing one.
 pub fn note_place(placed: bool) {
     WINDOW_PAGE.with(
         |WindowPage {
@@ -233,7 +219,6 @@ pub fn note_place(placed: bool) {
         );
     }
 }
-/// S2: Esc drops the copy. Claims ONLY Escape, so typing in an entry field is untouched.
 pub(crate) fn wire_copy_esc(window: &adw::ApplicationWindow) {
     let controller = gtk::EventControllerKey::new();
     let win = window.clone();
@@ -267,8 +252,6 @@ pub(crate) fn wire_copy_esc(window: &adw::ApplicationWindow) {
          }| *cell.borrow_mut() = Some(controller),
     );
 }
-/// Whether another Esc owner has something to drop: a copy, a held effect, an arm or an open form.
-/// The hand's layer stands back for them, whichever order GTK asks the controllers in.
 fn esc_belongs_elsewhere() -> bool {
     copy_hand().is_some()
         || crate::ui::cut_hand::held_effect().is_some()
@@ -285,9 +268,7 @@ fn esc_belongs_elsewhere() -> bool {
         || crate::ui::window_insert::insert_open().is_some()
 }
 
-/// The last Esc layer: with nothing else to drop, Esc puts down the clip or edge in hand, and with
-/// nothing in hand clears the selection; one layer per press. Proceeds while another Esc owner has
-/// something ([`esc_belongs_elsewhere`]).
+/// The last Esc layer: put down the clip or edge in hand, else clear the selection; one layer per press.
 pub(crate) fn wire_hand_esc(window: &adw::ApplicationWindow) {
     let controller = gtk::EventControllerKey::new();
     let win = window.clone();
@@ -314,8 +295,7 @@ pub(crate) fn wire_hand_esc(window: &adw::ApplicationWindow) {
 pub const HAND_EDGE_DOWN: &str = "the edge in hand is put down";
 pub const HAND_CLIP_DOWN: &str = "the clip in hand is put down";
 pub const SELECTION_DROPPED: &str = "the selection is cleared";
-/// F2.9: set the two copy buttons from live ui::state. Copy is live with a band a second or longer; Paste
-/// only while a hand is held.
+/// F2.9: Copy is live with a band a second or longer; Paste only while a hand is held.
 pub(crate) fn refresh_copy_buttons(window: &adw::ApplicationWindow) {
     let copy_live = ui::selection()
         .map(|band| band.length() >= cut_select::MIN_SCENE_SECONDS)
@@ -328,8 +308,6 @@ pub(crate) fn refresh_copy_buttons(window: &adw::ApplicationWindow) {
         button.set_sensitive(held);
     }
 }
-/// Attach the trim gesture to `track-strip`: the left button trims a border.
-/// Kept in thread-locals so a test can fire them the way GTK does.
 pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
     let Some(strip) = track_strip(window) else {
         return;
@@ -337,8 +315,6 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
 
     let trimmer = gtk::GestureDrag::new();
     trimmer.set_button(1);
-    // The border a drag chases, seeded from the press position over the drawn layout; no rule about where a
-    // border may go lives here (`press_trim_border` asks `cut_trim::clamp_edge`).
     trimmer.connect_drag_begin(move |_g, px, _py| {
         let boxes = cut_trim::clip_boxes(&ui::newest_review_cut().segs, strip_pps());
         let taken = cut_trim::border_at(&boxes, px);
@@ -366,10 +342,9 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
                 let Some(mut drag) = cell.borrow_mut().take() else {
                     return;
                 };
-                // §7's `one Undo per drag`, decided HERE before the scrub gate: the step is the hold's first WRITE, not
-                // its first event, so a tick the 90 ms gate swallowed must not spend it.
+                // §7 one Undo per drag: spent on the hold's first write, before the scrub gate can swallow a tick.
                 let first = !drag.pushed;
-                // S1: the picture scrubs live, at most every `SCRUB_MS` (an accurate seek per event never stops flushing).
+                // S1: the picture scrubs live, at most every `SCRUB_MS` (a seek per event never stops flushing).
                 let now = now_millis();
                 if !cut_trim::scrubs(drag.scrubbed_ms, now) {
                     *cell.borrow_mut() = Some(drag);
@@ -392,7 +367,6 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
     });
     let win_end = window.clone();
     trimmer.connect_drag_end(move |_g, x, _y| {
-        // Release lands the final edge and prints the sentence it earned.
         let done = WINDOW_PAGE.with(
             |WindowPage {
                  trim_drags: cell, ..
@@ -403,7 +377,6 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
             // The LAST edge always reaches the picture, even when the throttle swallowed the updates before it.
             crate::ui::cut_trim_press::scrub_edge(drag.index, drag.border);
         } else {
-            // A release with no border in hand: the picture goes to the released pixel.
             crate::ui::cut_trim_press::scrub_picture(x / strip_pps());
         }
         WINDOW_PAGE.with(
@@ -421,17 +394,14 @@ pub(crate) fn wire_track_strip(window: &adw::ApplicationWindow) {
          }| *cell.borrow_mut() = Some(trimmer),
     );
 }
-/// ⌦ / Delete / BackSpace as the window's controller answers it: on the Cut page only (on another page the key is
-/// that page's, or nobody's), an effect in hand first, then the scene ([`crate::ui::cut_verb_press::press_delete_key`]).
+/// ⌦ / Delete / BackSpace: on the Cut page only, an effect in hand first, then the scene.
 pub fn delete_key(window: &adw::ApplicationWindow, key: gtk::gdk::Key) -> glib::Propagation {
     if !matches!(key, gtk::gdk::Key::Delete | gtk::gdk::Key::BackSpace)
         || !crate::ui::window_doors::cut_page_shown(window)
     {
         return glib::Propagation::Proceed;
     }
-    // F3.8 S3: `⌦ with an effect held removes it`; the effect comes first, as `cut_verbs::delete_verb` does.
     if crate::ui::cut_hand::held_effect().is_some() {
-        // The removal logs its own sentence; logged here too, every ⌦ said it twice (first rewrite).
         let said = ui::remove_held_effect(window);
         if let Some(status_line) = ui::find_status(window.upcast_ref()) {
             status_line.set_text(&said);
@@ -442,7 +412,7 @@ pub fn delete_key(window: &adw::ApplicationWindow, key: gtk::gdk::Key) -> glib::
     glib::Propagation::Stop
 }
 
-/// Add the ⌦ / Delete / BackSpace controller. It claims ONLY those two keys, so typing in an entry is safe.
+/// Claims only those keys, so typing in an entry is safe.
 pub(crate) fn wire_delete_keys(window: &adw::ApplicationWindow) {
     let controller = gtk::EventControllerKey::new();
     let win = window.clone();

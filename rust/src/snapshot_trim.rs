@@ -49,47 +49,34 @@ fn seeded() -> cut::Cut {
 }
 
 const TRIM_TO: f64 = 46.0;
-/// Which clip, zero-based: index 1 is the "clip 2" of `trim_status`'s 1-based wording.
 const CLIP: usize = 1;
 
 pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
     ui::set_session_recordings(&tape());
     ui::seed_review_cut(&seeded());
     write_lane_file(dir);
-    // Deepen the zoom through the toolbar's own + door, as the other Cut-page shots do: at the opening 4 px/s
-    // the 10 s hole is 40 px and a trimmed edge reads as nothing. Six steps lands on §A's ladder stop.
     for _ in 0..6 {
         ui::press_zoom(window, true);
     }
     seed_snapshot_frame(dir, "session-tape", 0.0);
     ui::cut_picture::set_preview_camera_base("session-tape");
     ui::cut_picture::set_snapshot_dir(dir);
-    // The red line goes down INSIDE clip 2 before the drag: the panel asks for a frame wherever the line
-    // stands, and with the line at 0 s it sits in the head gap where the cut keeps nothing, so badge 1 painted
-    // an empty plate. On the trimmed clip it shows the footage the trim kept — which is S1's other half, the
-    // picture following the edge.
+    // The line inside clip 2 first: in the head gap the panel paints an empty plate.
     ui::set_line_position(window, crate::cut_line::LinePos { t: 44.0 });
 
     let mut said: Vec<String> = Vec::new();
-    // The first WRITE spends the single step (`first: true`), exactly as the strip's first un-throttled
-    // `drag-update` does; the second call stands for the ticks after it. Both go through the door that also
-    // clamps the edge, refreshes what reads the cut, scrubs the picture to the landed edge and prints the
-    // sentence — so the status row in this PNG is the app's own words about its own edit.
+    // The first write spends the single step (`first: true`), as the strip's first `drag-update` does.
     ui::cut_trim_press::press_border_move(window, CLIP, Border::End, TRIM_TO, true);
     let landed = ui::cut_trim_press::press_border_move(window, CLIP, Border::End, TRIM_TO, false);
-    // The release: where §7 puts a trim into cut.json and a landed-against neighbour joins.
     ui::cut_trim_press::end_release();
-    // The sentence the shot is judged by, recomputed from the cut the drag LEFT rather than echoed from the
-    // call above: if the clamp moved the edge somewhere else, this says where it really landed.
+    // Recomputed from the cut the drag left, so a clamped edge says where it really landed.
     let seg = ui::review_cut_segs().remove(CLIP);
     said.push(cut_trim::trim_status(CLIP + 1, seg.s, seg.e));
     println!(
         "snapshot: 05-trim dragged clip {}'s end border to {TRIM_TO} s, it landed at {landed} s",
         CLIP + 1
     );
-    // And the ink: the paused picture follows the edge through the drag's own door (F2.8 S1, 2026-11-22): the line
-    // inside the clip's last kept frame and the panel's still at that second; the strip repaints from the trimmed
-    // cut, and the camera rows redraw so the green bar ends where the drag left it.
+    // The paused picture follows the edge (F2.8 S1); the camera rows redraw to the trimmed cut.
     ui::cut_trim_press::scrub_edge(CLIP, Border::End);
     ui::cut_view::repaint_page(window);
     ui::refresh_camera_rows(window);

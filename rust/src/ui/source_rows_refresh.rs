@@ -1,5 +1,4 @@
-//! Redrawing §4's list from OUTSIDE the page — the door `--snapshot 03-sources` and a widget test use to
-//! put staged rows on screen through the same painter a removal uses.
+//! Redrawing §4's list from outside the page (`--snapshot 03-sources`), through the painter a removal uses.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -17,7 +16,7 @@ pub fn redraw(window: &adw::ApplicationWindow) -> bool {
     let Ok(list) = list.downcast::<gtk::ListBox>() else {
         return false;
     };
-    // The same handle every page reads, so what is drawn is what the session holds — not a copy of it.
+    // The handle every page reads, so what is drawn is what the session holds.
     source_rows::repaint(&Rows {
         session: crate::ui::session_handle(),
         status,

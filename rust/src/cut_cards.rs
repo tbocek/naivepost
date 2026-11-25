@@ -2,12 +2,9 @@
 
 use crate::cut_insert;
 
-/// S1 (`escapes % & = ? only`): the four characters that would otherwise be read as structure — `%` because it opens
-/// an escape, `&` because it separates arguments, `=` because it divides a key from its value, `?` because it opens
-/// the query. Spaces, commas and colons are written as they are: a title is allowed to look like a title.
+/// S1: escapes only `% & = ?`, which would be read as structure; a title keeps its spaces, commas and colons.
 pub fn esc(value: &str) -> String {
-    // `%` first and alone in effect: escaping it after the others would rewrite the `%25` the earlier passes just
-    // produced and turn one round trip into two.
+    // `%` first: escaping it after the others would rewrite the `%25` they produced.
     let mut out = String::with_capacity(value.len());
     for c in value.chars() {
         match c {
@@ -21,8 +18,7 @@ pub fn esc(value: &str) -> String {
     out
 }
 
-/// The inverse of [`esc`]. Applied per value, never to the whole query: a `%25` in the file is one percent sign, and
-/// decoding before splitting would let a value smuggle in an extra argument.
+/// The inverse of [`esc`], per value: decoding before splitting would let a value smuggle in an argument.
 pub fn unesc(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     let rest = value;
@@ -39,7 +35,7 @@ pub fn unesc(value: &str) -> String {
                     }
                 }
             }
-            // A `%` that opens nothing is a percent sign: keep the file's bytes rather than dropping them.
+            // A `%` that opens nothing is a percent sign: keep the file's bytes.
         }
         let step = tail[1..].find('%').map(|at| at + 1).unwrap_or(tail.len());
         out.push_str(&tail[..step]);
@@ -48,16 +44,14 @@ pub fn unesc(value: &str) -> String {
     out
 }
 
-// An insert path and the arguments it carries. The pairs stay in a `Vec` because S1 says so outright — *order
-/// matters* — and a form built from them lists its fields in the order the card asked for them, not alphabetically.
+/// An insert path and its arguments, in order (S1: order matters; a form lists fields as the card asked).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Path {
     pub file: String,
     pub args: Vec<(String, String)>,
 }
 
-/// S1: split `file.svg?key=value&…`. The first `?` is the only separator (a value may hold one once escaped); a bare
-/// `key` carries an empty value; duplicate keys stay in order, since the last one is not automatically the one meant.
+/// S1: split `file.svg?key=value&…` at the first `?`; a bare `key` has an empty value, duplicates stay in order.
 pub fn split_path(raw: &str) -> Path {
     let (file, query) = match raw.split_once('?') {
         Some((f, q)) => (f, Some(q)),
@@ -78,7 +72,6 @@ pub fn split_path(raw: &str) -> Path {
     }
 }
 
-/// S1: put a path back together, escaping what would be read as structure. Round-trips exactly with [`split_path`].
 pub fn join_path(path: &Path) -> String {
     if path.args.is_empty() {
         return path.file.clone();
@@ -91,8 +84,7 @@ pub fn join_path(path: &Path) -> String {
     format!("{}?{}", path.file, query.join("&"))
 }
 
-/// The three characters that change what a document means. Quotes are left alone: holes sit in text content and in
-/// already-quoted attributes this module never builds by concatenation.
+/// The characters that change what a document means; quotes are left, as holes sit in text and quoted attributes.
 pub fn xml_escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for c in value.chars() {
@@ -115,7 +107,6 @@ pub fn card_words(doc: &str) -> Vec<String> {
         };
         let tag = &rest[open..open + tag_end];
         let body_from = open + tag_end + 1;
-        // A self-closing `<text .../>` has no content to read.
         if !tag.trim_end().ends_with('/') {
             let Some(close) = rest[body_from..].find("</text>") else {
                 break;
@@ -138,8 +129,6 @@ pub fn card_words(doc: &str) -> Vec<String> {
     out
 }
 
-/// Undo [`xml_escape`] for text read back out of a document. `unesc` handles the path's `%XX`; this handles the
-/// three markup characters a filled value was escaped through.
 fn xml_unescape(value: &str) -> String {
     value
         .replace("&gt;", ">")
@@ -147,9 +136,7 @@ fn xml_unescape(value: &str) -> String {
         .replace("&amp;", "&")
 }
 
-/// S3: write the scope into the document. A value is XML-escaped on the way in — a title with an ampersand is a text
-/// node, not markup, and a card that stops parsing loses its picture along with its words. No answer and no fallback
-/// writes nothing: a card without a caption stays uncaptioned rather than printing its own hole name on the video.
+/// S3: write the scope into the document, XML-escaped; no answer and no fallback writes nothing.
 pub fn fill(doc: &str, scope: &[(String, String)]) -> String {
     let mut out = String::with_capacity(doc.len());
     let mut pos = 0usize;
@@ -170,9 +157,7 @@ pub fn fill(doc: &str, scope: &[(String, String)]) -> String {
     out
 }
 
-/// The document with each `<!-- … -->` blanked to spaces **byte for byte**, so every offset in the result matches the
-/// original. Blanking rather than deleting is what lets [`fill`] write into the untouched text at these offsets; a
-/// hole that only a comment mentioned has no braces left here, which is how §5's "(outside comments)" is enforced.
+/// Each `<!-- … -->` blanked to spaces byte for byte, so offsets match and a hole only a comment names is none (§5).
 fn blank_comments(doc: &str) -> String {
     let bytes = doc.as_bytes();
     let mut out = bytes.to_vec();
@@ -190,19 +175,16 @@ fn blank_comments(doc: &str) -> String {
         }
         from = end;
     }
-    // Blanking ASCII bytes cannot split a UTF-8 sequence: every replaced byte was part of `<!--`/`-->`, and the bytes
-    // in between are copied unchanged.
+    // Only the ASCII bytes of `<!--`/`-->` are replaced, so no UTF-8 sequence is split.
     String::from_utf8(out).expect("blanking comments keeps valid UTF-8")
 }
 
-/// One hole and what it says when nobody answers it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Hole {
     pub name: String,
     pub fallback: Option<String>,
 }
 
-/// S3 (`holes as {{name}} / {{name|fallback}} (outside comments)`).
 pub fn holes(doc: &str) -> Vec<Hole> {
     find_holes(doc).into_iter().map(|(hole, _)| hole).collect()
 }
@@ -224,7 +206,6 @@ fn find_holes(doc: &str) -> Vec<(Hole, (usize, usize))> {
             continue;
         }
         let (name, fallback) = match body.split_once('|') {
-            // Lower-cased: `{{Name}}` and `{{name}}` are the same hole, and a scope keyed lower-case must reach both.
             Some((n, f)) => (n.trim().to_lowercase(), Some(f.to_string())),
             None => (body.to_lowercase(), None),
         };
@@ -233,33 +214,26 @@ fn find_holes(doc: &str) -> Vec<(Hole, (usize, usize))> {
     out
 }
 
-/// S6 (`Canvas 1920×1080`): every card is drawn at the render's landscape frame size. A card that came out smaller
-/// would be scaled by the encoder and lose the crispness that makes a title readable on a phone.
+/// S6: the render's landscape frame; a smaller card would be scaled and lose its crispness.
 pub const CANVAS: (i32, i32) = (1920, 1080);
 
-/// S6 (`dark background`): §5 says only "dark", so the value is ours — near-black with a hair of blue, which keeps
-/// white text at maximum contrast without the flat dead look of pure black on a bright display.
+/// S6: §5 says only "dark"; near-black with a hair of blue.
 pub const BACKGROUND: &str = "#0d1117";
 
 /// S4 (`2.2 s stillness at the end`): how long a shipped card holds its finished picture after the last thing moves.
 pub const STILLNESS_SECONDS: f64 = 2.2;
 
-/// S4: the two cards that ship with the app, named as `data-naivepost` spells them.
 pub const BADGE: &str = "badge";
 pub const TIER: &str = "tier";
 
-/// S4 (`a board of rows S A B C D F`) in the order the board lists them — best to worst, which is also the order the
-/// tiers are read aloud in.
 pub const TIER_ROWS: [&str; 6] = ["S", "A", "B", "C", "D", "F"];
 
-/// One row's entry: `Name|logo.png`, and the logo is optional because most rows have nothing to show.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Item {
     pub name: String,
     pub logo: Option<String>,
 }
 
-/// S4 (`items "Name|logo.png"`): a comma-separated list; a bare `Name` has no logo and an empty list has no items.
 pub fn parse_items(list: &str) -> Vec<Item> {
     list.split(',')
         .map(str::trim)
@@ -277,17 +251,14 @@ pub fn parse_items(list: &str) -> Vec<Item> {
         .collect()
 }
 
-/// One arrival on the board's `new` list, with its own timing.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Arrival {
     pub label: String,
-    /// When it lands, in card seconds; `None` means the board decides.
     pub delay: Option<f64>,
     pub logo: Option<String>,
 }
 
-/// S4 (`a new list of arrivals with per-item timing`): `A[1.2s]: a.svg, B: b.svg`. A timing that cannot be read is
-/// dropped rather than rejecting the item — an arrival whose delay was typed wrong still belongs on the board.
+/// S4: `A[1.2s]: a.svg, B: b.svg`; an unreadable timing is dropped, not the item.
 pub fn parse_arrivals(list: &str) -> Vec<Arrival> {
     list.split(',')
         .map(str::trim)
@@ -309,13 +280,11 @@ pub fn parse_arrivals(list: &str) -> Vec<Arrival> {
         .collect()
 }
 
-/// A delay as the board writes it: `1.2s`, or a bare number; anything else is no timing.
 pub fn parse_delay(text: &str) -> Option<f64> {
     text.trim().trim_end_matches('s').trim().parse::<f64>().ok()
 }
 
-/// S4 (`badge` — one big letter with a caption). The animation slides the letter up into place and stops; its keyTimes
-/// start at 0, so the file opened in a browser is the finished badge.
+/// S4: one big letter with a caption; keyTimes start at 0, so the file opened in a browser is the finished badge.
 pub fn badge_svg(letter: &str, caption: &str) -> String {
     let (w, h) = CANVAS;
     let cx = w / 2;
@@ -335,13 +304,10 @@ pub fn badge_svg(letter: &str, caption: &str) -> String {
     )
 }
 
-/// S4 (`tier` — a board of rows). Every row is drawn whether it has items or not: the six tiers ARE the card, and an
-/// empty row tells the viewer something. Arrivals land on their own timing, defaulting to one per second after the
-/// board itself settles.
+/// S4: a board of rows, every tier drawn even when empty; arrivals default to one a second after the board settles.
 pub fn tier_svg(rows: &[Item], new: &[Arrival]) -> String {
     let (w, h) = CANVAS;
-    // The board's own defaults, spelled the way a path would spell them: one row per tier letter holding that row's
-    // items, and `new=` the arrivals list. A path's arguments are merged over these (§8).
+    // The board's defaults as a path would spell them; a path's arguments merge over these (§8).
     let mut defaults: Vec<String> = TIER_ROWS
         .iter()
         .filter_map(|row| {
@@ -362,8 +328,6 @@ pub fn tier_svg(rows: &[Item], new: &[Arrival]) -> String {
             .collect();
         defaults.push(format!("new={}", list.join(", ")));
     }
-    // Each value is escaped on the way in, so the joined string needs no second pass: escaping it would rewrite the
-    // `%XX` those values already carry.
     let args = defaults.join("&");
     let mut body = String::new();
     for (n, row) in TIER_ROWS.iter().enumerate() {
@@ -399,16 +363,11 @@ pub fn tier_svg(rows: &[Item], new: &[Arrival]) -> String {
     )
 }
 
-/// S5 (`seeds s a b c d f .svg, tier.svg and CARDS.md written into assets/ on first use, never overwriting`), in the
-/// order §8 of this spec writes them: badges first, then the board — which embeds the badge files as its logos, so it
-/// is generated from them — then the guide.
+/// S5's seeds in §8's order: badges, the board (which embeds them as logos), then the guide.
 pub fn seeds() -> Vec<(&'static str, &'static str)> {
     let mut out: Vec<(&'static str, &'static str)> = TIER_ROWS
         .iter()
         .map(|row| {
-            // The seed badges are static: a letter and its tier word, with no animation to miss. `Box::leak` rather
-            // than a `String` because the seeds are constants in effect — six small files written once per install —
-            // and `seed_cards` takes borrowed names and contents.
             let name: &'static str =
                 Box::leak(format!("{}.svg", row.to_lowercase()).into_boxed_str());
             let body: &'static str =
@@ -421,19 +380,14 @@ pub fn seeds() -> Vec<(&'static str, &'static str)> {
     out
 }
 
-/// S7 (`to frames at the render fps (default 25)`): `// card.bakeFps`, §10's "bake 25 fps". The preview runs a card at
-/// [`crate::cut_insert::PREVIEW_FPS`] because it must keep up; the bake has no clock to beat, so it can afford the
-/// frames the file was timed for.
+/// S7: §10's "bake 25 fps"; the preview runs slower ([`crate::cut_insert::PREVIEW_FPS`]) to keep up.
 pub const BAKE_FPS: f64 = 25.0;
 
-/// S7: the moments a card is baked at. Reuses [`crate::cut_insert::frame_times`] rather than writing the division out
-/// again, so "frames at an fps" has one answer in this tree.
 pub fn bake_times(length: f64) -> Vec<f64> {
     cut_insert::frame_times(length, BAKE_FPS)
 }
 
-/// One SMIL animation as the bake needs it. `repeat` is [`f64::INFINITY`] for `repeatCount="indefinite"` — §5 bakes
-/// repeats, and a card that never stops has no last frame to stop at (see [`card_length`]).
+/// One SMIL animation; `repeat` is [`f64::INFINITY`] for `indefinite`, which has no last frame ([`card_length`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Anim {
     pub attr: String,
@@ -446,8 +400,6 @@ pub struct Anim {
     pub additive: bool,
 }
 
-/// S7 (`bakes SMIL (animate/set/animateTransform …)`): read one tag's attributes. Anything else — a `rect`, a `g` — is
-/// not an animation and answers `None`.
 pub fn parse_anim(tag: &str) -> Option<Anim> {
     let name = tag
         .trim_start_matches('<')
@@ -458,7 +410,6 @@ pub fn parse_anim(tag: &str) -> Option<Anim> {
         return None;
     }
     let get = |key: &str| attribute(tag, key);
-    // `set` names its one value `to` rather than ramping through `values`.
     let values: Vec<String> = match get("values") {
         Some(list) => list.split(';').map(String::from).collect(),
         None => match get("to") {
@@ -471,10 +422,8 @@ pub fn parse_anim(tag: &str) -> Option<Anim> {
             .split(';')
             .filter_map(|v| v.trim().parse::<f64>().ok())
             .collect(),
-        // With no keyTimes SMIL spaces the values evenly, one step per value.
         None => {
-            // With no keyTimes SMIL spaces the values evenly, one step per value. A single value has no ramp at all,
-            // so it gets no key times either and [`value_at`] holds it for the run.
+            // Evenly spaced; a single value has no ramp, so no key times, and [`value_at`] holds it.
             let n = values.len();
             if n < 2 {
                 Vec::new()
@@ -499,7 +448,6 @@ pub fn parse_anim(tag: &str) -> Option<Anim> {
     })
 }
 
-/// An attribute's value out of a tag, unquoted. Enough of an XML reader for the three tags this bake understands.
 pub fn attribute(tag: &str, key: &str) -> Option<String> {
     let start = tag.find(&format!("{key}=\""))? + key.len() + 2;
     let rest = &tag[start..];
@@ -507,7 +455,6 @@ pub fn attribute(tag: &str, key: &str) -> Option<String> {
     Some(rest[..end].to_string())
 }
 
-/// A clock value: `1.5s`, `1500ms` or a bare number of seconds. SMIL also allows `m:ss`, which no shipped card uses.
 fn parse_seconds(text: &str) -> f64 {
     let text = text.trim();
     if let Some(ms) = text.strip_suffix("ms") {
@@ -519,9 +466,7 @@ fn parse_seconds(text: &str) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// S7 (`on numbers, lengths, colours`): the three kinds of value this bake interpolates. Anything else is passed
-/// through unchanged by [`value_at`] — §5 grants only these three, and inventing a fourth kind of lerp is how a card
-/// ends up drawn differently from the file someone opened to check it.
+/// S7: the three kinds of value the bake interpolates (§5); anything else passes through [`value_at`] unchanged.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Number(f64),
@@ -564,25 +509,20 @@ fn parse_hex(hex: &str) -> Option<[u8; 3]> {
     }
 }
 
-/// S7: what one animation says at `t` card seconds — the value the bake draws that frame with.
 pub fn value_at(anim: &Anim, t: f64) -> Option<String> {
     if anim.values.is_empty() || t < anim.begin {
         return None;
     }
-    // A `dur` of 0 is not "instantaneous": SMIL gives the element its own duration, so a one-value animation with no
-    // `dur` (a bare `set`) holds from its begin for as long as it is shown.
+    // A one-value animation with no `dur` (a bare `set`) holds from its begin while shown.
     let run = if anim.dur <= 0.0 && anim.values.len() == 1 {
         f64::INFINITY
     } else {
         anim.dur.max(0.0)
     };
     let elapsed = t - anim.begin;
-    // A repeat wraps the clock back inside one run; `indefinite` never leaves it.
     let mut clock = elapsed;
     if anim.repeat != f64::INFINITY {
-        // `>=`, not `>`: at exactly the end of the last run the animation has finished, and a frozen one holds its
-        // final value there rather than a hair short of it. That single frame is what makes the last frame of a
-        // baked strip the finished card instead of a picture still mid-ramp.
+        // `>=`: at the end of the last run it has finished, so a baked strip's last frame is the finished card.
         if elapsed >= run * anim.repeat {
             // Over: `freeze` holds the last value, anything else lets go and the attribute returns to the file's own.
             return anim.freeze.then(|| anim.values.last().cloned()).flatten();
@@ -596,11 +536,8 @@ pub fn value_at(anim: &Anim, t: f64) -> Option<String> {
     } else {
         (clock / run).min(1.0)
     };
-    // Where does that put us in keyTimes? The animation waits inside them, so the fraction is read against the pair it
-    // falls between rather than against the value list's length.
+    // The fraction is read against the keyTimes pair it falls between.
     let keys = &anim.key_times;
-    // A single value has no ramp to read: `set`, and an `animate` with one entry, simply hold it for the run. With a
-    // `dur` of 0 SMIL gives the element its own duration, so a zero-length run holds too rather than ending at once.
     if anim.values.len() == 1 || (keys.len() != anim.values.len() && anim.dur <= 0.0) {
         return Some(anim.values.first()?.clone());
     }
@@ -667,7 +604,6 @@ fn number(v: f64, _additive: bool) -> String {
     format!("{v}")
 }
 
-/// The declarations of one rule body, `property`/`value` pairs in order.
 pub fn css_declares(decls: &str) -> Vec<(String, String)> {
     decls
         .split(';')
@@ -680,9 +616,7 @@ pub fn css_declares(decls: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The properties §5 grants the bake. Anything else — a filter, a gradient stop, `stroke-dasharray` — is refused
-/// rather than approximated: a card that renders differently from the file someone opened to check it is worse than a
-/// card that says it cannot be baked, because nobody notices the difference in the video.
+/// The properties §5 grants the bake; anything else is refused rather than drawn differently from the file.
 pub fn css_supported(decls: &str) -> bool {
     const PROPS: [&str; 12] = [
         "opacity",
@@ -702,8 +636,6 @@ pub fn css_supported(decls: &str) -> bool {
     !list.is_empty() && list.iter().all(|(key, _)| PROPS.contains(&key.as_str()))
 }
 
-/// §5's `simple selectors`: a tag, a class or an id, optionally comma-listed. Combinators and pseudo-classes are not
-/// simple — the bake has no document tree to resolve them against once it is drawing frames.
 pub fn selector_simple(selector: &str) -> bool {
     let parts: Vec<&str> = selector.split(',').map(str::trim).collect();
     !parts.is_empty()
@@ -716,8 +648,7 @@ pub fn selector_simple(selector: &str) -> bool {
         })
 }
 
-/// The standard easings as cubic-bezier control points `(x1, y1, x2, y2)` — the shape CSS names and this bake draws.
-/// `steps()` and a hand-written `cubic-bezier()` are not standard easings and answer `None`.
+/// The standard easings as cubic-bezier `(x1, y1, x2, y2)`; `steps()` and a hand-written `cubic-bezier()` are `None`.
 pub fn easing(name: &str) -> Option<(f64, f64, f64, f64)> {
     match name.trim() {
         "linear" => Some((0.0, 0.0, 1.0, 1.0)),
@@ -745,13 +676,9 @@ pub fn card_length(animations: &[Anim]) -> Option<f64> {
 
 pub const STAMP: &str = "data-naivepost";
 
-/// §8: the second half of the pair — the arguments the card was drawn with last time, so an insert redraws it with
-/// the path's parameters merged over those defaults rather than over nothing.
 pub const STAMP_ARGS: &str = "data-naivepost-args";
 
-/// The root tag's `data-naivepost="<kind>" data-naivepost-args="<defaults>"`, as written — both attributes or no
-/// stamp. Only the root is looked at: a nested element carrying them would be a document talking about itself. An
-/// empty value is still a value, which is how a card drawn with no arguments spells `data-naivepost-args=""`.
+/// The root tag's `data-naivepost` and `data-naivepost-args` (both or no stamp); an empty value is still a value.
 pub fn stamped(doc: &str) -> Option<(&str, &str)> {
     let open = doc.find("<svg")?;
     let close = doc[open..].find('>')? + open;
@@ -773,17 +700,13 @@ fn stamp_value<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
-/// §8 (`"filled in"`): an unstamped file whose holes were filled and nothing else.
 pub const FILLED_IN: &str = "filled in";
 
-/// §8, verbatim including the doubled braces — those are a hole's own syntax quoted inside a sentence about it, and
-/// flattening them would make the line describe something the filler never looks for.
+/// §8 verbatim, doubled braces included: they are a hole's own syntax, quoted.
 pub const IGNORED: &str =
     "has no {{placeholders}} and was not drawn by a card, so its parameters were ignored";
 
-/// §8 (`"drawn by the built-in <name> card[, except that <note>]"`): a stamped file redrawn from its generator. The
-/// `except` half is for the arguments the person changed on the path — the card still drew the picture, but not the
-/// one it shipped with, and a log line that said only "drawn by" would hide which of the two they are watching.
+/// §8: a stamped file redrawn from its generator; `except` names the arguments the person changed.
 pub fn drawn_by(name: &str, except: Option<&str>) -> String {
     match except {
         Some(note) => format!("drawn by the built-in {name} card, except that {note}"),
@@ -819,9 +742,7 @@ pub fn absolute_href(doc: &str) -> Option<String> {
     None
 }
 
-/// §8's contract (`machine fonts as a family list, no @font-face`): a card that pulls a webfont asks the render for
-/// a network it does not have and gets whatever fallback the machine feels like. Fonts are named as a list and left
-/// to the machine.
+/// §8: machine fonts as a family list, no @font-face; the render has no network for a webfont.
 pub fn uses_font_face(doc: &str) -> bool {
     doc.contains("@font-face")
 }

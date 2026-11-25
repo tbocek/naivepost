@@ -1,16 +1,8 @@
-//! Numbers said as words for the aligner (spec/04-prepare.md F1.5 S4).
-//!
-//! The forced aligner times what a token sounds like, and a token in digits has no sound it knows: on 08-dex 18-41-59
-//! it gave "0,81" (said "null Komma acht eins", 1.5 s) 80 ms and let "45" take the "USDC" after it, so a cut after
-//! the number cut the number off. Asked with the number spelled out, the same window times both right. [`spell`] writes
-//! the text the aligner is asked with; [`merge`] folds the spoken words it answers back into the token as written, so
-//! `words.aligned.json` keeps one word per written token and nothing after the aligner sees a difference.
-//!
-//! Spelled in German and English only; any other language is asked as written.
+//! Numbers said as words for the aligner (04-prepare F1.5 S4): a token in digits has no sound it knows.
+//! [`spell`] writes the text asked; [`merge`] folds the answer back to one word per written token. de and en only.
 
 use crate::requests::Word;
 
-/// One written token and how many whitespace words it became in the spelled text (1 when it was left alone).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Token {
     pub written: String,
@@ -37,8 +29,6 @@ fn lang(language: &str) -> Option<Lang> {
     }
 }
 
-/// The text to ask the aligner with, and the tokens it came from. Unchanged when the language is not spelled or no
-/// token holds a digit.
 pub fn spell(text: &str, language: &str) -> (String, Vec<Token>) {
     let lang = lang(language);
     let tokens: Vec<Token> = text
@@ -64,8 +54,7 @@ pub fn spell(text: &str, language: &str) -> (String, Vec<Token>) {
     (spoken, tokens)
 }
 
-/// A word as the aligner names it: lower case, letters, digits and apostrophes ("'26", "it's"); other punctuation
-/// dropped ("0,81" → "081"). Read off qwen3-aligner's answers over 260 recordings.
+/// Lower case, letters, digits and apostrophes; other punctuation dropped ("0,81" → "081"), as qwen3-aligner answers.
 fn key(word: &str) -> String {
     word.chars()
         .filter(|c| c.is_alphanumeric() || *c == '\'')
@@ -73,17 +62,12 @@ fn key(word: &str) -> String {
         .collect()
 }
 
-/// Fold the aligner's words for a spelled number back into one word named as written ("0,81" → "081", what the
-/// aligner answers for the written token), timed from its first spoken word's start to its last one's end.
-///
-/// The answer is walked against the spoken words in order; a word that matches none of the next few is passed
-/// through untouched, so an aligner that splits or joins words differently loses nothing, it only keeps a number
-/// it could not follow as the words it answered.
+/// Timed from the first spoken word's start to the last one's end. A word matching none of the next few passes
+/// through untouched, so an aligner that splits words differently loses nothing.
 pub fn merge(words: Vec<Word>, tokens: &[Token]) -> Vec<Word> {
     if !tokens.iter().any(Token::spelled) {
         return words;
     }
-    // (token index, key) for every spoken word, in order.
     let expected: Vec<(usize, String)> = tokens
         .iter()
         .enumerate()
@@ -131,8 +115,6 @@ pub fn merge(words: Vec<Word>, tokens: &[Token]) -> Vec<Word> {
     out
 }
 
-/// One token with a digit in it, as spoken words. Leading and trailing punctuation stays on the first and last word
-/// so the aligner reads the sentence as before.
 fn spell_token(token: &str, lang: Lang) -> Vec<String> {
     let lead: String = token
         .chars()
@@ -212,8 +194,7 @@ fn spell_core(core: &str, lang: Lang) -> Vec<String> {
                     i += 1;
                 }
             }
-            // a dot between digits that is neither a decimal nor a thousands group is a version's "Punkt" / "point"
-            // (0.9.0, 0.8-Reihe); the next part reads as a number of its own
+            // A dot between digits that is neither decimal nor thousands is a version's "Punkt"/"point" (0.9.0).
             if i + 1 < chars.len() && chars[i] == '.' && chars[i + 1].is_ascii_digit() {
                 out.push(
                     match lang {
@@ -296,8 +277,7 @@ fn digit(c: char, lang: Lang) -> &'static str {
     }
 }
 
-/// Four digits as a year is said, when it is said differently from the number: German 1100-1999
-/// ("neunzehnhundertsiebenundneunzig"), English 1100-1999 and 2010-2099 ("nineteen ninety seven", "twenty twenty three").
+/// Only where a year is said differently from the number: de 1100-1999, en 1100-1999 and 2010-2099.
 fn year(digits: &str, lang: Lang) -> Option<Vec<String>> {
     let n: u64 = digits.parse().ok()?;
     let (hi, lo) = (n / 100, n % 100);
@@ -397,7 +377,6 @@ fn de(n: u64) -> Vec<String> {
     out
 }
 
-/// German writes everything under a million as one word.
 fn de_below_million(n: u64) -> String {
     let thousands = n / 1000;
     let rest = n % 1000;

@@ -1,19 +1,13 @@
-//! When a snapshot takes its picture: at an event, not after a guessed wait.
-//!
-//! The event is `--shot-on`: `ready` (default) is the first painted frame where no shown widget owes a setup
-//! step (`ui::settle`); `open:<name>` also wants the widget named `<name>` shown. The picture is taken one
-//! painted frame later, and only if no widget moved (a 300 ms timer once caught the Cut form column scrolled
-//! in one run and at its top in the next). A screen that does not settle fails loudly, naming what it owes.
+//! When a snapshot takes its picture: one painted frame after `--shot-on`'s event, and only if no widget
+//! moved; a screen that never settles fails loudly, naming what it owes.
 
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// The frame count at which a screen that never becomes ready is given up on: a bound on a hang, not a wait.
 const FRAME_LIMIT: u32 = 600;
 
-/// What `--shot-on` names.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ShotOn {
     Ready,
@@ -79,8 +73,7 @@ fn shown_by_name(root: &gtk::Widget, name: &str) -> bool {
 
 type Finish = Box<dyn FnOnce(Result<String, String>)>;
 
-/// Calls `shoot` when `painted` and the other top levels in `also` (a menu in a window of its own) are
-/// settled as `on` says, then `finish` with what triggered the picture, or why there is none.
+/// `also` holds other top levels to settle (a menu in a window of its own); `finish` hears what triggered it.
 pub fn shoot_when_ready(
     painted: &gtk::Widget,
     also: Vec<gtk::Widget>,
@@ -121,7 +114,7 @@ pub fn shoot_when_ready(
         move || roots.iter().flat_map(layout).collect::<Vec<_>>()
     };
     let id = clock.connect_after_paint(move |_| {
-        // Decided under the borrow, acted on after it: taking the picture drives the main loop, which can land here again.
+        // Decided under the borrow, acted on after: taking the picture drives the main loop, which can re-enter.
         let next = {
             let mut st = state.borrow_mut();
             if st.finish.is_none() || st.shooting {
@@ -184,7 +177,7 @@ pub fn shoot_when_ready(
             }
         };
         let result = match next {
-            // A frame is only painted when something asks for one: ask, so the next look comes.
+            // A frame is only painted when something asks for one.
             Next::Wait => {
                 for root in &roots {
                     root.queue_draw();

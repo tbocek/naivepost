@@ -1,5 +1,4 @@
-//! §02's run bar — the ▶ ⏹ 🎲 ▶✂ presses and their wires. Split out of `window.rs`, which is past its
-//! size budget; its doors are re-exported through `window`.
+//! §02's run bar: the ▶ ⏹ 🎲 ▶✂ presses and their wires, re-exported through `window`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -24,16 +23,13 @@ thread_local! {
     static FORWARDED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The transport every run-bar paint and the ▶ press read: this window's live preview, never a default, or `run::RunBar::press`'s S2
-/// ("playback beats the page's action") could not fire while a preview plays or waits parked (§11 §2).
+/// This window's live preview transport, never a default, or ▶'s "playback beats the page's action" cannot fire.
 pub(crate) fn live_transport() -> run::Transport {
     ui::preview_player().transport
 }
 
-/// Where a press of ▶ is decided: [`run::RunBar::press`] on the player's own transport (§F0.2 S2), then redraw and put the bar's sentence on the status line.
-/// A refusal outlives this handler: `press` leaves its status empty when a run starts, so refusals are remembered.
-#[allow(clippy::too_many_arguments)] // one ▶ press touches the whole bar: its buttons, queue, log and
-                                     // progress widget, which belong to the window rather than to any one rule
+/// ▶: [`run::RunBar::press`] on the player's transport (§F0.2 S2); refusals are remembered past this handler.
+#[allow(clippy::too_many_arguments)] // one ▶ press touches the whole bar's widgets
 pub(crate) fn wire_play(
     play: &gtk::Button,
     stop_: &gtk::Button,
@@ -58,13 +54,11 @@ pub(crate) fn wire_play(
     let queue = queue.clone();
     let exchange_log = exchange_log.clone();
     play.connect_clicked(move |play| {
-        // ↺ Reset is deleting what a step made: nothing starts on files going away under it (F0.15; first rewrite:
-        // ▶ ran while the removal was still under way).
+        // ↺ Reset is deleting what a step made: nothing starts on files going away under it (F0.15).
         if crate::ui::window_reset::removing() {
             status.set_text(crate::ui::window_reset::REMOVING);
             return;
         }
-        // The press's last words: repaint the bar, close an opened run, paint progress, put a refusal on the status line, forward Narrate's or Produce's ▶.
         let tail = {
             let play = play.clone();
             let stop_ = stop_.clone();
@@ -85,8 +79,7 @@ pub(crate) fn wire_play(
                     ui::preview_player().transport,
                 );
                 status.set_text(&bar.borrow().status);
-                // F0.5 S4: a single-step press closes what it opened. §S7: the ending is the run's LAST word, so it goes back after the close, which writes the queue's line
-                // over the row. Narrate and Produce run on workers (§03-shell §1) and close the bar in their own endings, so ⏹ can still reach them.
+                // F0.5 S4: a single-step press closes what it opened; Narrate and Produce close it in their endings.
                 let closes_itself = matches!(
                     run::step(shell.borrow().page),
                     run::Step::Narrate | run::Step::Produce
@@ -107,7 +100,6 @@ pub(crate) fn wire_play(
                     &log,
                     &log_view,
                     &queue.borrow(),
-                    // §2: while this press owns the run its track line IS the status line; a bar sentence keeps the row.
                     crate::ui::shell_beats::StatusLine {
                         status: &status,
                         owned: pressed_started
@@ -119,28 +111,23 @@ pub(crate) fn wire_play(
                         .as_ref()
                         .map_or(log.is_expanded(), |run| run.log_expanded),
                 );
-                // Last write wins on the label: F1.12's refusal explains why ▶ did nothing, so it goes after the bar's empty status.
                 if let Some(reason) = refusal {
                     status.set_text(&reason);
                 }
-                // F4.1: the Narrate step's own ▶, forwarded last so the opening paint cannot overwrite what the run wrote; rules live in `narrate_run`.
+                // F4.1: Narrate's own ▶, forwarded last so the opening paint cannot overwrite what the run wrote.
                 if pressed_started && run::step(shell.borrow().page) == run::Step::Narrate {
                     let _ = ui::press_narrate_run(&ui::main_window());
                 }
-                // F5.1: the Produce step's own ▶, forwarded the same way (`produce_flow`).
                 if pressed_started && run::step(shell.borrow().page) == run::Step::Produce {
                     let _ = crate::ui::produce_page::press_produce_run(&ui::main_window());
                 }
             })
         };
         let transport = ui::preview_player().transport;
-        // F1.1 S1: Prepare refuses BEFORE the bar opens, or ⏸/⏹ would show for work that never began; other pages fall through to `press` (F0.2).
+        // F1.1 S1: Prepare refuses before the bar opens, or ⏸/⏹ would show for work that never began.
         let prepare_asked = run::step(shell.borrow().page) == run::Step::Prepare;
-        // F4.1's ▶ on the Narrate page: refusal asked before the bar opens, as for Prepare.
         let narrate_asked = run::step(shell.borrow().page) == run::Step::Narrate;
-        // F5.1's ▶ on the Produce page, refused the same way before the bar opens (§F5.1 S1).
         let produce_asked = run::step(shell.borrow().page) == run::Step::Produce;
-        // F2.14's ▶ on the Cut page is Suggest, refused or answered before the bar opens (`cut_suggest_press::on_play`).
         let suggest_asked = run::step(shell.borrow().page) == run::Step::Suggest;
         let live = WINDOW_PAGE.with(
             |WindowPage {
@@ -154,14 +141,12 @@ pub(crate) fn wire_play(
                     .unwrap_or_else(|| project.clone())
             },
         );
-        // §11 §2 is the table this press asks first: what ▶ means on THIS page now. Its transport answer lands BEFORE any page step, so a playing or
-        // parked preview cannot be interrupted by Suggest, write-and-speak or render.
+        // §11 §2 first: its transport answer lands before any page step, so a playing or parked preview is not cut off.
         let has_cut = !crate::ui::window_preview::newest_review_cut()
             .segs
             .is_empty();
         let tab_play = crate::tab_states::play(shell.borrow().page, has_cut, transport);
-        // §F0.2 S1: a run under way makes ▶ the pause button, ahead of both earlier branches: the page refusals (`narrate_run::refuse`, `produce_flow::refuse`,
-        // Suggest) answer a busy bar with PAUSING, which would never pause and leave S1's `RESUMED` unreachable. `press` says which reading it is.
+        // §F0.2 S1: a run under way makes ▶ the pause button, ahead of the page refusals (which would answer PAUSING).
         if bar.borrow().running.is_some() {
             let pressed = bar
                 .borrow_mut()
@@ -170,7 +155,6 @@ pub(crate) fn wire_play(
                 matches!(pressed, run::Pressed::ToggledPause { .. }),
                 "a bar with a run under way can only toggle its pause here"
             );
-            // The walk on Prepare's worker parks at its next checkpoint (§03-shell §1).
             crate::run_stages::mirror_switches(&bar.borrow());
             paint_run_bar(play, &stop_, &bar.borrow(), shell.borrow().page, transport);
             status.set_text(&bar.borrow().status);
@@ -178,14 +162,13 @@ pub(crate) fn wire_play(
         }
         match tab_play.0 {
             crate::tab_states::Play::Transport { resume } => {
-                // Narrate's preview is the page's own, so the bar's ▶ is the page's ▶ (the door a click on the picture takes); writing only the window's transport record moved nothing.
+                // Narrate's preview is the page's own, so the bar's ▶ is the page's ▶.
                 if narrate_asked {
                     let _ = crate::ui::narrate_page_transport::press_preview_picture(
                         &ui::main_window(),
                     );
                     return;
                 }
-                // Cut's the same way: the lit one of ▶ / ▶✂ / ▶✂✂ pauses or resumes the player and the lanes; flipping the record alone left picture and sound playing.
                 if suggest_asked {
                     let window = ui::main_window();
                     let held = ui::preview_player();
@@ -206,7 +189,7 @@ pub(crate) fn wire_play(
                         return;
                     }
                 }
-                // The face answers the transport this press LEFT, not the one it found.
+                // The face answers the transport this press left, not the one it found.
                 let held = ui::preview_player();
                 let toggled = run::Transport {
                     playing: resume,
@@ -216,7 +199,7 @@ pub(crate) fn wire_play(
                 paint_run_bar(play, &stop_, &bar.borrow(), shell.borrow().page, toggled);
                 return;
             }
-            // "▶ refuses without a cut", and narration off before it (§2). Said here rather than opened, so no ⏸ shows; the pages' own gates still run below.
+            // Refused before the bar opens, so no ⏸ shows; the pages' own gates still run below.
             crate::tab_states::Play::Refused => {
                 if let Some(reason) = tab_play.1 {
                     status.set_text(reason);
@@ -233,7 +216,6 @@ pub(crate) fn wire_play(
                 paint_run_bar(play, &stop_, &bar.borrow(), shell.borrow().page, transport);
                 return;
             }
-            // F0.14 S6: a profile's required field left empty is the User Context left unfinished.
             if let Some(sentence) = crate::ui::profile_form::refusal(&live) {
                 ui::log_line(&format!("!!! {sentence}"));
                 status.set_text(&sentence);
@@ -243,19 +225,13 @@ pub(crate) fn wire_play(
         }
         if narrate_asked {
             if let Some(reason) = ui::refuse_narrate_run() {
-                // S1 only: nothing was pulled, nothing was saved, no file was written or copied.
                 status.set_text(&reason);
                 paint_run_bar(play, &stop_, &bar.borrow(), shell.borrow().page, transport);
                 return;
             }
         }
-        // F0.7's second door on Cut (Shell #7): Suggest answers ▶ below and returns, so the derivation every other step
-        // runs after `press` is asked here first. A context nobody has derived from is derived on a worker with the bar
-        // open (⏹ reaches it), and this same ▶ is pressed again once the answer has landed on the session; a ⏹ that
-        // came first leaves the policy derived and starts no suggestion (first rewrite: Cut's ▶ never derived, and the
-        // suggestion ran on the policy of a context since rewritten).
-        // The ▶ forwarded after a derivation is not asked again: one the model failed leaves the context underived,
-        // and the suggestion runs on the policy the session has, as Narrate's and Produce's steps do.
+        // F0.7's second door on Cut: an underived context is derived on a worker with the bar open, then this ▶ is
+        // pressed again; that forwarded press is not asked again.
         let forwarded = FORWARDED.with(|cell| cell.replace(false));
         if suggest_asked && !forwarded && !transport.started && bar.borrow().running.is_none() {
             let context = ui::user_context();
@@ -298,7 +274,7 @@ pub(crate) fn wire_play(
                 }
             }
         }
-        // Read before the call: a borrow taken inside the condition lives through it, and Suggest's model mode opens the bar's run itself.
+        // Read before the call: a borrow inside the condition lives through it, and Suggest may open the run itself.
         let suggest_busy = bar.borrow().running.is_some();
         if suggest_asked
             && crate::ui::cut_suggest_press::on_play(
@@ -313,7 +289,7 @@ pub(crate) fn wire_play(
         }
 
         if produce_asked {
-            // §F4.7 (**Text**): flushed before Produce reads the file; the render gates on `narration.json`, so an unwritten typed line would be missing.
+            // §F4.7: flushed before Produce reads the file; the render gates on `narration.json`.
             crate::ui::narrate_text::flush_owed(&ui::main_window());
             let has_cut = !crate::ui::window_preview::newest_review_cut()
                 .segs
@@ -321,7 +297,6 @@ pub(crate) fn wire_play(
             if let Some(reason) =
                 crate::produce_flow::refuse(bar.borrow().running.is_some(), has_cut)
             {
-                // §F5.1 S1: refused before the bar opened — no ⏸ shows for a run that never began.
                 status.set_text(reason);
                 paint_run_bar(play, &stop_, &bar.borrow(), shell.borrow().page, transport);
                 return;
@@ -331,10 +306,9 @@ pub(crate) fn wire_play(
         let pressed = bar
             .borrow_mut()
             .press(shell.borrow().page, transport, &project);
-        // S2 stops here (no snapshot, no step) and gets no sentence: the button's face carries the toggle.
+        // S2 stops here: the button's face carries the toggle.
         if let run::Pressed::ToggledTransport { resume } = pressed {
             let held = ui::preview_player();
-            // The face answers the transport this press LEFT: painting from `held.transport` would leave ⏸ up.
             let toggled = run::Transport {
                 playing: resume,
                 started: true,
@@ -344,11 +318,8 @@ pub(crate) fn wire_play(
             return;
         }
         let mut refusal: Option<String> = None;
-        // The ▶ door's derivation, when Prepare's worker owes it: the context and the live policy.
         let mut derive_on_worker: Option<(String, crate::project::Policy)> = None;
-        // F0.5 S1: a press that opened a run also opened the bookkeeping (cancel context, queue, model log, log expander); only `Started` goes through `start_run`.
         if matches!(pressed, run::Pressed::Started { .. }) {
-            // F0.7's second door: a context nobody has derived from is derived before the step reads it, so ▶ never runs on a lagging policy; only when the tracker says so.
             let context = ui::user_context();
             if WINDOW_PAGE
                 .with(
@@ -359,9 +330,7 @@ pub(crate) fn wire_play(
                 )
                 .is_some_and(|tracker| tracker.borrow().needs_derive(&context))
             {
-                // The live model is asked on a worker (§03-shell §1): Prepare's own walk derives first, every other step's
-                // derivation lands before its ▶ is forwarded (below). An empty context asks no model (F0.7 S1), so it is
-                // derived here and the press keeps its opening line.
+                // The live model is asked on a worker (§03-shell §1); an empty context asks no model (F0.7 S1).
                 if !crate::policy::is_empty(&context) {
                     derive_on_worker =
                         Some((context, crate::ui::window_policy::live_session_policy()));
@@ -372,7 +341,7 @@ pub(crate) fn wire_play(
                     }
                 }
             }
-            // F1.12 S2: the Cut step first asks whether `final.txt` was hand-edited since the marks were written (`hand_edit::before_cut`).
+            // F1.12 S2: the Cut step first asks whether `final.txt` was hand-edited since the marks were written.
             if run::step(shell.borrow().page) == run::Step::Suggest {
                 let dir = crate::startup::open_dir();
                 if let Ok(tree) = layout::Tree::new(&dir) {
@@ -382,7 +351,6 @@ pub(crate) fn wire_play(
                             ui::log_line(line);
                         }
                         if outcome.refused {
-                            // The refusal goes where a press's answer is read, held until after the tail's status write, which would blank it.
                             refusal = Some(
                                 outcome
                                     .logs
@@ -396,7 +364,7 @@ pub(crate) fn wire_play(
                     }
                 }
             }
-            // F1.1 S1-S4, S5's audio.cpp preflight and F1.7's plan are Prepare's worker's ([`super::prepare_worker`]). S3 snapshots the LIVE session: a source added after `build_window` is part of this run.
+            // S3 snapshots the live session: a source added after `build_window` is part of this run.
             let asked = WINDOW_PAGE.with(
                 |WindowPage {
                      play_session: s, ..
@@ -416,16 +384,13 @@ pub(crate) fn wire_play(
                 snapshot,
             );
             crate::ui::run_close::note_started_run(&bar);
-            // §4's bill before the stages run: which models this step will ask and how many times (numbers from `run_bill`). Prepare's worker says its own ([`super::prepare_worker`]).
             if run::step(shell.borrow().page) != run::Step::Prepare {
                 if let Some(bill) = crate::ui::run_bill::line_for(run::step(shell.borrow().page)) {
                     ui::log_line(&bill);
                 }
             }
-            // §2: while nothing is countable the bar pulses; it stops itself when a track reports.
             crate::ui::shell_beats::arm_pulse(&progress, &bar, &queue);
-            // F0.5 S2/S3: the step's work is walked under the bookkeeping, a checkpoint between tasks (`run_stages`). Prepare's walk runs on a worker (§03-shell §1):
-            // the bar is painted open now and lines, queue and ending land as it goes. Other steps plan no stages here.
+            // F0.5 S2/S3: Prepare's walk runs on a worker; the bar is painted open now and the rest lands as it goes.
             if run::step(shell.borrow().page) == run::Step::Prepare {
                 let ask = super::prepare_worker::Ask {
                     asked,
@@ -477,7 +442,6 @@ pub(crate) fn wire_play(
                         let refusal = match answer {
                             super::prepare_worker::Answer::Refused(sentence) => Some(sentence),
                             super::prepare_worker::Answer::Walked(drive, asked) => {
-                                // S4: a failed stage names itself in the log; §S7 + §S8: Prepare's ending.
                                 crate::run_stages::say_outcome(&drive, ui::log_line);
                                 super::prepare_guard::say_ending(
                                     &drive,
@@ -502,10 +466,7 @@ pub(crate) fn wire_play(
                 status.set_text(&bar.borrow().status);
                 return;
             }
-            // F0.7's second door on Narrate and Produce: the context is derived on a worker, and the step's ▶ is forwarded
-            // (`tail`) once the derivation has landed on the session the step reads. The run stays open meanwhile, so ⏹
-            // reaches it; a stop that came first leaves the policy derived and forwards nothing (first worker version: the
-            // model was asked inside the click, "not responding" for as long as it took).
+            // F0.7's second door on Narrate and Produce: derived on a worker, the step's ▶ forwarded once it landed.
             if let Some((context, live)) = derive_on_worker.take() {
                 let bar = bar.clone();
                 paint_run_bar(play, &stop_, &bar.borrow(), shell.borrow().page, transport);
@@ -542,9 +503,7 @@ pub(crate) fn wire_play(
     });
 }
 
-/// Where a press of ⏹ is decided: ask [`run::RunBar::press_stop`], redraw both buttons and put the bar's sentence on the status line (spec/00-principles.md §5).
-///
-/// `in_describe` is `false` here because the shell does not know the stage; F1.7's round passes the real value (S5 arms "describe from the start").
+/// ⏹: [`run::RunBar::press_stop`]; `in_describe` is `false` as the shell does not know the stage.
 #[allow(clippy::too_many_arguments)] // ⏹ must reach every widget ▶ painted, plus the run's own state
 pub(crate) fn wire_stop(
     stop_: &gtk::Button,
@@ -568,11 +527,10 @@ pub(crate) fn wire_stop(
     let log_view = log_view.clone();
     let queue = queue.clone();
     stop_.connect_clicked(move |stop_| {
-        // F4.5 S6: while the Narrate preview runs, ⏹ belongs to the PREVIEW: it stops both players and hands ▶ back to the step; otherwise it is `run::RunBar::press_stop`'s rule.
+        // F4.5 S6: while the Narrate preview runs, ⏹ belongs to the preview: it stops both players.
         if crate::ui::narrate_page::narrate_preview_playing() {
             let said =
                 crate::ui::narrate_page::press_preview_stop(&crate::ui::window::main_window());
-            // Repaint from the page's own state: ▶ back to the step's face, ⏹ insensitive unless a run is under way.
             paint_run_bar(
                 &play,
                 stop_,
@@ -583,19 +541,15 @@ pub(crate) fn wire_stop(
             status.set_text(&said);
             return;
         }
-        // S1 reads the player's real transport; `press_stop` cannot know what is playing.
         let window = crate::ui::window::main_window();
         let transport = ui::preview_player().transport;
         let in_describe = crate::stop_legs::describe_stage();
         let stopped =
             bar.borrow_mut()
                 .press_stop(shell.borrow().page, transport, &mut procs.borrow_mut());
-        // The walk on Prepare's worker reads the stop between two tasks (§03-shell §1).
         crate::run_stages::mirror_switches(&bar.borrow());
-        // S1: stop the player itself, not only the sentence (the leg decides if this page owns one).
         if let Some(stopped) = crate::stop_legs::stop_page_preview(shell.borrow().page, transport) {
             let held = ui::preview_player();
-            // A stopped review is over, as a paused one is (F2.3 S5).
             ui::set_preview_state(held.cut_only, false, stopped);
             if held.reviewing {
                 crate::ui::cut_review_play::clear();
@@ -607,7 +561,7 @@ pub(crate) fn wire_stop(
         if in_describe {
             crate::stop_legs::arm_describe_restart();
         }
-        // S3/S4: report whatever is still out on the wire, off the stop's own clock (`cancel_leg` owns the wording); the 200 ms wait is a worker's (§03-shell §1).
+        // S3/S4: report what is still on the wire; the 200 ms wait is a worker's (§03-shell §1).
         crate::ui::background::run(
             "stop",
             || {
@@ -615,13 +569,10 @@ pub(crate) fn wire_stop(
             },
             |()| {},
         );
-        // S3's kill: drain-and-signal, so nothing survives the press nor stays listed to be killed twice.
+        // S3's kill: drain-and-signal, so nothing is killed twice.
         crate::stop_legs::stop_registered(&mut procs.borrow_mut());
-        // And the children the worker's walk has running, which this window's list never held.
         crate::stop_legs::signal(&crate::run_stages::take_running_children());
-        // §2: the pulse ends with the run.
         crate::ui::shell_beats::stop_pulse();
-        // Repaint both: stopping a run changes ▶'s face as well as ⏹'s sensitivity.
         paint_run_bar(
             &play,
             stop_,
@@ -629,7 +580,7 @@ pub(crate) fn wire_stop(
             shell.borrow().page,
             live_transport(),
         );
-        // §F4.1 S7: on Narrate the stage's own ending (`narration stopped` / `speaking stopped`, from `run_narrate_on`) outranks the generic STOPPING.
+        // §F4.1 S7: on Narrate the stage's own ending outranks the generic STOPPING.
         let narrate_stage = run::step(shell.borrow().page) == run::Step::Narrate;
         let stage_status = narrate_stage.then(|| {
             crate::narrate_run::stopped_status(if ui::narrate_wrote() {
@@ -665,29 +616,24 @@ pub(crate) fn wire_stop(
         );
     });
 }
-/// F2.1: the Cut page's ▶ forwards to [`ui::press_play_recording`], then [`preview::press_recording`]; the window is cloned into the closure as [`wire_settings`] does.
 pub(crate) fn wire_play_recording(button: &gtk::Button, window: &adw::ApplicationWindow) {
     let window = window.clone();
     button.connect_clicked(move |_| {
-        // The filmed stretches come from the page's own recordings (`cut_record_play::runs_now`), which also decides what to start or stop.
         let runs = crate::ui::cut_record_play::runs_now();
         let pressed = ui::press_play_recording(&window, &runs);
         crate::ui::cut_record_play::after_press(&window, &pressed);
     });
 }
-/// F2.5 S6: hand the slider's number to [`set_preview_volume`] and nothing else: the one volume is owned by `cut_hear::PreviewVolume`.
 pub(crate) fn wire_preview_volume(scale: &gtk::Scale) {
     scale.connect_value_changed(move |slider| {
         ui::set_preview_volume(slider.value());
     });
 }
-/// F2.2: the Cut page's ▶✂ forwards to [`ui::press_play_cut`], window cloned as in [`wire_play_recording`].
 pub(crate) fn wire_play_cut(button: &gtk::Button, window: &adw::ApplicationWindow) {
     let window = window.clone();
     button.connect_clicked(move |_| {
-        // The cut this press plays is the window's (`seed_review_cut`'s slot via `ui::newest_review_cut`): F2.10 S3 needs ▶ to release a watched row from the same cut the page drew.
+        // F2.10 S3: ▶ releases a watched row from the same cut the page drew.
         let _ = ui::press_play_cut(&window, &ui::newest_review_cut());
-        // Faces and grey follow the state the press changed (S1, §D's ⏸ rule), all three: ending a review changes ▶✂✂'s face too.
         crate::ui::cut_record_play::paint_transport(&window);
     });
 }

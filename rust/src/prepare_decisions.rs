@@ -1,7 +1,6 @@
-//! How two heard words compare, for the text edit's dedupe and restart rules and the join pass (`spec/12-decisions.md` §3).
+//! How two heard words compare, for the text edit's dedupe and restart rules and the join pass (12-decisions §3).
 
-/// Whether two heard words are the same word. Short words are held to exactness because "to" and
-/// "two" differ by one edit and are not the same word.
+/// Short words must match exactly: "to" and "two" differ by one edit.
 pub(crate) fn same_word(a: &str, b: &str) -> bool {
     if a == b {
         return true;

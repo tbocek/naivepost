@@ -5,16 +5,14 @@ use crate::ui::produce_page::*;
 use crate::ui::produce_page_rows::{session_tree, words_half};
 use adw::prelude::*;
 
-/// The F5.1 run, driven from the page; every decision and string is `produce_flow`'s (spec/00-principles.md §5).
-/// The halves arrive as closures because headless there is no sd.cpp or ffmpeg. The gate and snapshot are read here
-/// on the window thread; the halves walk on a worker and the run's ending closes the bar, so ⏹ reaches it (§03-shell §1).
-/// Answers the sentence when the press ended here, empty while it goes on.
+/// The F5.1 run; every decision and string is `produce_flow`'s. The gate and snapshot are read on the window thread,
+/// the halves walk on a worker (§03-shell §1). Answers the sentence when the press ended here, empty while it goes on.
 pub fn press_produce_run(window: &adw::ApplicationWindow) -> String {
     crate::ui::produce_languages::note_context_at_press();
     let s = read_state();
     let project = crate::ui::window::live_project();
     let tree = crate::layout::Tree::new(crate::startup::open_dir()).ok();
-    // S3: the Cut page's own segments win, so an unsaved tweak still renders (`window_preview::newest_review_cut`).
+    // S3: the Cut page's own segments win, so an unsaved tweak still renders.
     let cut = match tree.as_ref() {
         Some(tree) => crate::produce_flow::what_is_the_cut(
             Some(crate::ui::window_preview::newest_review_cut()),
@@ -37,8 +35,7 @@ pub fn press_produce_run(window: &adw::ApplicationWindow) -> String {
             crate::produce_flow::Gate::Encode,
         );
     };
-    // S2: up to date is the stamp's question, asked over the narration too (§F5.3): `gate_stamp` reads
-    // `narrate/narration.json` itself, and measures the shape with the helper the snapshot uses.
+    // S2: up to date is the stamp's question, asked over the narration too (§F5.3).
     let voice = if s.voice.is_empty() {
         None
     } else {
@@ -58,7 +55,7 @@ pub fn press_produce_run(window: &adw::ApplicationWindow) -> String {
         tree.final_video(container_name(parse_container(&s.container)))
             .exists(),
     );
-    // F5.3 S2b (2026-11-20): only the ticked languages differ from the video's — translate and set the tracks, no encode.
+    // F5.3 S2b: only the ticked languages differ from the video's — translate and set the tracks, no encode.
     if gate == crate::produce_flow::Gate::ConfirmOverwrite {
         let languages = known_languages();
         let carried = crate::produce_subtitles_only::carried(tree, &languages);
@@ -74,13 +71,11 @@ pub fn press_produce_run(window: &adw::ApplicationWindow) -> String {
     finish_produce(window, &s, &project, cut, settings, gate)
 }
 
-/// The subtitle languages the app knows, as the render tags its tracks with them.
 fn known_languages() -> Vec<crate::roles::Language> {
     crate::roles::known_languages()
 }
 
-/// F5.3 S2b: the words half as an up-to-date video gets it, then the subtitles brought to the ticked languages
-/// ([`crate::produce_subtitles_only::run`]), and the stamp these settings make written — on a worker.
+/// F5.3 S2b: the words half, the subtitles brought to the ticked languages, and the stamp written, on a worker.
 #[allow(clippy::too_many_arguments)] // the press's pieces, as `encode_and_finish` takes them
 fn subtitles_and_finish(
     window: &adw::ApplicationWindow,
@@ -150,8 +145,7 @@ fn subtitles_and_finish(
     String::new()
 }
 
-/// The S2 answer acted on, then S4–S6. A `ConfirmOverwrite` gate opens the dialog and the encode runs from its
-/// response handler on Overwrite (`encode_and_finish`).
+/// The S2 answer acted on, then S4–S6; a `ConfirmOverwrite` gate encodes from the dialog's Overwrite.
 pub(crate) fn finish_produce(
     window: &adw::ApplicationWindow,
     s: &ProduceState,
@@ -190,8 +184,7 @@ pub(crate) fn finish_produce(
     encode_and_finish(window, s, project, &cut, &settings, gate)
 }
 
-/// F5.6's answer onto the page once the run lands: what the words half wrote to `publish.json` replaces what the page
-/// showed, and the plates repaint. A part the run left empty keeps the page's.
+/// What the words half wrote to `publish.json` replaces the page's text; a part the run left empty keeps the page's.
 pub(crate) fn take_written_publish(window: &adw::ApplicationWindow) {
     let tree = session_tree();
     if !crate::publish::is_written(&tree) {
@@ -200,8 +193,7 @@ pub(crate) fn take_written_publish(window: &adw::ApplicationWindow) {
     let Ok(written) = crate::publish::load(&tree) else {
         return;
     };
-    // A field the person changed while the run was going is theirs: only what still stands as it did at the press takes
-    // the run's answer (first rewrite: every field the run wrote replaced the page's, so edits made meanwhile were lost).
+    // A field the person changed while the run went is theirs: only one still as it was at the press is replaced.
     let pressed = AT_PRESS.with(|slot| slot.borrow_mut().take());
     mutate(|s| {
         let take = |held: &mut String, from: &str, at: usize| {
@@ -217,7 +209,6 @@ pub(crate) fn take_written_publish(window: &adw::ApplicationWindow) {
             s.frames = written.frames.clone();
             s.own = written.own;
         }
-        // The seeding travels with the printed title, or the plate stays untitled while `thumbnail.png` carries it.
         s.title_seeded = s.title_seeded || written.title_seeded;
         if written.title_box.is_some() {
             s.title_box = written.title_box;
@@ -230,8 +221,7 @@ pub(crate) fn take_written_publish(window: &adw::ApplicationWindow) {
     refresh(window);
 }
 
-/// One upload-text field when a run lands: the run's answer where it wrote one and the field still stands as it did
-/// at the press, else what the page holds now (the person's edit made while the run went, or nothing written).
+/// The run's answer where it wrote one and the field is as it was at the press, else what the page holds now.
 pub fn landed_text(at_press: Option<&str>, now: &str, written: &str) -> String {
     let untouched = at_press.is_none_or(|was| was == now);
     if !written.trim().is_empty() && untouched {
@@ -242,8 +232,6 @@ pub fn landed_text(at_press: Option<&str>, now: &str, written: &str) -> String {
 }
 
 thread_local! {
-    /// The page's upload text as it stood when the run was pressed: a field the person changed since is theirs when
-    /// the run lands ([`take_written_publish`]).
     static AT_PRESS: std::cell::RefCell<Option<[String; 5]>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -257,7 +245,6 @@ fn text_fields(s: &ProduceState) -> [String; 5] {
     ]
 }
 
-/// Remember the page's upload text at the press of a run that writes it.
 pub(crate) fn note_press(s: &ProduceState) {
     AT_PRESS.with(|slot| *slot.borrow_mut() = Some(text_fields(s)));
 }
@@ -271,7 +258,6 @@ pub(crate) fn snapshot_run(
     crate::ui::produce_snapshot::Snapshot,
     crate::produce_flow::Run,
 ) {
-    // The run is taken from the page as it stands now: so is the text it may write back over (`take_written_publish`).
     note_press(s);
     let snap = crate::ui::produce_snapshot::gather(
         &session_tree(),
@@ -283,10 +269,9 @@ pub(crate) fn snapshot_run(
     let run = crate::produce_flow::Run {
         cut: cut.clone(),
         lines: snap.lines.clone(),
-        // Cloned: F5.5 S5 runs after the render and needs the container and codec.
         settings: settings.clone(),
         sources: crate::run::snapshot_sources(project),
-        // The crop, title box and image row have no page row, so merge `publish.json`'s record or the thumbnail redraws without its crop.
+        // The crop, title box and image row have no page row, so `publish.json`'s record is merged.
         publish: Some(crate::ui::produce_snapshot::publish_of(&snap)),
         aspect: String::new(),
         clips: s.clips,
@@ -320,7 +305,7 @@ pub(crate) fn encode_and_finish(
 ) -> String {
     let language = project.policy.language.value.clone();
     let skip = gate == crate::produce_flow::Gate::Skip;
-    // S3: everything the halves read is gathered here, once, on the GUI thread; a leg re-reading the window mid-render would see later moves.
+    // S3: gathered once on the GUI thread; a leg re-reading the window mid-render would see later moves.
     let (snap, run) = snapshot_run(s, project, cut, settings);
     if skip {
         crate::ui::window::log_line(crate::produce_flow::SKIP_LOG);
@@ -337,7 +322,6 @@ pub(crate) fn encode_and_finish(
         "produce",
         move || {
             carried.load();
-            // The run's `llm/` page is this thread's (§7 keeps one per thread).
             crate::exchange_leg::note_run_started();
             if skip {
                 if let Err(why) = words_half(&run) {
@@ -347,7 +331,7 @@ pub(crate) fn encode_and_finish(
                 crate::exchange_leg::note_run_ended();
                 return None;
             }
-            // Both halves through `run_with`; a words failure is logged and never stops the render (F5.6, F5.2).
+            // A words failure is logged and never stops the render (F5.6, F5.2).
             let ending = crate::produce_flow::run_with(
                 &run,
                 |run| match words_half(run) {
@@ -359,7 +343,6 @@ pub(crate) fn encode_and_finish(
                 },
                 |run| crate::ui::produce_snapshot::render_half(run, &snap),
             );
-            // F5.5 S5: after both halves; S6 keeps the render's error as the verdict.
             crate::ui::produce_languages::tag_page(&settings, &language);
             crate::exchange_leg::note_run_ended();
             Some(ending)

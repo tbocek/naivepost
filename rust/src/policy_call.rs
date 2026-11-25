@@ -19,11 +19,9 @@ pub const STEP: &str = "policy";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Round {
-    /// Every `set_policy` the model called, in the order it called them, unedited: membership,
-    /// range and the hand-set rule are [`policy::apply`]'s, so this only reports (§models propose).
+    /// Every `set_policy` call in order, unedited; [`policy::apply`] judges them (§models propose).
     pub proposals: Vec<Proposal>,
-    /// The round failed at the wire or the reply was unreadable, so the caller should say why
-    /// rather than read an empty list as "the model wanted nothing".
+    /// The round failed at the wire or the reply was unreadable — not "the model wanted nothing".
     pub failed: bool,
     pub reason: String,
 }
@@ -31,8 +29,7 @@ pub struct Round {
 pub const FAULT_FIELD: &str = "llm";
 
 impl Round {
-    /// The one proposal a failure carries back. It names no real field on purpose, and the sentence
-    /// that says what went wrong rides in its `because` (see [`FAULT_FIELD`]).
+    /// The one proposal a failure carries: it names no real field, its `because` says what went wrong.
     fn failure(reason: String) -> Round {
         Round {
             proposals: Vec::new(),
@@ -76,7 +73,6 @@ pub fn answer_at(
     let parts = cache_parts(&system, &user, &model, refusals.len());
     if let Some(tree) = tree {
         if let Some(cached) = llm_cache::read(tree, STEP, &parts) {
-            // §09 §10: the cached answer writes its own `cache` line, with no time on the wire.
             crate::request_timing::record_cached(tree, log_row(&model));
             return Round {
                 proposals: proposals_of(&cached),
@@ -90,14 +86,12 @@ pub fn answer_at(
     let mode = mode_of(&req);
     let owned_tree = tree.cloned();
     let mut requests = 0u32;
-    // The first failure's sentence, kept so a round that never got an answer can name the model and
-    // the fault instead of reporting a blank silence (§failure is specific and local).
+    // The first failure's sentence, so a round that never got an answer names the model and the fault.
     let mut wire_failure: Option<String> = None;
     let mut answered = false;
     let mut proposals: Vec<Proposal> = Vec::new();
     let mut run_tool = |asked: &crate::exchanges::ToolCall| -> String {
-        // Only `set_policy` proposes a value. A `get_context` or `finish` pushed here read as a
-        // set_policy naming no field: refused, and the whole derivation asked a second time.
+        // Only `set_policy` proposes; any other call pushed here would be refused as naming no field.
         if asked.name == "set_policy" {
             proposals.push(proposal_of(asked));
         }
@@ -109,7 +103,6 @@ pub fn answer_at(
         let offered = crate::llm_tools_offer::tools_for(&endpoint.url, tools);
         let body = match chat_body(&model, conversation, mode, offered.as_deref()) {
             Ok(body) => body,
-            // No model configured: asking again answers the same way, and the sentence is §1's own.
             Err(why) => return Err(format!("{STEP} call to {model}: {why}")),
         };
         let base = log_row(&model);
@@ -127,8 +120,7 @@ pub fn answer_at(
             Ok(sent) => sent,
             Err(why) => {
                 wire_failure.get_or_insert_with(|| why.clone());
-                // S5's other half: an error on the loop's FIRST round that is not a stop is read as
-                // the server again without the field, and the refusal is said once (§2 S5).
+                // §2 S5: a first-round error that is not a stop is a refusal of the field: ask once more without it.
                 if offered.is_some()
                     && requests == 1
                     && crate::llm_tools_offer::honour_refusal(&endpoint.url, &why, 1)
@@ -188,9 +180,7 @@ pub fn answer_at(
         }
         answered = true;
         turn_of(&sent).map(|mut turn| {
-            // A batch of nothing but `set_policy` calls is the model saying it has finished
-            // setting: end the flow here rather than letting §2's loop re-ask up to eight times for
-            // a job with two tools.
+            // A batch of nothing but `set_policy` calls means the model has finished: no re-ask.
             turn.finish = turn.finish || all_proposals(&turn.calls);
             turn
         })
@@ -206,8 +196,7 @@ pub fn answer_at(
             parts: vec![Part::Text(user)],
         },
     ];
-    // §2's round lines belong to the user's log, said as each round goes: they are what tells a reader why a
-    // derivation set nothing, rather than leaving them guessing about a silent status line.
+    // §2's round lines go to the user's log as each round goes, so a derivation that set nothing says why.
     let run = tool_loop::run_saying(
         STEP,
         messages,
@@ -216,20 +205,14 @@ pub fn answer_at(
         &mut run_tool,
         &mut |line| note(line),
     );
-    // §09 §2 S8: a later round that got no answer ends the derivation as the server's failure too, unless the
-    // rounds before it already set something (first rewrite: once round one had answered, a dead server read as a
-    // model that set nothing, the context counted as derived, and the next ▶ did not ask again).
+    // §09 §2 S8: a later round with no answer is the server's failure too, unless earlier rounds set something.
     let unreached = matches!(run.outcome, tool_loop::Outcome::Failed(_)) && proposals.is_empty();
     if !answered || unreached {
-        // Nobody answered at all -- every ask this leg tried came back as a failure or was never
-        // sent.
         let reason =
             wire_failure.unwrap_or_else(|| "the server answered nothing at all".to_string());
         return Round::failure(format!("{STEP} call to {model}: {reason}"));
     }
-    // Cache what the model actually said, so an unchanged context costs nothing next time (§6 keys
-    // on the exact request; an edited context misses). Only a reply that produced calls is stored:
-    // a round that errored must go out again rather than be replayed from the slot it failed in.
+    // Cache only a reply that produced calls; an errored round must go out again (§6 keys on the exact request).
     if let Some(tree) = tree {
         let text = write_proposals(&proposals);
         if !text.is_empty() && text != "[]" {
@@ -246,9 +229,7 @@ pub fn answer_at(
 
 pub fn answer(req: &DerivationRequest, refusals: &[String]) -> Vec<Proposal> {
     let policy = live_policy();
-    // A derivation whose first round could not be answered is over before it started: the model
-    // that was missing on round one is no more reachable on round two, and re-asking spends §3's
-    // whole patience ladder per round for one fault.
+    // A first round that could not be answered ends the derivation: re-asking repeats §3's patience ladder.
     if refusals.is_empty() {
         FAILED_DERIVATION.with(|flag| flag.set(false));
     }
@@ -271,8 +252,7 @@ thread_local! {
     static FAILED_DERIVATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The live policy handed to the round by the caller that owns one (`ui::window::derive_policy`). A
-/// thread-local because the derivation callback's signature is the loop's and cannot carry it.
+/// The live policy handed in by `ui::window::derive_policy`; thread-local because the loop's callback can't carry it.
 fn live_policy() -> Policy {
     LIVE_POLICY
         .with(|slot| slot.borrow().clone())
@@ -291,19 +271,15 @@ thread_local! {
     static LIVE_POLICY: std::cell::RefCell<Option<Policy>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Thinking off, read from the request rather than hard-coded: S2 says "thinking off" and
-/// [`crate::prompts::thinking`] is the one table that knows whether the shipped `policy` prompt thinks.
 fn mode_of(req: &DerivationRequest) -> Mode {
     if req.thinking {
         Mode::Thinking
     } else {
-        // §09 §1's two modes are the whole thinking switch.
         Mode::Execute
     }
 }
 
-/// SYSTEM: the house rules cut to this job's sections, the shipped `policy` wording, and the
-/// precedence rule only when there is a User Context to outrank anything (§09 §8 puts it last).
+/// SYSTEM: the house rules for this job, the `policy` wording, and the precedence rule only with a User Context.
 fn policy_system(paths: Option<&Paths>, req: &DerivationRequest) -> String {
     crate::prompt_assembly::system_message(
         &wording(paths, "system"),
@@ -315,13 +291,9 @@ fn policy_system(paths: Option<&Paths>, req: &DerivationRequest) -> String {
     )
 }
 
-/// The user turn: the context the model is reading, assembled by §8's door
-/// ([`crate::prompt_assembly::user_message`] — `policy` has no row in the per-job table, so its
-/// system message keeps the whole house prompt and its user message gets the context block with no
-/// speech rule), plus -- on a retry -- the sentences its last answer was refused for.
+/// The user turn: the context via [`crate::prompt_assembly::user_message`], plus on a retry the refusal sentences.
 pub fn user_turn(req: &DerivationRequest, refusals: &[String], policy: &Policy) -> String {
-    // The fields and their allowed values go with the first message: a model that had to call
-    // get_context to learn them spent a whole request on it, every derivation.
+    // The fields and their allowed values go with the first message, sparing a `get_context` request.
     let fields = serde_json::Value::Array(fields_as_offered(policy)).to_string();
     let material = format!(
         "THE FIELDS you may set, each with its current value and the values it allows (an empty list: a number, or for language a code):\n{fields}\n\n\
@@ -362,7 +334,6 @@ fn turn_of(sent: &crate::server_leg::Sent) -> Result<Turn, String> {
     })
 }
 
-/// A `set_policy` call as a proposal: three strings, exactly as the model typed them.
 fn proposal_of(call: &crate::exchanges::ToolCall) -> Proposal {
     let args: serde_json::Value =
         serde_json::from_str(&call.args).unwrap_or_else(|_| serde_json::json!({}));
@@ -380,10 +351,7 @@ fn proposal_of(call: &crate::exchanges::ToolCall) -> Proposal {
     }
 }
 
-/// The other of S2's two tools: `get_context` answers with the context the model is reading and the
-/// five fields it may set, spelled as the catalogue spells them. Answering it is what makes a read
-/// round possible — without an answer the model asks for the fields, gets silence, and the round cap
-/// ends the derivation.
+/// `get_context` answers with the context and the five fields; without it the read round would end on the cap.
 pub fn tool_answer(
     asked: &crate::exchanges::ToolCall,
     req: &DerivationRequest,
@@ -392,10 +360,7 @@ pub fn tool_answer(
     match asked.name.as_str() {
         "set_policy" => {
             let proposal = proposal_of(asked);
-            // §3.11's result column is "ok or error (unknown field, out of range)", and directive B
-            // says the app validates INSIDE the tool and hands the problem back as the tool result
-            // -- so the verdict is computed here, by `policy::apply`, the one validator that knows
-            // the catalogue.
+            // §3.11: the app validates inside the tool and hands the problem back as the result.
             let mut scratch = policy.clone();
             match policy::apply(&mut scratch, &proposal) {
                 Applied::Refused(say) => crate::tools::error(&say),
@@ -411,13 +376,10 @@ pub fn tool_answer(
             "fields": fields_as_offered(policy),
         })),
         "finish" => crate::tools::ok(&serde_json::json!({"finished": true})),
-        // §3.1's shared reads come through the one dispatcher, with this job's own context filled
-        // in.
         "get_events" | "get_frames" | "get_lines" => crate::tool_reads::dispatch(
             &crate::tool_reads::Context {
                 user_context: &req.context,
-                // The policy job is not one of §3.1's read jobs, so it borrows the catalogue's own
-                // name through the closest row and answers the fields itself (below).
+                // Not one of §3.1's read jobs: borrows the closest row and answers the fields itself (below).
                 job: crate::roles::Job::ModelCut,
                 policy: &[],
                 lines: &[],
@@ -463,7 +425,6 @@ fn current_value(policy: &Policy, row: &CatalogueRow) -> String {
         "captionsPass" => on_off(policy.captions_pass.value),
         "speedPass" => on_off(policy.speed_pass.value),
         "decorationsPass" => on_off(policy.decorations_pass.value),
-        // P.policy.targetLengthSeconds — a number row, so the model gets the seconds as digits.
         "targetLengthSeconds" => format!("{}", policy.target_length_seconds.value),
         "language" => policy.language.value.clone(),
         _ => String::new(),

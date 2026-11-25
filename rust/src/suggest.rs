@@ -1,6 +1,4 @@
-//! F2.14 Suggest a cut (`spec/05-cut.md` F2.14): the whole flow as plain data, guards in, segments and sentences out; no window, file or server.
-//! Reads rather than owns: [`crate::tools::cutpass`] (target arithmetic, whole-cut checks), [`crate::cut_effect_decisions`] (dead-air comparison, edge score; this supplies candidates and picks per direction), [`crate::roles`] / [`crate::policy`] (which job runs at all), [`crate::cut_clamp`] (clamps effects against the cut **as applied**, hence after the walk-back).
-//! Persisting is the CALLER's job: one `ui::record_edit`, one Undo (F2.13).
+//! F2.14 Suggest a cut as plain data, guards in, segments and sentences out; the caller persists (F2.13).
 
 use crate::cut::{Cut, Fx, Seg};
 use crate::cut_clamp;
@@ -10,15 +8,14 @@ use crate::decision_audit;
 use crate::timeline;
 use crate::tools::{self, cutpass};
 
-// S1: three questions in a fixed order before anything is asked of a model; each refusal is a sentence printed verbatim. `busy` comes from `run::RunBar::running.is_some()` and `hand_edits` from `hand_edit`'s mtime answer, read by the caller and not recomputed here.
+// S1: three questions in a fixed order before any model is asked; each refusal is printed verbatim.
 
-/// DECISION (the spec says only "refused"): a busy bar gets its own sentence saying what to do.
+/// The spec says only "refused"; a busy bar gets its own sentence saying what to do.
 pub const BUSY: &str = "a run is already going \u{2014} stop it before asking for a new cut";
 pub const HAND_EDITS: &str =
     "you have hand edits \u{2014} press Revert first for a fresh suggestion";
 pub const NO_TIMELINE: &str =
     "run Describe first \u{2014} the suggestion reads the session timeline, and there is none";
-/// S2b, after the last correction round. `P.eng.llmAttempts`
 pub const NO_VALID_CUT: &str = "no valid cut after 3 attempts";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +35,7 @@ impl Refuse {
     }
 }
 
-/// S1: the first "no" wins in the flowchart's order busy → hand edits → timeline. A run under way may be about to write the timeline whose absence would be reported.
+/// The first "no" wins: busy → hand edits → timeline (a run may be about to write the timeline).
 pub fn refuse(busy: bool, hand_edits: bool, has_timeline: bool) -> Option<Refuse> {
     if busy {
         return Some(Refuse::Busy);
@@ -52,26 +49,23 @@ pub fn refuse(busy: bool, hand_edits: bool, has_timeline: bool) -> Option<Refuse
     None
 }
 
-/// A silence longer than this inside a kept clip is cut out. `P.policy.deadAirMaxSeconds`
+/// A longer silence inside a kept clip is cut out (`P.policy.deadAirMaxSeconds`).
 pub const DEAD_AIR_MAX_SECONDS: f64 = 8.0;
-/// The beat left where dead air was taken out. `P.policy.deadAirKeepSeconds`
 pub const DEAD_AIR_KEEP_SECONDS: f64 = 0.5;
-/// How far past the first and last spoken word the trimmed span may reach, placed by the sound (S2a "within 0.4 s"). §6 gives no `P.` id: `suggest.trimReachSeconds`, a bare prefix like `machine.jpegQuality`.
+/// How far past the first and last word the trimmed span may reach (S2a "within 0.4 s").
 pub const TRIM_REACH_SECONDS: f64 = 0.4;
 
-/// One filmed run with the seconds that bookend its speech: the recorded span, and where the first word starts and the last ENDS.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SpokenRun {
     pub span: (f64, f64),
     pub first_spoken: f64,
     pub last_spoken: f64,
-    /// The two edges as the sound placed them within [`TRIM_REACH_SECONDS`] (F1.11 `start_before` / `end_after`); `None` without an envelope, then the word pad stands in.
+    /// Edges placed by the sound (F1.11); `None` without an envelope, then the word pad stands in.
     pub placed: Option<(f64, f64)>,
-    /// Every word of the run on the session clock, read by [`drop_wordless`].
     pub words: Vec<(f64, f64)>,
 }
 
-/// S2a: every filmed run trimmed to its words, placed by the sound, never outside the run (a reach across the run's end would count the next recording's seconds twice).
+/// S2a: never outside the run (a reach across its end would count the next recording's seconds twice).
 pub fn trim_run_to_words(run: &SpokenRun) -> (f64, f64) {
     let (start, end) = run.placed.unwrap_or((
         run.first_spoken - crate::edges::WORD_PAD,
@@ -81,7 +75,7 @@ pub fn trim_run_to_words(run: &SpokenRun) -> (f64, f64) {
     (start, end.min(run.span.1).max(start))
 }
 
-/// S2a: a kept piece with no spoken word is not kept. A mark taking a recording's last words leaves a scrap behind them (08-dex: 11 of 15 segments under a second held no word). A word counts by the middle of what its run shows; runs that know no words keep everything.
+/// S2a: a kept piece with no spoken word goes; a word counts by its middle; runs with no words keep all.
 pub fn drop_wordless(segs: &[(f64, f64)], runs: &[SpokenRun]) -> Vec<(f64, f64)> {
     let middles: Vec<f64> = runs
         .iter()
@@ -100,7 +94,6 @@ pub fn drop_wordless(segs: &[(f64, f64)], runs: &[SpokenRun]) -> Vec<(f64, f64)>
         .collect()
 }
 
-/// Subtract every mark from the kept spans; returns the pieces and how many marks took seconds out (a mark over footage already gone is not counted).
 pub fn remove_marks(segs: &[(f64, f64)], marks: &[(f64, f64)]) -> (Vec<(f64, f64)>, usize) {
     let mut out: Vec<(f64, f64)> = Vec::new();
     let mut taken = 0usize;
@@ -132,7 +125,7 @@ pub fn remove_marks(segs: &[(f64, f64)], marks: &[(f64, f64)]) -> (Vec<(f64, f64
     (out, taken)
 }
 
-/// Take the dead air out of the kept spans: only a silence strictly longer than `max` goes (exactly `max` is a deliberate beat the brief lets the model keep), and `keep` of the beat survives at the front. Returns the spans and the seconds removed; a silence partly outside costs only the part inside.
+/// Only silence strictly longer than `max` goes, `keep` of it stays in front; returns spans and seconds removed.
 pub fn remove_dead_air(
     segs: &[(f64, f64)],
     silences: &[(f64, f64)],
@@ -181,7 +174,6 @@ pub fn coalesce(segs: &[(f64, f64)]) -> Vec<(f64, f64)> {
     out
 }
 
-/// One word of the session's word list as S2b reads it: where it is, and whether a sentence ends on it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StopWord {
     pub start: f64,
@@ -189,8 +181,6 @@ pub struct StopWord {
     pub ends_sentence: bool,
 }
 
-/// Whether a word as the transcript writes it closes a sentence: a full stop, question mark, exclamation mark
-/// or ellipsis, with any closing quote or bracket after it set aside.
 pub fn ends_sentence(written: &str) -> bool {
     written
         .trim_end()
@@ -200,8 +190,6 @@ pub fn ends_sentence(written: &str) -> bool {
         .ends_with(['.', '?', '!', '\u{2026}'])
 }
 
-/// The word list as [`breathe_after_stops`] reads it. A word the transcript prints as part of the one before
-/// it ("Cross-Chain." over two spoken words) has no text of its own and closes what that one closes.
 pub fn stop_words(words: &[crate::word_list::Word]) -> Vec<StopWord> {
     let mut sorted: Vec<&crate::word_list::Word> = words.iter().collect();
     sorted.sort_by(|a, b| a.start.total_cmp(&b.start));
@@ -219,7 +207,6 @@ pub fn stop_words(words: &[crate::word_list::Word]) -> Vec<StopWord> {
             }
         })
         .collect();
-    // Of the spoken words under one printed token only the last closes the sentence.
     for i in 0..out.len().saturating_sub(1) {
         if sorted[i + 1].written.is_empty() {
             out[i].ends_sentence = false;
@@ -228,13 +215,8 @@ pub fn stop_words(words: &[crate::word_list::Word]) -> Vec<StopWord> {
     out
 }
 
-/// S2b: a breath after a full stop. Where a kept piece ends on the last word of a sentence, the cut waits up to
-/// `beat` longer before it leaves, if the recording has that much: never past the recording's end (`spans`), never
-/// into the next spoken word (less [`crate::edges::WORD_PAD`]), never into the next kept piece. A piece that already
-/// keeps `beat` after its last word (dead air's own beat) is left alone; a cut in the middle of a sentence stays
-/// tight. The beat is a quiet one: `quiet_until(word, limit)` answers where the sound comes back after the last
-/// word and its own tail (a mumble, a cough, a click the transcript never wrote), and the wait stops there.
-/// Returns the pieces and how many ends were moved.
+/// S2b: where a kept piece ends a sentence, wait up to `beat` longer, never past the recording, the next word
+/// (less [`crate::edges::WORD_PAD`]), the next piece, or where `quiet_until` hears sound again. Returns moved ends.
 pub fn breathe_after_stops(
     segs: &[(f64, f64)],
     words: &[StopWord],
@@ -270,7 +252,6 @@ pub fn breathe_after_stops(
         if let Some(next) = out.get(i + 1) {
             limit = limit.min(next.0);
         }
-        // 09-rest 22:54, set by hand: "…teilweise." waited its half second through a mumble no word was written for.
         limit = quiet_until(&last, limit);
         if limit > end + 1e-3 {
             out[i].1 = limit;
@@ -280,7 +261,6 @@ pub fn breathe_after_stops(
     (out, moved)
 }
 
-/// S2b's line: how many cuts got their breath.
 pub fn breath_log(moved: usize, beat: f64) -> String {
     format!(">>> cut by the words: {moved} cut(s) after a full stop wait up to {beat} s before they leave")
 }
@@ -294,7 +274,6 @@ pub struct WordsCut {
     pub log: String,
 }
 
-/// S2a: the whole words path: trim every run to its words, take the marks out, take the dead air out, coalesce. No model, server or cache.
 pub fn words_cut(runs: &[SpokenRun], marks: &[(f64, f64)], silences: &[(f64, f64)]) -> WordsCut {
     let trimmed: Vec<(f64, f64)> = runs.iter().map(trim_run_to_words).collect();
     let (unmarked, marks_out) = remove_marks(&trimmed, marks);
@@ -321,12 +300,10 @@ pub fn words_cut(runs: &[SpokenRun], marks: &[(f64, f64)], silences: &[(f64, f64
     }
 }
 
-/// Whether this cut aims at a length at all. `P.policy.targetLengthSeconds`; 0 means none.
 pub fn has_target(target: f64) -> bool {
     target > cutpass::NO_TARGET
 }
 
-/// The target block of the cut message in §S2b's two forms (length or none); "no target" must not imply a ceiling.
 pub fn target_block(target: f64) -> String {
     if !has_target(target) {
         return "NO TARGET LENGTH: keep what is worth keeping.".to_string();
@@ -340,7 +317,7 @@ pub fn target_block(target: f64) -> String {
     )
 }
 
-/// The dead-air line of the cut message: §12 entry 13 says the number must be STATED, so the model can keep a deliberate pause by saying so in its WHY. The rule stays in [`remove_dead_air`]. `max` is `P.policy.deadAirMaxSeconds`; no policy field exists (§10; home `suggest::DEAD_AIR_MAX_SECONDS`), so the caller passes the const.
+/// The number is stated (§12 entry 13) so the model can keep a deliberate pause by saying so in its WHY.
 pub fn dead_air_block(max: f64) -> String {
     format!(
         "SILENCES longer than {} seconds inside a kept clip are cut out afterwards, leaving a short \
@@ -349,7 +326,7 @@ pub fn dead_air_block(max: f64) -> String {
     )
 }
 
-/// §9's last paragraph at the cut pass's door: the material with camera rows named above the length, target and dead-air lines ([`crate::effect_overlap::brief_lines`]). A single-camera session gets the byte-identical message. `rows` are the page's **1-based** camera numbers (`camera 1, camera 2`), counted by `crate::cut_cam::row_count`.
+/// §9: camera rows (1-based) named above the length, target and dead-air lines; one camera, the same message.
 pub fn message_over(
     session_len: f64,
     target: f64,
@@ -374,7 +351,6 @@ pub fn message_over(
     )
 }
 
-/// The whole-cut checks as a problem list, worst first ([`cutpass::cut_problems`]'s order; the tool phrases the complaint).
 pub fn whole_cut_problems(segs: &[(f64, f64)], target: f64) -> Vec<String> {
     let footage: f64 = segs.iter().map(|(a, b)| b - a).sum();
     let short_scenes: Vec<(f64, f64)> = segs
@@ -395,25 +371,21 @@ pub fn whole_cut_problems(segs: &[(f64, f64)], target: f64) -> Vec<String> {
     cutpass::cut_problems(&status)
 }
 
-/// A hole the model left closes when no wider than this AND somebody talked in it. `P.eng.seamMaxSeconds`
+/// A hole the model left closes when no wider than this and somebody talked in it (`P.eng.seamMaxSeconds`).
 pub const SEAM_MAX_SECONDS: f64 = 1.5;
 
-/// Everything the walk-back asks, handed in: whether someone talked in a span, silences, snap candidates, and what the marks take out, so tests use a hand-written table.
 #[derive(Debug, Default, Clone)]
 pub struct Walk {
     pub talked: Vec<(f64, f64)>,
     pub silences: Vec<(f64, f64)>,
     pub snap_points: Vec<(f64, Candidate)>,
     pub marks: Vec<(f64, f64)>,
-    /// Every spoken word of the runs, on the session clock: what a snap may never carry an edge across.
-    /// Empty: no word is known and the snap is held by its tolerance alone.
     pub words: Vec<(f64, f64)>,
 }
 
-/// `P.eng.talkPadSeconds` (spec/10-parameters.md): the prototype's `talking()` (`go/cut.go`) widens every speech span by this on both sides, as a cut a fifth of a second from a word is in the word. Used by [`hole_has_speech`]; not [`crate::align::PAD`], which is a different rule and number.
+/// `P.eng.talkPadSeconds`: a cut a fifth of a second from a word is in the word. Not [`crate::align::PAD`].
 pub const TALK_PAD_SECONDS: f64 = 0.2;
 
-/// S3: does anybody talk inside this gap? Both spans are widened by [`TALK_PAD_SECONDS`] first.
 pub fn hole_has_speech(gap: (f64, f64), talked: &[(f64, f64)]) -> bool {
     talked.iter().any(|talked| {
         let padded = (talked.0 - TALK_PAD_SECONDS, talked.1 + TALK_PAD_SECONDS);
@@ -421,9 +393,6 @@ pub fn hole_has_speech(gap: (f64, f64), talked: &[(f64, f64)]) -> bool {
     })
 }
 
-/// Where somebody talked, as [`close_holes`] asks it: the spoken words when the runs know them, else each run from its
-/// first word to its last. First rewrite: always the runs, so every hole inside a recording read as talked in and a
-/// pause the model left out was closed again (review Cut #9).
 pub fn spoken_spans(walk: &Walk) -> &[(f64, f64)] {
     if walk.words.is_empty() {
         &walk.talked
@@ -432,7 +401,7 @@ pub fn spoken_spans(walk: &Walk) -> &[(f64, f64)] {
     }
 }
 
-/// S3: close the small holes the model left, only where somebody talked; a quiet hole stays open (closing it would join scenes across a silence the speaker made).
+/// S3: only where somebody talked; closing a quiet hole would join scenes across the speaker's silence.
 pub fn close_holes(segs: &[(f64, f64)], talked: &[(f64, f64)], seam_max: f64) -> Vec<(f64, f64)> {
     let mut sorted = coalesce(&[]);
     sorted.extend(coalesced_sorted(segs));
@@ -455,18 +424,13 @@ pub fn close_holes(segs: &[(f64, f64)], talked: &[(f64, f64)], seam_max: f64) ->
     out
 }
 
-/// `coalesce` without merging, so touching segments keep their own identity for `close_holes`.
 fn coalesced_sorted(segs: &[(f64, f64)]) -> Vec<(f64, f64)> {
     let mut sorted = segs.to_vec();
     sorted.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     sorted
 }
 
-/// S3: move one stamped edge onto the best candidate near it, outward judged per candidate. Outward (earlier for a start, later for an end) is preferred (§05) as
-/// it keeps more footage. No candidate inside the tolerance leaves the stamp. Never across a spoken word: a candidate
-/// with a word between it and the stamp (the word's middle strictly between the two) is no candidate. An edge is moved inside the pause it stands in; carried
-/// over a word it changes what is said. 10-htlc, 2026-11-13: a cut placed after "…ihrer Bitcoins zurück." (891.66)
-/// was snapped onto the middle of the pause before "ihrer" (889.73), and the three words were gone.
+/// S3: outward preferred (§05); none within tolerance leaves the stamp; never carried across a spoken word.
 pub fn snap_edge_among(
     candidates: &[(f64, Candidate)],
     stamp: f64,
@@ -496,7 +460,6 @@ pub fn snap_edge_among(
         ) else {
             continue;
         };
-        // A tie keeps the nearer point, the smaller move.
         let nearer = match best {
             Some((_best_point, best_score)) if best_score > score => continue,
             Some((best_point, best_score))
@@ -512,7 +475,6 @@ pub fn snap_edge_among(
     best.map(|(point, _)| point).unwrap_or(stamp)
 }
 
-/// §S3's second line: `">>> …and N effect(s): the speeds, the captions and the decorations"`, printed by [`apply`] and [`crate::cut_suggest_passes`].
 pub fn effects_line(count: usize) -> String {
     format!(">>> \u{2026}and {count} effect(s): the speeds, the captions and the decorations")
 }
@@ -520,14 +482,11 @@ pub fn effects_line(count: usize) -> String {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Applied {
     pub segs: Vec<(f64, f64)>,
-    /// The cards of the cut the press read, handed back untouched and counted in the walk's account. The landing
-    /// (`ui::cut_suggest_land::suggested_cut`) takes the cards from the cut it lands onto, so none lands from here.
     pub kept_inserts: Vec<Seg>,
     pub effects: Vec<Fx>,
     pub log: Vec<String>,
 }
 
-/// The walk-back's one-sentence account (§S3, also on the status row via `cut_suggest_land`); [`walk_back_audit`] measures it.
 fn walk_account(segs: usize, inserts: usize, total: f64) -> String {
     format!(
         "suggested {} segments, {} total",
@@ -536,13 +495,10 @@ fn walk_account(segs: usize, inserts: usize, total: f64) -> String {
     )
 }
 
-/// Whether this [`Walk`] may happen unseen (§1 fourth row). **Mechanical**: edge moves are bounded by [`decisions::SNAP_TOLERANCE_SECONDS`] (`P.policy.snapToleranceSeconds`) via [`snap_edge_among`]. **Explainable in one sentence**: [`walk_account`]. **Visible afterwards**: the materialisation (word edges, silence midpoints or marks) must be present. Not fed back to the model ([`decision_audit::Home::WalkBack`]).
+/// §1 fourth row: mechanical (bounded snaps), explainable in one sentence, and visible afterwards.
 pub fn walk_back_audit(walk: &Walk) -> Result<&'static str, String> {
-    // An edge travels no further than the tolerance to reach a word edge.
     let mechanical = decisions::SNAP_TOLERANCE_SECONDS > 0.0;
-    // The sentence exists: `apply`'s first log line is built unconditionally.
     let explainable = !walk_account(0, 0, 0.0).is_empty();
-    // Nothing to snap to and nothing to remove: nothing machine-placed, so not visible afterwards.
     let visible = !walk.snap_points.is_empty() || !walk.marks.is_empty();
     if decision_audit::walk_back_admits(mechanical, explainable, visible) {
         return Ok(decision_audit::Home::WalkBack.label());
@@ -563,8 +519,8 @@ pub fn walk_back_audit(walk: &Walk) -> Result<&'static str, String> {
     ))
 }
 
-/// S3: the walk-back: close talked-in holes, snap both edges, take marks out, take dead air out, coalesce, clamp effects against what is kept. Hand-placed inserts come back untouched. Effects are replaced as a LIST via [`cut_clamp::clamp_to_cut`] (F3.12). §1's rule is enforced at this door by [`walk_back_audit`].
-/// The allow is for the clamp probe inside: clippy points at the `let` above its suggestion span, so only the whole function can hold it.
+/// S3: close holes, snap edges, take marks and dead air out, coalesce, clamp effects (F3.12); inserts untouched.
+/// The allow is for the clamp probe: clippy points at the `let` above it, so only the whole function can hold it.
 #[allow(clippy::field_reassign_with_default)]
 pub fn apply(model_segs: &[(f64, f64)], inserts: &[Seg], fx: &[Fx], walk: &Walk) -> Applied {
     // Measured before anything moves; refused, NOTHING is placed, so no half-walked cut lands.
@@ -582,7 +538,6 @@ pub fn apply(model_segs: &[(f64, f64)], inserts: &[Seg], fx: &[Fx], walk: &Walk)
     let segs = walked.segs;
     let kept_inserts: Vec<Seg> = inserts.to_vec();
 
-    // Clamp against the cut as applied (the scenes this walk just produced).
     let mut probe = Cut::default();
     probe.segs = segs
         .iter()
@@ -615,7 +570,6 @@ pub fn apply(model_segs: &[(f64, f64)], inserts: &[Seg], fx: &[Fx], walk: &Walk)
     }
 }
 
-/// What [`walk_back_spans`] counted, so [`apply`] and words-path callers can word it without redoing the arithmetic.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Walked {
     pub segs: Vec<(f64, f64)>,
@@ -625,7 +579,6 @@ pub struct Walked {
     pub silence_out: f64,
 }
 
-/// §12 §4's fourth bullet as one function: hole closing, edge snapping, mark removal, dead-air removal, coalescing, in that order. Shared by [`apply`] (adds the audit gate and effect clamp) and [`crate::cut_suggest_words_run::run_words`], so words-mode replies get the same walk and [`walk_report`]. Edge moves are bounded ([`decisions::SNAP_TOLERANCE_SECONDS`]), holes close only where [`hole_has_speech`], a snap crossing its own segment keeps the stamp.
 pub fn walk_back_spans(segs: &[(f64, f64)], walk: &Walk) -> Walked {
     let closed = close_holes(segs, spoken_spans(walk), SEAM_MAX_SECONDS);
     let snapped: Vec<(f64, f64)> = closed
@@ -636,14 +589,11 @@ pub fn walk_back_spans(segs: &[(f64, f64)], walk: &Walk) -> Walked {
             if end > start {
                 (start, end)
             } else {
-                // A snap crossing the segment would make negative footage; the stamp wins.
                 (*from, *to)
             }
         })
         .collect();
-    // One count per EDGE: a stretch whose start and end both snapped moved two (first rewrite: it counted the
-    // stretch once, so "N edge(s) moved" was a count of stretches). An edge landing where it started is not a move;
-    // a mark over gone footage is not a removal.
+    // One count per edge; landing where it started is not a move, a mark over gone footage not a removal.
     let moved = snapped
         .iter()
         .zip(closed.iter())
@@ -665,7 +615,6 @@ pub fn walk_back_spans(segs: &[(f64, f64)], walk: &Walk) -> Walked {
     }
 }
 
-/// §4 "the page shows what it did": holes joined, edges moved, what was taken out; empty when nothing changed.
 pub fn walk_report(closed_len: usize, moved: usize) -> String {
     format!("walk-back: {closed_len} stretch(es) after closing holes, {moved} edge(s) moved")
 }

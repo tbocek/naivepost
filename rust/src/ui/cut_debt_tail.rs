@@ -14,9 +14,7 @@ pub fn tail_open(cut: &Cut, index: usize, t: f64, recordings: &[timeline::Record
     let Some(clip) = clip_under(&cut.segs, effect.t) else {
         return false;
     };
-    // The debt is the whole record's length less the seconds it has run by the line, clamped inside
-    // the record exactly as `fx_lane::plate_debt_at` clamps the plate's number, so a stale line
-    // cannot draw a tail longer than the effect.
+    // Clamped inside the record as `fx_lane::plate_debt_at` clamps, so a stale line cannot outgrow the effect.
     let on_screen = (t - effect.t).clamp(0.0, effect.dur);
     effect_details::read_head_open(
         &effect.snd,
@@ -34,16 +32,14 @@ fn clip_under(segs: &[Seg], at: f64) -> Option<&Seg> {
 fn scene_runs_on(cut: &Cut, effect: &Fx, clip: &Seg, t: f64) -> bool {
     let rate = cut_hear::rate_under(&cut.fx, t);
     let survived = narrate_pass::on_screen(clip) / rate.max(f64::EPSILON);
-    // The record's end measured from the clip's start: a record whose own seconds outlast the clip
-    // leaves the scene no room for a tail.
+    // A record whose own seconds outlast the clip leaves the scene no room for a tail.
     t + fx_lane::debt(effect.dur, (t - effect.t).clamp(0.0, effect.dur)) < clip.s + survived
 }
 
 fn filmed(clip: &Seg, recordings: &[timeline::Recording]) -> bool {
     let runs = timeline::filmed_runs(recordings);
     if runs.is_empty() {
-        // No session named at all (a page with no tape yet): say nothing rather than a tail about
-        // nothing.
+        // No session named (no tape yet): no tail about nothing.
         return false;
     }
     runs.iter()
@@ -54,9 +50,7 @@ fn is_insert(clip: &Seg, _effect: &Fx) -> bool {
     !clip.ins.is_empty()
 }
 
-/// The records of the band's `scene` whose bars wear the tail at the line (the one the effects lane has always read,
-/// `cut_paste_line::paste_line`): what the band paints
-/// (`cut_tracks_draw::draw_effects_lane`) and what a check reads ([`on_band`]).
+/// The bars wearing the tail at the line (as `cut_paste_line::paste_line` reads it).
 pub fn owed(scene: &crate::ui::cut_tracks::Scene) -> Vec<usize> {
     let cut = Cut {
         segs: scene.segs.clone(),
@@ -75,13 +69,11 @@ pub fn owed(scene: &crate::ui::cut_tracks::Scene) -> Vec<usize> {
         .collect()
 }
 
-/// [`owed`] for the band this window shows now.
 pub fn on_band() -> Vec<usize> {
     owed(&crate::ui::cut_view::band_scene_for())
 }
 
-/// The tail on the band's bar (`cut_tracks_draw::draw_effects_lane`): its right edge dashed in the held effect's
-/// violet, 2 px. Until 2026-11-20 it was the right border of the bar in the strip under the preview, which is gone.
+/// The bar's right edge dashed in the held effect's violet, 2 px.
 pub fn paint(cr: &cairo::Context, (x, y, w, h): (f64, f64, f64, f64)) {
     let violet = fx_lane::HELD_OUTLINE;
     let _ = cr.save();

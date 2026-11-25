@@ -1,17 +1,13 @@
-//! F0.7 (Derive the editing policy) — `spec/03-shell.md` F0.7.
-//!
-//! The User Context is prose; the pipeline runs on a few switches. This module translates a context into a [`Policy`], validates what a model proposes
-//! against the catalogue, refuses what it does not know, and answers which flows the result turns on. The derivation request is built here ([`request`])
-//! but sent by the run layer, so nothing here needs a server or display. Models propose, the machine places; a refusal names the field and says nothing of fields accepted alongside (S3).
+//! F0.7 Derive the editing policy (`spec/03-shell.md` F0.7): the User Context's prose turned into a [`Policy`],
+//! each proposal validated against the catalogue; the run layer sends the request.
 
 use crate::project::{CutMode, Field, MarkingPass, Origin, Policy};
 use crate::prompts;
 use crate::tools::Tool;
 
-/// The prompt the derivation asks with; its thinking flag is read from [`prompts`] (`prompts::thinking("policy") == false`).
 pub const PROMPT: &str = "policy";
 
-/// What the model put forward through `tool:set_policy`: field, value as typed, and reason; strings as they arrive over the wire.
+/// What the model put forward through `tool:set_policy`, strings as they arrive over the wire.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Proposal {
     pub field: String,
@@ -19,27 +15,21 @@ pub struct Proposal {
     pub because: String,
 }
 
-/// What became of one proposal.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Applied {
-    /// Stored with its `because` (S3).
     Set,
-    /// Not stored, with the sentence the model gets back so it can correct itself (S3).
+    /// Not stored; the sentence the model gets back to correct itself (S3).
     Refused(String),
 }
 
-/// The status line while Cut's ▶ derives the policy before its suggestion (F0.7's second door).
 pub const DERIVING_FIRST: &str =
     "reading the User Context for the editing policy first \u{2014} the suggestion follows";
 
-/// Is this context empty enough to skip the model? Whitespace counts as empty.
 pub fn is_empty(context: &str) -> bool {
     context.trim().is_empty()
 }
 
-/// One row of the catalogue `tool:set_policy` validates against: field name, `P.policy.*` id, accepted values.
-///
-/// An empty `values` list is a NUMBER: `policy::apply` reads it as seconds (`P.policy.targetLengthSeconds`).
+/// One row of the catalogue `tool:set_policy` validates against; empty `values` is a number of seconds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CatalogueRow {
     pub field: &'static str,
@@ -50,31 +40,26 @@ pub struct CatalogueRow {
 /// The seven fields F0.7 derives, in the order the log says them; S3 validates against this list.
 pub fn derived_fields() -> [CatalogueRow; 7] {
     [
-        // P.policy.markingPass — picks F1.9 / F1.10 / no marking pass in Prepare.
         CatalogueRow {
             field: "markingPass",
             id: "P.policy.markingPass",
             values: &["joins", "retakes", "none"],
         },
-        // P.policy.cutMode — picks the words-derived or the model-chosen cut in F2.14.
         CatalogueRow {
             field: "cutMode",
             id: "P.policy.cutMode",
             values: &["words", "model"],
         },
-        // P.policy.captionsPass — whether F3.9 is asked at all.
         CatalogueRow {
             field: "captionsPass",
             id: "P.policy.captionsPass",
             values: ON_OFF,
         },
-        // P.policy.speedPass — whether F3.10 is asked at all.
         CatalogueRow {
             field: "speedPass",
             id: "P.policy.speedPass",
             values: ON_OFF,
         },
-        // P.policy.decorationsPass — whether F3.11 is asked at all.
         CatalogueRow {
             field: "decorationsPass",
             id: "P.policy.decorationsPass",
@@ -85,7 +70,7 @@ pub fn derived_fields() -> [CatalogueRow; 7] {
             id: "P.policy.targetLengthSeconds",
             values: &[],
         },
-        // P.policy.language — the recordings' language code. Open-ended, so no `values`: `apply` checks the shape of a code.
+        // Open-ended, so no `values`: `apply` checks the shape of a code.
         CatalogueRow {
             field: "language",
             id: "P.policy.language",
@@ -110,12 +95,8 @@ fn lookup(field: &str) -> Option<CatalogueRow> {
         .find(|row| row.field == field || row.id == field)
 }
 
-/// S3: validate one proposal and store it if it passes.
-/// Two refusals, each naming what was wrong: an unknown field (the catalogue is closed) and a value outside the field's range.
-/// Neither touches the policy, so landed proposals stay (failure is local).
-///
-/// §F0.7 has no hand-set precedence: a valid proposal always stores, whatever `source` the field carries (an old
-/// `naivepost.json` may say `"source": "user"`; the next derivation overwrites it).
+/// S3: validate one proposal and store it if it passes; a refusal (unknown field, value out of range) leaves the
+/// policy as it is. No hand-set precedence: a valid proposal always stores, whatever `source` the field carries.
 pub fn apply(policy: &mut Policy, proposal: &Proposal) -> Applied {
     if proposal.field.trim().is_empty() {
         return Applied::Refused(format!(
@@ -161,7 +142,6 @@ pub fn apply(policy: &mut Policy, proposal: &Proposal) -> Applied {
         "captionsPass" => policy.captions_pass = bool_field(&proposal.value, because),
         "speedPass" => policy.speed_pass = bool_field(&proposal.value, because),
         "decorationsPass" => policy.decorations_pass = bool_field(&proposal.value, because),
-        // A number row: the value is seconds as text; a non-number is refused, naming field and value.
         "targetLengthSeconds" => match proposal.value.parse::<f64>() {
             Ok(seconds) if seconds >= 0.0 => policy.target_length_seconds = Field {
                 value: seconds,
@@ -188,13 +168,12 @@ pub fn apply(policy: &mut Policy, proposal: &Proposal) -> Applied {
                 proposal.value, row.field
             ))
         }
-        // Unreachable: `lookup` returned this row from the same catalogue; reaching it means this match drifted from it.
+        // `lookup` returned this row from the same catalogue; reaching here means this match drifted from it.
         _ => unreachable!("catalogue row {} has no writer", row.field),
     }
     Applied::Set
 }
 
-/// The value half of S3 for the two enums; range was already checked, so an unmatched string is the drift the `unreachable!` guards.
 fn parse_marking(value: &str) -> MarkingPass {
     match value {
         "joins" => MarkingPass::Joins,
@@ -218,22 +197,15 @@ fn bool_field(value: &str, because: Option<String>) -> Field<bool> {
     }
 }
 
-// ---- S2: the request ------------------------------------------------------------------------
-
-/// What the derivation sends: tools, thinking off, and the prompt key. Built, never sent; the run layer owns the HTTP.
+/// Built here, never sent; the run layer owns the HTTP.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DerivationRequest {
-    /// `policy`, the prompt S2 names. Its wording ships in `spec/prompts/policy.md`.
     pub prompt: &'static str,
-    /// Thinking off, read from [`prompts::thinking`] so it cannot disagree with the table.
     pub thinking: bool,
     pub tools: Vec<Tool>,
     pub context: String,
 }
 
-/// S2: build the derivation request for this context.
-///
-/// Tools come from [`crate::tools::policy_tools`] (§3.11) with schemas through [`tool_loop::schemas`]; thinking is read from the prompt table.
 pub fn request(context: &str) -> DerivationRequest {
     DerivationRequest {
         prompt: PROMPT,
@@ -243,26 +215,19 @@ pub fn request(context: &str) -> DerivationRequest {
     }
 }
 
-// ---- the consequences: which flows the policy turns on ---------------------------------------
-
-/// Which cut-stage pass a switch governs.
+/// The cut-stage passes a switch governs: F3.9 captions, F3.10 speeds, F3.11 decorations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pass {
-    /// F3.9 — captions proposed by the model after the cut.
     Captions,
-    /// F3.10 — speeds proposed by the model.
     Speeds,
-    /// F3.11 — decorations proposed by the model.
     Decorations,
 }
 
-/// The pipeline fields decide which flows run (§03); these readers keep the switch-to-flow mapping in one file.
 pub fn marking_pass_of(policy: &Policy) -> MarkingPass {
     policy.marking_pass.value
 }
 
-/// A cut mode nobody chose follows the marking pass: a scripted recording's joins are repaired from its words, so
-/// its cut comes from them too. An answer that named a mode, or a person's, stands.
+/// A cut mode nobody chose follows the marking pass (a scripted recording's cut comes from its words too).
 pub fn cut_mode_of(policy: &Policy) -> CutMode {
     if policy.cut_mode.origin == crate::project::Origin::Default
         && policy.marking_pass.value == MarkingPass::Joins
@@ -272,7 +237,7 @@ pub fn cut_mode_of(policy: &Policy) -> CutMode {
     policy.cut_mode.value
 }
 
-/// Whether this cut-stage pass is called at all; off means never asked, not asked-and-ignored.
+/// Off means never asked, not asked-and-ignored.
 pub fn pass_runs(policy: &Policy, pass: Pass) -> bool {
     match pass {
         Pass::Captions => policy.captions_pass.value,
@@ -281,19 +246,12 @@ pub fn pass_runs(policy: &Policy, pass: Pass) -> bool {
     }
 }
 
-/// Does changing `markingPass` invalidate the existing marks?
-///
-/// True when the two differ: `retakes.tsv` and `final.txt` hold the previous pass's output, which a different pass would read as its own.
-/// A pure question; the run layer drops the files ([`crate::layout::Tree::final_txt`], [`crate::layout::Tree::retakes_tsv`]).
-///
-/// Same value is false: re-deriving an agreeing policy must not throw away correct work.
+/// True when they differ: `retakes.tsv` and `final.txt` hold the old pass's output, which the new one would misread.
 pub fn invalidated_by_marking_change(old: MarkingPass, new: MarkingPass) -> bool {
     old != new
 }
 
-/// Whether the policy still matches the context it was derived from.
-///
-/// A never-derived project needs one even with an empty context: S1's defaults are an answer worth having on record.
+/// Whether the policy still matches the context it was derived from; a never-derived project always needs one.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Tracker {
     derived_from: Option<String>,
@@ -304,38 +262,31 @@ impl Tracker {
         Self::default()
     }
 
-    /// Does `context` need a derivation? True when none has happened or the text differs from the last one read, byte-for-byte.
     pub fn needs_derive(&self, context: &str) -> bool {
         self.derived_from.as_deref() != Some(context)
     }
 
-    /// Record that `context` has been derived from.
     pub fn mark_derived(&mut self, context: &str) {
         self.derived_from = Some(context.to_string());
     }
 }
 
-/// What one derivation did.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Derived {
-    /// The model could not be reached, so this context is still not derived and the next ▶ asks again.
+    /// The model could not be reached: still not derived, so the next ▶ asks again.
     pub model_fault: bool,
-    /// S1: the context was empty, so the defaults stand and the model was never asked.
     pub used_defaults: bool,
-    /// §12 entry 21: whether a target length was READ from the User Context and stored; false keeps "no target" a said fact.
+    /// §12 entry 21: a target length was read from the User Context and stored.
     pub target_read: bool,
-    /// §12 entry 21: a length was mentioned but could not be spelled in seconds, so the gap is said rather than silent (see [`target_length_log`]).
+    /// §12 entry 21: a length was mentioned but not spellable in seconds, so the gap is said.
     pub target_gap: bool,
-    /// Each accepted proposal, by field name (S3).
     pub applied: Vec<(&'static str, Applied)>,
-    /// Each proposal that LANDED, in order, index-aligned with `applied` (refusals are in neither); S4's log reads value and `because` off these.
+    /// Each landed proposal, index-aligned with `applied` (refusals are in neither).
     pub proposals: Vec<Proposal>,
-    /// Every refusal the loop collected, oldest first — the sentences the model was handed back.
     pub refusals: Vec<String>,
 }
 
 impl Derived {
-    /// The status-bar line for a whole derivation; a refusal is said out loud.
     pub fn status(&self) -> String {
         if self.used_defaults {
             return "no User Context \u{2014} every field at its default".to_string();
@@ -347,23 +298,17 @@ impl Derived {
     }
 }
 
-/// How many times a derivation lets the model answer before giving up on it.
-///
-/// Bare prefix (`machine.deriveRounds`): §03 spells the loop without a bound, and an unbounded one would hang on a model inventing a field.
-/// Three gives two chances to correct a refusal.
+/// How many times a derivation lets the model answer; unbounded would hang on a model inventing a field.
 pub const DERIVE_ROUNDS: u32 = 3;
 
-/// S1-S4 in one call. `answer` is the model, handed the request and the refusals so far; injected so the flow is testable without a server.
-///
-/// An empty context never calls `answer` (S1). Each round runs every proposal through [`apply`]; refusals are fed back into the next round,
-/// accepted values stay put.
+/// S1-S4 in one call; `answer` is the model, handed the request and the refusals so far. Refusals feed the next
+/// round; accepted values stay put.
 pub fn derive(
     policy: &mut Policy,
     context: &str,
     answer: &mut dyn FnMut(&DerivationRequest, &[String]) -> Vec<Proposal>,
 ) -> Derived {
     if is_empty(context) {
-        // S1: the defaults are the answer.
         return Derived {
             used_defaults: true,
             ..Derived::default()
@@ -374,7 +319,6 @@ pub fn derive(
     let req = request(context);
     for _ in 0..DERIVE_ROUNDS {
         let proposals = answer(&req, &out.refusals);
-        // A round that could not be dialled says so itself: its sentence goes straight into the refusals (failure is specific and local).
         if let Some(fault) = proposals
             .iter()
             .find_map(|proposal| match proposal.field.as_str() {
@@ -394,7 +338,7 @@ pub fn derive(
             match apply(policy, &proposal) {
                 Applied::Refused(say) => out.refusals.push(say),
                 other => {
-                    // The `'static` catalogue name lets a test assert per-field outcomes; only landed proposals are recorded, keeping the two lists index-aligned.
+                    // Only landed proposals are recorded, keeping the two lists index-aligned.
                     let name = lookup(&proposal.field)
                         .map(|row| row.field)
                         .unwrap_or("unknown");
@@ -404,25 +348,22 @@ pub fn derive(
             }
         }
         if out.refusals.len() == before {
-            // Nothing refused this round: the policy is settled.
             break;
         }
     }
     out
 }
 
-/// §12 entry 21: read `P.policy.targetLengthSeconds` out of the User Context's own words and store it.
-/// Runs through [`apply`], so it passes the same validation. The log says which happened: read and stored ([`derived_log`]), mentioned but unread ([`target_length_log`]), or nothing mentioned.
+/// §12 entry 21: read `P.policy.targetLengthSeconds` from the User Context's own words, validated by [`apply`].
 pub fn read_target_length(policy: &mut Policy, context: &str) -> Derived {
     // Not the script: "stolen in about 20 minutes" is the news, not how long the video should run.
     let reading =
         crate::policy_length::target_length_of(&crate::prompt_assembly::without_script(context));
     let mut out = Derived::default();
-    // A length mentioned but not spellable in seconds is still logged (§12), so `mentioned` proceeds even with 0 s; no mention stops here.
+    // A length mentioned but not spellable in seconds is still logged (§12); no mention stops here.
     if !reading.mentioned {
         return out;
     }
-    // The seconds go through the same door as a model's answer, so validation still applies.
     let proposal = Proposal {
         field: "targetLengthSeconds".to_string(),
         value: format!("{}", reading.seconds),
@@ -441,8 +382,8 @@ pub fn read_target_length(policy: &mut Policy, context: &str) -> Derived {
     out
 }
 
-/// `P.policy.language` out of the User Context's own words ("The talk is in German"), so the session's language does not hang on a model being reachable.
-/// Not the script, which may quote any language; a context that does not say leaves the field alone, and the model may still set it.
+/// `P.policy.language` from the User Context's own words ("The talk is in German"), so it needs no model. Not the
+/// script, which may quote any language; a context that does not say leaves the field alone.
 fn read_language(policy: &mut Policy, context: &str, out: &mut Derived) {
     let Ok(said) = regex::Regex::new(
         r"(?i)\b(?:talk|lecture|video|session|speech|recordings?)\s+(?:is|are)\s+(?:spoken\s+)?in\s+(English|German|French)\b",
@@ -463,9 +404,7 @@ fn read_language(policy: &mut Policy, context: &str, out: &mut Derived) {
     out.applied.push(("language", landed));
 }
 
-/// The extra line one target-length read earns — only the cases [`derived_log`] cannot say.
-///
-/// A stored length already has `policy: targetLengthSeconds = <seconds> — <because>`; what is left to say is the refusal and the gap.
+/// The extra line a target-length read earns: the refusal or the gap, which [`derived_log`] cannot say.
 pub fn target_length_log(derived: &Derived) -> Option<String> {
     if let Some(Applied::Refused(say)) = derived
         .applied
@@ -475,7 +414,6 @@ pub fn target_length_log(derived: &Derived) -> Option<String> {
     {
         return Some(format!("!!! policy: {say}"));
     }
-    // A landed read is said by `derived_log`; only mentioned-but-unread needs saying here.
     derived.target_gap.then(|| {
         "policy: a length was mentioned in the User Context but could not be read \
          \u{2014} the target length stays none"
@@ -483,7 +421,7 @@ pub fn target_length_log(derived: &Derived) -> Option<String> {
     })
 }
 
-/// What a derivation could not settle, each said once. Silence here read as a policy the model chose.
+/// What a derivation could not settle, each said once; silence would read as a policy the model chose.
 pub fn refused_log(derived: &Derived) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for refusal in &derived.refusals {
@@ -495,9 +433,7 @@ pub fn refused_log(derived: &Derived) -> Vec<String> {
     lines
 }
 
-/// S4: one line per value this derivation STORED: field, value and `because`, nothing else.
-///
-/// Only `Applied::Set` earns a line. The value printed is read back through [`stored_word`], not echoed from the proposal.
+/// S4: one line per value stored (`Applied::Set`): field, value read back via [`stored_word`], and `because`.
 pub fn derived_log(derived: &Derived, policy: &Policy) -> Vec<String> {
     derived
         .applied
@@ -519,7 +455,7 @@ pub fn derived_log(derived: &Derived, policy: &Policy) -> Vec<String> {
         .collect()
 }
 
-/// The value a policy holds for one field, spelled as §10 does: enums by words, switches as on/off, a length in seconds (`0` is none).
+/// Spelled as §10 does: enums by words, switches as on/off, a length in seconds (`0` is none).
 pub fn stored_word(policy: &Policy, field: &str) -> String {
     match field {
         "markingPass" => {
@@ -542,7 +478,6 @@ pub fn stored_word(policy: &Policy, field: &str) -> String {
         "decorationsPass" => pass_word(policy.decorations_pass.value).to_string(),
         "targetLengthSeconds" => format!("{}", policy.target_length_seconds.value),
         "language" => policy.language.value.clone(),
-        // Outside the catalogue: an empty value is a visible gap in the line, not a crash.
         _ => String::new(),
     }
 }
@@ -555,9 +490,7 @@ fn pass_word(on: bool) -> &'static str {
     }
 }
 
-/// Which marks a changed `markingPass` throws away (§03's closing paragraph).
-///
-/// Pure: the caller drops the files. The file's existence IS the resume marker (§00), so invalidating makes the marking pass run again.
+/// Which marks a changed `markingPass` throws away (§03); the file's existence is the resume marker (§00).
 pub fn invalidated_marks(before: &Policy, after: &Policy) -> Vec<&'static str> {
     if invalidated_by_marking_change(before.marking_pass.value, after.marking_pass.value) {
         vec!["retakes.tsv", "final.txt"]

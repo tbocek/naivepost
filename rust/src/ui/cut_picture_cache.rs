@@ -1,8 +1,5 @@
-//! §05-cut §1 (Pictures) under §03-shell §1 "The window thread never waits": the preview picture and band film rows are painted from what workers already read; a paint stats at most a folder or file, and the page repaints when a worker lands.
-//! Three caches, each keyed so a changed file is read again:
-//! - a frame folder's listing, by change time ([`frames_of`]);
-//! - a decoded frame, by size and change time ([`picture`]), one decode at a time, newest wanted next;
-//! - a card's rendered frames, by frame folder ([`card_frames`]).
+//! §05-cut §1 Pictures under §03-shell §1: paints use only what workers already read (a folder listing, a decoded
+//! frame, a card's rendered frames), each keyed so a changed file is read again; a landing worker repaints.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -54,12 +51,12 @@ fn landed() {
     crate::ui::narrate_picture::repaint_landed();
 }
 
-/// One recording's extracted frames, oldest first: the listing held for this folder version, else the previous one while a worker relists. A missing folder is no frames.
+/// Oldest first; while a worker relists, the previous listing. A missing folder is no frames.
 pub fn frames_of(tree: &layout::Tree, base: &str) -> Vec<PathBuf> {
     frames_or_coming(tree, base).unwrap_or_default()
 }
 
-/// Each recording's frames folder as it stands now: what a walk over all of them can be kept against.
+/// What a walk over all frame folders can be kept against.
 pub type FolderStamps = Vec<Option<Stamp>>;
 
 pub fn folder_stamps(tree: &layout::Tree, bases: &[String]) -> FolderStamps {
@@ -69,7 +66,6 @@ pub fn folder_stamps(tree: &layout::Tree, bases: &[String]) -> FolderStamps {
         .collect()
 }
 
-/// For a test: how many frame folders are being listed right now.
 pub fn folders_listing_for_test() -> usize {
     CUT_PAGE.with(|CutPage { listing, .. }| listing.borrow().len())
 }
@@ -94,7 +90,7 @@ pub fn frames_or_coming(tree: &layout::Tree, base: &str) -> Option<Vec<PathBuf>>
                 CUT_PAGE.with(|CutPage { listing, .. }| listing.borrow_mut().remove(&key));
                 CUT_PAGE
                     .with(|CutPage { lists, .. }| lists.borrow_mut().insert(key, (stamp, paths)));
-                // Listings land in bursts, a whole lecture's folders at once: the last of them repaints for all.
+                // Listings land in bursts: the last of them repaints for all.
                 if CUT_PAGE.with(|CutPage { listing, .. }| listing.borrow().is_empty()) {
                     landed();
                 }
@@ -104,7 +100,7 @@ pub fn frames_or_coming(tree: &layout::Tree, base: &str) -> Option<Vec<PathBuf>>
     held.map(|(_, paths)| paths)
 }
 
-/// The decoded frame at `path` if a worker has decoded this version; otherwise asks for it and answers [`Decoded::Coming`].
+/// Asks a worker when this version is not decoded yet ([`Decoded::Coming`]).
 pub fn picture(path: &Path) -> Decoded {
     let Some(stamp) = stamp_of(path) else {
         return Decoded::Missing;
@@ -188,7 +184,7 @@ pub enum Card {
     Failed,
 }
 
-/// A card's rendered frames in `dir`: listed if there, else rendered on a worker by `render`; the page repaints when they land.
+/// Listed if there, else rendered on a worker by `render`; the page repaints when they land.
 pub fn card_frames(
     dir: &Path,
     render: impl FnOnce() -> Result<Vec<PathBuf>, String> + Send + 'static,
@@ -235,7 +231,6 @@ pub fn listed_here_for_test() -> usize {
     )
 }
 
-/// For a test: whether this version of the frame at `path` is decoded and held.
 pub fn picture_held_for_test(path: &Path) -> bool {
     let Some(stamp) = stamp_of(path) else {
         return false;

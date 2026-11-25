@@ -1,4 +1,4 @@
-//! The Settings dialog's wiring: server rows, value boxes and buttons connected to the store and the tests.
+//! The Settings dialog's wiring: server rows, value boxes and buttons connected to the store.
 
 use super::settings_servers;
 use crate::server_entries::{self, Section};
@@ -108,7 +108,6 @@ pub(crate) fn wire_use_target(dialog: &Rc<Dialog>) {
     }
 }
 
-/// Every value box reports its keystrokes to the store (§5: written 600 ms after the last one).
 pub(crate) fn wire_entries_to_store(dialog: &Rc<Dialog>) {
     for (key, entry) in dialog.entries.borrow().iter() {
         let owned = Rc::clone(dialog);
@@ -121,7 +120,6 @@ pub(crate) fn wire_entries_to_store(dialog: &Rc<Dialog>) {
     }
 }
 
-/// Each `test-<key>-button` gets the row whose entry shares its key.
 pub(crate) fn wire_buttons(dialog: &Rc<Dialog>) {
     for key in test_keys() {
         let Some(button) = crate::ui::window::find_widget_by_name(
@@ -165,8 +163,6 @@ pub(crate) fn wire_buttons(dialog: &Rc<Dialog>) {
         all.connect_clicked(move |_| owned.ask_all());
     }
 
-    // Fetch models and Use: the two buttons that share the Writing block. They are looked up by name
-    // like every other control, so neither can be drawn without being wired.
     if let Some(fetch) =
         crate::ui::window::find_widget_by_name(dialog.window.upcast_ref(), "fetch-models-button")
             .and_then(|w| w.downcast::<gtk::Button>().ok())
@@ -181,8 +177,7 @@ pub(crate) fn wire_buttons(dialog: &Rc<Dialog>) {
         let owned = Rc::clone(dialog);
         use_choice_button.connect_clicked(move |_| owned.use_model());
     }
-    // The two badges drawn outside `add(...)` join the same key -> badge map, so `report` paints
-    // them exactly like a per-row verdict instead of dropping straight into the log.
+    // The two badges drawn outside `add(...)` join the key -> badge map, so `report` paints them like a row verdict.
     for key in [FETCH_KEY, USE_KEY] {
         if let Some(badge) = crate::ui::window::find_widget_by_name(
             dialog.window.upcast_ref(),

@@ -1,7 +1,5 @@
-//! §08-produce#1-screen: the Produce page's surface, §1's fifteen numbered widgets laid out per
-//! spec/inventory/produce.md §A. No rule lives here: options, tooltips and sentences come from
-//! [`crate::produce_screen`] and [`crate::produce_runs`] (spec/00-principles.md §5).
-//! The page renders a state the flows publish through [`set_state`], like `narrate_page`.
+//! §08-produce#1-screen: the Produce page's surface, §1's fifteen numbered widgets laid out per inventory §A.
+//! No rule lives here; the page renders a state the flows publish through [`set_state`].
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -19,7 +17,6 @@ pub use crate::ui::produce_page_wire::*;
 #[derive(Debug, Clone, Default)]
 pub struct ProduceState {
     pub frames: Vec<String>,
-    /// The person emptied the image row ([`crate::project::Publish::images_cleared`]).
     pub images_cleared: bool,
     pub own: bool,
     pub texts: Vec<crate::project::TextMark>,
@@ -46,14 +43,12 @@ pub struct ProduceState {
     pub to_speak: usize,
     pub publish_written: bool,
     pub session_language: String,
-    /// The cut's own sentence ("N clip(s) from mm:ss to mm:ss"), empty before a cut exists.
     pub cut_line: String,
     pub first_spoken: String,
-    /// Separate recordings mixed into each clip's own sound, by base name (the Inputs tooltip).
     pub mixed_recordings: Vec<String>,
     pub voice: String,
     pub base_shape: Option<(u32, u32)>,
-    /// The finished video's shape; `(0, 0)` means none known yet: no guessed shape, which would draw a needless crop box.
+    /// `(0, 0)`: none known yet; a guessed shape would draw a needless crop box.
     pub video_shape: (u32, u32),
 }
 
@@ -69,7 +64,6 @@ pub(crate) fn mutate<T>(f: impl FnOnce(&mut ProduceState) -> T) -> T {
     PAGE.with(|ProducePage { state: held, .. }| f(&mut held.borrow_mut()))
 }
 
-/// Installs the page's ground colour once per process (a bare `DrawingArea` paints nothing), as `narrate_page`.
 fn install_page_css_once() {
     if PAGE.with(
         |ProducePage {
@@ -103,7 +97,6 @@ fn heading(text: &str, tip: &str) -> gtk::Label {
     label
 }
 
-/// A framed multi-line box (`TextView`, since §A asks for 4 / 2 / 8 lines) with §A's tooltip.
 fn text_box(name: &str, lines: i32, tip: &str) -> gtk::TextView {
     let view = gtk::TextView::new();
     crate::ui::margins::text_box(&view);
@@ -116,7 +109,6 @@ fn text_box(name: &str, lines: i32, tip: &str) -> gtk::TextView {
 
 fn build_left_column() -> gtk::Box {
     let left = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    // Named so a geometry test can walk exactly this box (§1 lists the column's parts in order).
     left.set_widget_name("produce-left");
     left.set_hexpand(true);
 
@@ -164,8 +156,7 @@ fn build_left_column() -> gtk::Box {
     thumb_row.append(&redraw);
     left.append(&thumb_row);
 
-    // **7** the picture in an Overlay of exactly its own size, so word marks can float ON it (a `DrawingArea` holds no
-    // children). The NAME stays on the plate: §1 lookups measure the plate itself (`.produce-plate`).
+    // **7** in an Overlay of its own size so word marks float on it; the name stays on the plate (`.produce-plate`).
     let picture_holder = gtk::Overlay::new();
     picture_holder.set_widget_name("thumbnail-plate");
     picture_holder.set_vexpand(true);
@@ -174,7 +165,7 @@ fn build_left_column() -> gtk::Box {
     picture.set_widget_name("thumbnail-picture");
     picture.set_halign(gtk::Align::Fill);
     picture.set_hexpand(true);
-    // Height only: a WIDTH here made the left column wider than its half (see `produce_slots::SLOT_PICTURE_MIN_PX`).
+    // Height only: a width made the left column wider than its half.
     picture.set_size_request(-1, PLATE_MIN_H_PX);
     picture.add_css_class("produce-plate");
     picture.set_tooltip_text(Some(
@@ -183,12 +174,11 @@ to resize, the middle to move, and press its \u{270e} to reword or remove it.",
     ));
     picture_holder.set_child(Some(&picture));
     crate::ui::produce_paint::follow_plate(&picture);
-    // A `Fixed`, since each box sits at its own x/y: in a stacking box a second mark was placed under the first.
     let marks = gtk::Fixed::new();
     marks.set_widget_name("thumbnail-word-boxes");
     picture_holder.add_overlay(&marks);
     picture_holder.set_measure_overlay(&marks, false);
-    // Not a target: otherwise every press on the thumbnail landed here and the plate's drag-a-box gesture never fired.
+    // Not a target, or every press on the thumbnail lands here instead of the plate's drag gesture.
     marks.set_can_target(false);
     left.append(&picture_holder);
     let chips = gtk::Box::new(gtk::Orientation::Vertical, 2);
@@ -199,7 +189,6 @@ to resize, the middle to move, and press its \u{270e} to reword or remove it.",
 
 fn build_right_column() -> gtk::Box {
     let right = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    // Named so a test can measure §1's "Right column (at least 360 px wide)".
     right.set_widget_name("produce-right");
     right.set_size_request(360, -1);
     right.set_hexpand(true);
@@ -221,14 +210,13 @@ fn build_right_column() -> gtk::Box {
     title.set_hexpand(true);
     right.append(&title);
 
-    // **9** takes the column's spare height (§1: the box runs down to the separator).
     right.append(&heading("YouTube description", ""));
     let description = text_box(
         "description-box",
         screen::DESCRIPTION_LINES as i32,
         "What goes under the video on YouTube",
     );
-    // A bare text view asks for all its text's height, so a long description raised the page's minimum and the divider could not move up.
+    // A bare text view asks for all its text's height, which would hold the divider down.
     let description_scroller = gtk::ScrolledWindow::new();
     description_scroller.set_widget_name("description-scroller");
     description_scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
@@ -239,7 +227,6 @@ fn build_right_column() -> gtk::Box {
 
     let written_split = gtk::Separator::new(gtk::Orientation::Horizontal);
     written_split.set_widget_name("produce-written-split");
-    // 12 px each side like every line on every page: the column's 8 px spacing and these 4.
     written_split.set_margin_top(crate::ui::margins::DIVIDER_GAP_PX - 8);
     written_split.set_margin_bottom(crate::ui::margins::DIVIDER_GAP_PX - 8);
     right.append(&written_split);
@@ -259,28 +246,25 @@ fn build_right_column() -> gtk::Box {
     transcode_row.append(&again);
     right.append(&transcode_row);
 
-    // Natural height, not expanding: the description above takes the slack (§1's picture); expanding drew an empty band under the last line.
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
     scroller.set_propagate_natural_height(true);
     let settings = gtk::Box::new(gtk::Orientation::Vertical, 6);
     settings.set_widget_name("encoder-settings");
-    // Wired after `set_content`: a handler on a widget outside the realized tree never fires.
+    // Wired after `set_content`: a handler outside the realized tree never fires.
     layout::build_settings(&settings);
     scroller.set_child(Some(&settings));
     right.append(&scroller);
-    // §1's **15** is the window's bottom bar (painted by `Shell::inputs` / `Shell::outputs`); a copy here disagreed with it.
     right
 }
 
-/// §A "min 120". A height, never a width: a width here is a minimum the left column cannot shrink below and clipped its headings.
+/// §A "min 120". A height, never a width, which the left column could not shrink below.
 const PLATE_MIN_H_PX: i32 = 180;
 
-/// Floor on the page's height: `page-scroll-<page>` never scrolls vertically, and headless, before the window is
-/// mapped, a merely-expanding child got a sliver (the grid drew one line).
+/// `page-scroll-<page>` never scrolls vertically, and a merely-expanding child got a sliver before mapping.
 const PAGE_MIN_H_PX: i32 = 640;
 
-/// §1's split at HALF: (1240 − 48) / 2, as Prepare, but not shared so one page's window cannot move the other's handle.
+/// §1's split at half: (1240 − 48) / 2, not shared with Prepare so one page cannot move the other's handle.
 const PRODUCE_HALF_PX: i32 = 596;
 
 pub fn build() -> gtk::Widget {
@@ -288,22 +272,19 @@ pub fn build() -> gtk::Widget {
     let split = gtk::Paned::new(gtk::Orientation::Horizontal);
     split.set_widget_name("produce-split");
     split.set_wide_handle(false);
-    // §1: opened at HALF. `shrink_*_child(true)` on BOTH halves keeps the window shrinkable to §1's 1240 px floor
-    // (`tests/suite/window_shrinks.rs`).
+    // §1: opened at half; shrinkable on both halves down to §1's 1240 px floor.
     split.set_shrink_start_child(true);
     split.set_shrink_end_child(true);
     let left = build_left_column();
     let right = build_right_column();
     left.set_hexpand(true);
     right.set_hexpand(true);
-    // No height floor on the whole page: 640 px charged to the page half of `main-divider` squeezed the bottom band out of §1's window.
     left.set_size_request(-1, PAGE_MIN_H_PX);
     right.set_size_request(-1, PAGE_MIN_H_PX);
     split.set_start_child(Some(&left));
     split.set_end_child(Some(&right));
     PAGE.with(|ProducePage { root: held, .. }| *held.borrow_mut() = Some(split.clone().upcast()));
     draw_into(&read_state());
-    // After `draw_into`: the slot row gives the left column its natural width.
     split.set_position(PRODUCE_HALF_PX);
     split.upcast()
 }
@@ -334,13 +315,11 @@ pub fn held_window() -> Option<adw::ApplicationWindow> {
         .and_then(|w| w.downcast::<adw::ApplicationWindow>().ok())
 }
 
-/// Test seam: publish a window as the page's live one without rebuilding. `draw_into` finds the Images box through
-/// `held_window()`, so a check driving its own window must be the one held.
+/// `draw_into` finds the Images box through `held_window()`, so a check's own window must be the one held.
 pub fn hold_window_for_test(window: &adw::ApplicationWindow) {
     PAGE.with(|ProducePage { root: held, .. }| *held.borrow_mut() = Some(window.clone().upcast()));
 }
 
-/// The page's root as `build()` published it (or the window `wire` put there); `page_image_box_for_test` is a box inside it.
 pub fn page_root() -> Option<gtk::Widget> {
     PAGE.with(|ProducePage { root: held, .. }| held.borrow().clone())
 }
@@ -369,7 +348,7 @@ pub fn widget_in(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Wid
     walk(&content, name)
 }
 
-/// Redraw the settings rows whole: a row's presence is drawn too (§F4.8 removes the Game-audio row with the narration tick).
+/// Rebuilt whole: a row's presence is drawn too (§F4.8 drops Original audio with the narration tick).
 fn rebuild_settings(window: &adw::ApplicationWindow, _s: &ProduceState) {
     let Some(settings) =
         widget_in(window, "encoder-settings").and_then(|w| w.downcast::<gtk::Box>().ok())
@@ -396,20 +375,18 @@ fn rebuild_settings(window: &adw::ApplicationWindow, _s: &ProduceState) {
 
 pub fn refresh(window: &adw::ApplicationWindow) {
     let mut s = read_state();
-    // §15's counts are read BEFORE drawing; `None` keeps what a flow published rather than claiming an empty folder.
     if let Some(counts) = session_readouts() {
         s.to_speak = counts.owed;
         s.publish_written = screen::publish_written(s.publish_written, counts.publish_written);
     }
     draw_into(&s);
-    // The rebuilt slot rows have no painter until this runs again; the thumbnail may have changed too.
     if let Some(win) = held_window() {
         crate::ui::produce_paint::install(&win);
     }
     crate::ui::produce_words_press::draw_word_chips(window, &s);
-    // §A: a row's presence is drawn, so the grid is rebuilt whole, seeded from the held state; construction emits no change signal.
+    // §A: rebuilt whole, seeded from the held state; construction emits no change signal.
     rebuild_settings(window, &s);
-    // These `set_text` calls DO emit `changed`: guard so a keystroke wire does not answer our own repaint (and re-enter `refresh` for the title).
+    // `set_text` does emit `changed`: guarded so a keystroke wire does not answer our own repaint.
     PAGE.with(
         |ProducePage {
              settings_guard: guard,
@@ -439,15 +416,13 @@ pub fn refresh(window: &adw::ApplicationWindow) {
     );
 }
 
-/// §15's two session counts: narration lines still to be spoken, and whether `publish.json` exists. The page and
-/// `Shell::inputs` both ask here. Owed is asked through the stamp's seam (`wav_of`); no lines with words is "no narration" (§07 §1).
+/// §15's counts: narration lines still to speak, and whether `publish.json` exists; the page and `Shell::inputs`
+/// both ask here. No lines with words is "no narration" (§07 §1).
 pub fn session_counts(tree: &crate::layout::Tree) -> SessionCounts {
     let lines = crate::narration::load(tree)
         .map(|n| n.entries)
         .unwrap_or_default();
     let voice = Some(read_state().voice).filter(|voice| !voice.is_empty());
-    // A captions-only voice speaks nothing, so nothing is owed (first rewrite: the row said "N to speak" for lines
-    // the render shows as captions and never speaks).
     let captions_only = voice.as_deref() == Some(crate::narrate_screen::CAPTIONS);
     let owed = crate::narration::lines_to_speak(&lines)
         .iter()
@@ -471,14 +446,12 @@ pub struct SessionCounts {
     pub publish_written: bool,
 }
 
-/// [`session_counts`] for the session beside the launch; `None` when this working directory is no session, which keeps what a flow published.
 fn session_readouts() -> Option<SessionCounts> {
     let dir = crate::startup::open_dir();
     let tree = crate::layout::Tree::new(&dir).ok()?;
     Some(session_counts(&tree))
 }
 
-/// The page's words printed onto `thumbnail.png` again from the plain picture after every box edit; on a worker.
 pub(crate) fn reprint_picture() {
     let s = read_state();
     let tree = crate::ui::produce_page_rows::session_tree();
@@ -514,13 +487,11 @@ pub(crate) fn reprint_picture() {
     );
 }
 
-/// The page as the opened project holds it (§08-produce#1-screen): encoder rows, publish half (`publish.json`, else the
-/// project's copy), the cut, the narration switch, language and voice.
+/// Encoder rows, the publish half (`publish.json`, else the project's copy), the cut, narration, language and voice.
 pub fn load_page(tree: &crate::layout::Tree) -> ProduceState {
     let project = crate::project::load(tree.dir()).unwrap_or_default();
     let cut = crate::cut::load(tree).unwrap_or_default();
     let p = &project.produce;
-    // The project's own record carries the printed title, its seeding and the crop; `publish.json` fills what it left empty.
     let mut publish = project.publish.clone().unwrap_or_default();
     if crate::publish::is_written(tree) {
         let written = crate::publish::load(tree).unwrap_or_default();
@@ -607,7 +578,6 @@ pub fn load_page(tree: &crate::layout::Tree) -> ProduceState {
                     .map(|stem| stem.to_string_lossy().to_string())
             })
             .collect(),
-        // The base's shape off the file's header and the video's from the cut's aspect; no aspect means no shape and no box.
         base_shape: publish.frames.first().and_then(|stored| {
             let path = crate::layout::resolve(tree.dir(), tree.dir(), stored);
             gtk::gdk_pixbuf::Pixbuf::file_info(&path)
@@ -631,7 +601,6 @@ pub(crate) fn read_state_default() -> ProduceState {
     }
 }
 
-/// Mark the standing picture as the user's own thumbnail. The title is printed on it unless a line is there already.
 pub fn set_own_thumbnail() {
     mutate(|st| {
         st.own = true;
@@ -643,15 +612,13 @@ pub fn set_own_thumbnail() {
     keep_record();
 }
 
-/// The other half of §F5.7's ↻: the picture goes back to the model, so it stops being the user's own.
+/// The other half of §F5.7's ↻: the picture goes back to the model.
 pub fn clear_own_thumbnail() {
     mutate(|st| st.own = false);
 }
 
-/// Draw the Images row into its holder and wire the buttons it created; called from `build` and `refresh`.
 pub(crate) fn draw_into(s: &ProduceState) {
-    // `build()` runs once per WINDOW, so ROOT can point at another window's holder; emptying the wrong box makes the live
-    // one accumulate rows (`gtk_box_append: assertion 'gtk_widget_get_parent (child) == NULL'`). Prefer the refreshed window's holder.
+    // `build()` runs once per window, so ROOT can be another window's holder; prefer the refreshed window's.
     let list = match held_window()
         .and_then(|w| widget_in(&w, "publish-images"))
         .and_then(|w| w.downcast::<gtk::Box>().ok())

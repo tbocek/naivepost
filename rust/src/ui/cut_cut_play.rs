@@ -5,21 +5,17 @@ use adw::prelude::*;
 use crate::ui::window::live_player;
 use crate::{cut_play, tools, ui};
 
-/// The label the toolbar ships (§1's transport table): ▶✂ while nothing of ours runs.
 pub const PLAY_LABEL: &str = crate::cut_screen::PLAY_GLYPH_CUT;
-/// Inventory §D's three-▶ rule: "each wears ⏸ only while its thing runs". The run bar's ▶ takes its icon
-/// from `run::controls`; this button belongs to the cut preview, so its face changes here and nowhere else.
+/// Inventory §D: "each wears ⏸ only while its thing runs"; this button's face changes here and nowhere else.
 pub const PAUSE_LABEL: &str = "\u{23f8}\u{2702}";
 
-/// Paint the button from the page's state: S1's grey and the ⏸ face, both read rather than remembered.
 pub fn paint(window: &adw::ApplicationWindow) {
     let Some(button) = ui::play_cut_button(window) else {
         return;
     };
     button.set_sensitive(!cut_play::empty(&ui::window_preview::newest_review_cut()));
     let player = ui::preview_player();
-    // §2's "one lit" from [`crate::tab_states::preview_lits`], the same decision the other two buttons
-    // read; ⏸ only while this mode is the lit one AND the transport is actually playing.
+    // §2's "one lit" ([`crate::tab_states::preview_lits`]); ⏸ only while this mode is lit AND actually playing.
     let [_recording_lit, ours_lit, _review_lit] =
         crate::tab_states::preview_lits(&crate::cut_screen::Preview {
             cut_only: player.cut_only,
@@ -37,18 +33,14 @@ pub fn paint(window: &adw::ApplicationWindow) {
     crate::ui::cut_record_play::light_lit(window);
 }
 
-/// Paint BOTH skipping buttons — ▶✂ and ▶✂✂ — from this window's cut. They read the same cut slot, and the
-/// slot is only filled after the page's first refresh, so the pair is repainted together from one door; the
-/// review's own rules stay in [`crate::ui::cut_review_play`].
+/// ▶✂ and ▶✂✂ read the same cut slot, filled only after the page's first refresh, so they repaint together.
 pub fn paint_both_skipping_buttons(window: &adw::ApplicationWindow) {
     paint(window);
     crate::ui::cut_review_play::paint(window);
 }
 
-/// Repaint ▶✂ and ▶✂✂ once the cut slot they read has changed, on the next idle turn: whatever wrote the slot (a
-/// suggestion landing, an edit, ↶/↷, Prepare's end, a rescan) may still hold the player or the page borrowed, and
-/// several writes in one turn take one repaint. First rewrite: only the window's build and a press of ▶ repainted
-/// them, so the first suggestion's green clips stood beside a grey ▶✂ until ▶ had been pressed once.
+/// On the next idle turn: whatever wrote the slot may still hold the player or the page borrowed, and several
+/// writes in one turn take one repaint.
 pub fn repaint_soon() {
     thread_local! {
         static PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -64,16 +56,12 @@ pub fn repaint_soon() {
     });
 }
 
-/// Preroll the spare at `at`.
 pub fn preroll_spare(at: f64) -> bool {
-    // The built-in player's spare is a second pipeline of its own, prerolled at the join's second of the recording
-    // the picture will show there; the swap happens in `play_in_preview` when the line jumps.
+    // The spare is a second pipeline prerolled at the join; the swap happens in `play_in_preview` when the line jumps.
     ui::cut_record_play::preroll_in_preview(at)
 }
 
-/// [`preroll_spare`] for a seek the REVIEW will make (F2.3 S3): asked every tick, it arms once per second — the
-/// second it last armed is remembered until the seek is made or the media is paused, so the spare is not
-/// prerolled again ten times a second.
+/// F2.3 S3: asked every tick, it arms once per second, so the spare is not prerolled ten times a second.
 pub fn preroll_spare_once(at: f64) -> bool {
     if REVIEW_ARMED
         .with(|cell| cell.get())
@@ -86,7 +74,6 @@ pub fn preroll_spare_once(at: f64) -> bool {
     armed
 }
 
-/// Forget the second [`preroll_spare_once`] armed: the seek was made, or the media stopped.
 pub fn forget_review_arm() {
     REVIEW_ARMED.with(|cell| cell.set(None));
 }
@@ -95,14 +82,12 @@ thread_local! {
     static REVIEW_ARMED: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
 }
 
-/// The join arrived and the spare was sitting on it: swap it in. Answers whether one was there to swap.
+/// Answers whether a spare was there to swap.
 pub fn swap_spare() -> bool {
-    // With the built-in player the swap already happened as the line jumped (`cut_picture::refresh` → `play_in_preview`
-    // found the spare sitting on the second); this only reports it.
+    // The swap already happened as the line jumped (`play_in_preview`); this only reports it.
     ui::cut_record_play::take_swapped()
 }
 
-/// S5 "stops show their still": freeze the running player's frame, or release it.
 pub fn freeze(hold: bool) -> bool {
     if crate::play_built_in::file().is_none() {
         HELD.with(|held| held.set(false));
@@ -123,37 +108,31 @@ pub fn freeze(hold: bool) -> bool {
 }
 
 thread_local! {
-    /// Whether ▶✂'s player is held on a stop's frame right now ([`freeze`]).
     static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// S4's pause, from the ▶✂ press: stop the cut's player AND release its spare. A paused preview that keeps
-/// a prerolled pipeline is a pipeline holding a file for a jump that will now never happen.
+/// S4: a paused preview must not keep a prerolled pipeline holding a file for a jump that will never happen.
 pub fn pause_media() {
     crate::play_built_in::pause();
     crate::play_built_in::drop_spare();
     forget_review_arm();
 }
 
-/// S5 "speed effects at their flat rate", handed to the player at the head: the built-in player takes a rate as
-/// it plays (a flushing seek that carries it). Answers whether a pipeline was there to take it.
+/// S5 "speed effects at their flat rate", as a flushing seek. Answers whether a pipeline was there to take it.
 pub fn hand_rate(rate: f64) -> bool {
     crate::play_built_in::file().is_some() && crate::play_built_in::set_rate(rate)
 }
 
 pub fn hand_gain(gain: f64, at_secs: f64) {
-    // F2.5: the scene under the line is heard as the render hears it, so one its badge silences plays at 0, asked of
-    // the rule ▶'s tick asks (`apply_mix`, which says each change of the mute once). First rewrite: ▶✂ played it.
+    // F2.5: the scene under the line is heard as the render hears it, through the rule ▶'s tick asks (`apply_mix`).
     let cut = crate::ui::window::newest_review_cut();
     let gain = if crate::ui::apply_mix(&cut.segs, &cut.fx, at_secs).footage_muted {
         0.0
     } else {
         gain
     };
-    // F2.5 S6a: the recording's own level, here as in the recording preview's mix: every gain the cut preview
-    // hands its player comes through this door (the tick's route, a paused second, the slider), so the level
-    // holds from the first second on. (First version: only the mix carried it, so ▶✂ started raised and the
-    // next tick put the plain gain back.)
+    // F2.5 S6a: every gain the cut preview hands its player comes through here, so the recording's own level holds
+    // from the first second on.
     let sources = crate::ui::window::session_handle().borrow().sources.clone();
     let gain = crate::preview_level::levelled(
         &sources,
@@ -164,18 +143,13 @@ pub fn hand_gain(gain: f64, at_secs: f64) {
     if let Some(player) = live_player() {
         player.borrow_mut().volume = Some(gain);
     }
-    // Asked whether or not it plays: a paused player holds its frame and its loudness, and F3.6 S5 hears a
-    // parked second at its gain (the built-in player answers false when it holds no file).
+    // Asked whether or not it plays: F3.6 S5 hears a parked second at its gain.
     crate::play_back::set_volume(gain);
 }
 
-/// Start (or resume) the cut preview's RUNNING player at `at`: the scene's recording at `at`, in the preview's
-/// own picture (the built-in player, the only one the footage plays through).
 pub fn cue_running(window: &adw::ApplicationWindow, at: f64) -> bool {
     let cued = ui::cut_record_play::play_in_preview(window, at, true);
-    // §05-cut#8 bullet 2: the log carries the reason (`play_in_preview` already wrote it) and the status row says
-    // where to find it. Both halves, because a status that reads "playback failed" without a reason and a
-    // reason nobody was told about are the same failure twice over.
+    // §05-cut#8 bullet 2: the log carries the reason (`play_in_preview` wrote it) and the status says where to find it.
     if !cued {
         if let Some(status) = ui::find_status(window.upcast_ref()) {
             status.set_text(&crate::preview::playback_status("Cut"));
@@ -184,9 +158,7 @@ pub fn cue_running(window: &adw::ApplicationWindow, at: f64) -> bool {
     cued
 }
 
-/// §D's tooltip for the ✂ clock, verbatim in shape: which second of the FINISHED video the line is on,
-/// how long that video is, and the session second it corresponds to — because under ▶✂ the face stops
-/// reading the session and a person needs to be able to translate back.
+/// §D: the line's second of the finished video, its length, and the session second, so a person can translate back.
 pub fn clock_tooltip(into_cut: f64, of_cut: f64, session_t: f64) -> String {
     format!(
         "{} into the cut, of {} \u{2014} the finished video's own clock (the \u{25b6}\u{2702} preview), \
@@ -197,9 +169,7 @@ pub fn clock_tooltip(into_cut: f64, of_cut: f64, session_t: f64) -> String {
     )
 }
 
-/// Put that sentence on the button's tooltip — the ✂ clock has no widget of its own on this page today
-/// (see [`crate::cut_play_leg::start_cut_preview_tick`]'s note), and the transport button whose press set
-/// the clock reading is where the explanation belongs.
+/// The ✂ clock has no widget of its own on this page, so the explanation goes on the transport button.
 pub fn set_clock_tooltip(
     window: &adw::ApplicationWindow,
     into_cut: f64,

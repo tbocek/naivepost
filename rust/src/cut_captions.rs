@@ -58,7 +58,7 @@ pub struct Call {
 pub enum Reply {
     /// Every caption that survived S5's floor, as session-relative records.
     Accepted(Vec<Fx>),
-    /// The clip number that gave the game away — the whole reply is thrown away and this is said to it.
+    /// The clip number that gave the game away; the whole reply is dropped and this is said to the model.
     Rejected(String),
 }
 
@@ -75,17 +75,11 @@ pub fn retries(runs: u32) -> bool {
     runs == 1
 }
 
-/// F3.9 S4 + S5 (`yes → placed · fades min 0.3, d/4` / `no → skipped`): the reply turned into effects.
-///
-/// `clips_in` is `(clip number, session start, length)` for each clip of the batch, as the speeds and decorations
-/// passes are given theirs: a caption lands at its clip's session second plus its offset. (First rewrite: lengths
-/// only, each clip's start summed from the clips before it in the batch, so a caption for a run at 37.2 s landed at
-/// about 1 s, and every batch after the first started again from 0 -- over the wrong footage or none.)
+/// F3.9 S4 + S5: the reply turned into effects; `clips_in` is `(clip number, session start, length)` per clip.
 pub fn place(clips_in: &[(u32, f64, f64)], calls: &[Call]) -> Reply {
     let (first, last) = match (clips_in.first(), clips_in.last()) {
         (Some((first, _, _)), Some((last, _, _))) => (*first, *last),
-        // Nothing was given, so nothing can be right about it. Named as a range of noughts because that is what
-        // the model would have to be told: there were no clips to caption.
+        // No clips given: told to the model as a range of noughts.
         _ => return Reply::Rejected("no clips were given (0 to 0)".to_string()),
     };
     for call in calls {
@@ -94,7 +88,6 @@ pub fn place(clips_in: &[(u32, f64, f64)], calls: &[Call]) -> Reply {
         }
     }
 
-    // The tool's own state: the batch's clips where they are, so its clamping is real clamping.
     let mut batch = Clips::new(clips_in);
     let mut placed = Vec::new();
     for call in calls {
@@ -136,7 +129,6 @@ pub fn on_the_timeline(
     }
 }
 
-/// Where clip `clip` of the batch starts on the session clock.
 pub fn session_start(clips_in: &[(u32, f64, f64)], clip: u32) -> f64 {
     clips_in
         .iter()
@@ -145,8 +137,7 @@ pub fn session_start(clips_in: &[(u32, f64, f64)], clip: u32) -> f64 {
         .unwrap_or_default()
 }
 
-/// A batch's clips as [`place`] takes them, from the kept runs of the cut numbered from 1 in play order:
-/// `(clip number, session start, length)` for the clips numbered `numbers`.
+/// [`place`]'s clips: the cut's kept runs, numbered from 1 in play order, for `numbers`.
 pub fn clips_on_the_session(runs: &[(f64, f64)], numbers: &[u32]) -> Vec<(u32, f64, f64)> {
     numbers
         .iter()

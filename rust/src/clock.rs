@@ -59,39 +59,32 @@ fn parse_stamp(caps: &regex::bytes::Captures) -> Option<f64> {
     Some(seconds_from_civil(year, month, day, hour, minute, second))
 }
 
-/// One captured group as text, `None` when the alternation left it out. Names are UTF-8 and the
-/// patterns only match ASCII, so this cannot fail on anything they matched.
+/// One captured group, `None` when the alternation left it out; ASCII patterns cannot fail on UTF-8.
 fn group<'a>(caps: &'a regex::bytes::Captures<'_>, n: usize) -> Option<&'a str> {
     std::str::from_utf8(caps.get(n)?.as_bytes()).ok()
 }
 
-/// One source's place on the session clock.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Source {
-    /// The wall-clock instant this file names, in seconds — [`Clock::zero`] plus the seconds
-    /// on the session clock. An unstamped file carries the zero itself.
+    /// Wall-clock seconds: [`Clock::zero`] plus its session offset; an unstamped file carries the zero.
     pub at: f64,
-    /// Did its own name carry the timestamp, or did it have to be placed at the start?
+    /// Whether its own name carried the timestamp.
     pub stamped: bool,
 }
 
-/// Where a session's sources sit on one wall clock, and where second nought falls.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Clock {
     /// The earliest stamped instant; 0.0 when nothing in the session is stamped.
     pub zero: f64,
-    /// One entry per name handed to [`clock`], in that order.
     pub sources: Vec<Source>,
 }
 
 impl Clock {
-    /// Seconds on the session clock for source `i`.
     pub fn offset(&self, i: usize) -> f64 {
         self.sources[i].at - self.zero
     }
 }
 
-/// Put a session's sources on one clock.
 pub fn clock(names: &[&str]) -> Clock {
     let stamps: Vec<Option<f64>> = names.iter().map(|n| name_stamp(n)).collect();
     let zero = stamps
@@ -101,8 +94,7 @@ pub fn clock(names: &[&str]) -> Clock {
     let zero = if zero.is_finite() { zero } else { 0.0 };
     let sources = stamps
         .iter()
-        // An unstamped file sits at the session's start — never at its mtime — where a drag
-        // on the row can line it up by ear.
+        // An unstamped file sits at the session's start, never its mtime; a drag on the row lines it up.
         .map(|t| match t {
             Some(at) => Source {
                 at: *at,
@@ -117,20 +109,17 @@ pub fn clock(names: &[&str]) -> Clock {
     Clock { zero, sources }
 }
 
-/// A frame's name on the file's own clock: `YYYY-MM-DD_HH-MM-SS.mmm`, §1's
-/// `inputs/frames/<source>/` grid.
+/// A frame's name on the file's clock: `YYYY-MM-DD_HH-MM-SS.mmm` (§1's `inputs/frames/<source>/`).
 pub fn frame_name(seconds: f64) -> String {
     let whole = seconds.floor();
-    // Rounded up here rather than truncated: 1.9999 s is the third millisecond of the second
-    // it is in, and printing `.999` for it would name a frame that never was.
+    // Rounded, not truncated: printing `.999` for 1.9999 s would name a frame that never was.
     let millis = ((seconds - whole) * 1000.0).round() as i64;
     let (whole, millis) = if millis == 1000 {
         (whole + 1.0, 0)
     } else {
         (whole, millis)
     };
-    // Rounding to nearest after a floor can land on -0.001 of the second below, and `floor`
-    // of that is the second before; clamping keeps a frame inside its own second.
+    // Rounding after a floor can land on -0.001; clamping keeps a frame inside its own second.
     let millis = millis.clamp(0, 999);
     let (y, mo, d, h, mi, s) = civil_from_seconds(whole);
     format!("{y:04}-{mo:02}-{d:02}_{h:02}-{mi:02}-{s:02}.{millis:03}")
@@ -164,8 +153,7 @@ pub fn read_frame(name: &str) -> Option<f64> {
     {
         return None;
     }
-    // Milliseconds when the name carries them; a whole-second name ends, or goes on to its extension, after
-    // the seconds.
+    // Milliseconds only when the name carries them.
     let millis_given = b.get(19) == Some(&b'.') && digit(20);
     if millis_given && !(digit(21) && digit(22) && !digit(23)) {
         return None;
@@ -224,8 +212,7 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146097 + doe - 719468
 }
 
-/// The civil date for days since 1970-01-01 — [`days_from_civil`] backwards. The one copy every stamp reads
-/// (the exchange pages' names and `requests.tsv`'s `started`), so no two stamps can disagree about the day.
+/// Civil date for days since 1970-01-01 ([`days_from_civil`] backwards); every stamp reads this one copy.
 pub fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let z = z + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;

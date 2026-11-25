@@ -1,8 +1,5 @@
-//! §03-shell §1, "The window thread never waits": every piece of work that can block (a subprocess, a server
-//! call, a sleep, a join, a walk over media folders) runs on a worker thread, and the window thread only takes
-//! its answers. This is the one door for that: [`run`] hands `work` a thread of its own and `done` the answer
-//! back on the window thread; [`run_with_notes`] does the same for work that reports as it goes (a run's log
-//! lines, its queue, the stage it is in).
+//! §03-shell §1 "The window thread never waits": the one door for blocking work. [`run`] runs `work` on a thread
+//! and hands `done` its answer on the window thread; [`run_with_notes`] also carries notes as it goes.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -10,25 +7,21 @@ use std::sync::mpsc::{self, TryRecvError};
 use std::sync::Mutex;
 use std::time::Duration;
 
-/// How often the window thread looks for a worker's lines and answer: often enough that a log line or the
-/// progress bar moves while the person watches, rarely enough to cost nothing.
+/// Often enough that the log and progress move while watched, rarely enough to cost nothing.
 pub const POLL: Duration = Duration::from_millis(50);
 
-/// What a worker left for the window thread: a line for the log, or a call that has to run there (a paint
-/// reading the window's own state). One list, so the two keep the order they were said in.
+/// One list for lines and window-thread calls, so the two keep the order they were said in.
 enum Held {
     Line(String),
     Call(Box<dyn FnOnce() + Send>),
 }
 
-/// Lines and calls said on a worker thread, waiting for the window thread.
 static WORKER_LOGS: Mutex<Vec<Held>> = Mutex::new(Vec::new());
 
-/// Workers whose answer the window thread has not taken yet. A test waits for this to reach zero.
+/// Workers whose answer the window thread has not taken yet.
 static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 
-/// A worker died without answering while a run may have been leaning on it: the run is closed once no worker
-/// is left in flight, whichever worker is the last to land ([`close_an_orphaned_run`]).
+/// A worker died unanswered: the run is closed once no worker is left in flight ([`close_an_orphaned_run`]).
 static ORPHANED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn close_an_orphaned_run() {
@@ -41,17 +34,14 @@ fn close_an_orphaned_run() {
 }
 
 thread_local! {
-    /// Set on a thread [`run`] started: its log lines go to [`WORKER_LOGS`] instead of a thread-local
-    /// nobody reads.
+    /// Set on a thread [`run`] started: its log lines go to [`WORKER_LOGS`].
     static ON_WORKER: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Whether this thread is a worker [`run`] started.
 pub(crate) fn on_worker() -> bool {
     ON_WORKER.with(Cell::get)
 }
 
-/// A line said on a worker, held for the window thread.
 pub(crate) fn hold_line(line: &str) {
     if let Ok(mut held) = WORKER_LOGS.lock() {
         held.push(Held::Line(line.to_string()));
@@ -68,7 +58,6 @@ pub(crate) fn on_window_thread(call: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// Every held worker line and call, taken off the list.
 fn take_lines() -> Vec<Held> {
     WORKER_LOGS
         .lock()
@@ -76,7 +65,6 @@ fn take_lines() -> Vec<Held> {
         .unwrap_or_default()
 }
 
-/// Put lines in the window's log and run the held calls, oldest first.
 fn say(lines: Vec<Held>) {
     for held in lines {
         match held {
@@ -86,14 +74,12 @@ fn say(lines: Vec<Held>) {
     }
 }
 
-/// What a worker sends: the lines it said since its last message travel with each note and with the
-/// answer, so the window puts them in the log BEFORE the note is applied, never after it.
+/// Lines said since the last message travel with each note, so the log gets them BEFORE the note is applied.
 enum Message<T, N> {
     Note(Vec<Held>, N),
     Answer(Vec<Held>, T),
 }
 
-/// Run `work` on a thread of its own and hand its answer to `done` on the window thread.
 pub fn run<T: Send + 'static>(
     name: &str,
     work: impl FnOnce() -> T + Send + 'static,

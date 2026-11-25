@@ -14,17 +14,11 @@ use crate::timeline;
 use crate::tool_loop;
 use crate::tools::{self, cutpass, Tool};
 
-/// The step name this call's `requests.tsv` row, its log lines and its exchange page carry, the one §8's own lines
-/// say (">>> suggest: asking again without the web tools"), not the prompt key `cut` (§09 §2; first rewrite: the key,
-/// so one run's lines said "cut" and "suggest" by turns).
+/// The step name §8's own lines say (">>> suggest: …"), not the prompt key `cut` (§09 §2).
 pub const STEP: &str = "suggest";
-/// The shipped prompt this request is built from (`spec/prompts/cut.md`, through the settings copy).
 pub const PROMPT_KEY: &str = "cut";
-/// §S2b's first pass, counted from 1. The bound itself is `P.eng.llmAttempts` and is asked through
-/// [`roles::cut_attempts_exhausted`], so the loop never repeats the number.
+/// The bound is `P.eng.llmAttempts`, asked through [`roles::cut_attempts_exhausted`].
 pub const FIRST_ATTEMPT: u32 = 1;
-/// The footage the model may cut from: every filmed run, spoken in or not (first rewrite: only the runs with words, so a
-/// recording nobody spoke in was "no footage" to the gaps, the footage's end and every refusal that names them).
 pub fn filmed_spans(inputs: &cut_suggest_words_run::Inputs) -> Vec<(f64, f64)> {
     let spoken: Vec<(f64, f64)> = inputs
         .runs
@@ -43,15 +37,13 @@ pub fn filmed_spans(inputs: &cut_suggest_words_run::Inputs) -> Vec<(f64, f64)> {
     timeline::filmed_runs(&recordings)
 }
 
-/// The fault of an attempt that never called `finish_cut`: the cut is taken only from that call.
+/// The cut is taken only from a `finish_cut` call.
 pub const NOT_FINISHED: &str =
     "finish_cut was never called -- place the segments with add_segment, then call \
      finish_cut, or answer with SEGMENTS";
 fn read_answer(plan: &cutpass::Plan, call: &ToolCall) -> Option<String> {
     match call.name.as_str() {
-        // The transcript this cut was proposed from is already in the brief the plan was asked with; a
-        // second copy is not what these two reads are for, and §3's rule is that a problem comes back as
-        // a sentence the model can act on rather than as silence it has to guess at.
+        // The transcript is already in the brief; §3: a problem comes back as a sentence the model can act on.
         "get_lines" | "get_events" => Some(crate::tools::error(&format!(
             "{} is not answered for this job: the lines and events this cut was asked about are already \
              in the brief above",
@@ -73,11 +65,9 @@ fn read_answer(plan: &cutpass::Plan, call: &ToolCall) -> Option<String> {
     }
 }
 
-/// How many frames one `get_frames` answer may name: enough to aim a segment, few enough that a read
-/// cannot blow the request cap every chat call is checked against (`llm_budget`).
+/// Few enough that a read cannot blow the request cap every chat call is checked against (`llm_budget`).
 const FRAMES_ANSWER_MAX: usize = 200;
 
-/// The seconds a cut may be aimed at, one per `P.project.frameInterval` out to the end of the footage.
 fn frames_of_footage(footage_end: f64) -> Vec<f64> {
     let interval = crate::prepare::MODEL_FRAME_STEP;
     let mut at = 0.0;
@@ -96,14 +86,10 @@ pub fn correction_from(check: &[String], past_end: Option<u32>) -> String {
     )
 }
 
-/// §S2b's wording for a call that could not be read at all: named job, named reason, per §02's rule
-/// that a failure says which model it came from.
 pub fn unreadable(why: &str) -> String {
     format!("{STEP}: {why}")
 }
 
-/// What a model press produced: the status line, the lines for `cut.log.json`, whether a cut landed,
-/// the walked-back segments, and the full §S3 answer so the door can land it without re-deciding.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Landed {
     pub said: String,
@@ -131,8 +117,7 @@ impl Landed {
     }
 }
 
-/// The walk the answer is walked back against, from the words path's own three inputs: one reading of
-/// the session, spelled once, so §S2a and §S2b cut on the same seconds.
+/// One reading of the session, so §S2a and §S2b cut on the same seconds.
 pub fn walk_of(inputs: &cut_suggest_words_run::Inputs) -> suggest::Walk {
     let talked: Vec<(f64, f64)> = inputs.runs.iter().map(suggest::trim_run_to_words).collect();
     let mut snap_points: Vec<(f64, Candidate)> = Vec::new();
@@ -143,7 +128,7 @@ pub fn walk_of(inputs: &cut_suggest_words_run::Inputs) -> suggest::Walk {
     for (from, to) in &inputs.silences {
         snap_points.push(((from + to) / 2.0, Candidate::SilenceMidpoint));
     }
-    // A picture change is a place to cut only where nobody speaks: inside a silence, never over talk.
+    // A picture change is a place to cut only inside a silence, never over talk.
     for at in &inputs.pictures {
         if inputs
             .silences
@@ -166,8 +151,7 @@ pub fn walk_of(inputs: &cut_suggest_words_run::Inputs) -> suggest::Walk {
     }
 }
 
-/// The footage end the model may not cut past: the last second any kept run reaches. `Plan` answers a
-/// segment that goes further with §3.6's "past the end" fault, mm:ss reading included.
+/// The last second any kept run reaches; `Plan` answers a segment past it with §3.6's "past the end" fault.
 pub fn footage_end(inputs: &cut_suggest_words_run::Inputs) -> f64 {
     filmed_spans(inputs)
         .iter()
@@ -175,8 +159,6 @@ pub fn footage_end(inputs: &cut_suggest_words_run::Inputs) -> f64 {
         .fold(0.0_f64, f64::max)
 }
 
-/// The holes: every second up to `end` that no kept run films. `Plan::with_gaps` answers a segment
-/// spending length in one as "no footage under an edge" rather than placing a piece of nothing.
 pub fn gaps_of(inputs: &cut_suggest_words_run::Inputs, end: f64) -> Vec<(f64, f64)> {
     let mut filmed: Vec<(f64, f64)> = filmed_spans(inputs);
     filmed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -259,16 +241,12 @@ pub fn answer_call(plan: &mut cutpass::Plan, call: &ToolCall) -> String {
             };
             plan.set_speed(start, rate)
         }
-        // Both read the plan rather than this module: `cut_status` is the reading `finish_cut` would
-        // give at any time, and `finish_cut` is the whole-cut check §S2 S6 counts attempts against.
         "cut_status" => plan.status_json(),
         "finish_cut" => plan.finish_cut(),
         other => tools::error(&format!("no such tool: {other}")),
     }
 }
 
-/// The model's reason for keeping a stretch, kept beside the segment so a caller can show the choice
-/// next to the cut (`cutpass::Segment::why`). Absent is answered with what is true, not a made-up reason.
 fn why_of(args: &serde_json::Value) -> &str {
     args.get("why")
         .and_then(|v| v.as_str())
@@ -276,8 +254,6 @@ fn why_of(args: &serde_json::Value) -> &str {
         .unwrap_or("no reason given")
 }
 
-/// The error for a call that named a tool and not its arguments: only what is actually absent is
-/// listed, so a model that sent `start` is not told to send `start`.
 fn missing(tool: &str, args: &serde_json::Value, want: &[&str]) -> String {
     let absent: Vec<&str> = want
         .iter()
@@ -287,8 +263,6 @@ fn missing(tool: &str, args: &serde_json::Value, want: &[&str]) -> String {
     format!("{tool} needs {} as seconds", absent.join(" and "))
 }
 
-/// The plan one attempt drives: footage it cannot invent past, the window it is judged against, the
-/// holes it may not cut from, the marks that will come out of it, and the edges it must land on.
 pub fn new_plan(
     inputs: &cut_suggest_words_run::Inputs,
     walk: &suggest::Walk,
@@ -301,14 +275,10 @@ pub fn new_plan(
         .with_snap_points(walk.snap_points.iter().map(|(point, _)| *point).collect())
 }
 
-/// The segments the model settled on, as plain pairs — the shape `suggest::apply` and
-/// [`suggest::whole_cut_problems`] both take.
 pub fn placed(plan: &cutpass::Plan) -> Vec<(f64, f64)> {
     plan.segments().iter().map(|s| (s.start, s.end)).collect()
 }
 
-/// Whether the plan is a cut, by the check `finish_cut` answers with. Nothing is re-derived here: the
-/// segment count's floor and ceiling and the footage window belong to `cutpass`.
 pub fn acceptable(plan: &cutpass::Plan, target: f64) -> bool {
     suggest::whole_cut_problems(&placed(plan), target).is_empty()
 }
@@ -358,8 +328,7 @@ pub fn opening(
     messages
 }
 
-/// What one attempt came to: whether `finish_cut` closed it, whether the plan is a cut, the round lines, and — when an
-/// ask got no answer at all (§09 §2 S8) — the server's sentence, which ends the cut instead of correcting the model.
+/// `failed`: an ask that got no answer at all (§09 §2 S8), which ends the cut instead of correcting the model.
 pub struct Attempt {
     pub finished: bool,
     pub ok: bool,
@@ -382,11 +351,8 @@ where
     F: FnMut(&[Message], &[Tool]) -> Result<tool_loop::Turn, String>,
 {
     let messages = opening(system, user, complaint, note);
-    // The job's own answer, SEGMENTS in the reply, is what the prompt asks for (`prompts/system.md`, `cut.md`): a turn
-    // that holds it ends the run there, with no nudge to call `finish_cut`, and its segments are placed through the
-    // same `add_segment` the tools use, so every rule still holds (first rewrite: only the tools counted, so on
-    // 11-news, 2026-11-21, three good answers were set aside, each after a nudge that cost another two minutes of
-    // thinking, and the cut ended "no valid cut after 3 attempts").
+    // SEGMENTS in the reply is the job's own answer (`prompts/cut.md`): it ends the run with no nudge to call
+    // `finish_cut`, and is placed through the same `add_segment` the tools use.
     let mut answered: Option<Vec<(f64, f64)>> = None;
     let mut chunks: Vec<String> = Vec::new();
     let run = tool_loop::run(
@@ -396,10 +362,8 @@ where
         |conversation, offered| {
             progress_after(0);
             let mut turn = ask(conversation, offered)?;
-            // A list too long for one reply comes in chunks (the user, 2026-11-23: "if its too large, chunk it"): what
-            // was written out in full is kept and the model is asked for the segments after it, in the same
-            // conversation, until a list closes. Asked again "with far fewer items", as the prototype did, it would
-            // answer with a different, shorter cut.
+            // A list too long for one reply comes in chunks: what was written in full is kept and the rest asked
+            // for in the same conversation (asked again "with fewer items", it would answer a shorter cut).
             let mut asked: Vec<Message> = conversation.to_vec();
             let mut kept: Vec<(f64, f64)> = Vec::new();
             for chunk in 1..=crate::roles::TOOL_ROUNDS {
@@ -430,9 +394,7 @@ where
         },
         |call| answer_call(plan, call),
     );
-    // What the tools placed stands; the answer's segments are placed only when they placed none. A segment over the
-    // second or two where one recording ends and the next begins is placed as its filmed pieces: the answer gets no
-    // refusal back to act on, and on 11-news the intro, 61-104, crossed the 97.2-99 join and was dropped whole.
+    // The answer's segments are placed only when the tools placed none; one over a join is placed as its filmed pieces.
     if let (Some(segments), true) = (answered, plan.segments().is_empty()) {
         for (start, end) in segments {
             for (from, to) in plan.filmed_pieces(start, end) {
@@ -453,7 +415,6 @@ where
     }
 }
 
-/// The log line for a SEGMENTS list that ran out of room and is asked for in chunks.
 pub fn chunk_log(kept: usize, end: f64) -> String {
     format!(
         ">>> {STEP}: the answer ran out of room after {kept} segments (to {}) -- asked for the rest",
@@ -461,7 +422,6 @@ pub fn chunk_log(kept: usize, end: f64) -> String {
     )
 }
 
-/// What the model is asked when its SEGMENTS list ran out of room: the rest, after the last segment it wrote in full.
 pub fn rest_of_the_list(kept: usize, end: f64) -> String {
     format!(
         "Your SEGMENTS answer stopped at the output limit. The first {kept} segments, up to {end} s, are kept. \
@@ -469,8 +429,7 @@ pub fn rest_of_the_list(kept: usize, end: f64) -> String {
     )
 }
 
-/// A reply's SEGMENTS list read item by item: the segments written out in full, and whether the list closed. A reply
-/// that ran out of room stops inside an item, and every item before it is whole. `None` when the text holds no list.
+/// The segments written out in full, and whether the list closed. `None` when the text holds no list.
 pub fn segments_list(content: &str) -> Option<(Vec<(f64, f64)>, bool)> {
     let key = "\"segments\"";
     content
@@ -496,7 +455,6 @@ fn list_after(text: &str) -> Option<(Vec<(f64, f64)>, bool)> {
                 segments.extend(segment_of(&item));
                 rest = &rest[items.byte_offset()..];
             }
-            // The text ends inside an item or before the list closed: the reply ran out of room there.
             None => return Some((segments, false)),
             Some(Err(why)) if why.is_eof() => return Some((segments, false)),
             Some(Err(_)) => return None,
@@ -504,7 +462,6 @@ fn list_after(text: &str) -> Option<(Vec<(f64, f64)>, bool)> {
     }
 }
 
-/// One `{"start":…,"end":…}` item, either number also read when written as text.
 fn segment_of(item: &serde_json::Value) -> Option<(f64, f64)> {
     let number = |key: &str| {
         item.get(key).and_then(|v| {
@@ -515,7 +472,6 @@ fn segment_of(item: &serde_json::Value) -> Option<(f64, f64)> {
     Some((number("start")?, number("end")?))
 }
 
-/// The status line of a cut ⏹ ended: nothing landed, and nothing failed.
 pub const STOPPED: &str = "stopped \u{2014} the cut stands as it was";
 
 pub fn run_model<F>(
@@ -536,8 +492,6 @@ where
     let inputs = cut_suggest_words_run::inputs(tree, project, cut);
     let end = footage_end(&inputs);
     if !suggest::has_target(target) && end <= cutpass::NO_TARGET {
-        // §S1's timeline question is answered before the press reaches here; this is the case where
-        // there IS a timeline and nothing filmed under it. Nothing to propose, in S1's words.
         return Landed::refused(suggest::NO_TIMELINE);
     }
     let walk = walk_of(&inputs);
@@ -564,12 +518,8 @@ where
         .collect();
     let mut logs: Vec<String> = Vec::new();
     let mut previous: Option<Vec<String>> = None;
-    // §8's attempt state — thinking, web tools, and where the progress line last stood — carried as one thing
-    // so no branch can update part of it and forget the rest.
     let mut call = crate::ui::cut_suggest_watch::Call::new();
-    // §2's firefox setting, read once for the whole run: it decides whether the web pair is offered at all, and
-    // the reason is said once per step however many attempts and rounds follow. An unset box means "find one on
-    // PATH", which is `web_browser::firefox_path`'s rule — so a machine with a browser still gets both tools.
+    // Read once per run, its reason said once per step. Unset means "find one on PATH" (`web_browser::firefox_path`).
     let firefox = paths
         .and_then(|paths| settings::read(paths).ok())
         .map(|conf| conf.firefox)
@@ -577,22 +527,12 @@ where
     if !crate::llm_web_offer::availability(&firefox).0 {
         call.with_web(false);
     }
-    // The replies this attempt received, refreshed by [`watch_reply`] on every dial. §8's thinking rule is about
-    // the reply that just arrived, so it reads this and nothing else.
     let last_reply = std::cell::RefCell::new(Vec::new());
-    // §S2b's "streaming progress counts segments", measured against this session from nothing counted.
     start_progress(end);
     let mut watch = watch_reply(&mut ask, &last_reply);
-    // What every second of this session was filmed by: §8 drops a segment with no recording at either end
-    // BEFORE its length is judged, because a stretch nobody filmed has no length to argue about.
     let filmed = filmed_spans(&inputs);
-    // The bound is `P.eng.llmAttempts`, asked through `roles::cut_attempts_exhausted` so the number lives once.
-    // Every attempt gets a fresh `Plan`: a correction round repairs the model's answer, not the tool's
-    // arithmetic, and a plan carried over would let a refused segment survive into the next answer.
+    // A fresh `Plan` per attempt: a plan carried over would let a refused segment survive into the next answer.
     for number in FIRST_ATTEMPT.. {
-        // §S2 S6's complaint goes back to the model as its own correction request: every fault at once,
-        // worst first, in `cutpass`'s words, and with §8's past-the-end conversion when the model's own
-        // digits are recoverable from the refusal it got. The first pass has none to send.
         let complaint = previous
             .as_ref()
             .map(|problems| correction_from(problems, past_end_claim(problems, end)))
@@ -601,19 +541,16 @@ where
         if crate::roles::cut_attempts_exhausted(number) {
             break;
         }
-        // §8: the web tools come off after the FIRST rejection, and the page is told they did.
+        // §8: the web tools come off after the first rejection.
         let (offered, withdrawn) = call.offer();
         logs.extend(withdrawn);
-        // §2: and a machine with no browser was told why, once, in §2's own words.
         if let Some(line) = crate::llm_web_offer::unavailable_log(STEP, &firefox) {
             logs.push(line);
         }
         let mut plan = new_plan(&inputs, &walk, end, target).with_context(&project.context);
         last_reply.borrow_mut().clear();
-        // §12: and the model is TOLD which of the two changed, beside the complaint about its last answer.
-        // Read AFTER `offer`, which owns the withdrawal and marks the sentence as owed.
+        // §12: read after `offer`, which marks the sentence as owed.
         let note = call.note_to_model();
-        // §8's thinking for this attempt goes to the dial that builds the request (off after an all-reasoning reply).
         THINKING.with(|thinking| thinking.set(call.thinking()));
         let attempt = attempt_asking(
             &system,
@@ -627,9 +564,7 @@ where
         );
         let (finished, ok) = (attempt.finished, attempt.ok);
         logs.extend(attempt.logs);
-        // §09 §2 S8: an ask that got no answer is the server's failure (or ⏹), not the model's answer. It ends the cut
-        // here, said once: no "finish_cut was never called" for the model, and no second and third attempt dialling the
-        // same dead server through §3's patience (first rewrite: both, then "no valid cut after 3 attempts").
+        // §09 §2 S8: no answer is the server's failure (or ⏹), not the model's: it ends the cut here, said once.
         if let Some(why) = attempt.failed {
             let stopped = crate::llm_retry::stopped_call(&why) || crate::cancel_leg::cancelled();
             let said = if stopped {
@@ -646,25 +581,18 @@ where
                 applied: suggest::Applied::default(),
             };
         }
-        // §8: an answer that was all reasoning and no answer gets its next call asked WITHOUT thinking, and
-        // the log says why the question changed.
         logs.extend(retry_note(&mut call, &last_reply));
         if finished && ok {
-            // §8's drop runs BEFORE the length is judged, so the count the walk-back is built from is the one
-            // the page ends up with: a segment with no recording at either end names a stretch of session that
-            // was never filmed, and nothing downstream should be sized around it.
+            // §8's drop runs before the length is judged, so the walk-back counts what the page ends up with.
             let dropped = cut_suggest::drop_unfilmed(placed(&plan), &filmed);
             if dropped.1 > 0 {
                 logs.push(cut_suggest::dropped_log(number, dropped.1));
             }
-            // Nothing filmed in the whole answer: landing it would empty the cut.
             if dropped.0.is_empty() {
                 continue;
             }
             let applied = suggest::apply(&dropped.0, &inserts, &cut.fx, &walk);
             let said = Landed::landed_log(&applied.log);
-            // §S3's two log lines go out with the round lines, in the order the flowchart prints them:
-            // the rounds that produced the answer, then what the walk-back made of it.
             let mut log = std::mem::take(&mut logs);
             log.extend(applied.log.iter().cloned());
             return Landed {
@@ -680,9 +608,7 @@ where
         }
         let mut problems = suggest::whole_cut_problems(&placed(&plan), target);
         if !finished {
-            // The attempt ended without finish_cut: that is the fault, named first. With no target the length check
-            // had nothing to say about what was placed, the correction read "That is not a valid cut: ." and the
-            // model, never told what was wrong, did the same again (09-admin, 2026-11-07).
+            // No finish_cut is the fault, named first: otherwise a cut with no target got an empty correction.
             problems.insert(0, NOT_FINISHED.to_string());
         }
         previous = Some(problems);
@@ -697,8 +623,6 @@ where
     }
 }
 
-/// The wrapper that keeps §8's three "the reply that just arrived" rules honest: the attempt loop reads the
-/// text the dial ACTUALLY handed back, so neither the thinking rule nor the progress numbers can be scripted.
 pub fn watch_reply<'a, F>(
     ask: &'a mut F,
     seen: &'a std::cell::RefCell<Vec<String>>,
@@ -708,8 +632,7 @@ where
 {
     move |conversation, offered| {
         let turn = ask(conversation, offered)?;
-        // Record the reply for §8's thinking and web-tool rules, and paint the progress it earns, whole, where the
-        // live reading saw it only up to its last 2 s (§S2b's "streaming progress counts segments").
+        // Paint the progress whole: the live reading saw it only up to its last 2 s.
         let text = crate::ui::cut_suggest_watch::reply_text(&turn);
         crate::ui::cut_suggest_progress::watch(&live_progress(&text));
         seen.borrow_mut().push(text);
@@ -717,8 +640,6 @@ where
     }
 }
 
-/// The replies one attempt received, as one text: empty only when every reply in it was empty, which is what
-/// §8's "the model spent the whole call thinking and wrote nothing" reads.
 fn replies_text(replies: &std::cell::RefCell<Vec<String>>) -> String {
     let mut text = String::new();
     for reply in replies.borrow().iter() {
@@ -727,8 +648,6 @@ fn replies_text(replies: &std::cell::RefCell<Vec<String>>) -> String {
     text
 }
 
-/// §8's thinking rule, read off the reply that just arrived: `Some` is the one line saying the next call asks
-/// without reasoning. Split from the loop because the loop is already reading four rules at once.
 fn retry_note(
     call: &mut crate::ui::cut_suggest_watch::Call,
     replies: &std::cell::RefCell<Vec<String>>,
@@ -736,8 +655,7 @@ fn retry_note(
     call.note_reply_text(&replies_text(replies))
 }
 
-/// `session.txt` — the timeline the model copies its seconds off. An unreadable file goes into the
-/// request as an empty timeline, which answers itself; guessing a timeline is not an option.
+/// An unreadable file goes in as an empty timeline, which answers itself.
 pub fn read_session_txt(tree: &Tree) -> String {
     std::fs::read_to_string(tree.session_txt()).unwrap_or_default()
 }
@@ -762,34 +680,25 @@ pub fn dial(
 }
 
 thread_local! {
-    /// Whether the attempt being asked thinks: set by [`run_model`]'s loop, read by [`live_ask`]'s dial, both on the
-    /// worker the cut runs on. (First rewrite: the dial always asked with thinking on, while the log and the model
-    /// were told it was off.)
     static THINKING: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
-/// Whether the attempt being asked thinks (§8).
 pub fn thinking_now() -> bool {
     THINKING.with(std::cell::Cell::get)
 }
 
 thread_local! {
-    /// §8's progress line for the run on this worker: set by [`run_model`], moved by every reading of the answer, the
-    /// live one while it streams ([`crate::llm_live::publish`]) and the whole reply when it is in ([`watch_reply`]).
     static LIVE: std::cell::RefCell<crate::ui::cut_suggest_watch::Live> = std::cell::RefCell::default();
 }
 
-/// The progress the answer written so far allows, for the cut running on this worker (§8, S2b).
 pub fn live_progress(answer: &str) -> crate::ui::cut_suggest_watch::Progress {
     LIVE.with(|live| live.borrow_mut().report(answer))
 }
 
-/// A run over a session `total` seconds long starts its progress line, nothing counted yet.
 pub fn start_progress(total: f64) {
     LIVE.with(|live| *live.borrow_mut() = crate::ui::cut_suggest_watch::Live::new(total));
 }
 
-/// The list being written now follows `kept` segments that earlier chunks of the answer kept (S2b).
 fn progress_after(kept: usize) {
     LIVE.with(|live| live.borrow_mut().after(kept));
 }
@@ -801,15 +710,13 @@ pub fn live_ask<'a>(
     let endpoint = services::llm_endpoint(conf);
     let model = conf.model.clone();
     move |conversation: &[Message], offered: &[Tool]| {
-        // §2 S5: the cut's own ask honours a refusal of the `tools` field like every other tool flow, so one
-        // refusing server costs a log line and a bare resend rather than the whole step.
+        // §2 S5: a refused `tools` field costs a log line and a bare resend, not the whole step.
         let (content_type, reply) = crate::llm_tool_refusal_leg::dial_honouring_refusal(
             STEP,
             &endpoint.url,
             Some(offered),
             &|offer| {
-                // §4 gives the cut thinking ON, read from the prompt table (§10 §4); §8 turns it off for an attempt
-                // after an all-reasoning reply.
+                // §4: thinking on from the prompt table; §8 turns it off after an all-reasoning reply.
                 Ok(llm_request::body(
                     STEP,
                     &model,
@@ -827,7 +734,6 @@ pub fn live_ask<'a>(
             &|body| dial(tree, &model, &endpoint, body),
             &crate::ui::window::log_line,
         )
-        // Failure is specific: the sentence names the model it could not get an answer from (§00).
         .map_err(|why| format!("{STEP} call to {model}: {why}"))?;
         let parsed =
             llm_request::reply_from(&content_type, &reply).map_err(|why| unreadable(&why))?;
@@ -849,11 +755,9 @@ pub(crate) struct Press {
     paths: Option<Paths>,
     pub(crate) project: Project,
     pub(crate) cut: crate::cut::Cut,
-    /// The page's recordings, read on the window's thread: the worker cannot see them.
     recordings: Vec<crate::timeline::Recording>,
 }
 
-/// Why a press cannot ask, and whose sentence it is.
 pub(crate) enum Blocked {
     NoSession,
     Settings(String),
@@ -887,8 +791,6 @@ pub(crate) fn blocked(why: Blocked) -> Landed {
     }
 }
 
-/// The window's door for `suggest_press`'s model arm: read the settings this press dials, ask, walk
-/// back, answer.
 pub fn press() -> Landed {
     let (tree, parts) = match press_parts() {
         Ok(got) => got,
@@ -902,8 +804,6 @@ pub fn press() -> Landed {
     finish(&tree, parts, &mut ask)
 }
 
-/// The ask half of [`press`], with what [`press_parts`] read off the window: what Suggest's worker runs
-/// (§03-shell §1). The run's `llm/` page is this thread's, so it is opened and closed around the ask.
 pub(crate) fn ask_on_worker(tree: Tree, parts: Press) -> Landed {
     crate::ui::cut_folds::hold_on_this_thread(parts.recordings.clone());
     crate::exchange_leg::note_run_started();
@@ -917,13 +817,10 @@ pub(crate) fn ask_on_worker(tree: Tree, parts: Press) -> Landed {
     landed
 }
 
-/// `P.policy.targetLengthSeconds` — the length this cut aims at, seconds; §10's default is 0 = none.
 pub fn target_length_seconds(policy: &crate::project::Policy) -> f64 {
     policy.target_length_seconds.value.max(0.0)
 }
 
-/// The last half of the press: one model call over what the page holds, then every `>>>` line to the
-/// log so the flowchart's story is in the file the log window shows.
 fn finish<F>(tree: &Tree, parts: Press, ask: &mut F) -> Landed
 where
     F: FnMut(&[Message], &[Tool]) -> Result<tool_loop::Turn, String>,
@@ -932,9 +829,7 @@ where
         tree,
         &parts.project,
         &parts.cut,
-        // The target comes from the session's own policy through [`target_length_seconds`], not from a literal
-        // here: `suggest::target_block` then answers "NO TARGET LENGTH: keep what is worth keeping." and the
-        // whole-cut check drops its length complaint, which is what a policy with no derived length means.
+        // No derived length means `suggest::target_block` says "NO TARGET LENGTH" and the length complaint drops.
         target_length_seconds(&parts.project.policy),
         parts.paths.as_ref(),
         ask,

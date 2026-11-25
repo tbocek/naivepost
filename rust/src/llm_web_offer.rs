@@ -5,13 +5,11 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::tools::Tool;
 
-/// The steps that have already been told they have no web tools.
 fn told_steps() -> &'static Mutex<HashSet<String>> {
     static TOLD: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     TOLD.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-/// Has this step already heard why it has no web tools? True means the line was said, so say nothing more.
 pub fn told(step: &str) -> bool {
     told_steps()
         .lock()
@@ -19,8 +17,7 @@ pub fn told(step: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Mark this step as told. Idempotent; a lock failure simply means the line may be said again, which is the
-/// lesser harm compared with swallowing the only explanation the user gets.
+/// A lock failure only means the line may be said again: the lesser harm than swallowing the only explanation.
 fn mark_told(step: &str) {
     if let Ok(mut seen) = told_steps().lock() {
         seen.insert(step.to_string());
@@ -32,8 +29,7 @@ pub fn availability(firefox: &str) -> (bool, String) {
     if crate::machine_store::inside_flatpak() {
         return (false, String::new());
     }
-    // Nothing named is a search of PATH and the usual install paths, not a yes: with no Firefox anywhere the tools
-    // are not offered (first rewrite: an empty setting offered them on every machine, and each call failed).
+    // Nothing named searches PATH and the usual install paths: with no Firefox anywhere the tools are not offered.
     if firefox.trim().is_empty() {
         return match crate::web_browser::firefox_path("") {
             Ok(_) => (true, String::new()),
@@ -43,8 +39,7 @@ pub fn availability(firefox: &str) -> (bool, String) {
     crate::web_browser::availability(firefox)
 }
 
-/// The reason a step got no web tools, ONCE per step: `Some(line)` the first time, `None` ever after (and `None`
-/// while there is nothing to explain). A flow logs what it gets and nothing else.
+/// The reason a step got no web tools, once per step: `None` after the first time or when nothing needs explaining.
 pub fn unavailable_log(step: &str, firefox: &str) -> Option<String> {
     if told(step) {
         return None;
@@ -71,8 +66,7 @@ pub fn unavailable_log(step: &str, firefox: &str) -> Option<String> {
     Some(line)
 }
 
-/// The web half of a job's offer: the catalogue minus `web_search`/`web_read` when no browser can be driven, and
-/// the reason line if this step has not heard it yet.
+/// The catalogue minus `web_search`/`web_read` when no browser can be driven, and the reason line if not yet heard.
 pub fn offer(step: &str, firefox: &str, offered: &[Tool]) -> (Vec<Tool>, Option<String>) {
     let line = unavailable_log(step, firefox);
     let (found, _) = availability(firefox);

@@ -27,14 +27,11 @@ pub fn peaks_from_s16(samples: &[i16]) -> Vec<u8> {
     out
 }
 
-/// Where a recording's own loud level is put before its envelope is read for a cut edge or a silence.
 pub const LEVEL_TARGET: f64 = 200.0;
 /// The most a quiet recording is raised (36 dB): beyond it the "speech" is the room.
 pub const LEVEL_GAIN_MAX: f64 = 64.0;
 
-/// How much to raise a recording so its loud moments sit at [`LEVEL_TARGET`], never under 1 (a loud recording
-/// is left as it is). The loud level is the 98th percentile of its 5 ms peaks, and at least an eighth of the
-/// loudest one, so a recording that is mostly silence is still measured by what is said in it.
+/// The gain putting the loud level (98th percentile of 5 ms peaks, at least ⅛ of the loudest) at [`LEVEL_TARGET`].
 pub fn level_gain(tops: &[i32]) -> f64 {
     if tops.is_empty() {
         return 1.0;
@@ -47,10 +44,8 @@ pub fn level_gain(tops: &[i32]) -> f64 {
     (LEVEL_TARGET * 32767.0 / 255.0 / reference).clamp(1.0, LEVEL_GAIN_MAX)
 }
 
-/// The envelope of these samples with the recording brought to its own level: what every rule that asks "is
-/// this sound or quiet" reads. The thresholds were set on recordings that peak near full scale; a recording
-/// made 30 dB lower fell under them whole (10-htlc, 2026-11-13: speech at 6 of 255, the floor at 8, so no word's
-/// tail was ever found and the cut stood on the aligner's early end, "eingesetzt werd").
+/// The envelope with the recording at its own level, as every sound-or-quiet rule reads it (the thresholds
+/// assume recordings peaking near full scale).
 pub fn levelled_peaks_from_s16(samples: &[i16]) -> Vec<u8> {
     let tops: Vec<i32> = samples
         .chunks(SAMPLES_PER_BUCKET)
@@ -68,8 +63,6 @@ pub fn levelled_peaks_from_s16(samples: &[i16]) -> Vec<u8> {
         .collect()
 }
 
-/// The same for an envelope already stored in bytes, where the samples are not at hand: coarser (a quiet
-/// recording holds few distinct values), but on its own level.
 pub fn levelled_peaks(peaks: &[u8]) -> Vec<u8> {
     let tops: Vec<i32> = peaks
         .iter()
@@ -84,15 +77,10 @@ pub fn levelled_peaks(peaks: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-/// Where the preview puts a recording's loud level, as a share of full scale (about -10 dB): under
-/// [`LEVEL_TARGET`] by enough that what is louder than the speech's usual peaks has room. The player has no
-/// limiter, and Produce, which has one, goes about 8 dB further.
+/// The preview's loud level as a share of full scale (about -10 dB), leaving headroom: the player has no limiter.
 pub const PREVIEW_LEVEL: f64 = 0.3;
 
-/// How much louder the Cut preview plays a recording so a quiet one is heard at a normal level (05 F2.5 S6a):
-/// its loud level ([`level_gain`]'s measure, the speech and not the odd peak) brought to [`PREVIEW_LEVEL`], never
-/// under 1. Measured on the speech so that the recordings of one session, made at one level, are raised alike;
-/// held to each one's loudest peak instead, 34 recordings of one lecture came out between 2.6 and 7.8 times.
+/// F2.5 S6a: the Cut preview's gain to [`PREVIEW_LEVEL`], ≥ 1, measured on the speech so one session rises alike.
 pub fn preview_gain(peaks: &[u8]) -> f64 {
     if peaks.iter().all(|peak| *peak == 0) {
         return 1.0;
@@ -104,7 +92,6 @@ pub fn preview_gain(peaks: &[u8]) -> f64 {
     (level_gain(&tops) * PREVIEW_LEVEL * 255.0 / LEVEL_TARGET).max(1.0)
 }
 
-/// The s16 samples of the wav [`crate::decode_audio`] wrote (`pcm_s16le`, mono, 16 kHz).
 pub fn read_wav_samples(path: &Path) -> Result<Vec<i16>, String> {
     let bytes = std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))?;
     let why = |what: &str| format!("{}: {what}", path.display());
@@ -114,7 +101,6 @@ pub fn read_wav_samples(path: &Path) -> Result<Vec<i16>, String> {
     let mut at = 12;
     while at + 8 <= bytes.len() {
         let tag = &bytes[at..at + 4];
-        // Chunk length is little-endian and padded to an even count; the data itself stops at the length.
         let len = u32::from_le_bytes([bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]])
             as usize;
         let body = at + 8;
@@ -142,8 +128,7 @@ pub fn read_wav_samples(path: &Path) -> Result<Vec<i16>, String> {
     Err(why("no data chunk -- nothing was decoded into it"))
 }
 
-/// `count` s16 samples of the same wav from sample `from` on, read in place: a seek, not the whole file. Fewer where the
-/// file ends first. F1.11's hiss rule reads a few hundred milliseconds around one edge this way.
+/// `count` s16 samples from sample `from` on, read in place (a seek); fewer where the file ends first.
 pub fn read_wav_span(path: &Path, from: usize, count: usize) -> Result<Vec<i16>, String> {
     use std::io::{Read, Seek, SeekFrom};
     let why = |what: String| format!("{}: {what}", path.display());
@@ -180,8 +165,7 @@ pub fn read_wav_span(path: &Path, from: usize, count: usize) -> Result<Vec<i16>,
     }
 }
 
-/// [`stamp`] of a source as the project stores its path (`project:` resolves inside the project). This is what
-/// [`crate::wave::read`] checks a cache header against, so it is never taken from the cache file itself.
+/// The [`stamp`] [`crate::wave::read`] checks a cache header against, never taken from the cache file itself.
 pub(crate) fn stamp_of_stored(tree: &crate::layout::Tree, stored: &str) -> Option<(i64, i64)> {
     let path = match stored.strip_prefix("project:") {
         Some(rel) => tree.dir().join(rel),
@@ -207,12 +191,10 @@ pub(crate) fn stamp(recording: &Path) -> Result<(i64, i64), String> {
     Ok((meta.len() as i64, mtime))
 }
 
-/// The line said when a recording's envelope is measured.
 pub fn measuring_log(lane: &str) -> String {
     format!(">>> [{lane}] measuring the sound's envelope")
 }
 
-/// Measure one lane's envelope into `cache/waves/<lane>.wave`, unless it is already there.
 pub fn ensure(
     tree: &Tree,
     lane: &str,
@@ -224,8 +206,7 @@ pub fn ensure(
         return Ok(());
     }
     let decoded = tree.voice16k_wav(lane);
-    // A recording's own line, so the log pane folds it with the stage's other per-recording lines: said as a stage
-    // line it broke every fold, and each recording's five speech lines showed again after it (11-news, 2026-11-21).
+    // A recording's own line, so the log pane folds it with the stage's other per-recording lines.
     log(&measuring_log(lane));
     let samples = read_wav_samples(&decoded)?;
     let peaks = peaks_from_s16(&samples);

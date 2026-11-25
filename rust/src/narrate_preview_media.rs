@@ -4,8 +4,7 @@ use crate::cut::{Cut, Seg};
 use crate::cut_play_back::signal;
 use crate::{cut_hear, layout, narrate_preview, preview, project};
 
-/// The footage list the picture plays: one entry per kept clip, in cut order, each resolved to a
-/// file that exists.
+/// One existing file per kept clip, in cut order.
 pub fn picture_files(tree: &layout::Tree, cut: &Cut) -> Vec<String> {
     let root = std::env::current_dir().unwrap_or_default();
     let sources = project::load(tree.dir())
@@ -29,8 +28,7 @@ pub fn picture_files(tree: &layout::Tree, cut: &Cut) -> Vec<String> {
     files
 }
 
-/// The files the player is asked for when the cue lands at `at`: the recording covering `at` FIRST,
-/// then the rest of the cut's footage in cut order.
+/// The recording covering `at` first, then the rest of the cut's footage in cut order.
 pub fn cue_files(tree: &layout::Tree, cut: &Cut, at: f64) -> Vec<String> {
     let all = picture_files(tree, cut);
     let Some(first) = covering_source(tree, cut, at) else {
@@ -51,8 +49,7 @@ fn covering_source(tree: &layout::Tree, cut: &Cut, at: f64) -> Option<String> {
         .map(|path| path.to_string_lossy().into_owned())
 }
 
-/// Move `wanted` to the front, keeping the rest in order; unchanged when it is already first or
-/// absent.
+/// Move `wanted` to the front, keeping the rest in order; unchanged when it is already first or absent.
 fn rotate_to(files: &[String], wanted: &str) -> Vec<String> {
     let Some(at) = files.iter().position(|file| file == wanted) else {
         return files.to_vec();
@@ -130,7 +127,6 @@ fn footage_path(
     Some(path)
 }
 
-/// A stored path's last element, and that element without its extension.
 pub(crate) fn source_name(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_string()
 }
@@ -171,9 +167,8 @@ pub fn shown_at(cut: &Cut, at: f64) -> Option<(String, f64)> {
     Some((recording.base, shown_second(cut, at)))
 }
 
-/// F3.13 (2026-11-20): the shift at session second `at` as a player answers it, `(lead, delay)`, on the camera of the
-/// scene there ([`crate::fx_audio_shift::player_at`]): the picture read `lead` seconds on in its file, its sound
-/// `delay` seconds behind the picture. Nothing over an insert or where no scene runs.
+/// `(lead, delay)` at session second `at` (F3.13): the picture read `lead` s on in its file, its sound `delay` s
+/// behind. Zero over an insert or where no scene runs.
 pub fn shift_at(cut: &Cut, at: f64) -> (f64, f64) {
     scene_at(cut, at)
         .filter(|scene| scene.ins.is_empty())
@@ -187,9 +182,7 @@ pub fn shift_at(cut: &Cut, at: f64) -> (f64, f64) {
         })
 }
 
-/// The second of its file the PICTURE shows at `at`: [`footage_second`], read on by a shift that moves the picture
-/// (never before the file's first second). The built-in player and the paused still read this; the sound follows
-/// through the moved-sound pipeline ([`crate::play_shift`]).
+/// The second of its file the picture shows at `at`: [`footage_second`] moved by the shift, never below 0.
 pub fn shown_second(cut: &Cut, at: f64) -> f64 {
     (footage_second(cut, at) + shift_at(cut, at).0).max(0.0)
 }
@@ -210,12 +203,9 @@ fn scene_at(cut: &Cut, at: f64) -> Option<&Seg> {
     cut_hear::scene_at(&cut.segs, at).and_then(|scene| cut.segs.get(scene))
 }
 
-/// The argv the picture's player is asked for: `--volume` first (the one number [`bed_gain`] answered — a
-/// hushed second arrives as `0.000`, which is muting by property), then quiet, gapless and the second, then the
-/// files.
+/// `--volume` first (a hushed second is `0.000`, muting by property), then the flags, the second, the files.
 pub fn bed_argv(files: &[String], at: f64, gain: f64) -> Vec<String> {
-    // Quiet (`--no-position` prints a position line forever), gapless between files, `-s` for the second, to a
-    // tenth: the flags the Cut page's footage player took before the footage moved to the built-in player.
+    // `--no-position`: otherwise a position line prints forever.
     let mut args = vec![
         format!("--volume={:.3}", gain.clamp(0.0, 1.0)),
         "--no-position".to_string(),
@@ -263,30 +253,23 @@ pub fn signal_pids(pids: &[u32], hold: bool) {
     }
 }
 
-/// The cue the program last asked the player for: its argv and the pid it produced, kept so a
-/// tick's answer can be read back as the number it changed (`--volume=` after a duck, `-s` after a
-/// seek) instead of only being logged.
+/// The argv and pid the player was last asked for, so a tick can read back the number it changed.
 #[derive(Debug, Clone, Default)]
 pub struct Cue {
     pub args: Vec<String>,
     pub pid: u32,
 }
 
-/// A cue's two freezes, spelled instead of passed as a bare `bool` (`f(true, false)` at a call site
-/// says nothing): the preview's own pause, and §6's no-footage still frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Freeze {
     Play,
-    /// Freeze the player at once because the PREVIEW is paused — a seek under the thumb shows a new
-    /// frame, not a clip starting.
+    /// The preview is paused: a seek shows a new frame, not a clip starting.
     Paused,
-    /// Freeze the player at once because there is NOTHING to play: §6's "a line auditioned from its
-    /// own ▶ over a clip with no footage … speaks against a still frame".
+    /// Nothing to play: a line auditioned over a clip with no footage speaks against a still frame (§6).
     StillFrame,
 }
 
 impl Freeze {
-    /// Whether the player must be stopped the instant it is spawned.
     fn hold(self) -> bool {
         self != Freeze::Play
     }
@@ -316,10 +299,7 @@ pub fn cue_picture(
         args,
         pid: child.id(),
     };
-    // A cue made while the preview is paused is a STILL: freeze the process at once so the new
-    // frame shows rather than a clip starting under the person's thumb. §6's no-footage audition
-    // asks for the same freeze unconditionally, because its whole point is a frame that does not
-    // move while the line speaks.
+    // Paused or no footage: freeze at once so a still shows rather than a clip starting.
     if freeze.hold() {
         hold_pid(cue.pid, true);
     }

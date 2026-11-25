@@ -1,7 +1,5 @@
-//! §07-narrate#1-screen: one line row, built once as two stacked things.
-//! A header line: time entry (**14**), status with end time (**15**) and fit warning (**21**), then at its right end ▶ (**16**), ↻ (**17**), ＋ (**18**), 🗑 (**19**).
-//! Under it, the row's full width: the text box (**20**), `[emotion] words`.
-//! Widget names (`line-time-*`, `line-status-*`, ...) are what `wire_row_buttons` and the `narrate_lines` / `narrate_text` seams find.
+//! §07-narrate#1-screen: one line row — a header (time **14**, status **15**, warning **21**, ▶ ↻ ＋ 🗑) and
+//! the text box (**20**) under it.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -11,7 +9,7 @@ use crate::narration::Entry;
 
 const LINE_HEIGHT_PX: i32 = 24;
 
-/// One row of the lines column for `entry` at sorted position `index`. `fit` is the render's precomputed answer; no text means no warning and a red fit adds `error`.
+/// `fit` is the render's precomputed answer; a red fit adds `error`.
 pub fn build(
     index: usize,
     entry: &Entry,
@@ -25,7 +23,7 @@ pub fn build(
 
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     header.set_widget_name(&format!("line-header-{index}"));
-    // §A.5-1: the time is an ENTRY (`press_line_move` reads it on Enter); seven chars holds "mm:ss.s", and a max width stops it taking the status's room.
+    // §A.5-1: an entry (`press_line_move` reads it on Enter); seven chars hold "mm:ss.s".
     let time = gtk::Entry::new();
     time.set_widget_name(&format!("line-time-{index}"));
     time.set_width_chars(7);
@@ -37,15 +35,14 @@ pub fn build(
 
     let status = gtk::Label::new(Some(&narrate_screen::status_line(status)));
     status.set_widget_name(&format!("line-status-{index}"));
-    // Fixed parts come first; a status that cannot fit ellipsizes rather than shoving them out.
+    // A status that cannot fit ellipsizes rather than shoving the fixed parts out.
     status.set_ellipsize(gtk::pango::EllipsizeMode::End);
     header.append(&status);
 
-    // **21**: the fit warning, appended to the status before the spacer.
     let warning = gtk::Label::new(Some(&narrate_screen::fit_warning(fit).unwrap_or_default()));
     warning.set_widget_name(&format!("line-warning-{index}"));
     warning.set_xalign(0.0);
-    // Ellipsized like the status; the full sentence stays in the tooltip.
+    // The full sentence stays in the tooltip.
     warning.set_ellipsize(gtk::pango::EllipsizeMode::End);
     if narrate_screen::row_is_red(fit) {
         warning.add_css_class("error");
@@ -54,7 +51,6 @@ pub fn build(
     }
     header.append(&warning);
 
-    // The gap that keeps the four buttons at the right end; named so a check can tell it from a filler.
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_widget_name(&format!("line-header-gap-{index}"));
     spacer.set_hexpand(true);
@@ -81,7 +77,7 @@ pub fn build(
 
     stack.append(&header);
 
-    // **20**: the text box under the header, wrapping; a `TextView` because an `Entry` cannot wrap.
+    // **20**: a `TextView`, because an `Entry` cannot wrap.
     let text = gtk::TextView::new();
     crate::ui::margins::text_box(&text);
     text.set_widget_name(&format!("line-text-{index}"));
@@ -89,7 +85,6 @@ pub fn build(
     text.add_css_class("monospace");
     text.add_css_class("line-text");
     text.set_size_request(-1, 2 * LINE_HEIGHT_PX);
-    // Needs an explicit focusable, unlike an `Entry`.
     text.set_cursor_visible(true);
     text.set_can_focus(true);
     text.set_editable(true);
@@ -109,7 +104,7 @@ pub fn box_text(view: &gtk::TextView) -> String {
     buffer.text(&start, &end, true).trim_end().to_string()
 }
 
-/// Put `text` in a row's text box; every writer goes through here.
+/// Every writer goes through here.
 pub fn set_box_text(view: &gtk::TextView, text: &str) {
     view.buffer().set_text(text);
     let start = view.buffer().start_iter();

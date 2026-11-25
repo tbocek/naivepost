@@ -1,6 +1,4 @@
-//! §F2.4 S1 / §F2.6 S1–S3 — the drag surface and the line-placing click: the two gestures attached
-//! to `select-surface` and to the painted band, their storage, and the ✕ that clears the band.
-//! Split out of `window.rs`, which is past its size budget.
+//! §F2.4 S1 / §F2.6 S1–S3: the drag-surface and line-placing click gestures, and the ✕ that clears the band.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -18,8 +16,6 @@ use crate::ui::window_selection::{
 /// The placeholder surface's pixels-per-second (F2.6).
 pub const SELECT_SURFACE_PPS: f64 = cut_screen::ZOOM_AT_OPEN;
 
-/// F2.4 S1: the click gesture that places the red line, newest window winning like
-/// [`SELECT_GESTURES`].
 pub fn line_click_gesture() -> Option<gtk::GestureClick> {
     WINDOW_PAGE.with(
         |WindowPage {
@@ -82,13 +78,11 @@ pub(crate) fn wire_select_surface(window: &adw::ApplicationWindow) {
     };
     let gesture = gtk::GestureDrag::new();
     let win = window.clone();
-    // F2.6 S1: the press decides the scope, once.
     gesture.connect_drag_begin(move |_g, sx, sy| {
         let (bands, rows) = placeholder_surface_bands();
         let surface = cut_select::surface_at(sy, &bands, rows);
         set_pressed_surface(surface);
         crate::ui::cut_select_press::set_drag_begin(sx / SELECT_SURFACE_PPS);
-        // The effects lane refuses a selection and puts a held effect down instead.
         if surface == cut_select::Surface::FxLane {
             press_fx_lane(&win);
         }
@@ -99,12 +93,10 @@ pub(crate) fn wire_select_surface(window: &adw::ApplicationWindow) {
             let (bands, rows) = placeholder_surface_bands();
             cut_select::surface_at(y, &bands, rows)
         });
-        // The effects lane takes nothing back: it puts a held effect down and draws no band, so the
-        // selection that was there stays exactly as it was.
+        // The effects lane puts a held effect down and draws no band, so the selection stays as it was.
         if surface == cut_select::Surface::FxLane {
             return;
         }
-        // Pixels to seconds at the page's current zoom.
         let from = crate::ui::cut_select_press::drag_begin().unwrap_or(0.0);
         draw_selection(
             &fx_win,
@@ -123,8 +115,6 @@ pub(crate) fn wire_select_surface(window: &adw::ApplicationWindow) {
     );
 }
 
-/// Wire the ✕ to [`clear_selection`] and nothing else: the rule for what clearing means (and that
-/// it clears only the selection, never the cut) lives in `cut_select::clear`.
 pub(crate) fn wire_clear_selection(button: &gtk::Button, window: &adw::ApplicationWindow) {
     let window = window.clone();
     button.connect_clicked(move |_| {

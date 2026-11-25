@@ -4,7 +4,7 @@ use crate::cut::{Cut, Fx, Seg};
 use crate::cut_speed::{self, Span};
 use crate::tools::cutpass::MIN_CLIP_SECONDS;
 
-/// §F3.3 / §08 S3: the segments the render plans, split at every rate boundary and stamped with its rate.
+/// §F3.3 / §08 S3: the render's segments, split at every rate boundary and stamped with its rate.
 pub fn sped_segs(segs: &[Seg], fx: &[Fx]) -> Vec<Seg> {
     let spans = cut_speed::rate_spans(fx);
     if spans.is_empty() {
@@ -26,13 +26,11 @@ pub fn sped_segs(segs: &[Seg], fx: &[Fx]) -> Vec<Seg> {
     out
 }
 
-/// The same door asked through a whole cut: how `produce_exec::plan` composes it, in one call.
 pub fn sped_cut(cut_: &Cut) -> Vec<Seg> {
     sped_segs(&cut_.segs, &cut_.fx)
 }
 
-/// One segment as the pieces the spans cut it into. A second no span covers is left at ×1 by simply being
-/// unstamped — the planner's own reading of `rate <= 0.0` aside, an unstamped piece is what §4 calls plain footage.
+/// One segment cut by the spans; a second no span covers stays unstamped, which is ×1.
 fn pieces(seg: &Seg, spans: &[Span]) -> Vec<Seg> {
     let mut marks: Vec<f64> = vec![seg.s, seg.e];
     for span in spans {
@@ -60,8 +58,7 @@ fn pieces(seg: &Seg, spans: &[Span]) -> Vec<Seg> {
     out
 }
 
-/// The rate one piece runs at: the span covering its middle. Every boundary in the list came FROM the spans, so one
-/// middle answers for the whole piece — the same argument §4 makes about a clip's middle carrying the rate.
+/// The span covering the piece's middle; every boundary came from the spans, so one middle answers for the piece.
 fn rate_over(spans: &[Span], from: f64, to: f64) -> f64 {
     let mid = (from + to) / 2.0;
     spans

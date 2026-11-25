@@ -1,35 +1,23 @@
-//! 04 F1.6 S7: visible stutter. A recording stutters where its picture stands still for a moment while something
-//! is moving and then jumps. A recorder that cannot keep up writes the picture it has again (the frames come on
-//! time, some show nothing new); a camera or capture that delivers frames late leaves gaps in a variable frame
-//! rate. Both are found from one ffmpeg pass over every frame, as the time between two frames that show
-//! something new.
-//!
-//! The measure is the LARGEST change anywhere in the picture from one frame to the next, on the picture scaled to
-//! [`SCAN_WIDTH`] and made 8-bit grey. The mean is not enough: on a screen recording with a webcam corner the
-//! slide stands still and a moving face hardly moves the mean. An exact comparison is not enough either: a
-//! repeated frame compressed again comes back changed by 1 or 2.
+//! 04 F1.6 S7: visible stutter, where the picture stands still while something moves and then jumps; found in one
+//! ffmpeg pass by the largest per-frame change (the mean misses a webcam corner; re-encoding changes 1 or 2).
 
-/// The width the scan looks at: enough to tell "nothing new" from "a little new", cheap to decode.
 pub const SCAN_WIDTH: u32 = 480;
-/// A frame whose largest change (of 255) is at most this shows nothing new. P.eng.freezeChange.
+/// `P.eng.freezeChange`: a largest change (of 255) at most this shows nothing new.
 pub const SAME_PICTURE: f64 = 3.0;
-/// The shortest freeze counted: two or three repeated frames are not seen. P.eng.freezeSeconds.
+/// `P.eng.freezeSeconds`: two or three repeated frames are not seen.
 pub const FREEZE_MIN_SECONDS: f64 = 0.1;
-/// The longest freeze counted: past it the picture is not stuttering, it is standing (a slide, a pause).
+/// Past it the picture is standing (a slide, a pause), not stuttering.
 pub const FREEZE_MAX_SECONDS: f64 = 1.0;
-/// How many new frames before a freeze say how much the picture was moving.
 pub const JUMP_BEFORE_FRAMES: usize = 10;
-/// A freeze is visible when the picture resumes with a change at least this many times its median before.
 pub const JUMP_FACTOR: f64 = 2.0;
-/// From this many visible freezes a minute a recording is said to stutter. P.eng.stutterPerMinute.
+/// `P.eng.stutterPerMinute`
 pub const STUTTER_PER_MINUTE: f64 = 3.0;
-/// The longest freeze the frame-interpolation service is asked to fill. P.eng.smoothMaxSeconds.
+/// `P.eng.smoothMaxSeconds`
 pub const SMOOTH_MAX_SECONDS: f64 = 0.25;
-/// The first line of `holds.tsv`: a file without it was made by the earlier measure and is made again.
+/// A file without it was made by an earlier measure and is made again.
 pub const TSV_HEADER: &str = "# freezes 2";
 
-/// One visible freeze: where it starts in the file, how long the picture stands, and whether frames repeat inside
-/// it (`late` = none do: the next frame came late).
+/// `late`: no frame repeats inside it, the next frame came late.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hold {
     pub at: f64,
@@ -37,7 +25,6 @@ pub struct Hold {
     pub late: bool,
 }
 
-/// ffmpeg's arguments for the scan: every frame, its time and its largest change against the frame before.
 pub fn scan_plan() -> Vec<String> {
     vec![
         "-an".to_string(),
@@ -51,7 +38,6 @@ pub fn scan_plan() -> Vec<String> {
     ]
 }
 
-/// The scan's output as `(time, change)` per frame.
 pub fn parse_scan(out: &str) -> Vec<(f64, f64)> {
     let mut frames = Vec::new();
     let mut at: Option<f64> = None;
@@ -81,8 +67,6 @@ fn median(values: &mut [f64]) -> f64 {
     }
 }
 
-/// The visible freezes of a scan: from one frame that shows something new to the next, between
-/// [`FREEZE_MIN_SECONDS`] and [`FREEZE_MAX_SECONDS`] apart, where the picture jumps as it resumes.
 pub fn holds(frames: &[(f64, f64)]) -> Vec<Hold> {
     let new: Vec<(usize, f64, f64)> = frames
         .iter()
@@ -124,7 +108,6 @@ pub fn holds(frames: &[(f64, f64)]) -> Vec<Hold> {
     out
 }
 
-/// Visible freezes a minute over `length` seconds.
 pub fn per_minute(holds: &[Hold], length: f64) -> f64 {
     if length <= 0.0 {
         return 0.0;
@@ -132,12 +115,10 @@ pub fn per_minute(holds: &[Hold], length: f64) -> f64 {
     holds.len() as f64 * 60.0 / length
 }
 
-/// Does the recording stutter visibly (F1.6 S7)?
 pub fn stutters(holds: &[Hold], length: f64) -> bool {
     per_minute(holds, length) >= STUTTER_PER_MINUTE
 }
 
-/// The freezes the frame-interpolation service can fill: frames repeat inside them, and they are short.
 pub fn fillable(holds: &[Hold]) -> Vec<Hold> {
     holds
         .iter()
@@ -146,12 +127,11 @@ pub fn fillable(holds: &[Hold]) -> Vec<Hold> {
         .collect()
 }
 
-/// Is the recording worth sending to the frame-interpolation service (F1.17 S2)?
 pub fn worth_smoothing(holds: &[Hold], length: f64) -> bool {
     per_minute(&fillable(holds), length) >= STUTTER_PER_MINUTE
 }
 
-/// `holds.tsv`: [`TSV_HEADER`], then one freeze a line, `start\tseconds\trepeat|late`, to the millisecond.
+/// `start\tseconds\trepeat|late` per freeze, to the millisecond.
 pub fn tsv(holds: &[Hold]) -> String {
     let mut text = format!("{TSV_HEADER}\n");
     for hold in holds {
@@ -161,7 +141,6 @@ pub fn tsv(holds: &[Hold]) -> String {
     text
 }
 
-/// Is this `holds.tsv` from the current measure?
 pub fn tsv_is_current(text: &str) -> bool {
     text.lines().next() == Some(TSV_HEADER)
 }
@@ -178,10 +157,8 @@ pub fn parse_tsv(text: &str) -> Vec<Hold> {
         .collect()
 }
 
-/// What is said of a stuttering recording: a warning, since it is something to act on, with the worst place named
-/// and, when smoothing cannot help, what can.
+/// A warning, naming the worst place and, when smoothing cannot help, what can.
 pub fn stutter_log(lane: &str, holds: &[Hold], length: f64) -> String {
-    // The first of the longest: where to look first.
     let worst = holds.iter().copied().fold(
         Hold {
             at: 0.0,

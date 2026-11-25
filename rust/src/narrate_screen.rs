@@ -1,37 +1,30 @@
-//! §07-narrate#1-screen: what the Narrate page shows and what a press would do; no gtk, so greying, tooltips and take
-//! seconds are answerable without a display (spec/00-principles.md §5). §1's numbered widgets are spec/inventory/narrate.md §A.
-//! The record is [`crate::narration`] (`wav_exists` for [`status`] comes from [`crate::narration::tts_file`]); the shell's one-line
-//! summary is `crate::shell::inputs` and [`inputs_readout`] is the page's fuller row. Fitting a line to its clip is F4.3's
-//! (the render); [`mirror_fit`] takes the numbers. Every §10 number lives once, in the module whose rule uses it ([`crate::params`] catalogues them).
+//! §07-narrate#1-screen: what the Narrate page shows and what a press would do, with no gtk.
 
 use crate::cut::Seg;
 use crate::narration::Entry;
 use crate::{cut_hear, preview, tools};
 
-/// §1's Prototype note: the prototype's full-width ＋ (U+FF0B) is CJK-only and draws as a missing-glyph box, so use the named icon.
+/// The full-width ＋ (U+FF0B) draws as a missing-glyph box outside CJK fonts, so the named icon.
 pub const ADD_LINE_ICON: &str = "list-add";
 
-/// The take row's −, same note (U+FF0D). `-symbolic` on purpose: the bare `list-remove` resolves to nothing in the shipped Adwaita theme.
+/// `-symbolic` on purpose: the bare `list-remove` resolves to nothing in the shipped Adwaita theme.
 pub const TAKE_REMOVE_ICON: &str = "list-remove-symbolic";
 
 pub const BACK_SECONDS: f64 = 3.0;
 
-/// §1 (`audition from 3 s ahead where those seconds are its own`): the row's ▶ reach, the same as ‹‹.
 pub const AUDITION_LEAD_SECONDS: f64 = 3.0;
 
 pub const TAKE_LABEL_MIN_PX: f64 = 34.0;
 
-/// P.eng.takeMinSeconds: the shortest hand-picked take; shorter is a breath, not a voice to clone.
+/// P.eng.takeMinSeconds: shorter is a breath, not a voice to clone.
 pub const TAKE_MIN_SECONDS: f64 = 0.4;
 
-/// §1 (`pitch −6..+6 semitones`): the slider's ends.
 pub const PITCH_MIN_SEMITONES: f64 = -6.0;
 
 pub const PITCH_MAX_SEMITONES: f64 = 6.0;
 
 pub const PITCH_STEP: f64 = 0.5;
 
-/// §1 (`applied 400 ms after the last move`), spec/10-parameters.md:133 `typing debounce 400 ms`: a shift re-cuts the reference with rubberband.
 pub const PITCH_APPLY_MS: u64 = 400;
 
 /// Clamped rather than refused: a stored value outside the limits still means "shift it that way".
@@ -39,27 +32,22 @@ pub fn clamp_pitch(semitones: f64) -> f64 {
     semitones.clamp(PITCH_MIN_SEMITONES, PITCH_MAX_SEMITONES)
 }
 
-/// §1: the number beside the slider, one decimal (`0.0`, `1.5`, `-6.0`; spec/img/07-narrate.png badge 13), clamped as [`clamp_pitch`].
 pub fn pitch_readout(semitones: f64) -> String {
     format!("{:.1}", clamp_pitch(semitones))
 }
 
-/// spec/10-parameters.md:133 `Narrate take band: ruler 12 …`.
 pub const BAND_RULER_PX: f64 = 12.0;
 
-/// spec/10-parameters.md:133 `… lane 56 …`.
 pub const BAND_LANE_PX: f64 = 56.0;
 
-/// spec/10-parameters.md:133 `… max 200 px/s`; shallower than the Cut page's 240 (this band is one recording's few minutes).
 pub const BAND_MAX_PPS: f64 = 200.0;
 
-/// spec/10-parameters.md:133 `… click slop 3 px`: under this a press-release is a click on the red bar.
+/// Under this a press-release is a click on the red bar.
 pub const CLICK_SLOP_PX: f64 = 3.0;
 
-/// F4.5's tick. §4's engineering tick is ONE rate for the app: this is `preview::TICK_MS`, and `narrate.tickMs` catalogues the same number.
 pub const TICK_MS: u64 = crate::preview::TICK_MS;
 
-/// §1's slider (`Drag to seek …`, inventory §A.4 `debounced 120 ms`): one seek per gesture, as every seek reloads the cut's file.
+/// One seek per gesture, as every seek reloads the cut's file.
 pub const SEEK_DEBOUNCE_MS: u64 = 120;
 
 pub fn take_label(seconds: f64) -> String {
@@ -72,8 +60,7 @@ pub enum TakePress {
     Select { from: f64, to: f64 },
 }
 
-/// A press that travelled less than [`CLICK_SLOP_PX`] is a click. Left to right whichever way the pointer went. `start` is the
-/// view's OFFSET in px ([`crate::narrate_band::x_to_second`]), not seconds.
+/// Left to right whichever way the pointer went; `start` is the view's offset in px, not seconds.
 pub fn take_press(pressed_x: f64, released_x: f64, start: f64) -> TakePress {
     let travel = (released_x - pressed_x).abs();
     if travel <= CLICK_SLOP_PX {
@@ -94,7 +81,6 @@ pub fn can_make_take(selection: (f64, f64)) -> bool {
     selection.1 - selection.0 >= TAKE_MIN_SECONDS
 }
 
-/// §1 / inventory §A.7 (`that is N s — a take has to be at least 0.4 s`).
 pub fn take_too_short(seconds: f64) -> String {
     format!(
         "that is {seconds:.1} s \u{2014} a take has to be at least {:.1} s",
@@ -102,7 +88,7 @@ pub fn take_too_short(seconds: f64) -> String {
     )
 }
 
-/// The band's clean-up (inventory §A.7): sorted, takes under [`TAKE_MIN_SECONDS`] dropped, touching or overlapping takes merged.
+/// Sorted, takes under [`TAKE_MIN_SECONDS`] dropped, touching or overlapping takes merged.
 fn clean(mut takes: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     takes.retain(|(from, to)| to - from >= TAKE_MIN_SECONDS);
     takes.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -116,7 +102,6 @@ fn clean(mut takes: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     merged
 }
 
-/// `＋`: these seconds join the takes, kept only if they reach [`TAKE_MIN_SECONDS`] (the floor [`can_make_take`] enforces).
 pub fn add_takes(existing: &[(f64, f64)], span: (f64, f64)) -> Vec<(f64, f64)> {
     let mut takes = existing.to_vec();
     if can_make_take(span) {
@@ -125,7 +110,6 @@ pub fn add_takes(existing: &[(f64, f64)], span: (f64, f64)) -> Vec<(f64, f64)> {
     clean(takes)
 }
 
-/// `－`: these seconds come out of the takes, splitting one when they fall inside it.
 pub fn remove_takes(existing: &[(f64, f64)], span: (f64, f64)) -> Vec<(f64, f64)> {
     let mut out: Vec<(f64, f64)> = Vec::with_capacity(existing.len() * 2);
     for (from, to) in existing {
@@ -143,7 +127,6 @@ pub fn remove_takes(existing: &[(f64, f64)], span: (f64, f64)) -> Vec<(f64, f64)
     clean(out)
 }
 
-/// §1 (`With no takes the seconds are chosen for you.`): a promise, not a warning, as F4.6's automatic pick is usually good.
 pub fn band_status(takes: &[(f64, f64)]) -> &'static str {
     if takes.is_empty() {
         "With no takes the seconds are chosen for you."
@@ -152,7 +135,6 @@ pub fn band_status(takes: &[(f64, f64)]) -> &'static str {
     }
 }
 
-/// §1 (`unlabelled dropdown`): the first row's id; `captions` short-circuits everything that speaks.
 pub const CAPTIONS: &str = "captions";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -161,8 +143,7 @@ pub struct VoiceOption {
     pub label: String,
 }
 
-/// §1: the rows in order: `No audio — captions only`, `Narrator 1..4` (slot 1 always, 2..4 when Prepare tagged one), then
-/// every .wav in the voices folder (`files`). The dropdown is unlabelled; `Add file…` sits to its right.
+/// §1: `No audio — captions only`, Narrator 1 always and 2..4 when Prepare tagged one, then the voices folder's wavs.
 pub fn voice_options(narrators: usize, files: &[&str]) -> Vec<VoiceOption> {
     let mut options = vec![VoiceOption {
         id: CAPTIONS.to_string(),
@@ -170,7 +151,7 @@ pub fn voice_options(narrators: usize, files: &[&str]) -> Vec<VoiceOption> {
     }];
     for slot in 1..=narrators {
         options.push(VoiceOption {
-            // Slot 1 is spelled `own` (inventory §voice ids, frozen): the id every take of the project's own voice is keyed without.
+            // Slot 1 is `own` (frozen): the id every take of the project's own voice is keyed without.
             id: if slot == 1 {
                 crate::narrate_data::OWN_VOICE.to_string()
             } else {
@@ -186,7 +167,6 @@ pub fn voice_options(narrators: usize, files: &[&str]) -> Vec<VoiceOption> {
     options
 }
 
-/// §1 / inventory §A.6, the dropdown's tooltip verbatim.
 pub fn sample_tip() -> String {
     "Who speaks the narration. Every line is spoken by cloning the selected recording; switching voices keeps \
      what you already synthesized"
@@ -197,13 +177,11 @@ pub fn no_lines_note() -> &'static str {
     "no narration lines yet \u{2014} \u{ff0b} puts one at the playhead"
 }
 
-/// §1 (`Shift the reference recording before it is cloned — a different speaker, not the same one transposed`).
 pub fn pitch_tip() -> String {
     "Shift the reference recording before it is cloned \u{2014} a different speaker, not the same one transposed"
         .to_string()
 }
 
-/// §1 (`Add file…`): copies, so the voice keeps working when the recording is untagged or moved.
 pub fn add_file_tip() -> String {
     "Copy one recording into the voices folder and use it".to_string()
 }
@@ -212,7 +190,6 @@ pub const DEFAULT_SAMPLE: &str =
     "This is the voice the narration will be spoken in. It should stay clear and \
                                   easy to follow for a couple of minutes.";
 
-/// §1 (`clock "session · cut/length"`): the line on the recording, then in the finished video; tenths are [`preview::clock`]'s on the Cut page.
 pub fn clock_line(session: f64, cut_at: f64, length: f64) -> String {
     format!(
         "{} \u{b7} {}/{}",
@@ -222,7 +199,7 @@ pub fn clock_line(session: f64, cut_at: f64, length: f64) -> String {
     )
 }
 
-/// The box as the page writes it back (§1: `write-only: the time field owns the number`); `@N` is dropped though [`parse_box`] reads it.
+/// §1: write-only, the time field owns the number, so `@N` is dropped though [`parse_box`] reads it.
 pub fn write_box(entry: &Entry) -> String {
     let tag = if !entry.pos.is_empty() {
         entry.pos.clone()
@@ -238,8 +215,8 @@ pub fn write_box(entry: &Entry) -> String {
     format!("[{tag}] {}", entry.text)
 }
 
-/// §1 (`[excited @65] Weee` moves the line, clamped out of the clip's last second), §5's `at never in the last second`. Returns the placement
-/// **inside the clip** and whether the tag's second could not be kept (reported, not hushed); `at` is the current placement, kept on a refused move.
+/// §1/§5: an `@N` tag moves the line, never into the clip's last second. Answers the placement inside the clip and
+/// whether the tag's second could not be kept; `at` is kept on a refused move.
 pub fn tag_moves_line(clip_s: f64, clip_e: f64, requested: f64, at: f64) -> (f64, bool) {
     let last = (clip_e - 1.0).max(clip_s);
     if !(clip_s..=last).contains(&requested) {
@@ -248,8 +225,6 @@ pub fn tag_moves_line(clip_s: f64, clip_e: f64, requested: f64, at: f64) -> (f64
     (requested - clip_s, false)
 }
 
-/// §1 (`Tooltip explains the tag, judge vs weighted mixes, the eight base emotions`). P.policy.narrationEmotionTag has no §10 row;
-/// spec/prompts/system.md:72 spells it, and the order is that line's.
 pub fn row_tooltip() -> String {
     format!(
         "[emotion] words \u{2014} the emotion is sent to the voice as the delivery and never spoken; the field on \
@@ -280,9 +255,7 @@ pub enum RowStatus {
     Known(f64),
 }
 
-/// §1: which of the four. `speech` is how long the line speaks: its take's own length when `wav_exists` (asked by the
-/// caller), else the page's estimate (§F4.3), and the end is the line's start plus that. A caption never has a take, so it
-/// answers first. First rewrite: the end was the line's own start, "00:03.5 – 00:03.5 (~)", take or no take.
+/// §1: `speech` is the take's own length when `wav_exists`, else the page's estimate (§F4.3); a caption answers first.
 pub fn status(entry: &Entry, wav_exists: bool, speech: f64) -> RowStatus {
     let end = entry.s + entry.at + speech.max(0.0);
     if entry.text.is_empty() {
@@ -298,7 +271,6 @@ pub fn status(entry: &Entry, wav_exists: bool, speech: f64) -> RowStatus {
     }
 }
 
-/// §1's four spellings. The dash is U+2013; tenths come from [`preview::clock`].
 pub fn status_line(status: RowStatus) -> String {
     match status {
         RowStatus::Silent => "(no line \u{2014} this clip plays on its own audio)".to_string(),
@@ -352,16 +324,14 @@ pub fn fit_warning(fit: Fit) -> Option<String> {
     }
 }
 
-/// §1 (`warnings … and the row marked red`): `Fits` is the only state that keeps the row's normal colour.
 pub fn row_is_red(fit: Fit) -> bool {
     fit_warning(fit).is_some()
 }
 
-/// §F4.3 (`default 15 chars/s, clamped 8..28`): the band a speech estimate may be taken at, so a wild measurement cannot make a line look free or endless.
+/// §F4.3: an estimate's rate is clamped so a wild measurement cannot make a line look free or endless.
 pub const CHAR_RATE_MIN: f64 = 8.0;
 pub const CHAR_RATE_MAX: f64 = 28.0;
 
-/// A rate clamped into [`CHAR_RATE_MIN`]..=[`CHAR_RATE_MAX`]; non-positive and non-finite rates fall back to the default.
 pub fn char_rate_clamped(rate: f64) -> f64 {
     if !rate.is_finite() || rate <= 0.0 {
         return SPEECH_CHARS_PER_SECOND;
@@ -369,8 +339,7 @@ pub fn char_rate_clamped(rate: f64) -> f64 {
     rate.clamp(CHAR_RATE_MIN, CHAR_RATE_MAX)
 }
 
-/// §F4.3: the rate a take MEASURED at (characters over its wav's seconds), through [`char_rate_clamped`]. `None` with nothing
-/// to measure: no take, a caption, an empty line, or a zero-audio wav.
+/// §F4.3: characters over the take's seconds, clamped; `None` with nothing to measure (no take, caption, no audio).
 pub fn measured_char_rate(chars: usize, wav_seconds: f64) -> Option<f64> {
     if chars == 0 || !wav_seconds.is_finite() || wav_seconds <= 0.0 {
         return None;
@@ -378,17 +347,13 @@ pub fn measured_char_rate(chars: usize, wav_seconds: f64) -> Option<f64> {
     Some(char_rate_clamped(chars as f64 / wav_seconds))
 }
 
-/// §F4.3's page-only half: on the Narrate page a line with no take is estimated as characters over the rate, so the row can warn.
-/// In the RENDER the same line has length 0.0 ([`crate::produce_render::fit`]'s input), which this does not touch.
+/// §F4.3, page only: a line with no take is estimated so the row can warn; the render gives it length 0.0.
 pub fn page_speech_seconds(chars: usize, rate: f64) -> f64 {
     chars as f64 / char_rate_clamped(rate)
 }
 
-/// F4.3 S1–S4 for the ROW: run the SAME ladder the render runs ([`crate::produce_render::fit`]), so a row cannot promise a remedy
-/// the render would not apply. `clip_len` is the render's `room`; `lines` are that ONE clip's `(entry index, clip-relative at, speech)`.
-/// The rung that fired is read out of the ladder's log strings: no log and slack → [`Fit::Fits`]; no log but the whole tail is
-/// needed → [`Fit::Tight`]; the slide logged → [`Fit::Overruns`] with `sped_up: false`; the tempo rung logged → `sped_up: true`.
-/// `past` is what the ladder could NOT remove at the clip's end, floored at 0.0.
+/// F4.3 for the row: the same ladder the render runs ([`crate::produce_render::fit`]), so a row cannot promise a
+/// remedy the render would not apply; the rung that fired is read off the ladder's log.
 pub fn mirror_fit(clip_len: f64, lines: &[(usize, f64, f64)]) -> Fit {
     if lines.is_empty() {
         return Fit::Fits;
@@ -406,13 +371,12 @@ pub fn mirror_fit(clip_len: f64, lines: &[(usize, f64, f64)]) -> Fit {
     }
     drop(placed);
     let speech: f64 = lines.iter().map(|(_, _, speak)| speak).sum();
-    // The PACKED run, as the render measures its need off packed starts; `at + speech` would disagree about where the last word finishes.
+    // Packed starts, as the render measures; `at + speech` would disagree about where the last word finishes.
     let packed = crate::produce_render::packed(lines);
     let end = crate::produce_render::run_end(&packed);
     let slack = clip_len - (end + SPEECH_TAIL_SECONDS);
     if slack < 0.0 {
-        // Two reasons a run lands tight, worded differently in §1: the CLIP ends before the last breath is spent, or a later line was
-        // pushed off its placement by the line in front (packed start past `at`).
+        // Tight for one of two reasons §1 words differently: the clip ends first, or a line was pushed off its place.
         let pushed = packed
             .iter()
             .zip(lines.iter())
@@ -426,13 +390,8 @@ pub fn mirror_fit(clip_len: f64, lines: &[(usize, f64, f64)]) -> Fit {
     Fit::Fits
 }
 
-/// What is left over the clip's end after the ladder's last rung (speed to [`crate::produce_render::MAX_TEMPO`], slide to the
-/// lead), re-derived from `fit`'s placements so it cannot drift from what the render did.
-/// F4.3 through the speeds (§07 §1 fit warning, F4.2's refusal): the clip `seg` split where its speed effects
-/// change the rate, as the render splits it ([`crate::cut_speed_split::sped_segs`]), each piece's lines fitted into
-/// that piece's on-screen seconds at its rate. `lines` are `(entry index, clip-relative at in footage seconds,
-/// speech)`. The worst answer stands: an overrun anywhere, else the first tight piece. First rewrite: the clip's
-/// footage length at 1×, so a sped-up clip's warning said a line fitted that the render then squeezed.
+/// F4.3 through the speeds: `seg` split where its speed effects change the rate, as the render splits it, each
+/// piece's lines fitted at its rate. The worst answer stands: an overrun anywhere, else the first tight piece.
 pub fn fit_through_speeds(
     seg: &crate::cut::Seg,
     fx: &[crate::cut::Fx],
@@ -499,11 +458,8 @@ pub enum Audition {
     Speak { from: f64 },
 }
 
-/// §1 (`▶ speak this line — audition from 3 s ahead where those seconds are its own …`): the lead-in is "its own" only when the
-/// line above has finished by then, so `prev_speaks_at` sets the floor.
-/// §1: the earliest second a row's ▶ may start its lead-in from: the clip's own start, or the line before it in the
-/// same clip if that speaks later, so the preview never begins in another clip or over another line (first rewrite:
-/// the floor was 0, so a line near its clip's start was led in from the clip before and could be heard twice).
+/// §1: where a row's ▶ may start its lead-in: the clip's own start, or the line before it in the same clip if that
+/// speaks later, so the preview never begins in another clip or over another line.
 pub fn audition_floor(entries: &[crate::narration::Entry], entry: &crate::narration::Entry) -> f64 {
     entries
         .iter()
@@ -558,7 +514,7 @@ pub fn audition(
     )
 }
 
-/// §1's other half of the wordless and caption cases: with no recording covering the clip there is no game sound either, so the sentence extends (inventory C.4).
+/// With no recording covering the clip there is no game sound either, so the sentence extends (inventory C.4).
 pub fn audition_without_recording(case: Audition, line_no: usize) -> (Audition, Option<String>) {
     match case {
         Audition::OwnAudio { .. } => (
@@ -582,13 +538,11 @@ pub fn spoken_alone(entry_no: usize) -> String {
     format!("entry {entry_no} \u{2014} no recording covers this clip, so the line plays on its own")
 }
 
-/// §1 / inventory C.5 (`within 1 s of an existing line → jump to it`).
 pub const ADD_NEAR_SECONDS: f64 = 1.0;
 
-/// §C.2 (`chars / measured rate (default 15 chars/s…)`): how long a line runs with no take, used for "speaking until mm:ss".
 pub const SPEECH_CHARS_PER_SECOND: f64 = 15.0;
 
-/// §C.2's `tail` (P.eng.narrationTailSeconds): the silence after the last word, so "speaking until mm:ss" names the end, not the last consonant.
+/// §C.2: the silence after the last word, so "speaking until mm:ss" names the end, not the last consonant.
 pub const SPEECH_TAIL_SECONDS: f64 = 0.2;
 
 fn same_clip(clip: &Seg, entry: &Entry) -> bool {
@@ -599,7 +553,6 @@ fn clip_at(clips: &[Seg], at: f64) -> Option<&Seg> {
     clips.iter().find(|seg| seg.s <= at && at < seg.e)
 }
 
-/// How long a line runs with nothing to measure: §C.2's 15 chars/s plus the tail. `0.0` for a caption or a deliberate silence.
 fn estimated_speech(entry: &Entry) -> f64 {
     if entry.text.is_empty() || !entry.pos.is_empty() {
         return 0.0;
@@ -611,7 +564,6 @@ fn speech_end(entry: &Entry) -> f64 {
     entry.s + entry.at + estimated_speech(entry)
 }
 
-/// The spoken (not captioned, not silent) line **on the clip the playhead stands on** whose window holds that second; the record stores the bounds it was written against.
 fn speaking_at<'a>(clip: &Seg, entries: &'a [Entry], at: f64) -> Option<&'a Entry> {
     entries.iter().find(|entry| {
         same_clip(clip, entry)
@@ -622,7 +574,7 @@ fn speaking_at<'a>(clip: &Seg, entries: &'a [Entry], at: f64) -> Option<&'a Entr
     })
 }
 
-/// Until when this line holds the clip's seconds: its own spoken length, cut short by the next line's start (windows never overlap, §5).
+/// Its own spoken length, cut short by the next line's start (windows never overlap, §5).
 fn line_end(entries: &[Entry], entry: &Entry) -> f64 {
     let started = entry.s + entry.at;
     let mut end = speech_end(entry);
@@ -638,7 +590,7 @@ fn line_end(entries: &[Entry], entry: &Entry) -> f64 {
     end
 }
 
-/// §1's transport ＋: refused when there is nothing to narrate, a line is already here, or one is still speaking (F4.7's order). `Ok` is the new line's second.
+/// §1's transport ＋: refused with nothing to narrate, a line already here, or one still speaking (F4.7's order).
 pub fn add_at_playhead(at: f64, segs: &[Seg], entries: &[Entry]) -> Result<f64, String> {
     let Some(clip) = clip_at(segs, at) else {
         return Err(
@@ -652,8 +604,7 @@ pub fn add_at_playhead(at: f64, segs: &[Seg], entries: &[Entry]) -> Result<f64, 
             preview::clock(Some(start))
         ));
     }
-    // §1's `a line is speaking here until mm:ss — add after it`: F4.7 asks this of every line on the clip, not only the last. Until
-    // when is the next line's second or this line's estimate (§C.2), whichever is first; the refusal names the second to add after.
+    // F4.7 asks this of every line on the clip, not only the last; the refusal names the second to add after.
     let speaking = speaking_at(clip, entries, at);
     if let Some(speaking) = speaking {
         return Err(format!(
@@ -661,12 +612,9 @@ pub fn add_at_playhead(at: f64, segs: &[Seg], entries: &[Entry]) -> Result<f64, 
             preview::clock(Some(line_end(entries, speaking)))
         ));
     }
-    // §F4.7's free add is "a line HERE": the playhead second, never in the clip's last second (the bound §F4.7 states for a move).
     Ok(at.clamp(clip.s, (clip.e - 1.0).max(clip.s)))
 }
 
-/// The start of the line beginning within [`ADD_NEAR_SECONDS`] of `at` (§F4.7's node J: "within 1 s of a line → jump to it").
-/// One function, so the refusal's sentence and the jump agree on which line was meant.
 pub fn near_line_start(at: f64, entries: &[Entry]) -> Option<f64> {
     entries
         .iter()
@@ -678,7 +626,6 @@ pub fn near_line_start(at: f64, entries: &[Entry]) -> Option<f64> {
         .map(|(_, entry)| entry.s + entry.at)
 }
 
-/// §1's 🗑 (`remove this line — the video plays its own audio here instead`): the longer sentence is owed only when this was the clip's last line.
 pub fn remove_line(clip_has_other_line: bool, clip_s: f64) -> String {
     if clip_has_other_line {
         return "line removed".to_string();
@@ -697,7 +644,6 @@ pub fn time_field(shown: f64) -> String {
     preview::clock(Some(shown))
 }
 
-/// §1 (`a time in a gap is refused and written back`): names the typed second, the clip's bounds and where the line stayed.
 pub fn time_refused(requested: f64, clip_s: f64, clip_e: f64, at: f64) -> String {
     format!(
         "{} is outside the cut \u{2014} this line stays in its clip ({}\u{2013}{}), at {}",
@@ -708,8 +654,7 @@ pub fn time_refused(requested: f64, clip_s: f64, clip_e: f64, at: f64) -> String
     )
 }
 
-/// §1 (`Inputs: "N clip(s) · mm:ss[ · ⚠ N clip(s) unwritten, N line(s) off the cut][ · no timeline]"`). Counts are
-/// [`crate::shell::refit`]'s: unwritten = no entry and not deliberately silent; off the cut = on video the cut no longer has.
+/// §1 Inputs row; unwritten = no entry and not deliberately silent, off the cut = on video the cut no longer has.
 pub fn inputs_readout(
     clips: usize,
     length: f64,
@@ -733,13 +678,12 @@ pub fn inputs_readout(
     line
 }
 
-/// §1 (`Outputs: "narrate/ — narration.json, the voice reference and the synthesis cache"`): the page's Outputs READOUT wording.
 pub fn outputs_readout() -> &'static str {
     "narrate/ \u{2014} narration.json, the voice reference and the synthesis cache"
 }
 
-/// §1 **8** ▶ (prototype `takeQueue`): the takes from the red bar `at` on, the one the bar stands inside trimmed to begin there; with
-/// none after it, the recording from the bar to its end (`false`: not takes). Nothing when the bar is at or past the end.
+/// §1 **8** ▶: the takes from `at` on, the one it stands inside trimmed to begin there; with none after it, the
+/// recording from `at` to its end (`false`: not takes). Nothing when `at` is at or past the end.
 pub fn take_queue(takes: &[(f64, f64)], at: f64, duration: f64) -> (Vec<(f64, f64)>, bool) {
     let queued: Vec<(f64, f64)> = takes
         .iter()

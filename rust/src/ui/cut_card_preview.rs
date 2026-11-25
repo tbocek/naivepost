@@ -5,15 +5,12 @@ use crate::cut_insert::{self, Kind};
 use crate::subprocess;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 
-/// The tool this pass asks for by name. The same name `rust/src/ui/settings.rs`'s ffmpeg row tests, and
-/// resolved off `PATH` like every other tool the app runs, so a machine with ffmpeg elsewhere still works.
+/// Resolved off `PATH` like every other tool the app runs.
 pub const FFMPEG: &str = "ffmpeg";
 
-/// §I's `insFilmMax` in action: the frame folder one card gets. Named off the card itself, parameters
-/// included, because `tier.svg?S=Dust II` and `tier.svg?S=Dust III` are two boards and must not share frames.
+/// §I `insFilmMax`: the frame folder one card gets.
 pub fn frame_dir(root: &Path, card_path: &str) -> PathBuf {
-    // The WHOLE path including its `?holes`, flattened: `tier.svg?S=Dust II` and `tier.svg?S=Dust III` are two
-    // boards with one file name, and sharing a folder between them would show one board's frames for the other.
+    // The WHOLE path including its `?holes`: `tier.svg?S=Dust II` and `…Dust III` are two boards, one file name.
     let stamp: String = card_path
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
@@ -21,11 +18,9 @@ pub fn frame_dir(root: &Path, card_path: &str) -> PathBuf {
     root.join("cache").join("preview-cards").join(stamp)
 }
 
-/// The tool that can say how long a file runs, named the way Settings names it (§5's ffmpeg row resolves
-/// `ffprobe` beside the ffmpeg box, and an empty box means the plain name off PATH).
+/// An empty Settings box means this plain name off PATH (§5's ffmpeg row).
 pub const FFPROBE: &str = "ffprobe";
 
-/// Ask the real ffprobe for a file's own seconds — S3's "the file's own length (video/audio duration…)".
 pub fn probe_seconds(ffprobe: &str, path: &str) -> Option<f64> {
     let out = subprocess::run(
         ffprobe,
@@ -44,14 +39,12 @@ pub fn probe_seconds(ffprobe: &str, path: &str) -> Option<f64> {
     out.trim().parse::<f64>().ok().filter(|s| *s > 0.0)
 }
 
-/// How ffmpeg is asked for ONE frame — a still has no clock, so a rate would be a lie about what is there.
-/// One door, in `cut_insert::ffmpeg_frames_argv`, with `fps: None`.
+/// A still has no clock, so no rate (`cut_insert::ffmpeg_frames_argv` with `fps: None`).
 pub fn ffmpeg_one_frame(ffmpeg: &str, path: &str, out: &str) -> Vec<String> {
     cut_insert::ffmpeg_frames_argv(ffmpeg, path, None, PREVIEW_WIDTH, out)
 }
 
-/// The frames already on disk for this card, oldest first. Their names are ffmpeg's own sequence numbers
-/// ([`FRAME_PATTERN`]), so the folder sorts in time order and a re-open costs no ffmpeg run.
+/// Oldest first: ffmpeg's sequence numbers sort in time order, so a re-open costs no ffmpeg run.
 pub fn rendered_frames(dir: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|entries| {
@@ -70,15 +63,12 @@ pub fn rendered_frames(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// ffmpeg's own numbering, padded to nine digits so a lexical sort is a time sort. The SECOND each frame
-/// stands at comes from its index and the rate ([`frame_second`]). The name goes through ffmpeg's explicit
-/// `-f image2 -c:v png` pair (see `cut_insert::ffmpeg_frames_argv`), so it carries no magic extension.
+/// Padded to nine digits so a lexical sort is a time sort; `-f image2 -c:v png` means no extension is needed.
 pub const FRAME_PATTERN: &str = "frame%09d.img";
 
-/// The cap every preview frame is decoded inside — §I's `insPreviewW`, catalogued in `cut_insert`.
+/// §I `insPreviewW`.
 pub const PREVIEW_WIDTH: u32 = cut_insert::PREVIEW_WIDTH;
 
-/// The second a rendered frame stands at: its place in the ladder at the rate it was rendered at.
 pub fn frame_second(path: &Path, fps: f64) -> Option<f64> {
     let digits: String = path
         .file_name()?
@@ -90,7 +80,6 @@ pub fn frame_second(path: &Path, fps: f64) -> Option<f64> {
     (fps > 0.0).then(|| index as f64 / fps)
 }
 
-/// The card's frames, rendered for real if they are not there yet.
 pub fn render_card(
     ffmpeg: &str,
     card_path: &str,
@@ -107,11 +96,9 @@ pub fn render_card(
     if std::fs::create_dir_all(dir).is_err() {
         return Err(format!("cannot make the preview folder {}", dir.display()));
     }
-    // ffmpeg writes an image sequence; the pattern needs an image extension for it to choose the muxer.
     let pattern = dir.join(FRAME_PATTERN);
     match cut_insert::preview_fps(kind, animated) {
         Some(fps) => {
-            // How many frames were asked for is what the ladder says; ffmpeg's own numbering does the rest.
             let wanted = cut_insert::frame_times(length, fps)
                 .into_iter()
                 .take(cut_insert::TEXTURE_CAP)
@@ -128,7 +115,7 @@ pub fn render_card(
             keep_first(&rendered_frames(dir), wanted, card_path)
         }
         None => {
-            // One frame for a still, and the ladder is that one frame standing at 0 s.
+            // A still: one frame at 0 s.
             let args = ffmpeg_one_frame(ffmpeg, card_path, &pattern.to_string_lossy());
             let args: Vec<&str> = args.iter().map(String::as_str).skip(1).collect();
             subprocess::run(ffmpeg, &args, log).map_err(|err| fold_hint(card_path, err))?;
@@ -137,8 +124,7 @@ pub fn render_card(
     }
 }
 
-/// Keep only what ffmpeg really wrote: a pass that wrote fewer frames than the ladder promised shows fewer
-/// rather than pointing at a file that is not there, and a pass that wrote none is the refusal below.
+/// Keep only what ffmpeg really wrote; none at all is the refusal.
 fn keep_first(on_disk: &[PathBuf], wanted: usize, card_path: &str) -> Result<Vec<PathBuf>, String> {
     let frames: Vec<PathBuf> = on_disk.iter().take(wanted).cloned().collect();
     if frames.is_empty() {
@@ -149,14 +135,12 @@ fn keep_first(on_disk: &[PathBuf], wanted: usize, card_path: &str) -> Result<Vec
     Ok(frames)
 }
 
-/// A card's own refusal carries its name: "failure is specific and local" — the panel says WHICH card the
-/// strip is missing, not only that a tool failed.
+/// "Failure is specific and local": the refusal names WHICH card.
 fn fold_hint(card_path: &str, err: String) -> String {
     format!("{}: {err}", cut_insert::base_name(card_path))
 }
 
-/// The card under the line, if the line is on one. A SPLICED card has no span of its own (`s == e`) so it is
-/// asked for as `s .. s + dur`; an overwriting one owns its span outright.
+/// A SPLICED card (`s == e`) is asked for as `s .. s + dur`; an overwriting one owns its span.
 pub fn card_under(cut_: &Cut, t: f64) -> Option<&Seg> {
     cut_.segs.iter().find(|seg| {
         !seg.ins.is_empty()
@@ -168,7 +152,6 @@ pub fn card_under(cut_: &Cut, t: f64) -> Option<&Seg> {
     })
 }
 
-/// Name the folder a snapshot renders card frames into. Only the snapshot bench calls it.
 pub fn set_card_snapshot_dir(dir: &std::path::Path) {
     CUT_PAGE.with(
         |CutPage {
@@ -178,9 +161,7 @@ pub fn set_card_snapshot_dir(dir: &std::path::Path) {
     );
 }
 
-/// Put a card's frames where the preview can use them: the project's own preview folder beside the session,
-/// which is where a card's frames belong (the project's work product, not the camera's). A window with no
-/// folder open writes beside the temp root instead, because a headless run has no project and must not fail.
+/// The project's preview folder beside the session; with no folder open, beside the temp root.
 pub fn frame_dir_for(card_path: &str) -> PathBuf {
     let root = crate::ui::line_root().or_else(|| {
         CUT_PAGE.with(
@@ -196,18 +177,15 @@ pub fn frame_dir_for(card_path: &str) -> PathBuf {
     }
 }
 
-/// The card's own frames, on the panel. Answers the sentence the page prints, or `None` when the line is on
-/// footage — the caller then shows the session's own frame as it always has.
+/// `None` when the line is on footage, so the caller shows the session's own frame.
 pub fn show_card_frame(cut_: &Cut, t: f64) -> Option<CardFrame> {
-    // A spliced card costs no session time, so the picture stands still while the wall clock runs: worth
-    // saying because everywhere else on this page the picture moves when the clock does. `held` is that fact.
+    // A spliced card costs no session time, so the picture stands while the wall clock runs: `held`.
     let card = card_under(cut_, t)?;
     let dir = frame_dir_for(&card.ins);
     let kind = cut_insert::kind(&card.ins);
     let animated = svg_is_animated(Path::new(card.ins.split(['?']).next().unwrap_or_default()));
     let length = card.dur.max(card.e - card.s);
-    // Rendered on a worker (§03-shell §1): ffmpeg takes seconds on a new card, and a line move never waits.
-    // Until the frames land the panel keeps what is up (an empty path says so to `cut_picture::refresh`).
+    // On a worker (§03-shell §1): a line move never waits on ffmpeg; until frames land the panel keeps what is up.
     let ins = card.ins.clone();
     let render_dir = dir.clone();
     let rendered = match crate::ui::cut_picture_cache::card_frames(&dir, move || {
@@ -236,9 +214,7 @@ pub fn show_card_frame(cut_: &Cut, t: f64) -> Option<CardFrame> {
     } else {
         t - card.s
     };
-    // The nearest of the LADDER this render was asked for, then that ladder's file — never a guess at a frame
-    // ffmpeg did not write: the ladder is trimmed to what really landed on disk, and `nearest_rendered` picks
-    // from those seconds alone.
+    // The nearest of the ladder really on disk — never a frame ffmpeg did not write.
     let seconds: Vec<f64> = rendered
         .iter()
         .filter_map(|path| frame_second(path, rate))
@@ -248,23 +224,19 @@ pub fn show_card_frame(cut_: &Cut, t: f64) -> Option<CardFrame> {
         .iter()
         .find(|path| frame_second(path, rate) == Some(want))
         .cloned()?;
-    // `cut_picture::refresh` puts it on the panel; a frame that will not decode leaves the footage up there.
     Some(CardFrame {
         path,
         held: card.is_insert(),
     })
 }
 
-/// What the card pass put on the panel: the frame it showed, and whether the footage is being held under it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CardFrame {
     pub path: PathBuf,
     pub held: bool,
 }
 
-/// F2.12 S7: the door the page calls. With the line on a card, its nearest rendered frame goes on the panel
-/// and the sentence about the held footage comes back to be printed; with the line on footage, `None`, and the
-/// caller shows the session's own frame as it always has.
+/// F2.12 S7: with the line on a card, its nearest frame and the held-footage sentence; `None` on footage.
 pub fn card_frame(cut_: &Cut, t: f64) -> Option<(PathBuf, Option<String>)> {
     let shown = show_card_frame(cut_, t)?;
     let card = card_under(cut_, t)?;
@@ -274,14 +246,10 @@ pub fn card_frame(cut_: &Cut, t: f64) -> Option<(PathBuf, Option<String>)> {
     ))
 }
 
-/// The card's own hearing answer for this second — does it bring a pipeline of its own, and is the
-/// footage held under it? `ui::window::apply_mix` asks exactly this, so the tick's sound answer comes from
-/// the same rule the panel's frame answer does.
+/// The card's hearing answer for this second; `ui::window::apply_mix` asks it, so sound and frame share a rule.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CardHearing {
-    /// The card brings sound of its own (see [`card_sound`]).
     pub own_sound: bool,
-    /// The footage's own pipeline is held while the card plays (see [`footage_held_while_card`]).
     pub footage_held: bool,
 }
 
@@ -293,22 +261,19 @@ pub fn card_hearing(cut_: &Cut, t: f64) -> Option<CardHearing> {
     })
 }
 
-/// Whether an SVG animates, read off the document: a `@keyframes` block or an `<animate>` tag. Same test
-/// `window.rs` uses for the form's length; kept here because the render asks it too, and a card drawn as a
-/// still gets one frame rather than a strip of identical ones.
+/// Whether an SVG animates: a `@keyframes` block or an `<animate>` tag. A still card renders one frame.
 pub fn svg_is_animated(file: &Path) -> bool {
     std::fs::read_to_string(file)
         .map(|doc| doc.contains("@keyframes") || doc.contains("<animate"))
         .unwrap_or(false)
 }
 
-/// F2.12 S7 (`card sound is its own pipeline`): does this card bring sound the app must answer for?
+/// F2.12 S7 (`card sound is its own pipeline`).
 pub fn card_sound(seg: &Seg) -> bool {
     !seg.mute && matches!(cut_insert::kind(&seg.ins), Kind::Video | Kind::Audio)
 }
 
-/// The footage's own sound while a card is up: muted for the seconds a spliced card holds the tape, left
-/// alone for an overwriting one, which replaced the picture and — with the tick off — nothing else.
+/// Muted while a spliced card holds the tape; left alone under an overwriting one.
 pub fn footage_held_while_card(seg: &Seg) -> bool {
     seg.is_insert()
 }
@@ -317,18 +282,14 @@ pub fn card_hold_advance(seg: Option<&Seg>, elapsed: f64, rate: f64) -> f64 {
     cut_insert::playhead_advance(seg.is_some_and(|s| s.is_insert()), elapsed, rate)
 }
 
-/// The card's whole S7 answer for one second of the preview: the frame that went on the panel, whether the
-/// footage is held under it, and how far the line may move for this tick. `cut_picture::refresh` takes the
-/// frame and the sentence through [`card_frame`]; this is the same door with the tick's advance asked too.
+/// The card's whole S7 answer for one second, with the tick's advance.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CardTick {
-    /// The frame that went on the panel.
     pub frame: PathBuf,
-    /// The status line's sentence: the card's name and the fact the footage is held (spliced only).
+    /// The card's name and the fact the footage is held (spliced only).
     pub status: Option<String>,
-    /// How far the line moves for `elapsed` at `rate` — zero while a spliced card plays.
+    /// Zero while a spliced card plays.
     pub advance: f64,
-    /// Whether the card brings sound of its own (see [`card_sound`]).
     pub own_sound: bool,
 }
 
@@ -339,8 +300,7 @@ pub fn card_tick(cut_: &Cut, t: f64, elapsed: f64, rate: f64) -> Option<CardTick
         status: footage_held_while_card(card).then(|| cut_insert::held_status(&card.ins)),
         advance: card_hold_advance(Some(card), elapsed, rate),
         own_sound: hearing.own_sound,
-        // The frame itself needs a window to be put ON, which is `card_frame`'s job; the tick asks this door
-        // for the arithmetic only, so an empty path means "the panel already has it".
+        // The tick asks only the arithmetic; an empty path means "the panel already has it".
         frame: PathBuf::new(),
     })
 }

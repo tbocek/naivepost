@@ -4,13 +4,11 @@ use adw::prelude::*;
 use gtk4 as gtk;
 use gtk4::glib;
 
-/// How often the bar looks at the walk.
 const LOOK: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// What the status line says once ⏸ has actually landed.
 pub const PARKED_STATUS: &str = "paused \u{2014} \u{25b6} carries on";
 
-/// Follow the run until `running` says it is over.
 pub fn follow(window: &adw::ApplicationWindow, running: impl Fn() -> bool + 'static) {
     let _ = crate::run_stages::take_progress();
     crate::run_stages::forget_shown();

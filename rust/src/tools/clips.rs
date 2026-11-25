@@ -9,7 +9,6 @@ pub const DEFAULT_ZOOM_BOX: (f64, f64) = (0.5, 0.5);
 
 pub const KINDS: [&str; 3] = ["zoom", "stop", "volume"];
 
-/// One clip in the batch: its length in its own seconds, plus what has been put on it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Clip {
     pub n: u32,
@@ -33,14 +32,12 @@ pub struct Caption {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Effect {
     pub kind: &'static str,
-    /// Offsets inside the clip, after clamping.
     pub span: (f64, f64),
     pub gain: f64,
     pub box_used: Option<(f64, f64)>,
     pub fade: f64,
 }
 
-/// A batch of clips, each with its own seconds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Clips {
     clips: Vec<Clip>,
@@ -64,9 +61,7 @@ impl Clips {
         }
     }
 
-    /// Mark the clips speech runs over, which a speed pass the User Context never asked for leaves at 1: speech at 2
-    /// is noise, and the speed prompt's own rule was not held to (11-news, 2026-11-21: five clips of a news segment,
-    /// every one of them speech, sped up 1.5 to 3).
+    /// Speech at 2 is noise: these clips stay at 1 unless the User Context asked for speed-ups.
     pub fn mark_spoken(&mut self, spoken: &[u32]) {
         for clip in &mut self.clips {
             clip.spoken = spoken.contains(&clip.n);
@@ -88,8 +83,7 @@ impl Clips {
             return crate::tools::error("the caption has no words in it");
         }
         let length = self.clips[at].length;
-        // Clamped into the clip: an offset past the end is the model counting from the session
-        // rather than from the clip, and the clip cannot show what it does not have.
+        // Clamped into the clip: an offset past the end is the model counting from the session.
         let placed = (start.clamp(0.0, length), end.clamp(0.0, length));
         if placed.1 - placed.0 < CAPTION_MIN_SECONDS {
             return crate::tools::error(&format!(
@@ -137,7 +131,6 @@ impl Clips {
             "clip": clip,
             "asked": rate,
             "applied": applied,
-            // On screen: the clip's own seconds divided by the rate.
             "on_screen": length / applied,
             "reason": (applied != rate).then(|| rate_reason(rate, applied, length)),
         }))
@@ -216,7 +209,6 @@ impl Clips {
         let frames: Vec<Frame> = (0..count)
             .map(|index| Frame {
                 clip: clip.n,
-                // The clip's own seconds, which is the space every other number here is in.
                 at: index as f64 * crate::prepare::MODEL_FRAME_STEP,
                 start: clip.start + index as f64 * crate::prepare::MODEL_FRAME_STEP,
             })
@@ -252,7 +244,6 @@ impl Clips {
 pub struct Frame {
     pub clip: u32,
     pub at: f64,
-    /// The same moment in session seconds, for whoever extracts the picture.
     pub start: f64,
 }
 

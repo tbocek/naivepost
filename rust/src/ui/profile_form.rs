@@ -1,8 +1,5 @@
-//! §03-shell F0.14 S3, S4, S7: the profile on Prepare's bench. The User Context row's heading carries "Profile",
-//! its dropdown ("(none)" and every profile on this machine) and View; a profile replaces the bench's text box
-//! with its form, one row per field in the template's order, each with the control its kind names. Every change
-//! stores the value in the project's `profile.values` and rebuilds `context` from the template, so everything
-//! that reads the User Context reads the filled-in text. The template's rules are [`crate::profile`]'s.
+//! §03-shell F0.14 S3, S4, S7: the profile on Prepare's bench. A profile replaces the User Context box with its
+//! form; every change stores the value in `profile.values` and rebuilds `context` from the template.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -15,15 +12,12 @@ use crate::profile::{self, Field, Kind, Template};
 use crate::project::{ProfileUse, Project};
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
-/// A text area is at least this share of the window's height (a third), and takes what the form leaves besides.
+/// A text area is at least this share of the window's height (a third).
 pub const TEXTAREA_SHARE: i32 = 3;
-/// Its floor, for a window that has not been laid out yet.
 const TEXTAREA_MIN_PX: i32 = 80;
 
-/// The dropdown's first row: no profile, the free-text User Context.
 pub const NONE: &str = "(none)";
 
-/// One bench's profile controls.
 struct Form {
     session: Rc<RefCell<Project>>,
     row: gtk::Box,
@@ -32,11 +26,8 @@ struct Form {
     editor: gtk::TextView,
     form: gtk::Box,
     form_view: gtk::Viewport,
-    /// The names behind the dropdown's rows after "(none)".
     names: RefCell<Vec<String>>,
-    /// Up while the page sets the dropdown itself, so that is not read as a choice.
     painting: Cell<bool>,
-    /// The bench shows the User Context row.
     on_context: Cell<bool>,
 }
 
@@ -44,7 +35,6 @@ thread_local! {
     static FORMS: RefCell<Vec<Rc<Form>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The template a profile name stands for on this machine, parsed. `Err` says why there is none.
 fn template_of(name: &str) -> Result<Template, String> {
     let paths =
         crate::settings::from_environment().ok_or("nowhere to keep profiles on this machine")?;
@@ -121,9 +111,8 @@ filled in. (none) is the free-text context.",
         } else {
             form.names.borrow().get(index - 1).cloned()
         };
-        // Compared with the project's own choice, not trusted as a hand: replacing the dropdown's model moves
-        // its row by itself, and that emission lands after `paint` lowered its flag, so a repaint would read it
-        // as a choice and repaint again, without end.
+        // Compared with the project's choice, not trusted as a hand: a model swap's emission lands after `paint`
+        // lowered its flag and would repaint without end.
         let current = form
             .session
             .borrow()
@@ -158,7 +147,6 @@ filled in. (none) is the free-text context.",
     });
 }
 
-/// The bench switched rows: the profile controls belong to the User Context row only.
 pub fn follow_row(editor: &gtk::TextView, on_context: bool) {
     FORMS.with(|forms| {
         for form in forms.borrow().iter().filter(|form| form.editor == *editor) {
@@ -168,8 +156,6 @@ pub fn follow_row(editor: &gtk::TextView, on_context: bool) {
     });
 }
 
-/// A profile was deleted in the Profiles window: every open project that used it drops the copy it
-/// carried, so the deletion stands on this machine. Its User Context and values stay.
 pub fn forget_template(name: &str) {
     let forms: Vec<Rc<Form>> = FORMS.with(|forms| forms.borrow().clone());
     for form in forms {
@@ -185,7 +171,6 @@ pub fn forget_template(name: &str) {
     }
 }
 
-/// Re-read every bench's profiles (a profile was saved or deleted in the Profiles window).
 pub fn refresh_all() {
     let forms: Vec<Rc<Form>> = FORMS.with(|forms| forms.borrow().clone());
     for form in forms {
@@ -194,8 +179,6 @@ pub fn refresh_all() {
 }
 
 fn choose(form: &Rc<Form>, name: Option<&str>) {
-    // Kept and shown after the project's borrow ends: the Produce page's refresh reads the project too.
-    // The produce rows, the profile's name and its values, as the pick left them.
     type Kept = (crate::project::Produce, String, Vec<(String, String)>);
     let mut to_keep: Option<Kept> = None;
     {
@@ -212,8 +195,6 @@ fn choose(form: &Rc<Form>, name: Option<&str>) {
                     Ok(template) => {
                         let values = profile::values_for(&template, &kept);
                         held.context = profile::fill(&template, &values);
-                        // S9: the profile's `## produce` rows set the project's encoder settings, through the
-                        // Produce page's own rules; rows it leaves out keep the project's value.
                         if !template.produce.is_empty() {
                             held.produce = crate::ui::produce_page::apply_rows(
                                 &held.produce,
@@ -229,7 +210,6 @@ fn choose(form: &Rc<Form>, name: Option<&str>) {
                 let produce_rows = template_of(name)
                     .map(|template| rows_signature(&template.produce))
                     .unwrap_or_default();
-                // The template rides along (§5b "Carried in the project"); `carry_template` below fills it.
                 let template = held
                     .profile
                     .as_ref()
@@ -252,10 +232,8 @@ fn choose(form: &Rc<Form>, name: Option<&str>) {
     paint(form);
 }
 
-/// §5b "Carried in the project": the project keeps the whole text of the profile it uses, so its folder can
-/// be copied to another machine. Where this machine has the profile, the project's copy follows it; where
-/// it has none and the project brought one, the profile is written here, and everything that reads a
-/// profile by name finds it.
+/// §5b "Carried in the project": the project's copy follows this machine's profile; where the machine has none,
+/// the project's copy is written here.
 fn carry_template(session: &Rc<RefCell<Project>>) {
     let Some(paths) = crate::settings::from_environment() else {
         return;
@@ -323,9 +301,7 @@ pub fn follow_profile_produce() {
     if let Some(used) = session.borrow_mut().profile.as_mut() {
         used.produce_rows = signature;
     }
-    // Only the rows the profile CHANGED since the project last followed it: a row it still says as it did leaves the
-    // project's own value, which the person may have set on the Produce page (first rewrite: every row was applied
-    // again on any profile save, so the project's own encoder edits were reset).
+    // Only the rows the profile changed since the project last followed it: the rest keep the project's own value.
     let changed = changed_rows(&seen, &template.produce);
     if changed.is_empty() {
         return;
@@ -334,7 +310,6 @@ pub fn follow_profile_produce() {
     keep_produce(&produce, &name, &changed);
 }
 
-/// The rows of `now` whose value is not what `seen` (a [`rows_signature`]) said: new rows and changed ones.
 pub fn changed_rows(seen: &str, now: &[(String, String)]) -> Vec<(String, String)> {
     let before: Vec<(&str, &str)> = seen
         .lines()
@@ -346,17 +321,13 @@ pub fn changed_rows(seen: &str, now: &[(String, String)]) -> Vec<(String, String
         .collect()
 }
 
-/// A profile's `## produce` rows as one comparable text, `Row: value` per line.
 fn rows_signature(rows: &[(String, String)]) -> String {
     rows.iter()
         .map(|(row, value)| format!("{row}: {value}\n"))
         .collect()
 }
 
-/// S9: the encoder settings a profile set, kept in the project file, shown on the Produce page, and said.
 fn keep_produce(produce: &crate::project::Produce, name: &str, rows: &[(String, String)]) {
-    // Through the page's one keeping door, so the window's session holds them too and no autosave writes the
-    // settings it opened with back over them.
     if let Err(why) = crate::ui::produce_page::keep_produce(produce) {
         crate::ui::window::log_line(&format!(
             "!!! the profile's encoder settings were not kept: {why}"
@@ -373,9 +344,7 @@ fn keep_produce(produce: &crate::project::Produce, name: &str, rows: &[(String, 
     ));
 }
 
-/// The dropdown, the form and which of form or text box the scroller holds, from the project.
 fn paint(form: &Rc<Form>) {
-    // First, so a profile the project brought is on this machine before the list of them is read.
     carry_template(&form.session);
     let names = crate::settings::from_environment()
         .as_ref()
@@ -384,7 +353,6 @@ fn paint(form: &Rc<Form>) {
     let used = form.session.borrow().profile.clone();
     let mut rows: Vec<String> = vec![NONE.to_string()];
     let mut behind = names.clone();
-    // S7: a profile this machine does not have still shows, by name, so the project's choice is visible.
     if let Some(used) = used.as_ref().filter(|used| !names.contains(&used.name)) {
         behind.push(used.name.clone());
     }
@@ -410,27 +378,22 @@ fn paint(form: &Rc<Form>) {
 }
 
 thread_local! {
-    /// The lock last said, so a repaint does not say it again.
     static LOCK_TOLD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
-/// F0.14 S7: why the context box is read-only, in the profile's own error.
 pub fn locked_line(why: &str) -> String {
     format!("{why} \u{2014} the User Context stays as stored, read-only; fix the profile in Profiles or pick another")
 }
 
-/// Which of the form and the text box the scroller shows, and whether the text box may be typed in.
 fn show(form: &Rc<Form>) {
     form.row.set_visible(form.on_context.get());
     let used = form.session.borrow().profile.clone();
     let template = used.as_ref().map(|used| template_of(&used.name));
     let wants_form = form.on_context.get() && matches!(template, Some(Ok(_)));
-    // S7: a profile that cannot be read leaves the stored context, read-only, under its name.
     let locked = form.on_context.get() && matches!(template, Some(Err(_)));
     form.editor.set_editable(!locked);
     form.editor.set_cursor_visible(!locked);
-    // The box says why it cannot be typed in, and the log says it once per profile (first rewrite: it only went
-    // read-only, with no word of the profile's error).
+    // The box says why it cannot be typed in; the log says it once per profile.
     match (&template, locked) {
         (Some(Err(why)), true) => {
             let said = locked_line(why);
@@ -456,7 +419,6 @@ fn show(form: &Rc<Form>) {
     }
 }
 
-/// One row per field: the label (with `*` when required) and its control, in the template's order.
 fn build_fields(form: &Rc<Form>) {
     while let Some(child) = form.form.first_child() {
         form.form.remove(&child);
@@ -480,8 +442,7 @@ fn build_fields(form: &Rc<Form>) {
     grid.set_row_spacing(6);
     grid.set_column_spacing(12);
     let values = profile::values_for(&template, &used.values);
-    // A one-line field has its label beside it; a text area has its label on a line of its own and the column's
-    // full width under it (beside a long label it was squeezed into the right half).
+    // A text area has its label on a line of its own and the column's full width under it.
     let mut row = 0;
     for field in &template.fields {
         let label = gtk::Label::new(Some(&if field.required {
@@ -511,7 +472,6 @@ fn build_fields(form: &Rc<Form>) {
     form.form.append(&grid);
 }
 
-/// The control a field's kind names (§5b's table), wired to store its value on every change.
 fn control_for(form: &Rc<Form>, field: &Field, value: &str) -> gtk::Widget {
     let name = format!("profile-field-{}", field.name);
     let store = {
@@ -607,7 +567,6 @@ fn control_for(form: &Rc<Form>, field: &Field, value: &str) -> gtk::Widget {
             let popover = gtk::Popover::new();
             for (at, choice) in field.values.iter().enumerate() {
                 let pick = gtk::Button::with_label(choice);
-                // Named, so a pick can be found and pressed by name like every other control.
                 pick.set_widget_name(&format!("{name}-value-{at}"));
                 pick.add_css_class("flat");
                 let (entry, popover, choice) = (entry.clone(), popover.clone(), choice.clone());
@@ -631,7 +590,6 @@ fn control_for(form: &Rc<Form>, field: &Field, value: &str) -> gtk::Widget {
     }
 }
 
-/// A value the field does not take wears the error style.
 fn mark(entry: &gtk::Entry, good: bool) {
     if good {
         entry.remove_css_class("error");
@@ -640,7 +598,6 @@ fn mark(entry: &gtk::Entry, good: bool) {
     }
 }
 
-/// S4: one value stored, and the context rebuilt from the template.
 fn set_value(form: &Rc<Form>, field: &Field, value: String) {
     let Some(name) = form
         .session

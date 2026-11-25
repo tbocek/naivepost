@@ -1,7 +1,5 @@
-//! §07-narrate#1-screen: the Narrate page's surface, the 22 numbered widgets laid out per spec/inventory/narrate.md
-//! §A.1 (horizontal paned: left = tick, preview, transport, voice picker, take band, sample, pitch; right = lines column).
-//! No rule lives here: numbers, labels and sentences come from [`crate::narrate_screen`] or [`crate::narrate_details`]
-//! (spec/00-principles.md §5). The page renders a state the flows publish through [`set_state`], as the effects lane does.
+//! §07-narrate#1-screen: the Narrate page's surface, its 22 numbered widgets laid out per inventory §A.1. No
+//! rule lives here; the page renders a state the flows publish through [`set_state`].
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -24,9 +22,8 @@ pub struct NarrateState {
     pub takes: Vec<(f64, f64)>,
     pub voice: String,
     pub pitch: f64,
-    /// P.policy.ttsLanguage; empty means none stated and `narrate_tts::language` answers its fallback. Never hard-coded: a model told to speak English reads Polish spelling as English.
+    /// Empty: none stated, `narrate_tts::language` answers its fallback (a model told English reads Polish as English).
     pub language: String,
-    /// Session second under the red line. Server health is asked on every speak (`speak_leg`), not carried here, as a published answer goes stale.
     pub session: f64,
     pub cut_at: f64,
     pub length: f64,
@@ -39,13 +36,11 @@ pub struct NarrateState {
     pub voice_files: Vec<String>,
     pub recording_covers_clip: bool,
     pub playing: bool,
-    /// §5: has this preview been cued and not ⏹-ed since. `started` (not `playing`) makes the run bar serve the preview rather than the step.
+    /// §5: cued and not ⏹-ed since; `started`, not `playing`, makes the run bar serve the preview.
     pub started: bool,
     pub busy: bool,
-    /// ▶ Sample's synthesis is out on a worker: its own flag, so ⏹ on the sample cannot give up a line's take and a
-    /// line's cannot answer for the sample (first rewrite: one `busy` for both).
+    /// ▶ Sample's own busy flag, so ⏹ on the sample cannot give up a line's take, nor a line's answer for it.
     pub sample_busy: bool,
-    /// Session spans a recording covers (F4.5 S1 checks before cueing). Empty means nothing was published, read as full coverage.
     pub covered_spans: Vec<(f64, f64)>,
 }
 
@@ -76,12 +71,10 @@ pub(crate) fn mutate<T>(f: impl FnOnce(&mut NarrateState) -> T) -> T {
     )
 }
 
-/// Re-publish the line rows from a re-read narration (F0.11 S2), keeping the other fields; the page draws its rows from this state.
 pub fn publish_lines(entries: Vec<Entry>) {
     mutate(|s| s.entries = entries);
 }
 
-/// The page's ground colour, installed once per process: the preview frame and take band are `DrawingArea`s that would render as window grey.
 fn install_page_css_once() {
     if NARRATE_PAGE.with(
         |NarratePage {
@@ -91,7 +84,7 @@ fn install_page_css_once() {
     ) {
         return;
     }
-    // A line's text box is framed (§1 badge 20, `spec/img/07-narrate.png`): unframed, a white box on the white lines column cannot be seen.
+    // A line's text box is framed (§1 badge 20): unframed, a white box on the white column cannot be seen.
     let css = ".narrate-plate { background-color: #1c1c1d; }\n\
                #narrate-lines textview.line-text { border: 1px solid alpha(currentColor, 0.25); \
                border-radius: 6px; padding: 4px; }\n";
@@ -110,7 +103,6 @@ fn install_page_css_once() {
     );
 }
 
-/// The preview plate: 560 px at 16:9, so 560 * 9 / 16 = 315; also where §A.1's second divider opens (`narrate-left-split`).
 pub(crate) const PREVIEW_FRAME_W_PX: i32 = 560;
 pub(crate) const PREVIEW_FRAME_H_PX: i32 = 315;
 
@@ -127,14 +119,11 @@ pub fn build() -> gtk::Widget {
     install_page_css_once();
     let split = gtk::Paned::new(gtk::Orientation::Horizontal);
     split.set_position(PREVIEW_FRAME_W_PX);
-    // NOT `true`: §1 sends extra window width to the RIGHT, so the lines column grows; otherwise the rows were starved.
     split.set_resize_start_child(false);
     split.set_shrink_start_child(false);
     split.set_wide_handle(false);
 
-    // §1: ABOVE the second divider (opened 420 px tall) the tick, preview and transport; BELOW it the voice picker onward.
-    // The halves carry `left`'s width flags (`false` gave a ~140 px column), and 560 px is also a REQUEST because the take
-    // band sizes its lane off the width its scroller got (`narrate_band::note_lane_size`).
+    // 560 px is also a request: the take band sizes its lane off its scroller's width.
     let upper = gtk::Box::new(gtk::Orientation::Vertical, 8);
     upper.set_widget_name("narrate-upper");
     let lower = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -146,8 +135,6 @@ pub fn build() -> gtk::Widget {
     }
     let vsplit = gtk::Paned::new(gtk::Orientation::Vertical);
     vsplit.set_widget_name("narrate-left-split");
-    // §A.1's opening as one formula: tick (`TICK_ROW_PX`) + gap + frame (`PREVIEW_FRAME_H_PX`) + gap + transport
-    // (`TRANSPORT_ROW_PX`) + gap = 400, just under the transport as `spec/img/07-narrate.png` draws the handle.
     vsplit.set_position(
         PREVIEW_FRAME_H_PX
             + TRANSPORT_ROW_PX
@@ -159,7 +146,6 @@ pub fn build() -> gtk::Widget {
     // Neither half goes under its own minimum: shrinkable, the upper half was cut off from the top.
     vsplit.set_shrink_start_child(false);
     vsplit.set_shrink_end_child(false);
-    // NOT `true`: extra height would go to the fixed-size UPPER half and show as a band between transport and voice picker.
     vsplit.set_resize_start_child(false);
     vsplit.set_start_child(Some(&upper));
     vsplit.set_end_child(Some(&lower));
@@ -180,34 +166,28 @@ pub fn build() -> gtk::Widget {
     game_row.append(&game);
     top_row.append(&game_row);
     upper.append(&top_row);
-    // §1 (**22**): the bracketed halves are arithmetic over the session files that a flow never publishes, so the page derives
-    // them when it learns what the project holds, via `narrate_seed::seed_from_disk`; counts a caller published are kept.
 
     let preview = gtk::Box::new(gtk::Orientation::Vertical, 0);
     preview.set_widget_name("narrate-preview");
-    // The plate is the column's width at 16:9 (560 → 315). NOT `vexpand`: an expanding frame grew to ~400 px and pushed the
-    // transport under the fold. `COLUMN_MIN_*` is only its floor; pinned at 560 by 315 it held the divider off everything to its left.
+    // Not `vexpand`: an expanding frame pushed the transport under the fold; `COLUMN_MIN_*` is only its floor.
     preview.set_size_request(COLUMN_MIN_W_PX, COLUMN_MIN_H_PX);
     preview.set_vexpand(true);
-    // NOT `Start`: the column would shrink to its widest child (~140 px) and the picture become a sliver.
     preview.set_halign(gtk::Align::Fill);
     preview.set_tooltip_text(Some(
         "The finished frame with the narration mixed over the cut's sound",
     ));
     let picture = gtk::DrawingArea::new();
     picture.set_widget_name("narrate-picture");
-    // NOT `vexpand`, but with an explicit request: an expanding child rendered ~1170 px tall, and with none GTK gave the area 2 px.
+    // Not `vexpand`, but with a request: expanding it rendered ~1170 px tall, without one GTK gave 2 px.
     picture.set_vexpand(false);
     picture.set_size_request(COLUMN_MIN_W_PX, COLUMN_MIN_H_PX);
-    // A bare `DrawingArea` paints nothing; CSS gives it the dark 16:9 field with a stroke (§2's image).
     picture.add_css_class("narrate-plate");
-    // F4.5 S1 (`click the picture or ▶`): the picture is its own toggle; unlike the Cut page's `preview-panel` it carries no drag, so no second gesture races.
+    // F4.5 S1: the picture is its own toggle; it carries no drag, so no second gesture races.
     let picture_click = gtk::GestureClick::new();
     picture_click.connect_released(move |_click, _n, _x, _y| {
         press_preview_picture(&crate::ui::window::main_window());
     });
     picture.add_controller(picture_click);
-    // §1 badge 2: a `Picture` under the painter shows the extracted frame or the built-in player's frames (`narrate_picture`); the painter draws what the cut lays over the footage.
     let video = gtk::Picture::new();
     video.set_widget_name("narrate-video");
     video.set_content_fit(gtk::ContentFit::Contain);
@@ -225,7 +205,6 @@ pub fn build() -> gtk::Widget {
     let transport = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     transport.set_widget_name("narrate-transport");
     transport.set_halign(gtk::Align::Fill);
-    // NOT `Start`: the row must fill the column so the slider gets the slack (§1 puts slider, clock and volume on this row).
     for (name, label, tip) in [
         (
             "narrate-back-3s",
@@ -253,7 +232,6 @@ pub fn build() -> gtk::Widget {
     slider.set_draw_value(false);
     slider.set_widget_name("narrate-slider");
     slider.set_hexpand(true);
-    // §A.4: the bar is "the cut, end to end", so its scale is the cut's length; `refresh` keeps it in step.
     slider.set_tooltip_text(Some(
         "The cut's own clock \u{2014} what the edit removed is not on this bar",
     ));
@@ -263,12 +241,10 @@ pub fn build() -> gtk::Widget {
     clock.set_xalign(0.0);
     transport.append(&clock);
 
-    // (**6**) the shared preview volume; `narrate_volume::ensure_slot` pushed the slot in `build_window`, before any page was built.
     let volume = narrate_volume::build();
     transport.append(&volume);
     upper.append(&transport);
 
-    // **7** who speaks, **8** the take band's buttons and **9** Add file… on ONE row (§1); the picker is `narrate_picker`'s.
     let voice_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     voice_row.set_widget_name("voice-row");
     let picker = narrate_picker::build();
@@ -298,7 +274,6 @@ pub fn build() -> gtk::Widget {
 
     let sample_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     sample_row.set_widget_name("sample-row");
-    // No `halign = Start` on this row: it must fill the column, or it squeezed into a few pixels and the pitch part fell to the next line.
     let sample = gtk::Entry::new();
     sample.set_widget_name("sample-sentence");
     sample.set_text(narrate_screen::DEFAULT_SAMPLE);
@@ -315,32 +290,26 @@ pub fn build() -> gtk::Widget {
         button.set_tooltip_text(Some(tip));
         sample_row.append(&button);
     }
-    // **13** pitch (`narrate_pitch`), seeded from the state so control and `narrate/pitch.txt` agree from the first paint.
     sample_row.append(&crate::ui::narrate_pitch::build_row(read_state().pitch));
     lower.append(&sample_row);
 
     let scroller = gtk::ScrolledWindow::new();
-    // Vertical `Automatic`, not `External`: nothing owns the vertical adjustment, and only the first row appeared.
-    // Horizontal `Never`: a wrapped monospace `TextView` reports a huge NATURAL width, which pushed the row's buttons past the
-    // window's edge; `Never` makes the column's width §1's "THE ROW'S FULL WIDTH".
+    // Vertical `Automatic`: nothing owns the adjustment, only the first row appeared with `External`. Horizontal
+    // `Never`: a wrapped `TextView`'s huge natural width pushed the row's buttons past the window's edge.
     scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     scroller.set_hexpand(true);
     scroller.set_vexpand(true);
-    // Bounded content height: an unbounded ScrolledWindow reports its child's FULL height as its minimum (a 1280x800 request rendered 2669x3025).
     scroller.set_min_content_height(240);
     scroller.set_max_content_height(560);
     scroller.set_propagate_natural_height(false);
-    // §1: lists take the extra height; `vexpand` lets the list fill the pane, the bounds above decide when its scrollbar appears.
     scroller.set_vexpand(true);
     scroller.set_vexpand_set(true);
-    // A floor on the column is charged to the page half of `main-divider` (a `gtk::Paned` splits leftover by SHARE between expanding children):
-    // §1 wants pages to "take all the rest of the height", so pages ask for nothing they can scroll instead.
+    // A floor here is charged to the page half of `main-divider`; §1's pages ask for nothing they can scroll.
     scroller.set_size_request(-1, 560);
     let lines = gtk::ListBox::new();
     lines.set_widget_name("narrate-lines");
     scroller.set_child(Some(&lines));
 
-    // §1 badge **22**'s Inputs/Outputs readout is the window's BOTTOM BAR (§A.8, `window_bench::paint_readouts`); a copy here could drift.
     let right = gtk::Box::new(gtk::Orientation::Vertical, 6);
     right.set_hexpand(true);
     right.append(&scroller);
@@ -371,8 +340,6 @@ fn sync_scrub(window: &adw::ApplicationWindow, s: &NarrateState) {
              ..
          }| held.set(true),
     );
-    // The bar is the finished video, end to end: its knob stands at the red line's second IN the cut (first rewrite: at
-    // the recordings' second, so on a cut shorter than its recordings the knob ran to the end early).
     slider.set_range(0.0, s.length.max(1.0));
     let at = cut_second(s);
     if (slider.value() - at).abs() > 0.01 {
@@ -400,7 +367,6 @@ pub(crate) fn paint_play_face(window: &adw::ApplicationWindow, playing: bool) {
     }
 }
 
-/// Everything that shows where the line is: clock, slider, painted frame, take band. Rows are left alone, as a rebuild under a click takes the focus.
 fn paint_head(window: &adw::ApplicationWindow) {
     let s = read_state();
     if let Some(clock) = label(window, "narrate-clock") {
@@ -412,14 +378,10 @@ fn paint_head(window: &adw::ApplicationWindow) {
     crate::ui::narrate_band::repaint(window);
 }
 
-/// §1 badge 5's clock, "session · cut/length"; the middle field is where `session` falls in the finished video, read off the page's clips at every paint.
-/// In a removed stretch it is the kept length before the line; with no clips published the stored number stands.
 pub(crate) fn clock_text(s: &NarrateState) -> String {
     narrate_screen::clock_line(s.session, cut_second(s), s.length)
 }
 
-/// Where the red line falls in the finished video: its cut second, or in a removed stretch the kept length before it;
-/// with no clips published the stored number. The clock and the slider both read it.
 fn cut_second(s: &NarrateState) -> f64 {
     if s.segs.is_empty() {
         s.cut_at
@@ -434,7 +396,6 @@ fn cut_second(s: &NarrateState) -> f64 {
     }
 }
 
-/// The session's recordings were measured: the take band's tape follows, when this page is on screen. Another page is left alone (Produce's run must not wait behind it).
 pub fn recordings_landed() {
     if let Some(window) = crate::ui::window::built_window() {
         if crate::ui::state(&window).page == crate::shell::Page::Narrate
@@ -461,11 +422,10 @@ pub fn refresh(window: &adw::ApplicationWindow) {
     crate::ui::narrate_picture::repaint(window);
     sync_scrub(window, &s);
     crate::ui::narrate_band::follow_head(s.session);
-    // The slider shows the one volume every preview hears (§A.4); mirrored only when it differs, as writing a scale back reads as a drag.
     narrate_volume::mirror(window);
     narrate_picker::follow(window, s.narrators, &s.voice_files, &s.voice);
     draw_rows(window, &s);
-    // Always re-wired: rows are rebuilt whole, and a guard on the count would leave a same-length refresh with dead buttons.
+    // Always re-wired: rows are rebuilt whole, so a same-length refresh would have dead buttons.
     wire_row_buttons(window);
 }
 
@@ -498,7 +458,6 @@ fn draw_rows(window: &adw::ApplicationWindow, s: &NarrateState) {
             index += 1;
         }
     }
-    // GTK settles the focus of a removed row later in the same loop turn; the guard stays up until then.
     glib::idle_add_local_once(|| {
         NARRATE_PAGE.with(
             |NarratePage {
@@ -515,12 +474,11 @@ fn draw_rows_now(window: &adw::ApplicationWindow, s: &NarrateState) {
     else {
         return;
     };
-    // Rebuilt whole: a moved line changes the sort order, and the index each button carries must match its entry.
+    // Rebuilt whole: a moved line changes the sort order, and each button's index must match its entry.
     while let Some(row) = list.row_at_index(0) {
         list.remove(&row);
     }
     if s.entries.is_empty() {
-        // The empty page says something where its rows go; no buttons are wired into this row (`wire_row_buttons` never reaches it).
         let placeholder = gtk::ListBoxRow::new();
         placeholder.set_widget_name("narrate-lines-empty");
         let note = gtk::Label::new(Some(narrate_screen::no_lines_note()));
@@ -550,10 +508,7 @@ fn draw_rows_now(window: &adw::ApplicationWindow, s: &NarrateState) {
     }
 }
 
-/// The row's fit from the render's own ladder (F4.3): every line of THIS clip goes through `narrate_screen::mirror_fit`
-/// together, so a warning is what the render will do (incl. speeding the narration up). Speech length is characters over the
-/// take's MEASURED rate ([`speech_for`]), else [`narrate_screen::SPEECH_CHARS_PER_SECOND`]. An empty line and a caption
-/// (`pos` set) are never spoken and answer `Fit::Fits`.
+/// F4.3: the clip's lines go through `narrate_screen::mirror_fit` together, so a warning is what the render does.
 fn fit_for(entry: &Entry, all: &[(usize, &Entry)], voice: &str) -> Fit {
     if entry.text.is_empty() || !entry.pos.is_empty() {
         return Fit::Fits;
@@ -571,7 +526,6 @@ fn fit_for(entry: &Entry, all: &[(usize, &Entry)], voice: &str) -> Fit {
             (*index, other.at, spoken)
         })
         .collect();
-    // The clip's speeds as the render applies them: the cut's own record of this clip, else its bounds at 1×.
     let cut_ = crate::ui::window::newest_review_cut();
     let seg = cut_
         .segs
@@ -586,18 +540,15 @@ fn fit_for(entry: &Entry, all: &[(usize, &Entry)], voice: &str) -> Fit {
     narrate_screen::fit_through_speeds(&seg, &cut_.fx, &lines)
 }
 
-/// How long one line runs on the page: §F4.3's measured rate once its wav is on disk, else §C.2's 15 chars/s, clamped to 8..28.
 fn speech_for(tree: Option<&crate::layout::Tree>, entry: &Entry, voice: &str) -> f64 {
     line_speech(tree, entry, voice).0
 }
 
-/// [`speech_for`], and whether it was measured off the line's take (the row's end then carries no "(~)").
 fn line_speech(tree: Option<&crate::layout::Tree>, entry: &Entry, voice: &str) -> (f64, bool) {
     let chars = entry.text.chars().count();
     let measured = tree.and_then(|tree| {
         crate::narrate_tts::take_seconds(tree, &crate::narration::key_for(entry, Some(voice)))
     });
-    // Only a wild measurement (past 8 or 28 chars/s) is moved; no wav means §C.2's estimate answers.
     match narrate_screen::measured_char_rate(chars, measured.unwrap_or(0.0)) {
         Some(rate) if measured.is_some() => ((chars as f64 / rate).max(f64::EPSILON), true),
         _ => (
@@ -616,7 +567,6 @@ fn label(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Label> {
     widget_in(window, name)?.downcast().ok()
 }
 
-/// F4.5: the page as the preview leg sees it, a seam like [`crate::cut_play_leg::CutPreviewPage`]; every method reads published state.
 pub struct PageDriver(adw::ApplicationWindow);
 
 impl PageDriver {
@@ -652,7 +602,6 @@ impl narrate_preview_leg::PreviewPage for PageDriver {
     }
 
     fn cut(&self) -> crate::cut::Cut {
-        // The session's own cut file wins: the page's `segs` mirror only what a flow last published, and a lap must hear the saved effects.
         self.tree()
             .map(|tree| crate::cut::load(&tree).unwrap_or_default())
             .unwrap_or_else(|| narrate_preview_leg::cut_of(read_state().segs, Vec::new()))
@@ -663,14 +612,12 @@ impl narrate_preview_leg::PreviewPage for PageDriver {
     }
 
     fn game_volume(&self) -> f64 {
-        // With nothing to read, the project's OWN default rather than 0.0, which would duck the bed into silence.
         self.tree()
             .map(|tree| narrate_preview_leg::game_volume_for(&tree))
             .unwrap_or_else(|| crate::project::Produce::default().game_volume)
     }
 
     fn volume(&self) -> f64 {
-        // Read from the ONE holder (§A.4, F2.5 S6): two copies would be two answers, and an audition would differ from its preview (§C.4).
         crate::ui::preview_volume()
     }
 
@@ -678,7 +625,6 @@ impl narrate_preview_leg::PreviewPage for PageDriver {
         say(&self.0, said);
     }
 
-    /// §5: the tick ended the preview itself; without clearing `started` the bar would keep answering for a dead preview.
     fn stopped(&self) {
         mutate(|state| {
             state.playing = false;
@@ -698,12 +644,9 @@ pub fn offer_voice(name: &str) {
 }
 
 thread_local! {
-    /// The pitch slider's apply still waiting for the hand to rest.
     static PITCH_PENDING: std::cell::RefCell<Option<glib::SourceId>> = const { std::cell::RefCell::new(None) };
 }
 
-/// The status line only, for an edit that goes on as the hand moves (a pitch step, a typed line): the log keeps what
-/// changed the run, and a sentence per keystroke or slider step is not that (first rewrite: each one was logged).
 pub(crate) fn show(window: &adw::ApplicationWindow, said: &str) -> String {
     if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
         status.set_text(said);
@@ -733,7 +676,6 @@ pub use crate::ui::narrate_page_take::{
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
 pub fn press_narrate_add_line(window: &adw::ApplicationWindow) -> String {
-    // §F4.7: "preview paused first, picture and voice" — ⏹'s own door stops both players.
     if read_state().playing {
         press_preview_stop(window);
     }
@@ -770,7 +712,6 @@ pub fn press_narrate_add_line(window: &adw::ApplicationWindow) -> String {
             say(window, &said)
         }
         Err(refused) => {
-            // §F4.7's node J: a press within 1 s of a line takes the playhead to that line and repeats the sentence naming it.
             if let Some(start) = narrate_screen::near_line_start(s.session, &s.entries) {
                 mutate(|state| {
                     state.session = start;
@@ -836,7 +777,6 @@ fn speak_this_line(
 
 pub fn press_line_reroll(window: &adw::ApplicationWindow, index: usize) -> String {
     let s = read_state();
-    // §6: with the captions voice nothing has a take. FIRST, before any roll bump or dial, so no request goes to a voice that does not exist.
     if crate::narrate_run::voice_is_captions_only(&s.voice) {
         return say(window, narrate_details::re_roll_captions_refusal());
     }
@@ -846,7 +786,7 @@ pub fn press_line_reroll(window: &adw::ApplicationWindow, index: usize) -> Strin
         .map(|entry| !entry.text.is_empty())
         .unwrap_or(false);
     let Some(refused) = narrate_screen::re_roll_refusal(index + 1, has_line) else {
-        // §F4.7: roll + 1 first, so the next take is keyed on the new roll and the old wav stays (an undo reads it back).
+        // §F4.7: roll + 1 first, so the next take is keyed on the new roll and the old wav stays for undo.
         mutate(|state| {
             if let Some(entry) = state.entries.get_mut(index) {
                 entry.roll = narrate_edit::reroll(entry.roll);
@@ -859,19 +799,16 @@ pub fn press_line_reroll(window: &adw::ApplicationWindow, index: usize) -> Strin
         };
         refresh(window);
         say(window, &narrate_details::new_take_status(index));
-        // A re-roll speaks the NEW take in place (§C.3): start at the line's own offset, not 3 s ahead.
         return speak_this_line(window, &after, entry, entry.s + entry.at);
     };
     say(window, &refused)
 }
 
-/// S4: the pitch the slider settled on, in semitones: clamped, kept for the session, shown and said.
 pub fn apply_pitch(window: &adw::ApplicationWindow, semitones: f64) -> String {
     let pitch = mutate(|s| {
         s.pitch = narrate_screen::clamp_pitch(semitones);
         s.pitch
     });
-    // S4: a pitch change invalidates only the shifted copy. The value goes to `narrate/pitch.txt` (§07-narrate#3-data); a write failure goes to the log.
     if let Some(why) = crate::ui::narrate_seed::note_pitch_for_session(pitch) {
         crate::ui::window::log_line(&format!("!!! could not save the pitch -- {why}"));
     }
@@ -880,11 +817,8 @@ pub fn apply_pitch(window: &adw::ApplicationWindow, semitones: f64) -> String {
     show(window, &narrate_details::voice_line(&voice, pitch))
 }
 
-/// F4.6 S1: one choice, resolved against what Prepare tagged and the voices folder, then persisted and reported.
-/// A refusal changes nothing: a half-switched voice would show one voice and clone from another.
 pub fn press_voice(window: &adw::ApplicationWindow, id: &str) -> String {
     let s = read_state();
-    // The folder named in the refusal is the one the app reads (§7: `AUDIOCPP_VOICES`, else the legacy models root, else Flatpak/dev default).
     let dir = voices_dir_label();
     match voice_ref::pick_voice(id, s.narrators, &s.voice_files, &dir) {
         voice_ref::VoiceChoice::Refused(why) => say(window, &why),
@@ -892,7 +826,6 @@ pub fn press_voice(window: &adw::ApplicationWindow, id: &str) -> String {
             let _ = crate::ui::narrate_seed::note_voice_for_session(id);
             mutate(|state| state.voice = id.to_string());
             crate::ui::produce_page::set_voice(id);
-            // A new voice means a different recording: the band's hand (selection, zoom, red bar) must not carry over.
             crate::ui::narrate_band::clear_hand();
             refresh(window);
             say(window, &said)
@@ -919,14 +852,12 @@ pub(crate) fn voices_dir_label() -> String {
 
 pub fn wire(window: &adw::ApplicationWindow) {
     let win = window.clone();
-    // Loaded here, once the window knows its folder (during the build it answered the previous window's), and before the tick is wired.
     if let Some(tree) = crate::ui::window::narrate_session_tree() {
         set_state(crate::ui::narrate_seed::load_page(
             &tree,
             crate::ui::window::line_position().t,
         ));
     }
-    // Set before its handler is connected so this is no drag.
     if let Some(pitch) =
         widget_in(&win, "pitch-slider").and_then(|w| w.downcast::<gtk::Scale>().ok())
     {
@@ -1008,11 +939,8 @@ pub fn wire(window: &adw::ApplicationWindow) {
         widget_in(&win, "pitch-slider").and_then(|w| w.downcast::<gtk::Scale>().ok())
     {
         let w = win.clone();
-        // §1: the shift applies 400 ms after the last move: one re-clone per drag, not per pixel.
         pitch.connect_value_changed(move |scale| {
             let value = scale.value();
-            // One pending apply, moved by every later step: the deadline is 400 ms after the LAST move (first rewrite:
-            // each step scheduled its own, so a drag applied, saved and said every pixel of the way).
             if let Some(earlier) = PITCH_PENDING.with(|slot| slot.borrow_mut().take()) {
                 earlier.remove();
             }
@@ -1036,7 +964,6 @@ pub fn wire(window: &adw::ApplicationWindow) {
     refresh(&win);
     wire_row_buttons(&win);
 
-    // F4.5 S4: the scrub slider seeks through the transport buttons' seam, so the snapped second is what the player was asked for.
     if let Some(slider) =
         widget_in(&win, "narrate-slider").and_then(|w| w.downcast::<gtk::Scale>().ok())
     {
@@ -1045,8 +972,6 @@ pub fn wire(window: &adw::ApplicationWindow) {
             if scrub_is_being_painted() {
                 return;
             }
-            // The bar's second is the finished video's; the red line is a recordings' second (first rewrite: the
-            // bar's number was taken for one, so a drag never reached the recordings past the cut's length).
             let segs = read_state().segs;
             let target = if segs.is_empty() {
                 scale.value()
@@ -1054,12 +979,10 @@ pub fn wire(window: &adw::ApplicationWindow) {
                 crate::cut_play::session_time(&segs, scale.value())
             };
             let forward = target >= read_state().session;
-            // The bar's drag knows which clips the page shows; the session's cut.json is the fallback for the buttons.
             note_scrub_drag(&w, target, Some(&segs), forward);
         });
     }
 
-    // F4.5 S5 (§A.5): selecting a row is the only self-jump, to the line's lead-in (three seconds ahead unless they belong to the line before).
     if let Some(list) =
         widget_in(&win, "narrate-lines").and_then(|w| w.downcast::<gtk::ListBox>().ok())
     {
@@ -1077,7 +1000,6 @@ pub fn wire(window: &adw::ApplicationWindow) {
             if row.widget_name() == "narrate-lines-empty" {
                 return;
             }
-            // `row_at_index` is the only index lookup gtk4-rs 0.11 gives a ListBox, so walk the rows.
             let mut index = 0usize;
             loop {
                 match list.row_at_index(index as i32) {
@@ -1095,7 +1017,6 @@ pub fn wire(window: &adw::ApplicationWindow) {
     }
 
     narrate_preview_leg::start_tick(std::rc::Rc::new(PageDriver(win.clone())));
-    // §5: `paint_run_bar` can only read a slot this window registered (the Cut page pushes its own, F2.1).
     crate::ui::window::register_preview_player_slot();
     // The slots default to `started: true`, which would hand the bar to a preview this window never cued (§5).
     crate::ui::narrate_page_transport::publish_transport();
@@ -1140,7 +1061,6 @@ fn wire_row_buttons(window: &adw::ApplicationWindow) {
                 crate::ui::narrate_lines::press_line_move(&w, index, &field.text());
             });
         }
-        // §F4.7 (**Text**): every keystroke goes through `note_typing` (parse tag, update entry, re-arm the 400 ms autosave).
         if let Some(field) =
             crate::ui::narrate_page::widget_in(window, &format!("line-text-{index}"))
                 .and_then(|w| w.downcast::<gtk::TextView>().ok())

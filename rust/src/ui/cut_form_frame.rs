@@ -1,6 +1,5 @@
-//! §05-cut#1-screen — the form column's PINNED parts. `spec/inventory/cut.md` §A spells the column as
-//! three things, not one: "pinned heading (title + ✕ \"close this form — nothing is lost that was not
-//! already saved\"), a scroller holding either the idle rows or a form body, pinned footer for buttons".
+//! §05-cut#1-screen — the form column's PINNED parts (cut.md §A: pinned heading with ✕, a scroller holding the
+//! idle rows or a form body, pinned footer).
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -8,15 +7,12 @@ use gtk4 as gtk;
 use crate::ui;
 use crate::ui::window::find_widget_by_name;
 
-/// §A's tooltip for the heading's ✕, spelled once here because it is this widget's sentence.
 pub const CLOSE_TIP: &str = "close this form \u{2014} nothing is lost that was not already saved";
 
-/// The cross's label. §A names it ✕ and §1's badge list reuses the same glyph for the other closes.
 pub const CLOSE_LABEL: &str = "\u{2715}";
 
 pub const NOTHING_OPEN: &str = "nothing is open \u{2014} the timeline shows the idle readings";
 
-/// The box inside `cut-form-scroller` that holds the idle rows and every form holder.
 pub const BODY_NAME: &str = "cut-form-body";
 
 pub fn frame(body: &gtk::Widget) -> gtk::Box {
@@ -24,10 +20,7 @@ pub fn frame(body: &gtk::Widget) -> gtk::Box {
     column.set_widget_name("cut-form-frame");
     let heading = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     heading.set_widget_name("cut-form-heading");
-    // §A's own pinned footer, inside the column so GTK keeps it at the column's bottom edge under the
-    // scrolling body. No form puts buttons in it any more (F3.8 S5, F2.12 S4: every form is live and ends with its
-    // note); it stays hidden while it holds nothing. (2026-11-19: the Insert form had a footer box of its own,
-    // below the band, and its "Insert it" was never seen.)
+    // §A's pinned footer, kept at the column's bottom under the scrolling body; hidden while it holds nothing.
     let idle_footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     idle_footer.set_widget_name("cut-form-footer");
     idle_footer.set_visible(false);
@@ -35,8 +28,7 @@ pub fn frame(body: &gtk::Widget) -> gtk::Box {
     title.set_widget_name("cut-form-title");
     title.set_xalign(0.0);
     title.add_css_class("heading");
-    // Ellipsised rather than wrapped: the heading is one line by §A, and a two-line heading would move the
-    // scroller's top edge between forms.
+    // Ellipsised: a two-line heading would move the scroller's top edge between forms.
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     title.set_hexpand(true);
     let close = gtk::Button::with_label(CLOSE_LABEL);
@@ -49,8 +41,7 @@ pub fn frame(body: &gtk::Widget) -> gtk::Box {
 
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_widget_name("cut-form-scroller");
-    // Vertical only, and `External` horizontally so a wide form cannot widen the column (§A's scroller holds
-    // either the idle rows or a form body, and the column's width is the page's, not the form's).
+    // `External` horizontally, so a wide form cannot widen the column.
     scroller.set_policy(gtk::PolicyType::External, gtk::PolicyType::Automatic);
     scroller.set_vexpand(true);
     let scrolled = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -97,14 +88,13 @@ pub fn scroll_to_top(window: &adw::ApplicationWindow) -> bool {
     true
 }
 
-/// The frame's widgets, newest window winning like every other per-window reader here.
+/// Newest window winning, like every other per-window reader here.
 fn named(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Widget> {
     let content = window.content()?;
     find_widget_by_name(content.upcast_ref(), name)
 }
 
-/// Empty a holder: what it owns comes out, never by a tree-wide name search (a closed window's widgets stay parented
-/// somewhere).
+/// Never by a tree-wide name search: a closed window's widgets stay parented somewhere.
 pub(crate) fn clear_children(holder: &gtk::Box) {
     let stale: Vec<gtk::Widget> = holder
         .observe_children()
@@ -125,7 +115,6 @@ pub fn set_readings(window: &adw::ApplicationWindow, show: bool) -> bool {
     true
 }
 
-/// The column's OWN pinned footer (§A's), inside the frame under its scroller.
 fn column_footer(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
     named(window, "cut-form-footer")?
         .downcast::<gtk::Box>()
@@ -146,20 +135,16 @@ pub fn set_pinned(window: &adw::ApplicationWindow, heading: Option<&str>) -> boo
         Some(words) => {
             title.set_text(words);
             head.set_visible(true);
-            // §A's scroller holds EITHER the idle rows OR a form body. The form holders sit in this column
-            // under the readings, so a form opened with the eight rows still showing stacked both, the
-            // column outgrew its pane and the heading with its ✕ was painted above the window's top edge.
+            // §A: EITHER the idle rows OR a form body; both stacked outgrow the pane and push the ✕ off the window.
             set_readings(window, false);
             if let Some(footer) = column_footer(window) {
-                // Only show a footer that actually holds something: a form that puts no buttons here (every live
-                // form, the ✕ path) would otherwise paint a bare 4 px box.
+                // Only a footer that holds something, or it paints a bare 4 px box.
                 footer.set_visible(footer.observe_children().iter::<glib::Object>().count() > 0);
             }
         }
         None => {
             title.set_text("");
             head.set_visible(false);
-            // A closed form leaves no buttons behind: an empty footer would still paint its 4 px box.
             if let Some(footer) = column_footer(window) {
                 clear_children(&footer);
                 footer.set_visible(false);
@@ -172,8 +157,7 @@ pub fn set_pinned(window: &adw::ApplicationWindow, heading: Option<&str>) -> boo
 
 pub fn open_form_title() -> Option<String> {
     if ui::insert_open().is_some() {
-        // F2.12 S4 (2026-11-19): the form stands on the insert it placed, as an effect form on its record ("edit
-        // Image"); "new" only while no answer of it has landed (a refused first placement).
+        // F2.12 S4: the form stands on the insert it placed; "new" only while none of its answers has landed.
         let placed = ui::cut_form_live::target().is_some_and(|target| {
             target.kind == ui::cut_form_live::INSERT && target.placed.is_some()
         });
@@ -192,21 +176,20 @@ pub fn open_form_title() -> Option<String> {
 }
 
 pub fn press_close(window: &adw::ApplicationWindow) -> String {
-    // F2.12 S4 (2026-11-19): the Insert form closes like every live form, with its record as last written.
+    // F2.12 S4: the Insert form closes like every live form, its record as last written.
     if ui::insert_open().is_some() {
         let said = ui::close_insert_form(window);
         set_pinned(window, None);
         scroll_to_top(window);
         return said;
     }
-    // F3.8 S5: an effect form closes with the record as its last answer wrote it; ↶ Undo is the way back.
+    // F3.8 S5: the record stays as the last answer wrote it; ↶ Undo is the way back.
     if let Some(target) = ui::cut_form_live::target() {
         let said = ui::cut_form_live::closed_words(&target.kind);
         ui::window_selection::close_any_effect_form(window);
         // The arm a caption or drawing box left up goes with its form, as Esc takes it (F3.4/F3.5).
         ui::cut_text_hand::release_text_arm_only();
         ui::release_svg_arm_only();
-        // A record still in hand goes down with its form, as a ✕ on the hold alone would put it.
         let _ = ui::press_band_esc(window);
         set_pinned(window, None);
         scroll_to_top(window);
@@ -219,7 +202,6 @@ pub fn press_close(window: &adw::ApplicationWindow) -> String {
     }
     if let Some(said) = ui::press_band_esc(window) {
         set_pinned(window, None);
-        // Back to the readings, from their first line (§1).
         scroll_to_top(window);
         return said;
     }
@@ -228,8 +210,7 @@ pub fn press_close(window: &adw::ApplicationWindow) -> String {
     NOTHING_OPEN.to_string()
 }
 
-/// Attach the cross's click. Called from `build_window` after `set_content`, like every other control, so
-/// the button is inside the realized tree and a test's `emit_by_name("clicked")` reaches it.
+/// Called after `set_content`, so the button is inside the realized tree.
 pub fn wire_close(window: &adw::ApplicationWindow) {
     let Some(button) =
         named(window, "cut-form-close").and_then(|w| w.downcast::<gtk::Button>().ok())

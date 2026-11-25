@@ -1,8 +1,5 @@
-//! The `06-effect-menu` screen (§06-effects#2): the ✚ Effect dropdown OPEN, as `spec/img/06-effect-menu.png`
-//! shows it. Split out of `snapshot.rs` (past the size another staging block fits in) and out of
-//! `snapshot_effects.rs`, whose blocks all stage cut state; this one opens a widget, and painting it needs its
-//! own top level for the same reason `snapshot_face::write_face_png` paints the run bar's ▶ apart from the
-//! window: a popover's child is a separate surface, so the window's own render node does not contain it.
+//! The `06-effect-menu` screen (§06-effects §2): the ✚ Effect dropdown open. A popover is its own surface,
+//! absent from the window's render node, so its rows are painted over the window shot.
 
 use std::path::Path;
 
@@ -13,15 +10,14 @@ use crate::cut::EffectKind;
 use crate::fx_lane;
 
 const MENU_SHOT_W: i32 = 180;
-/// The gap between the button's bottom edge and the painted menu's top edge — one row of air, as GTK leaves it.
+/// Gap between the button's bottom and the painted menu's top, as GTK leaves it.
 const PANEL_GAP_PX: f32 = 2.0;
 const PANEL_PAD_PX: i32 = 8;
 
-/// Pop this window's real ✚ Effect dropdown and read its rows back off the app's own popover.
 pub fn stage(window: &adw::ApplicationWindow) -> Vec<String> {
     let button = menu_button(window, "effect-button");
     button.set_active(true);
-    // Map the window and pump what the popover needs to lay its rows out, BEFORE they are read.
+    // Pump what the popover needs to lay its rows out before they are read.
     window.present();
     crate::snapshot_face::pump_context(64);
     assert!(
@@ -71,7 +67,6 @@ pub fn stage(window: &adw::ApplicationWindow) -> Vec<String> {
     rows
 }
 
-/// The label [`crate::fx_lane::MENU_ORDER`] implies for each kind, spelled the way the popover spells it.
 pub fn labels_in_menu_order() -> Vec<String> {
     fx_lane::MENU_ORDER
         .iter()
@@ -87,8 +82,6 @@ pub fn labels_in_menu_order() -> Vec<String> {
         .collect()
 }
 
-/// The dropdown entry's kind id for an [`EffectKind`] — the word `cut::EffectKind::parse` accepts, which is what
-/// each row's `tip` holds.
 fn effect_id(kind: &EffectKind) -> &'static str {
     match kind {
         EffectKind::Zoom => "zoom",
@@ -101,12 +94,11 @@ fn effect_id(kind: &EffectKind) -> &'static str {
     }
 }
 
-/// Ask `snapshot::run` to paint THIS screen's shot from the dropdown's own box instead of from the window.
+/// Paint this screen's shot from the dropdown's own box instead of the window.
 pub fn note_shot_sidecar() {
     REQUESTED.with(|flag| flag.set(true));
 }
 
-/// Has [`note_shot_sidecar`] been called?
 pub fn shot_sidecar_wanted() -> bool {
     REQUESTED.with(|flag| flag.get())
 }
@@ -119,13 +111,11 @@ thread_local! {
     static REQUESTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The menu panel's width over the page: [`MENU_SHOT_W`] is what a legible row needs, and it is also what keeps
-/// the popup COMPACT — the whole-window sheet an earlier ask produced is what §2's picture does not show.
+/// [`MENU_SHOT_W`]: legible rows, and a compact popup rather than a whole-window sheet.
 fn panel_width() -> i32 {
     MENU_SHOT_W
 }
 
-/// The panel's height: the header line plus every row's own measured natural height, never a guess.
 fn panel_height(list: &gtk::Widget) -> i32 {
     let rows: i32 = list
         .observe_children()
@@ -142,28 +132,22 @@ fn panel_height(list: &gtk::Widget) -> i32 {
     rows.max(floor) + PANEL_PAD_PX
 }
 
-/// Where the painted menu's left edge sits: GTK points a menu's own left edge at the button's centre, clamped
-/// so the panel stays inside the window.
+/// GTK points a menu's left edge at the button's centre, clamped inside the window.
 pub fn panel_x(button_x: f32, button_w: f32, panel_w: i32, win_w: i32) -> f32 {
     (button_x + button_w / 2.0)
         .max(0.0)
         .min((win_w - panel_w).max(0) as f32)
 }
 
-/// Where the painted menu's top edge sits: one gap below the button, clamped inside the window.
 pub fn panel_y(button_y: f32, button_h: f32, panel_h: i32, win_h: i32) -> f32 {
     (button_y + button_h + PANEL_GAP_PX)
         .max(0.0)
         .min((win_h - panel_h).max(0) as f32)
 }
 
-/// Paint the Cut page with the ✚ Effect menu open OVER it, into `out`: the window shot first, then the app's own
-/// menu rows blitted where the popover would sit, at their own size.
 pub type MenuShot = (usize, (i32, i32), (i32, i32));
 
-/// The menu's holder: its own top level, shown before the shot so GTK has laid it out by the time the
-/// picture is taken (`snapshot_ready` waits for it by [`SHOT_MENU_NAME`]), instead of being shown inside the
-/// shot and given a fixed number of loop turns.
+/// Its own top level, shown before the shot so GTK has laid it out ([`SHOT_MENU_NAME`]).
 pub struct StagedMenu {
     holder: gtk::Window,
     copy: gtk::Box,
@@ -172,7 +156,6 @@ pub struct StagedMenu {
     height: i32,
 }
 
-/// The name of the staged menu's rows: what `--shot-on open:` waits for on this screen.
 pub const SHOT_MENU_NAME: &str = "effect-shot-menu";
 
 impl StagedMenu {
@@ -181,8 +164,7 @@ impl StagedMenu {
     }
 }
 
-/// Copies the ✚ Effect menu's rows into a holder of their own and shows it, sized from the panel's OWN
-/// measure (never the window's ask, which is what once stretched six rows over a 1343×900 frame).
+/// Sized from the panel's own measure, never the window's ask.
 pub fn stage_open_over_window(window: &adw::ApplicationWindow) -> Result<StagedMenu, String> {
     let button = menu_button(window, "effect-button");
     let (copy, rows) = copied_rows(&button)?;
@@ -190,8 +172,7 @@ pub fn stage_open_over_window(window: &adw::ApplicationWindow) -> Result<StagedM
     copy.add_css_class("effect-shot-menu");
     copy.set_widget_name(SHOT_MENU_NAME);
     let width = panel_width();
-    // Filled before it is measured: a `gtk::Box` shrink-wraps to its labels' natural width, which is how a
-    // "measured" panel once came out the width of the whole window.
+    // Filled before it is measured: a `gtk::Box` shrink-wraps to its labels.
     copy.set_halign(gtk::Align::Fill);
     copy.set_hexpand(true);
     let height = panel_height(copy.upcast_ref());
@@ -200,7 +181,6 @@ pub fn stage_open_over_window(window: &adw::ApplicationWindow) -> Result<StagedM
     holder.set_default_size(width, height);
     holder.set_child(Some(&copy));
     holder.present();
-    // Its own top level, with its own frames: owed until GTK has given it a size.
     crate::ui::settle::when(
         "the menu laid out in its holder",
         &holder,
@@ -216,8 +196,7 @@ pub fn stage_open_over_window(window: &adw::ApplicationWindow) -> Result<StagedM
     })
 }
 
-/// Paints the Cut page with the staged menu OVER it, into `out`: the window first, then the menu where the
-/// popover would sit, at its own size; then closes the holder.
+/// The window first, then the staged menu where the popover would sit; then closes the holder.
 pub fn paint_staged(
     window: &adw::ApplicationWindow,
     menu: &StagedMenu,
@@ -282,7 +261,6 @@ fn copied_rows(button: &gtk::MenuButton) -> Result<(gtk::Box, usize), String> {
     let copy = gtk::Box::new(gtk::Orientation::Vertical, 0);
     copy.set_widget_name("effect-menu");
     copy.set_homogeneous(false);
-    // The header first, as §2's picture draws it.
     if let Some(words) = header {
         let head = gtk::Label::new(Some(&words));
         head.set_widget_name("effect-menu-title");
@@ -312,7 +290,6 @@ fn copied_rows(button: &gtk::MenuButton) -> Result<(gtk::Box, usize), String> {
     Ok((copy, entries))
 }
 
-/// One menu row's words, pushed to the left edge of whatever box holds them — how §2's popover prints them.
 fn row_label_left(words: &str) -> gtk::Label {
     let label = gtk::Label::new(Some(words));
     label.set_halign(gtk::Align::Start);
@@ -323,7 +300,7 @@ fn row_label_left(words: &str) -> gtk::Label {
 
 static SHOT_CSS_LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Spell the menu shot's own ground and ink, because a snapshotted box gets no theme painting behind it.
+/// A snapshotted box gets no theme painting behind it, so spell its ground and ink.
 fn install_shot_css() {
     if SHOT_CSS_LOADED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
@@ -340,7 +317,6 @@ fn install_shot_css() {
     );
 }
 
-/// Find this window's `MenuButton` by name.
 fn menu_button(window: &adw::ApplicationWindow, name: &str) -> gtk::MenuButton {
     fn walk(node: &gtk::Widget, name: &str, out: &mut Option<gtk::MenuButton>) -> bool {
         if node.widget_name() == name && node.downcast_ref::<gtk::MenuButton>().is_some() {

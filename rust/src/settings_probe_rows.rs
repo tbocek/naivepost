@@ -7,19 +7,9 @@ use crate::subprocess;
 
 const SUBPROCESS_WAIT: Duration = Duration::from_secs(60);
 
-/// What a row's dial looks like: hand it a body and the whole-call ceiling §9 gives that probe, get
-/// the reply back.
 pub type Ask<'a> = dyn Fn(&str, Option<u64>) -> Result<String, String> + 'a;
 
-/// The LLM row: ONE completion at [`crate::model_list::probes`]' first entry — `max_tokens` 16, thinking
-/// forced off, 60 s — timed for real.
-///
-/// The body is [`checks::llm_test_body`], so the switch that keeps a thinking model from spending the
-/// sixteen tokens on reasoning is the same one the pipeline sends, and a test can read the shape off
-/// that function rather than from a copy here. The numbers the row REPORTS and the ceiling it dials with
-/// both come from [`crate::model_list::probes`]: this call used to print "answered in 60.0 s" whatever the
-/// server took, which is §1's budget wearing §5's sentence — a person reading the log learns the timeout,
-/// not the model.
+/// ONE completion at [`crate::model_list::probes`]' first entry (`max_tokens` 16, thinking off, 60 s), timed.
 pub fn llm_row(conf: &Conf, ask: &Ask<'_>) -> Result<String, String> {
     let model = conf.model.trim();
     if model.is_empty() {
@@ -37,23 +27,16 @@ pub fn llm_row(conf: &Conf, ask: &Ask<'_>) -> Result<String, String> {
     let content = crate::llm_request::reply_from("application/json", &reply)
         .map(|reply| reply.content)
         .unwrap_or_default();
-    // An answer of nothing is a failure, not a green tick beside an empty quote: F0.13 reports what came
-    // back, and "nothing came back" is the thing worth reading.
+    // An empty answer is a failure, not a green tick beside an empty quote (F0.13).
     crate::model_list::probe_passes(&probe, &content)?;
-    // F0.13's sentence is "<model> answered in X s: “ok”" — the MODEL'S WORDS quoted, not a report
-    // about them.
     Ok(checks::llm_verdict(model, seconds, &content))
 }
 
-/// How long a probe took, in the seconds [`checks::llm_verdict`] prints.
 fn elapsed_seconds(began: Instant) -> f64 {
-    // `as_millis` then a divide rather than `as_secs_f64`'s full precision: the log reads "answered
-    // in 1.2 s", and a nanosecond-precise duration would only make the assertion noisy.
     u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX) as f64 / 1000.0
 }
 
-/// The LLM vision row: the 48 px red square as a data URL, [`crate::model_list::probes`]' second
-/// entry (120 s, no token cap of its own), and it passes only when the reply says "red".
+/// The 48 px red square at [`crate::model_list::probes`]' second entry; passes only when the reply says "red".
 pub fn vision_row(conf: &Conf, ask: &Ask<'_>) -> Result<String, String> {
     let model = conf.model.trim();
     if model.is_empty() {
@@ -61,7 +44,7 @@ pub fn vision_row(conf: &Conf, ask: &Ask<'_>) -> Result<String, String> {
     }
     let probe = crate::model_list::probes()[1];
     let mut body = checks::llm_test_body(model);
-    // Drop the text probe's cap rather than inherit it: `Probe.max_tokens` is `None` here by §5's rule.
+    // Drop the text probe's cap: `Probe.max_tokens` is `None` here (§5).
     if let Some(cap) = probe.max_tokens {
         body["max_tokens"] = serde_json::json!(cap);
     } else if let Some(map) = body.as_object_mut() {
@@ -115,8 +98,7 @@ pub fn ffmpeg_row(typed: &str) -> Result<String, String> {
     let ffprobe_beside =
         std::path::Path::new(&probe).is_file() || resolve_on_path("ffprobe").is_some();
     let version = run(&shown, &["-version"]).unwrap_or_default();
-    // A listing that will not come is reported as nothing checked: `ffmpeg_verdict` answers "built
-    // without X" from `None`, which is the honest reading of a binary that would not print it.
+    // A listing that will not come is `None`, which `ffmpeg_verdict` reports as nothing checked.
     let filters = run(&shown, &["-hide_banner", "-filters"]).ok();
     let encoders = run(&shown, &["-hide_banner", "-encoders"]).ok();
     checks::ffmpeg_verdict(
@@ -128,15 +110,12 @@ pub fn ffmpeg_row(typed: &str) -> Result<String, String> {
     )
 }
 
-/// The firefox row: `off` is a pass, else that it runs (`--version`) AND that a real headless search
-/// came back — a browser that prints its version and cannot be driven is the failure a version check
-/// cannot see, and it shows up minutes later as a model writing with no sources.
+/// `off` passes; else `--version` and a real headless search: a browser that cannot be driven
+/// still prints its version.
 pub fn firefox_row(typed: &str) -> Result<String, String> {
     if typed.trim().eq_ignore_ascii_case(checks::FIREFOX_OFF) {
         return checks::firefox_verdict(typed, None, None);
     }
-    // The browser the search itself launches (`web_browser::firefox_path`, §9's lookup): the box,
-    // else firefox/firefox-esr/firefox-bin on PATH, else the usual install paths.
     let program =
         crate::web_browser::firefox_path(typed).map_err(|why| format!("will not run: {why}"))?;
     let version = run(&program.display().to_string(), &["--version"])?;
@@ -168,8 +147,7 @@ fn resolve_on_path(name: &str) -> Option<std::path::PathBuf> {
     })
 }
 
-/// One subprocess, bounded: [`subprocess::spawn_piped`] so a wedged binary can be killed rather than
-/// being waited on forever, and the deadline is the caller's [`SUBPROCESS_WAIT`].
+/// Spawned piped so a wedged binary is killed at [`SUBPROCESS_WAIT`] rather than waited on forever.
 fn run(program: &str, args: &[&str]) -> Result<String, String> {
     let mut child = subprocess::spawn_piped(program, args)
         .map_err(|err| format!("{} failed: {err}", subprocess::shown(program, args)))?;
@@ -214,8 +192,7 @@ pub fn llm_endpoint(conf: &Conf, typed: &str) -> Endpoint {
     }
 }
 
-/// audio.cpp's endpoint: the FILE's address, because §5 puts an id in this box and the address in
-/// the row above it.
+/// The file's address: §5 puts a model id in this box and the address in the row above.
 pub fn audio_endpoint(conf: &Conf) -> Endpoint {
     Endpoint {
         url: services::server_url(&conf.audio_server).unwrap_or_else(services::audio_default),
@@ -235,8 +212,7 @@ pub fn chat_ask(conf: &Conf) -> impl Fn(&str, Option<u64>) -> Result<String, Str
     }
 }
 
-/// The catalogue audio.cpp serves, for the four model rows and the aligner row: `GET /v1/models`,
-/// parsed by the same reader the run uses so a row cannot green-light a catalogue the run would fail.
+/// Parsed by the run's own reader, so a row cannot pass a catalogue the run would fail.
 pub fn audio_catalogue(conf: &Conf) -> Result<Vec<services::AudioModel>, String> {
     let endpoint = audio_endpoint(conf);
     let body = crate::settings_probe::get(

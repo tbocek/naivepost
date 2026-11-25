@@ -1,18 +1,13 @@
-//! §05-cut#1-screen — what the Cut page shows and what a press would do.
-//!
-//! The page renders this module; nothing here imports gtk, so greying, tooltips and wheel routing are testable
-//! without a display (spec/00-principles.md §5; tooltips from spec/inventory/cut.md §A). Timeline numbers have no `P.*` rows: they are spec/10-parameters.md:133's "timeline" line.
+//! §05-cut#1-screen — what the Cut page shows and what a press would do; no gtk here, so it is testable headless.
 
 use crate::cut::Cut;
 use crate::tools;
 
-/// Horizontal padding of every Cut-toolbar button, in px: at 2 px the verbs' icons touched. The bar must still fit §1's 1240 px floor
-/// (asserted by `tests/suite/sec_05_cut_1_screen_toolbar_fits.rs`).
+/// Horizontal padding of every Cut-toolbar button, in px; at 2 px the icons touched, and the bar must fit 1240 px.
 pub const BUTTON_PADDING_PX: u32 = 6;
 
 pub const BUTTON_MIN_WIDTH_PX: u32 = 32;
 
-/// The toolbar's one CSS rule, installed by `ui::window_page_box` and scoped by `#cut-toolbar`; built from [`BUTTON_PADDING_PX`].
 pub fn toolbar_css() -> String {
     format!(
         "#cut-toolbar button {{ padding-left: {px}px; padding-right: {px}px; min-width: {min}px; }}\n\
@@ -31,17 +26,15 @@ pub fn toolbar_css() -> String {
 /// The transport buttons are pressed constantly, so they keep a wider target.
 pub const TRANSPORT_MIN_WIDTH_PX: u32 = 36;
 pub const TRANSPORT_PADDING_PX: u32 = 6;
-/// Drop in px of the ▶ ▶✂ ▶✂✂ faces: Noto Sans Symbols 2 draws them above centre. A transform, so the bar's height stays.
+/// Drop of the ▶ ▶✂ ▶✂✂ faces, which Noto Sans Symbols 2 draws above centre; a transform, so the bar's height stays.
 pub const PLAY_GLYPH_DROP_PX: u32 = 2;
-/// Drop in px of the frame-step labels, measured on `05-cut`.
 pub const FRAME_LABEL_DROP_PX: u32 = 1;
 
-/// Pixels between toolbar groups; buttons inside a group are linked.
 pub const TOOLBAR_GAP_PX: i32 = 6;
 
 pub const VOLUME_ICON: &str = "audio-volume-high-symbolic";
 
-/// The symbolic icon a toolbar button wears instead of its words (`go/cut.go` 4678-4798); `None` keeps the words.
+/// The symbolic icon a toolbar button wears instead of its words; `None` keeps the words.
 pub fn tool_icon(name: &str) -> Option<&'static str> {
     Some(match name {
         "add-button" => "list-add-symbolic",
@@ -59,8 +52,6 @@ pub fn tool_icon(name: &str) -> Option<&'static str> {
     })
 }
 
-// --- Thumbnail size (§1 badge 2: the grip at the bottom of the picture rows, clamp 40..160) --------
-
 /// The smallest picture row: below it a face is a smudge.
 pub const THUMB_MIN: u32 = 40;
 
@@ -68,25 +59,20 @@ pub const THUMB_MAX: u32 = 160;
 
 pub const THUMB_AT_OPEN: u32 = 64;
 
-/// Thumbnail height after dragging the grip; `rows` rows above the edge, itself included, all grow equally. Clamped to 40..160.
+/// After a grip drag; `rows` rows above the edge, itself included, grow equally. Clamped to 40..160.
 pub fn thumb_dragged(was: u32, rows: usize, dy: f64) -> u32 {
     let grown = f64::from(was) + dy / rows.max(1) as f64;
     (grown.round().max(0.0) as u32).clamp(THUMB_MIN, THUMB_MAX)
 }
 
-// --- Zoom (§A's toolbar group 7 and §B's zoom rules) --------------------------------------------
-
-/// px per second at open.
 pub const ZOOM_AT_OPEN: f64 = 4.0;
 
-/// The deepest zoom (§A: "ceiling 240 px/s").
 pub const ZOOM_MAX: f64 = 240.0;
 
 /// §1: the buttons' factor, and the base of the wheel's `1.25^-dy`.
 pub const ZOOM_STEP: f64 = 1.25;
 
-/// The floor: the whole filmed session across the view (§A); the caller subtracts the gutter from `view_px`.
-/// An empty session answers [`ZOOM_AT_OPEN`] (a zero zoom would divide by itself).
+/// The floor: the whole filmed session across `view_px` (gutter already off); empty answers [`ZOOM_AT_OPEN`].
 pub fn fit_pps(filmed_seconds: f64, view_px: f64) -> f64 {
     if filmed_seconds <= 0.0 || view_px <= 0.0 {
         return ZOOM_AT_OPEN;
@@ -94,35 +80,25 @@ pub fn fit_pps(filmed_seconds: f64, view_px: f64) -> f64 {
     view_px / filmed_seconds
 }
 
-/// − : out by one step, stopping at the floor ([`fit_pps`], not a fixed number).
 pub fn zoom_down(pps: f64, floor: f64) -> f64 {
     (pps / ZOOM_STEP).max(floor).min(ZOOM_MAX)
 }
 
-/// + : in by one step, stopping at [`ZOOM_MAX`].
 pub fn zoom_up(pps: f64, floor: f64) -> f64 {
     (pps * ZOOM_STEP).clamp(floor, ZOOM_MAX)
 }
 
-/// Zoom keeping the second under `anchor_x` where it is (§A); the scroll moves too.
-///
-/// `anchor_x` is a pixel of the VIEW (0 right of the gutter), `origin_x` the tape pixels off screen left: the second under the anchor is
-/// `(anchor_x + origin_x) / pps`.
+/// Zoom keeping the second under `anchor_x` in place (§A); `anchor_x` is a view pixel, `origin_x` the tape off screen.
 pub fn zoom_around(pps: f64, factor: f64, anchor_x: f64, origin_x: f64, floor: f64) -> (f64, f64) {
     let time = (anchor_x + origin_x) / pps;
     let next = (pps * factor).clamp(floor, ZOOM_MAX);
     (next, (time * next - anchor_x).max(0.0))
 }
 
-// --- Frame steps and the wheel (§1's two wheel rules) ------------------------------------------
-
-/// One frame: ‹f and f› step the red line by a frame.
 pub const FRAME_STEP: i64 = 1;
 
-/// With Shift, five.
 pub const FRAME_STEP_SHIFT: i64 = 5;
 
-/// ‹f/f› with or without Shift held (§A: "back 5 frames (pauses) — or whatever is held, 5 frames").
 pub fn frame_step(shift: bool) -> i64 {
     if shift {
         FRAME_STEP_SHIFT
@@ -131,7 +107,6 @@ pub fn frame_step(shift: bool) -> i64 {
     }
 }
 
-/// What the wheel is over, which decides what it does (§1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WheelOver {
     Transport,
@@ -139,7 +114,6 @@ pub enum WheelOver {
     Tracks,
 }
 
-/// What one wheel motion means. A no-op is `StepFrames { frames: 0 }`, not its own variant.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Wheel {
     StepFrames { frames: i64 },
@@ -147,13 +121,12 @@ pub enum Wheel {
     Pan { px: f64 },
 }
 
-/// An eighth of the view (§A: "Shift+wheel pans by dx·viewW/8"); a fixed pixel pan would crawl at 240 px/s.
+/// An eighth of the view (§A); a fixed pixel pan would crawl at 240 px/s.
 pub fn pan_px(view_px: f64) -> f64 {
     view_px / 8.0
 }
 
-/// One wheel event. `dy` is the vertical notch (positive away from the user, as GDK reports it), `dx` the sideways one,
-/// which a trackpad sends with no `dy`: that is how a swipe pans while a notch over the tracks zooms.
+/// `dy` is the notch (positive away from the user), `dx` a trackpad's sideways swipe, which pans.
 pub fn wheel(over: WheelOver, shift: bool, dy: f64, dx: f64, view_px: f64) -> Wheel {
     match over {
         WheelOver::Transport | WheelOver::Preview => {
@@ -192,8 +165,7 @@ pub fn wheel(over: WheelOver, shift: bool, dy: f64, dx: f64, view_px: f64) -> Wh
     }
 }
 
-/// One frame of a wheel notch's glide: the share of the way left that a frame covers, so a notch starts quickly and
-/// settles, and a further notch simply moves the target. Within half a pixel it lands.
+/// One frame of a notch's glide: a share of the way left, so it starts quickly and settles; lands within half a pixel.
 pub fn glide_step(origin: f64, target: f64) -> f64 {
     const SHARE: f64 = 0.25;
     if (target - origin).abs() < 0.5 {
@@ -203,17 +175,12 @@ pub fn glide_step(origin: f64, target: f64) -> f64 {
     }
 }
 
-// --- The transport's three play buttons (§A's group 1) -----------------------------------------
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Preview {
-    /// ▶✂ is running: the removed stretches are skipped.
     pub cut_only: bool,
-    /// ▶✂✂ is running: one join after the other.
     pub reviewing: bool,
 }
 
-/// ▶✂ needs something to skip to (§A: "sensitive when segs > 0").
 pub fn can_play_cut(cut: &Cut) -> bool {
     !cut.segs.is_empty()
 }
@@ -223,7 +190,6 @@ pub fn can_review(cut: &Cut) -> bool {
     cut.segs.iter().filter(|seg| !seg.is_insert()).count() >= 2
 }
 
-/// Lit while ▶✂ runs but not ▶✂✂ (§A: "lit while cutOnly and no review").
 pub fn play_cut_lit(preview: &Preview) -> bool {
     preview.cut_only && !preview.reviewing
 }
@@ -231,8 +197,6 @@ pub fn play_cut_lit(preview: &Preview) -> bool {
 pub fn review_lit(preview: &Preview) -> bool {
     preview.reviewing
 }
-
-// --- Tooltips (§A's groups 1, 6 and 7, verbatim) -----------------------------------------------
 
 pub const PLAY_CUT_TIP: &str = "play the CUT instead of the recording: the removed stretches are \
 skipped, so this runs the finished video. The clock reads the cut's own time while it does. Changes \
@@ -242,20 +206,14 @@ pub const REVIEW_TIP: &str = "review every cut in one go: plays 10 s of the fini
 each join and 10 s after it, one join after the other, and stops after the last. The removed \
 stretches are skipped as under ▶✂. Changes nothing that is saved.";
 
-/// ‹‹f/‹f/f›/f››: §A elides this, so the four share one sentence.
 pub const FRAME_TIP: &str = "step the red line by a frame (pauses) — Shift holds five";
 
 pub const ZOOM_OUT_TIP: &str = "zoom the timeline out around the red line, which stays where it \
 stands (one off screen comes to the middle); it stops where the whole session is on screen";
 
-/// + — §A elides this one, so it matches its own sentence.
 pub const ZOOM_IN_TIP: &str = "zoom the timeline in around the red line, which stays where it \
 stands (one off screen comes to the middle); it stops at 240 px a second";
 
-// --- What each toolbar group holds (§1 items 5-22, §A groups 1-7) -------------------------------
-
-/// One toolbar control: the name tests and the snapshot entry point find it by, its label and its tooltip.
-/// `label` carries the glyph plus words; a button with a [`tool_icon`] wears the icon instead.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tool {
     pub name: &'static str,
@@ -263,15 +221,11 @@ pub struct Tool {
     pub tip: &'static str,
 }
 
-/// The IDLE face of the three preview buttons: `ui::cut_*_play` paints these over the label and keeps its own words for ⏸.
 pub const PLAY_GLYPH_RECORDING: &str = "\u{25b6}";
 pub const PLAY_GLYPH_CUT: &str = "\u{25b6}\u{2702}";
 pub const PLAY_GLYPH_REVIEW: &str = "\u{25b6}\u{2702}\u{2702}";
 
-/// Transport, §1 items 5 → 8. The play buttons keep the names F2.1/F2.2/F2.3; the frame steps share [`FRAME_TIP`].
-///
-/// Glyphs only (`spec/inventory/cut.md` §A group 1): words cost ~1000 px and clipped Copy/Paste/Insert/Lane off the bar at a 1260 px window.
-/// `ui::cut_*_play::PLAY_LABEL`/`PAUSE_LABEL` are the faces a RUNNING preview paints over these.
+/// Transport, §1 items 5 → 8: glyphs only, as words clipped the verbs off a 1260 px window.
 pub const TRANSPORT_BUTTONS: [Tool; 7] = [
     Tool {
         name: "play-recording-button",
@@ -310,11 +264,7 @@ pub const TRANSPORT_BUTTONS: [Tool; 7] = [
     },
 ];
 
-/// Verbs, §1 items 10 → 15 in one row: ＋ Add, | Split, － Remove, ⧉ Copy, ⧉ Paste, Insert. (⇲ Lane is gone, 2026-11-22: a
-/// picture from elsewhere is a clip on a row of its own from Prepare, 05 F2.10 S5.)
-///
-/// This table only ORDERS the controls; names, labels and tooltips stay in `cut_verbs::BUTTONS` and `cut_copy::BUTTONS`,
-/// and `verb_tools()` builds this list from them plus [`INSERT_TOOL`].
+/// Verbs, §1 items 10 → 15; this only orders them, `cut_verbs::BUTTONS` and `cut_copy::BUTTONS` hold the rest.
 pub const VERB_BUTTONS: [Tool; 6] = [
     Tool {
         name: "add-button",
@@ -334,14 +284,13 @@ pub const VERB_BUTTONS: [Tool; 6] = [
     Tool { name: "copy-button", label: "\u{29c9} Copy", tip: "take the selection in hand \u{2014} a second at least; the band keeps showing it" },
     Tool {
         name: "paste-button",
-        // §A's long form cost 150 px and scrolled Copy/Paste/Insert out of the bar; the rest of the sentence is in the tooltip.
+        // §A's long form scrolled the verbs out of the bar; the rest of the sentence is in the tooltip.
         label: "\u{29c9} Paste",
         tip: "put what is in hand where the red line is \u{2014} footage splices in, sound lays over kept footage",
     },
     INSERT_TOOL,
 ];
 
-/// Insert/Edit, §1 item 15. `cut_insert.rs` owns the form; this is only the button that opens it.
 pub const INSERT_TOOL: Tool = Tool {
     name: "insert-button",
     label: "Insert",
@@ -351,8 +300,7 @@ pub const INSERT_TOOL: Tool = Tool {
 
 pub const EFFECT_MENU_TITLE: &str = "\u{271a} Effect \u{2713}";
 
-/// The effects dropdown's six entries (§1 item 17). The third field is a kind id `cut::EffectKind::parse` accepts; a stop is not a seventh entry
-/// (`EffectKind` folds `"speed" | "stop"` into Speed).
+/// §1 item 17's entries; the third field is a kind id `cut::EffectKind::parse` accepts (a stop is a speed).
 pub const EFFECT_ITEMS: [Tool; 7] = [
     Tool {
         name: "effect-item-zoom",
@@ -384,7 +332,6 @@ pub const EFFECT_ITEMS: [Tool; 7] = [
         label: "\u{1f3f7} Label",
         tip: "label",
     },
-    // F3.13 (new): a camera's sound moved against its picture.
     Tool {
         name: "effect-item-audioshift",
         label: "\u{21c6} Audio shift",
@@ -392,7 +339,7 @@ pub const EFFECT_ITEMS: [Tool; 7] = [
     },
 ];
 
-/// History, §1 items 18 → 21. The key chords live in the tooltip: the page draws no key hints elsewhere (§1).
+/// History, §1 items 18 → 21; the key chords live in the tooltips.
 pub const HISTORY_BUTTONS: [Tool; 4] = [
     Tool {
         name: "undo-button",
@@ -418,8 +365,6 @@ as they were loaded (\u{21b6} Undo brings them back)",
     },
 ];
 
-/// The ✚ Effect menu's tooltip for one kind, in words (first rewrite: the kind's id read into a sentence, so ▨ Image
-/// said "add a svg effect").
 pub fn effect_item_tip(kind: &str) -> String {
     match kind {
         "zoom" => "add a zoom \u{2014} drag a box on the video".to_string(),
@@ -446,10 +391,7 @@ pub const ZOOM_BUTTONS: [Tool; 2] = [
     },
 ];
 
-/// Which history buttons may be pressed, in [`HISTORY_BUTTONS`]' order: Undo, Redo, Revert, Clear.
-///
-/// `undo_left` and `redo_left` are the counts either side of the pointer in `cut::History` (bounded by [`crate::cut::UNDO_DEPTH`]).
-/// `ever_edited` is whether anything was recorded: with none, Revert and Clear have nothing to act on.
+/// In [`HISTORY_BUTTONS`]' order; `undo_left`/`redo_left` are the counts either side of `cut::History`'s pointer.
 pub fn history_buttons_enabled(undo_left: usize, redo_left: usize, ever_edited: bool) -> [bool; 4] {
     [
         undo_left > 0,
@@ -462,8 +404,6 @@ pub fn history_buttons_enabled(undo_left: usize, redo_left: usize, ever_edited: 
     ]
 }
 
-/// The seven idle rows of the form column, §1 item 4's order; the labels [`idle_readouts`] emits, in its order,
-/// so a renamed row fails a test instead of silently reordering the column.
 pub const IDLE_FORM_ROWS: [&str; 7] = [
     "Aspect ratio",
     "Playhead",
@@ -474,9 +414,7 @@ pub const IDLE_FORM_ROWS: [&str; 7] = [
     "Segments",
 ];
 
-/// The widget name the form column gives one reading, derived from its label (spelled only in [`IDLE_FORM_ROWS`] and [`idle_readouts`]).
-///
-/// Non-alphanumerics become `-` and `×` is spelled out first, so "Cut at 1×" cannot collide with "Cut at 1".
+/// The widget name for one reading: non-alphanumerics become `-`, `×` spelled first so "Cut at 1×" ≠ "Cut at 1".
 pub fn readout_widget(label: &str) -> String {
     let spelled = label.replace('\u{00d7}', " times");
     let slug: String = spelled
@@ -493,20 +431,16 @@ pub fn readout_widget(label: &str) -> String {
     format!("cut-readout-{slug}")
 }
 
-// --- The form column's idle readings (§A: "Idle rows: …") --------------------------------------
-
-/// One row of the idle form: label, reading, and §A's tooltip sentence (empty means no tooltip).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Readout {
     pub label: &'static str,
     pub value: String,
 }
 
-/// The shape shown for a cut with no `aspect`: the shape recordings are made in, until the aspect round (F2.x).
+/// A cut with no `aspect` shows this, the shape recordings are made in.
 pub const ASPECT_DEFAULT: &str = "16:9";
 
-/// The cut's own length, as the render makes it: each clip it plays for what it shows, a card for its `dur`, footage
-/// over the rate its speed effects give it.
+/// As the render makes it: a clip for what it shows, a card for its `dur`, footage at its speed effects' rate.
 pub fn cut_seconds(cut: &Cut) -> f64 {
     crate::cut_speed_split::sped_cut(cut)
         .iter()
@@ -514,7 +448,6 @@ pub fn cut_seconds(cut: &Cut) -> f64 {
         .sum()
 }
 
-/// The same stretches at normal speed (§A's "Cut at 1×" row).
 pub fn cut_seconds_at_1x(cut: &Cut) -> f64 {
     cut.segs
         .iter()
@@ -528,12 +461,11 @@ pub fn cut_seconds_at_1x(cut: &Cut) -> f64 {
         .sum()
 }
 
-/// How many scenes the timeline holds, cards included — the count §A calls totalSegs.
 pub fn segment_count(cut: &Cut) -> usize {
     cut.segs.len()
 }
 
-/// How a stored aspect reads on the page: unset shows the default. The ONE spelling of that rule, shared by `idle_readouts` and F3.2's refresh.
+/// Unset shows the default; shared by `idle_readouts` and F3.2's refresh.
 pub fn aspect_shown(aspect: &str) -> String {
     if aspect.is_empty() {
         ASPECT_DEFAULT.to_string()
@@ -542,7 +474,6 @@ pub fn aspect_shown(aspect: &str) -> String {
     }
 }
 
-/// The seven idle rows in §A's order; clocks go through [`crate::tools::mm_ss`].
 pub fn idle_readouts(
     aspect: &str,
     playhead: f64,
@@ -563,7 +494,7 @@ pub fn idle_readouts(
         },
         Readout {
             label: "Playhead",
-            // The preview's own clock face (inventory §D: "mm:ss.d"), the one the status line reads while ▶ runs.
+            // The preview's own clock face (inventory §D: "mm:ss.d").
             value: crate::preview::clock(Some(playhead)),
         },
         Readout {
@@ -589,16 +520,11 @@ pub fn idle_readouts(
     ]
 }
 
-// --- The picture band's grid (§1: "on the 250 ms grid restarted at each scene change") ----------
-
-// --- The bands' heights (§A's "Tracks" paragraph) ----------------------------------------------
-
 /// The gutter: fold-all badge, sound switches, empty-row ✕ (§A: "first 30 px of timeline space").
 pub const GUTTER_PX: f64 = 30.0;
 
 pub const EFFECT_ROW_PX: f64 = 26.0;
 
-/// ✚ Effect ▾ — §1 item 17's dropdown; the tooltip says what the six entries are for.
 pub const EFFECT_MENU_TIP: &str =
     "add an effect over the seconds under the red line \u{2014} zoom, text, \
 a drawing, a speed change, a volume or a label";

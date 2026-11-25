@@ -4,7 +4,6 @@ use crate::ui::window_divider::find_in;
 use adw::prelude::*;
 use gtk4 as gtk;
 
-/// The run bar's controls, wrapped in a horizontal scroller that never asks for width of its own.
 pub fn wrap_controls(controls: gtk::Widget) -> gtk::ScrolledWindow {
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_widget_name("run-controls");
@@ -12,20 +11,15 @@ pub fn wrap_controls(controls: gtk::Widget) -> gtk::ScrolledWindow {
     scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
     scroller.set_vscrollbar_policy(gtk::PolicyType::Never);
     scroller.set_child(Some(&controls));
-    // EXPANDS, but only as the filler for whatever else in the row does not: `hand_the_free_width_to` gives
-    // §1's free width to badge 13 first and this takes what is left.
+    // Expands only as filler: `hand_the_free_width_to` gives badge 13 the free width first.
     scroller.set_hexpand(true);
     scroller.set_vexpand(false);
     scroller
 }
 
-/// Give §1's free width to the progress bar alone: expand `run-progress` AND the controls' scroller (which
-/// needs an expanding flag at all, see [`wrap_controls`]), and clear every other child of `row`, INCLUDING
-/// their nested boxes.
+/// Give §1's free width to the progress bar alone: expand it and the controls' scroller, clear every other child.
 pub fn hand_the_free_width_to(row: &gtk::Widget) {
     for child in children_of(row) {
-        // The job buttons are gone from this row (§2's list is its whole content), so only the bar and the
-        // controls' scroller expand; everything else keeps its natural ask.
         let keeps = matches!(
             child.widget_name().as_str(),
             "run-progress" | "run-controls"
@@ -40,8 +34,7 @@ pub fn hand_the_free_width_to(row: &gtk::Widget) {
     }
 }
 
-/// The widths GTK actually gave the run-bar row's parts, as `(name, left edge, width)` in the window's own
-/// coordinates — how the shell shot and §1's screen tests read badge 13 instead of guessing from the PNG.
+/// The widths GTK gave the run-bar row's parts, as `(name, left edge, width)` in window coordinates.
 pub fn drawn_row_widths(row: &gtk::Widget) -> Vec<(String, f64, f64)> {
     children_of(row)
         .iter()
@@ -57,16 +50,12 @@ pub fn drawn_row_widths(row: &gtk::Widget) -> Vec<(String, f64, f64)> {
         .collect()
 }
 
-/// Size the progress bar from what the row has LEFT, which is what "the row's free width" means (§1 badge 13).
+/// Size the progress bar from what the row has left, which is what "the row's free width" means (§1 badge 13).
 fn share_the_free_width(row: &gtk::Widget, bar: &gtk::Widget) {
-    // THE ROW'S OWN WIDTH, whatever it happens to be when this runs — see [`window_run_scroller::hand_the_free_width_to`] for why the same ask is
-    // re-made once the divider has been allocated.
     let badges_floor = find_in(row, "run-controls-inner")
         .map(|w| w.measure(gtk::Orientation::Horizontal, -1).0.max(0))
         .unwrap_or_default();
     let controls_w = badges_floor;
-    // The readouts' own ask, and the row's gaps: the bar gets whatever is left once every other part of the row
-    // has been served.
     let readouts: i32 = children_of(row)
         .iter()
         .filter(|child| {
@@ -85,7 +74,6 @@ fn share_the_free_width(row: &gtk::Widget, bar: &gtk::Widget) {
             scroller.set_min_content_width(if serves_it { controls_w.max(0) } else { 0 });
         }
     }
-    // Badge 13 keeps only its FLOOR here (`PROGRESS_MIN_PX`).
     bar.set_size_request(super::window_run_bar_fit::PROGRESS_MIN_PX, -1);
 }
 
@@ -99,7 +87,6 @@ fn children_of(row: &gtk::Widget) -> Vec<gtk::Widget> {
         .collect()
 }
 
-/// The row child §1 gives the free width to (badge 13).
 const PROGRESS: &str = "run-progress";
 
 fn clear_below(node: &gtk::Widget) {

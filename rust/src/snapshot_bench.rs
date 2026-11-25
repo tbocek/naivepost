@@ -5,7 +5,6 @@ use gtk4 as gtk;
 
 use crate::{bench, settings, ui};
 
-/// Make the bench row `index` genuinely edited on this machine, before the window is built.
 pub fn stage_edited_row(index: usize) {
     let Some(row) = bench::ROWS.get(index) else {
         println!("snapshot: no bench row {index} to stage");
@@ -16,9 +15,7 @@ pub fn stage_edited_row(index: usize) {
         return;
     };
     let shipped = bench::shipped(row);
-    // The row's own door, not a hand-written file: this is what `bench::store` runs on a keystroke, so the
-    // mark appears because the row really is edited and Reset really restores. A User Context row (empty
-    // key) belongs to the project and stores nothing -- staging one would write no override.
+    // Through `bench::store`, as a keystroke does, so the mark and Reset are real; a User Context row stores nothing.
     let mut project = crate::project::Project::default();
     let edited = format!("{shipped}\nEdited on this machine for the screenshot.\n");
     match bench::store(&paths, &mut project, row, &edited) {
@@ -34,7 +31,6 @@ pub fn stage_edited_row(index: usize) {
     }
 }
 
-/// This machine's settings folder, or a private one this shot owns.
 fn settings_home() -> Option<settings::Paths> {
     if let Some(paths) = settings::from_environment() {
         return Some(paths);
@@ -47,17 +43,12 @@ fn settings_home() -> Option<settings::Paths> {
     settings::from_environment()
 }
 
-/// Width of the heading-row picture: wide enough for "‹Describe› prompt", the mark's sentence, a row name
-/// and Reset beside it, measured so nothing is clipped.
 const HEADING_SHOT_W: i32 = 700;
-/// Its height: the row plus a band of background, so the widgets' extents are visible and not clipped.
 const HEADING_SHOT_H: i32 = 60;
-/// §1's window size, which every shell screenshot is taken at (`snapshot.rs` packs it into the same slot
-/// before this runs; restoring it here is what keeps the page shot beside this one at that size).
+/// §1's window size, restored after this shot so the page shot beside it keeps it.
 const SHELL_SHOT_W: i32 = 1240;
 const SHELL_SHOT_H: i32 = 900;
 
-/// Paint the bench's heading row — title, mark, picker, Reset — into `out`.
 pub fn paint_heading(
     window: &adw::ApplicationWindow,
     out: &std::path::Path,
@@ -92,16 +83,13 @@ pub fn paint_heading(
     crate::snapshot_face::pump_context(64);
     crate::snapshot_face::set_shot_size(HEADING_SHOT_W, HEADING_SHOT_H);
     let result = crate::snapshot_face::write_png(heading.upcast_ref(), out);
-    // …and the page shot beside this one goes back to the size its caller asked for (the slot is
-    // process-wide). It has to be re-read from `--out`'s own numbers here, because the ask was packed once
-    // before this closure and `asked_shot_wh` now holds MY size, not the window's.
+    // The size slot is process-wide and now holds this shot's size, so re-read the page's from `--out`.
     crate::snapshot_face::set_shot_size(
         window.width().max(SHELL_SHOT_W),
         window.height().max(SHELL_SHOT_H),
     );
     holder.close();
-    // Hand the row back to the page it came from before reporting, so a failure here cannot leave the
-    // window without its bench heading.
+    // Hand the row back before reporting, so a failure cannot leave the window without its heading.
     if let Some(box_) = parent
         .as_ref()
         .and_then(|node| node.downcast_ref::<gtk::Box>())

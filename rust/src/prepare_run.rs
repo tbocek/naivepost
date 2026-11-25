@@ -9,8 +9,6 @@ use crate::project::Project;
 use crate::services;
 use crate::sources;
 
-/// S1: ▶ with an empty list. Short because it sits in the status line beside a page that is already
-/// telling the person where the Add button is not.
 pub const NO_SOURCES: &str = "add at least one source";
 
 pub fn no_sources_log() -> String {
@@ -19,12 +17,8 @@ pub fn no_sources_log() -> String {
 
 pub const STOPPED: &str = "stopped \u{2014} finished work is kept";
 
-/// S7 with no reason to give. Kept separate from `failed_named` because a failure that names
-/// nothing must still say where to look rather than print an empty sentence.
 pub const FAILED_BLANK: &str = "prepare failed \u{2014} see log";
 
-/// S7's failure line. An empty reason falls back to [`FAILED_BLANK`] so the status is never blank
-/// after a red run.
 pub fn failed_status(reason: &str) -> String {
     if reason.trim().is_empty() {
         return FAILED_BLANK.to_string();
@@ -86,8 +80,6 @@ pub fn clear_failed_line(failures: &[(String, String)]) -> String {
     )
 }
 
-/// Every log line S3 produces for this project, in order: the restart notice first, then any
-/// failure.
 pub fn clear_lines(cleared: &Cleared) -> Vec<String> {
     let mut lines = Vec::new();
     if !cleared.removed.is_empty() {
@@ -108,8 +100,7 @@ pub fn start_log(project: &Project, inputs: &prepare::Counts) -> Vec<String> {
     for source in &project.sources {
         lines.push(format!(">>>   {}", base_name(&source.path)));
     }
-    // What is already on disk; a first run has nothing yet, and "0 frames → 0 vision · 0 lines → 0 fixer" read as a run
-    // with nothing to do (11-news, 2026-11-21).
+    // A first run has nothing on disk yet; "0 frames → 0 vision · …" would read as a run with nothing to do.
     if inputs.frames > 0 || inputs.lines > 0 {
         lines.push(format!(">>> prepare: {}", prepare::inputs_readout(inputs)));
     }
@@ -148,7 +139,6 @@ pub fn separation_asked(project: &Project) -> bool {
         .any(|source| source.sepvoice && sources::separable(source))
 }
 
-/// S5: what the run needs standing before it starts.
 pub fn preflight_error(
     audio_ok: bool,
     asr_served: bool,
@@ -222,14 +212,9 @@ pub fn finished_status(files: usize) -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ending {
-    Prepared {
-        files: usize,
-    },
+    Prepared { files: usize },
     Stopped,
-    /// A stage failed, naming itself and the reason (§Failure-is-specific).
-    Failed {
-        reason: String,
-    },
+    Failed { reason: String },
 }
 
 pub fn ending_of(drive: &crate::run_stages::Drive, tree: &Tree) -> Ending {
@@ -247,8 +232,7 @@ pub fn ending_of(drive: &crate::run_stages::Drive, tree: &Tree) -> Ending {
 pub fn ending_lines(ending: &Ending) -> Vec<String> {
     match ending {
         Ending::Prepared { .. } => finished_log(),
-        // The line `run_stages::say_outcome` already printed as the walk unwound, so a stop adds
-        // nothing new to the log: §S7's sentence belongs to the run's last word, the status row.
+        // `run_stages::say_outcome` already logged the stop; S7's sentence goes to the status row.
         Ending::Stopped => vec![],
         Ending::Failed { reason } => vec![failed_status(reason)],
     }
@@ -262,8 +246,7 @@ pub fn ending_status(ending: &Ending) -> String {
     }
 }
 
-/// The whole start sequence, S1 through S4, as one call the UI can make and a test can drive
-/// without a window.
+/// The start sequence, S1 through S4, as one call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Start {
     Refused {
@@ -294,8 +277,6 @@ pub fn begin(project: &Project, tree: &Tree) -> Start {
         Cleared::default()
     };
     let mut lines = clear_lines(&cleared);
-    // §3: the run stamps `inputs/meta.env` — §1's marker that the sources were read — before any
-    // stage touches them.
     if let Some(refusal) = crate::prepare_data::stamp_meta(tree, project) {
         lines.push(refusal);
     }

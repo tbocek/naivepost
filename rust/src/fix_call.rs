@@ -1,6 +1,5 @@
-//! Fix's request leg: the clean-transcript job that respells what ASR got wrong, over HTTP. §02-services.md §2: LLM, thinking OFF, "the same lines respelled; times and speakers unchanged, **enforced**".
-//! [`crate::fix_transcripts`] holds the F1.8 rules; this answers its `ask` closure. One block is ONE chat call: system wording, then the User Context (script included, for name spellings) over the grounding and the block's rows, no tools. The same rows come back as [`Reply::Row`]s and `fix_block` refuses a moved count, time or speaker, which is the enforcement.
-//! Test seam: point `LLM_SERVER` at a local fake.
+//! F1.8 Fix's request leg (§02-services §2: thinking off, "the same lines respelled; times and speakers unchanged"):
+//! one chat call per block; [`crate::fix_transcripts`] holds the rules and refuses a moved count, time or speaker.
 
 use crate::describe_call::wording;
 use crate::exchanges::{Message, Part};
@@ -11,10 +10,9 @@ use crate::services::{self, Server};
 use crate::settings::{self, Paths};
 use crate::textfmt::{FrameEvent, Line};
 
-/// The step name for cache entries and timed rows, same as `FIX_STEP`.
 pub const STEP: &str = fix_transcripts::FIX_STEP;
 
-/// The fix stage of the Prepare walk: one row per recording. A dial (`program: TEXT_TASK`), after describe in [`crate::run_stages::plan`] (§04 S6); a source with no transcript fails its row naming what is missing.
+/// One row per recording, a dial (`program: TEXT_TASK`); a source with no transcript fails naming what is missing.
 pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
     let tasks: Vec<crate::run_stages::Task> = project
         .sources
@@ -23,7 +21,7 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
         .map(|source| crate::run_stages::Task {
             label: format!("fixing {}", crate::audio_task::source_lane(&source.path)),
             program: crate::run_stages::TEXT_TASK.to_string(),
-            // What the door cannot read off the session: the recording kind (a video also owes `subtitles.srt`) and whether its words are narration.
+            // What the door cannot read off the session: the recording kind and whether its words are narration.
             args: vec![
                 source.path.clone(),
                 if source.footage {
@@ -31,7 +29,6 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
                 } else {
                     "audio".to_string()
                 },
-                // "1" only for the narrator MICROPHONE of voice 1; a video with a voice number is film (`sources::is_narrator_mic`).
                 if crate::sources::is_narrator_mic(source) && source.narrator == 1 {
                     "1".to_string()
                 } else {
@@ -46,8 +43,7 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
         phase: 2,
         of: 2,
         kind: "chunk",
-        // §F1.8's session halves bracket the per-source rows: S1's `offsets.tsv` first, S5-S7's merged timeline last.
-        // §F1.13's word list goes between the fix rows and the merge row: the marking pass in the merge row must see this spelling.
+        // Placement first, merge last; §F1.13's word list before the merge, whose marking pass reads it.
         tasks: crate::fix_session::placement_rows(project)
             .into_iter()
             .chain(tasks)
@@ -57,7 +53,6 @@ pub fn stage(project: &crate::project::Project) -> crate::run_stages::Stage {
     }
 }
 
-/// The row [`crate::run_stages::drive_walk`] hands here: fix one source's transcript end to end. [`stage_chunk`] is the same door with the environment-resolved parts handed in, for tests.
 pub fn run_task(task: &crate::run_stages::Task, log: &mut impl FnMut(&str)) -> Result<(), String> {
     let paths = settings::from_environment()
         .ok_or("nowhere to keep the settings -- neither XDG_CONFIG_HOME nor HOME is set")?;
@@ -71,14 +66,12 @@ pub fn run_task(task: &crate::run_stages::Task, log: &mut impl FnMut(&str)) -> R
         .ok_or("the fix row names no source")?;
     let lane = crate::audio_task::source_lane(&source);
     let is_video = task.args.get(1).map(String::as_str) == Some("video");
-    // Narrator words go to `commentary.fixed.tsv` (§F1.8 S4).
     let is_commentary = task.args.get(2).map(String::as_str) == Some("1");
     let conf = settings::read(&paths).unwrap_or_default();
     stage_chunk(&tree, &paths, &conf, &lane, is_video, is_commentary, log)?;
     Ok(())
 }
 
-/// One source's transcript through the fixer, one ask per block; returns blocks walked.
 #[allow(clippy::too_many_arguments)]
 pub fn stage_chunk(
     tree: &Tree,
@@ -96,7 +89,7 @@ pub fn stage_chunk(
         ));
         return Ok(0);
     }
-    // §F1.8 S2's grounding is ±5 s from EVERY other recording plus this source's events. This door fixes ONE source, so the list carries this lane's rows; the cross-source half is `crate::fix_session::session_fix`.
+    // §F1.8 S2's cross-source grounding is `crate::fix_session::session_fix`'s; this door fixes one source.
     let every_line: Vec<(String, Line)> = lines
         .iter()
         .cloned()
@@ -121,7 +114,7 @@ pub fn stage_chunk(
             block.last().map(|line| line.end).unwrap_or(0.0),
         );
         let context = fix_transcripts::context_text(from, to, lane, &[], &every_line, &every_event);
-        // §F1.8 S3: a block is stored under its own rows so a re-run costs nothing, a block that failed every try as its ASR lines.
+        // §F1.8 S3: a block is stored under its own rows, so a re-run costs nothing.
         let cached = fix_transcripts::cached_block(tree, &prompt, &block);
         let hit = cached.is_some();
         let outcome = match cached {
@@ -143,7 +136,7 @@ pub fn stage_chunk(
         if !outcome.valid && outcome.unreached.is_none() {
             log(&fix_transcripts::give_up_log(lane, index, total));
         }
-        // Filed under the block's input whatever the outcome (including ASR text kept after all tries). An answer just read back is not rewritten; a block no answer reached (⏹, server gone) is not filed, or its raw text would replay as the answer.
+        // Filed whatever the outcome, unless just read back or never answered (its raw text would replay as a fix).
         if !hit && outcome.unreached.is_none() {
             if let Err(err) = fix_transcripts::store_block(tree, &prompt, &block, &outcome.lines) {
                 log(&format!("!!! could not keep the fix: {err}"));
@@ -152,8 +145,7 @@ pub fn stage_chunk(
         fixed.extend(outcome.lines);
     }
     fix_transcripts::write_fixed(tree, lane, is_video, is_commentary, &fixed)?;
-    // A recording's blocks answered from the cache say nothing (2026-11-20: one line a recording, "0 block(s)" too, filled
-    // the log of a 95-recording Prepare); `requests.tsv` files every cache hit.
+    // Cache-answered blocks say nothing; `requests.tsv` files every cache hit.
     let _ = (asked, from_cache);
     Ok(total)
 }
@@ -166,7 +158,7 @@ pub fn ask_for<'a>(
     move |message: &str| ask_once(tree, paths, conf, message)
 }
 
-/// One block's ask: system wording, then the User Context over the block's message, ONE chat call with no tools. Returns the model's rows ([`Reply::Row`]) or [`Reply::Unreadable`]. Every dial writes a timed `requests.tsv` row (§09 §10); a VALID answer is filed by `fix_transcripts::store_block`.
+/// One chat call with no tools; every dial writes a timed `requests.tsv` row (§09 §10).
 pub fn ask_once(
     tree: &Tree,
     paths: &Paths,
@@ -194,7 +186,6 @@ pub fn ask_once(
     ];
     let endpoint = services::llm_endpoint(conf);
     let base = crate::server_leg::base_row(Server::Llm, &conf.model, "POST", "", STEP, "fix");
-    // §2's row says thinking OFF: `mode_of` reads it from the prompt table so this cannot drift.
     let mut body = llm_request::body(
         STEP,
         &conf.model,
@@ -205,7 +196,7 @@ pub fn ask_once(
     )?;
     body["temperature"] = serde_json::json!(fix_transcripts::FIX_TEMPERATURE);
     let body = body.to_string();
-    // A server that does not answer costs this block its fix, not the run; it is not filed, so the next run asks again.
+    // A server that does not answer costs this block its fix, not the run; unfiled, the next run asks again.
     let sent = match crate::llm_retry_leg::chat(
         STEP,
         tree,
@@ -216,7 +207,6 @@ pub fn ask_once(
         &crate::ui::window::log_line,
     ) {
         Ok(sent) => sent,
-        // §09 §2 S8: not the model's answer, so it is not refused back to it; the sentence names the model.
         Err(why) => {
             return Ok(vec![Reply::Unreached(format!(
                 "{STEP} call to {}: {why}",
@@ -239,7 +229,7 @@ pub fn ask_once(
     Ok(rows.into_iter().map(Reply::Row).collect())
 }
 
-/// What a block is asked under besides its rows, as its cache key holds it: the fix system wording and the project's User Context. A change to either asks every block again.
+/// The fix wording and the User Context: a change to either asks every block again.
 pub fn cache_prompt(paths: &Paths, context: &str) -> String {
     format!(
         "{}\n\n{}\ntemperature {}",

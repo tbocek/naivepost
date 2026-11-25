@@ -14,7 +14,6 @@ pub fn effects_system(context: &str) -> String {
     clip_pass_ask::system(STEP, context)
 }
 
-/// [`user_message_over`] with each clip's notes under it ([`cut_effects_pass::clip_notes`]).
 pub fn user_message_with(
     clips: &Clips,
     speeds: &[(u32, f64)],
@@ -58,7 +57,7 @@ pub fn parse_effects(reply: &str) -> Vec<Call> {
     clip_pass_ask::parse(reply, Tool::AddEffect, "fx", &call_of_args)
 }
 
-/// One `{clip, kind, start, end, gain?}` entry, from either spelling.
+/// From either spelling.
 pub fn call_of_args(value: &serde_json::Value) -> Option<Call> {
     let kind = value
         .get("kind")
@@ -83,7 +82,6 @@ pub fn call_of_args(value: &serde_json::Value) -> Option<Call> {
 
 pub type Asked = clip_pass_ask::Asked<Call>;
 
-/// [`ask_named`] with each clip's notes in the brief ([`cut_effects_pass::clip_notes`]).
 #[allow(clippy::too_many_arguments)] // the brief's rows and notes ride along
 pub fn ask_noted(
     tree: &Tree,

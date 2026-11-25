@@ -1,8 +1,7 @@
-//! §05-cut#2 S1/S2: the Cut page's ▶ as the window seam. Rules live in [`crate::ui::cut_suggest_land`] and
-//! [`crate::ui::cut_suggest_model_run`]; landing is theirs.
+//! §05-cut#2 S1/S2: the Cut page's ▶ as the window seam; the rules live in [`crate::ui::cut_suggest_land`].
 
-/// The ▶ on the Cut page is Suggest: refused or answered here, before the run bar opens. Returns whether the caller must stop.
-/// `preview_started` is §F2.14's entry node: with the preview cued or playing, ▶ is the transport toggle and falls through to `press`.
+/// Refused or answered before the run bar opens; returns whether the caller must stop. With the preview cued or
+/// playing (§F2.14's entry node), ▶ is the transport toggle and falls through to `press`.
 pub fn on_play(
     window: &adw::ApplicationWindow,
     busy: bool,

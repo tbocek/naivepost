@@ -8,7 +8,6 @@ use crate::ui::produce_page_state::{ProducePage, PAGE};
 
 pub const DIALOG_TITLE: &str = "Words on the thumbnail";
 
-/// The dialog currently open, if any.
 pub fn open_dialog() -> Option<adw::MessageDialog> {
     PAGE.with(
         |ProducePage {
@@ -17,7 +16,7 @@ pub fn open_dialog() -> Option<adw::MessageDialog> {
     )
 }
 
-/// Record (or clear) the open dialog. Called by the two openers.
+/// Called by the two openers.
 fn remember(dialog: Option<&adw::MessageDialog>) {
     PAGE.with(
         |ProducePage {
@@ -26,7 +25,7 @@ fn remember(dialog: Option<&adw::MessageDialog>) {
     );
 }
 
-/// A small dialog over the Produce page: the words box, the buttons this box needs, nothing else.
+/// The words box, the buttons this box needs, nothing else.
 fn build(parent: &adw::ApplicationWindow, current: &str, with_remove: bool) -> adw::MessageDialog {
     let dialog = adw::MessageDialog::new(
         Some(parent),
@@ -43,9 +42,7 @@ fn build(parent: &adw::ApplicationWindow, current: &str, with_remove: bool) -> a
     dialog.add_response("save", "Save");
     dialog.set_default_response(Some("save"));
 
-    // The words themselves go in the body, prefilled: a reword dialog that opened blank would lose the
-    // words it was opened to change. Multi-line on purpose — §A's sentence says "Enter starts a new line",
-    // and the box is sized for about three lines so a two-line title fits without scrolling.
+    // Prefilled, so a reword does not lose its words; multi-line, as §A says "Enter starts a new line".
     let view = gtk::TextView::new();
     crate::ui::margins::text_box(&view);
     view.set_widget_name("words-dialog-entry");
@@ -65,11 +62,10 @@ fn build(parent: &adw::ApplicationWindow, current: &str, with_remove: bool) -> a
     dialog
 }
 
-/// Rough height of one line in the dialog's font, so the editor asks for about three of them.
+/// So the editor asks for about three lines.
 const LINE_HEIGHT: i32 = 24;
 
-/// Read the words back out of the dialog before its response handler runs anything away. The editor is
-/// named on the `TextView`, so the walk finds the view through the scroller that holds it.
+/// Read before the response handler runs anything away, through the scroller that holds the view.
 fn entry_of(dialog: &adw::MessageDialog) -> String {
     fn walk(node: &gtk::Widget) -> Option<String> {
         if node.widget_name() == "words-dialog-entry" {
@@ -93,8 +89,7 @@ fn entry_of(dialog: &adw::MessageDialog) -> String {
     walk(dialog.upcast_ref()).unwrap_or_default()
 }
 
-/// ✎ on an existing box: reword it, or take it away. Emptying the box and saving removes it — that
-/// rule lives in `press_words_reword`, not here.
+/// ✎ on an existing box: reword it, or take it away (emptying it, by `press_words_reword`'s rule).
 pub fn open_reword(parent: &adw::ApplicationWindow, index: usize, current: &str) {
     let dialog = build(parent, current, true);
     remember(Some(&dialog));
@@ -116,8 +111,7 @@ pub fn open_reword(parent: &adw::ApplicationWindow, index: usize, current: &str)
     dialog.present();
 }
 
-/// A box dragged over the picture: ask for the words that fill it. The geometry arrives from the gesture
-/// as fractions of the plate and goes straight to `press_words_place`, which owns how a mark is stored.
+/// The geometry arrives as fractions of the plate and goes straight to `press_words_place`.
 pub fn open_place(parent: &adw::ApplicationWindow, cx: f64, cy: f64, w: f64, h: f64) {
     let dialog = build(parent, "", false);
     remember(Some(&dialog));

@@ -1,4 +1,4 @@
-//! §08-produce#6-details-confirmed-against-the-code-verification-pass — 08 §6, the verification pass.
+//! 08 §6, the verification pass (§08-produce#6).
 
 use crate::produce_screen as screen;
 use crate::project::{self, Produce, Subtitles};
@@ -36,7 +36,6 @@ pub fn sound_in_no_recording_log(no: usize, at: f64) -> String {
     )
 }
 
-/// The sound-only half of running off the end.
 pub fn sound_past_end_log(no: usize, base: &str, seconds: f64) -> String {
     format!(
         "clip {no} runs past the end of {base} \u{2014} shortened to {}",
@@ -90,13 +89,11 @@ pub fn card_copy(card_file: &str) -> String {
     format!("{stem}-filled.svg")
 }
 
-/// A baked animation gets a folder of its own next to the file it was baked from.
 pub fn animation_frames(name: &str) -> String {
     let clean = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
     format!("{clean}.frames/")
 }
 
-/// The stream-copy join, before it is named `final.<container>` and moved out of the scratch folder.
 pub fn joined(container: &str) -> String {
     format!("joined.{container}")
 }
@@ -104,7 +101,7 @@ pub fn joined(container: &str) -> String {
 pub const UNDETERMINED_TAG: &str = "und";
 
 pub fn language_tag(spoken: &str, list: &[Language]) -> (String, String) {
-    // By code, whichever spelling arrived (`English` and `en` are one language), as `track_languages` reads it.
+    // By code, whichever spelling arrived (`English` and `en` are one language).
     let code = crate::roles::language_code(spoken);
     match list
         .iter()
@@ -153,7 +150,6 @@ pub fn chosen_frame_failed_log(why: &str) -> String {
 pub enum FrameAt {
     /// A clip's start plus an offset into it, in clip number then seconds.
     Clip(usize, f64),
-    /// A moment on the produced clock.
     Seconds(f64),
 }
 
@@ -163,7 +159,6 @@ pub fn frame_line(line: &str) -> Option<FrameAt> {
         let (number, offset) = rest.trim().split_once('+')?;
         let clip_no: usize = number.trim().parse().ok()?;
         let seconds = parse_seconds(offset.trim())?;
-        // A negative sum is a frame before the clip starts; there is nothing to name.
         return (seconds >= 0.0).then_some(FrameAt::Clip(clip_no, seconds));
     }
     let seconds = parse_seconds(value)?;
@@ -209,8 +204,7 @@ pub fn peel_labels(reply: &str) -> (Vec<String>, String) {
         if labels.len() < LABELLED_LINES_MAX {
             if let Some(value) = labelled_value(trimmed) {
                 labels.push(value);
-                // What came before a labelled line is the model drafting aloud ("Let me correct the hashtag
-                // list"), and the answer starts again here: only what follows the LAST label is the description.
+                // Before a label is the model drafting aloud; only what follows the LAST label is the description.
                 before.append(&mut after);
                 continue;
             }
@@ -275,7 +269,6 @@ pub fn request_log(
     )
 }
 
-/// …and the version with nothing to edit.
 pub const REQUEST_NO_IMAGES_LOG: &str = "    publish: drawn from the instruction alone, no images";
 
 pub fn already_drawn(both_files: bool, stamp_matches: bool) -> bool {

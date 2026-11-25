@@ -5,17 +5,16 @@ use crate::tool_loop;
 use crate::tools::clips::Clips;
 use crate::tools::Tool;
 
-/// Run one §3.7 ask as a tool conversation.
 type Ask<'a> = &'a mut (dyn FnMut(&[Message], &[Tool]) -> Result<tool_loop::Turn, String> + 'a);
 
-/// One answered round: what the model was shown, and its calls with each result already written on them.
+/// One answered round: what the model was shown, and its calls with their results.
 #[derive(Clone)]
 pub struct Round {
     pub messages: Vec<Message>,
     pub turn: tool_loop::Turn,
 }
 
-/// [`run_over_batch`] with the FIRST round's answer already in hand — which is how all three cut passes work:
+/// [`run_over_batch`] with the first round's answer already in hand, as all three cut passes call it.
 pub fn run_over_batch_from(
     step: &str,
     first: &tool_loop::Turn,
@@ -38,9 +37,8 @@ pub fn run_over_batch_from(
             rounds: Vec::new(),
         };
     }
-    // Every round as it ran: the conversation at that moment plus the answered calls.
     let mut rounds: Vec<Round> = Vec::new();
-    // Whether the round now being asked is the one whose answer the caller already dialled.
+    // Whether this round's answer is the one the caller already dialled.
     let mut owed = !first.calls.is_empty() || !first.content.trim().is_empty();
     let mut probe = |conversation: &[Message], tools: &[Tool]| -> Result<tool_loop::Turn, String> {
         let mut turn = if owed {
@@ -49,14 +47,11 @@ pub fn run_over_batch_from(
         } else {
             ask(conversation, tools)?
         };
-        // Remember what this round was SHOWN and what it ANSWERED.
         rounds.push(Round {
             messages: conversation.to_vec(),
             turn: turn.clone(),
         });
-        // `finish` is this job's own end signal (§2 S3) and the loop reads it off the Turn, so set it here, at
-        // the one place that sees the real calls: a round that called `finish` beside its work tool (exactly how
-        // a model closes an `add_caption` answer) ENDED the job.
+        // `finish` beside the work tool (how a model closes an answer) ends the job; only here are the real calls seen.
         turn.finish = turn.finish
             || turn
                 .calls
@@ -64,8 +59,7 @@ pub fn run_over_batch_from(
                 .any(|call| call.name == Tool::Finish.name());
         Ok(turn)
     };
-    // The round lines go to the log as each round goes. The loop's own out-of-rounds lines are left to the pass: what
-    // it placed before then stands, and "the step gets no answer from this call" would be false.
+    // Round lines are logged as they go; the out-of-rounds line is the pass's, since what it placed stands.
     let exhausted = tool_loop::exhausted(step);
     let run = tool_loop::run_saying(
         step,
@@ -79,7 +73,6 @@ pub fn run_over_batch_from(
             }
         },
     );
-    // Write each round's ANSWERED calls back into the round that made them.
     let assistants: Vec<usize> = run
         .messages
         .iter()
@@ -132,9 +125,7 @@ pub fn run_over_batch_from(
     Run { run, rounds }
 }
 
-/// [`answer_calls`] for the log: every call answered against the batch, and a line only for the ones it refused, with
-/// the tool's reason. First rewrite: every call was logged as its `[tool call …]` note, the exchange page's, which the
-/// log only repeated.
+/// Every call answered against the batch, with a log line only for the ones refused.
 pub fn refused_calls(step: &str, calls: &[ToolCall], batch: &mut Clips) -> Vec<String> {
     calls
         .iter()
@@ -150,22 +141,18 @@ pub fn refused_calls(step: &str, calls: &[ToolCall], batch: &mut Clips) -> Vec<S
         .collect()
 }
 
-/// The line for a pass that ran out of rounds after placing some of its work: it stands.
 pub fn out_of_rounds_log(step: &str, placed: usize) -> String {
     format!(">>> {step}: ran out of rounds after {placed} placed -- they stand")
 }
 
-/// A finished §3.7 conversation: the loop's own record, plus the calls it saw and the rounds it ran.
 pub struct Run {
     pub run: tool_loop::Run,
-    /// One entry per request the loop made, each holding the conversation that round was shown and its ANSWERED
-    /// calls.
+    /// One entry per request: the conversation it was shown and its answered calls.
     pub rounds: Vec<Round>,
 }
 
 impl Run {}
 
-/// Answer one §3.7 call against the batch: the read first, then this job's three tools, then `finish`.
 pub fn answer(call: &ToolCall, batch: &mut Clips) -> String {
     let args: serde_json::Value =
         serde_json::from_str(&call.args).unwrap_or_else(|_| serde_json::json!({}));
@@ -177,7 +164,6 @@ pub fn answer(call: &ToolCall, batch: &mut Clips) -> String {
         })
     };
     match call.name.as_str() {
-        // §3.7's read: the clip's frames, so a zoom can be aimed.
         "get_frames" => frames_of(batch, number("clip").map(|n| n as u32), number("at")),
         "add_caption" => match (
             number("clip").map(|n| n as u32),
@@ -207,8 +193,7 @@ pub fn answer(call: &ToolCall, batch: &mut Clips) -> String {
             }
             _ => crate::tools::error("add_effect needs \"clip\", \"kind\", \"start\" and \"end\""),
         },
-        // §3.7's `finish` for these three jobs IS the batch, which is what the caller reads back off `Clips`;
-        // saying so in words tells the model the conversation is over rather than leaving it guessing.
+        // `finish` is the batch, which the caller reads off `Clips`; the words tell the model it is over.
         "finish" => "{\"finished\":true}".to_string(),
         _ => crate::tools::error(&format!("{} is not one of this job's tools", call.name)),
     }
@@ -235,18 +220,15 @@ fn frames_of(batch: &Clips, clip: Option<u32>, at: Option<f64>) -> String {
     serde_json::json!({ "frames": frames }).to_string()
 }
 
-/// §3's reading of these three calls, as answered in `spec/QUESTIONS.md`: the tools ARE on the wire, and
-/// "a reply that only carries a JSON document instead of tool calls `is` unreadable, asking again".
+/// §3: with tools on the wire, a reply carrying only a JSON document is unreadable, and asked again.
 pub fn no_calls_problem(tool_name: &str) -> String {
     format!("the answer is a JSON document, not a tool call -- call `{tool_name}` (or `finish`) instead")
 }
 
-/// The failure a person reads when even the retry answered in prose.
 pub fn no_calls_reason(step: &str, tool_name: &str) -> String {
     format!("{step}: no tool call in the answer -- asked again and got a JSON document instead of `{tool_name}`")
 }
 
-/// The log sink `ask_repair_after` will take.
 fn log_through<'a>(log: &'a (dyn Fn(&str) + 'a)) -> Box<dyn Fn(&str) + 'a> {
     Box::new(move |line: &str| log(line))
 }
@@ -263,8 +245,7 @@ pub fn ask_again_for_calls(
     build: &dyn Fn(&[crate::exchanges::Message]) -> Result<String, String>,
     dial: &dyn Fn(&str) -> Result<(String, String), String>,
 ) -> Result<crate::llm_request::Reply, String> {
-    // `retry_turn`'s `tools_active` is false on purpose: the model made NO call, so it is not mid-round and the
-    // correction arrives as a `user` turn, which is what a model that answered with a document expects.
+    // Not mid-round (no call was made), so the correction goes as a `user` turn.
     let verdict = |again: &crate::llm_request::Reply| {
         again
             .tool_calls
@@ -314,7 +295,6 @@ pub fn asks_for_anything(reply: &crate::llm_request::Reply) -> bool {
         .any(|call| call.name != Tool::Finish.name() && call.name != Tool::GetFrames.name())
 }
 
-/// The batch a §3.7 ask was built about, in the shape [`Clips`] wants.
 pub fn batch_of(clips: &[(u32, f64)]) -> Clips {
     Clips::new(
         &clips

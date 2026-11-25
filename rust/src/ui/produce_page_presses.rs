@@ -72,8 +72,7 @@ pub fn press_remove_image(window: &adw::ApplicationWindow, index: usize) -> Stri
     let Some(path) = removed else {
         return say(window, "there is no such slot to remove");
     };
-    // Each image-row edit is kept, as a word box's is (first rewrite: none of the four presses kept theirs, so the
-    // next open or run showed the row as it was).
+    // Each image-row edit is kept, as a word box's is.
     keep_page_publish();
     refresh(window);
     if read_state().frames.is_empty() {
@@ -121,7 +120,7 @@ pub fn press_words_remove(window: &adw::ApplicationWindow, index: usize) -> Stri
     say(window, "words removed")
 }
 
-/// A box dragged onto the picture prints words into it, through the `place_words` rule the logic tests drive.
+/// A box dragged onto the picture prints words into it, through the `place_words` rule.
 pub fn press_words_place(
     window: &adw::ApplicationWindow,
     cx: f64,
@@ -173,7 +172,7 @@ pub fn press_words_move(
     )
 }
 
-/// The title band's ✎: reword, or take off when emptied. Counts as seeding either way, so a line taken off stays off.
+/// Reword, or take off when emptied; seeding either way, so a line taken off stays off.
 pub fn press_title_words(window: &adw::ApplicationWindow, text: &str) -> String {
     let words = text.trim().to_string();
     let removed = words.is_empty();

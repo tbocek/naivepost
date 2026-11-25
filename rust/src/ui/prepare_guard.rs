@@ -4,8 +4,7 @@ use adw::prelude::*;
 
 use crate::{layout, prepare_run, project::Project, settings};
 
-/// Why ▶ Prepare must not start, or `None` when audio.cpp is ready for it. Why ▶ Prepare must not
-/// start, or `None` when audio.cpp is ready for it.
+/// Why ▶ Prepare must not start, or `None` when audio.cpp is ready for it.
 pub fn why_not(project: &Project) -> Option<String> {
     let paths = settings::from_environment()?;
     let dir = crate::startup::open_dir();
@@ -35,8 +34,6 @@ pub fn say_ending(
     );
 }
 
-/// §S7: the same ending for a session whose tree is known, not the one the window's folder happens
-/// to hold.
 pub fn say_ending_in_for_test(
     drive: &crate::run_stages::Drive,
     window: &adw::ApplicationWindow,
@@ -62,8 +59,7 @@ pub fn say_ending_in_for_test(
     );
 }
 
-/// The one place an ending is painted: bar to 1 when it finished, log lines, status sentence, then
-/// §S8's refresh.
+/// The one place an ending is painted: bar, log lines, status sentence, then §S8's refresh.
 fn finish(
     ending: &prepare_run::Ending,
     window: &adw::ApplicationWindow,
@@ -75,8 +71,7 @@ fn finish(
     let Some(status) = crate::ui::window::find_status(window.upcast_ref()) else {
         return;
     };
-    // §S7: a finished run says it with the same number the Outputs row is about to show, and its
-    // bar ends at 1.
+    // §S7: a finished run says the number the Outputs row is about to show, and its bar ends at 1.
     if matches!(ending, prepare_run::Ending::Prepared { .. }) {
         let share = prepare_run::share(
             prepare_run::Phase::Understand,
@@ -88,9 +83,7 @@ fn finish(
         for track in [crate::runqueue::TRACK_STT, crate::runqueue::TRACK_FRAMES] {
             q.done(track, 1.0);
         }
-        // §S7's "fraction 1" is only true on screen if the widget is repainted from that queue: the
-        // shell's own paint runs after `close_step_run`, which resets the queue, so this is the one
-        // moment the finished number still exists to draw.
+        // Painted now: the shell's own paint runs after `close_step_run`, which resets the queue.
         let fraction = q.fraction();
         drop(q);
         if let Some(progress) = crate::ui::window::progress_bar(window) {

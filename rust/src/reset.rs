@@ -1,16 +1,11 @@
-//! ↺ on the run bar (spec/03-shell.md F0.15): what each workflow generated, so it can be done again from nothing.
-//!
-//! This file only decides and removes; the button, the question and the refresh are
-//! [`crate::ui::window_reset`]'s. Each page owns its outputs and the model answers they were made from: the
-//! answers go too, or the redo would replay them and come back the same. Sources, the project file, a later
-//! page's outputs and the exchange log are nobody's output here and stay.
+//! ↺ on the run bar (spec/03-shell.md F0.15): what each workflow generated, removed so it can be done again.
+//! A page's cached model answers go too, or the redo would replay them; sources and the project file stay.
 
 use std::path::PathBuf;
 
 use crate::layout::Tree;
 use crate::shell::Page;
 
-/// The model answers each page's steps cached, by the step's own folder under `cache/llm/`.
 fn cached_steps(page: Page) -> &'static [&'static str] {
     match page {
         Page::Prepare => &[
@@ -22,7 +17,6 @@ fn cached_steps(page: Page) -> &'static [&'static str] {
     }
 }
 
-/// What a reset of `page` removes that is on disk now. Empty when there is nothing to remove.
 pub fn plan(tree: &Tree, page: Page) -> Vec<PathBuf> {
     let dir = tree.dir();
     let mut paths: Vec<PathBuf> = match page {
@@ -53,7 +47,6 @@ pub fn plan(tree: &Tree, page: Page) -> Vec<PathBuf> {
     paths
 }
 
-/// What the question says goes, and what stays, so nobody has to know the folder layout to answer it.
 pub fn what_goes(page: Page) -> &'static str {
     match page {
         Page::Prepare => {
@@ -76,14 +69,13 @@ pub fn what_goes(page: Page) -> &'static str {
     }
 }
 
-/// What a removal came to: the paths gone, relative to the project, and those that would not go with their error.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Removed {
     pub gone: Vec<String>,
     pub failed: Vec<(String, String)>,
 }
 
-/// Remove what [`plan`] named. A path that will not go is said and the rest still go.
+/// A path that will not go is said and the rest still go.
 pub fn remove(tree: &Tree, paths: &[PathBuf]) -> Removed {
     let mut removed = Removed::default();
     for path in paths {

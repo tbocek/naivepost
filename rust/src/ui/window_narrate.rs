@@ -1,5 +1,4 @@
-//! F4.1 ▶ Write and speak — the window seam of one narration run: what a press is refused, the bar it
-//! paints, and the status lines it leaves. The run's decisions and sentences are `crate::narrate_run`'s.
+//! F4.1 ▶ Write and speak — the window seam of one narration run; decisions and sentences are `narrate_run`'s.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,14 +21,12 @@ use crate::ui::narrate_run_speak as narrate_speak;
 use crate::ui::window as ui;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
-/// S1 alone: does this press of ▶ get refused, and with which sentence? Busy comes from the run bar, via
-/// [`narrate_bar_busy`], and goes to [`narrate_run::refuse`], which owns the order.
+/// S1: whether this press of ▶ is refused, and with which sentence ([`narrate_run::refuse`] owns the order).
 pub fn refuse_narrate_run() -> Option<String> {
     refuse_narrate_run_with_busy(narrate_bar_busy())
 }
 
-/// The same three gates with `busy` handed in: the shell's ▶ forwards HERE after `runqueue::start_run` has
-/// put this press's own run in the bar, which must not read as "a run is under way" (S1's PAUSING sentence).
+/// With `busy` handed in: the shell's ▶ forwards here after `start_run` put this press's own run in the bar.
 pub fn refuse_narrate_run_with_busy(busy: bool) -> Option<String> {
     let tree = narrate_session_tree();
     let has_cut = tree
@@ -42,7 +39,6 @@ pub fn refuse_narrate_run_with_busy(busy: bool) -> Option<String> {
     narrate_run::refuse(busy, has_cut, has_timeline)
 }
 
-/// Whether this window's run bar counts as busy, as [`run::controls`] answers it for the button face.
 pub(crate) fn narrate_bar_busy() -> bool {
     WINDOW_PAGE
         .with(|WindowPage { run_bars: bars, .. }| bars.borrow().last().cloned())
@@ -52,18 +48,15 @@ pub(crate) fn narrate_bar_busy() -> bool {
         })
 }
 
-/// This session's project folder, resolved as every other flow does. `None` when no project is open.
 pub fn narrate_session_tree() -> Option<layout::Tree> {
-    // This window's own folder first: `narrate_preview_media::session_tree()` alone resolves from the process
-    // cwd (what the LAST window pinned), so typed lines could be flushed into another project's narration.json.
+    // This window's own folder first: `session_tree()` resolves from the cwd the last window pinned.
     if let Some(Some(tree)) = crate::ui::window_line_step::last_session_tree() {
         return Some(tree);
     }
     crate::narrate_preview_media::session_tree()
 }
 
-/// F4.1 S1–S7 on this window (real HTTP, three attempts at most, §F4.2). The call, the save and the speaking
-/// pass run on a worker; this returns the sentence of a refusal, or empty when the run goes on.
+/// F4.1 S1–S7 (§F4.2: three attempts at most); returns a refusal's sentence, or empty when the run goes on.
 pub fn press_narrate_run(window: &adw::ApplicationWindow) -> String {
     let project = live_project();
     // A bar already holding a run means this press opened it (shell's ▶ forwards after `start_run`): not "busy".
@@ -81,9 +74,7 @@ pub fn press_narrate_run(window: &adw::ApplicationWindow) -> String {
         say_on_status(window, &reason);
         return reason;
     }
-    // A press through `run::RunBar::press` opened a run; nothing headless streams to close it, so close it
-    // here. Three writes follow, because the handler paints from the bar AFTER the press returned and `end_run`
-    // leaves `running` and `status` empty: restore the label, repaint ▶ from the idle bar, redraw the progress area.
+    // Nothing headless streams to close a run `RunBar::press` opened: close it here, repainting after the press.
     let held = window.clone();
     run_narrate_with(window, &project, move |said: String| {
         if opened_by_this_press {
@@ -96,7 +87,6 @@ pub fn press_narrate_run(window: &adw::ApplicationWindow) -> String {
     })
 }
 
-/// Repaint ▶ and ⏹ from the bar's current state after a narrate run closed it.
 pub(crate) fn repaint_play_button(window: &adw::ApplicationWindow) {
     let Some(bar) =
         WINDOW_PAGE.with(|WindowPage { run_bars: bars, .. }| bars.borrow().last().cloned())
@@ -108,13 +98,11 @@ pub(crate) fn repaint_play_button(window: &adw::ApplicationWindow) {
         play.set_icon_name(drawn.icon);
         play.set_tooltip_text(Some(drawn.tooltip));
     }
-    // ⏹'s sensitivity comes from the same call: with the run closed it greys out again.
     if let Some(stop_) = ui::stop_button(window) {
         stop_.set_sensitive(drawn.stop_sensitive);
     }
 }
 
-/// Whether this window's run bar currently holds a run, the slot [`run_close::close_window_run`] empties.
 pub(crate) fn bar_is_running() -> bool {
     WINDOW_PAGE
         .with(|WindowPage { run_bars: bars, .. }| bars.borrow().last().cloned())
@@ -128,8 +116,6 @@ pub fn set_status_line(window: &adw::ApplicationWindow, said: &str) {
     }
 }
 
-/// The live project this window runs under: the newest slot, as `window_policy::live_session_policy` reads it.
-/// Public to the crate so the Produce page's F5.1 seam reads the session rather than a widget copy.
 pub(crate) fn live_project() -> Project {
     WINDOW_PAGE
         .with(
@@ -148,8 +134,7 @@ enum NarrateNote {
     Speaking(usize),
 }
 
-/// How the worker's part ended: the status-line sentence, and whether the speaking job has to be closed
-/// on the bar (opened at the start, so every ending after S5 must find it finished).
+/// How the worker's part ended: the status sentence, and whether the speaking job still has to close.
 struct NarrateEnd {
     said: String,
     close_speaking: bool,
@@ -164,11 +149,8 @@ impl NarrateEnd {
     }
 }
 
-/// The shared body of both doors. Steps land in §F4.1's order; each wording comes from `narrate_run`.
-///
-/// S1 to S3 run on the window thread (they read the half-typed rows and paint the bar). The call, the save
-/// and the speaking pass run on a worker (§03-shell §1); what they report lands through [`NarrateNote`],
-/// and `finish` gets the ending's sentence once it is on the status line.
+/// The shared body of both doors, in §F4.1's order: S1–S3 on the window thread; the call, save and speaking
+/// pass on a worker, reporting through [`NarrateNote`].
 pub(crate) fn run_narrate_with(
     window: &adw::ApplicationWindow,
     project: &Project,
@@ -183,8 +165,7 @@ pub(crate) fn run_narrate_with(
     let cut_ = cut::load(&tree).unwrap_or_default();
     let existing = match narrate_data::load_or_previous(&tree) {
         Ok((record, false)) => record,
-        // The current file is unreadable, so this run starts from the kept generation; said out loud so it does
-        // not look like a fresh session.
+        // The current file is unreadable: this run starts from the kept generation, and says so.
         Ok((record, true)) => {
             ui::log_line(&narrate_details::previous_fallback_log(
                 &tree.narration_prev_json(),
@@ -201,8 +182,7 @@ pub(crate) fn run_narrate_with(
     };
     let voice = narrate_data::read_voice(&tree);
     let rewrite = project.policy.narration_rewrite.value;
-    // The clips are the VISIBLE SEGMENTS in play order, NOT `cut_play::kept_runs`: that MERGES touching
-    // segments for preloading, so clip numbers above 1 would fall outside the batch.
+    // Visible segments in play order, not `cut_play::kept_runs` (it merges touching ones and shifts clip numbers).
     let mut clips: Vec<(f64, f64)> = cut_
         .segs
         .iter()
@@ -212,8 +192,7 @@ pub(crate) fn run_narrate_with(
     clips.sort_by(|a, b| a.0.total_cmp(&b.0));
     let plan = narrate_run::plan_run(rewrite, &clips, &existing, &voice);
 
-    // S2: pull half-typed rows into the record. The previous generation is copied only once a valid reply
-    // is in hand (see the save below), so a failed call cannot discard a good file.
+    // S2: pull half-typed rows in; the previous generation is copied only once a valid reply is in hand.
     let record = pull_half_typed(window, &existing);
     // S3: save the project, open the two jobs, and log the reason BEFORE the call goes out.
     if let Err(error) = crate::project::save(project, tree.dir()) {
@@ -224,12 +203,10 @@ pub(crate) fn run_narrate_with(
         return said;
     }
     ui::log_line(&plan.log);
-    // A fresh run has written nothing yet, so a stop during thinking names `narration`.
     WINDOW_PAGE.with(|page| page.narrate_wrote.set(false));
-    // The shell's ▶ stood a pulse for the run it opened; the thinking stage overwrites that face, so stop it.
+    // The shell's ▶ stood a pulse; the thinking stage overwrites that face, so stop it.
     crate::ui::shell_beats::stop_pulse();
-    // The WINDOW's queue is the bar's number from here on (`set_narrate_stage`, `arm_pulse` and the run all read
-    // one fraction). `NARRATE_QUEUE` stays as the fallback for a door with no shell (a snapshot, a bare seam call).
+    // The window's queue is the bar's number from here on; `NARRATE_QUEUE` is the fallback with no shell.
     let stage_queue = live_stage_queue(window);
     stage_queue.borrow_mut().reset();
     stage_queue.borrow_mut().phase(0.0, 0.5);
@@ -245,7 +222,7 @@ pub(crate) fn run_narrate_with(
              ..
          }| *queue.borrow_mut() = stage_queue.borrow().clone(),
     );
-    // S3: the bar opens at "thinking about it" and PULSES (the queue reads 0.0 until a clip closes; §F4.1 S3).
+    // S3: the bar opens at "thinking about it" and pulses (the queue reads 0.0 until a clip closes).
     set_narrate_stage(window, STAGE_THINKING, true);
 
     let clips = plan.clips.clone();
@@ -256,11 +233,8 @@ pub(crate) fn run_narrate_with(
         move |note: NarrateNote| match note {
             NarrateNote::Streaming(written, of) => show_narrate_progress(&window, written, of),
             NarrateNote::Written(record, written, of) => {
-                // Whether this run's first job closed, i.e. whether lines were written before a stop (§F4.1 S7).
                 WINDOW_PAGE.with(|page| page.narrate_wrote.set(written > 0));
-                // The run writes the clips it was asked for; every other clip keeps what the page holds NOW, so a
-                // line typed while the model answered stands (first rewrite: the worker's record from the press
-                // replaced the whole narration, typing included).
+                // Only the clips asked for are written; every other clip keeps what the page holds now (typing).
                 let record = narrate_run::landed_over(
                     &record,
                     &crate::ui::narrate_page::read_state().entries,
@@ -281,7 +255,6 @@ pub(crate) fn run_narrate_with(
                     *held.borrow_mut() = record;
                 }
                 crate::ui::narrate_page::refresh(&window);
-                // The bar's stage follows the clips as they close.
                 set_narrate_stage(&window, &narrate_run::writing(written, of), false);
                 let stage_queue = live_stage_queue(&window);
                 stage_queue.borrow_mut().done(0, 1.0);
@@ -304,7 +277,6 @@ pub(crate) fn run_narrate_with(
         let window = window.clone();
         move |end: NarrateEnd| {
             if end.close_speaking {
-                // Track 1 owns the second half of the phase (`phase(0.0, 0.5)`); closing at full share fills the bar.
                 let stage_queue = live_stage_queue(&window);
                 stage_queue.borrow_mut().done(1, 1.0);
                 WINDOW_PAGE.with(
@@ -335,8 +307,7 @@ pub(crate) fn run_narrate_with(
     String::new()
 }
 
-/// S4 to S7 on the run's worker. Reads no window state: inputs arrive as values, and what the window must
-/// show leaves as [`NarrateNote`]s.
+/// S4 to S7 on the run's worker: inputs arrive as values, what the window shows leaves as [`NarrateNote`]s.
 fn narrate_on_worker(
     tree: &layout::Tree,
     project: &Project,
@@ -346,8 +317,7 @@ fn narrate_on_worker(
     voice: &str,
     note: &dyn Fn(NarrateNote),
 ) -> NarrateEnd {
-    // Nothing to write (every clip has a line, or the rest were left silent on purpose): no call, the lines there
-    // are spoken (12 §3.24; first rewrite: the model was asked about zero clips and the run ended "no usable answer").
+    // Nothing left to write: no call, the lines there are spoken (12 §3.24).
     if clips.is_empty() {
         note(NarrateNote::Written(record.clone(), 0, 0));
         return speak_record(tree, &record, &[], captions_only, voice, note);
@@ -357,8 +327,7 @@ fn narrate_on_worker(
     }) {
         Ok(lines) => lines,
         Err(error) => {
-            // ⏹ caught the call in flight: the ending names the stage, not a generic failure (§S7), and a stop is not
-            // logged as a failed call.
+            // ⏹ caught the call in flight: the ending names the stage (§S7), and a stop is not logged as a failed call.
             if crate::cancel_leg::cancelled() || crate::llm_retry::stopped_call(&error) {
                 return NarrateEnd::said(narrate_run::stopped_status(JOB_NARRATION));
             }
@@ -374,10 +343,8 @@ fn narrate_on_worker(
         return NarrateEnd::said(narrate_run::Outcome::NothingWritten.status());
     }
 
-    // S4: fold the written lines in (the silent list survives inside `fold_written`), save, publish.
     let record = narrate_run::fold_written(&record, &written);
-    // The previous generation is copied to `narrate/narration.prev.json` only now that a valid reply is in
-    // hand (§07-narrate#3-data), so a failed or stopped call cannot throw away a good file.
+    // Copy the previous generation only now that a valid reply is in hand (§07-narrate#3-data).
     if let Err(why) = narrate_data::keep_previous(tree) {
         ui::log_line(&format!(
             "!!! could not keep the previous narration -- {why}"
@@ -403,8 +370,7 @@ fn narrate_on_worker(
     speak_record(tree, &record, &written, captions_only, voice, note)
 }
 
-/// S5 to S7 after the write: a captions-only voice ends here, else the record's lines are spoken. `written` is what
-/// this run wrote (none when nothing was asked).
+/// S5 to S7: a captions-only voice ends here, else the record's lines are spoken.
 fn speak_record(
     tree: &layout::Tree,
     record: &Narration,
@@ -422,8 +388,6 @@ fn speak_record(
         };
     }
 
-    // S6: the speaking pass. `narrate_run` decides WHICH lines get synthesized; this asks audio.cpp through
-    // `speak_leg::speak`, the door the row's ▶ and the preview's walk use.
     let to_speak = crate::narration::lines_to_speak(&record.entries);
     note(NarrateNote::Speaking(to_speak.len()));
     let language = crate::project::load(tree.dir())
@@ -452,7 +416,6 @@ fn speak_record(
             _ => narrate_speak::not_asked_log(run.not_asked),
         });
     }
-    // ⏹ cut the pass short: the ending names the stage that stopped (§S7).
     if run.stopped {
         ui::log_line(&narrate_speak::stopped_speaking_log(&run));
         return NarrateEnd {
@@ -471,10 +434,7 @@ fn speak_record(
     }
 }
 
-/// S2: read the row boxes back into the record, so a half-typed line still reaches the file. Empty boxes are
-/// left as they were (clearing a box is not deleting a line; F4.7's 🗑 is). Rows are read by name
-/// (`line-text-<n>`) because `refresh` rebuilds them whole. The box is write-only: nothing prints a second
-/// back into it, the time field owns the number.
+/// S2: read the row boxes back into the record; empty boxes are left as they were (clearing is not deleting).
 pub fn pull_half_typed(window: &adw::ApplicationWindow, existing: &Narration) -> Narration {
     let mut record = existing.clone();
     for index in 0..record.entries.len() {
@@ -490,9 +450,7 @@ pub fn pull_half_typed(window: &adw::ApplicationWindow, existing: &Narration) ->
         if typed.trim().is_empty() {
             continue;
         }
-        // The one parse typing goes through (`narrate_text::apply_quietly`), so ▶ reads a box as the autosave did
-        // (first rewrite: a parser of its own here filed every caption at the bottom, a `[top]` too, and read an
-        // unknown tag such as `[Applause]` as an emotion where typing kept it as words).
+        // The one parse typing goes through (`narrate_text::apply_quietly`), so ▶ reads a box as the autosave did.
         let entry = &mut record.entries[index];
         let parsed = crate::narrate_edit::parsed_text(&typed, &entry.emotion);
         entry.text = parsed.words;
@@ -503,13 +461,7 @@ pub fn pull_half_typed(window: &adw::ApplicationWindow, existing: &Narration) ->
     record
 }
 
-/// Paint the narration run's stage on the bar: the fraction its queue has earned, the stage's own words, and
-/// the tooltip that keeps counting.
-///
-/// `pulse` stands the 150 ms idle pulse (`runqueue::PROGRESS_PULSE`, [`crate::ui::shell_beats::arm_pulse`])
-/// instead of a fraction: while thinking the queue reads 0.0 by design, so a bar given only a number sits
-/// still (§F4.1 S3). The timer ends itself once [`crate::ui::shell_beats::should_pulse`] says there is a
-/// countable fraction.
+/// Paint the narration stage on the bar; `pulse` stands the idle pulse, as while thinking the queue reads 0.0.
 pub(crate) fn set_narrate_stage(window: &adw::ApplicationWindow, stage: &str, pulse: bool) {
     WINDOW_PAGE.with(
         |WindowPage {
@@ -525,19 +477,17 @@ pub(crate) fn set_narrate_stage(window: &adw::ApplicationWindow, stage: &str, pu
     {
         match (pulse, live_run_handles()) {
             (true, Some((run_bar, _))) => {
-                // A run that painted a stage owns the needle: stop any pulse the ▶ handler left (one timer at a time, F0.1).
+                // A run that painted a stage owns the needle: stop any pulse the ▶ handler left.
                 crate::ui::shell_beats::stop_pulse();
-                // `arm_pulse`'s beat must watch the SAME fraction, so hand it [`live_stage_queue`]'s (the window's).
+                // `arm_pulse` must watch the same fraction: the window's queue.
                 let queue = live_stage_queue(window);
                 crate::ui::shell_beats::arm_pulse(&bar, &run_bar, &queue);
             }
-            // No window handles or the run already closed: the fraction still goes on the bar.
             (true, None) => {
                 crate::ui::shell_beats::stop_pulse();
                 bar.set_fraction(fraction.clamp(0.0, 1.0));
             }
             (false, _) => {
-                // Take the beat down here so the bar cannot pulse once more after the count landed.
                 crate::ui::shell_beats::stop_pulse();
                 bar.set_fraction(fraction.clamp(0.0, 1.0));
             }
@@ -550,8 +500,7 @@ pub(crate) fn set_narrate_stage(window: &adw::ApplicationWindow, stage: &str, pu
     }
 }
 
-/// The narration call's live reading ([`crate::llm_live`]) on the bar, in place of "thinking about it" while that is
-/// still the stage; the pulse is left as it is. From a worker it is carried to the window's thread first.
+/// The call's live reading on the bar while "thinking about it" is the stage; a worker's goes to the window thread.
 pub fn live_reading(reading: crate::llm_live::Reading) {
     if crate::ui::background::on_worker() {
         crate::ui::background::on_window_thread(move || live_reading(reading));
@@ -576,8 +525,6 @@ pub fn live_reading(reading: crate::llm_live::Reading) {
     }
 }
 
-/// The queue this run drives the bar through: the window's own (`ui::run_queue`) when a shell is open,
-/// else the private [`NARRATE_QUEUE`] copy.
 fn live_stage_queue(window: &adw::ApplicationWindow) -> Rc<RefCell<runqueue::Queue>> {
     ui::run_queue(window).unwrap_or_else(|| {
         Rc::new(RefCell::new(WINDOW_PAGE.with(
@@ -591,7 +538,6 @@ fn live_stage_queue(window: &adw::ApplicationWindow) -> Rc<RefCell<runqueue::Que
 
 type RunHandles = (Rc<RefCell<run::RunBar>>, Rc<RefCell<runqueue::Queue>>);
 
-/// This window's live run bar and queue (newest-slot rule of [`crate::ui::run_close`]); `None` with no built window.
 fn live_run_handles() -> Option<RunHandles> {
     let bar =
         WINDOW_PAGE.with(|WindowPage { run_bars: bars, .. }| bars.borrow().last().cloned())?;
@@ -613,16 +559,11 @@ pub fn narrate_stage() -> String {
     )
 }
 
-/// Whether this run got past the writing job: ⏹ reads it to name the stage it caught (§F4.1 S7).
 pub fn narrate_wrote() -> bool {
     WINDOW_PAGE.with(|page| page.narrate_wrote.get())
 }
 
-/// Stream one step of the writing job onto the bar: `written` of `of` clips have closed.
-///
-/// This ADVANCES the queue the run opened rather than rebuilding it as [`show_narrate_stage`] does, which
-/// would drop the speaking job. `narrate_call::drive` already clamps readings through
-/// [`crate::narrate_pass::progress_forward`], so a retry never falls the bar back to zero.
+/// One step of the writing job: advances the queue the run opened (rebuilding it would drop the speaking job).
 pub fn show_narrate_progress(window: &adw::ApplicationWindow, written: u32, of: usize) {
     let stage = narrate_run::writing(written as usize, of);
     let stage_queue = live_stage_queue(window);
@@ -638,7 +579,6 @@ pub fn show_narrate_progress(window: &adw::ApplicationWindow, written: u32, of: 
     set_narrate_stage(window, &stage, false);
 }
 
-/// Put a sentence on this window's status line, the widget every other door writes, and log it too.
 pub(crate) fn say_on_status(window: &adw::ApplicationWindow, said: &str) {
     if let Some(status_line) = ui::find_status(window.upcast_ref()) {
         status_line.set_text(said);

@@ -2,7 +2,6 @@
 
 use crate::narration::Narration;
 
-/// The clips this ▶ writes a line for.
 pub fn clips_to_write(
     rewrite: bool,
     clips: &[(f64, f64)],
@@ -16,9 +15,7 @@ pub fn clips_to_write(
         .collect()
 }
 
-/// The `<why>` of F4.1 S3's log line, `>>> narrate: <why> — writing N clip(s), one LLM call, then
-/// speaking them`. The reader is told why this run is happening, because a rewrite that came from a
-/// toggle reads differently from one forced by a moved cut.
+/// The `<why>` of F4.1 S3's `>>> narrate: <why> — writing N clip(s), …` log line.
 pub fn why(
     rewrite: bool,
     clips_without_line: &[usize],
@@ -29,8 +26,7 @@ pub fn why(
     if rewrite {
         return "rewriting every line".to_string();
     }
-    // Nothing written at all — including a project whose whole narration was deleted — is the head of
-    // the flow, not a missing clip: there is no line anywhere for the cut to be behind.
+    // Nothing written anywhere is the head of the flow, not a missing clip.
     if entries == 0 || total_clips == 0 {
         return "there is no narration yet".to_string();
     }
@@ -42,14 +38,11 @@ pub fn why(
             "clip {} has no narration \u{2014} it is new, or the cut moved under it",
             index + 1
         ),
-        // Every clip already has a line and none is off the cut: nothing forces this run, which is
-        // exactly why the toggle exists. Said plainly rather than left as an empty reason.
         None => "every clip already has a line".to_string(),
     }
 }
 
-/// Which clips have no line, as their indexes into the cut (0-based). [`clips_to_write`] answers the
-/// same question in bounds; this is the form the log needs, because it numbers clips for a person.
+/// 0-based indexes of the clips with no line.
 pub fn indexes_without_line(clips: &[(f64, f64)], narration: &Narration) -> Vec<usize> {
     clips
         .iter()
@@ -60,8 +53,7 @@ pub fn indexes_without_line(clips: &[(f64, f64)], narration: &Narration) -> Vec<
         .collect()
 }
 
-/// The whole log line, in the shape F4.1 S3 spells: `>>> narrate: <why> — writing N clip(s), one LLM
-/// call, then speaking them`. Owns the frame so the wording of `<why>` cannot drift from it.
+/// F4.1 S3's whole log line; owns the frame so the wording of `<why>` cannot drift from it.
 pub fn log_line(reason: &str, clips: usize) -> String {
     if clips == 0 {
         return format!(

@@ -5,7 +5,6 @@ use crate::layout::Tree;
 use crate::narrate_data;
 use crate::narrate_run::Written;
 
-/// One live narration run over this session folder: gather, build the pair, drive.
 pub fn run(
     tree: &Tree,
     project: &crate::project::Project,
@@ -31,14 +30,11 @@ pub fn run(
             crate::narrate_live::STEP
         )
     })?;
-    // Both wordings are the shipped prompt plus the profile's section for the step (`prompt_text`). The first
-    // rewrite passed an empty fallback here, so the narration went out with no narrate prompt and no house
-    // rules at all unless this machine held an edit.
+    // Both wordings are the shipped prompt plus the profile's section for the step (`prompt_text`).
     let read_prompt = |key: &str| {
         let shipped = crate::prompts::shipped_text(key).unwrap_or_default();
         crate::settings::prompt_text(&paths, key, &shipped).unwrap_or(shipped)
     };
-    // The brief numbers the clips this run writes, the same list every tool numbers.
     let request = crate::narrate_call::request_for_clips(
         tree,
         project,
@@ -48,10 +44,7 @@ pub fn run(
         &segs,
     );
     let cancelled = crate::cancel_leg::cancel_check_now();
-    // §12 #22/#27: the driver is chosen by what the round ACTUALLY was. A round that answered through tools
-    // named its clips, so `drive_by_clips` matches those numbers in any order and one-clip-at-a-time;
-    // `narrate_call::drive`'s forward-only ±0.5 s bound match is left for a prose answer, which carries no
-    // clip numbers at all. Both drivers keep the same attempt loop, thinking rule and `finish` check.
+    // §12 #22/#27: a tool round names its clips, so lines match by clip number, in any order.
     crate::narrate_call::drive_by_clips(
         &segs,
         |attempt, thinking| {
@@ -59,13 +52,9 @@ pub fn run(
                 tree, &request, &segs, &rows, narrator, attempt, thinking, &cancelled,
             )
         },
-        // §F4.2's streaming progress = written clips / clips, handed straight to the caller so the
-        // run bar moves per clip instead of arriving in one jump at the end.
+        // §F4.2: progress = written clips / clips, so the run bar moves per clip.
         progress,
-        // \u00a712 #23: a refusal has to say WHICH clip's lines will not fit, so they get rewritten shorter here
-        // instead of squeezed by the render later. The page's mirror IS that measurement \u{2014} the same
-        // ladder the render runs (`narrate_screen::mirror_fit` over `produce_render::fit`), with speech
-        // estimated the way a row estimates it, since a take written by this run does not exist yet.
+        // §12 #23: a refusal names the clips whose lines will not fit, measured by the page's mirror.
         |written| unfitted_clips(&segs, &cut_.fx, written),
         crate::ui::window::log_line,
     )
