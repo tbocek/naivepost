@@ -35,84 +35,21 @@ use common::{hold_last_window, release_last_window, settle, status_text};
 /// exactly where a real ⏹ finds a speaking run (§02-services#1 puts every request on the cancel context
 /// precisely so a stop ends the wait). Timing it with a sleeping thread would race the walk; having the
 /// server the run is waiting on raise the switch cannot.
-struct StoppingAudio {
-    url: String,
-}
-
-impl StoppingAudio {
-    fn start() -> StoppingAudio {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                std::thread::spawn(move || {
-                    use std::io::{BufRead, Read, Write};
-                    let mut reader = std::io::BufReader::new(stream.try_clone().expect("clone"));
-                    let mut request_line = String::new();
-                    if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
-                        return;
-                    }
-                    let mut length = 0usize;
-                    loop {
-                        let mut line = String::new();
-                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                            return;
-                        }
-                        if let Some(rest) =
-                            line.to_ascii_lowercase().strip_prefix("content-length:")
-                        {
-                            length = rest.trim().parse().unwrap_or(0);
-                        }
-                        if line.trim().is_empty() {
-                            break;
-                        }
-                    }
-                    let mut payload = vec![0u8; length];
-                    if length > 0 && reader.read_exact(&mut payload).is_err() {
-                        return;
-                    }
-                    let path = request_line
-                        .split_whitespace()
-                        .nth(1)
-                        .unwrap_or("")
-                        .to_string();
-                    let (status, body) = match path.as_str() {
-                        "/health" => (200u16, r#"{"status":"ok"}"#.to_string()),
-                        "/v1/models" => (
-                            200,
-                            r#"{"data":[{"id":"index-tts2","family":"index_tts2","task":"clon"}]}"#
-                                .to_string(),
-                        ),
-                        "/v1/ui/upload" => {
-                            (200, r#"{"path":"/tmp/uploaded/voice_ref.wav"}"#.to_string())
-                        }
-                        // The speech POST: raise the stop, then refuse the synthesis. The render logs the
-                        // failed line and carries on to its NEXT checkpoint (§F5.2 S2 says a line that will
-                        // not synthesize costs one silent sentence, not a video) — and that next checkpoint
-                        // is the one the stop has just refused.
-                        _ => {
-                            naivepost::cancel_leg::cancel_now();
-                            (500, "the server stopped answering".to_string())
-                        }
-                    };
-                    let framed = format!(
-                        "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
-                    );
-                    let _ = stream.write_all(framed.as_bytes());
-                    let _ = stream.flush();
-                });
-            }
-        });
-        StoppingAudio {
-            url: format!("http://127.0.0.1:{port}"),
+fn stopping_audio() -> common::Fake {
+    common::Fake::answering(|seen| match seen.path.as_str() {
+        "/health" => r#"{"status":"ok"}"#.into(),
+        "/v1/models" => {
+            r#"{"data":[{"id":"index-tts2","family":"index_tts2","task":"clon"}]}"#.into()
         }
-    }
-
-    fn url(&self) -> String {
-        self.url.clone()
-    }
+        "/v1/ui/upload" => r#"{"path":"/tmp/uploaded/voice_ref.wav"}"#.into(),
+        // The speech POST: raise the stop, then refuse the synthesis. The render logs the failed line and
+        // carries on to its NEXT checkpoint (§F5.2 S2 says a line that will not synthesize costs one silent
+        // sentence, not a video) — and that next checkpoint is the one the stop has just refused.
+        _ => {
+            naivepost::cancel_leg::cancel_now();
+            common::Reply::status(500, "the server stopped answering")
+        }
+    })
 }
 
 /// One narration line: bounds and emotion take the neutral form, only the words matter to the render's
@@ -657,7 +594,7 @@ fn run_round(app: &adw::Application) {
         .unwrap();
         // The stand-in audio.cpp whose speech POST raises the stop, named by the Settings file the program
         // re-reads per call — the address is the seam, nothing about the work is scripted.
-        let audio = StoppingAudio::start();
+        let audio = stopping_audio();
         let paths =
             naivepost::settings::from_environment().expect("settings folder from the pinned env");
         let mut conf = naivepost::settings::read(&paths).unwrap_or_default();

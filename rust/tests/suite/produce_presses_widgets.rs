@@ -43,8 +43,6 @@ static SAVE_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static TRANSCODE_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static REDRAW_REAL_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static REDRAW_FRAME_FAIL: Mutex<Option<String>> = Mutex::new(None);
-/// Every request body the fake LLM was sent, in order: what the model was actually told.
-static LLM_BODIES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static REFUSAL_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static EXPORT_MEASURED_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static SET_THUMB_SOLE_FAIL: Mutex<Option<String>> = Mutex::new(None);
@@ -380,14 +378,14 @@ fn seed_live_cut(window: &adw::ApplicationWindow) {
 /// Counters the scripted legs bump. The model's own count lives in the walk's `Outcome` (it is a rule about
 /// what the press asked for, not about a leg); these counters are for the legs that have no other witness.
 /// The fake sd.cpp the presses draw on (`script_legs`): its address, and the request lines it saw.
-static SD: Mutex<Option<(String, common::RequestLines)>> = Mutex::new(None);
+static SD: Mutex<Option<common::Fake>> = Mutex::new(None);
 
 /// How many pictures the presses asked sd.cpp for since `script_legs`.
 fn draws() -> usize {
-    SD.lock().unwrap().as_ref().map_or(0, |(_, seen)| {
-        let seen = seen.lock().unwrap();
-        seen.iter()
-            .filter(|line| line.starts_with("POST /sdcpp/v1/img_gen"))
+    SD.lock().unwrap().as_ref().map_or(0, |sd| {
+        sd.seen()
+            .iter()
+            .filter(|seen| seen.line() == "POST /sdcpp/v1/img_gen")
             .count()
     })
 }
@@ -443,80 +441,6 @@ fn newest_frame() -> Option<(f64, PathBuf)> {
     newest
 }
 
-/// A loopback LLM answering `/v1/chat/completions` with one scripted reply, repeated for every request — so
-/// each press of the page's buttons gets the same answer. This replaces the SERVER, not the work: the program
-/// dials it through the address in the settings file (§02-services#1 re-reads them per request), exactly as it
-/// dials a real llama.cpp. Same harness `tests/suite/produce_upload_wire.rs` proves the wire with.
-struct FakeLlm {
-    address: String,
-}
-
-impl FakeLlm {
-    fn start(reply: &str) -> FakeLlm {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let address = format!(
-            "http://127.0.0.1:{}",
-            listener.local_addr().expect("an address").port()
-        );
-        let reply = reply.to_string();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                serve_one(stream, &reply);
-            }
-        });
-        FakeLlm { address }
-    }
-
-    fn address(&self) -> &str {
-        &self.address
-    }
-}
-
-/// Answer one request with the scripted content wrapped in the chat envelope, then close: the client reads to
-/// EOF, so a kept-open socket would make every round wait for a timeout.
-fn serve_one(mut stream: std::net::TcpStream, reply: &str) {
-    use std::io::{BufRead, BufReader, Read, Write};
-    let mut reader = BufReader::new(stream.try_clone().expect("a clone to read with"));
-    let mut request_line = String::new();
-    let _ = reader.read_line(&mut request_line);
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader
-            .read_line(&mut line)
-            .ok()
-            .filter(|read| *read > 0)
-            .is_none()
-        {
-            break;
-        }
-        if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-            length = rest.trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 && reader.read_exact(&mut payload).is_err() {
-        return;
-    }
-    LLM_BODIES
-        .lock()
-        .unwrap()
-        .push(String::from_utf8_lossy(&payload).into_owned());
-    let body = serde_json::json!({ "choices": [ { "message": { "content": reply }, "finish_reason": "stop" } ] }).to_string();
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-}
-
 /// Point the SETTINGS at that fake: temp config/data folders through the XDG variables, the fake's address as
 /// `server`, and an sd.cpp address no poll could wait on (the draw leg is scripted here anyway).
 fn point_settings_at(url: &str) {
@@ -538,15 +462,13 @@ fn point_settings_at(url: &str) {
         .lock()
         .unwrap()
         .as_ref()
-        .map_or("http://127.0.0.1:1".to_string(), |(address, _)| {
-            address.clone()
-        });
+        .map_or("http://127.0.0.1:1".to_string(), common::Fake::url);
     naivepost::settings::save(&paths, &conf).expect("settings written");
 }
 
 /// Script every leg this round fires: sd.cpp and the model answer over fake servers, and nothing spawns a
 /// process. Counters start clean so each check reads its own press.
-fn script_legs() -> FakeLlm {
+fn script_legs() -> common::Fake {
     reset_counters();
     // The picture: a fake sd.cpp the settings name, drawing a flat base the print leg can letter.
     let png_file = std::env::temp_dir().join(format!("np-presses-sd-{}.png", std::process::id()));
@@ -557,11 +479,11 @@ fn script_legs() -> FakeLlm {
     ));
     // The model: a local fake the settings name, whose reply's three answers the walk keeps whether or not it
     // also draws.
-    let fake = FakeLlm::start(
+    let fake = common::Fake::chat(
         "TITLE: a rewritten title\nTHUMBNAIL: an instruction of its own\nDESCRIPTION: a paragraph about \
 the video",
     );
-    point_settings_at(fake.address());
+    point_settings_at(&fake.url());
     fake
 }
 
@@ -1400,11 +1322,10 @@ fn check_redraw_takes_a_frame(root: &Path) {
     let context = "For the thumbnail just pick a frame of the video and put the title on it.";
     project.context = context.to_string();
     naivepost::project::save(&project, tree.dir()).expect("the session names its footage");
-    LLM_BODIES.lock().unwrap().clear();
-    let fake = FakeLlm::start(
+    let fake = common::Fake::chat(
         "TITLE: a title the redraw must not take\nTHUMBNAIL: frame: clip 2 +2\nDESCRIPTION: nor this",
     );
-    point_settings_at(fake.address());
+    point_settings_at(&fake.url());
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
     let before = ui::produce_page::read_state();
@@ -1423,9 +1344,9 @@ fn check_redraw_takes_a_frame(root: &Path) {
         naivepost::produce_runs::REDRAW_TAKEN,
         "status: {said:?}, log: {logged:#?}"
     );
-    let bodies = LLM_BODIES.lock().unwrap().clone();
+    let bodies = fake.seen();
     assert!(
-        bodies.iter().any(|body| body.contains(context)),
+        bodies.iter().any(|seen| seen.body.contains(context)),
         "the User Context reaches the model: {} request(s)",
         bodies.len()
     );
@@ -1461,10 +1382,10 @@ fn check_redraw_real_server(root: &Path) {
     naivepost::produce_upload_print::flat_png_for_test(&png_file, 96, 54, 0.6)
         .expect("the picture the server draws");
     let png = std::fs::read(&png_file).expect("its bytes");
-    let (sd, seen) = common::fake_sd(png.clone());
+    let sd = common::fake_sd(png.clone());
     let paths = naivepost::settings::from_environment().expect("the settings folder");
     let mut conf = naivepost::settings::read(&paths).expect("the settings");
-    conf.sd_server = sd;
+    conf.sd_server = sd.url();
     naivepost::settings::save(&paths, &conf).expect("sd.cpp pointed at the fake");
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
@@ -1477,7 +1398,7 @@ fn check_redraw_real_server(root: &Path) {
     let mark = log_mark();
     let said = press(&window, "thumbnail-redraw");
     let logged = logs_since(mark);
-    let asked = seen.lock().unwrap().clone();
+    let asked: Vec<String> = sd.seen().iter().map(common::Seen::line).collect();
     assert!(
         asked
             .iter()

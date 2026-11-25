@@ -10,7 +10,7 @@ use harness::*;
 fn f4_4_s1_no_reference_refuses_before_the_server_is_asked() {
     let fixture = fixture("s1");
     // A server that would answer everything, so a refusal can only come from S1, not from a dead box.
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     point_at(&audio.url());
 
     let outcome = speak(&fixture, "calm", "en");
@@ -29,7 +29,7 @@ fn f4_4_s1_no_reference_refuses_before_the_server_is_asked() {
 
     // The wire proves the order: S1 refused before ANY dial, so the fake saw zero requests at all —
     // not even /health.
-    let seen = audio.drain();
+    let seen = audio.rest();
     assert_eq!(
         seen.len(),
         0,

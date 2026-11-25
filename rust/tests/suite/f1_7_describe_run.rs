@@ -11,7 +11,6 @@
 //!
 //! The parameter the flow runs on is pinned after its token too: `P.machine.describeFramesPerReq`.
 
-use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -51,63 +50,6 @@ fn events_answer(frames: usize) -> String {
     );
     calls.push_str("{\"function\":{\"name\":\"finish\",\"arguments\":\"{}\"}}");
     format!("{{\"choices\":[{{\"message\":{{\"content\":\"\",\"tool_calls\":[{calls}]}}}}]}}")
-}
-
-/// What the fake answers with, and how many chat asks it has taken. Copied from
-/// `tests/suite/describe_call.rs`: the seam is Settings' address, so nothing here hands the program a reply.
-struct Fake {
-    url: String,
-    asks: std::sync::Arc<Mutex<Vec<ChatAsk>>>,
-}
-
-use common::{serve_chat as serve, ChatAsk};
-
-impl Fake {
-    fn start(answer: String) -> Fake {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let asks = std::sync::Arc::new(Mutex::new(Vec::new()));
-        let recorder = asks.clone();
-        let held = std::sync::Arc::new(Mutex::new(answer));
-        let replies = held.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let recorder = recorder.clone();
-                let replies = replies.clone();
-                std::thread::spawn(move || {
-                    let answer = replies.lock().expect("the reply lock").clone();
-                    if let Some(ask) = serve(stream, &answer) {
-                        if let Ok(mut row) = recorder.lock() {
-                            row.push(ask);
-                        }
-                    }
-                });
-            }
-        });
-        Fake {
-            url: format!("http://127.0.0.1:{port}"),
-            asks,
-        }
-    }
-
-    /// The chat requests recorded so far. Recording happens on the connection's own thread, so a reply
-    /// can return before its entry lands; callers wait for the count they expect.
-    fn waited(&self, count: usize) -> Vec<ChatAsk> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let seen = self.asks.lock().expect("the record lock").clone();
-            if seen.len() >= count || std::time::Instant::now() > deadline {
-                return seen;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-
-    /// How many asks arrived, without waiting: the refusal cases must prove NONE did.
-    fn count(&self) -> usize {
-        self.asks.lock().expect("the record lock").len()
-    }
 }
 
 /// One scene: a session whose project holds the given sources, frames planted on disk (and optionally
@@ -352,8 +294,8 @@ fn stubs(tag: &str) -> PathBuf {
 /// left alone. P.machine.describeFrameWidth
 #[test]
 fn f1_7_s1_the_frames_are_scaled_once_into_llmframes() {
-    let fake = Fake::start(events_answer(FRAMES_PER_REQ));
-    let scene = Scene::new(HEARTBEAT, 4, &fake.url);
+    let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
+    let scene = Scene::new(HEARTBEAT, 4, &fake.url());
     let before = scene.copies().len();
     let (drive, log) = walk(&scene);
     assert!(
@@ -391,19 +333,19 @@ fn f1_7_s1_the_frames_are_scaled_once_into_llmframes() {
             .any(|line| line.contains("scale=") && !line.contains("scale=896:-2")),
         "only the sent copies are scaled: {calls:?}"
     );
-    fake.waited(1);
+    fake.wait_for(1);
 }
 
 /// S1 + S2 together: a second walk over the same folder scales nothing again and asks nothing again —
 /// the copies and the rows are both resume markers.
 #[test]
 fn f1_7_s1_a_second_walk_scales_nothing_again() {
-    let fake = Fake::start(events_answer(FRAMES_PER_REQ));
-    let scene = Scene::new(HEARTBEAT, 4, &fake.url);
+    let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
+    let scene = Scene::new(HEARTBEAT, 4, &fake.url());
     let (_first, _) = walk(&scene);
-    fake.waited(1);
+    fake.wait_for(1);
     let calls_after_first = scene.calls().len();
-    let asks_after_first = fake.count();
+    let asks_after_first = fake.seen().len();
     let (_second, log) = walk(&scene);
     assert_eq!(
         scene.calls().len(),
@@ -412,7 +354,7 @@ fn f1_7_s1_a_second_walk_scales_nothing_again() {
         &scene.calls()[calls_after_first..]
     );
     assert_eq!(
-        fake.count(),
+        fake.seen().len(),
         asks_after_first,
         "and no chat request: {log:?}"
     );
@@ -431,8 +373,8 @@ fn f1_7_s0_an_every_frame_folder_is_refused_and_costs_no_request() {
     // Spacing finer than the 250 ms grid (the video's own frames, 1/30 s apart) is what an unthinned extraction
     // looks like; a folder ON the grid is the normal one and is described.
     let seconds: Vec<f64> = (0..90).map(|index| index as f64 / 30.0).collect();
-    let fake = Fake::start(events_answer(12));
-    let scene = Scene::planted(0.25, &seconds, &fake.url);
+    let fake = common::Fake::start(vec![events_answer(12)]);
+    let scene = Scene::planted(0.25, &seconds, &fake.url());
     let (drive, log) = walk(&scene);
     assert!(
         log.iter()
@@ -440,7 +382,7 @@ fn f1_7_s0_an_every_frame_folder_is_refused_and_costs_no_request() {
         "S0's refusal, in its own words: {log:?}"
     );
     assert_eq!(
-        fake.count(),
+        fake.seen().len(),
         0,
         "an every-frame folder asks nothing of the model: {log:?}"
     );
@@ -462,8 +404,8 @@ fn f1_7_s0_an_every_frame_folder_is_refused_and_costs_no_request() {
 /// not a short batch.
 #[test]
 fn f1_7_s1_a_frame_that_was_never_extracted_names_itself() {
-    let fake = Fake::start(events_answer(1));
-    let scene = Scene::new(HEARTBEAT, 4, &fake.url);
+    let fake = common::Fake::start(vec![events_answer(1)]);
+    let scene = Scene::new(HEARTBEAT, 4, &fake.url());
     // Remove one STORED frame before anything runs: the leg must refuse that second by name rather than
     // scale three of four and stamp a batch whose pictures do not all exist.
     let gone = scene
@@ -477,7 +419,7 @@ fn f1_7_s1_a_frame_that_was_never_extracted_names_itself() {
         "a missing source frame fails the row, named: {drive:?}"
     );
     assert_eq!(
-        fake.count(),
+        fake.seen().len(),
         0,
         "and nothing is asked of the model first: {log:?}"
     );
@@ -494,8 +436,8 @@ fn f1_7_s1_a_frame_that_was_never_extracted_names_itself() {
 /// request — the words are what the descriptions are built from.
 #[test]
 fn f1_7_s1_an_alongside_recording_is_logged_with_its_offset() {
-    let fake = Fake::start(events_answer(FRAMES_PER_REQ));
-    let mut scene = Scene::new(HEARTBEAT, 4, &fake.url);
+    let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
+    let mut scene = Scene::new(HEARTBEAT, 4, &fake.url());
     scene.with_audio("mic.wav");
     let (_drive, log) = walk(&scene);
     // The video starts at second nought, so the mic's placement IS its offset.
@@ -512,7 +454,7 @@ fn f1_7_s1_an_alongside_recording_is_logged_with_its_offset() {
         log.contains(&wanted),
         "S1's alongside line, verbatim: wanted {wanted} in {log:?}"
     );
-    fake.waited(1);
+    fake.wait_for(1);
 }
 
 // ---- S5 / S6 ----------------------------------------------------------------
@@ -521,10 +463,10 @@ fn f1_7_s1_an_alongside_recording_is_logged_with_its_offset() {
 /// the grid in order, plus the STATE the model set — and the request carried four pictures.
 #[test]
 fn f1_7_s5_and_s6_the_answer_lands_as_one_row_per_frame_plus_the_state() {
-    let fake = Fake::start(events_answer(FRAMES_PER_REQ));
-    let scene = Scene::new(HEARTBEAT, 4, &fake.url);
+    let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
+    let scene = Scene::new(HEARTBEAT, 4, &fake.url());
     let (_drive, log) = walk(&scene);
-    let asks = fake.waited(1);
+    let asks = fake.wait_for(1);
     assert_eq!(asks.len(), 1, "four frames fit one call: {log:?}");
     let sent: serde_json::Value = serde_json::from_str(&asks[0].body).expect("a JSON body");
     // The pictures ride on the USER turn; §8's assembled house rules now lead as their own system message,
@@ -577,12 +519,12 @@ fn f1_7_s5_and_s6_the_answer_lands_as_one_row_per_frame_plus_the_state() {
 /// paying a request to reproduce work that is on disk would be the resume rule backwards.
 #[test]
 fn f1_7_s2_a_chunk_already_in_events_tsv_is_not_asked_again() {
-    let fake = Fake::start(events_answer(FRAMES_PER_REQ));
-    let scene = Scene::new(HEARTBEAT, 8, &fake.url);
+    let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
+    let scene = Scene::new(HEARTBEAT, 8, &fake.url());
     // Eight frames at four a call is two chunks; the first one's START is what marks it answered.
     scene.seed_event_row(0.0, "answered by an earlier run");
     let (_drive, log) = walk(&scene);
-    let asks = fake.waited(1);
+    let asks = fake.wait_for(1);
     assert_eq!(asks.len(), 1, "only the second chunk was asked: {log:?}");
     // F1.7 S7: the resumed chunk is not said (a line a chunk filled the log of a resumed Prepare, 2026-11-20).
     assert!(
@@ -603,10 +545,10 @@ fn f1_7_s2_a_chunk_already_in_events_tsv_is_not_asked_again() {
 /// S7: the pass closes with its chunk count, live. Nine frames at four a call is three chunks.
 #[test]
 fn f1_7_s7_the_pass_ends_with_its_chunk_count() {
-    let fake = Fake::start(events_answer(FRAMES_PER_REQ));
-    let scene = Scene::new(HEARTBEAT, 9, &fake.url);
+    let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
+    let scene = Scene::new(HEARTBEAT, 9, &fake.url());
     let (_drive, log) = walk(&scene);
-    fake.waited(3);
+    fake.wait_for(3);
     let said: Vec<&str> = log
         .iter()
         .map(String::as_str)
@@ -632,17 +574,17 @@ fn f1_7_s7_the_pass_ends_with_its_chunk_count() {
 /// including the images, so an unchanged chunk is free and says so.
 #[test]
 fn f1_7_s4_an_unchanged_run_answers_from_the_cache() {
-    let fake = Fake::start(events_answer(FRAMES_PER_REQ));
-    let scene = Scene::new(HEARTBEAT, 4, &fake.url);
+    let fake = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
+    let scene = Scene::new(HEARTBEAT, 4, &fake.url());
     let (_first, _) = walk(&scene);
-    fake.waited(1);
+    fake.wait_for(1);
     // Wipe the ANSWER files so the second walk cannot lean on S2's row-resume: what remains is the
     // request cache, which is the thing S4 is about.
     let _ = std::fs::remove_file(scene.tree.events_tsv(LANE));
     let _ = std::fs::remove_file(scene.tree.describe_state(LANE));
     let (_second, log) = walk(&scene);
     assert_eq!(
-        fake.count(),
+        fake.seen().len(),
         1,
         "the second walk made no ask at all: {log:?}"
     );

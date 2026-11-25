@@ -12,8 +12,6 @@
 //! and the call given up rather than waited on. The rules run untouched; only their numbers are short — §4's silence
 //! bound at 3 s and its heartbeat at 1 s, so the guard says "nothing yet" twice before it gives up.
 
-use std::io::{BufRead, BufReader};
-use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -58,28 +56,7 @@ fn bounds_agreed() {
 /// A listener that reads each request and then writes NOTHING back, holding the socket open. This is §4's worst
 /// case — a server that is there, took the work, and has said nothing since.
 fn silent_llm() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free loopback port");
-    let port = listener.local_addr().expect("the bound address").port();
-    std::thread::spawn(move || {
-        // Every connection is read and then held: the answer never comes.
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            std::thread::spawn(move || {
-                let mut reader = BufReader::new(stream.try_clone().expect("a clone of the socket"));
-                let mut headers = String::new();
-                while reader.read_line(&mut headers).is_ok_and(|read| read > 0) {}
-                // Genuine silence: the request is taken, the socket stays OPEN, and nothing is ever written back.
-                // Closing before the sleep would turn the check into a disconnect, which is §3's transport death, not
-                // §4's stall — the shutdown happens only after the client has long since given up. The sleep runs on
-                // its OWN thread and the fake never waits for it, so a test that ends in seconds is not held open.
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(60));
-                    let _ = stream.shutdown(std::net::Shutdown::Both);
-                });
-            });
-        }
-    });
-    format!("http://127.0.0.1:{port}")
+    crate::common::Fake::silent().url()
 }
 
 /// Held while a scenario re-points the process-wide settings env.

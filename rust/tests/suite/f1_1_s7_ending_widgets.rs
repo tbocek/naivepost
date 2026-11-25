@@ -41,33 +41,13 @@ fn pin_session(tag: &str) -> (PathBuf, Tree) {
     (root, tree)
 }
 
-/// Point the settings this process reads at `url`, and keep audio.cpp's own override variables out of
-/// the way: `services::audio_endpoint` takes the conf first, but a box already carrying
-/// `AUDIOCPP_SERVER` would answer for every press here without ever reading the conf.
-fn serve_audio_for_the_presses(url: &str) {
-    unsafe {
-        std::env::remove_var("AUDIOCPP_SERVER");
-        std::env::remove_var("NAIVEPOST_TTS_URL");
-    }
-    let config = std::env::temp_dir().join(format!("np-f11s7w-cfg-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&config);
-    let paths = naivepost::settings::Paths {
-        config_dir: config.join("naivepost"),
-        data_dir: config.join("data"),
-    };
-    let mut conf = naivepost::settings::Conf::default();
-    conf.audio_server = url.to_string();
-    naivepost::settings::save(&paths, &conf).expect("the conf points at the fake server");
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", &config) };
-}
-
 #[test]
 fn f1_1_s7_a_finished_press_ends_with_the_prepared_status() {
     static RAN: AtomicBool = AtomicBool::new(false);
     static RAN_FAILED: AtomicBool = AtomicBool::new(false);
 
     // The preflight is the real door (§S5), so the fake has to be up before the press and stay up.
-    serve_audio_for_the_presses(&crate::common::fake_audio_server());
+    crate::common::serve_fake_audio();
 
     let app = adw::Application::builder()
         .application_id(ui::APP_ID)

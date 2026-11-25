@@ -4,11 +4,13 @@
 
 use adw::prelude::*;
 use gtk4 as gtk;
+pub mod fake;
 pub mod fit_geometry;
 pub mod params;
 pub mod params_narrate;
 pub mod params_produce;
 pub mod real_input;
+pub use fake::{dead_port, Fake, Reply, Seen};
 use naivepost::{
     cut::{Cut, Fx, Seg},
     edges::AlignedWord,
@@ -681,57 +683,64 @@ pub fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     None
 }
 
-/// A fake audio.cpp on loopback: `/health` answers 200 and `/v1/models` names the ASR and diarization
-/// models Prepare needs. §S5 is a real door now — the ▶ press asks the server before any stage runs —
-/// so a test that presses ▶ has to have something to answer.
-/// The request lines every [`fake_audio_server`] in this process was asked, oldest first.
-pub static AUDIO_ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-
-/// Whether a [`fake_audio_server`] in this process was asked for `path`.
-pub fn audio_asked(path: &str) -> bool {
-    AUDIO_ASKED
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|line| line.contains(path))
+/// The fake audio.cpp of this process: `/v1/models` names the ASR and diarization models Prepare needs, any other
+/// path answers `{}`. §S5 is a real door — the ▶ press asks the server before any stage runs — so a test that
+/// presses ▶ has to have something to answer.
+pub fn fake_audio_server() -> String {
+    audio_fake().url()
 }
 
-pub fn fake_audio_server() -> String {
-    use std::io::{BufRead, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("an address").port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            std::thread::spawn(move || {
-                let mut reader = std::io::BufReader::new(stream.try_clone().expect("clone"));
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                    return;
-                }
-                AUDIO_ASKED.lock().unwrap().push(line.trim().to_string());
-                loop {
-                    let mut header = String::new();
-                    if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
-                        break;
-                    }
-                }
-                let payload = if line.contains("/v1/models") {
-                    r#"{"data":[{"id":"qwen3-asr","task":"asr"},{"id":"sortformer-diar","task":"diar"}]}"#
-                } else {
-                    "{}"
-                };
-                let reply = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
-                    payload.len(),
-                    payload
-                );
-                let _ = stream.write_all(reply.as_bytes());
-                let _ = stream.flush();
-            });
-        }
-    });
-    format!("http://127.0.0.1:{port}")
+fn audio_fake() -> &'static Fake {
+    static AUDIO: std::sync::OnceLock<Fake> = std::sync::OnceLock::new();
+    AUDIO.get_or_init(|| {
+        Fake::answering(|seen| {
+            if seen.path.contains("/v1/models") {
+                AUDIO_MODELS.into()
+            } else {
+                "{}".into()
+            }
+        })
+    })
+}
+
+/// The ASR and diarization models a Prepare run asks audio.cpp for.
+pub const AUDIO_MODELS: &str =
+    r#"{"data":[{"id":"qwen3-asr","task":"asr"},{"id":"sortformer-diar","task":"diar"}]}"#;
+
+/// Rewrite the settings' LLM address and hand it back. This is the seam: the next ask dials what the file says now.
+pub fn point_llm_at(url: &str) -> String {
+    let paths = naivepost::settings::from_environment().expect("settings folder");
+    let mut conf = naivepost::settings::read(&paths).expect("settings read back");
+    conf.server = url.to_string();
+    naivepost::settings::save(&paths, &conf).expect("new address written");
+    url.to_string()
+}
+
+/// Point this process's settings at [`fake_audio_server`]: a conf of its own installed as `$XDG_CONFIG_HOME`, the
+/// environment's audio overrides cleared so the conf is what every press reads.
+pub fn serve_fake_audio() {
+    unsafe {
+        std::env::remove_var("AUDIOCPP_SERVER");
+        std::env::remove_var("NAIVEPOST_TTS_URL");
+    }
+    let config = std::env::temp_dir().join(format!("np-audio-cfg-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&config);
+    let paths = naivepost::settings::Paths {
+        config_dir: config.join("naivepost"),
+        data_dir: config.join("data"),
+    };
+    let mut conf = naivepost::settings::Conf::default();
+    conf.audio_server = fake_audio_server();
+    naivepost::settings::save(&paths, &conf).expect("the conf points at the fake server");
+    unsafe { std::env::set_var("XDG_CONFIG_HOME", &config) };
+}
+
+/// Whether this process's [`fake_audio_server`] was asked for `path`.
+pub fn audio_asked(path: &str) -> bool {
+    audio_fake()
+        .seen()
+        .iter()
+        .any(|seen| seen.path.contains(path))
 }
 
 /// A project folder under a throwaway root of its own: (root, tree).
@@ -767,154 +776,6 @@ pub fn cut_page_empty(app: &adw::Application) -> adw::ApplicationWindow {
     ui::reopen_history_on(&Cut::default());
     settle();
     window
-}
-
-/// An envelope of `total` seconds, silent at `room` except in these spans.
-/// What the shared [`serve`] read off one request, and answered.
-///
-/// The four harnesses that had their own copy spelled this identically (only the doc comment on
-/// `reply` differed), so it lives once here. `reply` starts empty: the caller that knows what it
-/// scripted fills it in, which is how a test asserts the exact bytes a leg was handed.
-pub struct Seen {
-    pub method: String,
-    pub path: String,
-    pub body: String,
-    /// The exact bytes this request was answered with, so a test can assert what the pass was
-    /// handed rather than only what it sent.
-    pub reply: String,
-}
-
-/// Read one HTTP request off `stream`, answer it with `body`, and return what was seen.
-///
-/// Shared by the accept thread and by a harness's own poll, so both halves put identical bytes on
-/// the wire. Returns `None` when the socket dies before a request line arrives.
-pub fn serve(mut stream: std::net::TcpStream, body: &str) -> Option<Seen> {
-    use std::io::{BufRead, BufReader, Read, Write};
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        let lower = line.to_ascii_lowercase();
-        if let Some(rest) = lower.strip_prefix("content-length:") {
-            length = rest.trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 {
-        reader.read_exact(&mut payload).ok()?;
-    }
-    let parts: Vec<&str> = request_line.split_whitespace().collect();
-    let seen = Seen {
-        method: parts.first().copied().unwrap_or_default().to_string(),
-        path: parts.get(1).copied().unwrap_or_default().to_string(),
-        body: String::from_utf8_lossy(&payload).to_string(),
-        reply: String::new(),
-    };
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    Some(seen)
-}
-
-/// One chat ask read off the wire: the body it carried.
-#[derive(Debug, Clone)]
-pub struct ChatAsk {
-    pub body: String,
-}
-
-/// Read one HTTP request off `stream`, answer it with `answer`, and return the ask.
-pub fn serve_chat(stream: std::net::TcpStream, answer: &str) -> Option<ChatAsk> {
-    serve_chat_with(stream, &|_body: &str| answer.to_string())
-}
-
-/// [`serve_chat`] with the answer computed from the request's body: a fake that answers what it was asked.
-pub fn serve_chat_with(
-    mut stream: std::net::TcpStream,
-    answer_for: &dyn Fn(&str) -> String,
-) -> Option<ChatAsk> {
-    use std::io::{BufRead, BufReader, Read, Write};
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).ok()? == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let body = String::from_utf8_lossy(&body).into_owned();
-    let payload = answer_for(&body);
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-        payload.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(ChatAsk { body })
-}
-
-/// Read one HTTP request off `stream`, answer it with `answer`, and return the body it carried.
-pub fn serve_body(mut stream: std::net::TcpStream, answer: &str) -> Option<String> {
-    use std::io::{BufRead, BufReader, Read, Write};
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).ok()? == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let payload = answer.to_string();
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-        payload.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(String::from_utf8_lossy(&body).into_owned())
 }
 
 /// One GTK application for this test binary: `gio` refuses a second `run_with_args`, so every widget
@@ -1097,63 +958,32 @@ pub fn firefox() -> std::path::PathBuf {
 /// nothing for 30 s, anything else 404. Each connection is served on its own thread, so a browser's parallel
 /// requests never queue behind each other.
 pub struct Site {
-    base: String,
+    fake: Fake,
     pages: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>,
 }
 
 impl Site {
     pub fn start() -> Site {
-        use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a local port");
-        let base = format!("http://{}", listener.local_addr().expect("its address"));
         let pages: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>> = Default::default();
         let served = std::sync::Arc::clone(&pages);
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let pages = std::sync::Arc::clone(&served);
-                std::thread::spawn(move || {
-                    let Ok(clone) = stream.try_clone() else {
-                        return;
-                    };
-                    let mut reader = BufReader::new(clone);
-                    let mut request = String::new();
-                    if reader.read_line(&mut request).is_err() {
-                        return;
-                    }
-                    let path = request.split_whitespace().nth(1).unwrap_or("/").to_string();
-                    loop {
-                        let mut line = String::new();
-                        if reader.read_line(&mut line).map(|n| n == 0).unwrap_or(true)
-                            || line == "\r\n"
-                        {
-                            break;
-                        }
-                    }
-                    if path == "/slow" {
-                        std::thread::sleep(std::time::Duration::from_secs(30));
-                        return;
-                    }
-                    let route = path.split('?').next().unwrap_or("/").to_string();
-                    let found = pages
-                        .lock()
-                        .expect("the page table")
-                        .iter()
-                        .find(|(at, _)| *at == route)
-                        .map(|(_, body)| body.clone());
-                    let (status, body) = match found {
-                        Some(body) => ("200 OK", body),
-                        None => ("404 Not Found", String::new()),
-                    };
-                    let mut stream = stream;
-                    let _ = write!(
-                        stream,
-                        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
-                    );
-                });
+        let fake = Fake::answering(move |seen| {
+            if seen.path == "/slow" {
+                return Reply::hang_up().after(std::time::Duration::from_secs(30));
             }
+            let route = seen.path.split('?').next().unwrap_or("/");
+            let found = served
+                .lock()
+                .expect("the page table")
+                .iter()
+                .find(|(at, _)| at == route)
+                .map(|(_, body)| body.clone());
+            match found {
+                Some(body) => Reply::ok(body),
+                None => Reply::status(404, ""),
+            }
+            .typed("text/html; charset=utf-8")
         });
-        Site { base, pages }
+        Site { fake, pages }
     }
 
     /// Serve `body` at `path` from now on.
@@ -1165,7 +995,7 @@ impl Site {
 
     /// The address of `path` on this server.
     pub fn url(&self, path: &str) -> String {
-        format!("{}{path}", self.base)
+        format!("{}{path}", self.fake.url())
     }
 }
 
@@ -1204,6 +1034,11 @@ pub fn silent_wav_bytes(seconds: f64) -> Vec<u8> {
     out.extend_from_slice(&(data.len() as u32).to_le_bytes());
     out.extend_from_slice(&data);
     out
+}
+
+/// A fake LLM answering every fix ask with [`respelled_rows_answer`].
+pub fn respelling_llm() -> Fake {
+    Fake::answering(|seen| respelled_rows_answer(&seen.body).into())
 }
 
 /// What a model that follows the job answers a fix ask with: the block's own rows (read off the request, as
@@ -1598,64 +1433,21 @@ pub fn audio_graph(
         .collect()
 }
 
-/// The request lines a fake server saw, shared with the thread that serves them.
-pub type RequestLines = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
-
-/// A fake sd.cpp on loopback: `POST /sdcpp/v1/img_gen` answers a job id, `GET /sdcpp/v1/jobs/<id>` answers it
-/// done with `png` as `result.images[0].b64_json` (the shape `produce_upload_draw::state_of` reads). Every request
-/// line is recorded, so a check proves the REAL submit and poll went out.
-pub fn fake_sd(png: Vec<u8>) -> (String, RequestLines) {
-    use std::io::{BufRead, BufReader, Read, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-    let address = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let log = seen.clone();
+/// A fake sd.cpp: `POST /sdcpp/v1/img_gen` answers a job id, any other request (the poll of `/sdcpp/v1/jobs/<id>`)
+/// answers it done with `png` as `result.images[0].b64_json` (the shape `produce_upload_draw::state_of` reads), so a
+/// check proves the REAL submit and poll went out.
+pub fn fake_sd(png: Vec<u8>) -> Fake {
     let done = serde_json::json!({
         "id": "job-7",
         "status": "done",
         "result": { "images": [ { "b64_json": naivepost::checks::base64(&png) } ] },
     })
     .to_string();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let mut reader = BufReader::new(stream.try_clone().expect("a clone to read with"));
-            let mut first = String::new();
-            let _ = reader.read_line(&mut first);
-            let mut length = 0usize;
-            loop {
-                let mut line = String::new();
-                if reader
-                    .read_line(&mut line)
-                    .ok()
-                    .filter(|n| *n > 0)
-                    .is_none()
-                {
-                    break;
-                }
-                if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = rest.trim().parse().unwrap_or(0);
-                }
-                if line.trim().is_empty() {
-                    break;
-                }
-            }
-            let mut payload = vec![0u8; length];
-            let _ = reader.read_exact(&mut payload);
-            log.lock().unwrap().push(first.trim().to_string());
-            let body = if first.starts_with("POST /sdcpp/v1/img_gen") {
-                r#"{"id":"job-7"}"#.to_string()
-            } else {
-                done.clone()
-            };
-            let framed = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
-            let _ = stream.write_all(framed.as_bytes());
-            let _ = stream.flush();
+    Fake::answering(move |seen| {
+        if seen.line() == "POST /sdcpp/v1/img_gen" {
+            r#"{"id":"job-7"}"#.into()
+        } else {
+            done.as_str().into()
         }
-    });
-    (address, seen)
+    })
 }

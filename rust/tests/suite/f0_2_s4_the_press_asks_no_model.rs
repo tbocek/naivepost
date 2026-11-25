@@ -12,7 +12,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::common;
 use adw::prelude::*;
-use common::fake_audio_server;
 use common::footage;
 use naivepost::layout::Tree;
 use naivepost::project::{MarkingPass, Project};
@@ -30,21 +29,6 @@ fn pin_session(tag: &str) -> (PathBuf, Tree) {
     std::env::set_current_dir(&root).expect("cwd pinned to the session root");
     let tree = Tree::new(&dir).expect("a .naivepost folder is a project");
     (root, tree)
-}
-
-/// Point the settings this process reads at that server. One conf for the whole binary: every check
-/// here presses ▶, so they all need the same answer, and `XDG_CONFIG_HOME` belongs to the process.
-fn serve_audio_for_the_presses(url: &str) {
-    let config = std::env::temp_dir().join(format!("np-f02s4-cfg-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&config);
-    let paths = naivepost::settings::Paths {
-        config_dir: config.join("naivepost"),
-        data_dir: config.join("data"),
-    };
-    let mut conf = naivepost::settings::Conf::default();
-    conf.audio_server = url.to_string();
-    naivepost::settings::save(&paths, &conf).expect("the conf points at the fake server");
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", &config) };
 }
 
 /// Write `transcript.tsv` for one lane in the shape `textfmt` reads: `start\tend\tspeaker\ttext`.
@@ -84,7 +68,7 @@ fn f0_2_s4_the_press_asks_no_model() {
         .build();
     app.connect_activate(|app| {
         // §S5's preflight runs before any stage, so the press needs an audio.cpp that answers.
-        serve_audio_for_the_presses(&fake_audio_server());
+        crate::common::serve_fake_audio();
         let (_keep, tree) = pin_session("press");
         // Four lines, one after a 2 s gap: what the retake pass would brief on, had the press run it.
         seed_transcript(

@@ -4,33 +4,14 @@
 
 use crate::common;
 use adw::prelude::*;
-use common::{fake_audio_server, fixture_dir};
+use common::fixture_dir;
 use naivepost::run;
 use naivepost::ui;
-
-/// Point the settings this process reads at that server. One conf for the whole binary: every check
-/// here presses ▶, so they all need the same answer, and `XDG_CONFIG_HOME` belongs to the process.
-fn serve_audio_for_the_presses(url: &str) {
-    unsafe {
-        std::env::remove_var("AUDIOCPP_SERVER");
-        std::env::remove_var("NAIVEPOST_TTS_URL");
-    }
-    let config = std::env::temp_dir().join(format!("np-f02w-cfg-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&config);
-    let paths = naivepost::settings::Paths {
-        config_dir: config.join("naivepost"),
-        data_dir: config.join("data"),
-    };
-    let mut conf = naivepost::settings::Conf::default();
-    conf.audio_server = url.to_string();
-    naivepost::settings::save(&paths, &conf).expect("the conf points at the fake server");
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", &config) };
-}
 
 fn window_round() {
     common::one_app_round(|app| {
         // §S5's preflight runs before any stage, so every press below needs an audio.cpp that answers.
-        serve_audio_for_the_presses(&fake_audio_server());
+        crate::common::serve_fake_audio();
         check_press_forwards(app);
         RAN_PRESS.store(true, std::sync::atomic::Ordering::SeqCst);
         check_the_run_button_toggles_a_started_preview(app);

@@ -12,11 +12,8 @@
 //! Each check drives a caller of `tool_loop::run` against a failure it cannot mistake: an `ask` closure that answers
 //! the server's sentence, or a loopback fake that answers its script and then closes every connection unanswered.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use naivepost::exchanges::{Message, Part, ToolCall};
 use naivepost::layout::Tree;
@@ -24,6 +21,8 @@ use naivepost::settings::{self, Conf, Paths};
 use naivepost::tool_loop::{self, Turn};
 use naivepost::tools::Tool;
 use serde_json::json;
+
+use crate::common;
 
 const MODEL: &str = "f61-failed-model";
 /// What `server_leg` says of a server that is not there, as the retry leg hands it back.
@@ -33,66 +32,18 @@ const DOWN: &str =
 // ---- a fake that answers its script, then dies -------------------------------------------------
 
 /// Answers each request with the next scripted body; once the script is spent, every connection is closed with
-/// nothing written back (§3's transport death). Counts what reached it.
-struct Fake {
-    url: String,
-    asked: Arc<AtomicUsize>,
-}
-
-impl Fake {
-    fn start(script: Vec<String>) -> Fake {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("the bound address").port();
-        let asked = Arc::new(AtomicUsize::new(0));
-        let counting = asked.clone();
-        let script = Arc::new(Mutex::new(script.into_iter()));
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                drain(&stream);
-                counting.fetch_add(1, Ordering::SeqCst);
-                let next = script.lock().expect("the script").next();
-                if let Some(body) = next {
-                    let _ = stream.write_all(
-                        format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                            body.len()
-                        )
-                        .as_bytes(),
-                    );
-                }
-                let _ = stream.flush();
-                let _ = stream.shutdown(std::net::Shutdown::Both);
-            }
-        });
-        let url = format!("http://127.0.0.1:{port}");
-        // A port an earlier check answered on would spend §3's long ladder where this one means a short retry.
-        naivepost::llm_retry_leg::forget_answer_for_test(&url);
-        Fake { url, asked }
-    }
-
-    fn asked(&self) -> usize {
-        self.asked.load(Ordering::SeqCst)
-    }
-}
-
-fn drain(stream: &TcpStream) {
-    let mut reader = BufReader::new(stream.try_clone().expect("a clone of the socket"));
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 {
-            return;
-        }
-        if line.to_ascii_lowercase().starts_with("content-length:") {
-            length = line[15..].trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut body = vec![0u8; length];
-    let _ = reader.read_exact(&mut body);
+/// nothing written back (§3's transport death).
+fn scripted(script: Vec<String>) -> common::Fake {
+    let fake = common::Fake::start(
+        script
+            .into_iter()
+            .map(common::Reply::ok)
+            .chain([common::Reply::hang_up()])
+            .collect(),
+    );
+    // A port an earlier check answered on would spend §3's long ladder where this one means a short retry.
+    naivepost::llm_retry_leg::forget_answer_for_test(&fake.url());
+    fake
 }
 
 /// A chat completion whose answer is these tool calls.
@@ -317,8 +268,8 @@ fn f2_14_s2b_a_down_server_is_one_failure_not_three_attempts() {
 
 #[test]
 fn f4_2_a_down_server_is_the_calls_failure_not_three_rejected_answers() {
-    let fake = Fake::start(Vec::new());
-    let scene = scene("narrate", &fake.url);
+    let fake = scripted(Vec::new());
+    let scene = scene("narrate", &fake.url());
     let clips = vec![naivepost::cut::Seg {
         s: 0.0,
         e: 5.0,
@@ -362,7 +313,7 @@ fn f4_2_a_down_server_is_the_calls_failure_not_three_rejected_answers() {
         rejected.borrow()
     );
     // One ask and §3's one short retry: the dead server is not dialled for a second attempt.
-    assert_eq!(fake.asked(), 2, "requests that reached the server");
+    assert_eq!(fake.seen().len(), 2, "requests that reached the server");
 }
 
 // ---- captions, decorations ---------------------------------------------------------------------
@@ -370,11 +321,11 @@ fn f4_2_a_down_server_is_the_calls_failure_not_three_rejected_answers() {
 #[test]
 fn f3_9_a_server_that_dies_mid_conversation_is_named_not_still_calling_tools() {
     // Round 1 places a caption; the server dies before round 2 can be asked.
-    let fake = Fake::start(vec![calls(&[(
+    let fake = scripted(vec![calls(&[(
         "add_caption",
         json!({"clip": 1, "start": 0.5, "end": 1.5, "text": "Hello there"}),
     )])]);
-    let scene = scene("captions", &fake.url);
+    let scene = scene("captions", &fake.url());
     let asked = naivepost::captions_ask::ask_at(
         &scene.tree,
         &scene.conf,
@@ -406,8 +357,8 @@ fn f3_9_a_server_that_dies_mid_conversation_is_named_not_still_calling_tools() {
 #[test]
 fn f3_11_a_server_that_dies_after_a_read_is_a_failure_not_nothing_proposed() {
     // Round 1 only looks at frames; the server dies before the decorations are asked for.
-    let fake = Fake::start(vec![calls(&[("get_frames", json!({"clip": 1}))])]);
-    let scene = scene("effects", &fake.url);
+    let fake = scripted(vec![calls(&[("get_frames", json!({"clip": 1}))])]);
+    let scene = scene("effects", &fake.url());
     let clips = naivepost::tools::clips::Clips::new(&[(1, 0.0, 5.0)]);
     let asked = naivepost::effects_ask::ask_at_noted(
         &scene.tree,
@@ -453,11 +404,11 @@ fn six_lines(scene: &Scene) -> naivepost::project::Project {
 fn f1_9_s3_marks_a_draw_placed_before_its_server_died_still_stand() {
     // Round 1 marks a stretch through the tool; the server dies before round 2. The mark went through the tool like
     // a finished draw's and stands (as a draw out of rounds after marking does); the draws left are not asked.
-    let fake = Fake::start(vec![calls(&[(
+    let fake = scripted(vec![calls(&[(
         "mark_abandoned",
         json!({"from": 2, "to": 3, "again": 4}),
     )])]);
-    let scene = scene("retakes-marked", &fake.url);
+    let scene = scene("retakes-marked", &fake.url());
     let project = six_lines(&scene);
     let mut said: Vec<String> = Vec::new();
     naivepost::retakes_ask::run_pass(
@@ -481,7 +432,7 @@ fn f1_9_s3_marks_a_draw_placed_before_its_server_died_still_stand() {
     );
     // Round 1, then round 2 through §3's whole ladder (the server had answered): one draw's worth of requests.
     assert_eq!(
-        fake.asked(),
+        fake.seen().len(),
         1 + 1 + naivepost::llm_retry::BACKOFF_SECONDS.len(),
         "the draws left do not dial the dead server: {said:?}"
     );
@@ -489,8 +440,8 @@ fn f1_9_s3_marks_a_draw_placed_before_its_server_died_still_stand() {
 
 #[test]
 fn f1_9_s3_a_down_server_ends_the_pool_with_its_own_sentence() {
-    let fake = Fake::start(Vec::new());
-    let scene = scene("retakes", &fake.url);
+    let fake = scripted(Vec::new());
+    let scene = scene("retakes", &fake.url());
     let mut project = naivepost::project::Project::default();
     project.sources.push(naivepost::project::Source {
         path: "talk.wav".to_string(),
@@ -512,7 +463,7 @@ fn f1_9_s3_a_down_server_ends_the_pool_with_its_own_sentence() {
     )
     .expect("the pass still owes retakes.tsv");
     assert_eq!(
-        fake.asked(),
+        fake.seen().len(),
         2,
         "one draw and §3's short retry; the other draws do not dial the same dead server: {said:?}"
     );
@@ -535,8 +486,8 @@ fn f1_9_s3_a_down_server_ends_the_pool_with_its_own_sentence() {
 #[test]
 fn f0_7_s3_a_server_that_dies_after_round_one_leaves_the_context_underived() {
     // Round 1 reads the context; the server dies before the model can set anything.
-    let fake = Fake::start(vec![calls(&[("get_context", json!({}))])]);
-    let _scene = scene("policy", &fake.url);
+    let fake = scripted(vec![calls(&[("get_context", json!({}))])]);
+    let _scene = scene("policy", &fake.url());
     let round = naivepost::policy_call::answer_round(
         "A lecture, in English, about ten minutes long.",
         &[],

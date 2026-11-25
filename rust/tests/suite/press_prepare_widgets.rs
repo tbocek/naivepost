@@ -12,7 +12,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::common;
 use adw::prelude::*;
-use common::fake_audio_server;
 use naivepost::layout::Tree;
 use naivepost::project::{Project, Source};
 use naivepost::run;
@@ -30,19 +29,6 @@ fn pin_session(tag: &str) -> (PathBuf, Tree) {
     std::env::set_current_dir(&root).expect("cwd pinned to the session root");
     let tree = Tree::new(&dir).expect("a .naivepost folder is a project");
     (root, tree)
-}
-
-fn serve_audio_for_the_presses(url: &str) {
-    let config = std::env::temp_dir().join(format!("np-f11w-cfg-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&config);
-    let paths = naivepost::settings::Paths {
-        config_dir: config.join("naivepost"),
-        data_dir: config.join("data"),
-    };
-    let mut conf = naivepost::settings::Conf::default();
-    conf.audio_server = url.to_string();
-    naivepost::settings::save(&paths, &conf).expect("the conf points at the fake server");
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", &config) };
 }
 
 fn source(path: &str, footage: bool) -> Source {
@@ -74,7 +60,7 @@ fn window_round() {
     common::one_app_round(|app| {
         // §S5 asks audio.cpp before any stage runs, so every press below needs a server that answers
         // -- healthy, ASR + diarization served. Without it the press is refused and S1-S4 never run.
-        serve_audio_for_the_presses(&fake_audio_server());
+        crate::common::serve_fake_audio();
         check_no_sources_refuses(app);
         RAN_NO_SOURCES.store(true, Ordering::SeqCst);
         check_name_clash_refuses(app);

@@ -8,10 +8,7 @@
 //! (`go/sdcpp.go:137-150`, read at `sdGenerate` :222-230) — there is no separate picture URL in
 //! `spec/02-services.md` §1's four sd.cpp paths.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 
 use naivepost::layout::Tree;
@@ -71,134 +68,6 @@ fn fixture(tag: &str, sd_url: &str) -> Fixture {
         tree,
         _scenario: scenario,
     }
-}
-
-/// One request the fake took: the method and path it was asked for, and the body when it sent one.
-#[derive(Debug)]
-struct Seen {
-    method: String,
-    path: String,
-}
-
-#[derive(Default)]
-struct Script {
-    replies: Vec<String>,
-    served: usize,
-}
-
-impl Script {
-    fn take(&mut self) -> String {
-        let index = self.served;
-        self.served += 1;
-        self.replies
-            .get(index)
-            .cloned()
-            .or_else(|| self.replies.last().cloned())
-            .unwrap_or_default()
-    }
-}
-
-/// A loopback server answering the two job kinds from a script, one reply per request.
-struct FakeSd {
-    port: u16,
-    received: Receiver<Seen>,
-}
-
-impl FakeSd {
-    fn start(replies: Vec<String>) -> FakeSd {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = mpsc::channel();
-        let script = Arc::new(Mutex::new(Script { replies, served: 0 }));
-        let serving = script.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let serving = serving.clone();
-                let sender = sender.clone();
-                // One thread per connection: the leg reads to EOF, so a serial accept loop lets a request
-                // whose answer was already taken hold its socket and stall every check behind it.
-                std::thread::spawn(move || serve(stream, &serving, &sender));
-            }
-        });
-        FakeSd { port, received }
-    }
-
-    fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    fn next(&self) -> Seen {
-        self.received
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("the drawing call reached the fake sd.cpp")
-    }
-
-    /// Nothing arrived within a short wait — what proves a second walk asked for no draw at all.
-    fn expect_silent(&self) {
-        match self
-            .received
-            .recv_timeout(std::time::Duration::from_millis(400))
-        {
-            Err(mpsc::RecvTimeoutError::Timeout) => (),
-            other => {
-                panic!("the drawing server was dialled when nothing should have been: {other:?}")
-            }
-        }
-    }
-}
-
-fn serve(mut stream: TcpStream, script: &Arc<Mutex<Script>>, seen: &mpsc::Sender<Seen>) {
-    serve_inner(&mut stream, script, seen);
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-}
-
-/// Records the request before it answers: the program's next call follows the answer at once, and a
-/// record sent after the reply let that call's thread report first, so the checks saw the poll before
-/// the submit.
-fn serve_inner(
-    stream: &mut TcpStream,
-    script: &Arc<Mutex<Script>>,
-    seen: &mpsc::Sender<Seen>,
-) -> Option<()> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let parts: Vec<String> = request_line
-        .split_whitespace()
-        .map(|part| part.to_string())
-        .collect();
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        let lower = line.to_ascii_lowercase();
-        if let Some(rest) = lower.strip_prefix("content-length:") {
-            length = rest.trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 {
-        reader.read_exact(&mut payload).ok()?;
-    }
-    let _ = seen.send(Seen {
-        method: parts.first().cloned().unwrap_or_default(),
-        path: parts.get(1).cloned().unwrap_or_default(),
-    });
-    let reply = script.lock().expect("script lock").take();
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        reply.len(),
-        reply
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    Some(())
 }
 
 /// `POST /sdcpp/v1/img_gen` answer: a job id, no picture yet.
@@ -416,7 +285,7 @@ fn silent(_line: &str) {}
 /// every step over the real wire, asserted off the requests the fake took and the files the program wrote.
 #[test]
 fn f5_3_s15_the_drawn_picture_lands_and_its_stamp_is_written() {
-    let sd = FakeSd::start(vec![submitted("job-9"), finished("job-9", PNG_BYTES)]);
+    let sd = common::Fake::start(vec![submitted("job-9"), finished("job-9", PNG_BYTES)]);
     let scene = fixture("draw-and-stamp", &sd.url());
     let images = vec!["project:produce/publish/frame-1.jpg".to_string()];
     let run = walk_once(&scene.tree, "brighten the room", &images, false);
@@ -432,10 +301,10 @@ fn f5_3_s15_the_drawn_picture_lands_and_its_stamp_is_written() {
         "one submit, got {:?}",
         run.calls
     );
-    let submit = sd.next();
+    let submit = sd.next_seen();
     assert_eq!(submit.method, "POST");
     assert_eq!(submit.path, "/sdcpp/v1/img_gen", "§3.5's submit path");
-    let asked = sd.next();
+    let asked = sd.next_seen();
     assert_eq!(
         asked.path, "/sdcpp/v1/jobs/job-9",
         "the poll asks about the job it was given"
@@ -482,13 +351,13 @@ fn f5_3_s15_the_drawn_picture_lands_and_its_stamp_is_written() {
 /// wrote both the picture and the stamp.
 #[test]
 fn f5_3_s16_the_picture_stamp_makes_the_second_walk_skip_the_draw() {
-    let sd = FakeSd::start(vec![submitted("job-9"), finished("job-9", PNG_BYTES)]);
+    let sd = common::Fake::start(vec![submitted("job-9"), finished("job-9", PNG_BYTES)]);
     let scene = fixture("stamp-skips", &sd.url());
     let images = vec!["project:produce/publish/frame-1.jpg".to_string()];
     let first = walk_once(&scene.tree, "brighten the room", &images, false);
     assert_eq!(first.outcome.error, None, "{:?}", first.outcome.error);
-    sd.next();
-    sd.next();
+    sd.next_seen();
+    sd.next_seen();
 
     let second = walk_once(&scene.tree, "brighten the room", &images, false);
     assert_eq!(second.outcome.error, None, "{:?}", second.outcome.error);
@@ -514,7 +383,11 @@ fn f5_3_s16_the_picture_stamp_makes_the_second_walk_skip_the_draw() {
         "{:?}",
         second.calls
     );
-    sd.expect_silent();
+    assert!(
+        sd.seen_within(std::time::Duration::from_millis(400))
+            .is_none(),
+        "the drawing server was dialled when nothing should have been"
+    );
     // The stamp still holds the first walk's answer, unread and unwritten by the second.
     assert_eq!(
         read_picture_stamp(&scene.tree).unwrap(),
@@ -526,7 +399,7 @@ fn f5_3_s16_the_picture_stamp_makes_the_second_walk_skip_the_draw() {
 /// longer matches, so the walk draws again and replaces the stamp with the new claim.
 #[test]
 fn f5_3_s17_a_stamp_that_no_longer_matches_draws_again() {
-    let sd = FakeSd::start(vec![
+    let sd = common::Fake::start(vec![
         submitted("job-9"),
         finished("job-9", PNG_BYTES),
         submitted("job-10"),
@@ -535,8 +408,8 @@ fn f5_3_s17_a_stamp_that_no_longer_matches_draws_again() {
     let scene = fixture("stamp-redraws", &sd.url());
     let images = vec!["project:produce/publish/frame-1.jpg".to_string()];
     walk_once(&scene.tree, "brighten the room", &images, false);
-    sd.next();
-    sd.next();
+    sd.next_seen();
+    sd.next_seen();
 
     let again = walk_once(&scene.tree, "and put the ship behind them", &images, false);
     assert_eq!(again.outcome.error, None, "{:?}", again.outcome.error);
@@ -551,7 +424,7 @@ fn f5_3_s17_a_stamp_that_no_longer_matches_draws_again() {
         again.calls
     );
     assert_eq!(
-        sd.next().path,
+        sd.next_seen().path,
         "/sdcpp/v1/img_gen",
         "the server was asked again"
     );
@@ -599,7 +472,7 @@ fn f5_3_s15_a_wrapped_base64_blob_decodes_to_the_same_picture() {
 /// refusing for a reason one file and one step away from the truth.
 #[test]
 fn f5_3_s15_a_finished_job_with_no_picture_is_named() {
-    let sd = FakeSd::start(vec![
+    let sd = common::Fake::start(vec![
         submitted("job-11"),
         serde_json::json!({ "id": "job-11", "status": "completed", "result": { "images": [] } })
             .to_string(),
@@ -636,7 +509,7 @@ fn f5_3_s15_a_finished_job_with_no_picture_is_named() {
 /// is the one the program dialled — the seam, proved from the wire side.
 #[test]
 fn f5_3_s15_the_settings_file_names_the_server_the_program_dials() {
-    let sd = FakeSd::start(vec![submitted("job-12"), finished("job-12", PNG_BYTES)]);
+    let sd = common::Fake::start(vec![submitted("job-12"), finished("job-12", PNG_BYTES)]);
     let scene = fixture("settings-seam", &sd.url());
     let paths = settings::from_environment().expect("settings folder");
     let conf = settings::read(&paths).expect("settings read back");

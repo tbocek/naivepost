@@ -7,7 +7,6 @@
 //! the wires (spec/00-principles.md §5).
 
 use std::cell::RefCell;
-use std::io::{Read, Write};
 use std::rc::Rc;
 
 use crate::common;
@@ -38,71 +37,32 @@ fn ensure_gtk() {
 /// presses ▶ calls [`point_presses_at_the_answering_server`] after its own pinning, and can read
 /// [`press_server_hits`] to see what that press dialled.
 fn pressable_audio_server() -> String {
-    let url = fake_audio_server_counted();
-    PRESS_SERVER.with(|slot| *slot.borrow_mut() = Some(url.clone()));
+    let fake = common::Fake::answering(|seen| {
+        if seen.path.contains("/v1/models") {
+            common::AUDIO_MODELS.into()
+        } else {
+            "{\"ok\":true}".into()
+        }
+    });
+    let url = fake.url();
+    PRESS_SERVER.with(|slot| *slot.borrow_mut() = Some(fake));
     url
 }
 
-/// The same server with a counter in front of it: the close's unload is one more request on this socket,
-/// so a test can prove the hand-off left this process without naming an address it does not own.
-/// `/v1/models` names the two models §S5 needs; every other route -- the health check and the unload a
-/// close hands over among them -- just 200s, which is what makes this address safe to point a press at.
-fn fake_audio_server_counted() -> String {
-    use std::io::{BufRead, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("an address").port();
-    let hits = PRESS_HITS.with(|cell| cell.clone());
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let hits = hits.clone();
-            std::thread::spawn(move || {
-                hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let mut reader = std::io::BufReader::new(stream.try_clone().expect("clone"));
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                    return;
-                }
-                loop {
-                    let mut header = String::new();
-                    if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
-                        break;
-                    }
-                }
-                // `/v1/models` names the two models §S5 needs; every other route (the health check and
-                // the unload a close hands over among them) just 200s.
-                let payload = if line.contains("/v1/models") {
-                    r#"{"data":[{"id":"qwen3-asr","task":"asr"},{"id":"sortformer-diar","task":"diar"}]}"#
-                } else {
-                    "{\"ok\":true}"
-                };
-                let reply = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{payload}",
-                    payload.len()
-                );
-                let _ = stream.write_all(reply.as_bytes());
-                let _ = stream.flush();
-            });
-        }
-    });
-    format!("http://127.0.0.1:{port}")
-}
-
 thread_local! {
-    static PRESS_SERVER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
-    static PRESS_HITS: std::sync::Arc<std::sync::atomic::AtomicUsize> =
-        std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    static PRESS_SERVER: std::cell::RefCell<Option<common::Fake>> = const { std::cell::RefCell::new(None) };
 }
 
-/// How many requests the answering server has taken.
+/// How many requests the answering server has taken: the close's unload is one more request on it, so a test can
+/// prove the hand-off left this process without naming an address it does not own.
 fn press_server_hits() -> usize {
-    PRESS_HITS.with(|cell| cell.load(std::sync::atomic::Ordering::SeqCst))
+    PRESS_SERVER.with(|slot| slot.borrow().as_ref().map_or(0, |fake| fake.seen().len()))
 }
 
 /// Write the conf that makes a ▶ press answerable: the §S5 server, into whatever root `XDG_CONFIG_HOME`
 /// names at the moment it is called -- so it never fights another scenario's pin, it just fills it.
 fn point_presses_at_the_answering_server() {
-    let Some(url) = PRESS_SERVER.with(|slot| slot.borrow().clone()) else {
+    let Some(url) = PRESS_SERVER.with(|slot| slot.borrow().as_ref().map(common::Fake::url)) else {
         return;
     };
     let paths =
@@ -310,7 +270,8 @@ fn f0_5_s4_the_close_hands_over_the_unload() {
 fn unload_handed_over(app: &adw::Application) {
     // FIRST in the round: this is the one scenario that pins `XDG_CONFIG_HOME` (process-wide), and it
     // has to write its conf before any other scenario's press dials the default loopback address.
-    let fake = FakeAudioCpp::start();
+    // A loopback audio.cpp answering 200 to everything.
+    let fake = common::Fake::start(vec![r#"{"ok":true}"#]);
     // Its `/v1/models` answers `{"ok":true}` -- no model list -- so §S5 would refuse a ▶ press pointed
     // here. The presses in this binary need models named; they go to the dedicated fake instead, whose
     // conf lives in its own root (`serve_audio_for_the_presses`). This conf stays the one the unload
@@ -337,10 +298,10 @@ fn unload_handed_over(app: &adw::Application) {
     close(&handles);
     // The hand-off is counted while it dials (`cancel_leg::leg_started` inside `fire_unload`'s thread).
     naivepost::settings_probe::drain_unload(std::time::Duration::from_secs(5));
-    let dialed = wait_until(|| fake.hits() > 0, "the unload reached audio.cpp");
+    let dialed = wait_until(|| !fake.seen().is_empty(), "the unload reached audio.cpp");
     assert!(dialed, "S4: the unload really telephoned audio.cpp");
     assert_eq!(
-        fake.last_path().as_deref(),
+        fake.seen().last().map(|seen| seen.path.as_str()),
         Some("/v1/tasks/unload_all_models"),
         "and asked the endpoint Kind::UnloadAll names, not some other route"
     );
@@ -427,99 +388,6 @@ fn wait_until(ask: impl Fn() -> bool, what: &str) -> bool {
     }
     eprintln!("timed out waiting for {what}");
     false
-}
-
-/// A loopback audio.cpp for this binary only: answers 200 to everything, counts requests, remembers the
-/// last request line's path. Lives here because only the test needs a stand-in server; the program dials
-/// whatever the settings file says and knows nothing about it.
-struct FakeAudioCpp {
-    address: std::net::SocketAddr,
-    hits: std::sync::Arc<std::sync::atomic::AtomicUsize>,
-    last_path: std::sync::Arc<std::sync::Mutex<Option<String>>>,
-}
-
-impl FakeAudioCpp {
-    fn start() -> Self {
-        let listener =
-            std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port to fake audio.cpp");
-        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let last_path = std::sync::Arc::new(std::sync::Mutex::new(None));
-        let counted = hits.clone();
-        let remembered = last_path.clone();
-        let address = listener
-            .local_addr()
-            .expect("the fake server knows its own address");
-        std::thread::spawn(move || {
-            for incoming in listener.incoming() {
-                let Ok(mut stream) = incoming else { continue };
-                // Read the request line and headers (one byte at a time: no buffering to deadlock on),
-                // note the path, then answer.
-                let mut request = Vec::new();
-                let mut byte = [0u8; 1];
-                let mut blanks = 0;
-                while stream.read(&mut byte).unwrap_or(0) == 1 {
-                    request.push(byte[0]);
-                    // End the header block at its blank line. The unload is a GET *with* a body, so
-                    // stopping here (rather than reading to EOF) is what lets the reply go out before the
-                    // client finishes writing — waiting for EOF on a keep-alive connection would hang.
-                    blanks = if byte[0] == b'\r' || byte[0] == b'\n' {
-                        blanks + 1
-                    } else {
-                        0
-                    };
-                    if blanks >= 2 || request.len() > 64 * 1024 {
-                        break;
-                    }
-                }
-                let head = String::from_utf8_lossy(&request);
-                let path = head
-                    .split_whitespace()
-                    .nth(1)
-                    .map(|path| path.to_string())
-                    .unwrap_or_default();
-                // A GET sent with a body (`Kind::UnloadAll`'s method) arrives as one request; anything
-                // else that reaches this socket is counted too, but only a real route is remembered, so
-                // the assertion below can name the endpoint the program asked for.
-                if !path.is_empty() && path.starts_with('/') {
-                    *remembered.lock().unwrap() = Some(path);
-                }
-                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                // Answer EVERY request on this connection: the unload is a GET sent with a body, so one
-                // connection can carry the request line and then the body as a second "request" if the
-                // client's bytes are read in more than one piece. A 200 each time is what audio.cpp
-                // itself would do for a route it knows, and it keeps the reply from depending on how the
-                // bytes happened to be split.
-                let body = "{\"ok\":true}";
-                let _ = stream.write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                        body.len()
-                    )
-                    .as_bytes(),
-                );
-                let _ = stream.flush();
-                drop(stream);
-            }
-        });
-        Self {
-            address,
-            hits,
-            last_path,
-        }
-    }
-
-    /// The address to write into `AUDIOCPP_SERVER`.
-    fn url(&self) -> String {
-        format!("http://{}", self.address)
-    }
-
-    fn hits(&self) -> usize {
-        self.hits.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    fn last_path(&self) -> Option<String> {
-        self.last_path.lock().unwrap().clone()
-    }
 }
 
 /// Write the audio.cpp address the way the Settings dialog does — into the conf file the program re-reads

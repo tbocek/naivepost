@@ -6,11 +6,7 @@
 //! Follows `tests/suite/produce_translate_wire.rs`: one scenario folder per check (settings + data + project all
 //! under one temp dir), the process-wide env writes held behind one lock, and every reply framed by hand.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex};
 
 use naivepost::produce_upload_call as call;
 use naivepost::project::Publish;
@@ -23,134 +19,21 @@ const MODEL: &str = "upload-model";
 
 // ---- the fake LLM -------------------------------------------------------------------------------
 
-/// A loopback server that answers `/v1/chat/completions` from a script, one reply per request, and hands
-/// each request's body back to the test so the request itself can be asserted.
-///
-/// The reply is written with `Connection: close` and the socket is SHUT DOWN afterwards: the client reads to
-/// EOF, so leaving the connection open would make every round wait for a timeout (this binary stalled 3+ min
-/// before). Connections are served on their own threads for the same reason.
-struct FakeLlm {
-    port: u16,
-    received: Receiver<Seen>,
-    script: Arc<Mutex<Script>>,
-}
-
-/// One request the fake took.
-#[derive(Debug)]
-struct Seen {
-    body: String,
-}
-
-#[derive(Default)]
-struct Script {
-    replies: Vec<String>,
-    served: usize,
-}
-
-impl Script {
-    fn take(&mut self) -> String {
-        let index = self.served;
-        self.served += 1;
-        self.replies
-            .get(index)
-            .cloned()
-            .or_else(|| self.replies.last().cloned())
-            .unwrap_or_default()
-    }
-}
-
-impl FakeLlm {
-    fn start(replies: Vec<String>) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = mpsc::channel();
-        let script = Arc::new(Mutex::new(Script { replies, served: 0 }));
-        let serving = script.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let serving = serving.clone();
-                let sender = sender.clone();
-                std::thread::spawn(move || serve(stream, &serving, &sender));
-            }
-        });
-        FakeLlm {
-            port,
-            received,
-            script,
-        }
-    }
-
-    fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    /// The next request the server took. The call dials synchronously, so a missing entry means the request
-    /// never went out at all.
-    fn next(&self) -> Seen {
-        self.received
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("the youtube call reached the fake LLM")
-    }
-
-    /// How many requests the fake has answered — what proves ONE call was made.
-    fn served(&self) -> usize {
-        self.script.lock().expect("script lock").served
-    }
-}
-
-fn serve(mut stream: TcpStream, script: &Arc<Mutex<Script>>, seen: &mpsc::Sender<Seen>) {
-    // Every exit closes the socket: a client that reads to EOF must never be left waiting for a peer that
-    // already answered.
-    serve_inner(&mut stream, script, seen);
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-}
-
-/// Records the request before it answers: the program's next call follows the answer at once, and a
-/// record sent after the reply let that call's thread report first, out of order.
-fn serve_inner(
-    stream: &mut TcpStream,
-    script: &Arc<Mutex<Script>>,
-    seen: &mpsc::Sender<Seen>,
-) -> Option<()> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        let lower = line.to_ascii_lowercase();
-        if let Some(rest) = lower.strip_prefix("content-length:") {
-            length = rest.trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 {
-        reader.read_exact(&mut payload).ok()?;
-    }
-    let body = String::from_utf8_lossy(&payload).to_string();
-    let _ = seen.send(Seen { body });
-    let reply = script.lock().expect("script lock").take();
-    // Already a chat envelope (a tool-call reply) goes out as it stands; anything else is content.
-    let framed_reply = if reply.trim_start().starts_with("{\"choices\"") {
-        reply
-    } else {
-        envelope(&reply)
-    };
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        framed_reply.len(),
-        framed_reply
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    Some(())
+/// A loopback server that answers `/v1/chat/completions` from a script, one reply per request: an answer
+/// that is already a chat envelope (a tool-call reply) goes out as it stands, anything else as content.
+fn fake_llm(replies: Vec<String>) -> common::Fake {
+    common::Fake::start(
+        replies
+            .into_iter()
+            .map(|reply| {
+                if reply.trim_start().starts_with("{\"choices\"") {
+                    reply
+                } else {
+                    envelope(&reply)
+                }
+            })
+            .collect(),
+    )
 }
 
 /// Wrap one answer's content in the chat envelope.
@@ -250,7 +133,7 @@ fn f5_6_s2_the_youtube_call_offers_thinking_and_the_six_tools() {
     // round waiting for an answer the script has run out of, which reads as a hung test rather than a bug.
     // The title arrives as a TOOL call, which is what §3.9 asks for; the prose fallback is the next check's
     // subject, and mixing the two here would hide which path wrote the record.
-    let llm = FakeLlm::start(vec![
+    let llm = fake_llm(vec![
         tool_calls(&[(
             "set_title",
             serde_json::json!({ "text": "A win nobody expected" }),
@@ -279,7 +162,7 @@ fn f5_6_s2_the_youtube_call_offers_thinking_and_the_six_tools() {
         silent,
     )
     .expect("the fake answers");
-    let seen: serde_json::Value = serde_json::from_str(&llm.next().body).expect("JSON body");
+    let seen: serde_json::Value = serde_json::from_str(&llm.next_seen().body).expect("JSON body");
     assert_eq!(
         seen["enable_thinking"].as_bool(),
         Some(true),
@@ -358,7 +241,7 @@ fn f5_6_s2_each_tool_answers_as_3_9_promises() {
         tool_calls(&[("get_frames", serde_json::json!({ "clip": 2 }))]),
         tool_calls(&[("finish", serde_json::json!({}))]),
     ];
-    let llm = FakeLlm::start(rounds);
+    let llm = fake_llm(rounds);
     let scene = fixture("six_tools", &llm.url());
     // Frames exist only every interval, and none sits at 32 s: the taken frame is 34 s, two seconds away,
     // and §3.9 says the ANSWER states that distance rather than hiding it.
@@ -448,13 +331,13 @@ fn f5_6_s2_each_tool_answers_as_3_9_promises() {
 fn f5_6_s2_finish_names_what_is_still_missing() {
     // One round of tools, then a quiet round: `finish` is what closes the flow, so the scripted server gives
     // the title call first and nothing at all afterwards (the loop's nudge round included). The replies are
-    // BARE content here — `serve` wraps anything that is not already an envelope, so pre-wrapping would
+    // BARE content here — `fake_llm` wraps anything that is not already an envelope, so pre-wrapping would
     // bury the answer inside a string.
     let rounds = vec![
         tool_calls(&[("set_title", serde_json::json!({ "text": "only a title" }))]),
         tool_calls(&[("finish", serde_json::json!({}))]),
     ];
-    let llm = FakeLlm::start(rounds);
+    let llm = fake_llm(rounds);
     let scene = fixture("finish_missing", &llm.url());
     let moments = [1.0f64];
     let starts = [0.0f64];
@@ -480,7 +363,7 @@ fn f5_6_s2_finish_names_what_is_still_missing() {
     )
     .expect("the fake answers");
     assert_eq!(
-        llm.served(),
+        llm.seen().len(),
         2,
         "the tool round, then the round that called finish"
     );
@@ -517,7 +400,7 @@ fn f5_6_s2_prose_after_a_read_tool_is_the_answer() {
         tool_calls(&[("get_frames", serde_json::json!({ "clip": 0 }))]),
         spoken,
     ];
-    let llm = FakeLlm::start(rounds);
+    let llm = fake_llm(rounds);
     let scene = fixture("prose_after_read", &llm.url());
     let moments = [1.0f64];
     let starts = [0.0f64];
@@ -579,7 +462,7 @@ fn f5_6_s2_prose_after_a_picked_frame_is_still_the_answer() {
         )]),
         serde_json::json!({ "choices": [ { "message": { "content": prose } } ] }).to_string(),
     ];
-    let llm = FakeLlm::start(rounds);
+    let llm = fake_llm(rounds);
     let scene = fixture("prose_after_pick", &llm.url());
     // Two clips filmed at 100 s and 200 s, with frames named on the session clock.
     let moments = [100.0f64, 100.5, 201.0, 205.0];
@@ -630,7 +513,7 @@ fn f5_6_s2_the_finish_tool_answers_ok_or_names_what_is_missing() {
     // both branches — a second scenario in the same binary would need its own settings file and its own
     // address, and the process-wide env this suite pins cannot hold two scenarios at once (the first call
     // then dials the second's port and waits on it forever).
-    let llm = FakeLlm::start(vec![tool_calls(&[
+    let llm = fake_llm(vec![tool_calls(&[
         ("set_title", serde_json::json!({ "text": "a title" })),
         (
             "set_description",
@@ -668,13 +551,10 @@ fn f5_6_s2_the_finish_tool_answers_ok_or_names_what_is_missing() {
 
     // Only a title: `finish` says which part is absent instead of shipping last run's under this video.
     // The SAME server now hands out the shorter round list, so nothing else about the scenario changes.
-    *llm.script.lock().expect("script lock") = Script {
-        replies: vec![tool_calls(&[
-            ("set_title", serde_json::json!({ "text": "a title" })),
-            ("finish", serde_json::json!({})),
-        ])],
-        served: 0,
-    };
+    llm.set_replies(vec![tool_calls(&[
+        ("set_title", serde_json::json!({ "text": "a title" })),
+        ("finish", serde_json::json!({})),
+    ])]);
     let second = call::call(
         &scene.tree,
         "",
@@ -696,7 +576,7 @@ fn f5_6_s2_the_finish_tool_answers_ok_or_names_what_is_missing() {
 /// A server that is not there fails the half by NAME, and nothing is written (§Failure is specific).
 #[test]
 fn f5_6_s2_a_down_llm_is_named() {
-    let live = FakeLlm::start(vec![]);
+    let live = fake_llm(vec![]);
     let scene = fixture("down_llm", &live.url());
     // Hand out a port nothing listens on, then point the settings at it — the same seam a real edit uses.
     let dead = { "http://127.0.0.1:1".to_string() };
@@ -728,7 +608,7 @@ fn f5_6_s2_a_down_llm_is_named() {
     );
     assert!(err.contains(call::STEP), "and say which step failed: {err}");
     assert_eq!(
-        live.served(),
+        live.seen().len(),
         0,
         "the live fake was never dialled once the address moved"
     );
@@ -753,7 +633,7 @@ fn f5_6_a_pick_over_an_instruction_points_at_no_refused_call() {
         )]),
         tool_calls(&[("finish", serde_json::json!({}))]),
     ];
-    let llm = FakeLlm::start(rounds);
+    let llm = fake_llm(rounds);
     let scene = fixture("pick_over_instruction", &llm.url());
     let moments = [1.0f64, 21.0];
     let starts = [0.0f64, 20.0];
@@ -797,7 +677,7 @@ fn f5_6_a_pick_over_an_instruction_points_at_no_refused_call() {
 #[test]
 fn f5_6_s2_a_model_still_asking_when_the_rounds_run_out_gave_no_answer() {
     let asking = tool_calls(&[("get_context", serde_json::json!({}))]);
-    let llm = FakeLlm::start(vec![asking; naivepost::roles::TOOL_ROUNDS as usize + 1]);
+    let llm = fake_llm(vec![asking; naivepost::roles::TOOL_ROUNDS as usize + 1]);
     let scene = fixture("still_asking", &llm.url());
     let moments = [1.0f64];
     let starts = [0.0f64];
@@ -843,7 +723,7 @@ fn f5_6_s2_get_events_reads_what_was_on_screen() {
         ]),
         tool_calls(&[("finish", serde_json::json!({}))]),
     ];
-    let llm = FakeLlm::start(rounds);
+    let llm = fake_llm(rounds);
     let scene = fixture("upload_events", &llm.url());
     let clips = [naivepost::produce_upload::BriefClip {
         number: 1,

@@ -17,87 +17,6 @@ use crate::common;
 /// these cases as threads of one process.
 static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// A fake LLM on a loopback port that records every body it was asked with and answers each the same.
-struct Fake {
-    url: String,
-    asks: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
-}
-
-impl Fake {
-    fn start(answer: String) -> Fake {
-        use std::io::{BufRead, BufReader, Read, Write};
-        use std::net::TcpListener;
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("an address").port();
-        let asks = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let recorder = asks.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                let recorder = recorder.clone();
-                let answer = answer.clone();
-                std::thread::spawn(move || {
-                    let mut reader = BufReader::new(stream.try_clone().expect("a socket clone"));
-                    let mut line = String::new();
-                    let _ = reader.read_line(&mut line);
-                    let mut length = 0usize;
-                    loop {
-                        let mut header = String::new();
-                        if reader
-                            .read_line(&mut header)
-                            .ok()
-                            .filter(|n| *n > 0)
-                            .is_none()
-                            || header.trim().is_empty()
-                        {
-                            break;
-                        }
-                        if header.to_ascii_lowercase().starts_with("content-length:") {
-                            length = header
-                                .split(':')
-                                .nth(1)
-                                .unwrap_or("0")
-                                .trim()
-                                .parse()
-                                .unwrap_or(0);
-                        }
-                    }
-                    let mut body = vec![0u8; length];
-                    if length > 0 {
-                        let _ = reader.read_exact(&mut body);
-                    }
-                    let payload = answer;
-                    let framed = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-                        payload.len()
-                    );
-                    let _ = stream.write_all(framed.as_bytes());
-                    let _ = stream.flush();
-                    if let Ok(mut row) = recorder.lock() {
-                        row.push(String::from_utf8_lossy(&body).into_owned());
-                    }
-                });
-            }
-        });
-        Fake {
-            url: format!("http://127.0.0.1:{port}"),
-            asks,
-        }
-    }
-
-    /// Wait until `count` asks have been recorded — recording happens on the connection's own thread.
-    fn waited(&self, count: usize) -> Vec<String> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        loop {
-            let seen = self.asks.lock().expect("the record lock").clone();
-            if seen.len() >= count || std::time::Instant::now() > deadline {
-                return seen;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-}
-
 /// The eight sections, spelled as the headings spell them.
 const ANSWER: &str = "THE ANSWER";
 const MATERIAL: &str = "THE MATERIAL";
@@ -895,17 +814,17 @@ fn sec_09_llm_and_tools_8_prompt_assembly_s15_retakes_wire_carries_the_assembled
         ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     // `finish` with no marks is a whole answer, so the run ends after one round and exactly one body
     // reaches the fake — the request whose system message this check reads.
-    let fake = Fake::start(
+    let fake = common::Fake::start(vec![
         serde_json::json!({"choices": [{"message": {"content": "", "tool_calls": [
             {"id": "c1", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
         ]}}]})
         .to_string(),
-    );
+    ]);
     // A User Context in the project file: §8 says it decides whether the precedence rule rides along, and
     // the wire has to show that decision rather than only a builder.
     let (root, tree, paths) = session_with_context("pa8-wire", "keep the demos, cut the setup");
     let mut conf = naivepost::settings::Conf::default();
-    conf.server = fake.url.clone();
+    conf.server = fake.url();
     conf.model = "retakes-model".into();
     naivepost::settings::save(&paths, &conf).expect("the conf is written");
     // The env and cwd are process-wide; hold them for this dial only, exactly as the live cache tests do.
@@ -935,9 +854,9 @@ fn sec_09_llm_and_tools_8_prompt_assembly_s15_retakes_wire_carries_the_assembled
         matches!(outcome, naivepost::retakes_ask::RunOutcome::Answered { .. }),
         "the fake answered: {outcome:?}"
     );
-    let asks = fake.waited(1);
+    let asks = fake.wait_for(1);
     assert_eq!(asks.len(), 1, "one request went out");
-    let sent: serde_json::Value = serde_json::from_str(&asks[0]).expect("a JSON chat body");
+    let sent: serde_json::Value = serde_json::from_str(&asks[0].body).expect("a JSON chat body");
     let messages = sent["messages"].as_array().expect("the chat messages");
     assert_eq!(
         messages[0]["role"].as_str(),

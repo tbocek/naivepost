@@ -29,11 +29,7 @@ fn f6_5_every_request_row_says_when_it_was_asked() {
 
     // Two dials on one base row, a second apart: two moments.
     let base = server_leg::base_row(Server::Llm, "m", "chat", "", "cut", "");
-    let dead = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let dead = crate::common::dead_port();
     let endpoint = naivepost::services::Endpoint {
         url: naivepost::services::server_url(&format!("http://127.0.0.1:{dead}")).unwrap(),
         key: String::new(),

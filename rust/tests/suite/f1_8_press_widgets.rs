@@ -18,8 +18,6 @@
 //!
 //! One application drives every check: GTK's main loop may only be run once per thread.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -45,20 +43,6 @@ const MIC: &str = "2026-05-01 10-01-30_mic";
 const LINES: usize = 4;
 static RAN_FILES: AtomicBool = AtomicBool::new(false);
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-/// §3.3's answer for a block of `lines` lines: one `fix_line` each, then `finish`.
-fn fix_answer(lines: usize) -> String {
-    let mut calls: Vec<serde_json::Value> = (1..=lines)
-        .map(|n| {
-            tool_call(
-                "fix_line",
-                &serde_json::json!({"n": n, "text": format!("respelled line {n}")}),
-            )
-        })
-        .collect();
-    calls.push(tool_call("finish", &serde_json::json!({})));
-    chat_answer(&calls)
-}
 
 /// §3.2's answer for a batch of ANY size: one `record_event` per frame, a `set_state`, then `finish`.
 fn describe_answer(frames: usize) -> String {
@@ -86,125 +70,6 @@ fn tool_call(name: &str, arguments: &serde_json::Value) -> serde_json::Value {
 /// The chat envelope a list of tool calls travels in.
 fn chat_answer(calls: &[serde_json::Value]) -> String {
     serde_json::json!({"choices": [{"message": {"content": "", "tool_calls": calls}}]}).to_string()
-}
-
-/// The word only §3.3's tool surface carries: an ask naming `fix_line` wants the transcript answer,
-/// every other ask is §3.2's picture one. One server, because §1 describes the machine as one LLM.
-const FIX_MARK: &str = "fix_line";
-struct FakeLlm {
-    url: String,
-}
-
-impl FakeLlm {
-    fn start(fix: String, describe: String) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("an address").port();
-        let asks = std::sync::Arc::new(std::sync::Mutex::new(0usize));
-        let counter = asks.clone();
-        let answer_fix = fix.clone();
-        let answer_describe = describe.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let counter = counter.clone();
-                let fix = answer_fix.clone();
-                let describe = answer_describe.clone();
-                std::thread::spawn(move || {
-                    let body = read_ask(stream.try_clone().expect("clone"));
-                    let answer = if body.contains(FIX_MARK) {
-                        &fix
-                    } else {
-                        &describe
-                    };
-                    if serve(stream, answer).is_some() {
-                        if let Ok(mut count) = counter.lock() {
-                            *count += 1;
-                        }
-                    }
-                });
-            }
-        });
-        FakeLlm {
-            url: format!("http://127.0.0.1:{port}"),
-        }
-    }
-}
-
-/// The request body, read off the wire so the tool names in it can choose the reply.
-fn read_ask(stream: TcpStream) -> String {
-    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    String::from_utf8_lossy(&body).into_owned()
-}
-
-fn serve(mut stream: TcpStream, answer: &str) -> Option<()> {
-    let payload = answer.to_string();
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-        payload.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(())
-}
-
-/// A fake audio.cpp on loopback (§S5 asks it before any stage runs) — the shape
-/// `tests/suite/f1_7_describe_press_widgets.rs` uses: healthy on `/health`, ASR + diarization on `/v1/models`.
-fn fake_audio_server() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("an address").port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            std::thread::spawn(move || {
-                let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                    return;
-                }
-                loop {
-                    let mut header = String::new();
-                    if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
-                        break;
-                    }
-                }
-                let payload = if line.contains("/v1/models") {
-                    r#"{"data":[{"id":"qwen3-asr","task":"asr"},{"id":"sortformer-diar","task":"diar"}]}"#
-                } else {
-                    "{}"
-                };
-                let reply = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{payload}",
-                    payload.len()
-                );
-                let _ = stream.write_all(reply.as_bytes());
-                let _ = stream.flush();
-            });
-        }
-    });
-    format!("http://127.0.0.1:{port}")
 }
 
 /// The stub tools: `ffprobe` answers a duration, and `ffmpeg` CREATES whatever file its argv names —
@@ -379,8 +244,8 @@ fn recording(path: &str, footage: bool) -> Source {
 #[test]
 fn f1_8_s7_pressing_play_writes_session_txt_and_offsets() {
     // The LLM handle stays alive for the whole binary: every stage's ask comes here.
-    let llm = FakeLlm::start(fix_answer(LINES), describe_answer(FRAMES_PER_REQ));
-    point_settings_at(&fake_audio_server(), &llm.url, &stubs());
+    let llm = common::Fake::start(vec![describe_answer(FRAMES_PER_REQ)]);
+    point_settings_at(&common::fake_audio_server(), &llm.url(), &stubs());
     let app = adw::Application::builder()
         .application_id(ui::APP_ID)
         .flags(gio::ApplicationFlags::NON_UNIQUE)
@@ -397,7 +262,7 @@ fn f1_8_s7_pressing_play_writes_session_txt_and_offsets() {
 
 /// The press's own work, read off disk through the same doors `tests/suite/f1_8_fix_session.rs` reads
 /// through: the placement file, the merged timeline carrying both sources, and the text Cut reads.
-fn check_the_press_writes_the_session_files(app: &adw::Application, _llm: &FakeLlm) {
+fn check_the_press_writes_the_session_files(app: &adw::Application, _llm: &common::Fake) {
     let (_keep, tree) = pin_session("files");
     assert!(
         !tree.offsets_tsv().exists(),

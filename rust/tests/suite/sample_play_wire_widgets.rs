@@ -29,7 +29,7 @@ use common::{
 };
 
 use crate::suite::speak_tts_wire_harness as harness;
-use harness::{wav_bytes, FakeAudio, Script};
+use harness::{fake_audio, wav_bytes, Script};
 
 static RAN_SAMPLE_WIRE: AtomicBool = AtomicBool::new(false);
 
@@ -61,7 +61,7 @@ fn run_round(app: &adw::Application) {
         std::env::set_var("NAIVEPOST_VOICE_PLAYER", "/bin/true");
     }
 
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     let paths = settings::from_environment().expect("settings folder from the pinned env");
     let mut conf = Conf::default();
     conf.audio_server = audio.url();
@@ -199,7 +199,7 @@ fn run_round(app: &adw::Application) {
         "§6's order: the ask (line {asked}) must precede the outcome (line {taken})"
     );
 
-    let first = audio.drain();
+    let first = audio.rest();
     assert_eq!(
         speech_calls(&first),
         1,
@@ -210,7 +210,7 @@ fn run_round(app: &adw::Application) {
     // ---- press 2: the same words, the same voice: no second call -----------------------------
     button(&window, "sample-play").emit_by_name::<()>("clicked", &[]);
     settle();
-    let second = audio.drain();
+    let second = audio.rest();
     assert_eq!(
         speech_calls(&second),
         0,
@@ -230,7 +230,7 @@ fn run_round(app: &adw::Application) {
         "the reroll's worker answered"
     );
     settle();
-    let rerolled = audio.drain();
+    let rerolled = audio.rest();
     assert_eq!(
         speech_calls(&rerolled),
         1,
@@ -256,7 +256,7 @@ fn run_round(app: &adw::Application) {
         naivepost::narrate_details::busy_sample_status(),
         "§6 puts 'still synthesizing the last sample' ahead of even a cached take"
     );
-    let third = audio.drain();
+    let third = audio.rest();
     assert_eq!(
         speech_calls(&third),
         0,

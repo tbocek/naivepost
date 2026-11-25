@@ -30,7 +30,7 @@ fn f4_1_s6_a_refusal_is_said_and_writes_no_take() {
         &fixture,
         b"RIFF fake reference, forty-odd bytes long, not empty",
     );
-    let audio = FakeAudio::start(Script::healthy().speech_with(vec![Reply::json(
+    let audio = fake_audio(Script::healthy().speech_with(vec![Reply::status(
         500,
         r#"{"error":"no memory for a take"}"#,
     )]));
@@ -88,7 +88,11 @@ fn f4_1_s6_a_refusal_is_said_and_writes_no_take() {
     );
     // Both lines still asked: the first refusal does not stop the pass walking the rest.
     assert_eq!(
-        audio.hits("/v1/audio/speech"),
+        audio
+            .rest()
+            .iter()
+            .filter(|seen| seen.path == "/v1/audio/speech")
+            .count(),
         2,
         "the pass carried on past the first refusal"
     );

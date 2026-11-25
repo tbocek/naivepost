@@ -19,9 +19,6 @@
 
 use crate::common;
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use common::temp_dir_created as temp_dir;
@@ -41,80 +38,6 @@ const MAX: usize = naivepost::llm_budget::PROMPT_MAX_CHARS;
 fn chat(content: &str) -> String {
     let payload = serde_json::json!({"choices": [{"message": {"content": content}}]});
     payload.to_string()
-}
-
-/// A loopback LLM that records the exact bytes of every request it is asked and answers with
-/// `reply`. `asked()` blocks until a request has been read off the wire, so a test waits on the
-/// condition ("the server saw it") rather than on a guessed pause.
-struct Fake {
-    url: String,
-    asked: mpsc::Receiver<(String, usize)>,
-}
-
-impl Fake {
-    fn start(reply: String) -> Fake {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let url = format!("http://{}", listener.local_addr().expect("a local address"));
-        let (sender, asked) = mpsc::channel();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                let reply = reply.clone();
-                let sender = sender.clone();
-                std::thread::spawn(move || {
-                    let mut reader = BufReader::new(stream.try_clone().expect("a cloned socket"));
-                    let mut request_line = String::new();
-                    let _ = reader.read_line(&mut request_line);
-                    let mut length = 0usize;
-                    loop {
-                        let mut header = String::new();
-                        if reader.read_line(&mut header).unwrap_or(0) == 0
-                            || header.trim().is_empty()
-                        {
-                            break;
-                        }
-                        if header.to_ascii_lowercase().starts_with("content-length:") {
-                            length = header
-                                .split(':')
-                                .nth(1)
-                                .unwrap_or("0")
-                                .trim()
-                                .parse()
-                                .unwrap_or(0);
-                        }
-                    }
-                    let mut body = vec![0u8; length];
-                    if length > 0 {
-                        let _ = reader.read_exact(&mut body);
-                    }
-                    // The ask is on the wire: only now may the test go looking for its row.
-                    let _ = sender.send((String::from_utf8_lossy(&body).to_string(), length));
-                    let framed = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                        reply.len(),
-                        reply
-                    );
-                    let _ = stream.write_all(framed.as_bytes());
-                    let _ = stream.flush();
-                    let _ = stream.shutdown(std::net::Shutdown::Both);
-                });
-            }
-        });
-        Fake { url, asked }
-    }
-
-    /// Wait (wall-clock deadline, condition not sleep) for one request to arrive.
-    fn waited(&self) -> (String, usize) {
-        match self.asked.recv_timeout(Duration::from_secs(60)) {
-            Ok(ask) => ask,
-            Err(why) => panic!("no request ever reached the fake LLM: {why}"),
-        }
-    }
-
-    /// True only when NOTHING arrives within a short grace — used to prove a refusal sent nothing.
-    fn silent(&self) -> bool {
-        self.asked.recv_timeout(Duration::from_millis(400)).is_err()
-    }
 }
 
 /// The scenario's own folders: settings, data and a `.naivepost` session nothing else reads.
@@ -232,8 +155,8 @@ fn p_machine_promptmaxchars_s1_the_live_door_refuses_one_char_over_the_bound_and
     let _scenario = common::scenario_lock()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let fake = Fake::start(chat("an answer nobody should have to pay for"));
-    let scene = Scene::new("s1", &fake.url);
+    let fake = common::Fake::start(vec![chat("an answer nobody should have to pay for")]);
+    let scene = Scene::new("s1", &fake.url());
     // Over the bound: the system and user halves together are one char more than the cap allows.
     let over = vec![
         Message {
@@ -266,7 +189,7 @@ fn p_machine_promptmaxchars_s1_the_live_door_refuses_one_char_over_the_bound_and
         "and says the bound and both ways out: {reason}"
     );
     assert!(
-        fake.silent(),
+        fake.seen_within(Duration::from_millis(400)).is_none(),
         "the refusal happened before the socket: nothing was asked"
     );
 
@@ -285,7 +208,7 @@ fn p_machine_promptmaxchars_s1_the_live_door_refuses_one_char_over_the_bound_and
     let answered = dial(&scene, "Upload brief", &body, &mut log)
         .expect("a request of exactly the bound is sent");
     assert_eq!(answered, chat("an answer nobody should have to pay for"));
-    let (asked, _) = fake.waited();
+    let asked = fake.next_seen().body;
     assert!(
         asked.contains("Upload brief") || asked.contains('"'),
         "the ask reached the wire"
@@ -299,8 +222,8 @@ fn p_machine_promptmaxchars_s2_the_log_records_the_size_that_went_to_the_llm() {
     let _scenario = common::scenario_lock()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let fake = Fake::start(chat("split at twelve seconds"));
-    let scene = Scene::new("s2", &fake.url);
+    let fake = common::Fake::start(vec![chat("split at twelve seconds")]);
+    let scene = Scene::new("s2", &fake.url());
     let text = letters(2000);
     let messages = vec![
         Message {
@@ -319,7 +242,7 @@ fn p_machine_promptmaxchars_s2_the_log_records_the_size_that_went_to_the_llm() {
     let body = body_for("Describe", &messages).expect("well inside the bound");
     let mut log = Vec::new();
     dial(&scene, "Describe", &body, &mut log).expect("the call answered");
-    let (asked, _) = fake.waited();
+    let asked = fake.next_seen().body;
     assert_eq!(image_parts(&asked), 2, "two frames went out: {asked}");
     // The line §5 spells, with THIS step's name.
     let line = log
@@ -358,8 +281,8 @@ fn p_machine_promptmaxchars_s3_the_timed_row_records_what_was_sent() {
     let _scenario = common::scenario_lock()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let fake = Fake::start(chat("a short answer"));
-    let scene = Scene::new("s3", &fake.url);
+    let fake = common::Fake::start(vec![chat("a short answer")]);
+    let scene = Scene::new("s3", &fake.url());
     let text = letters(1500);
     let messages = vec![
         Message {
@@ -377,7 +300,7 @@ fn p_machine_promptmaxchars_s3_the_timed_row_records_what_was_sent() {
     let body = body_for("Describe", &messages).expect("inside the bound");
     let mut log = Vec::new();
     dial(&scene, "Describe", &body, &mut log).expect("the call answered");
-    let (asked, _) = fake.waited();
+    let asked = fake.next_seen().body;
     let deadline = Instant::now() + Duration::from_secs(20);
     let rows = loop {
         let rows = requests::read(&scene.tree).expect("requests.tsv reads back");
@@ -414,10 +337,10 @@ fn p_machine_promptmaxchars_s3_the_timed_row_records_what_was_sent() {
         }],
     )
     .expect("inside the bound");
-    let fake_plain = Fake::start(chat("spoken"));
-    let plain_scene = Scene::new("s3-text-only", &fake_plain.url);
+    let fake_plain = common::Fake::start(vec![chat("spoken")]);
+    let plain_scene = Scene::new("s3-text-only", &fake_plain.url());
     dial(&plain_scene, "Narrate", &plain_body, &mut log).expect("the second call answered");
-    fake_plain.waited();
+    fake_plain.next_seen();
     let rows = requests::read(&plain_scene.tree).expect("requests.tsv");
     assert_eq!(rows.len(), 1, "one ask, one row: {rows:?}");
     assert_eq!(

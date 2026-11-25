@@ -47,107 +47,6 @@ fn button(window: &adw::ApplicationWindow, name: &str) -> gtk::Button {
     ui::line_step_button(window, name).unwrap_or_else(|| panic!("the shell carries {name}"))
 }
 
-/// Point the settings this process reads at a fake audio.cpp. §F1.1's preflight runs before any stage,
-/// so a ▶ press needs a server that answers; the address in the settings file IS the seam the program
-/// uses. Same shape `tests/suite/press_play_widgets.rs` serves from.
-fn serve_audio(url: &str) {
-    unsafe {
-        std::env::remove_var("AUDIOCPP_SERVER");
-        std::env::remove_var("NAIVEPOST_TTS_URL");
-    }
-    let config = std::env::temp_dir().join(format!("np-sec11-s4-cfg-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&config);
-    let paths = naivepost::settings::Paths {
-        config_dir: config.join("naivepost"),
-        data_dir: config.join("data"),
-    };
-    let mut conf = naivepost::settings::Conf::default();
-    conf.audio_server = url.to_string();
-    // The LLM address is set later, per check, through `point_at` — `save` replaces the whole file, so
-    // writing both here and there would leave whichever came first unread.
-    naivepost::settings::save(&paths, &conf).expect("the conf points at the fake server");
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", &config) };
-}
-
-/// Point the settings' LLM address at a fake WITHOUT touching the audio address already in the file.
-/// `harness::point_at` writes a whole `Conf::default()` plus the one field, which would silently drop the
-/// audio.cpp this binary's Prepare press needs; this reads the live conf and changes one field.
-fn point_llm(url: &str) {
-    let paths =
-        naivepost::settings::from_environment().expect("the pinned settings folder resolves");
-    let mut conf = naivepost::settings::read(&paths).expect("the settings read back");
-    conf.server = url.to_string();
-    naivepost::settings::save(&paths, &conf).expect("the LLM address written");
-}
-
-/// A loopback chat fake that counts every ask it answers, holding its scripted reply. The harness
-/// `FakeLlm` hands requests over a channel whose first receive blocks 15 s, so a test that must ask
-/// "did anything arrive, and how much" after a synchronous flow finished needs a slot it can poll —
-/// which is what this is, and why the Setup check can assert exactly one policy request with no guessed
-/// wait.
-struct RecordingLlm {
-    url: String,
-    seen: std::sync::Arc<std::sync::Mutex<usize>>,
-}
-
-impl RecordingLlm {
-    fn start(reply: String) -> RecordingLlm {
-        use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let seen: std::sync::Arc<std::sync::Mutex<usize>> = Default::default();
-        let counting = seen.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                let mut reader = BufReader::new(stream.try_clone().expect("clone the socket"));
-                let mut line = String::new();
-                let _ = reader.read_line(&mut line);
-                let mut length = 0usize;
-                loop {
-                    let mut head = String::new();
-                    if reader.read_line(&mut head).expect("read a header") == 0 {
-                        break;
-                    }
-                    if head.to_ascii_lowercase().starts_with("content-length:") {
-                        length = head
-                            .split(':')
-                            .nth(1)
-                            .unwrap_or("0")
-                            .trim()
-                            .parse()
-                            .unwrap_or(0);
-                    }
-                    if head.trim().is_empty() {
-                        break;
-                    }
-                }
-                let mut payload = vec![0u8; length];
-                if length > 0 && reader.read_exact(&mut payload).is_err() {
-                    continue;
-                }
-                let framed = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    reply.len(),
-                    reply
-                );
-                let _ = stream.write_all(framed.as_bytes());
-                let _ = stream.flush();
-                *counting.lock().expect("the count lock") += 1;
-            }
-        });
-        RecordingLlm {
-            url: format!("http://127.0.0.1:{port}"),
-            seen,
-        }
-    }
-
-    /// How many asks have landed, as of right now.
-    fn count(&self) -> usize {
-        *self.seen.lock().expect("the count lock")
-    }
-}
-
 /// S1 Prepare: the bill divides by the modules that build the requests, never by a number written in
 /// the bill itself. Each divisor is read through its owner (`roles::vision_batches` at
 /// `P.machine.describeFramesPerReq`, `prepare::fixer_calls` at `P.machine.fixBlockLines`,
@@ -326,14 +225,13 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s3_narrate_produce_and_setup_rows
 /// is on the press path, and its content proves the bill was read off THIS session.
 ///
 /// One scenario per binary (the harness counts them), so BOTH checks share this process-wide root:
-/// `serve_audio` pins `XDG_CONFIG_HOME`/data/cwd once here, and the Setup check adds the LLM address to
+/// `serve_fake_audio` pins `XDG_CONFIG_HOME`/data/cwd once here, and the Setup check adds the LLM address to
 /// the same settings file afterwards (`point_at` rewrites one field rather than the whole conf).
 fn check_prepare_press_logs_its_bill(app: &adw::Application) {
     let _scenario = scenario("s4-bill-wire");
     // §F1.1's preflight runs before any stage, so a ▶ press needs an audio.cpp that serves ASR and
     // diarization; the shared loopback fake answers both, through the settings address the program reads.
-    let audio = common::fake_audio_server();
-    serve_audio(&audio);
+    crate::common::serve_fake_audio();
     let project = naivepost::project::load(&fixture_dir()).expect("the fixture loads");
     assert!(
         !project.sources.is_empty(),
@@ -342,7 +240,7 @@ fn check_prepare_press_logs_its_bill(app: &adw::Application) {
     // Give the session something to count: two frames and 26 transcript lines for the footage lane, so
     // the bill cannot be read as a row of zeros. Written where `prepare::count` looks (frames folder +
     // `transcript.tsv`), through the same lane rule the page uses (file name minus extension). The
-    // working folder is the one `common::pin_private_cwd` gave this process, which `serve_audio`'s
+    // working folder is the one `common::pin_private_cwd` gave this process, which `serve_fake_audio`'s
     // settings also belong to — one scenario per binary, as the harness requires.
     let dir = naivepost::startup::session_dir(&std::env::current_dir().expect("a cwd"));
     std::fs::create_dir_all(&dir).expect("the session folder");
@@ -410,9 +308,9 @@ fn check_prepare_press_logs_its_bill(app: &adw::Application) {
 /// bill line — a bill naming a call that never went out would be decoration.
 fn check_info_button_logs_the_setup_row(app: &adw::Application) {
     // Same scenario root as the Prepare press above (one per binary): only the LLM address is added,
-    // through `point_llm`, which leaves the audio.cpp that press needed standing.
-    let llm = RecordingLlm::start(set_policy_call("cutMode", "words"));
-    point_llm(&llm.url);
+    // through `common::point_llm_at`, which leaves the audio.cpp that press needed standing.
+    let llm = common::Fake::start(vec![set_policy_call("cutMode", "words")]);
+    common::point_llm_at(&llm.url());
     let project = naivepost::project::load(&fixture_dir()).expect("the fixture loads");
     let window = ui::build_window(app, &project, "Prepare");
     window.present();
@@ -446,7 +344,7 @@ fn check_info_button_logs_the_setup_row(app: &adw::Application) {
     // assertion (it is what this item is about) and the request count is REPORTED alongside the log's own
     // last lines, which name any refusal: a wrong claim would show up as 0 with no cache hit to explain
     // it, and the failure message says which.
-    let asks = llm.count();
+    let asks = llm.seen().len();
     let tail: Vec<String> = ui::window_logs().iter().rev().take(4).cloned().collect();
     assert!(
         asks <= 1,

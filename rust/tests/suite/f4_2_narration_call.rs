@@ -266,8 +266,8 @@ fn f4_2_the_writer_really_dials_the_configured_address() {
         (0.0, 10.0, 1.0, SHORT_LINE, "calm"),
         (10.0, 20.0, 0.0, "", ""),
     ]);
-    let llm = FakeLlm::start(vec![answer]);
-    let _root = point_the_settings_at(&llm.url);
+    let llm = crate::common::Fake::start(vec![answer]);
+    let _root = point_the_settings_at(&llm.url());
     let session = _root.join("session.naivepost");
     std::fs::create_dir_all(&session).expect("session folder");
     let tree = naivepost::layout::Tree::new(&session).expect("a .naivepost folder is a project");
@@ -317,7 +317,7 @@ fn f4_2_the_writer_really_dials_the_configured_address() {
     );
     // What arrived on the wire, from the server's side. The fake hands back the request body; the path
     // and verb are asserted through what the body itself is: a chat-completion body, not a probe.
-    let seen = llm.next_body();
+    let seen = llm.next_seen().body;
     assert!(
         seen.contains("messages"),
         "the chat body went out: {:.200}",
@@ -340,82 +340,6 @@ fn f4_2_the_writer_really_dials_the_configured_address() {
         parsed[1].text.is_empty(),
         "clip 2's silence survives the wire"
     );
-}
-
-/// A fake LLM on a free loopback port: answers each ask with the next scripted reply, and keeps answering
-/// with the last one once they run out (so a retry sees the same answer, not a reset). Same shape as
-/// `tests/suite/narrate_live_harness.rs`, which pins cwd and allows one scenario per binary — this binary needs
-/// its own copy because that harness is included by path elsewhere.
-struct FakeLlm {
-    url: String,
-    received: std::sync::mpsc::Receiver<String>,
-}
-
-impl FakeLlm {
-    fn start(replies: Vec<String>) -> FakeLlm {
-        use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("an address").port();
-        let (sender, received) = std::sync::mpsc::channel();
-        let script = std::sync::Arc::new(std::sync::Mutex::new(replies));
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let sender = sender.clone();
-                let script = script.clone();
-                std::thread::spawn(move || {
-                    let mut stream = stream;
-                    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-                    let mut request_line = String::new();
-                    if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
-                        return;
-                    }
-                    let mut length = 0usize;
-                    loop {
-                        let mut header = String::new();
-                        if reader.read_line(&mut header).unwrap_or(0) == 0 {
-                            break;
-                        }
-                        let lower = header.to_ascii_lowercase();
-                        if let Some(value) = lower.strip_prefix("content-length:") {
-                            length = value.trim().parse().unwrap_or(0);
-                        }
-                        if header.trim().is_empty() {
-                            break;
-                        }
-                    }
-                    let mut body = vec![0u8; length];
-                    let _ = reader.read_exact(&mut body);
-                    let _ = sender.send(String::from_utf8_lossy(&body).to_string());
-                    let reply = script
-                        .lock()
-                        .map(|mut list| match list.len() {
-                            0 => String::new(),
-                            1 => list[0].clone(),
-                            _ => list.remove(0),
-                        })
-                        .unwrap_or_default();
-                    let framed = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}",
-                        reply.len()
-                    );
-                    let _ = stream.write_all(framed.as_bytes());
-                    let _ = stream.flush();
-                });
-            }
-        });
-        FakeLlm {
-            url: format!("http://127.0.0.1:{port}"),
-            received,
-        }
-    }
-
-    /// The next request body, waiting long enough for a real dial.
-    fn next_body(&self) -> String {
-        self.received
-            .recv_timeout(std::time::Duration::from_secs(25))
-            .expect("the narration ask reached the fake server")
-    }
 }
 
 /// Wrap an entries document in the chat envelope a real server answers with.

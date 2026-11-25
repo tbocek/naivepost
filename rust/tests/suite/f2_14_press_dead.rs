@@ -15,13 +15,11 @@ use press_fixture::{one_scene_cut, point_llm_at, Fixture};
 use crate::common;
 use common::{settle, status_text};
 
-use crate::suite::captions_wire_harness as harness;
-
 static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn round(app: &adw::Application) {
     // A port nothing listens on: what a server that is down looks like to `ureq`.
-    let dead = harness::FakeLlm::dead_port();
+    let dead = crate::common::dead_port();
     point_llm_at(&format!("http://127.0.0.1:{dead}"));
     let f = Fixture::fresh("press-dead")
         .with_timeline()

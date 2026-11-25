@@ -9,74 +9,15 @@
 //! The env is process-wide, which is why this is a `mod` of the contract binary rather than a binary of its
 //! own next to the others that re-point the settings.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
-
 use naivepost::layout::Tree;
 use naivepost::llm_request as llm;
 use naivepost::requests::Request;
 use naivepost::server_leg;
 use naivepost::services::{self, Kind, Server};
 
-/// Answer the next request with `content_type` and `body`, and hand back the URL to dial.
-///
-/// One request per server: each test makes exactly one call, and the socket is shut as soon as the answer is
-/// written so the client's read loop ends instead of waiting on a keep-alive.
+/// A server answering with `content_type` and `body`, and the URL to dial.
 fn server_answering(content_type: &str, body: &str) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-    let port = listener.local_addr().expect("a local address").port();
-    let header = content_type.to_string();
-    let payload = body.to_string();
-    std::thread::spawn(move || {
-        let stream = match listener
-            .incoming()
-            .next()
-            .map(|r| r.map_err(std::io::Error::other))
-        {
-            Some(Ok(stream)) => stream,
-            _ => return,
-        };
-        // The request has to be drained before the answer is useful to the client, and its body is read to the
-        // declared length rather than a line, or the client sits waiting to finish writing.
-        let mut stream = stream;
-        let mut reader = BufReader::new(stream.try_clone().expect("clone the socket"));
-        let mut line = String::new();
-        let mut length = 0usize;
-        let _ = reader.read_line(&mut line);
-        loop {
-            let mut header_line = String::new();
-            if reader.read_line(&mut header_line).unwrap_or(0) == 0 {
-                break;
-            }
-            if header_line.trim().is_empty() {
-                break;
-            }
-            if header_line
-                .to_ascii_lowercase()
-                .starts_with("content-length:")
-            {
-                length = header_line
-                    .split(':')
-                    .nth(1)
-                    .unwrap_or("0")
-                    .trim()
-                    .parse()
-                    .unwrap_or(0);
-            }
-        }
-        let mut payload_bytes = vec![0u8; length];
-        if length > 0 {
-            let _ = reader.read_exact(&mut payload_bytes);
-        }
-        let framed = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: {header}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-            payload.len()
-        );
-        let _ = stream.write_all(framed.as_bytes());
-        let _ = stream.flush();
-        let _ = stream.shutdown(std::net::Shutdown::Both);
-    });
-    format!("http://127.0.0.1:{port}")
+    crate::common::Fake::start(vec![crate::common::Reply::ok(body).typed(content_type)]).url()
 }
 
 /// A project folder for the timed row `server_leg::call` writes.

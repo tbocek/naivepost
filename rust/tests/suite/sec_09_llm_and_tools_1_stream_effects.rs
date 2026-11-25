@@ -13,7 +13,7 @@ use stream::{decorated_clips, effects_chunks, never_stops};
 #[test]
 fn sec_09_llm_and_tools_1_request_contract_s4_a_streamed_answer_is_read_back() {
     let (_root, tree) = stream::fixture("effects");
-    let llm = stream::StreamLlm::start(effects_chunks());
+    let llm = stream::stream_llm(effects_chunks());
     stream::point_at(&llm.url());
     let held = decorated_clips();
     let asked = naivepost::effects_ask::ask_at_noted(
@@ -27,7 +27,7 @@ fn sec_09_llm_and_tools_1_request_contract_s4_a_streamed_answer_is_read_back() {
         1,
         &never_stops(),
     );
-    let seen = llm.next();
+    let seen = llm.next_seen();
     let body: serde_json::Value = serde_json::from_str(&seen.body).expect("the request is JSON");
     assert_eq!(
         body["stream"],

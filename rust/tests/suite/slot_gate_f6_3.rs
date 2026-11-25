@@ -9,8 +9,6 @@
 //! Process-wide on purpose, so each test has its own loopback port: the gate registry is one app's set of
 //! servers, and cargo runs these as threads of one binary.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -188,56 +186,37 @@ impl Tally {
 fn held_server(answer: fn(&str) -> (String, Vec<u8>)) -> (String, Held, Tally) {
     let tally = Tally::default();
     let live = tally.live.clone();
-    let done = tally.live.clone();
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("a local address").port();
     let outstanding = Arc::new(Mutex::new(0usize));
     let permits = outstanding.clone();
     let arrived = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let noted = arrived.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            let permits = permits.clone();
-            let noted = noted.clone();
-            let live = live.clone();
-            let done = done.clone();
-            std::thread::spawn(move || {
-                let path = drain(&stream);
-                noted.store(true, Ordering::SeqCst);
-                // This request is now ON THE WIRE and unanswered: the count a test reads to see how many of
-                // its dials the server actually got.
-                live.fetch_add(1, Ordering::SeqCst);
-                let deadline = Instant::now() + Duration::from_secs(30);
-                loop {
-                    let mut open = permits.lock().expect("the permit count");
-                    if *open > 0 {
-                        *open -= 1;
-                        drop(open);
-                        break;
-                    }
-                    drop(open);
-                    if Instant::now() > deadline {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                let (content_type, body) = answer(&path);
-                let framed = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                let mut stream = stream;
-                let _ = stream.write_all(framed.as_bytes());
-                let _ = stream.write_all(&body);
-                let _ = stream.flush();
-                let _ = stream.shutdown(std::net::Shutdown::Both);
-                done.fetch_sub(1, Ordering::SeqCst);
-            });
+    let fake = crate::common::Fake::raw(move |seen, stream| {
+        noted.store(true, Ordering::SeqCst);
+        // This request is now ON THE WIRE and unanswered: the count a test reads to see how many of
+        // its dials the server actually got.
+        live.fetch_add(1, Ordering::SeqCst);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let mut open = permits.lock().expect("the permit count");
+            if *open > 0 {
+                *open -= 1;
+                break;
+            }
+            drop(open);
+            if Instant::now() > deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
         }
+        let (content_type, body) = answer(&seen.path);
+        crate::common::fake::write_reply(
+            stream,
+            &crate::common::Reply::ok(body).typed(&content_type),
+        );
+        live.fetch_sub(1, Ordering::SeqCst);
     });
     (
-        format!("http://127.0.0.1:{port}"),
+        fake.url(),
         Held {
             permits: outstanding,
             arrived,
@@ -253,39 +232,6 @@ fn asr_answer(_path: &str) -> (String, Vec<u8>) {
         "application/json".to_string(),
         br#"{"text":"hello there","words":[]}"#.to_vec(),
     )
-}
-
-/// Read one request far enough that the client is not left waiting to finish writing, and hand back its path.
-fn drain(stream: &TcpStream) -> String {
-    let mut reader = BufReader::new(stream.try_clone().expect("clone the socket"));
-    let mut request_line = String::new();
-    let _ = reader.read_line(&mut request_line);
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or("/")
-        .to_string();
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    path
 }
 
 /// Poll `check` until it holds, failing loudly rather than hanging the suite when it never does.

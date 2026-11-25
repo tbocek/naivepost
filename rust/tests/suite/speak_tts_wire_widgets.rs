@@ -23,7 +23,7 @@ use common::{
 };
 
 use crate::suite::speak_tts_wire_harness as harness;
-use harness::{wav_bytes, FakeAudio, Script};
+use harness::{fake_audio, wav_bytes, Script};
 
 static RAN_SPEAK_WIRE: AtomicBool = AtomicBool::new(false);
 
@@ -45,7 +45,7 @@ fn run_round(app: &adw::Application) {
     }
 
     // The fake audio.cpp, and the address the program will read for itself.
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     let paths = settings::from_environment().expect("settings folder from the pinned env");
     let mut conf = Conf::default();
     conf.audio_server = audio.url();
@@ -157,7 +157,7 @@ fn run_round(app: &adw::Application) {
 
     // The wire: the health/models probe, the upload with its filename header, and the speech post,
     // all seen by the server; the speech body speaks Polish because the project does.
-    let seen = audio.drain();
+    let seen = audio.rest();
     let paths: Vec<String> = seen
         .iter()
         .map(|seen| format!("{} {}", seen.method, seen.path))
@@ -184,8 +184,7 @@ fn run_round(app: &adw::Application) {
         .iter()
         .find(|seen| seen.path == "/v1/audio/speech")
         .unwrap_or_else(|| panic!("S4 posted the speech call; saw {paths:?}"));
-    let body: serde_json::Value =
-        serde_json::from_str(&speech.body_text()).expect("a JSON body went out");
+    let body: serde_json::Value = serde_json::from_str(&speech.body).expect("a JSON body went out");
     assert_eq!(
         body["language"], "pl",
         "the project's language rode out, not the prototype's \"en\""

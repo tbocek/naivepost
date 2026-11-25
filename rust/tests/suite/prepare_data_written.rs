@@ -13,8 +13,6 @@
 //! drives the live door the Prepare walk opens (`describe_call::stage_chunk`) against a loopback LLM,
 //! so the literal is proven to reach the FILE on the real path, not only through the helper.
 
-use std::io::{BufRead, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -179,94 +177,6 @@ fn answer_skipping_first(frames: usize) -> String {
     format!("{{\"choices\":[{{\"message\":{{\"content\":\"\",\"tool_calls\":[{calls}]}}}}]}}")
 }
 
-struct Fake {
-    url: String,
-    asks: std::sync::Arc<Mutex<usize>>,
-}
-
-impl Fake {
-    fn start(answer: String) -> Fake {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let asks = std::sync::Arc::new(Mutex::new(0usize));
-        let recorder = asks.clone();
-        let held = std::sync::Arc::new(Mutex::new(answer));
-        let replies = held.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let recorder = recorder.clone();
-                let replies = replies.clone();
-                std::thread::spawn(move || {
-                    let answer = replies.lock().expect("the reply lock").clone();
-                    if serve(stream, &answer) {
-                        if let Ok(mut count) = recorder.lock() {
-                            *count += 1;
-                        }
-                    }
-                });
-            }
-        });
-        Fake {
-            url: format!("http://127.0.0.1:{port}"),
-            asks,
-        }
-    }
-
-    /// Requests recorded so far. Recording happens on the connection's own thread, so a reply can
-    /// return before its entry lands: wait on the COUNT with a wall-clock deadline, never a sleep.
-    fn waited(&self, count: usize) -> usize {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let seen = *self.asks.lock().expect("the record lock");
-            if seen >= count || std::time::Instant::now() > deadline {
-                return seen;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-}
-
-fn serve(mut stream: TcpStream, answer: &str) -> bool {
-    let Ok(mut reader) = stream.try_clone().map(std::io::BufReader::new) else {
-        return false;
-    };
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        let Ok(read) = reader.read_line(&mut header) else {
-            break;
-        };
-        if read == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        answer.len(),
-        answer
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    true
-}
-
 fn conf_at(url: &str) -> Conf {
     let mut conf = Conf::default();
     conf.server = url.to_string();
@@ -400,8 +310,8 @@ impl Scene {
 #[test]
 fn sec_04_prepare_3_data_written_s4_the_live_describe_run_lands_every_row() {
     let frames = FRAMES_PER_REQ;
-    let fake = Fake::start(answer_skipping_first(frames));
-    let scene = Scene::new("s4-live", frames, &fake.url);
+    let fake = crate::common::Fake::start(vec![answer_skipping_first(frames)]);
+    let scene = Scene::new("s4-live", frames, &fake.url());
     let tree = scene.tree();
     assert!(
         !tree.events_tsv(LANE).exists(),
@@ -427,7 +337,7 @@ fn sec_04_prepare_3_data_written_s4_the_live_describe_run_lands_every_row() {
         ran.expect("a cold chunk missing only its first frame is described, not refused"),
         1
     );
-    assert_eq!(fake.waited(1), 1, "the chunk was asked about once");
+    assert_eq!(fake.wait_for(1).len(), 1, "the chunk was asked about once");
 
     let body = std::fs::read_to_string(tree.events_tsv(LANE)).expect("events.tsv was written");
     let lines: Vec<&str> = body.lines().collect();

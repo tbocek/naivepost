@@ -11,12 +11,12 @@
 //! ASR's own lines. The first rewrite offered tools instead and sent no User Context; the model asked for an
 //! empty context and answered nothing, and the subtitles kept "my name is thomas bocek".
 
-use std::io::{BufRead, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use naivepost::settings::{self, Conf, Paths};
+
+use crate::common;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -65,109 +65,6 @@ fn moved_answer() -> String {
         })
         .collect();
     content_answer(&rows.join("\n"))
-}
-
-/// What the fake answers with, and how many chat asks it has taken.
-struct Fake {
-    url: String,
-    asks: std::sync::Arc<Mutex<Asks>>,
-}
-
-#[derive(Default)]
-struct Asks {
-    /// One entry per chat request received: the path it came to and its body.
-    bodies: Vec<ChatAsk>,
-}
-
-#[derive(Debug, Clone)]
-struct ChatAsk {
-    path: String,
-    body: String,
-}
-
-type Mutex<T> = std::sync::Mutex<T>;
-
-impl Fake {
-    /// A fake LLM that answers every `POST /v1/chat/completions` with the held reply.
-    fn start(answer: String) -> Fake {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let asks = std::sync::Arc::new(Mutex::new(Asks::default()));
-        let recorder = asks.clone();
-        let held = std::sync::Arc::new(Mutex::new(answer));
-        let replies = held.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let recorder = recorder.clone();
-                let replies = replies.clone();
-                std::thread::spawn(move || {
-                    let answer = replies.lock().expect("the reply lock").clone();
-                    if let Some(ask) = serve(stream, &answer) {
-                        if let Ok(mut row) = recorder.lock() {
-                            row.bodies.push(ask);
-                        }
-                    }
-                });
-            }
-        });
-        Fake {
-            url: format!("http://127.0.0.1:{port}"),
-            asks,
-        }
-    }
-
-    /// The chat requests this fake has recorded. Recording happens on the connection's own thread, so
-    /// a reply can return before its entry is in the list; callers wait for the count they expect.
-    fn waited(&self, count: usize) -> Vec<ChatAsk> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let seen = self.asks.lock().expect("the record lock").bodies.clone();
-            if seen.len() >= count || std::time::Instant::now() > deadline {
-                return seen;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-}
-
-fn serve(mut stream: TcpStream, answer: &str) -> Option<ChatAsk> {
-    let mut reader = std::io::BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).ok()? == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let payload = answer.to_string();
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-        payload.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(ChatAsk {
-        path,
-        body: String::from_utf8_lossy(&body).into_owned(),
-    })
 }
 
 /// One recording, its transcript on disk, and its own settings folder pointing at its own fake LLM.
@@ -251,46 +148,8 @@ fn conf_at(url: &str) -> Conf {
     conf
 }
 
-/// A fake LLM that answers each ask from a QUEUE of replies, popping one per request and repeating the
-/// last once the queue is empty. [`Fake::start`] is the one-reply case; a scenario whose model asks for a
-/// read first needs the answer to depend on which round it is.
-fn scripted(replies: Vec<String>) -> Fake {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("a local address").port();
-    let asks = std::sync::Arc::new(Mutex::new(Asks::default()));
-    let recorder = asks.clone();
-    let queue = std::sync::Arc::new(Mutex::new(replies));
-    let serving = queue.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            let recorder = recorder.clone();
-            let serving = serving.clone();
-            std::thread::spawn(move || {
-                let answer = {
-                    let mut left = serving.lock().expect("the queue lock");
-                    if left.len() > 1 {
-                        left.remove(0)
-                    } else {
-                        left.first().cloned().unwrap_or_default()
-                    }
-                };
-                if let Some(ask) = serve(stream, &answer) {
-                    if let Ok(mut row) = recorder.lock() {
-                        row.bodies.push(ask);
-                    }
-                }
-            });
-        }
-    });
-    Fake {
-        url: format!("http://127.0.0.1:{port}"),
-        asks,
-    }
-}
-
 /// The text of the last user message of one recorded ask: what the model was shown.
-fn user_text(ask: &ChatAsk) -> String {
+fn user_text(ask: &common::Seen) -> String {
     let sent: serde_json::Value = serde_json::from_str(&ask.body).expect("a JSON body");
     sent["messages"]
         .as_array()
@@ -318,13 +177,18 @@ fn fields(row: &str) -> Vec<&str> {
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript_asks_the_llm_with_the_block_and_thinking_off(
 ) {
-    let fake = Fake::start(rows_answer(&[(1, "So the algorithm receives the input")]));
-    let scene = Scene::new("wire", &fake.url);
+    let fake = common::Fake::start(vec![rows_answer(&[(
+        1,
+        "So the algorithm receives the input",
+    )])]);
+    let scene = Scene::new("wire", &fake.url());
     let mut log = Vec::new();
     let blocks = scene
-        .fix(&conf_at(&fake.url), &mut |line| log.push(line.to_string()))
+        .fix(&conf_at(&fake.url()), &mut |line| {
+            log.push(line.to_string())
+        })
         .expect("the stage fixes the row");
-    let asks = fake.waited(1);
+    let asks = fake.wait_for(1);
     assert_eq!(
         blocks, 1,
         "four lines fit one block of P.machine.fixBlockLines"
@@ -365,17 +229,17 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_the_session_note_and_its_script_reach_the_fixer(
 ) {
-    let fake = Fake::start(rows_answer(&[]));
-    let scene = Scene::new("context", &fake.url);
+    let fake = common::Fake::start(vec![rows_answer(&[])]);
+    let scene = Scene::new("context", &fake.url());
     let project = naivepost::project::Project {
         context: "My name is Thomas Bocek. Script: the algorithm receives the input.".to_string(),
         ..Default::default()
     };
     naivepost::project::save(&project, &scene.session()).expect("the project file");
     scene
-        .fix(&conf_at(&fake.url), &mut |_| {})
+        .fix(&conf_at(&fake.url()), &mut |_| {})
         .expect("the fix ran");
-    let user = user_text(&fake.waited(1)[0]);
+    let user = user_text(&fake.wait_for(1)[0]);
     assert!(
         user.starts_with(naivepost::narrate_pass::CTX_INTRO),
         "the User Context leads the message: {user}"
@@ -393,8 +257,11 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_the_session_note
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_the_fixer_is_not_shown_the_script()
 {
-    let fake = Fake::start(rows_answer(&[(1, "So the algorithm receives the input.")]));
-    let scene = Scene::new("no-script", &fake.url);
+    let fake = common::Fake::start(vec![rows_answer(&[(
+        1,
+        "So the algorithm receives the input.",
+    )])]);
+    let scene = Scene::new("no-script", &fake.url());
     let with_script = |script: &str| naivepost::project::Project {
         context: format!(
             "A lecture by Thomas Bocek.\n\n****SCRIPT START****\n{script}\n****SCRIPT STOP****\n"
@@ -404,9 +271,9 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_the_fixer_is_not
     naivepost::project::save(&with_script("DAI kostet 1 Dollar."), &scene.session())
         .expect("the project file");
     scene
-        .fix(&conf_at(&fake.url), &mut |_| {})
+        .fix(&conf_at(&fake.url()), &mut |_| {})
         .expect("the fix ran");
-    let user = user_text(&fake.waited(1)[0]);
+    let user = user_text(&fake.wait_for(1)[0]);
     assert!(
         user.contains("A lecture by Thomas Bocek."),
         "the note still leads: {user}"
@@ -419,10 +286,10 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_the_fixer_is_not
     naivepost::project::save(&with_script("USDC kostet 1 Dollar."), &scene.session())
         .expect("the project file");
     scene
-        .fix(&conf_at(&fake.url), &mut |_| {})
+        .fix(&conf_at(&fake.url()), &mut |_| {})
         .expect("the second fix ran");
     assert_eq!(
-        fake.asks.lock().expect("the record lock").bodies.len(),
+        fake.seen().len(),
         1,
         "a changed script is not a changed question"
     );
@@ -434,14 +301,16 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_the_fixer_is_not
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript_rewrites_only_the_text_column(
 ) {
     let respelled = "so the algorithm receives the input";
-    let fake = Fake::start(rows_answer(&[(1, respelled)]));
-    let scene = Scene::new("files", &fake.url);
+    let fake = common::Fake::start(vec![rows_answer(&[(1, respelled)])]);
+    let scene = Scene::new("files", &fake.url());
     let source = scene.source();
     let mut log = Vec::new();
     scene
-        .fix(&conf_at(&fake.url), &mut |line| log.push(line.to_string()))
+        .fix(&conf_at(&fake.url()), &mut |line| {
+            log.push(line.to_string())
+        })
         .expect("the fix ran");
-    fake.waited(1);
+    fake.wait_for(1);
     let fixed = scene.fixed();
     let before: Vec<&str> = source.lines().filter(|row| !row.is_empty()).collect();
     let after: Vec<&str> = fixed.lines().filter(|row| !row.is_empty()).collect();
@@ -478,14 +347,16 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript_a_reply_cannot_move_a_time_or_a_speaker(
 ) {
-    let fake = Fake::start(moved_answer());
-    let scene = Scene::new("moved", &fake.url);
+    let fake = common::Fake::start(vec![moved_answer()]);
+    let scene = Scene::new("moved", &fake.url());
     let source = scene.source();
     let mut log = Vec::new();
     scene
-        .fix(&conf_at(&fake.url), &mut |line| log.push(line.to_string()))
+        .fix(&conf_at(&fake.url()), &mut |line| {
+            log.push(line.to_string())
+        })
         .expect("the fix ran");
-    let asks = fake.waited(2);
+    let asks = fake.wait_for(2);
     assert_eq!(asks.len(), 2, "the refusal costs its one retry: {asks:?}");
     assert!(
         user_text(&asks[1])
@@ -514,16 +385,18 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript
     let three = rows_answer(&[]);
     let short: serde_json::Value = serde_json::from_str(&three).expect("json");
     let text = short["choices"][0]["message"]["content"].as_str().unwrap();
-    let fake = Fake::start(content_answer(
+    let fake = common::Fake::start(vec![content_answer(
         &text.lines().take(3).collect::<Vec<&str>>().join("\n"),
-    ));
-    let scene = Scene::new("gaveup", &fake.url);
+    )]);
+    let scene = Scene::new("gaveup", &fake.url());
     let source = scene.source();
     let mut log = Vec::new();
     let blocks = scene
-        .fix(&conf_at(&fake.url), &mut |line| log.push(line.to_string()))
+        .fix(&conf_at(&fake.url()), &mut |line| {
+            log.push(line.to_string())
+        })
         .expect("a failed block does not fail the stage");
-    fake.waited(1);
+    fake.wait_for(1);
     assert_eq!(blocks, 1, "one block walked");
     assert!(
         log.contains(&naivepost::fix_transcripts::give_up_log(LANE, 0, 1)),
@@ -538,15 +411,15 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript
 #[test]
 fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_an_answer_with_no_rows_is_refused_and_asked_again(
 ) {
-    let fake = scripted(vec![
+    let fake = common::Fake::start(vec![
         content_answer("Sure, I can clean these lines for you."),
         rows_answer(&[(2, "And writes it down again.")]),
     ]);
-    let scene = Scene::new("norows", &fake.url);
+    let scene = Scene::new("norows", &fake.url());
     scene
-        .fix(&conf_at(&fake.url), &mut |_| {})
+        .fix(&conf_at(&fake.url()), &mut |_| {})
         .expect("the fix ran");
-    let asks = fake.waited(2);
+    let asks = fake.wait_for(2);
     assert_eq!(asks.len(), 2, "a talking answer costs the retry");
     assert!(
         user_text(&asks[1]).contains("the answer held no lines"),
@@ -566,14 +439,14 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_an_answer_with_n
 #[test]
 fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_and_replays_it_without_a_socket() {
     let respelled = "so the algorithm receives the input";
-    let fake = Fake::start(rows_answer(&[(1, respelled)]));
-    let scene = Scene::new("s7-cache", &fake.url);
-    let conf = conf_at(&fake.url);
+    let fake = common::Fake::start(vec![rows_answer(&[(1, respelled)])]);
+    let scene = Scene::new("s7-cache", &fake.url());
+    let conf = conf_at(&fake.url());
     let mut log = Vec::new();
     scene
         .fix(&conf, &mut |line| log.push(line.to_string()))
         .expect("the fix ran");
-    assert_eq!(fake.waited(1).len(), 1, "the first pass made one ask");
+    assert_eq!(fake.wait_for(1).len(), 1, "the first pass made one ask");
 
     let tree = scene.tree();
     let dir = tree
@@ -637,11 +510,7 @@ fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_and_replays_it_wit
     scene
         .fix(&conf, &mut |line| again.push(line.to_string()))
         .expect("the second fix ran");
-    assert_eq!(
-        fake.asks.lock().expect("the record lock").bodies.len(),
-        1,
-        "the replay made no ask: {again:?}"
-    );
+    assert_eq!(fake.seen().len(), 1, "the replay made no ask: {again:?}");
     // A recording answered from the cache says nothing: no line a recording (2026-11-20, 95 of them on a resume).
     assert!(
         !again.iter().any(|line| line.contains("from the cache")),
@@ -689,14 +558,14 @@ fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_by_input_whichever
     let respelled = "so the algorithm receives the input";
     // Round one moves a time, so the strict check refuses it and a second attempt actually happens; round
     // two answers properly.
-    let fake = scripted(vec![moved_answer(), rows_answer(&[(1, respelled)])]);
-    let scene = Scene::new("s7-first-attempt", &fake.url);
-    let conf = conf_at(&fake.url);
+    let fake = common::Fake::start(vec![moved_answer(), rows_answer(&[(1, respelled)])]);
+    let scene = Scene::new("s7-first-attempt", &fake.url());
+    let conf = conf_at(&fake.url());
     let mut log = Vec::new();
     scene
         .fix(&conf, &mut |line| log.push(line.to_string()))
         .expect("the repair still fixes the block");
-    assert_eq!(fake.waited(2).len(), 2, "a refusal costs a second ask");
+    assert_eq!(fake.wait_for(2).len(), 2, "a refusal costs a second ask");
 
     let fixed = scene.fixed();
     assert!(
@@ -712,7 +581,7 @@ fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_by_input_whichever
         .fix(&conf, &mut |line| replay_log.push(line.to_string()))
         .expect("the replay ran");
     assert_eq!(
-        fake.asks.lock().expect("the record lock").bodies.len(),
+        fake.seen().len(),
         2,
         "the replay of the unchanged block cost no ask: {replay_log:?}"
     );
@@ -723,14 +592,14 @@ fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_by_input_whichever
     );
 
     // The other half: a first-try answer IS filed, under §6's digest, and the next pass replays it.
-    let other = Fake::start(rows_answer(&[(1, respelled)]));
-    let first_scene = Scene::new("s7-first-try", &other.url);
-    let first_conf = conf_at(&other.url);
+    let other = common::Fake::start(vec![rows_answer(&[(1, respelled)])]);
+    let first_scene = Scene::new("s7-first-try", &other.url());
+    let first_conf = conf_at(&other.url());
     let mut again_log = Vec::new();
     first_scene
         .fix(&first_conf, &mut |line| again_log.push(line.to_string()))
         .expect("the first try fixes the block");
-    assert_eq!(other.waited(1).len(), 1, "one ask, answered straight off");
+    assert_eq!(other.wait_for(1).len(), 1, "one ask, answered straight off");
     let tree = first_scene.tree();
     let slots: Vec<String> = std::fs::read_dir(
         tree.dir()
@@ -754,11 +623,7 @@ fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_by_input_whichever
     first_scene
         .fix(&first_conf, &mut |line| replay.push(line.to_string()))
         .expect("the replay ran");
-    assert_eq!(
-        other.asks.lock().expect("the record lock").bodies.len(),
-        1,
-        "the replay cost no ask: {replay:?}"
-    );
+    assert_eq!(other.seen().len(), 1, "the replay cost no ask: {replay:?}");
     assert!(
         !replay.iter().any(|line| line.contains("from the cache")),
         "and logs no cache line for it: {replay:?}"
@@ -769,10 +634,7 @@ fn sec_09_llm_and_tools_6_cache_s7_the_fixer_files_its_answer_by_input_whichever
 /// block's answer on every later run. A ⏹ during the fix pass is the way this happens in practice (08-dex).
 #[test]
 fn sec_09_llm_and_tools_6_cache_a_block_the_server_never_answered_is_not_filed() {
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .expect("a free port")
-        .port();
+    let port = common::dead_port();
     let url = format!("http://127.0.0.1:{port}");
     naivepost::llm_retry_leg::forget_answer_for_test(&url);
     let scene = Scene::new("no-answer", &url);

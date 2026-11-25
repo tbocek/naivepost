@@ -8,11 +8,7 @@
 //! what the fold dropped can actually be fetched. The wire test dials the program's own settings
 //! seam at a loopback fake LLM: no answer is scripted inside the program.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex};
 
 use crate::common::params;
 use naivepost::narration::Entry;
@@ -27,125 +23,6 @@ use crate::common;
 
 /// The model name every scenario asks with.
 const MODEL: &str = "briefmax-model";
-
-// ---- the fake LLM (the shape tests/suite/produce_upload_wire.rs uses: one reply per round) ----
-
-struct FakeLlm {
-    port: u16,
-    received: Receiver<Seen>,
-    script: Arc<Mutex<Script>>,
-}
-
-#[derive(Debug)]
-struct Seen {
-    body: String,
-}
-
-#[derive(Default)]
-struct Script {
-    replies: Vec<String>,
-    served: usize,
-}
-
-impl Script {
-    fn take(&mut self) -> String {
-        let index = self.served;
-        self.served += 1;
-        self.replies
-            .get(index)
-            .cloned()
-            .or_else(|| self.replies.last().cloned())
-            .unwrap_or_default()
-    }
-}
-
-impl FakeLlm {
-    fn start(replies: Vec<String>) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = mpsc::channel();
-        let script = Arc::new(Mutex::new(Script { replies, served: 0 }));
-        let serving = script.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let serving = serving.clone();
-                let sender = sender.clone();
-                std::thread::spawn(move || serve(stream, &serving, &sender));
-            }
-        });
-        FakeLlm {
-            port,
-            received,
-            script,
-        }
-    }
-
-    fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    /// How many requests the fake has answered — what proves how many rounds ran.
-    fn served(&self) -> usize {
-        self.script.lock().expect("script lock").served
-    }
-}
-
-fn serve(mut stream: TcpStream, script: &Arc<Mutex<Script>>, seen: &mpsc::Sender<Seen>) {
-    serve_inner(&mut stream, script, seen);
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-}
-
-/// Records the request BEFORE answering: the program's next call follows the answer, so a record
-/// sent after the reply would let that call's thread report first, out of order.
-fn serve_inner(
-    stream: &mut TcpStream,
-    script: &Arc<Mutex<Script>>,
-    seen: &mpsc::Sender<Seen>,
-) -> Option<()> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        let lower = line.to_ascii_lowercase();
-        if let Some(rest) = lower.strip_prefix("content-length:") {
-            length = rest.trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 {
-        reader.read_exact(&mut payload).ok()?;
-    }
-    let body = String::from_utf8_lossy(&payload).to_string();
-    let _ = seen.send(Seen { body });
-    let reply = script.lock().expect("script lock").take();
-    let framed_reply = if reply.trim_start().starts_with("{\"choices\"") {
-        reply
-    } else {
-        envelope(&reply)
-    };
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        framed_reply.len(),
-        framed_reply
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    Some(())
-}
-
-/// Wrap one answer's content in the chat envelope.
-fn envelope(content: &str) -> String {
-    serde_json::json!({ "choices": [ { "message": { "content": content } } ] }).to_string()
-}
 
 /// An answer as tool calls, one entry per call.
 fn tool_calls(calls: &[(&str, Value)]) -> String {
@@ -578,7 +455,7 @@ fn p_machine_briefmaxchars_s2_read_back_stops_at_a_clip_and_says_where_to_go_on(
 /// shows the model the call it made and ties the answer to it.
 #[test]
 fn p_machine_briefmaxchars_s2_the_live_upload_call_answers_get_lines_over_the_wire() {
-    let llm = FakeLlm::start(vec![
+    let llm = common::Fake::start(vec![
         tool_calls(&[("get_lines", serde_json::json!({ "from": 0.0, "to": 92.0 }))]),
         tool_calls(&[
             (
@@ -668,17 +545,13 @@ fn p_machine_briefmaxchars_s2_the_live_upload_call_answers_get_lines_over_the_wi
         "get_lines stopped being offered mid-conversation: {:?}",
         offered_names(&bodies[1])
     );
-    assert_eq!(llm.served(), 3, "read, write, finish — three rounds");
+    assert_eq!(llm.seen().len(), 3, "read, write, finish — three rounds");
 }
 
-/// Everything the fake has recorded so far, oldest first. The channel is FIFO and the call is
-/// synchronous, so by the time `call` returns every request it made has been recorded.
-fn drain_bodies(llm: &FakeLlm) -> Vec<String> {
-    let mut out = Vec::new();
-    while let Ok(seen) = llm.received.try_recv() {
-        out.push(seen.body);
-    }
-    out
+/// Everything the fake has recorded so far, oldest first. The call is synchronous, so by the time `call`
+/// returns every request it made has been recorded.
+fn drain_bodies(llm: &common::Fake) -> Vec<String> {
+    llm.seen().into_iter().map(|seen| seen.body).collect()
 }
 
 /// The fold goes on until the brief fits: FOLDED_LINES a clip, then fewer, down to the clip headings alone. A fixed

@@ -105,70 +105,22 @@ fn sse_stream(pieces: &[&str]) -> String {
     pieces.iter().map(|piece| sse(piece)).collect::<String>()
 }
 
-/// One fake LLM answering from a script, on a port nothing else holds. Every request it takes is
-/// answered with the script's next reply, so a retried call is a script of two.
-struct FakeLlm {
-    url: String,
+/// One fake LLM answering each request with the next `(content type, body)` reply, then an empty answer.
+fn fake_llm(replies: Vec<(String, String)>) -> common::Fake {
+    common::Fake::start(
+        replies
+            .into_iter()
+            .map(|(content_type, body)| common::Reply::ok(body).typed(&content_type))
+            .chain([common::Reply::ok(answer(""))])
+            .collect(),
+    )
 }
 
-/// Each server keeps its OWN script, handed straight to its acceptor: cargo runs the cases of one
-/// binary as concurrent threads, so a queue shared by both servers let whichever check reached its
-/// socket first answer with the OTHER check's body.
-impl FakeLlm {
-    fn answer_with(replies: Vec<(String, String)>) -> FakeLlm {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
-        let url = format!("http://{}/v1", listener.local_addr().unwrap());
-        // The replies this acceptor still owes, kept in its own queue so the two fake servers of one
-        // binary can never swap their scripts.
-        let owed = std::sync::Arc::new(std::sync::Mutex::new(
-            std::collections::VecDeque::from_iter(replies),
-        ));
-        let acceptor_owed = std::sync::Arc::clone(&owed);
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                let (content_type, body) = acceptor_owed
-                    .lock()
-                    .ok()
-                    .and_then(|mut held| held.pop_front())
-                    .unwrap_or_else(|| ("application/json".into(), answer("")));
-                use std::io::{BufRead, BufReader, Write};
-                let mut reader = BufReader::new(stream.try_clone().expect("a clone of the socket"));
-                let mut request_line = String::new();
-                let _ = reader.read_line(&mut request_line);
-                let mut length = 0usize;
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
-                        break;
-                    }
-                    if let Some(value) = line
-                        .strip_prefix("Content-Length:")
-                        .or_else(|| line.strip_prefix("content-length:"))
-                    {
-                        length = value.trim().parse().unwrap_or(0);
-                    }
-                }
-                let mut body_in = vec![0u8; length];
-                use std::io::Read;
-                let _ = reader.read_exact(&mut body_in);
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                    body.len()
-                );
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(body.as_bytes());
-                let _ = stream.flush();
-            }
-        });
-        FakeLlm { url }
-    }
-
-    fn endpoint(&self) -> Endpoint {
-        Endpoint {
-            url: self.url.clone(),
-            key: String::new(),
-        }
+/// The chat endpoint `fake` serves.
+fn endpoint(fake: &common::Fake) -> Endpoint {
+    Endpoint {
+        url: format!("{}/v1", fake.url()),
+        key: String::new(),
     }
 }
 
@@ -178,7 +130,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_real_call_leaves_its_page_and_
     // out through the patience door must now leave both halves behind: the section on disk, and §7's
     // two lines (plus the once-per-run link) in the log.
     let tree = tree("s8-real");
-    let fake = FakeLlm::answer_with(vec![(
+    let fake = fake_llm(vec![(
         "application/json".into(),
         answer("a terminal window"),
     )]);
@@ -188,7 +140,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_real_call_leaves_its_page_and_
         "Describe",
         &tree,
         &base("qwen"),
-        &fake.endpoint(),
+        &endpoint(&fake),
         &body,
         &|| false,
         &|line| log.borrow_mut().push(line.to_string()),
@@ -300,13 +252,13 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_an_event_stream_reply_reaches_th
     let stream = "data: {\"choices\":[{\"delta\":{\"content\":\"a term\"}}]}\n\
                   data: {\"choices\":[{\"delta\":{\"content\":\"inal window\"}}]}\n\
                   data: [DONE]\n\n";
-    let fake = FakeLlm::answer_with(vec![("text/event-stream".into(), stream.into())]);
+    let fake = fake_llm(vec![("text/event-stream".into(), stream.into())]);
     let log = std::cell::RefCell::new(Vec::new());
     llm_retry_leg::chat(
         "Narrate",
         &tree,
         &base("qwen"),
-        &fake.endpoint(),
+        &endpoint(&fake),
         // §9 §1 recognises a stream by the REPLY's content-type, but §7's live section is opened when the
         // request goes out, and only a body that asked for a stream gets one (see the `ask_stream` note).
         &ask_stream("voice this", true, true),
@@ -751,85 +703,58 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_names_only_the_run_page_line() {
 /// one writes each piece and sleeps, and hands back a channel that says when the LAST piece went out — a check
 /// reads the page after the first pause and waits on that before it reads the finished page.
 struct SlowLlm {
-    url: String,
+    fake: common::Fake,
     /// Notified once the stream's last byte has been written (or the attempt died trying).
     done: std::sync::Arc<std::sync::Mutex<bool>>,
 }
 
 impl SlowLlm {
     fn streaming(body: String, pieces: usize, every: Duration) -> SlowLlm {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
-        let url = format!("http://{}/v1", listener.local_addr().unwrap());
         let done = std::sync::Arc::new(std::sync::Mutex::new(false));
         let writer_done = std::sync::Arc::clone(&done);
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                use std::io::{BufRead, BufReader, Read, Write};
-                let mut reader = BufReader::new(stream.try_clone().expect("a clone of the socket"));
-                let mut request_line = String::new();
-                let _ = reader.read_line(&mut request_line);
-                let mut length = 0usize;
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
-                        break;
-                    }
-                    if let Some(value) = line
-                        .strip_prefix("Content-Length:")
-                        .or_else(|| line.strip_prefix("content-length:"))
-                    {
-                        length = value.trim().parse().unwrap_or(0);
-                    }
-                }
-                let mut asked = vec![0u8; length];
-                let _ = reader.read_exact(&mut asked);
-                // Chunked, no `content-length`: how a real server streams an answer whose length it does not
-                // know yet, and what forces the client into many reads rather than one.
-                let _ = stream.write_all(
-                    b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n",
-                );
-                // Cut the body into `pieces` roughly equal parts at LINE boundaries, so every part is whole SSE
-                // lines: §9 §1's reader needs complete lines, and this check is about WHEN they land, not about
-                // a line split across two TCP segments (which `Delta`'s own partial-line rule covers elsewhere).
-                // ONE SSE line per piece, which is what "pieces" means here: one chunk of the answer is one
-                // `data:` line, so a check about WHEN words land gets exactly one word per pause. The stream's
-                // own `[DONE]` marker and its blank terminator ride along with the last piece.
-                let lines: Vec<&str> = body.lines().collect();
-                debug_assert!(
-                    lines.len() >= pieces.max(1),
-                    "one line per piece at least: {lines:?}"
-                );
-                for (index, line) in lines.iter().enumerate() {
-                    // `\r\n`, not a bare `\n`: an SSE line ends with CRLF on the wire, and a client that has
-                    // to wait for the CR before it can use the LF is a client whose first read yields nothing.
-                    // The stream's `[DONE]` marker and its terminator ride with the LAST word, as they do on a
-                    // real server that finishes writing the moment it decides the answer is over.
-                    let block = if index + 1 == lines.len() {
-                        format!("{line}\r\ndata: [DONE]\r\n\r\n")
-                    } else {
-                        format!("{line}\r\n")
-                    };
-                    let _ =
-                        stream.write_all(format!("{:x}\r\n{}\r\n", block.len(), block).as_bytes());
-                    let _ = stream.flush();
-                    std::thread::sleep(every);
-                }
-                let _ = stream.write_all(b"0\r\n\r\n");
+        let fake = common::Fake::raw(move |_, mut stream| {
+            use std::io::Write;
+            // Chunked, no `content-length`: how a real server streams an answer whose length it does not
+            // know yet, and what forces the client into many reads rather than one.
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n",
+            );
+            // Cut the body into `pieces` roughly equal parts at LINE boundaries, so every part is whole SSE
+            // lines: §9 §1's reader needs complete lines, and this check is about WHEN they land, not about
+            // a line split across two TCP segments (which `Delta`'s own partial-line rule covers elsewhere).
+            // ONE SSE line per piece, which is what "pieces" means here: one chunk of the answer is one
+            // `data:` line, so a check about WHEN words land gets exactly one word per pause. The stream's
+            // own `[DONE]` marker and its blank terminator ride along with the last piece.
+            let lines: Vec<&str> = body.lines().collect();
+            debug_assert!(
+                lines.len() >= pieces.max(1),
+                "one line per piece at least: {lines:?}"
+            );
+            for (index, line) in lines.iter().enumerate() {
+                // `\r\n`, not a bare `\n`: an SSE line ends with CRLF on the wire, and a client that has
+                // to wait for the CR before it can use the LF is a client whose first read yields nothing.
+                // The stream's `[DONE]` marker and its terminator ride with the LAST word, as they do on a
+                // real server that finishes writing the moment it decides the answer is over.
+                let block = if index + 1 == lines.len() {
+                    format!("{line}\r\ndata: [DONE]\r\n\r\n")
+                } else {
+                    format!("{line}\r\n")
+                };
+                let _ = stream.write_all(format!("{:x}\r\n{}\r\n", block.len(), block).as_bytes());
                 let _ = stream.flush();
-                if let Ok(mut held) = writer_done.lock() {
-                    *held = true;
-                }
+                std::thread::sleep(every);
+            }
+            let _ = stream.write_all(b"0\r\n\r\n");
+            let _ = stream.flush();
+            if let Ok(mut held) = writer_done.lock() {
+                *held = true;
             }
         });
-        SlowLlm { url, done }
+        SlowLlm { fake, done }
     }
 
     fn endpoint(&self) -> Endpoint {
-        Endpoint {
-            url: self.url.clone(),
-            key: String::new(),
-        }
+        endpoint(&self.fake)
     }
 
     /// Until the server has finished writing, however long it takes. Bounded so a dead server fails the check
@@ -957,7 +882,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s9_a_one_shot_ask_gets_no_live_sect
     // — exactly as before this item existed — and must not leave a section sitting open or a `pending` marker
     // behind. This is the other half of the rule: the live page is conditional, the recording is not.
     let tree = tree("s9-one-shot");
-    let fake = FakeLlm::answer_with(vec![(
+    let fake = fake_llm(vec![(
         "application/json".into(),
         answer("nothing streamed"),
     )]);
@@ -966,7 +891,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s9_a_one_shot_ask_gets_no_live_sect
         "Check",
         &tree,
         &base("qwen"),
-        &fake.endpoint(),
+        &endpoint(&fake),
         &ask_body("no stream please", false),
         &|| false,
         &|line| log.borrow_mut().push(line.to_string()),

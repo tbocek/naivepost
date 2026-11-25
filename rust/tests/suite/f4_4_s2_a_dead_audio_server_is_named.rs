@@ -11,11 +11,8 @@ use harness::*;
 fn f4_4_s2_a_server_that_does_not_answer_health_is_named() {
     let fixture = fixture("s2-dead");
     write_reference(&fixture, b"RIFF fake reference");
-    // Hand out a port and drop the listener: dialling it answers nothing at all.
-    let dead = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind to hand out a port");
-        listener.local_addr().expect("a local address").port()
-    };
+    // A port nothing listens on: dialling it answers nothing at all.
+    let dead = crate::common::dead_port();
     point_at(&format!("http://127.0.0.1:{dead}"));
 
     let outcome = speak(&fixture, "calm", "en");

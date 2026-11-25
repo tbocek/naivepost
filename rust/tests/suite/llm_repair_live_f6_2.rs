@@ -26,10 +26,9 @@ fn f6_2_s3_d_a_live_all_reasoning_captions_answer_is_asked_again_repaired_and_la
     init();
     let fixture = fixture("repair_lands");
     let (clips, words) = two_clips_with_words();
-    // A fake that spends its script IN ORDER and then keeps answering with its LAST entry (the shared harness
-    // fake collapses to its last reply as soon as one is left, which is right for a plain retry but cannot
-    // show "bad answer, then good answer" — and §3's repair is exactly that pair).
-    let llm = ScriptedLlm::start(vec![
+    // The fake spends its script IN ORDER and then keeps answering with its LAST entry: "bad answer, then good
+    // answer", which is §3's repair.
+    let llm = FakeLlm::start(vec![
         // `reasoning_content` carries the thinking and `content` holds NOTHING: that is §3's `noAnswer`, and
         // the shape a reasoning server actually answers with (see the notes above the assertions below).
         format!(
@@ -130,108 +129,5 @@ trait Parsed {
 impl Parsed for harness::Seen {
     fn parsed(&self) -> serde_json::Value {
         serde_json::from_str(&self.body).expect("the fake records a JSON chat body")
-    }
-}
-
-/// A loopback chat fake that answers each request with the NEXT scripted reply and, once the script runs
-/// out, keeps answering with its LAST one. `captions_wire_harness::FakeLlm` collapses to its last entry as
-/// soon as ONE is left, which is right for a plain retry but cannot show "bad answer then good answer" — and
-/// §3's repair is precisely that pair, so this check needs its ordering spelled out.
-struct ScriptedLlm {
-    port: u16,
-    /// Every request that reached the fake, in order. A `Vec` rather than a channel so a check can read the
-    /// conversation after the synchronous flow returned, with no race about which request is "next".
-    seen: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>,
-}
-
-impl ScriptedLlm {
-    fn start(replies: Vec<String>) -> ScriptedLlm {
-        use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let seen: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>> = Default::default();
-        let recording = seen.clone();
-        let script = std::sync::Arc::new(std::sync::Mutex::new((replies, 0usize)));
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                let answer = {
-                    let mut held = script.lock().expect("script lock");
-                    let index = held.1;
-                    held.1 += 1;
-                    held.0
-                        .get(index)
-                        .cloned()
-                        .or_else(|| held.0.last().cloned())
-                        .unwrap_or_default()
-                };
-                let mut reader = BufReader::new(stream.try_clone().expect("clone the socket"));
-                let mut line = String::new();
-                let _ = reader.read_line(&mut line);
-                let mut length = 0usize;
-                loop {
-                    let mut head = String::new();
-                    if reader.read_line(&mut head).expect("read a header") == 0 {
-                        break;
-                    }
-                    if head.to_ascii_lowercase().starts_with("content-length:") {
-                        length = head
-                            .split(':')
-                            .nth(1)
-                            .unwrap_or("0")
-                            .trim()
-                            .parse()
-                            .unwrap_or(0);
-                    }
-                    if head.trim().is_empty() {
-                        break;
-                    }
-                }
-                let mut payload = vec![0u8; length];
-                if length > 0 {
-                    reader.read_exact(&mut payload).expect("read the body");
-                }
-                let framed = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    answer.len(),
-                    answer
-                );
-                let _ = stream.write_all(framed.as_bytes());
-                let _ = stream.flush();
-                recording
-                    .lock()
-                    .expect("seen lock")
-                    .push((String::from_utf8_lossy(&payload).to_string(), answer));
-            }
-        });
-        ScriptedLlm { port, seen }
-    }
-
-    fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    /// Every request that reached the fake, waiting briefly for the first to show up: the flow is
-    /// synchronous, so a finished ask has already been answered by every entry this returns.
-    fn drain(&self) -> Vec<crate::suite::llm_repair_live_f6_2::harness::Seen> {
-        for _ in 0..400 {
-            if !self.seen.lock().expect("seen lock").is_empty() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        // Two settled reads, so a second request that is still on its way cannot be missed.
-        std::thread::sleep(std::time::Duration::from_millis(250));
-        self.seen
-            .lock()
-            .expect("seen lock")
-            .iter()
-            .map(|(body, reply)| harness::Seen {
-                method: "POST".to_string(),
-                path: "/v1/chat/completions".to_string(),
-                body: body.clone(),
-                reply: reply.clone(),
-            })
-            .collect()
     }
 }

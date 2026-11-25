@@ -27,9 +27,7 @@ use naivepost::settings::{self, Conf, Paths};
 use naivepost::textfmt::{self, Line};
 use naivepost::tools::{self, clips::Clips, Tool};
 use naivepost::{cut_captions, roles};
-use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 
 use crate::common;
 use common::temp_dir_tagged;
@@ -182,53 +180,6 @@ impl FixScene {
         );
         run_stages::say_outcome(&drive, |line| log.push(line.to_string()));
         (drive, log)
-    }
-}
-
-/// A fake LLM on loopback answering every fix ask with that block's own rows respelled
-/// ([`common::respelled_rows_answer`]), recording each request.
-struct Fake {
-    url: String,
-    asks: Arc<Mutex<Vec<String>>>,
-}
-
-impl Fake {
-    fn respelling() -> Fake {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("an address").port();
-        let asks = Arc::new(Mutex::new(Vec::new()));
-        let recorder = asks.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let recorder = recorder.clone();
-                std::thread::spawn(move || {
-                    if let Some(ask) =
-                        common::serve_chat_with(stream, &common::respelled_rows_answer)
-                    {
-                        if let Ok(mut row) = recorder.lock() {
-                            row.push(ask.body);
-                        }
-                    }
-                });
-            }
-        });
-        Fake {
-            url: format!("http://127.0.0.1:{port}"),
-            asks,
-        }
-    }
-
-    /// The bodies recorded so far; recording happens on the connection's own thread, so callers wait.
-    fn waited(&self, count: usize) -> Vec<String> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        loop {
-            let seen = self.asks.lock().expect("the record lock").clone();
-            if seen.len() >= count || std::time::Instant::now() > deadline {
-                return seen;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
     }
 }
 
@@ -646,8 +597,8 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_the_session_fix_walk_runs_in_a_
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     // Only ONE source gets a fixed file planted: the other still owes the fixer, which is what makes the
     // merge row run the session walk instead of skipping it (§S3's resume rule).
-    let fake = Fake::respelling();
-    let scene = FixScene::new(FIX_LINES, &fake.url);
+    let fake = common::respelling_llm();
+    let scene = FixScene::new(FIX_LINES, &fake.url());
     scene.enter();
     let stages = scene.stages();
     let (_drive, log) = scene.drive(&stages);
@@ -682,9 +633,9 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s2_the_session_fix_walk_runs_in_a_
     // And the walk really dialled the fixer for the blocks it owed: §3.3's message wording is only ever
     // put on the wire by that leg.
     let fix_asks = fake
-        .waited(1)
+        .wait_for(1)
         .into_iter()
-        .filter(|body| body.contains("Transcript lines to clean"))
+        .filter(|seen| seen.body.contains("Transcript lines to clean"))
         .count();
     let _ = &log;
     assert!(

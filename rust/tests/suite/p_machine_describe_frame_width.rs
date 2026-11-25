@@ -14,8 +14,6 @@
 //! The frames are REAL pictures: ffmpeg's own `testsrc` at 1280x720, and the width of what came
 //! back is measured with ffprobe rather than trusted to the arguments we passed.
 
-use std::io::{BufRead, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -57,104 +55,11 @@ fn events_answer(frames: usize) -> String {
     format!("{{\"choices\":[{{\"message\":{{\"content\":\"\",\"tool_calls\":[{calls}]}}}}]}}")
 }
 
-/// Answer each request with exactly the pictures THAT request carried: a chunk of five and a chunk of
-/// one arrive at the same fake, and an answer written for four would report the second as incomplete.
-const BY_SIZE: &str = "@by-size";
-
-struct Fake {
-    url: String,
-    asks: std::sync::Arc<Mutex<Vec<ChatAsk>>>,
-}
-
-#[derive(Debug, Clone)]
-struct ChatAsk {
-    body: String,
-}
-
-impl Fake {
-    fn start(answer: String) -> Fake {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let asks = std::sync::Arc::new(Mutex::new(Vec::new()));
-        let recorder = asks.clone();
-        let held = std::sync::Arc::new(Mutex::new(answer));
-        let replies = held.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let recorder = recorder.clone();
-                let replies = replies.clone();
-                std::thread::spawn(move || {
-                    let answer = replies.lock().expect("the reply lock").clone();
-                    if let Some(ask) = serve(stream, &answer) {
-                        if let Ok(mut row) = recorder.lock() {
-                            row.push(ask);
-                        }
-                    }
-                });
-            }
-        });
-        Fake {
-            url: format!("http://127.0.0.1:{port}"),
-            asks,
-        }
-    }
-
-    /// The chat requests recorded so far. Recording happens on the connection's own thread, so a reply
-    /// can return before its entry lands: wait on the COUNT, with a wall-clock deadline, never a sleep.
-    fn waited(&self, count: usize) -> Vec<ChatAsk> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let seen = self.asks.lock().expect("the record lock").clone();
-            if seen.len() >= count || std::time::Instant::now() > deadline {
-                return seen;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-}
-
-fn serve(mut stream: TcpStream, answer: &str) -> Option<ChatAsk> {
-    let mut reader = std::io::BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).ok()? == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let text = match answer {
-        BY_SIZE => events_answer(
-            String::from_utf8_lossy(&body)
-                .matches("\"image_url\"")
-                .count(),
-        ),
-        fixed => fixed.to_string(),
-    };
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
-        text.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(ChatAsk {
-        body: String::from_utf8_lossy(&body).into_owned(),
+/// A fake LLM answering each request with exactly the pictures THAT request carried: a chunk of five and a
+/// chunk of one arrive at the same fake, and an answer written for four would report the second as incomplete.
+fn by_size() -> crate::common::Fake {
+    crate::common::Fake::answering(|seen| {
+        events_answer(seen.body.matches("\"image_url\"").count()).into()
     })
 }
 
@@ -388,8 +293,8 @@ fn copy_count(tree: &Tree) -> usize {
 /// row carry. The STORED frame keeps its own size, and a second pass pays for nothing.
 #[test]
 fn p_machine_describeframewidth_s1_the_scaled_copies_are_made_at_the_catalogued_width() {
-    let fake = Fake::start(BY_SIZE.to_string());
-    let scene = Scene::new("s1-width", 3, &fake.url);
+    let fake = by_size();
+    let scene = Scene::new("s1-width", 3, &fake.url());
     let tree = scene.tree();
     let taken = seconds(3);
     assert_eq!(
@@ -460,8 +365,8 @@ fn p_machine_describeframewidth_s1_the_scaled_copies_are_made_at_the_catalogued_
 /// rewrite looked its frames up from the session's zero and refused every recording but the first.
 #[test]
 fn p_machine_describeframewidth_s1_a_later_recordings_frames_are_found_by_its_own_start() {
-    let fake = Fake::start(BY_SIZE.to_string());
-    let scene = Scene::new("s1-later", 0, &fake.url);
+    let fake = by_size();
+    let scene = Scene::new("s1-later", 0, &fake.url());
     let tree = scene.tree();
     let start = 219.0;
     let dir = tree.frames_dir(LANE);
@@ -496,9 +401,9 @@ fn p_machine_describeframewidth_s1_a_later_recordings_frames_are_found_by_its_ow
 /// two are told apart and a regression to sending native-size frames fails.
 #[test]
 fn p_machine_describeframewidth_s2_the_bytes_sent_are_the_scaled_copies_not_the_stored_ones() {
-    let fake = Fake::start(BY_SIZE.to_string());
+    let fake = by_size();
     // Five frames at four a call: two asks, and the second batch is a single frame.
-    let scene = Scene::new("s2-sent", FRAMES_PER_REQ + 1, &fake.url);
+    let scene = Scene::new("s2-sent", FRAMES_PER_REQ + 1, &fake.url());
     let tree = scene.tree();
     assert!(
         !tree.llm_frames_dir(LANE).exists(),
@@ -519,7 +424,7 @@ fn p_machine_describeframewidth_s2_the_bytes_sent_are_the_scaled_copies_not_the_
         tree.llm_frames_dir(LANE).exists(),
         "the live describe run created the .llmframes/ folder: {log:?}"
     );
-    let asks = fake.waited(2);
+    let asks = fake.wait_for(2);
     assert_eq!(
         asks.len(),
         2,
@@ -594,14 +499,14 @@ fn p_machine_describeframewidth_s2_the_bytes_sent_are_the_scaled_copies_not_the_
 #[test]
 fn p_machine_describeframewidth_s3_the_run_writes_events_tsv_and_state_next_to_the_frames_it_sent()
 {
-    let fake = Fake::start(BY_SIZE.to_string());
-    let scene = Scene::new("s3-files", FRAMES_PER_REQ, &fake.url);
+    let fake = by_size();
+    let scene = Scene::new("s3-files", FRAMES_PER_REQ, &fake.url());
     let tree = scene.tree();
     let mut log = Vec::new();
     let ran =
         walk(&scene, &mut |line| log.push(line.to_string())).expect("the stage describes the row");
     assert_eq!(ran, 1);
-    assert!(fake.waited(1).len() == 1, "the row was asked once");
+    assert!(fake.wait_for(1).len() == 1, "the row was asked once");
     let taken = seconds(FRAMES_PER_REQ);
     assert_eq!(
         copy_count(&tree),

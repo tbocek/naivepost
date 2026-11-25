@@ -9,97 +9,16 @@
 //! TYPED value, which is the seam the program itself uses (§5: each Test reads what is typed). Nothing
 //! here installs a canned answer into a probe.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
 use std::time::Duration;
+
+use crate::common::{Fake, Reply};
 
 use naivepost::{checks, settings, settings_probe};
 
-/// Answer the next request with `content_type` + `body`, and hand back (url, recorded-request-receiver).
-///
-/// The whole request line and body are pushed into the `Vec` the caller polls: the answer thread writes
-/// before it records, so a probe can come back first — tests poll rather than sleep.
-fn fake(
-    content_type: &'static str,
-    body: &'static str,
-    echo: bool,
-) -> (String, std::sync::mpsc::Receiver<String>) {
-    fake_answering("200 OK", content_type, body, echo)
-}
-
-/// [`fake`] answering with another status line, e.g. `500 Internal Server Error`.
-fn fake_answering(
-    status: &'static str,
-    content_type: &'static str,
-    body: &'static str,
-    echo: bool,
-) -> (String, std::sync::mpsc::Receiver<String>) {
-    // Bound the read: a GET sends no body, and `read_line` on a keep-alive socket would otherwise sit
-    // until the client's own timeout and the answer would never be written.
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-    let port = listener.local_addr().expect("a local address").port();
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let Some(mut stream) = listener.incoming().next().and_then(|r| r.ok()) else {
-            return;
-        };
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-        let mut first = String::new();
-        let mut headers = String::new();
-        let mut length = 0usize;
-        let mut reader = BufReader::new(stream.try_clone().expect("clone the socket"));
-        // Read the header block off the clone BEFORE answering: the same bytes are on the wire either way,
-        // but reading after the write can leave ureq still mid-request when the answer is sent, and the
-        // body then arrives as an empty read.
-        if reader.read_line(&mut first).unwrap_or(0) == 0 {
-            return;
-        }
-        loop {
-            let mut line = String::new();
-            if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
-                break;
-            }
-            if line.to_ascii_lowercase().starts_with("content-length:") {
-                length = line
-                    .split(':')
-                    .nth(1)
-                    .unwrap_or("0")
-                    .trim()
-                    .parse()
-                    .unwrap_or(0);
-            }
-            headers.push_str(&line);
-        }
-        // An empty header line ends the block and is not part of it: the caller splits the record on the
-        // blank line to get at the body, so the terminator must not be in what was recorded.
-        let mut payload = vec![0u8; length];
-        if length > 0 {
-            let _ = reader.read_exact(&mut payload);
-        }
-        let payload_text = String::from_utf8_lossy(&payload).to_string();
-        let answered = if echo {
-            // Build the envelope with serde so the escaping of the echoed body is the serializer's,
-            // not a hand-written format string's.
-            let envelope = serde_json::json!({
-                "choices": [{ "message": { "content": payload_text } }]
-            });
-            leak(envelope.to_string())
-        } else {
-            body
-        };
-        let framed = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answered}",
-            answered.len()
-        );
-        let _ = stream.write_all(framed.as_bytes());
-        let _ = stream.flush();
-        // The request line and headers first, so a caller can see WHICH call was made even before the
-        // body has been read, and the body as soon as it is. `recorded` concatenates what it gets.
-        let _ = tx.send(format!("{first}{headers}\r\n"));
-        let _ = tx.send(payload_text);
-        let _ = stream.shutdown(std::net::Shutdown::Both);
-    });
-    (format!("http://127.0.0.1:{port}"), rx)
+/// A fake answering every request with `body`, and its URL.
+fn fake(body: impl Into<Reply>) -> (String, Fake) {
+    let fake = Fake::start(vec![body.into()]);
+    (fake.url(), fake)
 }
 
 /// The audio.cpp catalogue shape, as `services::parse_models` reads it.
@@ -109,34 +28,6 @@ fn catalogue(entries: &[(&str, &str)]) -> String {
         .map(|(id, task)| format!(r#"{{"id":"{id}","task":"{task}","family":"f"}}"#))
         .collect();
     format!(r#"{{"data":[{}]}}"#, data.join(","))
-}
-
-/// Poll the fake's recorded request until it arrives. The fake answers before it records and a body is
-/// only present once it has been read off the socket, so what arrives first is the request line and then,
-/// a beat later, the body — hence a poll rather than one `recv`.
-fn recorded(rx: &std::sync::mpsc::Receiver<String>) -> String {
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let mut seen = String::new();
-    while std::time::Instant::now() < deadline {
-        match rx.recv_timeout(Duration::from_millis(50)) {
-            Ok(text) => seen.push_str(&text),
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                if request_body(&seen).is_some() {
-                    return seen;
-                }
-            }
-        }
-    }
-    assert!(!seen.is_empty(), "the row dialed the fake server");
-    seen
-}
-
-/// The body the fake recorded, or `None` while it is still arriving on the wire. Header block ends at the
-/// blank line the fake records as `\r\n`.
-fn request_body(record: &str) -> Option<&str> {
-    let (_, body) = record.split_once("\r\n\r\n")?;
-    (!body.trim().is_empty()).then_some(body)
 }
 
 /// A chat answer the shape `llm_request::reply_from` reads as one JSON envelope.
@@ -154,25 +45,22 @@ fn sec_02_services_5_details_confirmed_against_the_code_verification_pass_s1_llm
     // A working directory of its own: the app keeps `session.naivepost` there, and test files run side by side.
     crate::common::pin_private_cwd();
     let _env = env_turn();
-    let (url, rx) = fake("application/json", leak(chat_answer("ok")), false);
+    let (url, rx) = fake(chat_answer("ok"));
     write_conf(&conf_at(&url));
     // The Model row's box holds a model id, never an address: the row dials the Server box. An id like the
     // real one (spaces, parentheses, a semicolon) had been dialled as a host: "invalid uri character".
     let id = "Qwen3.8 (27B; 145k ctx; Q4_K_XL; visual)";
     let verdict = settings_probe::probe("llm", id).expect("the row probed the fake LLM");
-    let sent = recorded(&rx);
+    let sent = rx.next_seen();
     // §5's switches are proven by the bytes the row put on the wire, which is what the fake recorded;
     // the verdict line is `checks`' sentence about the reply, so a GET could never produce this.
     assert!(
-        sent.starts_with("POST /v1/chat/completions"),
+        sent.line() == "POST /v1/chat/completions",
         "the LLM row must send a completion, not {}",
-        sent.lines().next().unwrap_or("")
+        sent.line()
     );
-    assert!(!sent.contains("GET /v1/models"), "{sent}");
-    let on_the_wire: serde_json::Value = request_body(&sent)
-        .expect("the fake must record the POST body it was sent")
-        .parse()
-        .expect("the POST carries a JSON body");
+    assert!(sent.line() != "GET /v1/models", "{sent:?}");
+    let on_the_wire: serde_json::Value = sent.body.parse().expect("the POST carries a JSON body");
     assert_eq!(on_the_wire["max_tokens"], 16, "checks::LLM_TEST_MAX_TOKENS");
     assert_eq!(
         on_the_wire["enable_thinking"], false,
@@ -195,14 +83,14 @@ fn sec_02_services_5_details_confirmed_against_the_code_verification_pass_s1_a_r
 ) {
     crate::common::pin_private_cwd();
     let _env = env_turn();
-    let (saved, _) = fake("application/json", leak(chat_answer("saved")), false);
+    let (saved, _) = fake(chat_answer("saved"));
     write_conf(&conf_at(&saved));
-    let (typed, rx) = fake("application/json", leak(chat_answer("ok")), false);
+    let (typed, rx) = fake(chat_answer("ok"));
     let verdict = settings_probe::with_typed(conf_at(&typed), || {
         settings_probe::probe("llm", "probe-model")
     })
     .expect("the row probed the typed server");
-    assert!(recorded(&rx).starts_with("POST /v1/chat/completions"));
+    assert_eq!(rx.next_seen().line(), "POST /v1/chat/completions");
     assert!(
         verdict.contains("ok"),
         "the typed server answered, not the saved one: {verdict}"
@@ -218,7 +106,7 @@ fn sec_02_services_5_details_confirmed_against_the_code_verification_pass_s2_vis
     // A reply naming the colour passes with `checks`' own sentence. A completion reply carries only the
     // model's words, so the picture is proven by the request line the fake recorded, and the verdict by
     // the colour the fake was told to name.
-    let (url, rx) = fake("application/json", leak(chat_answer("red")), false);
+    let (url, rx) = fake(chat_answer("red"));
     write_conf(&conf_at(&url));
     // The Vision box empty: "the model above".
     let verdict = settings_probe::probe("llm-vision", "").expect("the model saw it");
@@ -226,7 +114,7 @@ fn sec_02_services_5_details_confirmed_against_the_code_verification_pass_s2_vis
     let _ = rx;
 
     // And a model that answers the wrong colour is refused — the square is the test, not the port.
-    let (wrong, _) = fake("application/json", leak(chat_answer("blue")), false);
+    let (wrong, _) = fake(chat_answer("blue"));
     write_conf(&conf_at(&wrong));
     let failure = settings_probe::probe("llm-vision", "").expect_err("blue is not red");
     assert!(failure.contains("not seeing the image"), "{failure}");
@@ -245,7 +133,7 @@ fn judge_answer(changed: bool) -> String {
 fn sec_03_shell_5_f0_13_the_decision_row_asks_the_gate_question_of_two_identical_frames() {
     crate::common::pin_private_cwd();
     let _env = env_turn();
-    let (url, rx) = fake("application/json", leak(judge_answer(false)), false);
+    let (url, rx) = fake(judge_answer(false));
     write_conf(&conf_at(&url));
     let verdict =
         settings_probe::probe("decision", "clef").expect("the same picture twice is the same");
@@ -253,8 +141,9 @@ fn sec_03_shell_5_f0_13_the_decision_row_asks_the_gate_question_of_two_identical
         verdict.contains("clef judged two identical frames the same through judge_text"),
         "{verdict}"
     );
-    let sent: serde_json::Value = request_body(&recorded(&rx))
-        .expect("the fake recorded the POST body")
+    let sent: serde_json::Value = rx
+        .next_seen()
+        .body
         .parse()
         .expect("the POST carries a JSON body");
     assert_eq!(sent["model"], "clef", "the Decision box names the model");
@@ -272,29 +161,27 @@ fn sec_03_shell_5_f0_13_the_decision_row_asks_the_gate_question_of_two_identical
     );
 
     // An empty Decision box asks the Model box's model, as the gate itself does.
-    let (url, rx) = fake("application/json", leak(judge_answer(false)), false);
+    let (url, rx) = fake(judge_answer(false));
     write_conf(&conf_at(&url));
     settings_probe::probe("decision", "").expect("the main model judges");
-    let sent: serde_json::Value = request_body(&recorded(&rx)).unwrap().parse().unwrap();
+    let sent: serde_json::Value = rx.next_seen().body.parse().unwrap();
     assert_eq!(
         sent["model"], "probe-model",
         "empty Decision = the Model box"
     );
 
     // Two identical frames called different is refused: the gate would split every scene.
-    let (url, _) = fake("application/json", leak(judge_answer(true)), false);
+    let (url, _) = fake(judge_answer(true));
     write_conf(&conf_at(&url));
     let failure = settings_probe::probe("decision", "clef").expect_err("a change between twins");
     assert!(failure.contains("would split every scene"), "{failure}");
 
     // A server refusing the request is said with its status and its words, not read as an empty reply (the
     // live Clef answered 500 and the row said "answered without judge_text").
-    let (url, _) = fake_answering(
-        "500 Internal Server Error",
-        "application/json",
+    let (url, _) = fake(Reply::status(
+        500,
         r#"{"error":{"code":500,"message":"the current context does not support logits computation"}}"#,
-        false,
-    );
+    ));
     write_conf(&conf_at(&url));
     let failure = settings_probe::probe("decision", "clef").expect_err("a 500 is no answer");
     assert!(
@@ -303,11 +190,7 @@ fn sec_03_shell_5_f0_13_the_decision_row_asks_the_gate_question_of_two_identical
     );
 
     // Prose instead of the tool is said with what the model wrote.
-    let (url, _) = fake(
-        "application/json",
-        leak(chat_answer("they look alike")),
-        false,
-    );
+    let (url, _) = fake(chat_answer("they look alike"));
     write_conf(&conf_at(&url));
     let failure = settings_probe::probe("decision", "clef").expect_err("no judge_text");
     assert!(
@@ -342,8 +225,8 @@ fn sec_02_services_5_details_confirmed_against_the_code_verification_pass_s3_aud
             .into_iter()
             .find(|(row_key, _)| *row_key == key)
             .expect("the settings §5 audio rows");
-        let body = leak(catalogue(&[(id, task)]));
-        let (url, _) = fake("application/json", body, false);
+        let body = catalogue(&[(id, task)]);
+        let (url, _) = fake(body);
         // The audio rows dial the SERVER box's address (§5 gives those boxes an id, not an address), so
         // the fake is installed in the conf and the typed value is the id being checked.
         write_conf(&conf_at(&url));
@@ -367,7 +250,7 @@ fn sec_02_services_5_details_confirmed_against_the_code_verification_pass_s3_aud
 /// The ASR row against a catalogue that lists its id under a different task. Its own fake each time:
 /// a listener answers one request, and the address comes from the conf.
 fn asr_row_against(entries: &[(&str, &str)]) -> String {
-    let (url, _) = fake("application/json", leak(catalogue(entries)), false);
+    let (url, _) = fake(catalogue(entries));
     write_conf(&conf_at(&url));
     settings_probe::probe("asr", "qwen3-asr").expect_err("the catalogue declares it for align")
 }
@@ -378,11 +261,7 @@ fn sec_02_services_5_details_confirmed_against_the_code_verification_pass_s4_a_m
 ) {
     crate::common::pin_private_cwd();
     let _env = env_turn();
-    let (url, _) = fake(
-        "application/json",
-        leak(catalogue(&[("other-model", "asr")])),
-        false,
-    );
+    let (url, _) = fake(catalogue(&[("other-model", "asr")]));
     write_conf(&conf_at(&url));
     let failure = settings_probe::probe("asr", "qwen3-asr").expect_err("not served");
     assert!(
@@ -400,33 +279,21 @@ fn sec_02_services_5_details_confirmed_against_the_code_verification_pass_s5_the
     let _env = env_turn();
     // One listener answers one request, and ureq does not reuse it here, so the two dials (empty box,
     // then the disagreeing name) get two fakes each serving the same catalogue.
-    let (url, _) = fake(
-        "application/json",
-        leak(catalogue(&[("qwen3-aligner", "align")])),
-        false,
-    );
+    let (url, _) = fake(catalogue(&[("qwen3-aligner", "align")]));
     write_conf(&conf_at(&url));
     let verdict = settings_probe::probe("aligner", "").expect("an aligner is served for the task");
     assert!(verdict.contains("qwen3-aligner"), "{verdict}");
     assert!(verdict.contains("word"), "{verdict}");
 
     // A box disagreeing with the server is the failure §5 says cannot be resolved locally.
-    let (again, _) = fake(
-        "application/json",
-        leak(catalogue(&[("qwen3-aligner", "align")])),
-        false,
-    );
+    let (again, _) = fake(catalogue(&[("qwen3-aligner", "align")]));
     write_conf(&conf_at(&again));
     let disagree =
         settings_probe::probe("aligner", "hand-picked").expect_err("not declared as align");
     assert!(disagree.contains("not served as task"), "{disagree}");
 
     // And having no aligner at all is a smaller tool, not a failure: §5's waveform wording.
-    let (none, _) = fake(
-        "application/json",
-        leak(catalogue(&[("only-asr", "asr")])),
-        false,
-    );
+    let (none, _) = fake(catalogue(&[("only-asr", "asr")]));
     write_conf(&conf_at(&none));
     let no_aligner = settings_probe::probe("aligner", "").expect("no aligner is not a failure");
     assert!(no_aligner.contains("silence to cut in"), "{no_aligner}");
@@ -600,12 +467,6 @@ static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// reads the same way and none of them can forget the poison recovery.
 fn env_turn() -> std::sync::MutexGuard<'static, ()> {
     ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// `fake` needs a `&'static str` because its answer thread outlives the caller's frame; the bodies are
-/// built per test, so they are leaked on purpose — a test binary, a handful of kilobytes.
-fn leak(text: String) -> &'static str {
-    Box::leak(text.into_boxed_str())
 }
 
 /// The path an id-only row dials is the SERVER box's, so the fake's address goes in the conf for those.

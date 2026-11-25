@@ -95,58 +95,11 @@ fn answer(content: &str) -> String {
     .to_string()
 }
 
-/// One fake LLM on a port nothing else holds, answering every ask with `reply`. HELD for the whole round:
-/// a released ephemeral port goes back to the pool, where another binary can take it and this call would
-/// then dial an unrelated answerer.
-struct FakeLlm {
-    url: String,
-}
-
-impl FakeLlm {
-    fn answer_with(reply: &str) -> FakeLlm {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
-        let url = format!("http://{}/v1", listener.local_addr().unwrap());
-        let body = answer(reply);
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                use std::io::{BufRead, BufReader, Write};
-                let mut reader = BufReader::new(stream.try_clone().expect("a clone of the socket"));
-                let mut request_line = String::new();
-                let _ = reader.read_line(&mut request_line);
-                let mut length = 0usize;
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
-                        break;
-                    }
-                    if let Some(value) = line
-                        .strip_prefix("Content-Length:")
-                        .or_else(|| line.strip_prefix("content-length:"))
-                    {
-                        length = value.trim().parse().unwrap_or(0);
-                    }
-                }
-                let mut body_in = vec![0u8; length];
-                use std::io::Read;
-                let _ = reader.read_exact(&mut body_in);
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                    body.len()
-                );
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(body.as_bytes());
-                let _ = stream.flush();
-            }
-        });
-        FakeLlm { url }
-    }
-
-    fn endpoint(&self) -> Endpoint {
-        Endpoint {
-            url: self.url.clone(),
-            key: String::new(),
-        }
+/// The endpoint of a fake LLM answering every ask with `reply`.
+fn answering(reply: &str) -> Endpoint {
+    Endpoint {
+        url: format!("{}/v1", common::Fake::start(vec![answer(reply)]).url()),
+        key: String::new(),
     }
 }
 
@@ -189,7 +142,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_live_call_writes_the_page_the_
             .flags(gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.connect_activate(move |app| {
-            let fake = FakeLlm::answer_with("a terminal window");
+            let endpoint = answering("a terminal window");
             release_last_window();
             let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
             let window = ui::build_window(app, &model, "Prepare");
@@ -207,7 +160,7 @@ fn sec_03_shell_7_the_model_exchange_log_llm_s8_a_live_call_writes_the_page_the_
                 "Describe",
                 &tree,
                 &base("qwen"),
-                &fake.endpoint(),
+                &endpoint,
                 &ask_body("what is on screen?"),
                 &|| false,
                 &naivepost::ui::note_exchange_line,

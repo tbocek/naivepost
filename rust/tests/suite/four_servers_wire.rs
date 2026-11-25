@@ -11,153 +11,16 @@
 //! asserting from the client's own claim: an assertion about bytes on the wire has to come from the
 //! other end of them.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use crate::common::{Fake, Reply};
 use naivepost::layout::Tree;
 use naivepost::requests::{self, Outcome, Service};
 use naivepost::server_leg;
 use naivepost::services::{self, Endpoint, Kind, Server};
 use naivepost::settings_probe;
 use naivepost::ui::settings::Provider;
-
-/// What one request looked like from the server's side.
-#[derive(Debug)]
-struct Seen {
-    method: String,
-    path: String,
-    headers: Vec<(String, String)>,
-    body: String,
-    /// The body exactly as it arrived, for a request whose bytes are not text (the upload's WAV).
-    raw: Vec<u8>,
-}
-
-impl Seen {
-    fn header(&self, name: &str) -> Option<String> {
-        self.headers
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.clone())
-    }
-}
-
-/// A fake server on a free loopback port. Dropping the returned handle stops accepting.
-struct FakeServer {
-    port: u16,
-    /// Receives one `Seen` per request served. Kept so a test asserts what arrived.
-    received: mpsc::Receiver<Seen>,
-}
-
-impl FakeServer {
-    /// Answer every request with `status` and `body`, sleeping `delay` first.
-    ///
-    /// One thread per connection so a test that makes several calls in a row gets each one
-    /// recorded in order, and a slow-reply test does not block the caller's other probes.
-    fn start(tag: &str, status: u16, body: String, delay: Duration) -> FakeServer {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = mpsc::channel();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let sender = sender.clone();
-                let body = body.clone();
-                std::thread::spawn(move || {
-                    if let Some(seen) = serve_request(stream, status, &body, delay) {
-                        // A dropped receiver means the test stopped caring; stop serving too.
-                        let _ = sender.send(seen);
-                    }
-                });
-            }
-        });
-        let _ = tag;
-        FakeServer { port, received }
-    }
-
-    /// An address nothing listens on, held for as long as the caller keeps the returned listener.
-    ///
-    /// Binding a port and dropping it is NOT a dead address: the kernel hands the freed number to the
-    /// next `bind(0)` in the suite, so another test binary's fake can come up behind this one mid-call
-    /// and answer 200 (that race made S16 fail intermittently). Holding our own listener on the port
-    /// number makes it unbindable for everyone else, and dialling the NEXT loopback address at that
-    /// number is a real refusal: every fake here binds `127.0.0.1` explicitly, so none can take `127.0.0.2`.
-    fn dead_port() -> (u16, TcpListener) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind and hold");
-        let port = listener.local_addr().expect("a local address").port();
-        (port, listener)
-    }
-
-    fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    /// The next request the server saw, waiting up to two seconds for it.
-    fn next_seen(&self) -> Seen {
-        self.received
-            .recv_timeout(Duration::from_secs(2))
-            .expect("the fake server should have been asked")
-    }
-}
-
-/// Read one HTTP request, sleep, write the canned response, and report what was read.
-fn serve_request(stream: TcpStream, status: u16, body: &str, delay: Duration) -> Option<Seen> {
-    let peer = stream.try_clone().ok()?;
-    let mut reader = BufReader::new(peer);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let mut parts = request_line.split_whitespace();
-    let method = parts.next()?.to_string();
-    let path = parts.next()?.to_string();
-
-    let mut headers = Vec::new();
-    let mut declared = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        let trimmed = line.trim_end();
-        if trimmed.is_empty() {
-            break;
-        }
-        if let Some((name, value)) = trimmed.split_once(':') {
-            let value = value.trim().to_string();
-            if name.eq_ignore_ascii_case("content-length") {
-                declared = value.parse().unwrap_or(0);
-            }
-            headers.push((name.to_string(), value));
-        }
-    }
-    // The body is raw bytes, not a line: read exactly what was declared.
-    let mut raw = vec![0u8; declared];
-    if declared > 0 {
-        reader.read_exact(&mut raw).ok()?;
-    }
-    let seen = Seen {
-        method,
-        path,
-        headers,
-        body: String::from_utf8_lossy(&raw).to_string(),
-        raw,
-    };
-
-    std::thread::sleep(delay);
-    let reply = format!(
-        "HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: {len}\r\nconnection: close\r\n\r\n{body}",
-        len = body.len(),
-    );
-    let mut writer = stream;
-    let written = writer.write_all(reply.as_bytes()).is_ok();
-    let _ = writer.flush();
-    if written {
-        Some(seen)
-    } else {
-        None
-    }
-}
 
 /// A project folder under /tmp, named `.naivepost` so `Tree::new` accepts it.
 fn project_dir(tag: &str) -> PathBuf {
@@ -188,12 +51,7 @@ fn never() -> bool {
 fn sec_02_services_1_the_four_servers_s15_a_real_request_over_the_wire_is_timed_and_recorded() {
     // A working directory of its own: the app keeps `session.naivepost` there, and test files run side by side.
     crate::common::pin_private_cwd();
-    let server = FakeServer::start(
-        "chat",
-        200,
-        r#"{"data":[{"id":"gpt-test"}]}"#.to_string(),
-        Duration::ZERO,
-    );
+    let server = Fake::start(vec![r#"{"data":[{"id":"gpt-test"}]}"#]);
     let tree = Tree::new(project_dir("s15")).expect("a project folder");
     let endpoint = endpoint_at(&server.url(), "");
     // The body's byte count is a column the CALLER fills: `finish_row` copies it from the base row
@@ -268,8 +126,9 @@ fn sec_02_services_1_the_four_servers_s15_a_real_request_over_the_wire_is_timed_
 #[test]
 fn sec_02_services_1_the_four_servers_s16_a_down_server_gives_an_error_and_still_leaves_its_row() {
     crate::common::pin_private_cwd();
-    let (dead, _held) = FakeServer::dead_port();
-    // `_held` keeps this port number off the market for the whole test; the address dialled is the loopback
+    let held = Fake::silent();
+    let dead = held.port();
+    // `held` keeps this port number off the market for the whole test; the address dialled is the loopback
     // beside it, which nothing in the suite can bind while it is held.
     let url = format!("http://127.0.0.2:{dead}");
     let tree = Tree::new(project_dir("s16")).expect("a project folder");
@@ -326,12 +185,7 @@ fn sec_02_services_1_the_four_servers_s16_a_down_server_gives_an_error_and_still
 #[test]
 fn sec_02_services_1_the_four_servers_s17_the_upload_leg_sends_the_filename_header() {
     crate::common::pin_private_cwd();
-    let server = FakeServer::start(
-        "upload",
-        200,
-        r#"{"path":"/tmp/ref.wav"}"#.to_string(),
-        Duration::ZERO,
-    );
+    let server = Fake::start(vec![r#"{"path":"/tmp/ref.wav"}"#]);
     let tree = Tree::new(project_dir("s17")).expect("a project folder");
     let endpoint = endpoint_at(&server.url(), "");
     let base = server_leg::base_row(Server::Audio, "reference", "upload", "", "settings", "");
@@ -366,11 +220,11 @@ fn sec_02_services_1_the_four_servers_s17_the_upload_leg_sends_the_filename_head
     assert_eq!(seen.method, "POST");
     assert_eq!(seen.path, "/v1/ui/upload");
     assert_eq!(
-        seen.header("X-Audiocpp-Filename").as_deref(),
+        seen.header("X-Audiocpp-Filename"),
         Some("voice-ref.wav"),
         "the file names itself in the header the spec names"
     );
-    assert_eq!(seen.raw, payload, "the body is the file's own bytes, raw");
+    assert_eq!(seen.bytes, payload, "the body is the file's own bytes, raw");
     let content_type = seen.header("Content-Type").unwrap_or_default();
     assert!(
         !content_type.contains("multipart"),
@@ -383,12 +237,7 @@ fn sec_02_services_1_the_four_servers_s17_the_upload_leg_sends_the_filename_head
 #[test]
 fn sec_02_services_1_the_four_servers_s28_a_json_body_is_sent_as_application_json() {
     crate::common::pin_private_cwd();
-    let server = FakeServer::start(
-        "json",
-        200,
-        r#"{"choices":[{"message":{"content":"ok"}}]}"#.to_string(),
-        Duration::ZERO,
-    );
+    let server = Fake::start(vec![r#"{"choices":[{"message":{"content":"ok"}}]}"#]);
     let tree = Tree::new(project_dir("s28")).expect("a project folder");
     let endpoint = endpoint_at(&server.url(), "");
     let base = server_leg::base_row(Server::Llm, "settings", "chat", "", "settings", "");
@@ -417,7 +266,7 @@ fn sec_02_services_1_the_four_servers_s28_a_json_body_is_sent_as_application_jso
         let seen = server.next_seen();
         assert_eq!(seen.body, body);
         assert_eq!(
-            seen.header("Content-Type").as_deref(),
+            seen.header("Content-Type"),
             Some("application/json"),
             "{kind:?}: a JSON body is labelled as JSON"
         );
@@ -448,12 +297,9 @@ fn sec_02_services_1_the_four_servers_s18_the_unload_leg_is_bounded_at_twenty_se
     // The reply is deliberately set FAR past the ceiling (26 s against a 20 s bound), not just over
     // it: at 20.5 s a loaded parallel run can answer inside the client's own timeout and the test
     // reads a success where the rule says a timeout. 26 s cannot be mistaken for on time.
-    let server = FakeServer::start(
-        "slow-unload",
-        200,
-        r#"{"unloaded":true}"#.to_string(),
-        Duration::from_secs(26),
-    );
+    let server = Fake::start(vec![
+        Reply::ok(r#"{"unloaded":true}"#).after(Duration::from_secs(26))
+    ]);
     let tree = Tree::new(project_dir("s18")).expect("a project folder");
     let endpoint = endpoint_at(&server.url(), "");
     let base = server_leg::base_row(Server::Audio, "unload", "unload_all", "", "settings", "");
@@ -494,12 +340,9 @@ fn sec_02_services_1_the_four_servers_s18_the_unload_leg_is_bounded_at_twenty_se
 #[test]
 fn sec_02_services_1_the_four_servers_s19_a_sdcpp_job_submit_poll_and_cancel_are_all_reachable() {
     crate::common::pin_private_cwd();
-    let server = FakeServer::start(
-        "sd",
-        200,
-        r#"{"weights":"sd-v1.safetensors","job":"job-42","state":"done"}"#.to_string(),
-        Duration::ZERO,
-    );
+    let server = Fake::start(vec![
+        r#"{"weights":"sd-v1.safetensors","job":"job-42","state":"done"}"#,
+    ]);
     let tree = Tree::new(project_dir("s19")).expect("a project folder");
     let _endpoint = endpoint_at(&server.url(), "");
 

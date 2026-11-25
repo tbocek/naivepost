@@ -27,7 +27,7 @@ use common::{
 };
 
 use crate::suite::speak_tts_wire_harness as harness;
-use harness::{FakeAudio, Script};
+use harness::{fake_audio, Script};
 
 static RAN_EDIT_WIRE: AtomicBool = AtomicBool::new(false);
 
@@ -408,7 +408,7 @@ fn run_round(app: &adw::Application) {
         std::env::set_var("NAIVEPOST_VOICE_PLAYER", "/bin/true");
     }
 
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     let paths = settings::from_environment().expect("settings folder from the pinned env");
     let mut conf = Conf::default();
     conf.audio_server = audio.url();

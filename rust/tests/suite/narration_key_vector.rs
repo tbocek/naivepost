@@ -23,7 +23,7 @@ use common::{
 };
 
 use crate::suite::speak_tts_wire_harness as harness;
-use harness::{wav_bytes, FakeAudio, Script};
+use harness::{fake_audio, wav_bytes, Script};
 
 fn entry(emotion: &str) -> Entry {
     Entry {
@@ -144,7 +144,7 @@ fn run_round(app: &adw::Application) {
         std::env::set_var("XDG_DATA_HOME", root.join("data"));
     }
 
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     let paths = settings::from_environment().expect("settings folder from the pinned env");
     let mut conf = Conf::default();
     conf.audio_server = audio.url();
@@ -254,17 +254,15 @@ fn run_round(app: &adw::Application) {
     );
     // And the request that went out carried the same vector, so name and performance agree.
     let speech = audio
-        .drain()
+        .rest()
         .into_iter()
         .find(|seen| seen.path == "/v1/audio/speech")
         .expect("the speech call went out");
-    let body: serde_json::Value =
-        serde_json::from_str(&speech.body_text()).expect("a JSON body went out");
+    let body: serde_json::Value = serde_json::from_str(&speech.body).expect("a JSON body went out");
     assert_eq!(
-        body["options"]["emotion_vector"],
-        "0,1,0,0,0,0,0,0",
+        body["options"]["emotion_vector"], "0,1,0,0,0,0,0,0",
         "the engine was sent the vector the file is named for: {}",
-        speech.body_text()
+        speech.body
     );
 
     RAN_VECTOR_WIRE.store(true, Ordering::SeqCst);

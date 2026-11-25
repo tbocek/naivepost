@@ -14,9 +14,8 @@
 
 use crate::common::CallOf;
 use std::collections::BTreeMap;
-use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use naivepost::layout::Tree;
 use naivepost::llm_cache;
@@ -30,70 +29,6 @@ use common::temp_dir_tagged;
 
 /// The env and the working folder are process-wide, so the tests that move them take them one at a time.
 static ENV: Mutex<()> = Mutex::new(());
-
-/// A fake LLM on a loopback port answering every request with one scripted body, recording each body
-/// it was asked with. Held answers live behind a mutex so a test could change them mid-run.
-struct Fake {
-    url: String,
-    asks: Arc<Mutex<Vec<String>>>,
-    answer: Arc<Mutex<String>>,
-}
-
-impl Fake {
-    fn start(answer: String) -> Fake {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("an address").port();
-        let asks = Arc::new(Mutex::new(Vec::new()));
-        let recorder = asks.clone();
-        let held = Arc::new(Mutex::new(answer));
-        let replies = held.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let recorder = recorder.clone();
-                let replies = replies.clone();
-                std::thread::spawn(move || {
-                    let answer = replies.lock().expect("the reply lock").clone();
-                    if let Some(body) = serve(stream, &answer) {
-                        if let Ok(mut row) = recorder.lock() {
-                            row.push(body);
-                        }
-                    }
-                });
-            }
-        });
-        Fake {
-            url: format!("http://127.0.0.1:{port}"),
-            asks,
-            answer: held,
-        }
-    }
-
-    /// Wait until `count` asks have been recorded — recording happens on the connection's own thread.
-    fn waited(&self, count: usize) -> Vec<String> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        loop {
-            let seen = self.asks.lock().expect("the record lock").clone();
-            if seen.len() >= count || std::time::Instant::now() > deadline {
-                return seen;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-
-    /// How many asks arrived, without waiting.
-    fn count(&self) -> usize {
-        self.asks.lock().expect("the record lock").len()
-    }
-
-    /// Change what the fake answers with, mid-run: a scenario whose second call must differ from its
-    /// first (the walk's gap-filling re-ask, §6) needs this and nothing else.
-    fn set_answer(&self, answer: String) {
-        *self.answer.lock().expect("the reply lock") = answer;
-    }
-}
-
-use common::serve_body as serve;
 
 /// A session, its settings folder pointing at the fake, and the process pointed at both.
 struct Scene {
@@ -208,8 +143,8 @@ fn sec_09_llm_and_tools_6_cache_s7_translate_files_its_answer_and_replays_it_wit
         {"id": "cf", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
     ]}}]})
     .to_string();
-    let fake = Fake::start(answer);
-    let scene = Scene::new("translate", &fake.url);
+    let fake = common::Fake::start(vec![answer]);
+    let scene = Scene::new("translate", &fake.url());
     scene.enter();
     let numbers = [1usize, 2, 3];
     let message = format!(
@@ -235,7 +170,7 @@ fn sec_09_llm_and_tools_6_cache_s7_translate_files_its_answer_and_replays_it_wit
         .map(|(n, text)| (n, text.to_string()))
         .collect();
     assert_eq!(first, want, "the answer came off the wire");
-    assert_eq!(fake.waited(1).len(), 1, "one request went out");
+    assert_eq!(fake.wait_for(1).len(), 1, "one request went out");
     let rows_after_first = requests::read(&scene.tree).expect("requests.tsv").len();
     assert!(
         rows_after_first >= 1,
@@ -258,10 +193,10 @@ fn sec_09_llm_and_tools_6_cache_s7_translate_files_its_answer_and_replays_it_wit
     .expect("the cached batch still translates");
     assert_eq!(second, want, "the replay says the same thing");
     assert_eq!(
-        fake.count(),
+        fake.seen().len(),
         1,
         "the second ask opened no socket: {}",
-        fake.count()
+        fake.seen().len()
     );
     assert_eq!(
         wire_rows(&scene.tree),
@@ -296,8 +231,8 @@ fn sec_09_llm_and_tools_6_cache_s7_retake_files_each_draw_and_replays_it_without
         {"id": "c1", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
     ]}}]})
     .to_string();
-    let fake = Fake::start(answer);
-    let scene = Scene::new("retakes", &fake.url);
+    let fake = common::Fake::start(vec![answer]);
+    let scene = Scene::new("retakes", &fake.url());
     scene.enter();
     use naivepost::tools::retakes::{Line, Marks};
     let lines: Vec<Line> = (1..=6u32)
@@ -324,7 +259,7 @@ fn sec_09_llm_and_tools_6_cache_s7_retake_files_each_draw_and_replays_it_without
         matches!(first, naivepost::retakes_ask::RunOutcome::Answered { .. }),
         "the draw answered: {first:?}"
     );
-    assert_eq!(fake.waited(1).len(), 1, "one request went out");
+    assert_eq!(fake.wait_for(1).len(), 1, "one request went out");
     let rows_after_first = requests::read(&scene.tree).expect("requests.tsv").len();
     let slot = assert_one_hex_slot(&scene.cached_names(naivepost::retakes_ask::STEP), "retakes");
     // The name on disk is the one this round's naming door spells, so the digest has one spelling. The
@@ -353,10 +288,10 @@ fn sec_09_llm_and_tools_6_cache_s7_retake_files_each_draw_and_replays_it_without
         "the replay is a hit: {second:?}"
     );
     assert_eq!(
-        fake.count(),
+        fake.seen().len(),
         1,
         "the second draw opened no socket: {}",
-        fake.count()
+        fake.seen().len()
     );
     assert_eq!(
         wire_rows(&scene.tree),
@@ -394,8 +329,8 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_files_its_answer_and_replays_it_with
     let answer = json!({"choices": [{"message": {"content":
         json!({"drop_before": "network is live today", "drop_after": ""}).to_string()}}]})
     .to_string();
-    let fake = Fake::start(answer);
-    let scene = Scene::new("textedit", &fake.url);
+    let fake = common::Fake::start(vec![answer]);
+    let scene = Scene::new("textedit", &fake.url());
     scene.enter();
 
     let first = naivepost::join_ask::ask_at(
@@ -425,7 +360,7 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_files_its_answer_and_replays_it_with
         first.outcome
     );
     assert!(!first.from_cache, "the first ask cannot be a hit");
-    let asked_first_time = fake.waited(1).len();
+    let asked_first_time = fake.wait_for(1).len();
     assert!(
         asked_first_time >= 1,
         "at least one request went out: {asked_first_time}"
@@ -467,10 +402,10 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_files_its_answer_and_replays_it_with
         second.outcome, first.outcome
     );
     assert_eq!(
-        fake.count(),
+        fake.seen().len(),
         asked_first_time,
         "the second ask opened no socket at all: {} vs {asked_first_time}",
-        fake.count()
+        fake.seen().len()
     );
     assert_eq!(
         wire_rows(&scene.tree),
@@ -502,8 +437,8 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_files_a_retrys_answer_under_the_join
     let answer = json!({"choices": [{"message": {"content":
         json!({"drop_before": "network is live today", "drop_after": ""}).to_string()}}]})
     .to_string();
-    let fake = Fake::start(answer);
-    let scene = Scene::new("textedit-retry", &fake.url);
+    let fake = common::Fake::start(vec![answer]);
+    let scene = Scene::new("textedit-retry", &fake.url());
     scene.enter();
     let wide = "the network is live today [CUT] the network goes live now";
     let ask = |attempt: u32, refused: Option<&str>| {
@@ -523,7 +458,7 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_files_a_retrys_answer_under_the_join
     };
     let retry = ask(1, Some("the previous answer was empty"));
     assert!(!retry.failed && !retry.from_cache, "{:?}", retry.outcome);
-    let asked = fake.count();
+    let asked = fake.seen().len();
     let rerun = ask(0, None);
     assert!(
         rerun.from_cache,
@@ -534,7 +469,7 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_files_a_retrys_answer_under_the_join
         rerun.outcome, retry.outcome,
         "deciding the join the same way"
     );
-    assert_eq!(fake.count(), asked, "and opening no socket");
+    assert_eq!(fake.seen().len(), asked, "and opening no socket");
 }
 
 /// A join refused on every try keeps its words, and that outcome is filed under its input: the next run's first
@@ -551,12 +486,14 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_a_join_given_up_on_is_not_asked_agai
         .into_iter()
         .map(str::to_string)
         .collect();
-    let fake = Fake::start(json!({"choices": [{"message": {"content": "no idea"}}]}).to_string());
-    let scene = Scene::new("textedit-given-up", &fake.url);
+    let fake = common::Fake::start(vec![
+        json!({"choices": [{"message": {"content": "no idea"}}]}).to_string(),
+    ]);
+    let scene = Scene::new("textedit-given-up", &fake.url());
     scene.enter();
     let wide = "the network is live [CUT] the network goes live";
     naivepost::join_ask::keep_for_good(&scene.tree, "A lecture.", 2, 3, wide, &before, &after);
-    let asked = fake.count();
+    let asked = fake.seen().len();
     let rerun = naivepost::join_ask::ask_at(
         &scene.tree,
         &scene.conf,
@@ -576,7 +513,7 @@ fn sec_09_llm_and_tools_6_cache_s7_textedit_a_join_given_up_on_is_not_asked_agai
         naivepost::joins::Outcome::Kept,
         "nothing removed, as the give-up left it"
     );
-    assert_eq!(fake.count(), asked, "and no socket opened");
+    assert_eq!(fake.seen().len(), asked, "and no socket opened");
 }
 
 // --- who does NOT cache -------------------------------------------------------------------------------
@@ -673,8 +610,8 @@ fn sec_09_llm_and_tools_6_cache_s7_translate_files_the_numbered_text_not_the_rep
         {"id": "cf", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
     ]}}]})
     .to_string();
-    let fake = Fake::start(answer.clone());
-    let scene = Scene::new("numbered", &fake.url);
+    let fake = common::Fake::start(vec![answer.clone()]);
+    let scene = Scene::new("numbered", &fake.url());
     scene.enter();
     let numbers = [1usize, 2, 3];
     let part: Vec<(usize, String)> = [(1, "one"), (2, "two"), (3, "three")]
@@ -699,7 +636,7 @@ fn sec_09_llm_and_tools_6_cache_s7_translate_files_the_numbered_text_not_the_rep
     )
     .expect("the batch translated");
     assert_eq!(first, want, "the answer came off the wire");
-    assert_eq!(fake.waited(1).len(), 1, "one request went out");
+    assert_eq!(fake.wait_for(1).len(), 1, "one request went out");
     let rows_after_first = requests::read(&scene.tree).expect("requests.tsv").len();
 
     // One slot, and its BYTES are the numbered text rather than the envelope §3.10 answered with.
@@ -746,10 +683,10 @@ fn sec_09_llm_and_tools_6_cache_s7_translate_files_the_numbered_text_not_the_rep
     .expect("the cached batch still translates");
     assert_eq!(second, want, "the replay says the same thing");
     assert_eq!(
-        fake.count(),
+        fake.seen().len(),
         1,
         "the second ask opened no socket: {}",
-        fake.count()
+        fake.seen().len()
     );
     assert_eq!(
         wire_rows(&scene.tree),
@@ -777,8 +714,8 @@ fn sec_09_llm_and_tools_6_cache_s7_the_gap_filling_call_is_never_filed() {
         {"id": "cf", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
     ]}}]})
     .to_string();
-    let fake = Fake::start(answer);
-    let scene = Scene::new("gapfill", &fake.url);
+    let fake = common::Fake::start(vec![answer]);
+    let scene = Scene::new("gapfill", &fake.url());
     scene.enter();
     let step = naivepost::produce_translate_ask::STEP;
     let part: Vec<(usize, String)> = [(1, "one"), (2, "two"), (3, "three")]
@@ -838,7 +775,7 @@ fn sec_09_llm_and_tools_6_cache_s7_the_gap_filling_call_is_never_filed() {
         {"id": "rf", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
     ]}}]})
     .to_string();
-    fake.set_answer(repaired);
+    fake.set_replies(vec![repaired]);
     let again = naivepost::produce_translate_ask::ask_at(
         &scene.tree,
         &scene.conf,
@@ -852,7 +789,12 @@ fn sec_09_llm_and_tools_6_cache_s7_the_gap_filling_call_is_never_filed() {
         .map(|(n, text)| (n, text.to_string()))
         .collect();
     assert_eq!(again, want, "the repair did its job: {again:?}");
-    assert_eq!(fake.count(), 2, "both calls went out: {}", fake.count());
+    assert_eq!(
+        fake.seen().len(),
+        2,
+        "both calls went out: {}",
+        fake.seen().len()
+    );
     assert!(
         scene.cached_names(step).is_empty(),
         "§6: the gap-filling call is never filed -- {:?}",
@@ -872,8 +814,8 @@ fn f1_9_s3_a_draw_out_of_rounds_keeps_the_marks_it_placed() {
         {"id": "c1", "type": "function", "function": {"name": "mark_abandoned", "arguments": "{\"from\": 1, \"to\": 2, \"again\": 3}"}}
     ]}}]})
     .to_string();
-    let fake = Fake::start(answer);
-    let scene = Scene::new("retakes-rounds", &fake.url);
+    let fake = common::Fake::start(vec![answer]);
+    let scene = Scene::new("retakes-rounds", &fake.url());
     scene.enter();
     use naivepost::tools::retakes::{Line, Marks};
     let lines: Vec<Line> = (1..=6u32)
@@ -916,8 +858,8 @@ fn f1_9_s3_get_events_reads_the_session_s_events_and_get_frames_is_not_offered()
         {"id": "c1", "type": "function", "function": {"name": "get_events", "arguments": "{\"from\": 0, \"to\": 120}"}}
     ]}}]})
     .to_string();
-    let fake = Fake::start(answer);
-    let scene = Scene::new("retakes-events", &fake.url);
+    let fake = common::Fake::start(vec![answer]);
+    let scene = Scene::new("retakes-events", &fake.url());
     scene.enter();
     use naivepost::textfmt::SessionLine;
     use naivepost::tools::retakes::{Line, Marks};
@@ -967,13 +909,13 @@ fn f1_9_s3_get_events_reads_the_session_s_events_and_get_frames_is_not_offered()
         0,
         &mut marks,
     );
-    let asks = fake.waited(2);
+    let asks = fake.wait_for(2);
     assert!(
         asks.len() >= 2,
         "the read was answered and asked on: {} ask(s)",
         asks.len()
     );
-    let second: serde_json::Value = serde_json::from_str(&asks[1]).expect("a JSON request");
+    let second: serde_json::Value = serde_json::from_str(&asks[1].body).expect("a JSON request");
     let offered: Vec<String> = second["tools"]
         .as_array()
         .map(|tools| {
@@ -1030,8 +972,8 @@ fn f1_9_s3_a_cached_draw_replays_the_marks_it_placed() {
         {"id": "c1", "type": "function", "function": {"name": "mark_abandoned", "arguments": "{\"from\": 1, \"to\": 2, \"again\": 3}"}}
     ]}}]})
     .to_string();
-    let fake = Fake::start(marking);
-    let scene = Scene::new("retakes-replay", &fake.url);
+    let fake = common::Fake::start(vec![marking.clone()]);
+    let scene = Scene::new("retakes-replay", &fake.url());
     scene.enter();
     use naivepost::tools::retakes::{Line, Marks};
     let lines: Vec<Line> = (1..=6u32)
@@ -1050,19 +992,7 @@ fn f1_9_s3_a_cached_draw_replays_the_marks_it_placed() {
         {"id": "c2", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
     ]}}]})
     .to_string();
-    let switch = std::thread::spawn({
-        let answer = fake.answer.clone();
-        let asks = fake.asks.clone();
-        move || {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-            while asks.lock().expect("the record lock").is_empty()
-                && std::time::Instant::now() < deadline
-            {
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
-            *answer.lock().expect("the reply lock") = finishing;
-        }
-    });
+    fake.set_replies(vec![marking, finishing]);
     let mut live = Marks::new(lines.clone(), speech);
     let first = naivepost::retakes_ask::ask_run(
         &scene.tree,
@@ -1072,7 +1002,6 @@ fn f1_9_s3_a_cached_draw_replays_the_marks_it_placed() {
         0,
         &mut live,
     );
-    switch.join().expect("the switch");
     assert!(
         matches!(
             first,
@@ -1080,7 +1009,7 @@ fn f1_9_s3_a_cached_draw_replays_the_marks_it_placed() {
         ),
         "the live draw placed its mark: {first:?}"
     );
-    let asked = fake.count();
+    let asked = fake.seen().len();
 
     let mut replayed = Marks::new(lines.clone(), speech);
     let second = naivepost::retakes_ask::ask_run(
@@ -1091,7 +1020,7 @@ fn f1_9_s3_a_cached_draw_replays_the_marks_it_placed() {
         0,
         &mut replayed,
     );
-    assert_eq!(fake.count(), asked, "the rerun opened no socket");
+    assert_eq!(fake.seen().len(), asked, "the rerun opened no socket");
     assert!(
         matches!(
             second,
@@ -1122,7 +1051,10 @@ fn f1_9_s3_a_cached_draw_replays_the_marks_it_placed() {
         0,
         &mut again,
     );
-    assert!(fake.count() > asked, "an unreadable slot is asked again");
+    assert!(
+        fake.seen().len() > asked,
+        "an unreadable slot is asked again"
+    );
     assert!(
         !matches!(third, naivepost::retakes_ask::RunOutcome::Cached { .. }),
         "and is not a hit: {third:?}"
@@ -1141,26 +1073,14 @@ fn f1_9_s3_an_abandoned_answer_in_the_reply_is_the_draw_s_answer() {
         "{ \"abandoned\": [ { \"from\": 1, \"to\": 2, \"again\": 3 } ] }"
     }}]})
     .to_string();
-    let fake = Fake::start(answer);
+    let fake = common::Fake::start(vec![answer.clone()]);
     // Any later turn would be the nudge's `finish` with prose, as the model gave it.
     let nudged = json!({"choices": [{"message": {"content": "Looking at the seams: lines 1-2 repeat at 3.", "tool_calls": [
         {"id": "c2", "type": "function", "function": {"name": "finish", "arguments": "{}"}}
     ]}}]})
     .to_string();
-    let switch = std::thread::spawn({
-        let answer = fake.answer.clone();
-        let asks = fake.asks.clone();
-        move || {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-            while asks.lock().expect("the record lock").is_empty()
-                && std::time::Instant::now() < deadline
-            {
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
-            *answer.lock().expect("the reply lock") = nudged;
-        }
-    });
-    let scene = Scene::new("retakes-json", &fake.url);
+    fake.set_replies(vec![answer, nudged]);
+    let scene = Scene::new("retakes-json", &fake.url());
     scene.enter();
     use naivepost::tools::retakes::{Line, Marks};
     let lines: Vec<Line> = (1..=6u32)
@@ -1183,7 +1103,6 @@ fn f1_9_s3_an_abandoned_answer_in_the_reply_is_the_draw_s_answer() {
         0,
         &mut marks,
     );
-    switch.join().expect("the switch");
     assert!(
         matches!(
             outcome,
@@ -1193,7 +1112,7 @@ fn f1_9_s3_an_abandoned_answer_in_the_reply_is_the_draw_s_answer() {
     );
     assert_eq!(marks.marks().len(), 1, "and it stands");
     assert_eq!(
-        fake.count(),
+        fake.seen().len(),
         1,
         "the answer ended the draw: no nudge was asked"
     );

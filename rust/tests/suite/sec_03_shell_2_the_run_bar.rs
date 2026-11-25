@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use crate::common;
 use adw::prelude::*;
-use common::{fake_audio_server, fixture_dir};
+use common::fixture_dir;
 use gtk4 as gtk;
 use naivepost::run;
 use naivepost::runqueue::{
@@ -344,7 +344,7 @@ fn sec_03_shell_2_the_run_bar_s1_an_older_run_steps_key_is_ignored_and_never_wri
 fn widgets_round() {
     common::one_app_round(|app| {
         // §F1.1's preflight asks audio.cpp before Prepare's stages, so a real press needs an answer.
-        serve_audio(&fake_audio_server());
+        crate::common::serve_fake_audio();
         check_run_bar_order_and_idle_state(app);
         RAN_ORDER.store(true, std::sync::atomic::Ordering::SeqCst);
         check_a_run_turns_play_into_pause(app);
@@ -357,24 +357,6 @@ fn widgets_round() {
 static RAN_ORDER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_GATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_WORDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Point the settings this process reads at the fake server, as tests/suite/press_play_widgets.rs does.
-fn serve_audio(url: &str) {
-    unsafe {
-        std::env::remove_var("AUDIOCPP_SERVER");
-        std::env::remove_var("NAIVEPOST_TTS_URL");
-    }
-    let config = std::env::temp_dir().join(format!("np-sec032-cfg-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&config);
-    let paths = naivepost::settings::Paths {
-        config_dir: config.join("naivepost"),
-        data_dir: config.join("data"),
-    };
-    let mut conf = naivepost::settings::Conf::default();
-    conf.audio_server = url.to_string();
-    naivepost::settings::save(&paths, &conf).expect("the conf points at the fake server");
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", &config) };
-}
 
 /// The bar's children, by widget name, in the order the box holds them.
 fn child_names(widget: &gtk::Widget) -> Vec<String> {

@@ -30,7 +30,7 @@ static RAN_SAW_REQUESTS: AtomicBool = AtomicBool::new(false);
 
 fn run_round(app: &adw::Application) {
     let script = harness::Script::healthy();
-    let fake = harness::FakeAudio::start(script);
+    let fake = harness::fake_audio(script);
     let fixture = harness::fixture("s1s6-play-and-stop");
     harness::point_at(&fake.url());
     harness::point_model_at("index-tts2");
@@ -186,7 +186,7 @@ fn run_round(app: &adw::Application) {
             glib::MainContext::default().iteration(false);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        seen.extend(fake.drain());
+        seen.extend(fake.rest());
     }
 
     // S6: the page's OWN stop seam, the same function the transport's ⏹ calls. Same reason as above:
@@ -202,7 +202,7 @@ fn run_round(app: &adw::Application) {
 
     // What the fake saw over the socket: the health probe and the speech POST the legs made for the line
     // the preview had no take for.
-    seen.extend(fake.drain());
+    seen.extend(fake.rest());
     let paths: Vec<&str> = seen.iter().map(|asked| asked.path.as_str()).collect();
     assert!(
         paths.iter().any(|path| path.ends_with("/health")),

@@ -13,10 +13,10 @@
 //! see: the call comes back at once, reads as stopped (no retry, no "is not answering"), its `requests.tsv` row says
 //! `cancelled`, and the server's socket is closed, which is what gives the server its slot back.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -48,7 +48,7 @@ enum Talk {
 /// What the fake saw of its one request.
 struct Wire {
     url: String,
-    asked: Arc<AtomicUsize>,
+    fake: crate::common::Fake,
     /// When the client closed the socket, if it did before the fake was done with it.
     hung_up: Arc<Mutex<Option<Instant>>>,
 }
@@ -60,12 +60,8 @@ impl Wire {
 
     /// Wait (briefly) for the request to have reached the fake.
     fn wait_for_request(&self) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while self.asked.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
         assert!(
-            self.asked.load(Ordering::SeqCst) > 0,
+            !self.fake.wait_for(1).is_empty(),
             "the request never reached the fake"
         );
     }
@@ -83,33 +79,17 @@ impl Wire {
 }
 
 fn fake(talk: Talk) -> Wire {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("the bound address").port();
-    let asked = Arc::new(AtomicUsize::new(0));
     let hung_up = Arc::new(Mutex::new(None));
-    let (counting, stamping) = (asked.clone(), hung_up.clone());
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            let (counting, stamping) = (counting.clone(), stamping.clone());
-            std::thread::spawn(move || serve(stream, talk, &counting, &stamping));
-        }
-    });
+    let stamping = hung_up.clone();
+    let fake = crate::common::Fake::raw(move |_, stream| serve(stream, talk, &stamping));
     Wire {
-        url: format!("http://127.0.0.1:{port}"),
-        asked,
+        url: fake.url(),
+        fake,
         hung_up,
     }
 }
 
-fn serve(
-    mut stream: TcpStream,
-    talk: Talk,
-    asked: &AtomicUsize,
-    hung_up: &Arc<Mutex<Option<Instant>>>,
-) {
-    drain(&stream);
-    asked.fetch_add(1, Ordering::SeqCst);
+fn serve(mut stream: TcpStream, talk: Talk, hung_up: &Arc<Mutex<Option<Instant>>>) {
     // The client sends nothing after its request, so a read that comes back empty IS the hang-up.
     let done = Arc::new(AtomicBool::new(false));
     if let Ok(mut watch) = stream.try_clone() {
@@ -168,26 +148,6 @@ fn serve(
     }
     let _ = stream.flush();
     let _ = stream.shutdown(std::net::Shutdown::Both);
-}
-
-/// Read one request (headers and its `Content-Length` body) so the client is not left writing.
-fn drain(stream: &TcpStream) {
-    let mut reader = BufReader::new(stream.try_clone().expect("a clone of the socket"));
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 {
-            return;
-        }
-        if line.to_ascii_lowercase().starts_with("content-length:") {
-            length = line[15..].trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut body = vec![0u8; length];
-    let _ = reader.read_exact(&mut body);
 }
 
 /// The process-wide switch and the working folder are shared by every check here, so they take turns.
@@ -338,7 +298,7 @@ fn f0_3_s3_stop_lets_go_of_a_thinking_model_still_streaming() {
     let why = dialled
         .answer
         .expect_err("a stopped call is no answer, however much reasoning arrived");
-    assert_read_as_stopped(&why, &said, wire.asked.load(Ordering::SeqCst));
+    assert_read_as_stopped(&why, &said, wire.fake.seen().len());
     assert!(
         hung_up < AT_ONCE,
         "the server is let go of (its socket closed) {hung_up:?} after the press, so its slot is free for the next run"
@@ -360,7 +320,7 @@ fn f0_3_s3_stop_lets_go_of_a_chat_still_waiting_for_its_first_byte() {
         "⏹ reaches a call whose answer has not begun: it came back {took:?} after the press"
     );
     let why = dialled.answer.expect_err("a stopped call is no answer");
-    assert_read_as_stopped(&why, &said, wire.asked.load(Ordering::SeqCst));
+    assert_read_as_stopped(&why, &said, wire.fake.seen().len());
     assert!(
         hung_up < AT_ONCE,
         "the server's socket closed {hung_up:?} after the press"

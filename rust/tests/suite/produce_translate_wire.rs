@@ -12,12 +12,8 @@
 //! is built once, in `main`, and the checks run in order against one fake whose script is chosen before
 //! each check.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex};
 
 use naivepost::produce_subtitles as subs;
 use naivepost::produce_translate_ask as ask_leg;
@@ -25,159 +21,24 @@ use naivepost::settings::{self, Conf};
 
 use crate::common;
 
-/// What the fake saw, in order: one entry per request that reached it.
-#[derive(Debug, Clone)]
-struct Seen {
-    path: String,
-    body: String,
-}
-
-/// A chat server on loopback answering from a script of `content` strings, one per request. Each answer
-/// is wrapped in the envelope a real server answers with, so the leg reads it through
-/// `llm_request::parse_reply` exactly as it would live.
-struct FakeLlm {
-    port: u16,
-    received: Receiver<Seen>,
-    script: Arc<Mutex<Script>>,
-}
-
-/// The fake's answers, with the request each of them is owed to. `queue` waits until the PREVIOUS
-/// request has taken its answer (the leg is synchronous, so that is the same as waiting for the call to
-/// return), which is what ties one scripted answer to the one request it was written for.
-#[derive(Default)]
-struct Script {
-    answers: Vec<String>,
-    served: usize,
-}
-
-impl Script {
-    fn take(&mut self) -> String {
-        let index = self.served;
-        self.served += 1;
-        self.answers
-            .get(index)
-            .cloned()
-            .or_else(|| self.answers.last().cloned())
-            .unwrap_or_default()
-    }
-
-    /// True while the request before this one has not been served yet.
-    fn waiting(&self, wanted: usize) -> bool {
-        self.served < wanted
-    }
-}
-
-impl FakeLlm {
-    fn start() -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = mpsc::channel();
-        let script: Arc<Mutex<Script>> = Arc::new(Mutex::new(Script::default()));
-        let serving = script.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let body = serve(stream, &serving);
-                if let Some(seen) = body {
-                    let _ = sender.send(seen);
+/// Load the answers for the requests still to come, each wrapped in the envelope a real server answers with,
+/// so the leg reads it through `llm_request::parse_reply` exactly as it would live. A request past the end of
+/// the script gets the last answer, which is what a stubborn server looks like rather than a broken test.
+fn queue(llm: &common::Fake, answers: Vec<String>) {
+    llm.set_replies(
+        answers
+            .iter()
+            .map(|answer| {
+                // A scripted `tool_calls` answer is already an envelope; wrapping that again buries the calls
+                // inside a content string and the leg reads an empty answer.
+                if answer.trim_start().starts_with("{\"choices\"") {
+                    answer.clone()
+                } else {
+                    envelope(answer)
                 }
-            }
-        });
-        FakeLlm {
-            port,
-            received,
-            script,
-        }
-    }
-
-    /// Queue the next answers, oldest first. A request past the end of the script gets the last answer,
-    /// which is what a stubborn server looks like rather than a broken test. Waits for the request a
-    /// previous `queue` was about to have been SERVED first: the leg is synchronous, so an answer written
-    /// while an earlier request is still in flight would answer that one instead.
-    /// Load the answers for the requests still to come. Waits until every request the caller has
-    /// already made has been served, so an answer can never be spent on the wrong request.
-    fn queue(&self, answers: Vec<String>) {
-        let owed = self.script.lock().expect("script lock").served;
-        for _ in 0..250 {
-            if !self.script.lock().expect("script lock").waiting(owed) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        self.script.lock().expect("script lock").answers = answers;
-    }
-
-    fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    /// The next request the server took, waiting briefly for it: the leg dials synchronously, so a
-    /// missing entry means the request never went out at all.
-    fn next(&self) -> Seen {
-        self.received
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("the ask reached the fake LLM")
-    }
-
-    /// Nothing arrived within a short while. Used by the cache check: a second identical batch must be
-    /// answered from `cache/llm/translate/` and cost no wire.
-    fn expect_silent(&self) {
-        match self
-            .received
-            .recv_timeout(std::time::Duration::from_millis(400))
-        {
-            Err(mpsc::RecvTimeoutError::Timeout) => (),
-            other => panic!(
-                "the server was dialled when the answer should have come from the cache: {other:?}"
-            ),
-        }
-    }
-}
-
-fn serve(mut stream: TcpStream, script: &Arc<Mutex<Script>>) -> Option<Seen> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        let lower = line.to_ascii_lowercase();
-        if let Some(rest) = lower.strip_prefix("content-length:") {
-            length = rest.trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 {
-        reader.read_exact(&mut payload).ok()?;
-    }
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or_default()
-        .to_string();
-    let body = String::from_utf8_lossy(&payload).to_string();
-    let answer = script.lock().expect("script lock").take();
-    // A scripted `tool_calls` answer is already an envelope; wrapping that again buries the calls inside a
-    // content string and the leg reads an empty answer.
-    let reply = if answer.trim_start().starts_with("{\"choices\"") {
-        answer
-    } else {
-        envelope(&answer)
-    };
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        reply.len(),
-        reply
+            })
+            .collect(),
     );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    Some(Seen { path, body })
 }
 
 /// Wrap one answer's content in the chat envelope.
@@ -362,12 +223,12 @@ static CHECKS: AtomicUsize = AtomicUsize::new(0);
 #[test]
 fn f5_4_s1_wire_the_cue_text_is_what_travels() {
     let scene = fixture("wire_the_cue_text_is_what_travels");
-    let llm = FakeLlm::start();
+    let llm = common::Fake::start(vec![envelope("")]);
     point_at(&llm.url());
     let cancelled = stop_flag();
     let track = cues(3, false);
     let ask = ask_leg::ask(&scene.tree, &cancelled);
-    llm.queue(vec!["1\teins\n2\tzwei\n3\tdrei".to_string()]);
+    queue(&llm, vec!["1\teins\n2\tzwei\n3\tdrei".to_string()]);
     let numbers: Vec<usize> = (1..=track.len()).collect();
     let message = format!(
         "{}\n{}",
@@ -397,16 +258,16 @@ fn f5_4_s1_wire_the_cue_text_is_what_travels() {
 #[test]
 fn f5_4_s3_wire_the_placement_tag_never_travels() {
     let scene = fixture("placement_tag_never_travels");
-    let llm = FakeLlm::start();
+    let llm = common::Fake::start(vec![envelope("")]);
     point_at(&llm.url());
     let cancelled = stop_flag();
     let track = cues(2, true);
     let ask = ask_leg::ask(&scene.tree, &cancelled);
-    llm.queue(vec!["1\terste zeile\n2\tzweite zeile".to_string()]);
+    queue(&llm, vec!["1\terste zeile\n2\tzweite zeile".to_string()]);
     let message = subs::message(2, "German");
     let numbers = vec![1usize, 2];
     let _ = ask(&message, &numbers).expect("the fake answers");
-    let seen = llm.next();
+    let seen = llm.next_seen();
     assert_eq!(
         seen.path, "/v1/chat/completions",
         "the chat endpoint is what was dialled"
@@ -446,13 +307,13 @@ fn f5_4_s3_wire_the_placement_tag_never_travels() {
 #[test]
 fn f5_4_s3_wire_thinking_off_and_two_tools() {
     let scene = fixture("thinking_off_and_two_tools");
-    let llm = FakeLlm::start();
+    let llm = common::Fake::start(vec![envelope("")]);
     point_at(&llm.url());
     let cancelled = stop_flag();
     let ask = ask_leg::ask(&scene.tree, &cancelled);
-    llm.queue(vec!["1\teins".to_string()]);
+    queue(&llm, vec!["1\teins".to_string()]);
     let _ = ask(&subs::message(1, "German"), &[1]).expect("the fake answers");
-    let body: serde_json::Value = serde_json::from_str(&llm.next().body).expect("JSON body");
+    let body: serde_json::Value = serde_json::from_str(&llm.next_seen().body).expect("JSON body");
     assert_eq!(
         body["enable_thinking"].as_bool(),
         Some(false),
@@ -483,7 +344,7 @@ fn f5_4_s3_wire_thinking_off_and_two_tools() {
 #[test]
 fn f5_4_s3_wire_one_request_per_batch() {
     let scene = fixture("one_request_per_batch");
-    let llm = FakeLlm::start();
+    let llm = common::Fake::start(vec![envelope("")]);
     point_at(&llm.url());
     let cancelled = stop_flag();
     let size = batch_size();
@@ -491,7 +352,7 @@ fn f5_4_s3_wire_one_request_per_batch() {
     let ask = ask_leg::ask(&scene.tree, &cancelled);
     let many = cues(size + 1, false);
     let numbers: Vec<usize> = (1..=many.len()).collect();
-    llm.queue(vec![envelope(&answer_for(&numbers))]);
+    queue(&llm, vec![envelope(&answer_for(&numbers))]);
     // The request itself carried all `many.len()` numbered lines: counted off the body the fake read.
     // The leg's own message argument is only §3.10's heading — the walk appends the numbered lines, so
     // this check hands it both, exactly as `one_track` does.
@@ -510,7 +371,7 @@ fn f5_4_s3_wire_one_request_per_batch() {
     assert_eq!(got.len(), many.len(), "every line of the batch answered");
     // The request itself carried all `many.len()` numbered lines: counted off the body the fake read,
     // not off the numbers this test passed in.
-    let sent = sent_lines(&llm.next().body);
+    let sent = sent_lines(&llm.next_seen().body);
     assert_eq!(
         sent.len(),
         many.len(),
@@ -530,7 +391,7 @@ fn f5_4_s3_wire_one_request_per_batch() {
 #[test]
 fn f5_4_s3_wire_the_models_line_breaks_survive() {
     let scene = fixture("models_line_breaks_survive");
-    let llm = FakeLlm::start();
+    let llm = common::Fake::start(vec![envelope("")]);
     point_at(&llm.url());
     let cancelled = stop_flag();
     let ask = ask_leg::ask(&scene.tree, &cancelled);
@@ -543,7 +404,7 @@ fn f5_4_s3_wire_the_models_line_breaks_survive() {
         wide.chars().count() > 42,
         "the sample must be over P.policy.subtitleRowChars to prove anything"
     );
-    llm.queue(vec![format!("1\t{wide}")]);
+    queue(&llm, vec![format!("1\t{wide}")]);
     let got = ask(&subs::message(1, "German"), &[1]).expect("the fake answers");
     assert_eq!(
         got.get(&1).map(String::as_str),
@@ -565,12 +426,12 @@ fn f5_4_s3_wire_the_models_line_breaks_survive() {
 #[test]
 fn f5_4_s3_wire_tool_calls_are_read() {
     let scene = fixture("tool_calls_are_read");
-    let llm = FakeLlm::start();
+    let llm = common::Fake::start(vec![envelope("")]);
     point_at(&llm.url());
     let cancelled = stop_flag();
     let ask = ask_leg::ask(&scene.tree, &cancelled);
     let raw = tool_calls(&[(1, "eins"), (3, "drei")]);
-    llm.queue(vec![raw]);
+    queue(&llm, vec![raw]);
     let got = ask(&subs::message(3, "German"), &[1, 2, 3]).expect("the fake answers");
     assert_eq!(got.get(&1).map(String::as_str), Some("eins"));
     assert!(
@@ -585,11 +446,14 @@ fn f5_4_s3_wire_tool_calls_are_read() {
 #[test]
 fn f5_4_s3_wire_a_foreign_number_and_an_empty_line_refuse() {
     let scene = fixture("foreign_number_refused");
-    let llm = FakeLlm::start();
+    let llm = common::Fake::start(vec![envelope("")]);
     point_at(&llm.url());
     let cancelled = stop_flag();
     let ask = ask_leg::ask(&scene.tree, &cancelled);
-    llm.queue(vec!["9\taus der batch raus\n1\t\n2\tzwei".to_string()]);
+    queue(
+        &llm,
+        vec!["9\taus der batch raus\n1\t\n2\tzwei".to_string()],
+    );
     let got = ask(&subs::message(2, "German"), &[1, 2]).expect("the fake answers");
     assert_eq!(
         got.keys().copied().collect::<Vec<usize>>(),
@@ -603,21 +467,25 @@ fn f5_4_s3_wire_a_foreign_number_and_an_empty_line_refuse() {
 #[test]
 fn f5_4_s3_wire_only_a_complete_answer_is_cached() {
     let scene = fixture("only_a_complete_answer_is_cached");
-    let llm = FakeLlm::start();
+    let llm = common::Fake::start(vec![envelope("")]);
     point_at(&llm.url());
     let cancelled = stop_flag();
     let fresh_dir = scene.root.join("uncached.naivepost");
     std::fs::create_dir_all(&fresh_dir).ok();
     let fresh = naivepost::layout::Tree::new(&fresh_dir).expect("project");
     let ask = ask_leg::ask(&fresh, &cancelled);
-    llm.queue(vec!["1\teins\n2\tzwei".to_string()]);
+    queue(&llm, vec!["1\teins\n2\tzwei".to_string()]);
     let message = subs::message(2, "German");
     let numbers = vec![1usize, 2];
     let first = ask(&message, &numbers).expect("the fake answers");
     assert_eq!(first.len(), 2);
     // The first request is spent: its record still sits in the channel, and silence is about the SECOND ask.
-    let _ = llm.next();
-    llm.expect_silent();
+    let _ = llm.next_seen();
+    assert!(
+        llm.seen_within(std::time::Duration::from_millis(400))
+            .is_none(),
+        "the server was dialled when the answer should have come from the cache"
+    );
     let again = ask(&message, &numbers).expect("the cache answers the identical request");
     assert_eq!(
         again.len(),
@@ -636,7 +504,7 @@ fn f5_4_s3_wire_only_a_complete_answer_is_cached() {
 #[test]
 fn f5_4_s3_wire_a_dead_server_is_named() {
     let scene = fixture("dead_server_is_named");
-    let llm = FakeLlm::start();
+    let llm = common::Fake::start(vec![envelope("")]);
     point_at(&llm.url());
     let cancelled = stop_flag();
     let dead = { "http://127.0.0.1:1".to_string() };
@@ -651,8 +519,8 @@ fn f5_4_s3_wire_a_dead_server_is_named() {
 }
 
 /// The numbered lines of the LAST request the fake took.
-fn last_sent_lines(llm: &FakeLlm) -> Vec<String> {
-    sent_lines(&llm.next().body)
+fn last_sent_lines(llm: &common::Fake) -> Vec<String> {
+    sent_lines(&llm.next_seen().body)
 }
 
 /// A whole-batch answer in the numbered-line shape, so a batch of any size can be scripted.

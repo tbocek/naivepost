@@ -14,11 +14,10 @@
 //! so each check owns them behind [`scenario_lock`] for as long as its fixture lives — which is also why the
 //! scenarios never overlap even though cargo runs a binary's tests in parallel.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
+
+use crate::common::{Fake, Reply};
 
 use naivepost::server_leg;
 use naivepost::services::{self, Endpoint};
@@ -30,163 +29,16 @@ const STEP: &str = "f62test";
 
 // ---- the fake LLM -------------------------------------------------------------------------------
 
-/// One scripted answer.
-#[derive(Clone)]
-struct Reply {
-    status: u16,
-    body: String,
-}
-
-impl Reply {
-    fn ok(content: &str) -> Reply {
-        Reply {
-            status: 200,
-            body: good(content),
-        }
-    }
-
-    /// A mid-call death: the endpoint was asked, the connection is cut with nothing written back. §3's first-listed
-    /// failure, and what a container killed while replying looks like from the client.
-    fn died() -> Reply {
-        Reply {
-            status: 0,
-            body: String::new(),
-        }
-    }
-
-    /// A status carrying an `error.message`, the shape llama.cpp-family servers answer with.
-    fn error(status: u16, message: &str) -> Reply {
-        Reply {
-            status,
-            body: serde_json::json!({ "error": { "message": message } }).to_string(),
-        }
-    }
+/// A status carrying an `error.message`, the shape llama.cpp-family servers answer with.
+fn error(status: u16, message: &str) -> Reply {
+    Reply::status(
+        status,
+        serde_json::json!({ "error": { "message": message } }).to_string(),
+    )
 }
 
 fn good(content: &str) -> String {
     serde_json::json!({ "choices": [ { "message": { "content": content } } ] }).to_string()
-}
-
-/// The fake LLM: answers each request from a script, handing each request's body back to the test.
-struct FakeLlm {
-    port: u16,
-    received: Receiver<String>,
-}
-
-impl FakeLlm {
-    /// `Reply { status: 0, .. }` in the script means "accept the connection and close it without answering".
-    fn start(replies: Vec<Reply>) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = mpsc::channel();
-        let script = Arc::new(Mutex::new(Script {
-            replies,
-            // Requests read off the wire so far. The entry a request is answered from is chosen by THIS count, not
-            // by how many connections were accepted: ureq can open and abandon a socket, and a dying attempt still
-            // sends its body, so counting accepts would let one call eat two entries.
-            asked: 0,
-        }));
-        // Served IN ORDER on one thread, each request answered before the next is accepted: a retried call must
-        // see script entry 2 because it is the second request, not because its reader won a race.
-        let held_script = script.clone();
-        let thread = std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let sender = sender.clone();
-                if let Some(body) = serve(stream, &held_script) {
-                    let _ = sender.send(body);
-                }
-            }
-        });
-        std::mem::forget(thread);
-        FakeLlm { port, received }
-    }
-
-    fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    fn all(&self, wait: std::time::Duration) -> Vec<String> {
-        let deadline = std::time::Instant::now() + wait;
-        let mut seen = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
-            match self.received.recv_timeout(left) {
-                Ok(body) => seen.push(body),
-                Err(_) => break,
-            }
-            if seen.len() > 8 {
-                break;
-            }
-        }
-        seen
-    }
-}
-
-/// The script plus how many requests have actually been read off the wire.
-struct Script {
-    replies: Vec<Reply>,
-    asked: usize,
-}
-
-fn serve(mut stream: TcpStream, script: &Mutex<Script>) -> Option<String> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        if line.to_ascii_lowercase().starts_with("content-length:") {
-            length = line
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 {
-        reader.read_exact(&mut payload).ok()?;
-    }
-    // The request is on the wire now: claim its script entry and answer from it.
-    let reply = {
-        let mut state = script.lock().expect("script lock");
-        let index = state.asked.min(state.replies.len().saturating_sub(1));
-        state.asked += 1;
-        state.replies[index].clone()
-    };
-    // §3's mid-call death over a real socket: the request was read off the wire and then the connection is cut
-    // with NOTHING written back. ureq fails it as `io: Peer disconnected`, which `server_leg` words as "‹server›
-    // (‹url›) is not answering: …" — the wording §3 lists first among the deaths.
-    if reply.status == 0 {
-        // A scripted death answers NOTHING: the socket is closed and ureq reports the call as dead. §3's ladder
-        // then turns on whether this endpoint has answered before, which is what each scenario arranges for itself.
-        let _ = stream.shutdown(std::net::Shutdown::Both);
-        return Some(String::from_utf8_lossy(&payload).to_string());
-    }
-    let reason = if reply.status == 200 {
-        "OK"
-    } else {
-        "Server Error"
-    };
-    let framed = format!(
-        "HTTP/1.1 {} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        reply.status,
-        reply.body.len(),
-        reply.body
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(String::from_utf8_lossy(&payload).to_string())
 }
 
 // ---- the scenario -------------------------------------------------------------------------------
@@ -355,7 +207,7 @@ fn ask(
 fn f6_2_s1_a_mid_call_death_walks_the_ladder_and_asks_the_same_request_again() {
     // One listener, one scenario: the first call answers, every later one is cut with nothing written back — eof
     // mid-reply, §3's first-listed death and what a watchdog-killed container looks like from the client.
-    let llm = FakeLlm::start(vec![Reply::died()]);
+    let llm = Fake::start(vec![Reply::hang_up()]);
     let scene = fixture("ladder", &llm.url());
     let sink = Sink::default();
     let waits = Waits::default();
@@ -399,7 +251,7 @@ fn f6_2_s1_a_mid_call_death_walks_the_ladder_and_asks_the_same_request_again() {
     // Every attempt reached the wire, including the ones the server died on: the request was sent and read back
     // before the socket closed, so "asked again" counts them — seven bodies for six attempts (the first dial,
     // §3's five retries, and one more ask that got out before the ladder ran out), all carrying the identical body.
-    let asked = llm.all(std::time::Duration::from_millis(800));
+    let asked: Vec<String> = llm.rest().into_iter().map(|seen| seen.body).collect();
     assert_eq!(asked.len(), 6, "six asks reached the wire: {}", asked.len());
     assert!(
         asked.windows(2).all(|pair| pair[0] == pair[1]),
@@ -414,7 +266,7 @@ fn f6_2_s1_the_ladder_ends_and_a_stop_ends_it_early() {
     // A MID-CALL death, not a dead port: the ladder only applies to an endpoint that has answered (§3's "went away
     // MID-CALL"), so this fake answers once and then closes every later connection. Its own fresh port keeps the
     // process-wide answered-endpoint table from lending another scenario's history to it.
-    let llm = FakeLlm::start(vec![Reply::ok("one"), Reply::died()]);
+    let llm = Fake::start(vec![Reply::ok(good("one")), Reply::hang_up()]);
     let scene = fixture("stopped", &llm.url());
     // The warm-up call earns the mid-call history through the door itself (§3's ladder is for a server that went
     // away MID-CALL); nothing about it is asserted.
@@ -490,7 +342,7 @@ fn f6_2_s1_a_server_that_never_answered_is_not_waited_through() {
 /// third: the same request gets the same answer, which is what makes the ladder wrong for this branch.
 #[test]
 fn f6_2_s2_a_400_is_asked_again_once_after_2_s_then_stops() {
-    let llm = FakeLlm::start(vec![Reply::error(400, "bad schema here")]);
+    let llm = Fake::start(vec![error(400, "bad schema here")]);
     let scene = fixture("four-hundred", &llm.url());
     let sink = Sink::default();
     let waits = Waits::default();
@@ -515,7 +367,7 @@ fn f6_2_s2_a_400_is_asked_again_once_after_2_s_then_stops() {
         "a status is never \"the server went away\": {:?}",
         sink.gone_lines()
     );
-    let asked = llm.all(std::time::Duration::from_millis(600));
+    let asked: Vec<String> = llm.rest().into_iter().map(|seen| seen.body).collect();
     assert_eq!(asked.len(), 2, "two asks, never a third: {}", asked.len());
     assert_eq!(asked[0], asked[1], "the retry sent the identical body");
 }
@@ -528,7 +380,7 @@ fn f6_2_s2_a_400_is_asked_again_once_after_2_s_then_stops() {
 fn f6_2_s2_a_down_server_is_asked_exactly_twice_over_the_wire() {
     // A live listener that answers NOTHING: every attempt sends its request and gets an eof, so the number of
     // bodies on the wire IS the number of asks (a dead port would deliver none and prove nothing).
-    let llm = FakeLlm::start(vec![Reply::died()]);
+    let llm = Fake::start(vec![Reply::hang_up()]);
     let scene = fixture("twice", &llm.url());
     // No mid-call history for this fresh port: §3 files it as a box nobody started, which is the short-patience
     // branch rather than the ladder.
@@ -558,7 +410,7 @@ fn f6_2_s2_a_down_server_is_asked_exactly_twice_over_the_wire() {
         why.contains("not answering"),
         "the reason names the server: {why}"
     );
-    let asked = llm.all(std::time::Duration::from_millis(800));
+    let asked: Vec<String> = llm.rest().into_iter().map(|seen| seen.body).collect();
     assert_eq!(
         asked.len(),
         2,
@@ -577,7 +429,7 @@ fn f6_2_s3_a_500_naming_a_device_backs_off_and_a_plain_500_does_not() {
     // ONE fixture for both halves: a second [`fixture`] call while this one is alive would wait forever on the
     // scenario lock it holds. The plain-500 half therefore drives the door at a SECOND fake by handing its address
     // to `chat_on` directly — which the door accepts as a parameter and never re-reads from settings.
-    let oom = FakeLlm::start(vec![Reply::error(
+    let oom = Fake::start(vec![error(
         500,
         "CUDA out of memory. Tried to allocate 2.00 GiB",
     )]);
@@ -597,7 +449,7 @@ fn f6_2_s3_a_500_naming_a_device_backs_off_and_a_plain_500_does_not() {
     );
 
     // Plain 500: an answer, so the short patience.
-    let plain = FakeLlm::start(vec![Reply::error(500, "internal server error")]);
+    let plain = Fake::start(vec![error(500, "internal server error")]);
     let plain_endpoint = Endpoint {
         url: plain.url(),
         key: scene.endpoint.key.clone(),

@@ -9,9 +9,6 @@
 //! One scenario per binary: `settings::from_environment` reads `XDG_CONFIG_HOME`, which belongs to the
 //! whole process and cargo runs these as threads of one.
 
-use std::io::{BufRead, Read, Write};
-use std::net::{TcpListener, TcpStream};
-
 use naivepost::layout::Tree;
 use naivepost::prepare_run;
 use naivepost::project::{Project, Source};
@@ -76,61 +73,9 @@ fn project() -> Project {
     }
 }
 
-/// Read one request far enough to answer it, and answer `/health` and `/v1/models` as asked.
-fn handle(mut stream: TcpStream, health: u16, models: &str) {
-    let mut reader = std::io::BufReader::new(stream.try_clone().expect("clone the socket"));
-    let mut line = String::new();
-    if reader.read_line(&mut line).unwrap_or(0) == 0 {
-        return;
-    }
-    let request_line = line.clone();
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let (status, payload) = if request_line.contains("/v1/models") {
-        (200u16, models.to_string())
-    } else if request_line.contains("/health") {
-        (health, "{}".to_string())
-    } else {
-        (404, "{}".to_string())
-    };
-    let reason = if status == 200 { "OK" } else { "Not Found" };
-    let reply = format!(
-        "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{payload}",
-        payload.len()
-    );
-    let _ = stream.write_all(reply.as_bytes());
-    let _ = stream.flush();
-}
-
-/// A fake audio.cpp on loopback: `/health` answers `health`, `/v1/models` answers `models`.
-fn server(health: u16, models: &'static str) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("a local address").port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            std::thread::spawn(move || handle(stream, health, models));
-        }
-    });
-    format!("http://127.0.0.1:{port}")
+/// A fake audio.cpp on loopback: healthy, and `/v1/models` answers `models`.
+fn server(models: &'static str) -> String {
+    crate::common::Fake::routes(&[("/health", "{}"), ("/v1/models", models)]).url()
 }
 
 /// A port nothing listens on: every dial to it is refused.
@@ -170,7 +115,7 @@ fn f1_1_s5_a_dead_audio_server_refuses_the_press() {
 #[test]
 fn f1_1_s5_a_server_without_the_diarization_model_is_refused_by_name() {
     let dirs = Dirs::new("no-diar");
-    let url = server(200, ASR_ONLY);
+    let url = server(ASR_ONLY);
     dirs.point_audio_at(&url);
     let tree: Option<Tree> = None;
     let why = prepare_run::preflight(&dirs.paths, &tree, &project())
@@ -192,7 +137,7 @@ fn f1_1_s5_a_server_without_the_diarization_model_is_refused_by_name() {
 #[test]
 fn f1_1_s5_a_server_serving_everything_needed_does_not_refuse() {
     let dirs = Dirs::new("served");
-    let url = server(200, ALL_SERVED);
+    let url = server(ALL_SERVED);
     dirs.point_audio_at(&url);
     let tree: Option<Tree> = None;
     assert_eq!(
@@ -207,7 +152,7 @@ fn f1_1_s5_a_server_serving_everything_needed_does_not_refuse() {
 #[test]
 fn f1_1_s5_separation_is_only_asked_of_a_row_that_ticked_it() {
     let dirs = Dirs::new("sep");
-    let url = server(200, ASR_ONLY_DUAL);
+    let url = server(ASR_ONLY_DUAL);
     dirs.point_audio_at(&url);
     let tree: Option<Tree> = None;
     // Same server, same models: the difference is the tick.

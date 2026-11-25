@@ -31,7 +31,7 @@ use crate::common;
 use common::{hold_last_window, narrate_button, release_last_window, settle, status_text};
 
 use crate::suite::speak_tts_wire_harness as harness;
-use harness::{FakeAudio, Script};
+use harness::{fake_audio, Script};
 
 /// The session's one footage row, and the stub file written at it: `footage_path` matches a one-camera
 /// session's single row by its stem, and then insists the path is a file before it will cue a picture.
@@ -214,7 +214,7 @@ fn run_round(app: &adw::Application) {
     }
 
     // The fake audio.cpp, and the address the program reads for itself out of the Settings file.
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     let paths = settings::from_environment().expect("settings folder from the pinned env");
     // Built from `Conf::default()` rather than a struct literal: `Conf` keeps an unpublished field, so the
     // model file's own idiom is the one that compiles here.
@@ -322,7 +322,7 @@ fn run_round(app: &adw::Application) {
     let status_after_first = status_text(&window);
     let bytes_after_first = std::fs::read(&expected).expect("the first press filed the take");
     let speech_after_first = audio
-        .drain()
+        .rest()
         .iter()
         .filter(|seen| seen.path == "/v1/audio/speech")
         .count();
@@ -349,7 +349,7 @@ fn run_round(app: &adw::Application) {
     );
     let speech_after_second = speech_after_first
         + audio
-            .drain()
+            .rest()
             .iter()
             .filter(|seen| seen.path == "/v1/audio/speech")
             .count();

@@ -15,12 +15,7 @@
 //! Declared once in `suite/mod.rs` and `use`d by each test file; `just test` runs every file in a process of its own,
 //! so the one-fixture guard holds one scenario per process.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use crate::common;
 use common::footage;
@@ -30,127 +25,7 @@ use naivepost::requests::{self, Word, WordsDoc};
 use naivepost::settings::{self, Conf};
 use naivepost::transcribe::SAMPLE_RATE;
 
-/// What one request looked like from the server's side.
-pub struct Seen {
-    pub method: String,
-    pub path: String,
-    pub body: String,
-    /// The exact bytes this request was answered with, so a test can assert what the pass was
-    /// handed rather than only what it sent.
-    pub reply: String,
-}
-
-/// A fake LLM on a free loopback port, answering each ask with the next scripted reply.
-pub struct FakeLlm {
-    port: u16,
-    received: mpsc::Receiver<Seen>,
-}
-
-impl FakeLlm {
-    pub fn start(replies: Vec<String>) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = mpsc::channel();
-        let script = Arc::new(Mutex::new(replies));
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let sender = sender.clone();
-                let script = script.clone();
-                std::thread::spawn(move || {
-                    let reply = script
-                        .lock()
-                        .map(|mut list| {
-                            // The first reply is spent; the rest stay for later asks. With one left
-                            // it answers every ask, which is what a retry test wants to see.
-                            if list.len() > 1 {
-                                list.remove(0)
-                            } else {
-                                list.first().cloned().unwrap_or_default()
-                            }
-                        })
-                        .unwrap_or_default();
-                    if let Some(mut seen) = serve(stream, &reply) {
-                        seen.reply = reply;
-                        let _ = sender.send(seen);
-                    }
-                });
-            }
-        });
-        FakeLlm { port, received }
-    }
-
-    /// A port nothing listens on: the down-server case.
-    ///
-    /// The listener is HELD, not dropped: a released ephemeral port goes straight back to the pool, and under a
-    /// full `cargo test` (whose test processes share one machine, and whose own sockets pick ephemeral ports)
-    /// something else can bind the number between here and the dial — then the "dead" wire answers and the pass
-    /// asks once per seam instead of once in all. Holding it is the only way a port stays dead.
-    pub fn dead_listener() -> TcpListener {
-        TcpListener::bind("127.0.0.1:0").expect("bind to hand out a port")
-    }
-
-    pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    pub fn next_seen(&self) -> Seen {
-        self.received
-            .recv_timeout(Duration::from_secs(15))
-            .expect("the ask reached the fake server")
-    }
-
-    /// How many further requests arrive, waiting a moment for stragglers.
-    pub fn drained(&self) -> usize {
-        let mut got = 0usize;
-        loop {
-            match self.received.recv_timeout(Duration::from_millis(700)) {
-                Ok(_) => got += 1,
-                Err(_) => return got,
-            }
-        }
-    }
-}
-
-fn serve(mut stream: TcpStream, body: &str) -> Option<Seen> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        let lower = line.to_ascii_lowercase();
-        if let Some(rest) = lower.strip_prefix("content-length:") {
-            length = rest.trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 {
-        reader.read_exact(&mut payload).ok()?;
-    }
-    let parts: Vec<&str> = request_line.split_whitespace().collect();
-    let seen = Seen {
-        method: parts.first().copied().unwrap_or_default().to_string(),
-        path: parts.get(1).copied().unwrap_or_default().to_string(),
-        body: String::from_utf8_lossy(&payload).to_string(),
-        // Filled in by the caller that served it, so a test can assert on the bytes the pass read.
-        reply: String::new(),
-    };
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    Some(seen)
-}
+pub use common::{point_llm_at as point_at, Fake as FakeLlm};
 
 /// Two takes meeting at a seam, five words each, one second per word. `take-a` ends
 /// "the network is live today" and `take-b` says it again as "the network goes live now": a
@@ -216,15 +91,6 @@ pub fn fixture(tag: &str) -> Fixture {
         tree,
         project,
     }
-}
-
-/// Rewrite the settings' LLM address. This is the seam: the next ask dials what is in the file now.
-pub fn point_at(port_url: &str) -> String {
-    let paths = settings::from_environment().expect("settings folder");
-    let mut conf = settings::read(&paths).expect("settings read back");
-    conf.server = port_url.to_string();
-    settings::save(&paths, &conf).expect("new address written");
-    port_url.to_string()
 }
 
 /// How many times this process has built a fixture. Every fixture re-points the process-wide

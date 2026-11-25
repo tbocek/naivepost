@@ -12,118 +12,13 @@
 //! its OWN fake server, because a live probe reads the address in the box: pointing three rows at
 //! one listener would prove only that the last-typed address works.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
-use std::time::Duration;
 
 use crate::common;
 use adw::prelude::*;
 use common::{fixture_dir, settle};
 use naivepost::settings_probe;
 use naivepost::ui;
-
-/// A minimal answering server on a free loopback port, replying per path.
-///
-/// One answer per path rather than one canned body for everything, because the audio row makes TWO
-/// calls (`/health` then `/v1/models`) and they must not be the same reply: a health answer that
-/// looked like a model listing would hide a server that answers one and not the other.
-struct Live {
-    port: u16,
-    hits: mpsc::Receiver<String>,
-}
-
-impl Live {
-    fn start(routes: &[(&str, &str)]) -> Live {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, hits) = mpsc::channel();
-        let table: Vec<(String, String)> = routes
-            .iter()
-            .map(|(path, body)| (path.to_string(), body.to_string()))
-            .collect();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let sender = sender.clone();
-                let table = table.clone();
-                std::thread::spawn(move || {
-                    if let Some(path) = answer(stream, &table) {
-                        let _ = sender.send(path);
-                    }
-                });
-            }
-        });
-        Live { port, hits }
-    }
-
-    fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    /// The paths this server was asked for, in order, waiting briefly for each.
-    fn asked(&self, want: usize) -> Vec<String> {
-        let mut got = Vec::new();
-        for _ in 0..want {
-            match self.hits.recv_timeout(Duration::from_secs(3)) {
-                Ok(path) => got.push(path),
-                Err(_) => break,
-            }
-        }
-        got
-    }
-}
-
-/// Serve one request from the path table; report the path that was asked for.
-fn answer(stream: TcpStream, table: &[(String, String)]) -> Option<String> {
-    let peer = stream.try_clone().ok()?;
-    let mut reader = BufReader::new(peer);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or("/")
-        .to_string();
-    let mut declared = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        let trimmed = line.trim_end();
-        if trimmed.is_empty() {
-            break;
-        }
-        if let Some((name, value)) = trimmed.split_once(':') {
-            if name.eq_ignore_ascii_case("content-length") {
-                declared = value.trim().parse().unwrap_or(0);
-            }
-        }
-    }
-    let mut raw = vec![0u8; declared];
-    if declared > 0 {
-        let _ = reader.read_exact(&mut raw);
-    }
-    // An unknown path answers 404: a row that asks for something off-table fails loudly rather
-    // than being handed another path's healthy reply.
-    let known = table.iter().any(|(known, _)| *known == path);
-    let body = table
-        .iter()
-        .find(|(known, _)| *known == path)
-        .map(|(_, body)| body.clone())
-        .unwrap_or_else(|| r#"{"error":"no such route"}"#.to_string());
-    let status = if known { 200 } else { 404 };
-    let reply = format!(
-        "HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: {len}\r\nconnection: close\r\n\r\n{body}",
-        len = body.len()
-    );
-    let mut writer = stream;
-    let _ = writer.write_all(reply.as_bytes());
-    let _ = writer.flush();
-    Some(path)
-}
 
 /// One running GTK application for this test binary: the three checks share it for the same
 /// reason `tests/suite/settings_widgets.rs` shares one — GTK's main loop may only be started once.
@@ -196,7 +91,7 @@ fn type_and_test(window: &adw::ApplicationWindow, key: &str, url: &str) {
 /// what backs "Fetch models", which the next check presses. The proof it really telephoned the typed
 /// address is unchanged in shape: the path the request arrived at.
 fn check_llm_row_answers_live(window: &adw::ApplicationWindow) {
-    let server = Live::start(&[
+    let server = common::Fake::routes(&[
         (
             "/v1/chat/completions",
             r#"{"choices":[{"message":{"content":"hello"}}]}"#,
@@ -221,7 +116,7 @@ fn check_llm_row_answers_live(window: &adw::ApplicationWindow) {
     // The completion is what this row asks now (§5), so the first thing to arrive must be that request.
     // A refusal with nothing on the wire means the Model box was empty, and the badge line below would then
     // be the only clue — so say which it was here.
-    let asked = server.asked(1);
+    let asked = server.paths(1);
     assert_eq!(
         asked,
         vec!["/v1/chat/completions".to_string()],
@@ -255,7 +150,7 @@ fn check_llm_row_answers_live(window: &adw::ApplicationWindow) {
 
 /// S22: the audio row makes BOTH calls a healthy server must pass, over the wire.
 fn check_audio_row_needs_health_and_catalogue(window: &adw::ApplicationWindow) {
-    let server = Live::start(&[
+    let server = common::Fake::routes(&[
         ("/health", r#"{"status":"ok"}"#),
         (
             "/v1/models",
@@ -268,7 +163,7 @@ fn check_audio_row_needs_health_and_catalogue(window: &adw::ApplicationWindow) {
 
     type_and_test(window, "audio", &server.url());
 
-    let asked = server.asked(2);
+    let asked = server.paths(2);
     assert_eq!(
         asked,
         vec!["/health".to_string(), "/v1/models".to_string()],
@@ -295,14 +190,14 @@ fn check_audio_row_needs_health_and_catalogue(window: &adw::ApplicationWindow) {
 /// S23: the sd row asks sd-server's OWN capabilities endpoint, and an address that answers
 /// nothing is called unreachable rather than quietly skipped.
 fn check_sd_row_asks_capabilities(window: &adw::ApplicationWindow) {
-    let server = Live::start(&[(
+    let server = common::Fake::routes(&[(
         "/sdcpp/v1/capabilities",
         r#"{"model":{"name":"sd-v1.gguf","path":"/mnt/models/sd-v1.gguf","stem":"sd-v1"},"supported_modes":["img_gen"]}"#,
     )]);
 
     type_and_test(window, "sd", &server.url());
 
-    let asked = server.asked(1);
+    let asked = server.paths(1);
     assert_eq!(
         asked,
         vec!["/sdcpp/v1/capabilities".to_string()],

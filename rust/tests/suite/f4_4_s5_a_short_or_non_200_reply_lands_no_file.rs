@@ -22,16 +22,10 @@ fn f4_4_s5_a_short_or_non_200_reply_lands_no_file() {
     write_reference(&fixture, b"RIFF fake reference");
     // Three asks in order: a 900-byte 200, a 500, then a real wav. The script repeats its last
     // entry after it runs out, so these three are spent in order by three speaks.
-    let audio = FakeAudio::start(Script::healthy().speech_with(vec![
-        Reply {
-            status: 200,
-            body: wav_bytes(900),
-        },
-        Reply::json(500, r#"{"error":"out of memory"}"#),
-        Reply {
-            status: 200,
-            body: wav_bytes(2400),
-        },
+    let audio = fake_audio(Script::healthy().speech_with(vec![
+        Reply::ok(wav_bytes(900)),
+        Reply::status(500, r#"{"error":"out of memory"}"#),
+        Reply::ok(wav_bytes(2400)),
     ]));
     point_at(&audio.url());
 

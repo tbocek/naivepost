@@ -12,8 +12,6 @@
 //! **s1** covers the plan and the round trip; **s4** the refusal, which is where §1's install hint
 //! reaches a log.
 
-use std::io::{BufRead, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -27,18 +25,6 @@ use naivepost::services;
 use naivepost::settings::{self, Conf, Paths};
 
 use crate::common;
-
-/// What the fake took: the request line (`POST /v1/tasks/run HTTP/1.1` — one string, so a test matches
-/// the request rather than two of its halves), the `Host:` it came to (which is how a recorded request
-/// is traced back to the one fake that answered it), and the body it carried.
-#[derive(Debug, Clone)]
-struct Seen {
-    line: String,
-    host: String,
-    /// The upload header §1 names the file with; empty on every other kind of request.
-    filename: String,
-    body: String,
-}
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -73,13 +59,12 @@ fn leave() {
 }
 
 /// A session folder (`cwd/session.naivepost`) plus the `Paths` a test's conf lives under, and the
-/// fake's recorded requests. `SEEN` is per test binary, so every assertion here filters by the fake's
-/// own port — a port can be recycled by another fake, but never while its own listener is alive.
+/// fake whose recorded requests the assertions read.
 struct Scene {
     root: PathBuf,
     url: String,
-    /// Requests this scene's fake answered, newest last.
-    seen: std::sync::Arc<Mutex<Vec<Seen>>>,
+    /// The scene's fake audio.cpp.
+    fake: common::Fake,
 }
 
 impl Scene {
@@ -121,7 +106,8 @@ impl Scene {
             config_dir: root.join("cfg/naivepost"),
             data_dir: root.join("data/naivepost"),
         };
-        let (url, seen) = fake_audio(answer, status);
+        let fake = fake_audio(answer, status);
+        let url = fake.url();
         let tools = stubs(&common::temp_dir_tagged("np-sep-tools"));
         // The conf names both the endpoint and the tool box: §1 says ffprobe comes from the same folder
         // as a configured ffmpeg, and these stubs let the split be proven without ffmpeg installed.
@@ -129,7 +115,7 @@ impl Scene {
         conf.audio_server = url.clone();
         conf.ffmpeg = tools.join("ffmpeg").to_string_lossy().into_owned();
         settings::save(&paths, &conf).expect("the conf is written");
-        Scene { root, url, seen }
+        Scene { root, url, fake }
     }
 
     fn project(&self, sources: Vec<Source>) {
@@ -150,14 +136,13 @@ impl Scene {
     }
 
     /// This fake's own requests, newest last — read out of the list this fake owns, not a shared one.
-    fn mine(&self) -> Vec<Seen> {
-        self.seen.lock().expect("the record lock").clone()
+    fn mine(&self) -> Vec<common::Seen> {
+        self.fake.seen()
     }
 
     /// Wait until this fake has answered a request whose path contains `path`, and FAIL if it never did.
     ///
-    /// The recording happens on the connection's own thread, so a reply can return before its entry is in
-    /// the list — the same reason `tests/suite/audio_task_dial.rs` polls instead of sleeping a fixed time.
+    /// A leg runs on its own thread, so its request can land after the walk's own return.
     /// The deadline is the shared one (`common::WAIT_LIMIT`) and it PANICS naming what is missing: returning
     /// the short Vec was how this file failed one run and passed the next on identical code — under parallel
     /// load the caller's next assertion tripped over the absent entry with nothing to say why.
@@ -166,13 +151,13 @@ impl Scene {
     /// makes one extra call when the shipped model is missing (the `GET /v1/models` that feeds §1's install
     /// hint), and a leg may also be retried under the suite's 30-way parallel load, so "four requests" is a
     /// guess about the walk's internals rather than about what this test claims.
-    fn wait_for(&self, path: &str) -> Seen {
+    fn wait_for(&self, path: &str) -> common::Seen {
         let deadline = std::time::Instant::now() + crate::common::WAIT_LIMIT;
         loop {
             if let Some(row) = self
                 .mine()
                 .into_iter()
-                .find(|seen| seen.line.contains(path))
+                .find(|seen| seen.line().contains(path))
             {
                 return row;
             }
@@ -182,7 +167,7 @@ impl Scene {
                 crate::common::WAIT_LIMIT,
                 self.mine()
                     .iter()
-                    .map(|seen| seen.line.clone())
+                    .map(common::Seen::line)
                     .collect::<Vec<_>>()
             );
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -267,96 +252,26 @@ esac
 /// A fake audio.cpp: every `POST /v1/tasks/run` gets `answer` at `status`; every other path answers
 /// 404, except a stem path, which answers the bytes named in it (the shape §1 implies: the server
 /// keeps what it was given inside its own folders).
-fn fake_audio(answer: &'static str, status: u16) -> (String, std::sync::Arc<Mutex<Vec<Seen>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("a local address").port();
-    let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
-    let recorder = seen.clone();
-    let host = format!("127.0.0.1:{port}");
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            let recorder = recorder.clone();
-            std::thread::spawn(move || {
-                if let Some(reply) = serve(stream, answer, status) {
-                    if let Ok(mut row) = recorder.lock() {
-                        row.push(reply);
-                    }
-                }
-            });
+fn fake_audio(answer: &'static str, status: u16) -> common::Fake {
+    common::Fake::answering(move |seen| {
+        let path = seen.path.as_str();
+        // The order matters: the two management endpoints are matched before the stem reads, because a
+        // stem path lives under `/uploads/` like an upload's answer does. Each answers what §1 says it
+        // must: the upload names where it put the file, and the model list is what a missing-model refusal
+        // reads before it can say what the server does serve.
+        if path.contains("/v1/tasks/run") {
+            common::Reply::status(status, answer)
+        } else if path.contains("/v1/ui/upload") {
+            "{\"path\":\"/uploads/lecture.wav\"}".into()
+        } else if path.contains("/v1/models") {
+            MODEL_LIST.into()
+        } else if path.ends_with("voice.wav") {
+            "VOICE-BYTES".into()
+        } else if path.contains("/uploads/") {
+            "REST-BYTES".into()
+        } else {
+            common::Reply::status(404, "{\"error\":\"no such thing\"}")
         }
-    });
-    (format!("http://{host}"), seen)
-}
-
-fn serve(mut stream: TcpStream, answer: &'static str, status: u16) -> Option<Seen> {
-    let mut reader = std::io::BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let request_line = line.trim_end().to_string();
-    let mut length = 0usize;
-    let mut host_seen = String::new();
-    let mut filename = String::new();
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).ok()? == 0 || header.trim().is_empty() {
-            break;
-        }
-        let lower = header.to_ascii_lowercase();
-        if lower.starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-        if lower.starts_with("host:") {
-            host_seen = header.split(':').nth(1).unwrap_or("").trim().to_string();
-        }
-        if lower.starts_with("x-audiocpp-filename:") {
-            filename = header.split(':').nth(1).unwrap_or("").trim().to_string();
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or("/")
-        .to_string();
-    // The order matters: the two management endpoints are matched before the stem reads, because a
-    // stem path lives under `/uploads/` like an upload's answer does. Each answers what §1 says it
-    // must: the upload names where it put the file, and the model list is what a missing-model refusal
-    // reads before it can say what the server does serve.
-    let (code, payload) = if path.contains("/v1/tasks/run") {
-        (status, answer.to_string())
-    } else if path.contains("/v1/ui/upload") {
-        (200, "{\"path\":\"/uploads/lecture.wav\"}".to_string())
-    } else if path.contains("/v1/models") {
-        (200, MODEL_LIST.to_string())
-    } else if path.ends_with("voice.wav") {
-        (200, "VOICE-BYTES".to_string())
-    } else if path.contains("/uploads/") {
-        (200, "REST-BYTES".to_string())
-    } else {
-        (404, "{\"error\":\"no such thing\"}".to_string())
-    };
-    let framed = format!(
-        "HTTP/1.1 {code} Whatever\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-        payload.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(Seen {
-        line: request_line,
-        host: host_seen,
-        filename,
-        body: String::from_utf8_lossy(&body).into_owned(),
     })
 }
 
@@ -512,21 +427,24 @@ fn sec_02_services_1_the_four_servers_s1_the_separation_asks_audio_cpp_and_write
     let upload = scene.wait_for("/v1/ui/upload");
     // The upload's `X-Audiocpp-Filename` is how §1 names the file; the task envelope says where it went.
     assert!(
-        upload.filename.contains("lecture"),
+        upload
+            .header("x-audiocpp-filename")
+            .unwrap_or_default()
+            .contains("lecture"),
         "the upload named the recording it carried: {upload:?}"
     );
     let task = scene.wait_for("/v1/tasks/run");
     assert!(
-        task.line.contains("POST"),
+        task.line().contains("POST"),
         "a task run is a POST: {}",
-        task.line
+        task.line()
     );
     // …and both stems have been fetched before anything on disk is believed.
     let voice_stem = scene.wait_for("/uploads/lecture/voice.wav");
     let rest_stem = scene.wait_for("/uploads/lecture/rest.wav");
     println!(
         "separation_run: stems fetched at {:?}",
-        [voice_stem.line, rest_stem.line]
+        [voice_stem.line(), rest_stem.line()]
     );
     // The envelope §5 confirms: the shipped separation id, and a server path rather than a local one.
     let sent: serde_json::Value = serde_json::from_str(&task.body).expect("a JSON envelope");
@@ -555,12 +473,9 @@ fn sec_02_services_1_the_four_servers_s1_the_separation_asks_audio_cpp_and_write
         "the split left its row in the log: {ledger}"
     );
     // And the request went to the address the settings box names, which is the point of §1's base URL.
-    // The port is compared separately because ureq leaves it out of the authority when it is writing an
-    // `HTTP://` address that already carries it, and this fake is one of those.
-    let host = task.host.as_str();
-    let port = scene.url.rsplit(':').next().unwrap_or("");
+    let host = task.header("host").unwrap_or_default();
     assert!(
-        host.starts_with("127.0.0.1") && scene.url.contains(port) && !host.contains(port),
+        host.starts_with("127.0.0.1") && scene.url == format!("http://{host}"),
         "the split asked the loopback address the settings name: {task:?} from {}",
         scene.url
     );

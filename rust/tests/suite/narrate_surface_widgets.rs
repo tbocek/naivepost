@@ -49,78 +49,28 @@ fn point_the_player_nothing() {
 /// It is held for the whole run because the port must not be recycled: released, another test binary can
 /// take it and this press then dials an ANSWERER when the scenario meant a refusal, or vice versa — the
 /// shape this check flaked in.
-struct FakeAudio {
-    url: String,
+fn fake_audio() -> common::Fake {
+    common::Fake::answering(|seen| {
+        let path = seen.path.to_lowercase();
+        if path.contains("audio/speech") {
+            common::Reply::ok(vec![0x52_u8; 4096])
+        } else if path.contains("upload") {
+            "/uploaded/voice_ref.wav".into()
+        } else if path.contains("v1/models") {
+            r#"{"data":[{"id":"index-tts2","task":"clon","family":"index_tts2"}]}"#.into()
+        } else {
+            "".into()
+        }
+    })
 }
 
-impl FakeAudio {
-    fn start() -> Self {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free loopback port");
-        let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-        let want_upload = url.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                use std::io::{Read, Write as _};
-                let mut request = Vec::new();
-                let mut byte = [0u8; 1];
-                let mut content_length = 0usize;
-                let mut header_end = None;
-                while stream.read(&mut byte).unwrap_or(0) == 1 {
-                    request.push(byte[0]);
-                    if header_end.is_none() && request.ends_with(b"\r\n\r\n") {
-                        let head = String::from_utf8_lossy(&request).to_lowercase();
-                        content_length = head
-                            .lines()
-                            .find_map(|line| line.strip_prefix("content-length:"))
-                            .and_then(|value| value.trim().parse::<usize>().ok())
-                            .unwrap_or(0);
-                        header_end = Some(request.len());
-                    }
-                    if let Some(end) = header_end {
-                        if request.len() >= end + content_length {
-                            break;
-                        }
-                    }
-                }
-                let text = String::from_utf8_lossy(&request).to_lowercase();
-                // Only the request line: a body carrying the word "health" must not read as a health ask.
-                let line = text.lines().next().unwrap_or("").to_string();
-                let body: Vec<u8> = if line.contains("audio/speech") {
-                    vec![0x52_u8; 4096]
-                } else if line.contains("upload") {
-                    b"/uploaded/voice_ref.wav".to_vec()
-                } else if line.contains("v1/models") {
-                    br#"{"data":[{"id":"index-tts2","task":"clon","family":"index_tts2"}]}"#
-                        .to_vec()
-                } else {
-                    Vec::new()
-                };
-                let note = if line.contains("audio/speech") && !text.contains(&want_upload) {
-                    "x-fake-note: address is not the fake's\r\n"
-                } else {
-                    ""
-                };
-                let reply = format!(
-                    "HTTP/1.1 200 OK\r\n{note}content-length: {}\r\n\r\n",
-                    body.len()
-                );
-                let _ = stream.write_all(reply.as_bytes());
-                let _ = stream.write_all(&body);
-                let _ = stream.flush();
-            }
-        });
-        Self { url }
-    }
-
-    /// Settings wins over the environment for audio.cpp (`services::audio_endpoint`), and `speak_leg`
-    /// re-reads that file on EVERY call, so the next press dials here.
-    fn point(&self) {
-        let paths = naivepost::settings::from_environment().expect("the settings folder");
-        let mut conf = naivepost::settings::read(&paths).expect("the settings read back");
-        conf.audio_server = self.url.clone();
-        naivepost::settings::save(&paths, &conf).expect("the audio address written");
-    }
+/// Settings wins over the environment for audio.cpp (`services::audio_endpoint`), and `speak_leg`
+/// re-reads that file on EVERY call, so the next press dials `url`.
+fn point_audio_at(url: &str) {
+    let paths = naivepost::settings::from_environment().expect("the settings folder");
+    let mut conf = naivepost::settings::read(&paths).expect("the settings read back");
+    conf.audio_server = url.to_string();
+    naivepost::settings::save(&paths, &conf).expect("the audio address written");
 }
 
 use crate::common;
@@ -588,8 +538,8 @@ fn narrate_round(app: &adw::Application) {
     // says rather than meeting whatever happens to own the loopback port under a full-suite run: here the
     // reference is missing, so S1 refuses BEFORE any dial (F4.4 S1) -- the fake's job is to make that
     // ordering observable, since a live server answering /health would otherwise put two requests on the wire.
-    let audio = FakeAudio::start();
-    audio.point();
+    let audio = fake_audio();
+    point_audio_at(&audio.url());
     point_the_player_nothing();
     if let Some(entry) =
         widget_in(&window, "sample-sentence").and_then(|w| w.downcast::<gtk::Entry>().ok())

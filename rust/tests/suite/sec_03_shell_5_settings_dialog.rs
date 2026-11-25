@@ -7,11 +7,8 @@
 //! The conf lives in a throwaway `$XDG_CONFIG_HOME` named for this binary and pid, so no check reads
 //! another run's leftovers and none writes the real `$HOME`.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
 use std::time::Duration;
 
 use crate::common;
@@ -364,109 +361,6 @@ fn close_dialog() {
         dialog.close();
         settle();
     }
-}
-
-/// A loopback fake answering ONE answer per path, so a row that asks for something off-table gets a 404
-/// rather than another path's healthy reply. Same shape as `four_servers_probe_widgets.rs`'s; copied here
-/// because that one is private to its own test file and this item's sd cases need three different tables.
-struct Live {
-    port: u16,
-    hits: mpsc::Receiver<String>,
-}
-
-impl Live {
-    fn start(routes: &[(&str, &str)]) -> Live {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, hits) = mpsc::channel();
-        let table: Vec<(String, String)> = routes
-            .iter()
-            .map(|(path, body)| (path.to_string(), body.to_string()))
-            .collect();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let sender = sender.clone();
-                let table = table.clone();
-                std::thread::spawn(move || {
-                    if let Some(path) = answer(stream, &table) {
-                        let _ = sender.send(path);
-                    }
-                });
-            }
-        });
-        Live { port, hits }
-    }
-
-    fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    /// The paths this server was asked for, in order, waiting up to 3 s each for them to arrive.
-    fn asked(&self, want: usize) -> Vec<String> {
-        let mut got = Vec::new();
-        for _ in 0..want {
-            match self.hits.recv_timeout(Duration::from_secs(3)) {
-                Ok(path) => got.push(path),
-                Err(_) => break,
-            }
-        }
-        got
-    }
-}
-
-/// Serve one request from the path table; report the path that was asked for. An unknown path answers
-/// 404, which is what lets a refusal case tell "answered /v1/models, not the sdcpp API" from "dead".
-fn answer(stream: std::net::TcpStream, table: &[(String, String)]) -> Option<String> {
-    let peer = stream.try_clone().ok()?;
-    let mut reader = BufReader::new(peer);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or("/")
-        .to_string();
-    let mut declared = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        let trimmed = line.trim_end();
-        if trimmed.is_empty() {
-            break;
-        }
-        if let Some((name, value)) = trimmed.split_once(':') {
-            if name.eq_ignore_ascii_case("content-length") {
-                declared = value.trim().parse().unwrap_or(0);
-            }
-        }
-    }
-    let mut raw = vec![0u8; declared];
-    if declared > 0 {
-        let _ = reader.read_exact(&mut raw);
-    }
-    let known = table.iter().any(|(known, _)| *known == path);
-    // The leg keeps a non-2xx body (`http_status_as_error(false)` upstream), so an off-table path has to
-    // answer like a real server with nothing to say: empty, not a JSON error object. A body there would
-    // parse as a capabilities reply that merely names no weights -- a DIFFERENT verdict from "this port
-    // does not speak sd-server's API", which is the distinction this case exists to check.
-    let body = table
-        .iter()
-        .find(|(known, _)| *known == path)
-        .map(|(_, body)| body.clone())
-        .unwrap_or_default();
-    let status = if known { 200 } else { 404 };
-    let reason = if known { "OK" } else { "Not Found" };
-    let reply = format!(
-        "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {len}\r\nconnection: close\r\n\r\n{body}",
-        len = body.len()
-    );
-    let mut writer = stream;
-    let _ = writer.write_all(reply.as_bytes());
-    let _ = writer.flush();
-    Some(path)
 }
 
 /// §5's entry point: the header's Settings gear opens the dialog, and closing it lands the write.
@@ -1024,14 +918,14 @@ fn press_sd(window: &adw::ApplicationWindow, url: &str) -> (String, String) {
 /// F0.13 through the widget: the Drawing row's Test dials sd-server's OWN capabilities endpoint and
 /// says which weights are loaded — nothing asked of the OpenAI-shaped API on the way.
 fn check_the_drawing_row_tests_sd_server(window: &adw::ApplicationWindow) {
-    let server = Live::start(&[(
+    let server = common::Fake::routes(&[(
         "/sdcpp/v1/capabilities",
         r#"{"model":{"name":"sd-v1.gguf","path":"/mnt/models/sd-v1.gguf","stem":"sd-v1"},"supported_modes":["img_gen"]}"#,
     )]);
     let before = ui::window_logs().len();
     let (mark, verdict) = press_sd(window, &server.url());
     assert_eq!(
-        server.asked(1),
+        server.paths(1),
         vec!["/sdcpp/v1/capabilities".to_string()],
         "{ITEM} s7: the Drawing row probes sd-server's own API and nothing else"
     );
@@ -1068,7 +962,7 @@ fn sec_03_shell_5_settings_dialog_s7_the_drawing_row_tests_sd_server_through_its
 /// listens says so plainly. Each asserts its own badge, so neither reads another case's state.
 fn check_a_port_that_is_not_sd_server_is_called_out(window: &adw::ApplicationWindow) {
     // Only the OpenAI-shaped route answers; sd-server's own path comes back 404 from the fake.
-    let openai = Live::start(&[("/v1/models", r#"{"data":[{"id":"gpt-ish"}]}"#)]);
+    let openai = common::Fake::routes(&[("/v1/models", r#"{"data":[{"id":"gpt-ish"}]}"#)]);
     let (mark, verdict) = press_sd(window, &openai.url());
     assert_eq!(
         mark, "\u{2717}",
@@ -1079,7 +973,7 @@ fn check_a_port_that_is_not_sd_server_is_called_out(window: &adw::ApplicationWin
         "{ITEM} s7: the reason names what the port actually is: {verdict}"
     );
     // Both calls really went out: sd-server's API first, then the listing that identifies the tenant.
-    let asked = openai.asked(2);
+    let asked = openai.paths(2);
     assert!(
         asked.contains(&"/sdcpp/v1/capabilities".to_string()),
         "{ITEM} s7: the row tried sd-server's own API before calling it out: {asked:?}"
@@ -1089,11 +983,8 @@ fn check_a_port_that_is_not_sd_server_is_called_out(window: &adw::ApplicationWin
         "{ITEM} s7: and read /v1/models to tell an OpenAI-shaped server from a dead one: {asked:?}"
     );
 
-    // Nothing listening at all: a closed port, read off a listener that is then dropped.
-    let dark_port = {
-        let probe_socket = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
-        probe_socket.local_addr().expect("its address").port()
-    };
+    // Nothing listening at all: a closed port.
+    let dark_port = common::dead_port();
     let (mark, verdict) = press_sd(window, &format!("http://127.0.0.1:{dark_port}"));
     assert_eq!(mark, "\u{2717}", "{ITEM} s7: a dead sd port is a failure");
     assert!(

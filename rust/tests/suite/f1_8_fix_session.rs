@@ -9,7 +9,6 @@
 //!
 //! The parameter the flow runs on is pinned after its token too: `P.machine.fixBlockLines`.
 
-use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -35,53 +34,6 @@ const AUDIO: &str = "2026-05-01 10-01-30_mic.wav";
 /// The lanes those names file under: the stem of each name, which is what names every folder here.
 const DECK: &str = "2026-05-01 10-00-00_deck";
 const MIC: &str = "2026-05-01 10-01-30_mic";
-
-/// A fake LLM answering every chat ask with the held reply, recording how many asks arrived.
-struct Fake {
-    url: String,
-    asks: std::sync::Arc<Mutex<Vec<ChatAsk>>>,
-}
-
-use common::{serve_chat_with, ChatAsk};
-
-impl Fake {
-    /// A fake that answers every fix ask with that block's own rows, respelled ([`common::respelled_rows_answer`]).
-    fn respelling() -> Fake {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("an address").port();
-        let asks = std::sync::Arc::new(Mutex::new(Vec::new()));
-        let recorder = asks.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let recorder = recorder.clone();
-                std::thread::spawn(move || {
-                    if let Some(ask) = serve_chat_with(stream, &common::respelled_rows_answer) {
-                        if let Ok(mut row) = recorder.lock() {
-                            row.push(ask);
-                        }
-                    }
-                });
-            }
-        });
-        Fake {
-            url: format!("http://127.0.0.1:{port}"),
-            asks,
-        }
-    }
-
-    /// The asks recorded so far; recording happens on the connection's own thread, so callers wait.
-    fn waited(&self, count: usize) -> Vec<ChatAsk> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let seen = self.asks.lock().expect("the record lock").clone();
-            if seen.len() >= count || std::time::Instant::now() > deadline {
-                return seen;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-}
 
 /// The §3 patience ladder divided by 1000 (5 s → 5 ms). A walk that dials a server which never answers
 /// sits through the whole ladder on every ask, which is minutes of sleeping inside a test whose subject
@@ -318,8 +270,8 @@ fn walk_marked(scene: &Scene, pass: MarkingPass) -> (run_stages::Drive, Vec<Stri
 /// out — the seconds a block's context names have to be ones the timeline on disk already agrees with.
 #[test]
 fn f1_8_s1_offsets_tsv_is_written_before_any_block() {
-    let fake = Fake::respelling();
-    let scene = Scene::new(4, &fake.url);
+    let fake = common::respelling_llm();
+    let scene = Scene::new(4, &fake.url());
     let (drive, log) = walk(&scene);
     assert!(
         matches!(drive, run_stages::Drive::Done { .. }),
@@ -351,7 +303,7 @@ fn f1_8_s1_offsets_tsv_is_written_before_any_block() {
         offset_line < first_block,
         "offsets first, blocks after: {log:?}"
     );
-    fake.waited(1);
+    fake.wait_for(1);
 }
 
 // ---- S2 ---------------------------------------------------------------------
@@ -359,8 +311,8 @@ fn f1_8_s1_offsets_tsv_is_written_before_any_block() {
 /// S2: a block is `P.machine.fixBlockLines` lines and the message says so, with the grounding around it.
 #[test]
 fn f1_8_s2_a_block_is_25_lines_and_the_message_names_its_context() {
-    let fake = Fake::respelling();
-    let scene = Scene::new(30, &fake.url);
+    let fake = common::respelling_llm();
+    let scene = Scene::new(30, &fake.url());
     let (_drive, log) = walk(&scene);
     // Thirty lines at twenty-five a block is two blocks per source. The second source's two blocks are the
     // identical questions -- same times, same words -- so §S3's cache answers both and only two FIX asks go
@@ -368,8 +320,8 @@ fn f1_8_s2_a_block_is_25_lines_and_the_message_names_its_context() {
     // A Prepare press now dials other jobs too (§F1.9's pooled retake runs ask the same server), so the
     // count is taken over the fix job's own asks only — recognisable by the wording only §3.3's message
     // carries — rather than over everything that reached the socket.
-    let fix_asks: Vec<ChatAsk> = fake
-        .waited(6)
+    let fix_asks: Vec<common::Seen> = fake
+        .wait_for(6)
         .into_iter()
         .filter(|ask| ask.body.contains("Transcript lines to clean"))
         .collect();
@@ -418,10 +370,10 @@ fn f1_8_s2_a_block_is_25_lines_and_the_message_names_its_context() {
 /// S3: a valid answer lands — the fixed file holds the respelling while every time and speaker stands.
 #[test]
 fn f1_8_s3_a_fix_lands_on_disk() {
-    let fake = Fake::respelling();
-    let scene = Scene::new(4, &fake.url);
+    let fake = common::respelling_llm();
+    let scene = Scene::new(4, &fake.url());
     let (_drive, log) = walk(&scene);
-    fake.waited(2);
+    fake.wait_for(2);
     let fixed = scene.fixed(DECK);
     assert_eq!(
         fixed.len(),
@@ -481,11 +433,11 @@ fn f1_8_s3_a_refused_block_keeps_the_original_lines() {
 /// microphone gets `commentary.fixed.tsv` and no subtitles, since there is nothing to caption over it.
 #[test]
 fn f1_8_s4_a_video_gets_subtitles_and_a_commentator_gets_none() {
-    let fake = Fake::respelling();
-    let mut scene = Scene::new(4, &fake.url);
+    let fake = common::respelling_llm();
+    let mut scene = Scene::new(4, &fake.url());
     scene.make_narrator();
     let (drive, log) = walk(&scene);
-    fake.waited(2);
+    fake.wait_for(2);
     assert!(
         matches!(drive, run_stages::Drive::Done { .. }),
         "the stage walked: {drive:?} / {log:?}"
@@ -524,10 +476,10 @@ fn f1_8_s4_a_video_gets_subtitles_and_a_commentator_gets_none() {
 /// sorted by start — and the log counts what it merged.
 #[test]
 fn f1_8_s5_session_tsv_merges_both_sources_and_the_log_counts_them() {
-    let fake = Fake::respelling();
-    let scene = Scene::new(4, &fake.url);
+    let fake = common::respelling_llm();
+    let scene = Scene::new(4, &fake.url());
     let (_drive, log) = walk(&scene);
-    fake.waited(2);
+    fake.wait_for(2);
     let rows = scene.session_rows();
     // Four + four lines + two events.
     assert_eq!(rows.len(), 10, "both transcripts and the events: {rows:?}");
@@ -565,8 +517,8 @@ fn f1_8_s5_session_tsv_merges_both_sources_and_the_log_counts_them() {
 /// S6 with the policy saying none: nothing is asked of any marking pass and nothing is folded away.
 #[test]
 fn f1_8_s6_marking_none_leaves_the_timeline_unmarked() {
-    let fake = Fake::respelling();
-    let scene = Scene::new(4, &fake.url);
+    let fake = common::respelling_llm();
+    let scene = Scene::new(4, &fake.url());
     // A mark sitting there unclaimed, written in by hand: `none` means the fold asks for nothing, so it
     // stays unfolded. Planting it is honest here — the case is about the FOLD ignoring a file, and no
     // pass is dialled to have to agree with it.
@@ -579,7 +531,7 @@ fn f1_8_s6_marking_none_leaves_the_timeline_unmarked() {
         whole: String::new(),
     }]);
     let (_drive, log) = walk_marked(&scene, MarkingPass::None);
-    fake.waited(2);
+    fake.wait_for(2);
     assert!(
         scene.tree.session_tsv().exists(),
         "the timeline still stands: {log:?}"
@@ -608,8 +560,8 @@ fn f1_8_s6_marking_none_leaves_the_timeline_unmarked() {
 /// to fail here without taking the LLM's address away from the fix rows that share the stage.
 #[test]
 fn f1_8_s6_a_marking_pass_trouble_never_costs_the_timeline() {
-    let fake = Fake::respelling();
-    let scene = Scene::new(3, &fake.url);
+    let fake = common::respelling_llm();
+    let scene = Scene::new(3, &fake.url());
     let (_drive, log) = walk_marked(&scene, MarkingPass::Retakes);
     // The fixes are not lost to a pass that marked nothing, and the pass said so out loud (§S1's own
     // "nothing to mark" sentence).
@@ -634,10 +586,10 @@ fn f1_8_s6_a_marking_pass_trouble_never_costs_the_timeline() {
 /// way `labelled` stamps, and the narrator's lane named as the narrator.
 #[test]
 fn f1_8_s7_session_txt_is_the_text_the_cut_reads() {
-    let fake = Fake::respelling();
-    let scene = Scene::new(4, &fake.url);
+    let fake = common::respelling_llm();
+    let scene = Scene::new(4, &fake.url());
     let (_drive, log) = walk(&scene);
-    fake.waited(2);
+    fake.wait_for(2);
     let text = scene.session_txt();
     let rows = scene.session_rows();
     assert!(
@@ -672,10 +624,10 @@ fn f1_8_s7_session_txt_is_the_text_the_cut_reads() {
 /// `tests/suite/retakes_flow.rs`, not here.
 #[test]
 fn f1_8_s7_a_marked_stretch_folds_into_one_line() {
-    let fake = Fake::respelling();
-    let scene = Scene::new(4, &fake.url);
+    let fake = common::respelling_llm();
+    let scene = Scene::new(4, &fake.url());
     let (_drive, log) = walk(&scene);
-    fake.waited(2);
+    fake.wait_for(2);
     let rows = scene.session_rows();
     let marks = naivepost::fix_session::marks_to_fix(&[Retake {
         s: 0.5,
@@ -729,46 +681,9 @@ fn f1_8_a_silent_recording_owes_the_fixer_nothing() {
 
 // ---- §09 §2 S8: a server that gives the fixer no answer ---------------------------------------
 
-/// A fake LLM that answers every request 503, counting the chat asks: a server up enough to refuse, not to answer.
-fn refusing_server() -> (String, std::sync::Arc<AtomicUsize>) {
-    use std::io::{BufRead, BufReader, Read, Write};
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("an address").port();
-    let asks = std::sync::Arc::new(AtomicUsize::new(0));
-    let counted = asks.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let counted = counted.clone();
-            std::thread::spawn(move || {
-                let mut reader = BufReader::new(stream.try_clone().expect("a second handle"));
-                let mut length = 0usize;
-                let mut chat = false;
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                        return;
-                    }
-                    chat = chat || line.starts_with("POST") && line.contains("chat/completions");
-                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = value.trim().parse().unwrap_or(0);
-                    }
-                    if line == "\r\n" {
-                        break;
-                    }
-                }
-                let mut body = vec![0u8; length];
-                let _ = reader.read_exact(&mut body);
-                if chat {
-                    counted.fetch_add(1, Ordering::SeqCst);
-                }
-                let _ = stream.write_all(
-                    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                );
-            });
-        }
-    });
-    (format!("http://127.0.0.1:{port}"), asks)
+/// A fake LLM that answers every request 503: a server up enough to refuse, not to answer.
+fn refusing_server() -> common::Fake {
+    common::Fake::start(vec![common::Reply::status(503, "")])
 }
 
 /// §09 §2 S8 on the per-recording rows: a block no answer reached keeps its heard text and ends the recording's
@@ -777,11 +692,16 @@ fn refusing_server() -> (String, std::sync::Arc<AtomicUsize>) {
 /// tries × 2 blocks × 2 recordings, each with its retry), and the log said the fixer's answer "was refused".
 #[test]
 fn f1_8_s3_a_server_with_no_answer_is_asked_once_a_recording_and_nothing_is_filed() {
-    let (url, asks) = refusing_server();
-    let scene = Scene::new(30, &url);
+    let llm = refusing_server();
+    let scene = Scene::new(30, &llm.url());
     let (_, log) = walk(&scene);
     // One ask a recording, each with §3's one retry for a 5xx: four requests, where the first rewrite made sixteen.
-    assert_eq!(asks.load(Ordering::SeqCst), 4, "{log:#?}");
+    let asks = llm
+        .seen()
+        .iter()
+        .filter(|seen| seen.method == "POST" && seen.path.contains("chat/completions"))
+        .count();
+    assert_eq!(asks, 4, "{log:#?}");
     let said: Vec<&String> = log
         .iter()
         .filter(|line| line.contains("the fix got no answer"))

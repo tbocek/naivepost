@@ -9,8 +9,6 @@
 //! One scenario per test function, each with its own fake port and its own settings folder handed to the door
 //! explicitly (`tree`/`paths`), so no thread touches the process env.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -56,92 +54,16 @@ fn plain_answer() -> String {
 
 // ---- the refusing fake ---------------------------------------------------------------------------
 
-/// A loopback chat server that answers 400 to any request whose body carries a `tools` key and 200 otherwise,
-/// recording every body it saw. Replies are framed `Connection: close` and the socket is shut: ureq reads to EOF.
-struct RefusingLlm {
-    url: String,
-    seen: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
-}
-
-impl RefusingLlm {
-    fn start(answer: String) -> RefusingLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let recorder = seen.clone();
-        let held = answer.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let recorder = recorder.clone();
-                let held = held.clone();
-                std::thread::spawn(move || {
-                    if let Some(body) = serve(stream, &held) {
-                        if let Ok(mut row) = recorder.lock() {
-                            row.push(body);
-                        }
-                    }
-                });
-            }
-        });
-        RefusingLlm {
-            url: format!("http://127.0.0.1:{port}"),
-            seen,
+/// A loopback chat server that answers 400 to any request whose body carries a `tools` key and `answer`
+/// otherwise.
+fn refusing_llm(answer: String) -> crate::common::Fake {
+    crate::common::Fake::answering(move |seen| {
+        if offers_tools(&seen.body) {
+            crate::common::Reply::status(400, refusal_body())
+        } else {
+            answer.as_str().into()
         }
-    }
-
-    /// Every body recorded, waiting for at least `count` to arrive.
-    fn waited(&self, count: usize) -> Vec<String> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let seen = self.seen.lock().expect("the record lock").clone();
-            if seen.len() >= count || std::time::Instant::now() > deadline {
-                return seen;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-}
-
-fn serve(mut stream: TcpStream, answer: &str) -> Option<String> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).ok()? == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let text = String::from_utf8_lossy(&body).to_string();
-    let refuses = offers_tools(&text);
-    let (status, reason, payload) = if refuses {
-        (400u16, "Bad Request", refusal_body())
-    } else {
-        (200u16, "OK", answer.to_string())
-    };
-    let framed = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-        payload.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(text)
+    })
 }
 
 fn refusal_body() -> String {
@@ -309,14 +231,14 @@ const STEP: &str = "retake";
 /// and the step gets its answer: the job survives a server that cannot take tools.
 #[test]
 fn f6_1_s5_a_step_asks_again_without_the_tools_field() {
-    let llm = RefusingLlm::start(plain_answer());
-    let scene = Scene::new("resend", &llm.url);
+    let llm = refusing_llm(plain_answer());
+    let scene = Scene::new("resend", &llm.url());
     naivepost::ui::window::clear_logs_for_test();
     scene
         .ask()
         .expect("a refused tools field does not lose the answer");
 
-    let asked = llm.waited(2);
+    let asked: Vec<String> = llm.wait_for(2).into_iter().map(|seen| seen.body).collect();
     assert_eq!(
         asked.len(),
         2,
@@ -349,8 +271,8 @@ fn f6_1_s5_a_step_asks_again_without_the_tools_field() {
 /// This is what the prototype could not do, and what §5 says the rewrite SHOULD.
 #[test]
 fn f6_1_s5_a_step_that_already_heard_the_refusal_is_asked_silently() {
-    let llm = RefusingLlm::start(plain_answer());
-    let scene = Scene::new("silent", &llm.url);
+    let llm = refusing_llm(plain_answer());
+    let scene = Scene::new("silent", &llm.url());
     naivepost::ui::window::clear_logs_for_test();
     scene.ask().expect("the first call survived the refusal");
     let after_first = refusals().len();
@@ -362,7 +284,7 @@ fn f6_1_s5_a_step_that_already_heard_the_refusal_is_asked_silently() {
         after_first,
         "the remembered refusal is silent from then on"
     );
-    let asked = llm.waited(3);
+    let asked: Vec<String> = llm.wait_for(3).into_iter().map(|seen| seen.body).collect();
     assert_eq!(asked.len(), 3, "the second call costs one request, not two");
     assert!(
         !offers_tools(&asked[2]),
@@ -385,11 +307,11 @@ fn f6_1_s5_a_dead_server_is_not_a_refusal() {
     );
 
     // The same scene's endpoint comes alive: the next call offers the field again, because nothing was remembered.
-    let llm = RefusingLlm::start(plain_answer());
-    let back = Scene::at(scene.root.clone(), &llm.url);
+    let llm = refusing_llm(plain_answer());
+    let back = Scene::at(scene.root.clone(), &llm.url());
     back.ask()
         .expect("with a server answering, the step answers");
-    let asked = llm.waited(2);
+    let asked: Vec<String> = llm.wait_for(2).into_iter().map(|seen| seen.body).collect();
     assert!(
         offers_tools(&asked[0]),
         "the field is offered again to a server that never refused it"
@@ -401,12 +323,12 @@ fn f6_1_s5_a_dead_server_is_not_a_refusal() {
 /// a server that refuses the `tools` field fixes its block in ONE request and nothing is refused or said.
 #[test]
 fn f6_1_s5_the_fix_step_offers_no_tools_to_refuse() {
-    let llm = RefusingLlm::start(rows_answer());
-    let scene = Scene::new("fix", &llm.url);
+    let llm = refusing_llm(rows_answer());
+    let scene = Scene::new("fix", &llm.url());
     naivepost::ui::window::clear_logs_for_test();
     let blocks = scene.fix(&mut |_: &str| {}).expect("the fix ran");
     assert_eq!(blocks, 1, "one block");
-    let asked = llm.waited(1);
+    let asked: Vec<String> = llm.wait_for(1).into_iter().map(|seen| seen.body).collect();
     assert_eq!(asked.len(), 1, "one request for one block");
     assert!(!offers_tools(&asked[0]), "with no `tools` field in it");
     assert!(
@@ -449,8 +371,8 @@ fn f6_1_s5_translate_asks_again_without_the_tools_field() {
     let answer =
         serde_json::json!({ "choices": [ { "message": { "content": "1\tHallo Welt\n2\tZweite Zeile" } } ] })
             .to_string();
-    let llm = RefusingLlm::start(answer);
-    let scene = Scene::new("translate", &llm.url);
+    let llm = refusing_llm(answer);
+    let scene = Scene::new("translate", &llm.url());
     let got = naivepost::produce_translate_ask::ask_at(
         &scene.tree(),
         &scene.conf(),
@@ -461,7 +383,7 @@ fn f6_1_s5_translate_asks_again_without_the_tools_field() {
     .expect("a server without tools still translates the batch");
     assert_eq!(got.get(&1).map(String::as_str), Some("Hallo Welt"));
     assert_eq!(got.get(&2).map(String::as_str), Some("Zweite Zeile"));
-    let asked = llm.waited(2);
+    let asked: Vec<String> = llm.wait_for(2).into_iter().map(|seen| seen.body).collect();
     assert!(
         offers_tools(&asked[0]),
         "the first ask offered translate_line and finish"

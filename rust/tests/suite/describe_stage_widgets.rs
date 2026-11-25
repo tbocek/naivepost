@@ -15,7 +15,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::common;
 use adw::prelude::*;
-use common::fake_audio_server;
 use common::footage;
 use naivepost::clock::frame_name;
 use naivepost::layout::Tree;
@@ -33,21 +32,6 @@ fn pin_session(tag: &str) -> (PathBuf, Tree) {
     std::env::set_current_dir(&root).expect("cwd pinned to the session root");
     let tree = Tree::new(&dir).expect("a .naivepost folder is a project");
     (root, tree)
-}
-
-/// Point the settings this process reads at that server. One conf for the whole binary: every check
-/// here presses ▶, so they all need the same answer, and `XDG_CONFIG_HOME` belongs to the process.
-fn serve_audio_for_the_presses(url: &str) {
-    let config = std::env::temp_dir().join(format!("np-f17w-cfg-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&config);
-    let paths = naivepost::settings::Paths {
-        config_dir: config.join("naivepost"),
-        data_dir: config.join("data"),
-    };
-    let mut conf = naivepost::settings::Conf::default();
-    conf.audio_server = url.to_string();
-    naivepost::settings::save(&paths, &conf).expect("the conf points at the fake server");
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", &config) };
 }
 
 /// Write F1.6's extraction output for one lane: frames named on the 250 ms grid, plus `scenes.tsv`.
@@ -79,7 +63,7 @@ fn f1_7_wire_pressing_play_reaches_the_describe_stage() {
     app.connect_activate(|app| {
         // §S5 runs before any stage, so ▶ needs an audio.cpp to ask; without one the press is refused
         // and no stage speaks at all.
-        serve_audio_for_the_presses(&fake_audio_server());
+        crate::common::serve_fake_audio();
         check_plan_lands_through_the_button(app);
         RAN_PLAN.store(true, Ordering::SeqCst);
         check_every_frame_refusal_lands_through_the_button(app);

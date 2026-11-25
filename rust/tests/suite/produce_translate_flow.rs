@@ -607,15 +607,6 @@ fn dead_server_url() -> String {
     "http://127.0.0.1:1".to_string()
 }
 
-/// Rewrite the settings' LLM address — the seam the real leg reads per batch.
-fn point_at(url: &str) {
-    let paths =
-        naivepost::settings::from_environment().expect("settings folder from the pinned env");
-    let mut conf = naivepost::settings::read(&paths).expect("settings read back");
-    conf.server = url.to_string();
-    naivepost::settings::save(&paths, &conf).expect("new address written");
-}
-
 fn check_press_writes_the_translated_sidecar(root: &Path) {
     let tree = session(root);
     // The page reads `cut/cut.json` as its second answer for "what is the cut".
@@ -633,7 +624,7 @@ fn check_press_writes_the_translated_sidecar(root: &Path) {
     // batch and dials whatever the file names, so pointing it at an unused port is what the program does
     // when the translation server is simply not there. S3's own rule answers that way — every line ships
     // as the ORIGINAL with the merge's warning, and the render carries on rather than failing over a model.
-    point_at(&dead_server_url());
+    crate::common::point_llm_at(&dead_server_url());
     trans::set_spawn_for_test(scripted_spawn());
 
     let window = produce_window(&app_in_round());

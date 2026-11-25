@@ -12,56 +12,15 @@
 //! Declared once in `suite/mod.rs` and `use`d by each test file; `just test` runs every file in a process of its own,
 //! so the one-fixture guard holds one scenario per process.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
+use crate::common::Fake;
 use naivepost::layout::Tree;
 use naivepost::narration::Entry;
 use naivepost::settings::{self, Conf, Paths};
 
-/// What one request looked like from the server's side.
-pub struct Seen {
-    pub method: String,
-    pub path: String,
-    /// Every header, lower-cased key mapped to its value — so `x-audiocpp-filename` is checkable
-    /// without caring how the client spelled it.
-    pub headers: Vec<(String, String)>,
-    pub body: Vec<u8>,
-}
-
-impl Seen {
-    pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.as_str())
-    }
-
-    pub fn body_text(&self) -> String {
-        String::from_utf8_lossy(&self.body).to_string()
-    }
-}
-
-/// One answer the fake gives: status plus the bytes to send back.
-#[derive(Clone)]
-pub struct Reply {
-    pub status: u16,
-    pub body: Vec<u8>,
-}
-
-impl Reply {
-    pub fn json(status: u16, body: &str) -> Reply {
-        Reply {
-            status,
-            body: body.as_bytes().to_vec(),
-        }
-    }
-}
+pub use crate::common::{Reply, Seen};
 
 /// Per-path answers, in order per path: the first ask for a path spends its entry, later asks reuse
 /// the last one (which is what a retry or a second line wants to see).
@@ -77,19 +36,12 @@ impl Script {
     /// A healthy server serving one model that can clone a voice.
     pub fn healthy() -> Script {
         Script {
-            health: vec![Reply::json(200, r#"{"status":"ok"}"#)],
-            models: vec![Reply::json(
-                200,
+            health: vec![Reply::ok(r#"{"status":"ok"}"#)],
+            models: vec![Reply::ok(
                 r#"{"data":[{"id":"index-tts2","family":"index_tts2","task":"clon"}]}"#,
             )],
-            upload: vec![Reply::json(
-                200,
-                r#"{"path":"/tmp/uploaded/voice_ref.wav"}"#,
-            )],
-            speech: vec![Reply {
-                status: 200,
-                body: wav_bytes(2400),
-            }],
+            upload: vec![Reply::ok(r#"{"path":"/tmp/uploaded/voice_ref.wav"}"#)],
+            speech: vec![Reply::ok(wav_bytes(2400))],
         }
     }
 
@@ -104,144 +56,22 @@ impl Script {
     }
 }
 
-/// The fake audio.cpp: four endpoints, every request reported over a channel.
-pub struct FakeAudio {
-    port: u16,
-    received: mpsc::Receiver<Seen>,
-}
-
-impl FakeAudio {
-    pub fn start(script: Script) -> FakeAudio {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = mpsc::channel();
-        let script = Arc::new(Mutex::new(script));
-        let counters = Arc::new([
-            AtomicUsize::new(0),
-            AtomicUsize::new(0),
-            AtomicUsize::new(0),
-            AtomicUsize::new(0),
-        ]);
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let sender = sender.clone();
-                let script = script.clone();
-                let counters = counters.clone();
-                std::thread::spawn(move || serve(stream, &script, &counters, &sender));
-            }
-        });
-        FakeAudio { port, received }
-    }
-
-    pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    /// Take every request that has arrived by now, waiting briefly for stragglers.
-    pub fn drain(&self) -> Vec<Seen> {
-        let mut got = Vec::new();
-        loop {
-            match self.received.recv_timeout(Duration::from_millis(900)) {
-                Ok(seen) => got.push(seen),
-                Err(_) => return got,
-            }
-        }
-    }
-
-    /// How many requests hit one endpoint.
-    pub fn hits(&self, path: &str) -> usize {
-        self.drain()
-            .into_iter()
-            .filter(|seen| seen.path == path)
-            .count()
-    }
-}
-
-fn take_at(list: &[Reply], index: &AtomicUsize) -> Reply {
-    if list.is_empty() {
-        return Reply::json(500, "nothing scripted for this endpoint");
-    }
-    let step = index.fetch_add(1, Ordering::SeqCst);
-    list[step.min(list.len() - 1)].clone()
-}
-
-/// Records the request before it answers: a record sent after the reply let the program's next call,
-/// which follows the answer at once, report first.
-fn serve(
-    mut stream: TcpStream,
-    script: &Arc<Mutex<Script>>,
-    counters: &Arc<[AtomicUsize; 4]>,
-    received: &mpsc::Sender<Seen>,
-) -> Option<()> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let mut length = 0usize;
-    let mut headers: Vec<(String, String)> = Vec::new();
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.is_empty() {
-            break;
-        }
-        if let Some((name, value)) = trimmed.split_once(':') {
-            headers.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
-            if name.eq_ignore_ascii_case("content-length") {
-                length = value.trim().parse().unwrap_or(0);
-            }
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 {
-        reader.read_exact(&mut payload).ok()?;
-    }
-    let parts: Vec<&str> = request_line.split_whitespace().collect();
-    let path = parts.get(1).copied().unwrap_or_default().to_string();
-    let seen = Seen {
-        method: parts.first().copied().unwrap_or_default().to_string(),
-        path: path.clone(),
-        headers,
-        body: payload,
-    };
-    let _ = received.send(seen);
-
-    // Which endpoint, which answer. The script is read under the lock so two lines asking at once
-    // still spend their entries in order.
-    let reply = {
-        let guard = script.lock().ok()?;
-        match path.as_str() {
-            "/health" => take_at(&guard.health, &counters[0]),
-            "/v1/models" => take_at(&guard.models, &counters[1]),
-            "/v1/ui/upload" => take_at(&guard.upload, &counters[2]),
-            "/v1/audio/speech" => take_at(&guard.speech, &counters[3]),
-            _ => Reply::json(404, "no such endpoint on this fake"),
-        }
-    };
-    let framed = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        reply.status,
-        reason(reply.status),
-        reply.body.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.write_all(&reply.body);
-    let _ = stream.flush();
-    Some(())
-}
-
-fn reason(status: u16) -> &'static str {
-    match status {
-        200 => "OK",
-        400 => "Bad Request",
-        403 => "Forbidden",
-        500 => "Internal Server Error",
-        503 => "Service Unavailable",
-        _ => "Status",
-    }
+/// The fake audio.cpp: four endpoints answered from `script`, every request recorded.
+pub fn fake_audio(script: Script) -> Fake {
+    let asked: [AtomicUsize; 4] = Default::default();
+    Fake::answering(move |seen| {
+        let (list, index) = match seen.path.as_str() {
+            "/health" => (&script.health, &asked[0]),
+            "/v1/models" => (&script.models, &asked[1]),
+            "/v1/ui/upload" => (&script.upload, &asked[2]),
+            "/v1/audio/speech" => (&script.speech, &asked[3]),
+            _ => return Reply::status(404, "no such endpoint on this fake"),
+        };
+        let step = index.fetch_add(1, Ordering::SeqCst);
+        list.get(step.min(list.len().saturating_sub(1)))
+            .cloned()
+            .unwrap_or_else(|| Reply::status(500, "nothing scripted for this endpoint"))
+    })
 }
 
 // --- the session this scenario runs in --------------------------------------------------------

@@ -14,7 +14,7 @@ use harness::*;
 fn f4_4_s6_an_unknown_name_goes_to_the_judge_rather_than_an_error() {
     let fixture = fixture("s6");
     write_reference(&fixture, b"RIFF fake reference");
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     point_at(&audio.url());
 
     // `wistful` names no base, no kin and no blend; `smug` neither. Neither is refused.
@@ -31,20 +31,19 @@ fn f4_4_s6_an_unknown_name_goes_to_the_judge_rather_than_an_error() {
         landed.display()
     );
 
-    // Wait on the CONDITION -- the speech POST having reached the fake -- not on `drain`'s 900 ms socket gap,
-    // which can close before the request is handed over on a busy machine. Arrivals accumulate, because `drain`
+    // Wait on the CONDITION -- the speech POST having reached the fake -- not on `rest`'s 900 ms socket gap,
+    // which can close before the request is handed over on a busy machine. Arrivals accumulate, because `rest`
     // empties what it returns.
     let mut seen: Vec<Seen> = Vec::new();
     wait_until("the speech POST reaching the fake server", || {
-        seen.extend(audio.drain());
+        seen.extend(audio.rest());
         seen.iter().any(|seen| seen.path == "/v1/audio/speech")
     });
     let speech = seen
         .iter()
         .find(|seen| seen.path == "/v1/audio/speech")
         .expect("the speech call reached the server");
-    let body: serde_json::Value =
-        serde_json::from_str(&speech.body_text()).expect("a JSON body went out");
+    let body: serde_json::Value = serde_json::from_str(&speech.body).expect("a JSON body went out");
     let options = body["options"].as_object().expect("options is an object");
 
     // The judge route, not the vector route.

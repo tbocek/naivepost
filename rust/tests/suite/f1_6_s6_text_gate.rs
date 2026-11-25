@@ -4,8 +4,7 @@
 //! scripted screen. Live half: the real judge through Settings' address against a fake server that answers by
 //! comparing the two pictures it is shown, so nothing hands the program a canned verdict.
 
-use std::net::TcpListener;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use naivepost::clock::frame_name;
 use naivepost::layout::Tree;
@@ -159,55 +158,35 @@ fn f1_6_s6_a_judge_that_never_answers_leaves_the_pixel_pass() {
 
 /// A fake LLM: each chat ask carries two pictures; it calls `judge_text` with whether their bytes differ, and
 /// keeps the model each ask named, in order.
-fn fake_judge() -> (String, Arc<Mutex<Vec<String>>>) {
-    use std::io::{BufRead, BufReader, Read, Write};
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-    let asks = Arc::new(Mutex::new(Vec::<String>::new()));
-    let counted = asks.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut line = String::new();
-            let _ = reader.read_line(&mut line);
-            let mut length = 0usize;
-            loop {
-                let mut header = String::new();
-                if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
-                    break;
-                }
-                if header.to_ascii_lowercase().starts_with("content-length:") {
-                    length = header[15..].trim().parse().unwrap_or(0);
-                }
-            }
-            let mut body = vec![0u8; length];
-            let _ = reader.read_exact(&mut body);
-            let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
-            let images: Vec<String> = body["messages"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .flat_map(|m| m["content"].as_array().cloned().unwrap_or_default())
-                .filter_map(|part| part["image_url"]["url"].as_str().map(str::to_string))
-                .collect();
-            let changed = images.len() == 2 && images[0] != images[1];
-            counted
-                .lock()
-                .unwrap()
-                .push(body["model"].as_str().unwrap_or_default().to_string());
-            let args = format!("{{\\\"changed\\\":{changed},\\\"what\\\":\\\"compared\\\"}}");
-            let answer = format!(
-                "{{\"choices\":[{{\"message\":{{\"content\":\"\",\"tool_calls\":[{{\"function\":{{\"name\":\"judge_text\",\"arguments\":\"{args}\"}}}}]}}}}]}}"
-            );
-            let mut stream = stream;
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
-                answer.len()
-            );
-        }
+fn fake_judge() -> (String, common::Fake) {
+    let fake = common::Fake::answering(|seen| {
+        let body: serde_json::Value = serde_json::from_str(&seen.body).unwrap_or_default();
+        let images: Vec<String> = body["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|m| m["content"].as_array().cloned().unwrap_or_default())
+            .filter_map(|part| part["image_url"]["url"].as_str().map(str::to_string))
+            .collect();
+        let changed = images.len() == 2 && images[0] != images[1];
+        let args = format!("{{\\\"changed\\\":{changed},\\\"what\\\":\\\"compared\\\"}}");
+        format!(
+            "{{\"choices\":[{{\"message\":{{\"content\":\"\",\"tool_calls\":[{{\"function\":{{\"name\":\"judge_text\",\"arguments\":\"{args}\"}}}}]}}}}]}}"
+        )
+        .into()
     });
-    (url, asks)
+    (fake.url(), fake)
+}
+
+/// The model each ask to `fake` named, in order.
+fn models(fake: &common::Fake) -> Vec<String> {
+    fake.seen()
+        .iter()
+        .map(|seen| {
+            let body: serde_json::Value = serde_json::from_str(&seen.body).unwrap_or_default();
+            body["model"].as_str().unwrap_or_default().to_string()
+        })
+        .collect()
 }
 
 /// A project with one 60 s lecture: its frames on the 250 ms grid (each picture's bytes its text), the scaled
@@ -336,13 +315,13 @@ fn f1_6_s6_the_live_gate_writes_textscenes_and_describe_reads_them() {
         &mut |_| {},
     )
     .expect("the gate runs without a decision model");
-    let before = asks.lock().unwrap().len();
+    let before = models(&asks).len();
     assert!(before > 0, "the main model was asked");
     assert_eq!(before, main.calls, "every judge went over the wire");
     assert!(
-        asks.lock().unwrap().iter().all(|model| model == "qwen"),
+        models(&asks).iter().all(|model| model == "qwen"),
         "no decision model, so the main model judged: {:?}",
-        asks.lock().unwrap()
+        models(&asks)
     );
     said.clear();
 
@@ -373,7 +352,7 @@ fn f1_6_s6_the_live_gate_writes_textscenes_and_describe_reads_them() {
             .any(|l| l.contains("text gate:") && l.contains("1 dropped")),
         "said: {said:?}"
     );
-    let asked = asks.lock().unwrap().len();
+    let asked = models(&asks).len();
     assert_eq!(
         asked - before,
         gate.calls,
@@ -386,9 +365,7 @@ fn f1_6_s6_the_live_gate_writes_textscenes_and_describe_reads_them() {
     );
     assert_eq!(last.pass, 2, "it ended in the probing pass: {last:?}");
     assert!(
-        asks.lock().unwrap()[before..]
-            .iter()
-            .all(|model| model == "clef"),
+        models(&asks)[before..].iter().all(|model| model == "clef"),
         "every judge went to the decision model"
     );
 
@@ -408,7 +385,7 @@ fn f1_6_s6_the_live_gate_writes_textscenes_and_describe_reads_them() {
     text_gate::gate_source(&tree, &paths, &conf, "lecture", 0, &mut |_| {}, &mut |_| {})
         .expect("the gate ran again");
     assert_eq!(
-        asks.lock().unwrap().len(),
+        models(&asks).len(),
         asked,
         "the rerun was answered from the cache"
     );
@@ -425,48 +402,19 @@ fn f1_6_s6_the_live_gate_writes_textscenes_and_describe_reads_them() {
 /// A fake LLM of `slots` slots, serving each connection on its own thread: `/health` says the slots, a chat ask
 /// answers `judge_text` after a pause, and the most asks it ever held at once is kept.
 fn fake_slots(slots: u32) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
-    use std::io::{BufRead, BufReader, Read, Write};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
     let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let seen = most.clone();
-    std::thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            let (now, most) = (now.clone(), most.clone());
-            std::thread::spawn(move || {
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut first = String::new();
-                let _ = reader.read_line(&mut first);
-                let mut length = 0usize;
-                loop {
-                    let mut header = String::new();
-                    if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
-                        break;
-                    }
-                    if header.to_ascii_lowercase().starts_with("content-length:") {
-                        length = header[15..].trim().parse().unwrap_or(0);
-                    }
-                }
-                let mut body = vec![0u8; length];
-                let _ = reader.read_exact(&mut body);
-                let answer = if first.contains("/health") {
-                    format!("{{\"status\":\"ok\",\"slots\":{slots}}}")
-                } else {
-                    most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
-                    std::thread::sleep(std::time::Duration::from_millis(30));
-                    now.fetch_sub(1, Ordering::SeqCst);
-                    "{\"choices\":[{\"message\":{\"content\":\"ok\",\"tool_calls\":[{\"function\":{\"name\":\"judge_text\",\"arguments\":\"{\\\"changed\\\":false,\\\"what\\\":\\\"same\\\"}\"}}]}}]}".to_string()
-                };
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
-                    answer.len()
-                );
-            });
+    let fake = common::Fake::answering(move |asked| {
+        if asked.path.contains("/health") {
+            return format!("{{\"status\":\"ok\",\"slots\":{slots}}}").into();
         }
+        most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        now.fetch_sub(1, Ordering::SeqCst);
+        "{\"choices\":[{\"message\":{\"content\":\"ok\",\"tool_calls\":[{\"function\":{\"name\":\"judge_text\",\"arguments\":\"{\\\"changed\\\":false,\\\"what\\\":\\\"same\\\"}\"}}]}}]}".into()
     });
-    (url, seen)
+    (fake.url(), seen)
 }
 
 /// The gate over three recordings against a server of `slots` slots: the walk's outcome, the most asks on the wire

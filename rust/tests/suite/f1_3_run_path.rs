@@ -16,8 +16,6 @@
 //! from the SETTINGS BOX (`services::asr_model`, whose id carries the family), not from the `family`
 //! field of the box's `/v1/models` list — so a scene that wants several chunks sets `conf.asr_model`.
 
-use std::io::{BufRead, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -39,15 +37,6 @@ use naivepost::transcribe;
 /// The lane of every scene here: the stem of the recording's name, which is what names the decoded
 /// audio and every sidecar (§F1.3 stores under it).
 const LANE: &str = "lecture";
-
-/// What one request looked like: the request line whole (so a test matches `POST /v1/tasks/run`
-/// rather than two of its halves), the `X-Audiocpp-Filename` an upload carried, and the body.
-#[derive(Debug, Clone)]
-struct Seen {
-    line: String,
-    filename: String,
-    body: String,
-}
 
 /// The ASR id this scene's fake serves, and the ceiling it implies. The shipped default is NOT in the
 /// qwen3 family (`asr::chunk_limit` says 300 s for it), so a scene that wants several chunks names a
@@ -71,7 +60,7 @@ static ENV: Mutex<()> = Mutex::new(());
 struct Scene {
     root: PathBuf,
     tools: PathBuf,
-    seen: Arc<Mutex<Vec<Seen>>>,
+    fake: common::Fake,
     /// What THIS scene's fake answers with, and how many pieces it has handed out. Per scene rather than
     /// process-wide on purpose: the harness runs these tests as threads, so a switch any test could set was
     /// a switch any other test's request could be answered with.
@@ -79,7 +68,7 @@ struct Scene {
 }
 
 /// One scene's answer switches: what its fake does with an ASR or aligner request, armed through the
-/// scene's own `arm_*` methods and read off the port the request arrived on.
+/// scene's own `arm_*` methods and read by that scene's own fake.
 #[derive(Default, Clone, Copy)]
 struct Arms {
     /// Answer the first N ASR requests with the box having no room (`asr::retryable` accepts the words).
@@ -115,11 +104,11 @@ impl Scene {
             config_dir: root.join("cfg/naivepost"),
             data_dir: root.join("data/naivepost"),
         };
-        let (url, port, seen) = fake_audio();
         let fakes = SceneFakes::new();
-        // The fake's thread reads the SAME state this scene writes, through the port-keyed registry: that
-        // is what lets a test arm one scene without any other scene's request being answered with it.
-        register(port, fakes.clone());
+        // The fake's thread reads the SAME state this scene writes: that is what lets a test arm one scene
+        // without any other scene's request being answered with it.
+        let fake = fake_audio(fakes.clone());
+        let url = fake.url();
         let tools = stubs(
             &format!("{}-{}-{}", std::process::id(), duration, silences.len()),
             duration,
@@ -133,7 +122,7 @@ impl Scene {
         Scene {
             root,
             tools,
-            seen,
+            fake,
             fakes,
         }
     }
@@ -282,16 +271,16 @@ impl Scene {
         (drive, log)
     }
 
-    fn mine(&self) -> Vec<Seen> {
-        self.seen.lock().expect("the record lock").clone()
+    fn mine(&self) -> Vec<common::Seen> {
+        self.fake.seen()
     }
 
     /// Every `POST /v1/tasks/run` this fake answered, in the order it answered them — the order is
     /// the point of two of the tests below, so it is kept rather than counted.
-    fn tasks(&self) -> Vec<Seen> {
+    fn tasks(&self) -> Vec<common::Seen> {
         self.mine()
             .into_iter()
-            .filter(|seen| seen.line.contains("/v1/tasks/run"))
+            .filter(|seen| seen.line().contains("/v1/tasks/run"))
             .collect()
     }
 
@@ -429,25 +418,23 @@ fn calls(tools: &Path) -> Vec<String> {
 /// `/v1/models` serves all three roles (an aligner the box does not declare is an aligner never
 /// asked), `/v1/ui/upload` names where it put the bytes, and `/v1/tasks/run` answers whichever
 /// model the envelope asked for. Anything else is a 404, which is how a wrong endpoint shows up.
-fn fake_audio() -> (String, u16, Arc<Mutex<Vec<Seen>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("a local address").port();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let recorder = seen.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            let recorder = recorder.clone();
-            std::thread::spawn(move || {
-                if let Some(row) = serve(stream, port) {
-                    if let Ok(mut held) = recorder.lock() {
-                        held.push(row);
-                    }
-                }
-            });
-        }
-    });
-    (format!("http://127.0.0.1:{port}"), port, seen)
+fn fake_audio(fakes: SceneFakes) -> common::Fake {
+    common::Fake::answering(move |seen| {
+        // audio.cpp reads an upload as a WAV and refuses one whose header does not hold up, in its own words. A
+        // lossy text copy of a WAV fails exactly here (every non-UTF-8 byte becomes three), so a run that sends
+        // anything but the chunk's own bytes stops the way it stopped against the real server.
+        let (code, payload) =
+            if seen.path.contains("/v1/ui/upload") && !well_formed_wav(&seen.bytes) {
+                (
+                    500,
+                    r#"{"error":{"message":"invalid WAV RIFF header","type":"server_error"}}"#
+                        .to_string(),
+                )
+            } else {
+                route(&fakes, &seen.path, &seen.body)
+            };
+        common::Reply::status(code, payload)
+    })
 }
 
 /// One chunk's text and word times, in that chunk's OWN seconds: `asr::shift` moves them by the
@@ -474,67 +461,6 @@ fn words_aligned(chunk: usize) -> String {
     words_chunk(chunk)
 }
 
-fn serve(mut stream: TcpStream, port: u16) -> Option<Seen> {
-    let mut reader = std::io::BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let request_line = line.trim_end().to_string();
-    let mut length = 0usize;
-    let mut filename = String::new();
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).ok()? == 0 || header.trim().is_empty() {
-            break;
-        }
-        let lower = header.to_ascii_lowercase();
-        if lower.starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-        if lower.starts_with("x-audiocpp-filename:") {
-            filename = header.split(':').nth(1).unwrap_or("").trim().to_string();
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let text = String::from_utf8_lossy(&body).into_owned();
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or("/")
-        .to_string();
-    // audio.cpp reads an upload as a WAV and refuses one whose header does not hold up, in its own words. A
-    // lossy text copy of a WAV fails exactly here (every non-UTF-8 byte becomes three), so a run that sends
-    // anything but the chunk's own bytes stops the way it stopped against the real server.
-    let (code, payload) = if path.contains("/v1/ui/upload") && !well_formed_wav(&body) {
-        (
-            500,
-            r#"{"error":{"message":"invalid WAV RIFF header","type":"server_error"}}"#.to_string(),
-        )
-    } else {
-        route(port, &path, &text)
-    };
-    let framed = format!(
-        "HTTP/1.1 {code} Whatever\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-        payload.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(Seen {
-        line: request_line,
-        filename,
-        body: text,
-    })
-}
-
 /// A RIFF/WAVE file whose RIFF size is its own length less the eight bytes before it: what a WAV reader checks
 /// first.
 fn well_formed_wav(bytes: &[u8]) -> bool {
@@ -547,7 +473,7 @@ fn well_formed_wav(bytes: &[u8]) -> bool {
 /// Which reply a request gets. The task kinds are told apart by the model id their envelope names —
 /// the envelope §5 fixes has no task field, so the id is the only thing on the wire that says which
 /// job was asked, and the fake serves exactly one id per job.
-fn route(port: u16, path: &str, body: &str) -> (u16, String) {
+fn route(fakes: &SceneFakes, path: &str, body: &str) -> (u16, String) {
     if path.contains("/v1/models") {
         return (
             200,
@@ -563,17 +489,15 @@ fn route(port: u16, path: &str, body: &str) -> (u16, String) {
     if !path.contains("/v1/tasks/run") {
         return (404, "{\"error\":\"no such thing\"}".to_string());
     }
-    // Every answer below is chosen from THIS scene's arms and counted in THIS scene's pieces. The port a
-    // request arrived on is what identifies the scene -- each one runs its own listener -- so a test that
-    // armed a switch can only ever answer its own requests, which is what makes these tests order-free
-    // under the multi-threaded harness `just test` uses.
-    let fakes = scene_fakes(port).expect("every request arrives at a scene that registered itself");
+    // Every answer below is chosen from THIS scene's arms and counted in THIS scene's pieces: each scene runs
+    // its own fake, so a test that armed a switch can only ever answer its own requests, which is what makes
+    // these tests order-free under the multi-threaded harness `just test` uses.
     let arms = *fakes.arms.lock().expect("the arms lock");
     if body.contains(services::DIAR_MODEL) {
         // The diarizer's answers come from the queue this scene filled, one per ask, in the order the
         // ladder reaches its rungs (`diar_answer_for`).
         let asks = fakes.diar_asks.fetch_add(1, Ordering::SeqCst);
-        return diar_answer_for(&fakes, asks + 1);
+        return diar_answer_for(fakes, asks + 1);
     }
     if body.contains(SCENE_ALIGNER) {
         // The aligner is asked about ONE window, in the same order as the ASR's pieces, and its reply
@@ -622,14 +546,9 @@ fn route(port: u16, path: &str, body: &str) -> (u16, String) {
 /// asked about, which the envelope does not name, so a test supplies the answers in rung order. Each
 /// entry carries the LABEL the test queued it under, so a test reads back its own words rather than
 /// having a payload compared — `DIAR_REPLIES` is those labels, in the order they were sent.
-/// The diarizer's scripted answers and the labels they came back under, one pair of lists PER SCENE,
-/// keyed by the loopback port that scene's fake listens on -- which is how `route` finds the scene a
-/// request belongs to. A scene registers itself here in `Scene::new`.
-static SCENES: Mutex<Vec<(u16, SceneFakes)>> = Mutex::new(Vec::new());
-
 /// One scene's answer state: what its fake answers with, how many pieces it has handed out, and the
-/// diarizer's scripted answers. Shared `Arc` between the test and the fake's thread, registered under the
-/// scene's port so a request can be answered from the state of whoever sent it.
+/// diarizer's scripted answers. Shared `Arc` between the test and the fake's thread, so a request is answered
+/// from the state of whoever sent it.
 #[derive(Clone)]
 struct SceneFakes {
     arms: Arc<std::sync::Mutex<Arms>>,
@@ -668,21 +587,6 @@ impl SceneFakes {
             .expect("the reply log lock")
             .clear();
     }
-}
-
-/// Publish a scene's fakes under its port for the duration of the process; scenes are few and short-lived,
-/// and a stale entry can only ever answer a request to a port nothing is listening on any more.
-fn register(port: u16, fakes: SceneFakes) {
-    SCENES.lock().expect("the scene lock").push((port, fakes));
-}
-
-fn scene_fakes(port: u16) -> Option<SceneFakes> {
-    SCENES
-        .lock()
-        .expect("the scene lock")
-        .iter()
-        .find(|(each, _)| *each == port)
-        .map(|(_, fakes)| fakes.clone())
 }
 
 /// Script the diarizer's NEXT answer, labelled with the word the test used. Queue it through
@@ -894,9 +798,9 @@ fn f1_3_s1_the_walk_decodes_then_passes_the_recording_through_the_servers() {
     // upload handed back (§1), so an upload precedes every ask — and it carried the chunk's own name in
     // `X-Audiocpp-Filename`, which is how §1 says a file is named to the server.
     let mine = scene.mine();
-    let uploads: Vec<&Seen> = mine
+    let uploads: Vec<&common::Seen> = mine
         .iter()
-        .filter(|seen| seen.line.contains("/v1/ui/upload"))
+        .filter(|seen| seen.line().contains("/v1/ui/upload"))
         .collect();
     let tasks = scene.tasks();
     assert_eq!(
@@ -905,11 +809,14 @@ fn f1_3_s1_the_walk_decodes_then_passes_the_recording_through_the_servers() {
         "every ask had its own upload ahead of it"
     );
     assert!(
-        uploads.iter().any(|seen| seen.filename.starts_with('c')),
+        uploads.iter().any(|seen| {
+            seen.header("x-audiocpp-filename")
+                .is_some_and(|name| name.starts_with('c'))
+        }),
         "the upload named the chunk it carried: {:?}",
         uploads
             .iter()
-            .map(|seen| seen.filename.clone())
+            .map(|seen| seen.header("x-audiocpp-filename"))
             .collect::<Vec<_>>()
     );
     // The ASR id on the wire is the one the SETTINGS BOX names (services::asr_model reads

@@ -11,11 +11,8 @@
 //! (the fake binds 0 and hands its port to the settings), and nothing waits on a guessed time — the press is
 //! synchronous, and what arrives later is awaited with `common::wait_until`.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -38,90 +35,6 @@ const THREE_ANSWERS: &str =
 nor anything else\nThe model also wrote this paragraph about the video.";
 
 // ---- the fake LLM, and the settings seam -------------------------------------------------------------
-
-/// A loopback chat server that records every request body it was sent and answers each with `reply`.
-/// Replies are framed with `Connection: close` and the socket is shut down: the client reads to EOF, so a
-/// kept-open connection would stall the round until its timeout.
-struct FakeLlm {
-    address: String,
-    seen: Arc<Mutex<Vec<String>>>,
-}
-
-impl FakeLlm {
-    fn start(reply: &'static str) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port for the fake LLM");
-        let address = format!(
-            "http://127.0.0.1:{}",
-            listener.local_addr().expect("an address").port()
-        );
-        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-        let sink = Arc::clone(&seen);
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                if let Some(body) = serve_one(stream, reply) {
-                    sink.lock().expect("the seen list").push(body);
-                }
-            }
-        });
-        FakeLlm { address, seen }
-    }
-
-    /// The address the settings are pointed at.
-    fn url(&self) -> &str {
-        &self.address
-    }
-
-    /// How many requests have landed so far — the condition the check waits on rather than a sleep.
-    fn arrivals(&self) -> usize {
-        self.seen.lock().expect("the seen list").len()
-    }
-
-    /// The bodies received, oldest first.
-    fn bodies(&self) -> Vec<String> {
-        self.seen.lock().expect("the seen list").clone()
-    }
-}
-
-/// Answer one `/v1/chat/completions` request and hand back the payload it carried.
-fn serve_one(mut stream: std::net::TcpStream, reply: &str) -> Option<String> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader
-            .read_line(&mut line)
-            .ok()
-            .filter(|n| *n > 0)
-            .is_none()
-        {
-            break;
-        }
-        if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-            length = rest.trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 && reader.read_exact(&mut payload).is_err() {
-        return None;
-    }
-    let body = serde_json::json!({
-        "choices": [{ "message": { "content": reply }, "finish_reason": "stop" }]
-    })
-    .to_string();
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    String::from_utf8(payload).ok()
-}
 
 /// A port nothing listens on: handed out by binding and dropping, so it is a real refused address rather
 /// than a made-up number that might be taken by something else on a busy machine.
@@ -248,8 +161,8 @@ fn run_the_round() {
 /// **8**: ↻ suggest dials the model the settings name, over HTTP, with the brief and the model's name in
 /// the body that arrives — and the three answers land where the next opening of the project reads them.
 fn check_suggest_asks_the_model_over_http(app: &adw::Application) {
-    let fake = FakeLlm::start(THREE_ANSWERS);
-    let tree = scenario("suggest-http", fake.url());
+    let fake = common::Fake::chat(THREE_ANSWERS);
+    let tree = scenario("suggest-http", &fake.url());
     // A plain picture already on disk: a re-word PRINTS its words onto the picture that exists and refuses
     // when there is nothing to print onto, so the press needs the base sd.cpp would have left behind.
     let plain = tree.thumbnail_plain_png();
@@ -266,11 +179,11 @@ fn check_suggest_asks_the_model_over_http(app: &adw::Application) {
     let mark = log_mark();
     let said = press_suggest(&window);
     common::wait_until("the fake LLM saw the request ↻ suggest sends", || {
-        fake.arrivals() >= 1
+        !fake.seen().is_empty()
     });
-    ARRIVALS.store(fake.arrivals(), Ordering::SeqCst);
-    let bodies = fake.bodies();
-    let body = bodies.first().expect("one request arrived");
+    let bodies = fake.seen();
+    ARRIVALS.store(bodies.len(), Ordering::SeqCst);
+    let body = &bodies.first().expect("one request arrived").body;
     assert!(
         body.contains(MODEL),
         "the request names the model the settings hold ({MODEL}): {body}"

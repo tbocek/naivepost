@@ -14,8 +14,6 @@
 //! **s5** covers the row: the four frames and the thinking flag on the wire, the EVENT/STATE pair on
 //! disk, the cache that makes an unchanged chunk free, and the plan that keeps a call at four frames.
 
-use std::io::{BufRead, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -60,17 +58,17 @@ fn events_answer(frames: usize) -> String {
     format!("{{\"choices\":[{{\"message\":{{\"content\":\"\",\"tool_calls\":[{calls}]}}}}]}}")
 }
 
-/// The reply marker that means "answer each request with exactly the frames it carried"; see `serve`.
+/// The reply marker that means "answer each request with exactly the frames it carried"; see `reply_for`.
 const BY_SIZE: &str = "@by-size";
 
 /// A prefix on the answer: a request carrying a `tools` key gets a 400 naming the field, as a server without
 /// tool support answers; one without it gets the rest of the answer.
 const REFUSE_TOOLS: &str = "@refuse-tools:";
 
-/// What the fake answers with, and how many chat asks it has taken.
+/// What the fake answers with, and the asks it has taken.
 struct Fake {
     url: String,
-    asks: std::sync::Arc<Mutex<Asks>>,
+    server: crate::common::Fake,
     /// The reply it gives, read at ask time so a test can answer the size of the batch it was actually
     /// sent — which is what `events_answer` is for.
     answer: std::sync::Arc<Mutex<String>>,
@@ -78,52 +76,23 @@ struct Fake {
     script: std::sync::Arc<Mutex<std::collections::VecDeque<String>>>,
 }
 
-#[derive(Default)]
-struct Asks {
-    /// One entry per chat request received: the path it came to and its body.
-    bodies: Vec<ChatAsk>,
-}
-
-#[derive(Debug, Clone)]
-struct ChatAsk {
-    path: String,
-    body: String,
-}
-
 type Mutex<T> = std::sync::Mutex<T>;
 
 impl Fake {
     /// A fake LLM that answers every `POST /v1/chat/completions` with `answer`.
     fn start(answer: String) -> Fake {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let asks = std::sync::Arc::new(Mutex::new(Asks::default()));
-        let recorder = asks.clone();
         let held = std::sync::Arc::new(Mutex::new(answer));
         let replies = held.clone();
         let script = std::sync::Arc::new(Mutex::new(std::collections::VecDeque::new()));
         let scripted = script.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let recorder = recorder.clone();
-                let replies = replies.clone();
-                // Taken on the accept thread, so the asks get the script in the order they arrived.
-                let next: Option<String> = scripted.lock().expect("the script lock").pop_front();
-                std::thread::spawn(move || {
-                    let answer =
-                        next.unwrap_or_else(|| replies.lock().expect("the reply lock").clone());
-                    if let Some(ask) = serve(stream, &answer) {
-                        if let Ok(mut row) = recorder.lock() {
-                            row.bodies.push(ask);
-                        }
-                    }
-                });
-            }
+        let server = crate::common::Fake::answering(move |seen| {
+            let next = scripted.lock().expect("the script lock").pop_front();
+            let answer = next.unwrap_or_else(|| replies.lock().expect("the reply lock").clone());
+            reply_for(&answer, &seen.body)
         });
         Fake {
-            url: format!("http://127.0.0.1:{port}"),
-            asks,
+            url: server.url(),
+            server,
             answer: held,
             script,
         }
@@ -141,54 +110,22 @@ impl Fake {
         *self.answer.lock().expect("the reply lock") = BY_SIZE.to_string();
     }
 
-    /// The chat requests this fake has recorded. Recording happens on the connection's own thread, so
-    /// a reply can return before its entry is in the list; callers wait for the count they expect, the
-    /// same way `tests/suite/separation_run.rs` does.
-    fn waited(&self, count: usize) -> Vec<ChatAsk> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let seen = self.asks.lock().expect("the record lock").bodies.clone();
-            if seen.len() >= count || std::time::Instant::now() > deadline {
-                return seen;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+    /// The chat requests this fake has recorded, once there are `count` of them.
+    fn waited(&self, count: usize) -> Vec<crate::common::Seen> {
+        self.server.wait_for(count)
     }
 
-    /// Whether any request reached this fake since the last `waited`. A walk that fails at the wire never
-    /// returns, so "did it dial anything at all" cannot be read from its `Result`; this can, and the
-    /// chunk-size test below is where it matters: a walk that asked nothing would otherwise be told apart
-    /// from one that asked the wrong number only by an empty list.
+    /// Whether any request reached this fake. A walk that fails at the wire never returns, so "did it dial
+    /// anything at all" cannot be read from its `Result`; this can, and the chunk-size test below is where it
+    /// matters: a walk that asked nothing would otherwise be told apart from one that asked the wrong number
+    /// only by an empty list.
     fn saw_any_ask(&self) -> bool {
-        !self.asks.lock().expect("the record lock").bodies.is_empty()
+        !self.server.seen().is_empty()
     }
 }
 
-fn serve(mut stream: TcpStream, answer: &str) -> Option<ChatAsk> {
-    let mut reader = std::io::BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).ok()? == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
+/// The reply `answer` stands for, given the request body it answers.
+fn reply_for(answer: &str, body: &str) -> crate::common::Reply {
     // The reply is chosen from the request, because one fake answers several chunk sizes: `BY_SIZE` means
     // "one record_event per picture THIS request carried", which is the only way a chunk-size test can
     // prove the batch the stage chose without the answer giving away the frame count first.
@@ -196,43 +133,19 @@ fn serve(mut stream: TcpStream, answer: &str) -> Option<ChatAsk> {
         Some(rest) => (true, rest),
         None => (false, answer),
     };
-    let offered = serde_json::from_slice::<serde_json::Value>(&body)
+    let offered = serde_json::from_str::<serde_json::Value>(body)
         .ok()
         .is_some_and(|value| value.get("tools").is_some());
     if refusing && offered {
-        let payload = r#"{"error":{"message":"the requested tools field is not supported by this server","type":"invalid_request_error"}}"#;
-        let framed = format!(
-            "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-            payload.len()
+        return crate::common::Reply::status(
+            400,
+            r#"{"error":{"message":"the requested tools field is not supported by this server","type":"invalid_request_error"}}"#,
         );
-        let _ = stream.write_all(framed.as_bytes());
-        let _ = stream.flush();
-        let _ = stream.shutdown(std::net::Shutdown::Both);
-        return Some(ChatAsk {
-            path,
-            body: String::from_utf8_lossy(&body).into_owned(),
-        });
     }
-    let text = match answer {
-        BY_SIZE => events_answer(
-            String::from_utf8_lossy(&body)
-                .matches("\"image_url\"")
-                .count(),
-        ),
-        fixed => fixed.to_string(),
-    };
-    let payload = text.as_str();
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-        payload.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(ChatAsk {
-        path,
-        body: String::from_utf8_lossy(&body).into_owned(),
-    })
+    match answer {
+        BY_SIZE => events_answer(body.matches("\"image_url\"").count()).into(),
+        fixed => fixed.into(),
+    }
 }
 
 /// What the scene hands the stage as its conf, and what `leg_conf` returns: the fake's address, or the
@@ -783,7 +696,7 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s5_what_is_on_scree
     // The fake would answer again if it were asked; the second pass must not ask it at all.
     two.expect("the second pass describes the row");
     assert_eq!(after_first, 1, "the first pass made one ask");
-    let asks = fake.asks.lock().expect("the record lock").bodies.len();
+    let asks = fake.server.seen().len();
     assert_eq!(asks, 1, "the second pass made no ask at all: {asks}");
     assert!(
         !second.iter().any(|line| line.contains("from the cache")),
@@ -1363,11 +1276,7 @@ fn sec_09_llm_and_tools_6_cache_s7_describe_files_its_answer_and_replays_it_with
         !rows.is_empty(),
         "the request that earned the answer is recorded"
     );
-    assert_eq!(
-        fake.asks.lock().expect("the record lock").bodies.len(),
-        1,
-        "the second pass made no ask"
-    );
+    assert_eq!(fake.server.seen().len(), 1, "the second pass made no ask");
     let wire = rows
         .iter()
         .filter(|row| row.outcome != naivepost::requests::Outcome::Cache)
@@ -1436,7 +1345,7 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s12_a_describe_cache_hit_file
     };
     third.expect("the walk after the reset answers from the stored slot");
     assert_eq!(
-        fake.asks.lock().expect("the record lock").bodies.len(),
+        fake.server.seen().len(),
         1,
         "the hit opened no socket, so any new line is the hit's own"
     );
@@ -1501,24 +1410,10 @@ fn only_a_read() -> String {
 #[test]
 fn f1_7_a_reply_that_only_reads_is_answered_and_spends_no_attempt() {
     let frames = 4;
-    let fake = Fake::start(only_a_read());
+    let fake = Fake::start(events_answer(4));
     let scene = Scene::new("readfirst", frames, &fake.url);
-    // The model reads first, then answers: the fake changes its reply once the first ask has arrived.
-    let asks = fake.asks.clone();
-    let answer = fake.answer.clone();
-    std::thread::spawn(move || {
-        for _ in 0..2000 {
-            if asks
-                .lock()
-                .map(|row| !row.bodies.is_empty())
-                .unwrap_or(false)
-            {
-                *answer.lock().expect("the reply lock") = events_answer(4);
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-    });
+    // The model reads first, then answers: the first ask gets the read, every later one the events.
+    fake.script(vec![only_a_read()]);
     let mut log = Vec::new();
     walk(&scene, &mut |line| log.push(line.to_string()))
         .expect("a chunk the model read before describing is described, not failed");
@@ -1593,23 +1488,10 @@ fn only_frames(frames: &[usize]) -> String {
 /// "3 frame(s) ... have no EVENT yet" with no numbers, recorded FRAME 1 again, and Prepare failed at 880 s.
 #[test]
 fn f1_7_a_partial_reply_is_kept_and_the_open_frames_are_named() {
-    let fake = Fake::start(only_frames(&[1, 2]));
+    let fake = Fake::start(only_frames(&[3, 4]));
     let scene = Scene::new("partial", 4, &fake.url);
-    let asks = fake.asks.clone();
-    let answer = fake.answer.clone();
-    std::thread::spawn(move || {
-        for _ in 0..2000 {
-            if asks
-                .lock()
-                .map(|row| !row.bodies.is_empty())
-                .unwrap_or(false)
-            {
-                *answer.lock().expect("the reply lock") = only_frames(&[3, 4]);
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-    });
+    // The first ask gets frames 1 and 2, every later one frames 3 and 4.
+    fake.script(vec![only_frames(&[1, 2])]);
     walk(&scene, &mut |_line| {}).expect("two partial replies make one whole chunk");
     let asked = fake.waited(2);
     let named = asked

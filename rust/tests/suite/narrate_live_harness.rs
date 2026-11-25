@@ -14,15 +14,10 @@
 //! Declared once in `suite/mod.rs` and `use`d by each test file; `just test` runs every file in a process of its own,
 //! so the one-fixture guard holds one scenario per process.
 
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use crate::common;
 use common::seg;
-pub use common::{serve, Seen};
 use naivepost::cut::{Cut, Seg};
 
 use naivepost::layout::Tree;
@@ -30,73 +25,7 @@ use naivepost::project::{Project, Source};
 use naivepost::settings::{self, Conf, Paths};
 use serde_json::json;
 
-/// A fake LLM on a free loopback port, answering each ask with the next scripted reply.
-pub struct FakeLlm {
-    port: u16,
-    received: mpsc::Receiver<Seen>,
-}
-
-impl FakeLlm {
-    pub fn start(replies: Vec<String>) -> FakeLlm {
-        FakeLlm::start_slow(replies, Duration::ZERO)
-    }
-
-    /// [`FakeLlm::start`] holding each answer back `delay`, so a ⏹ can land while the call is on the wire.
-    pub fn start_slow(replies: Vec<String>, delay: Duration) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = mpsc::channel();
-        let script = Arc::new(Mutex::new(replies));
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let sender = sender.clone();
-                let script = script.clone();
-                std::thread::spawn(move || {
-                    // With one reply left it answers every ask with it, which is what a retry test
-                    // wants to see; more than one and each ask spends the next.
-                    let reply = script
-                        .lock()
-                        .map(|mut list| {
-                            if list.len() > 1 {
-                                list.remove(0)
-                            } else {
-                                list.first().cloned().unwrap_or_default()
-                            }
-                        })
-                        .unwrap_or_default();
-                    std::thread::sleep(delay);
-                    if let Some(mut seen) = serve(stream, &reply) {
-                        seen.reply = reply;
-                        let _ = sender.send(seen);
-                    }
-                });
-            }
-        });
-        FakeLlm { port, received }
-    }
-
-    pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    pub fn next_seen(&self) -> Seen {
-        self.received
-            .recv_timeout(Duration::from_secs(25))
-            .expect("the narration ask reached the fake server")
-    }
-
-    /// How many further requests arrive, waiting a moment for stragglers.
-    pub fn drained(&self) -> usize {
-        let mut got = 0usize;
-        loop {
-            match self.received.recv_timeout(Duration::from_millis(700)) {
-                Ok(_) => got += 1,
-                Err(_) => return got,
-            }
-        }
-    }
-}
+pub use common::{point_llm_at as point_at, Fake as FakeLlm};
 
 // --- the two answer shapes a real server sends --------------------------------------------------
 
@@ -203,15 +132,6 @@ fn write_transcript(tree: &Tree) {
                5.0\t7.0\tlecture.mkv\tAnn\tThat cut the energy use by most.\n";
     tree.write_file(Path::new("prepare/transcript/session.tsv"), body.as_bytes())
         .expect("session.tsv written");
-}
-
-/// Rewrite the settings' LLM address. This is the seam: the next ask dials what is in the file now.
-pub fn point_at(port_url: &str) -> String {
-    let paths = settings_folder();
-    let mut conf = settings::read(&paths).expect("settings read back");
-    conf.server = port_url.to_string();
-    settings::save(&paths, &conf).expect("new address written");
-    port_url.to_string()
 }
 
 /// The settings folder as the environment answers it right now.

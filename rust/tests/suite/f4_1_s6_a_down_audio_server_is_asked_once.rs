@@ -27,11 +27,7 @@ fn f4_1_s6_a_down_audio_server_is_asked_once() {
         &fixture,
         b"RIFF fake reference, forty-odd bytes long, not empty",
     );
-    let dead = std::net::TcpListener::bind("127.0.0.1:0")
-        .expect("a port")
-        .local_addr()
-        .expect("an address")
-        .port();
+    let dead = crate::common::dead_port();
     point_at(&format!("http://127.0.0.1:{dead}"));
     let entries = vec![
         line(0.0, 20.0, "Welcome back."),

@@ -14,7 +14,7 @@
 
 use crate::suite::speak_tts_wire_harness as harness;
 
-use harness::{FakeAudio, Script};
+use harness::{fake_audio, Script};
 use naivepost::layout::Tree;
 use naivepost::produce_exec::ToSpeak;
 use naivepost::settings::{self, Conf};
@@ -88,7 +88,7 @@ fn f5_1_s4_a_line_with_no_wav_is_spoken_for_real_by_the_render_leg() {
     );
 
     // (2) THE REAL CALL: a healthy audio.cpp on a loopback port, named by the Settings file.
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     let mut conf = settings::read(&paths).expect("settings read back");
     conf.audio_server = audio.url();
     conf.tts_model = "index-tts2".to_string();
@@ -100,7 +100,7 @@ fn f5_1_s4_a_line_with_no_wav_is_spoken_for_real_by_the_render_leg() {
         .expect("a healthy server speaks the line");
 
     // (a) the request really crossed a socket: health, models, upload and the speech POST.
-    let seen = audio.drain();
+    let seen = audio.rest();
     let paths_seen: Vec<&str> = seen.iter().map(|ask| ask.path.as_str()).collect();
     assert!(
         paths_seen.iter().any(|p| p.contains("/v1/audio/speech")),
@@ -115,14 +115,14 @@ fn f5_1_s4_a_line_with_no_wav_is_spoken_for_real_by_the_render_leg() {
         .find(|ask| ask.path.contains("/v1/audio/speech"))
         .expect("the speech request");
     assert!(
-        speech.body_text().contains(text),
+        speech.body.contains(text),
         "and the body carried the line's own words: {}",
-        speech.body_text()
+        speech.body
     );
     assert!(
-        speech.body_text().contains("\"pl\""),
+        speech.body.contains("\"pl\""),
         "P.policy.ttsLanguage is the PROJECT's language, not a hard-coded \"en\": {}",
-        speech.body_text()
+        speech.body
     );
 
     // (b) the take landed where the render looks for it. `wav_of` is what `render_half` hands the plan,

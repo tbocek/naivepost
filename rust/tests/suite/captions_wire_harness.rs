@@ -12,101 +12,15 @@
 //! Declared once in `suite/mod.rs` and `use`d by each test file; `just test` runs every file in a process of its own,
 //! so the one-fixture guard holds one scenario per process.
 
-use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use crate::common;
-pub use common::{serve, Seen};
+pub use common::Seen;
 use naivepost::layout::Tree;
 use naivepost::settings::{self, Conf};
 use serde_json::json;
 
-/// A fake LLM on a free loopback port, answering each ask with the next scripted reply.
-pub struct FakeLlm {
-    port: u16,
-    received: mpsc::Receiver<Seen>,
-}
-
-impl FakeLlm {
-    pub fn start(replies: Vec<String>) -> FakeLlm {
-        FakeLlm::start_slow(replies, std::time::Duration::ZERO)
-    }
-
-    /// [`FakeLlm::start`], each answer held back `delay` first: a model that takes its time, for the tests that
-    /// prove a press returns before the answer does (§03-shell §1).
-    pub fn start_slow(replies: Vec<String>, delay: std::time::Duration) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = mpsc::channel();
-        let script = Arc::new(Mutex::new(replies));
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let sender = sender.clone();
-                let script = script.clone();
-                std::thread::spawn(move || {
-                    // With one reply left it answers every ask, which is what a retry test wants to
-                    // see; more than one and each ask spends the next.
-                    let reply = script
-                        .lock()
-                        .map(|mut list| {
-                            if list.len() > 1 {
-                                list.remove(0)
-                            } else {
-                                list.first().cloned().unwrap_or_default()
-                            }
-                        })
-                        .unwrap_or_default();
-                    std::thread::sleep(delay);
-                    if let Some(mut seen) = serve(stream, &reply) {
-                        seen.reply = reply;
-                        let _ = sender.send(seen);
-                    }
-                });
-            }
-        });
-        FakeLlm { port, received }
-    }
-
-    /// A port nothing listens on: the down-server case.
-    pub fn dead_port() -> u16 {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind to hand out a port");
-        listener.local_addr().expect("a local address").port()
-    }
-
-    /// Anything the fake received within a short grace period, `None` when nothing arrived. The negative form a
-    /// refused press needs: a pass is synchronous, so by the time its press returned a request WOULD already be
-    /// queued; the brief wait only covers a late byte on the socket.
-    pub fn seen_within(&self, for_: Duration) -> Option<Seen> {
-        self.received.recv_timeout(for_).ok()
-    }
-
-    pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    pub fn next_seen(&self) -> Seen {
-        self.received
-            .recv_timeout(Duration::from_secs(15))
-            .expect("the captions ask reached the fake server")
-    }
-
-    /// Every request that has arrived, waiting briefly for the first so a caller can read the whole
-    /// conversation after a synchronous flow finished. `next_seen` is the one-request form; this is what
-    /// a multi-round ask needs, because counting requests is how a test proves a second round happened.
-    pub fn drain(&self) -> Vec<Seen> {
-        let mut seen = vec![self.next_seen()];
-        loop {
-            match self.received.recv_timeout(Duration::from_millis(250)) {
-                Ok(more) => seen.push(more),
-                Err(_) => return seen,
-            }
-        }
-    }
-}
+pub use common::{point_llm_at as point_at, Fake as FakeLlm};
 
 /// The CAPTIONS document §F3.9's prompt specifies, wrapped in the chat envelope a real server answers
 /// with, so the pass reads it through `llm_request::parse_reply` exactly as it would live.
@@ -251,15 +165,6 @@ pub fn fixture(tag: &str) -> Fixture {
     settings::save(&paths, &conf).expect("settings written");
     let tree = Tree::new(&session).expect("a .naivepost folder is a project");
     Fixture { root, tree }
-}
-
-/// Rewrite the settings' LLM address. This is the seam: the next ask dials what is in the file now.
-pub fn point_at(port_url: &str) -> String {
-    let paths = settings::from_environment().expect("settings folder");
-    let mut conf = settings::read(&paths).expect("settings read back");
-    conf.server = port_url.to_string();
-    settings::save(&paths, &conf).expect("new address written");
-    port_url.to_string()
 }
 
 /// How many fixtures this process has built. Each re-points the process-wide environment, so counting

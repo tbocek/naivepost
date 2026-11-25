@@ -15,8 +15,6 @@
 //!
 //! One application drives every check: GTK's main loop may only be run once per thread.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -49,43 +47,6 @@ fn pin_session(tag: &str) -> (PathBuf, Tree) {
     (root, tree)
 }
 
-/// A fake audio.cpp on loopback (§S5 asks it before any stage runs) — the shape
-/// `tests/suite/describe_stage_widgets.rs` uses: healthy on `/health`, ASR + diarization on `/v1/models`.
-fn fake_audio_server() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("an address").port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            std::thread::spawn(move || {
-                let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                    return;
-                }
-                loop {
-                    let mut header = String::new();
-                    if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
-                        break;
-                    }
-                }
-                let payload = if line.contains("/v1/models") {
-                    r#"{"data":[{"id":"qwen3-asr","task":"asr"},{"id":"sortformer-diar","task":"diar"}]}"#
-                } else {
-                    "{}"
-                };
-                let reply = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{payload}",
-                    payload.len()
-                );
-                let _ = stream.write_all(reply.as_bytes());
-                let _ = stream.flush();
-            });
-        }
-    });
-    format!("http://127.0.0.1:{port}")
-}
-
 /// The §3.2 answer for a batch of ANY size: one `record_event` per frame, a `set_state`, then `finish`.
 fn events_answer(frames: usize) -> String {
     let mut calls = String::new();
@@ -99,72 +60,6 @@ fn events_answer(frames: usize) -> String {
     );
     calls.push_str("{\"function\":{\"name\":\"finish\",\"arguments\":\"{}\"}}");
     format!("{{\"choices\":[{{\"message\":{{\"content\":\"\",\"tool_calls\":[{calls}]}}}}]}}")
-}
-
-/// A fake LLM that answers every chat ask with `answer`, and counts the asks it took.
-struct FakeLlm {
-    url: String,
-}
-
-impl FakeLlm {
-    fn start(answer: String) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("an address").port();
-        let asks = std::sync::Arc::new(std::sync::Mutex::new(0usize));
-        let counter = asks.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let counter = counter.clone();
-                let answer = answer.clone();
-                std::thread::spawn(move || {
-                    if serve(stream, &answer).is_some() {
-                        if let Ok(mut count) = counter.lock() {
-                            *count += 1;
-                        }
-                    }
-                });
-            }
-        });
-        FakeLlm {
-            url: format!("http://127.0.0.1:{port}"),
-        }
-    }
-}
-
-fn serve(mut stream: TcpStream, answer: &str) -> Option<()> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).ok()? == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let payload = answer.to_string();
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-        payload.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(())
 }
 
 /// The stub tools: `ffprobe` answers a duration for the take, and 896 for the picture-size question the
@@ -245,8 +140,8 @@ fn seed_frames(tree: &Tree, seconds: &[f64], changes: &[f64]) {
 #[test]
 fn f1_7_s6_pressing_play_writes_events_tsv_and_the_state() {
     // The LLM handle stays alive for the whole binary: every check presses ▶ and needs it answering.
-    let llm = FakeLlm::start(events_answer(FRAMES_PER_REQ));
-    point_settings_at(&fake_audio_server(), &llm.url, &stubs());
+    let llm = common::Fake::start(vec![events_answer(FRAMES_PER_REQ)]);
+    point_settings_at(&common::fake_audio_server(), &llm.url(), &stubs());
     let app = adw::Application::builder()
         .application_id(ui::APP_ID)
         .flags(gio::ApplicationFlags::NON_UNIQUE)

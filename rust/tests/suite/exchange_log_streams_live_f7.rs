@@ -19,7 +19,7 @@ use naivepost::layout::Tree;
 use naivepost::llm_retry_leg;
 use naivepost::requests::{Outcome, Request, Service};
 use naivepost::services::Endpoint;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::Write;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -27,6 +27,14 @@ use std::time::Duration;
 fn tree(tag: &str) -> Tree {
     Tree::new(temp_dir(&format!("f7s-{}-{tag}", std::process::id())).join("show.naivepost"))
         .expect("a folder ending in .naivepost is a project")
+}
+
+/// The chat endpoint `fake` serves.
+fn endpoint(fake: &common::Fake) -> Endpoint {
+    Endpoint {
+        url: format!("{}/v1", fake.url()),
+        key: String::new(),
+    }
 }
 
 /// The row every chat call carries.
@@ -115,11 +123,9 @@ fn page_until(path: &std::path::Path, seen: impl Fn(&str) -> bool) -> String {
 /// forces is guaranteed to be mid-stream. Both directions are channels: `first_landed` says the first chunk is on
 /// the wire, `continue_on` releases the rest.
 struct StalledLlm {
-    url: String,
+    fake: common::Fake,
     continue_on: mpsc::Sender<()>,
     first_landed: mpsc::Receiver<()>,
-    /// Signalled once the server has read the whole request off the wire.
-    arrived: mpsc::Receiver<()>,
     /// The fake keeps its socket while ANY copy of this survives. Never sent on: holding the value is the whole of
     /// its job, and dropping it is what ends the call.
     _keep_open: mpsc::Sender<()>,
@@ -134,62 +140,28 @@ struct StalledLlm {
 /// request half" observable. `_keep_open` is the release: the acceptor keeps one receiver and the test keeps another,
 /// so the socket dies only when the test decides the answer is never coming.
 struct SilentLlm {
-    url: String,
-    arrived: mpsc::Receiver<()>,
+    fake: common::Fake,
     _keep_open: mpsc::Sender<()>,
 }
 
 impl SilentLlm {
     fn silent() -> SilentLlm {
         exchange_leg::reset_run_for_test();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
-        let url = format!("http://{}/v1", listener.local_addr().unwrap());
-        let (arrived_tx, arrived_rx) = mpsc::channel::<()>();
         let (_keep_open, held) = mpsc::channel::<()>();
-        std::thread::spawn(move || {
-            let mut stream = listener
-                .incoming()
-                .next()
-                .expect("one connection")
-                .expect("a socket");
-            let mut reader = BufReader::new(stream.try_clone().expect("a clone of the socket"));
-            let mut request_line = String::new();
-            let _ = reader.read_line(&mut request_line);
-            let mut length = 0usize;
-            loop {
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
-                    break;
-                }
-                if let Some(value) = line
-                    .strip_prefix("Content-Length:")
-                    .or_else(|| line.strip_prefix("content-length:"))
-                {
-                    length = value.trim().parse().unwrap_or(0);
-                }
-            }
-            let mut asked = vec![0u8; length];
-            let _ = reader.read_exact(&mut asked);
-            let _ = arrived_tx.send(());
+        let held = std::sync::Mutex::new(held);
+        let fake = common::Fake::raw(move |_, mut stream| {
             // Headers and nothing after them: no chunk ever arrives, and this holds the socket until `held` ends.
             let _ = stream.write_all(
                 b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n",
             );
             let _ = stream.flush();
-            let _ = held.recv();
+            let _ = held.lock().expect("the hold").recv();
         });
-        SilentLlm {
-            url,
-            arrived: arrived_rx,
-            _keep_open,
-        }
+        SilentLlm { fake, _keep_open }
     }
 
     fn endpoint(&self) -> Endpoint {
-        Endpoint {
-            url: self.url.clone(),
-            key: String::new(),
-        }
+        endpoint(&self.fake)
     }
 }
 
@@ -199,51 +171,27 @@ impl StalledLlm {
         // so a check says plainly that its call starts a run of its own.
         exchange_leg::reset_run_for_test();
         let (_keep_open, held) = mpsc::channel::<()>();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
-        let url = format!("http://{}/v1", listener.local_addr().unwrap());
         let (go_tx, go_rx) = mpsc::channel::<()>();
         let (land_tx, land_rx) = mpsc::channel::<()>();
-        let (arrived_tx, arrived_rx) = mpsc::channel::<()>();
+        let (held, go_rx, land_tx) = (
+            std::sync::Mutex::new(held),
+            std::sync::Mutex::new(go_rx),
+            std::sync::Mutex::new(land_tx),
+        );
         let (first, second, last) = (first.to_string(), second.to_string(), last.to_string());
-        std::thread::spawn(move || {
-            let mut stream = listener
-                .incoming()
-                .next()
-                .expect("one connection")
-                .expect("a socket");
-            let mut reader = BufReader::new(stream.try_clone().expect("a clone of the socket"));
-            let mut request_line = String::new();
-            let _ = reader.read_line(&mut request_line);
-            let mut length = 0usize;
-            loop {
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
-                    break;
-                }
-                if let Some(value) = line
-                    .strip_prefix("Content-Length:")
-                    .or_else(|| line.strip_prefix("content-length:"))
-                {
-                    length = value.trim().parse().unwrap_or(0);
-                }
-            }
-            let mut asked = vec![0u8; length];
-            let _ = reader.read_exact(&mut asked);
-            // The request arrived: only now may the test go looking for its page, so "the first write is the
-            // request half" is settled by the wire, not by who happened to poll first.
-            let _ = arrived_tx.send(());
+        let fake = common::Fake::raw(move |_, mut stream| {
             // Chunked and content-length-free: what forces the client into many reads rather than one.
             let _ = stream.write_all(
-                b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n",
-            );
+            b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n",
+        );
             let _ = stream.flush();
             let chunk = |text: &str| format!("{:x}\r\n{}\r\n", text.len(), text);
             let _ = stream.write_all(chunk(&sse(&first)).as_bytes());
             let _ = stream.flush();
             // The first fragment is on the wire: from here the page owes §7 a growing section.
-            let _ = land_tx.send(());
+            let _ = land_tx.lock().expect("the landing").send(());
             // And now NOTHING until the test has looked.
-            let _ = go_rx.recv();
+            let _ = go_rx.lock().expect("the go-ahead").recv();
             let _ = stream.write_all(chunk(&sse(&second)).as_bytes());
             let _ = stream.flush();
             // `[DONE]` rides with the last word, as it does on a server that finishes when it decides it is done.
@@ -254,22 +202,18 @@ impl StalledLlm {
             let _ = stream.flush();
             // Hold the connection open until the test lets go, so the client sees a finished body rather than a
             // reset mid-read: what is being measured is WHEN words land, not whether the socket survived.
-            let _ = held.recv();
+            let _ = held.lock().expect("the hold").recv();
         });
         StalledLlm {
-            url,
+            fake,
             continue_on: go_tx,
             first_landed: land_rx,
-            arrived: arrived_rx,
             _keep_open,
         }
     }
 
     fn endpoint(&self) -> Endpoint {
-        Endpoint {
-            url: self.url.clone(),
-            key: String::new(),
-        }
+        endpoint(&self.fake)
     }
 }
 
@@ -296,9 +240,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s8_the_page_grows_while_the_reply_streams
         }
     });
 
-    fake.arrived
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the fake took the request");
+    fake.fake.next_seen();
     let path = only_page(&tree.llm_dir());
     assert!(
         path.to_string_lossy().ends_with("-Narrate.html"),
@@ -432,9 +374,7 @@ fn sec_09_llm_and_tools_7_exchange_log_s8_a_pending_section_is_on_disk_before_an
     });
 
     // The request reached the server; from here the page's only possible content is the ask.
-    fake.arrived
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the silent server took the request");
+    fake.fake.next_seen();
     let path = only_page(&tree.llm_dir());
     let pending = page_until(&path, |page| {
         page.contains(naivepost::exchanges::REPLY_PENDING)

@@ -8,11 +8,9 @@
 //! one binary's tests as parallel threads — two scenarios in one process would overwrite each other's settings
 //! and neither would dial the fake it was handed.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
 
+use crate::common::{Fake, Reply};
 use naivepost::settings::{self, Conf};
 
 /// The model name the fake's settings carry, so a check can see the settings' model came back on the wire.
@@ -106,79 +104,10 @@ pub fn truncated_chunks() -> Vec<String> {
 }
 
 /// What the fake saw from one request.
-pub struct Seen {
-    pub body: String,
-}
-
-/// The chat server on loopback that answers in `text/event-stream` framing from the script it is handed.
-///
-/// It serves every request it is given with the SAME script, so a check may make more than one ask; each
-/// request's body still arrives on the channel for assertion.
-pub struct StreamLlm {
-    port: u16,
-    received: Receiver<Seen>,
-}
-
-impl StreamLlm {
-    pub fn start(chunks: Vec<String>) -> StreamLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = mpsc::channel();
-        let script = std::sync::Arc::new(std::sync::Mutex::new(chunks));
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let lines = script.lock().expect("script lock").clone();
-                if let Some(seen) = serve(stream, &lines) {
-                    let _ = sender.send(seen);
-                }
-            }
-        });
-        StreamLlm { port, received }
-    }
-
-    pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    /// The next request that reached the server.
-    pub fn next(&self) -> Seen {
-        self.received
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .expect("the ask reached the fake LLM")
-    }
-}
-
-/// Answer one request with the SSE framing and no `Content-Length`: the body ends when the connection does,
-/// which is how a real streaming reply arrives.
-fn serve(mut stream: TcpStream, chunks: &[String]) -> Option<Seen> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-            length = rest.trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 {
-        reader.read_exact(&mut payload).ok()?;
-    }
-    let body = String::from_utf8_lossy(&payload).to_string();
-    let framing = chunks.join("\n") + "\n\n";
-    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n";
-    let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(framing.as_bytes());
-    let _ = stream.flush();
-    Some(Seen { body })
+/// A fake LLM answering every request with `chunks` as one event stream, no `Content-Length`: the body ends when
+/// the connection does, which is how a real streaming reply arrives.
+pub fn stream_llm(chunks: Vec<String>) -> Fake {
+    Fake::start(vec![Reply::events(&chunks)])
 }
 
 /// The scenario root: settings, data folder, project and cwd all under one temp dir. Built once per binary,

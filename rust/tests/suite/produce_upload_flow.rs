@@ -11,8 +11,6 @@
 //! `run_with_args` inside a `static ONCE`, cwd pinned before the run, checks inside `catch_unwind`.
 
 use std::cell::RefCell;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Mutex;
@@ -1003,76 +1001,6 @@ fn assert_letters_landed(tree: &naivepost::layout::Tree) {
 
 // ---- the fake LLM: the SERVER the settings point at ----------------------------------------------
 
-/// A loopback server answering `/v1/chat/completions` from one scripted reply, which it repeats for every
-/// later request (so each press of ▶ gets the same answer). This replaces the SERVER, not the work: the
-/// program dials it through the address in the settings file, exactly as it dials a real llama.cpp, so the
-/// request, §3.9's tools and the prose fallback all run for real. Same harness `tests/suite/produce_upload_wire.rs`
-/// proves the wire with. The thread holds what it needs by move; the handle is only the address.
-struct FakeLlm {
-    address: String,
-}
-
-impl FakeLlm {
-    fn start(reply: &str) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let address = format!(
-            "http://127.0.0.1:{}",
-            listener.local_addr().expect("an address").port()
-        );
-        let reply = reply.to_string();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                serve_one(stream, &reply);
-            }
-        });
-        FakeLlm { address }
-    }
-
-    fn address(&self) -> &str {
-        &self.address
-    }
-}
-
-/// Answer one request with the scripted content wrapped in the chat envelope, then close: the client reads
-/// to EOF, so a kept-open socket would make every round wait for a timeout.
-fn serve_one(mut stream: TcpStream, reply: &str) {
-    let mut reader = BufReader::new(stream.try_clone().expect("a clone to read with"));
-    let mut request_line = String::new();
-    let _ = reader.read_line(&mut request_line);
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader
-            .read_line(&mut line)
-            .ok()
-            .filter(|read| *read > 0)
-            .is_none()
-        {
-            break;
-        }
-        if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-            length = rest.trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 && reader.read_exact(&mut payload).is_err() {
-        return;
-    }
-    let body = serde_json::json!({ "choices": [ { "message": { "content": reply }, "finish_reason": "stop" } ] }).to_string();
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-}
-
 /// Point the SETTINGS at the fake — the seam §02-services#1 says the program re-reads per request: temp
 /// config/data folders through the XDG variables, the fake's address as `server`, and an sd.cpp address no
 /// poll would wait on (the draw leg is scripted here anyway).
@@ -1127,18 +1055,18 @@ fn check_press_writes_the_upload_text(root: &Path) {
 
     // The model leg gets a SERVER, not a slot: a local fake LLM the settings name, answering with the three
     // labelled lines plus a description — §3.9's prose shape, peeled by the program's own parser.
-    let fake = FakeLlm::start(
+    let fake = common::Fake::chat(
         "TITLE: The comeback nobody saw coming\nTHUMBNAIL: brighten the final scoreboard\n\nThe session was close until the last round, and then it was not.",
     );
-    point_settings_at(fake.address());
+    point_settings_at(&fake.url());
     // The picture: a fake sd.cpp the settings name, drawing a base the print leg can letter.
     let png_file = root.join("drawn.png");
     naivepost::produce_upload_print::flat_png_for_test(&png_file, 640, 360, 0.25)
         .expect("the picture the server draws");
-    let (sd, _seen) = crate::common::fake_sd(std::fs::read(&png_file).expect("its bytes"));
+    let sd = crate::common::fake_sd(std::fs::read(&png_file).expect("its bytes"));
     let paths = naivepost::settings::from_environment().expect("the settings folder");
     let mut conf = naivepost::settings::read(&paths).expect("the settings");
-    conf.sd_server = sd;
+    conf.sd_server = sd.url();
     naivepost::settings::save(&paths, &conf).expect("sd.cpp pointed at the fake");
     naivepost::produce_translate::set_spawn_for_test(scripted_spawn());
 

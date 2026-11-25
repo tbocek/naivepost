@@ -7,6 +7,7 @@
 
 use crate::suite::join_live_harness as harness;
 
+use crate::common::Reply;
 use harness::*;
 
 #[test]
@@ -26,11 +27,8 @@ fn f1_10_s3_a_down_llm_is_reported_and_every_word_stands() {
     //   is process-wide and keyed by URL, and this port is ephemeral: another test program on this machine can
     //   hold that number and have ANSWERED on it, which makes a death here read as "gone away mid-call" and
     //   spends the ladder -- three asks where two were promised, the second half of the same race.
-    let dead = harness::FakeLlm::dead_listener();
-    let dead_port = dead
-        .local_addr()
-        .expect("the dead port has an address")
-        .port();
+    let dead = FakeLlm::answering(|_| Reply::hang_up());
+    let dead_port = dead.port();
     // State the precondition this scenario ASSUMES, BEFORE any dial can record history: "a server this app has
     // never had an answer from" is a claim about the process-wide answered-endpoints table
     // (`llm_retry_leg::answered_once`), not about the port -- and the port is EPHEMERAL. An earlier scenario in
@@ -39,12 +37,6 @@ fn f1_10_s3_a_down_llm_is_reported_and_every_word_stands() {
     // nobody started, and three asks appear where two were promised. That is how this check flaked under a
     // full-suite run while passing alone.
     naivepost::llm_retry_leg::forget_answer_for_test(&format!("http://127.0.0.1:{dead_port}"));
-    std::thread::spawn(move || {
-        for incoming in dead.incoming() {
-            // Dropping the stream here closes it immediately: the dialler's read ends with nothing.
-            drop(incoming.ok());
-        }
-    });
     point_at(&format!("http://127.0.0.1:{dead_port}"));
     let fixture = fixture("down");
     let lines = press(&fixture.tree, &fixture.project);

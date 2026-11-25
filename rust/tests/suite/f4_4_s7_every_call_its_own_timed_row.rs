@@ -14,7 +14,7 @@ use harness::*;
 fn f4_4_s7_every_call_its_own_timed_row() {
     let fixture = fixture("s7");
     write_reference(&fixture, b"RIFF fake reference");
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     point_at(&audio.url());
 
     let outcome = speak(&fixture, "calm", "en");
@@ -24,7 +24,7 @@ fn f4_4_s7_every_call_its_own_timed_row() {
         outcome.refused()
     );
     // Wait for the CONDITION the check depends on -- all four legs' rows in the file -- instead of guessing how
-    // long the writers need. `FakeAudio::drain` only knows when its own socket went quiet (a 900 ms gap), which
+    // long the writers need. `Fake::rest` only knows when its own socket went quiet (a 900 ms gap), which
     // says nothing about a row still being appended to `requests.tsv` by the leg that got the reply.
     wait_until("the four timed rows land in requests.tsv", || {
         audio_rows(&fixture).len() >= 4

@@ -9,11 +9,7 @@
 //! endpoint from the settings file written once per fixture, so all three checks share this binary by using
 //! three different ports and re-writing the settings between them (`point_at`, as `produce_upload_wire` does).
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex};
 
 use naivepost::produce_upload_call as call;
 use naivepost::project::Publish;
@@ -32,140 +28,6 @@ const REFUSAL: &str = "the requested tools field is not supported by this server
 /// ("Title:" is not a label -- `produce_details::labelled_value` wants >= 4 uppercase characters.)
 const TITLE_ANSWER: &str = "TITLE: a win nobody expected\nA loss everybody saw coming.";
 const TITLE_FIRST: &str = "TITLE: first attempt\nThe first description.";
-
-// ---- the fake LLM -------------------------------------------------------------------------------
-
-/// A loopback server that answers each request from a script and hands each request's body back to the test.
-/// Replies are framed with `Connection: close` and the socket is shut immediately: ureq reads to EOF, and a
-/// keep-alive connection stalls the whole binary (this happened before in `produce_upload_wire`).
-struct FakeLlm {
-    port: u16,
-    received: Receiver<String>,
-}
-
-impl FakeLlm {
-    fn start(replies: Vec<Reply>) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = mpsc::channel();
-        let script = Arc::new(Mutex::new(replies));
-        let serving = script.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let serving = serving.clone();
-                let sender = sender.clone();
-                std::thread::spawn(move || {
-                    if let Some(body) = serve(stream, &serving) {
-                        let _ = sender.send(body);
-                    }
-                });
-            }
-        });
-        FakeLlm { port, received }
-    }
-
-    fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    /// The next request's body. A timeout here means the flow never dialled, which is itself an answer worth
-    /// failing on rather than a hang.
-    fn next(&self) -> String {
-        self.received
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("the call reached the fake LLM")
-    }
-
-    /// Every request body that arrived within `wait`, oldest first. Read as a set rather than one at a time:
-    /// a refused call makes TWO connections for one round, so what matters is which bodies went out, not how
-    /// many rounds the flow counted.
-    fn all(&self, wait: std::time::Duration) -> Vec<String> {
-        let deadline = std::time::Instant::now() + wait;
-        let mut seen = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
-            match self.received.recv_timeout(left) {
-                Ok(body) => seen.push(body),
-                Err(_) => break,
-            }
-            if seen.len() > 8 {
-                break;
-            }
-        }
-        seen
-    }
-}
-
-/// One scripted answer: `(status line, content type, body)`.
-#[derive(Clone)]
-struct Reply {
-    status: u16,
-    body: String,
-}
-
-fn serve(mut stream: TcpStream, script: &Arc<Mutex<Vec<Reply>>>) -> Option<String> {
-    let taken = {
-        let mut list = script.lock().expect("script lock");
-        if list.is_empty() {
-            return None;
-        }
-        // One entry per CONNECTION. A refused round makes two of them, and a server that stays down makes as
-        // many as the flow attempts -- so a script longer than one entry hands out its entries in order and
-        // repeats its LAST one, which is how "refuse once then answer" and "always dead" are both written.
-        if list.len() > 1 {
-            list.remove(0)
-        } else {
-            list[0].clone()
-        }
-    };
-    let seen = serve_inner(&mut stream, &taken);
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    seen
-}
-
-fn serve_inner(stream: &mut TcpStream, reply: &Reply) -> Option<String> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        if line.to_ascii_lowercase().starts_with("content-length:") {
-            length = line
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 {
-        reader.read_exact(&mut payload).ok()?;
-    }
-    let reason = if reply.status == 400 {
-        "Bad Request"
-    } else {
-        "OK"
-    };
-    let framed = format!(
-        "HTTP/1.1 {} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        reply.status,
-        reply.body.len(),
-        reply.body
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    Some(String::from_utf8_lossy(&payload).to_string())
-}
 
 /// Wrap one answer's content in the chat envelope.
 fn envelope(content: &str) -> String {
@@ -274,15 +136,9 @@ fn window_refusals() -> Vec<String> {
 fn f6_1_s5_a_server_that_refuses_tools_is_asked_again_without_them() {
     // Two connections for one refused round, and then the loop's own quiet-round nudge (§2 S3) makes a third --
     // the script repeats its last answer from there on. The claim this check makes is about the FIRST TWO.
-    let llm = FakeLlm::start(vec![
-        Reply {
-            status: 400,
-            body: refusal_body(),
-        },
-        Reply {
-            status: 200,
-            body: envelope(TITLE_ANSWER),
-        },
+    let llm = common::Fake::start(vec![
+        common::Reply::status(400, refusal_body()),
+        common::Reply::status(200, envelope(TITLE_ANSWER)),
     ]);
     let scene = fixture("refused", &llm.url());
     let moments = [1.0f64];
@@ -305,7 +161,7 @@ fn f6_1_s5_a_server_that_refuses_tools_is_asked_again_without_them() {
         got.publish.thumb_title
     );
 
-    let asked = llm.all(std::time::Duration::from_millis(600));
+    let asked: Vec<String> = llm.rest().into_iter().map(|seen| seen.body).collect();
     assert!(
         asked.len() >= 2,
         "the refusal and its resend both reached the server: {}",
@@ -358,15 +214,9 @@ fn f6_1_s5_a_server_that_refuses_tools_is_asked_again_without_them() {
 fn f6_1_s5_a_refusal_is_remembered_so_the_next_attempt_sends_no_tools_field() {
     // The refused request is answered, and EVERY later round of this call gets the prose answer -- including the
     // loop's quiet-round nudge (§2 S3), whose reply is what the flow finally peels. Same title either way.
-    let llm = FakeLlm::start(vec![
-        Reply {
-            status: 400,
-            body: refusal_body(),
-        },
-        Reply {
-            status: 200,
-            body: envelope(TITLE_FIRST),
-        },
+    let llm = common::Fake::start(vec![
+        common::Reply::status(400, refusal_body()),
+        common::Reply::status(200, envelope(TITLE_FIRST)),
     ]);
     let scene = fixture("remembered", &llm.url());
     let moments = [1.0f64];
@@ -400,7 +250,7 @@ fn f6_1_s5_a_refusal_is_remembered_so_the_next_attempt_sends_no_tools_field() {
     );
     // The refused call made two requests (refused + resend); this one makes ONE, and it carries no `tools`
     // field at all, because the refusal is remembered per server rather than re-offered and re-logged.
-    let asked = llm.all(std::time::Duration::from_millis(600));
+    let asked: Vec<String> = llm.rest().into_iter().map(|seen| seen.body).collect();
     assert!(
         asked.len() >= 3,
         "both calls reached the server: {}",
@@ -423,10 +273,10 @@ fn f6_1_s5_a_refusal_is_remembered_so_the_next_attempt_sends_no_tools_field() {
 #[test]
 fn f6_1_s5_a_dead_server_is_not_read_as_a_refusal() {
     // A 500 whose message says nothing about tools: `degraded::tools_refused` must not read it as a refusal.
-    let llm = FakeLlm::start(vec![Reply {
-        status: 500,
-        body: serde_json::json!({ "error": { "message": "internal server error" } }).to_string(),
-    }]);
+    let llm = common::Fake::start(vec![common::Reply::status(
+        500,
+        serde_json::json!({ "error": { "message": "internal server error" } }).to_string(),
+    )]);
     let scene = fixture("dead", &llm.url());
     let moments = [1.0f64];
     let starts = [0.0f64];
@@ -444,7 +294,7 @@ fn f6_1_s5_a_dead_server_is_not_read_as_a_refusal() {
         outcome.is_err(),
         "a dead server fails the call, it does not degrade it: {outcome:?}"
     );
-    let asked = llm.next();
+    let asked = llm.next_seen().body;
     assert!(
         offers_tools(&asked),
         "the request went out with its tools: {asked}"
@@ -452,7 +302,7 @@ fn f6_1_s5_a_dead_server_is_not_read_as_a_refusal() {
     // §3 (F6.2) now gives an answered-but-unusable 500 its one short retry, so the fake sees that second,
     // identical request. What this check is about is unchanged and still holds: none of them was a
     // resend-WITHOUT-tools, and no refusal was claimed for a server that merely died.
-    let rest = llm.all(std::time::Duration::from_millis(600));
+    let rest: Vec<String> = llm.rest().into_iter().map(|seen| seen.body).collect();
     assert!(
         rest.iter().all(|body| offers_tools(body)),
         "every request still offered the job's tools -- nothing was resent without the field: {} more",

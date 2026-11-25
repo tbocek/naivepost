@@ -9,8 +9,6 @@
 //! The two servers arrive as servers: a loopback sd.cpp the SETTINGS name (the seam §02-services#1 gives the
 //! program), so the request body asserted here is the one `produce_upload_draw::submit` actually sent.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -201,108 +199,9 @@ fn decode_data_url(url: &str) -> (String, Vec<u8>) {
 
 // ---- the fake sd.cpp ------------------------------------------------------------------------------
 
-/// A loopback sd.cpp answering the two job kinds and handing each request's body back, so the assertion is
-/// about what the program SENT rather than about what a leg was told to say.
-struct FakeSd {
-    url: String,
-    received: std::sync::mpsc::Receiver<String>,
-}
-
-impl FakeSd {
-    fn start(replies: Vec<String>) -> FakeSd {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = std::sync::mpsc::channel();
-        let script = std::sync::Arc::new(std::sync::Mutex::new(replies));
-        let serving = script.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let serving = serving.clone();
-                let sender = sender.clone();
-                std::thread::spawn(move || {
-                    if let Some(body) = serve(stream, &serving) {
-                        let _ = sender.send(body);
-                    }
-                });
-            }
-        });
-        FakeSd {
-            url: format!("http://127.0.0.1:{port}"),
-            received,
-        }
-    }
-
-    fn next_body(&self) -> serde_json::Value {
-        let raw = self
-            .received
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("the drawing call reached the fake sd.cpp");
-        serde_json::from_str(&raw).expect("the request body is JSON")
-    }
-
-    /// A body if one arrived, without waiting for a call that should never happen: a refused draw must send
-    /// nothing, and `next_body` would turn that correct silence into a timeout failure.
-    fn try_next_body(&self) -> Option<serde_json::Value> {
-        self.received
-            .recv_timeout(std::time::Duration::from_millis(150))
-            .ok()
-            .and_then(|raw| serde_json::from_str(&raw).ok())
-    }
-}
-
-/// Answer one request with the next scripted reply, then close: the client reads to EOF, so a kept-open
-/// connection makes every later round pay a timeout.
-fn serve(
-    mut stream: TcpStream,
-    script: &std::sync::Arc<std::sync::Mutex<Vec<String>>>,
-) -> Option<String> {
-    let seen = serve_inner(&mut stream, script);
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    seen
-}
-
-fn serve_inner(
-    stream: &mut TcpStream,
-    script: &std::sync::Arc<std::sync::Mutex<Vec<String>>>,
-) -> Option<String> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-            length = rest.trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 && reader.read_exact(&mut payload).is_err() {
-        return None;
-    }
-    let _ = request_line;
-    let reply = {
-        let mut script = script.lock().expect("script lock");
-        if script.len() > 1 {
-            script.remove(0)
-        } else {
-            script.first().cloned().unwrap_or_default()
-        }
-    };
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        reply.len(),
-        reply
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    Some(String::from_utf8_lossy(&payload).to_string())
+/// The next drawing request the fake sd.cpp took, read as the JSON it carried.
+fn next_body(sd: &common::Fake) -> serde_json::Value {
+    serde_json::from_str(&sd.next_seen().body).expect("the request body is JSON")
 }
 
 /// The job answer that reports done and carries `png` as the drawn picture, base64 as sd.cpp returns it.
@@ -360,11 +259,11 @@ fn silent(_line: &str) {}
 /// sent raw. Asserted off the body the fake sd.cpp actually received.
 #[test]
 fn f5_6_s6_the_base_goes_cropped_and_the_references_raw() {
-    let sd = FakeSd::start(vec![
+    let sd = common::Fake::start(vec![
         serde_json::json!({ "id": "job-1" }).to_string(),
         done_reply(&drawn_png(1280, 720)),
     ]);
-    let scene = fixture("base-cropped", &sd.url);
+    let scene = fixture("base-cropped", &sd.url());
     // A 21:9 source frame against a 16:9 video: the crop has something to take away (it keeps 75% of the
     // width), so "cropped" is a measurable difference rather than a claim.
     let base = frame_on_disk(&scene.tree, "room", 1.0, 2560, 1080);
@@ -433,11 +332,11 @@ fn f5_6_s6_the_base_goes_cropped_and_the_references_raw() {
 /// `ref_images` at all rather than a phantom one.
 #[test]
 fn f5_6_s6_no_base_says_drawn_from_the_instruction_alone() {
-    let sd = FakeSd::start(vec![
+    let sd = common::Fake::start(vec![
         serde_json::json!({ "id": "job-1" }).to_string(),
         done_reply(&drawn_png(1280, 720)),
     ]);
-    let scene = fixture("no-base", &sd.url);
+    let scene = fixture("no-base", &sd.url());
     let logs = collected();
     // The row names frames; none of them exists on disk.
     let publish = Publish {
@@ -479,7 +378,7 @@ fn f5_6_s6_no_base_says_drawn_from_the_instruction_alone() {
             .filter(|l| l.contains("publish"))
             .collect::<Vec<_>>()
     );
-    let body = sd.next_body();
+    let body = next_body(&sd);
     assert!(
         body.get("ref_images").is_none(),
         "an empty row sends no references at all: {body}"
@@ -492,8 +391,8 @@ fn f5_6_s6_no_base_says_drawn_from_the_instruction_alone() {
 /// video's shape AND be printed onto, which is what makes the stamp writable at all.
 #[test]
 fn f5_6_s3_a_picked_frame_becomes_the_picture() {
-    let sd = FakeSd::start(vec![serde_json::json!({ "id": "job-1" }).to_string()]);
-    let scene = fixture("picked", &sd.url);
+    let sd = common::Fake::start(vec![serde_json::json!({ "id": "job-1" }).to_string()]);
+    let scene = fixture("picked", &sd.url());
     // One frame inside the SECOND clip: `clip 2 +1` is 1 s into it, which is where this frame sits.
     let taken = frame_on_disk(&scene.tree, "room", 11.0, 1440, 1080);
     let listed = vec![(11.0, taken.clone())];
@@ -569,11 +468,11 @@ fn f5_6_s3_a_picked_frame_becomes_the_picture() {
 #[test]
 fn f5_6_s7_the_words_half_lands_a_real_picture() {
     let drawn = drawn_png(1280, 720);
-    let sd = FakeSd::start(vec![
+    let sd = common::Fake::start(vec![
         serde_json::json!({ "id": "job-9" }).to_string(),
         done_reply(&drawn),
     ]);
-    let scene = fixture("words-half", &sd.url);
+    let scene = fixture("words-half", &sd.url());
     let frame = frame_on_disk(&scene.tree, "room", 2.0, 1440, 1080);
     let listed = vec![(2.0, frame)];
     let files = frame_files(&scene.tree, &listed);
@@ -629,7 +528,7 @@ fn f5_6_s7_the_words_half_lands_a_real_picture() {
         std::fs::read_to_string(scene.tree.thumbnail_stamp()).expect("the stamp reads back");
     assert_eq!(stamp.trim().len(), 16, "the stamp is a hash: {stamp}");
     // The request the fake took carried the cropped base — the pixels, not the row's name.
-    let body = sd.next_body();
+    let body = next_body(&sd);
     let refs = body["ref_images"].as_array().expect("references went out");
     assert!(
         !refs.is_empty(),
@@ -821,11 +720,11 @@ fn print_leg() -> Box<up::PrintWords> {
 /// publish state that exists only in the page and assert the pixels show it.
 #[test]
 fn f5_6_s7_the_page_s_band_and_marked_texts_are_what_get_printed() {
-    let sd = FakeSd::start(vec![
+    let sd = common::Fake::start(vec![
         serde_json::json!({ "id": "job-band" }).to_string(),
         done_reply(&drawn_png(1280, 720)),
     ]);
-    let scene = fixture("page-band", &sd.url);
+    let scene = fixture("page-band", &sd.url());
     // One frame so the row has a base the crop can open; the shape differs from the video's on purpose.
     let frame = frame_on_disk(&scene.tree, "room", 2.0, 1440, 1080);
     let files = frame_files(&scene.tree, &[(2.0, frame)]);
@@ -913,7 +812,7 @@ fn f5_6_s7_the_page_s_band_and_marked_texts_are_what_get_printed() {
     );
     // And the instruction the page holds reached the server — a fresh session reading the file would have had
     // nothing to send at all.
-    let body = sd.next_body();
+    let body = next_body(&sd);
     let sent_prompt = body["prompt"].as_str().unwrap_or_default().to_string();
     assert!(
         sent_prompt.contains("brighten the final scoreboard"),
@@ -962,8 +861,8 @@ fn ink_halves(png: &[u8]) -> (usize, usize) {
 /// ("nothing to tell the image model") and the run went out with no thumbnail.
 #[test]
 fn f5_6_s6_no_instruction_takes_the_first_image_as_it_is() {
-    let sd = FakeSd::start(vec![]);
-    let scene = fixture("no-page-instruction", &sd.url);
+    let sd = common::Fake::start(Vec::<String>::new());
+    let scene = fixture("no-page-instruction", &sd.url());
     let frame = frame_on_disk(&scene.tree, "room", 2.0, 1440, 1080);
     let files = frame_files(&scene.tree, &[(2.0, frame)]);
     let logs = collected();
@@ -993,7 +892,8 @@ fn f5_6_s6_no_instruction_takes_the_first_image_as_it_is() {
     );
     assert!(outcome.reprinted, "with the title printed onto it");
     assert!(
-        sd.try_next_body().is_none(),
+        sd.seen_within(std::time::Duration::from_millis(150))
+            .is_none(),
         "and nothing was asked of sd.cpp"
     );
     assert!(
@@ -1010,8 +910,8 @@ fn f5_6_s6_no_instruction_takes_the_first_image_as_it_is() {
 /// that stands as the thumbnail must be the video's shape at the thumbnail tier — not the frame's own edges.
 #[test]
 fn f5_6_s3_the_chosen_picture_is_the_videos_shape_not_the_frames() {
-    let sd = FakeSd::start(vec![serde_json::json!({ "id": "job-shape" }).to_string()]);
-    let scene = fixture("own-shape", &sd.url);
+    let sd = common::Fake::start(vec![serde_json::json!({ "id": "job-shape" }).to_string()]);
+    let scene = fixture("own-shape", &sd.url());
     let frame = frame_on_disk(&scene.tree, "room", 11.0, 1440, 1080);
     let listed = vec![(11.0, frame)];
     let files = frame_files(&scene.tree, &listed);

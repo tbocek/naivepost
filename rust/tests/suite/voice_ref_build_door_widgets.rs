@@ -21,7 +21,7 @@ use naivepost::settings;
 use crate::common;
 use crate::suite::speak_tts_wire_harness as harness;
 
-use harness::{FakeAudio, Script};
+use harness::{fake_audio, Script};
 
 static RAN_BUILD_DOOR: AtomicBool = AtomicBool::new(false);
 
@@ -49,7 +49,7 @@ fn plant_fake_ffmpeg(root: &std::path::Path) -> (std::path::PathBuf, std::path::
 }
 
 fn run_round() {
-    let fake = FakeAudio::start(Script::healthy());
+    let fake = fake_audio(Script::healthy());
     let fixture = harness::fixture("s1-build-door");
     harness::point_at(&fake.url());
     harness::point_model_at("index-tts2");
@@ -157,7 +157,7 @@ fn run_round() {
 
     // The reference the upload carried is the one that was just built, not a planted file: the fake
     // saw the upload and the speech post after the ffmpeg legs, in that order.
-    let seen = fake.drain();
+    let seen = fake.rest();
     let paths: Vec<String> = seen
         .iter()
         .map(|seen| format!("{} {}", seen.method, seen.path))

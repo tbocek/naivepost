@@ -17,7 +17,7 @@ use naivepost::services::{self, Kind, Server};
 #[test]
 fn sec_09_llm_and_tools_1_request_contract_s4_a_stream_that_ends_early_keeps_what_arrived() {
     let (_root, tree) = stream::fixture("early-end");
-    let llm = stream::StreamLlm::start(stream::truncated_chunks());
+    let llm = stream::stream_llm(stream::truncated_chunks());
     stream::point_at(&llm.url());
     let endpoint = services::llm_endpoint(&stream::conf());
     let base = Request {

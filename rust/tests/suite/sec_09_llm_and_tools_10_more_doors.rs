@@ -24,9 +24,6 @@
 //! `XDG_DATA_HOME`), and the folder a row is filed under is read off `cwd` — so two checks may not be
 //! inside their scenarios at once. Same guard as `tests/suite/web_requests_tsv.rs`.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
-use std::sync::mpsc;
 use std::time::Duration;
 
 use naivepost::layout::Tree;
@@ -38,6 +35,7 @@ use naivepost::startup;
 use naivepost::{model_list_fetch, settings_probe};
 
 use crate::common;
+use common::point_llm_at;
 
 /// A scenario: temp root + the guard that keeps this the only test inside the process-wide env. The open
 /// project is `<root>/session.naivepost`, which is what the program's own door resolves `cwd` to.
@@ -80,99 +78,17 @@ fn fixture(tag: &str) -> Scenario {
     }
 }
 
-/// A fake server on a loopback port: answers `answer(path)` to every request and records each request line
-/// on a channel, so an assertion about what went out comes from the other end of the wire.
-struct Fake {
-    url: String,
-    seen: mpsc::Receiver<(String, String)>,
-}
-
-impl Fake {
-    fn start(answer: impl Fn(&str) -> (u16, String) + Send + Sync + 'static) -> Fake {
-        let answer = std::sync::Arc::new(answer);
-        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a loopback port");
-        let port = listener.local_addr().expect("an address").port();
-        let (sent, received) = mpsc::channel();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let sent = sent.clone();
-                let answer = answer.clone();
-                std::thread::spawn(move || {
-                    let mut reader = BufReader::new(stream.try_clone().expect("a socket clone"));
-                    let mut request_line = String::new();
-                    if reader
-                        .read_line(&mut request_line)
-                        .ok()
-                        .filter(|n| *n > 0)
-                        .is_none()
-                    {
-                        return;
-                    }
-                    let method = request_line
-                        .split_whitespace()
-                        .next()
-                        .unwrap_or("")
-                        .to_string();
-                    let path = request_line
-                        .split_whitespace()
-                        .nth(1)
-                        .unwrap_or("")
-                        .to_string();
-                    let mut length = 0usize;
-                    loop {
-                        let mut header = String::new();
-                        if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
-                            break;
-                        }
-                        if let Some(rest) = header.to_lowercase().strip_prefix("content-length:") {
-                            length = rest.trim().parse().unwrap_or(0);
-                        }
-                    }
-                    let mut body = vec![0u8; length];
-                    if length > 0 {
-                        let _ = reader.read_exact(&mut body);
-                    }
-                    let _ = sent.send((
-                        format!("{method} {path}"),
-                        String::from_utf8_lossy(&body).into_owned(),
-                    ));
-                    let (status, text) = answer(&path);
-                    let reply = format!(
-                        "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
-                        text.len()
-                    );
-                    let mut stream = stream;
-                    let _ = stream.write_all(reply.as_bytes());
-                    let _ = stream.flush();
-                });
-            }
-        });
-        Fake {
-            url: format!("http://127.0.0.1:{port}"),
-            seen: received,
-        }
-    }
-
-    /// The next request the server saw, waiting up to five seconds for it (§10's row must exist by then).
-    fn next_seen(&self) -> (String, String) {
-        self.seen
-            .recv_timeout(Duration::from_secs(5))
-            .expect("a request reached the fake server")
-    }
+/// A fake server on a loopback port answering `answer(path)` to every request.
+fn fake(answer: impl Fn(&str) -> (u16, String) + Send + Sync + 'static) -> common::Fake {
+    common::Fake::answering(move |seen| {
+        let (status, body) = answer(&seen.path);
+        common::Reply::status(status, body)
+    })
 }
 
 /// A port nothing listens on, held so the number stays off the market for the test that dials it.
 fn dead_url() -> String {
     "http://127.0.0.1:1".to_string()
-}
-
-/// Point the settings' Server box at `url`, the way the dialog writes it, so the LIVE door reads it back.
-fn point_llm_at(url: &str) {
-    let paths = settings::from_environment().expect("settings folder");
-    let mut conf = settings::read(&paths).unwrap_or_default();
-    conf.server = url.to_string();
-    settings::save(&paths, &conf).expect("settings written");
 }
 
 fn endpoint_at(url: &str) -> Endpoint {
@@ -204,22 +120,22 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s0_the_item_under_test_is_nam
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s1_the_model_listing_lands_in_requests_tsv() {
     let project = fixture("listing-row");
-    let fake = Fake::start(|path| {
+    let fake = fake(|path| {
         assert_eq!(
             path, "/v1/models",
             "§9 asks for the listing and nothing else"
         );
         (200, r#"{"data":[{"id":"qwen2.5vl:7b"}]}"#.to_string())
     });
-    point_llm_at(&fake.url);
+    point_llm_at(&fake.url());
 
-    let body = settings_probe::fetch_models(&fake.url).expect("the listing came back");
+    let body = settings_probe::fetch_models(&fake.url()).expect("the listing came back");
     assert!(
         body.contains("qwen2.5vl:7b"),
         "the body arrived as the server wrote it: {body}"
     );
     let asked = fake.next_seen();
-    assert_eq!(asked.0, "GET /v1/models", "one GET, on §9's path");
+    assert_eq!(asked.line(), "GET /v1/models", "one GET, on §9's path");
 
     let written = rows();
     let row = written
@@ -295,18 +211,7 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s3_the_listing_keeps_its_fift
     unsafe { std::env::set_var("NAIVEPOST_RETRY_SCALE", "15") };
     let tree = Tree::new(startup::session_dir(&project.root)).expect("session tree");
     // A port that accepts and never answers: only the client's own ceiling ends this call.
-    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a spare port");
-    let port = listener.local_addr().expect("an address").port();
-    let sink = std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            // Hold the connection open, say nothing, and let the client's own ceiling fire.
-            std::thread::spawn(move || {
-                let mut sink = stream;
-                let mut black_hole = String::new();
-                let _ = sink.read_to_string(&mut black_hole);
-            });
-        }
-    });
+    let port = common::Fake::silent().port();
     let began = std::time::Instant::now();
     let answer = model_list_fetch::models_ask(
         &endpoint_at(&format!("http://127.0.0.1:{port}")),
@@ -332,7 +237,6 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s3_the_listing_keeps_its_fift
         matches!(written[0].outcome, Outcome::Error(_)),
         "as an error row"
     );
-    drop(sink);
     unsafe { std::env::remove_var("NAIVEPOST_RETRY_SCALE") };
     drop(project);
 }
@@ -343,7 +247,7 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s3_the_listing_keeps_its_fift
 fn sec_09_llm_and_tools_10_every_request_timed_new_s4_the_audio_catalogue_dials_through_the_recorded_door(
 ) {
     let project = fixture("audio-catalogue");
-    let fake = Fake::start(|path| {
+    let fake = fake(|path| {
         assert_eq!(path, "/v1/models", "§2's audio listing");
         (
             200,
@@ -352,7 +256,7 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s4_the_audio_catalogue_dials_
     });
     let paths = settings::from_environment().expect("settings folder");
     let mut conf = settings::read(&paths).unwrap_or_default();
-    conf.audio_server = fake.url.clone();
+    conf.audio_server = fake.url();
     settings::save(&paths, &conf).expect("the audio address is written");
     let tree = Tree::new(startup::session_dir(&project.root)).expect("session tree");
 
@@ -363,7 +267,7 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s4_the_audio_catalogue_dials_
         "the run reads the ids the server declared, got {models:?}"
     );
     let asked = fake.next_seen();
-    assert_eq!(asked.0, "GET /v1/models");
+    assert_eq!(asked.line(), "GET /v1/models");
 
     let written = requests::read(&tree).expect("requests.tsv reads back");
     let row = written
@@ -385,10 +289,10 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s4_the_audio_catalogue_dials_
 fn sec_09_llm_and_tools_10_every_request_timed_new_s5_a_catalogue_with_no_project_answers_and_files_nothing(
 ) {
     let project = fixture("audio-catalogue-lost");
-    let fake = Fake::start(|_| (200, r#"{"data":[]}"#.to_string()));
+    let fake = fake(|_| (200, r#"{"data":[]}"#.to_string()));
     let paths = settings::from_environment().expect("settings folder");
     let mut conf = settings::read(&paths).unwrap_or_default();
-    conf.audio_server = fake.url.clone();
+    conf.audio_server = fake.url();
     settings::save(&paths, &conf).expect("the audio address is written");
     // No session folder on disk: nothing exists for a row to be filed under.
     let session = startup::session_dir(&project.root);
@@ -401,7 +305,7 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s5_a_catalogue_with_no_projec
         "the server served nothing, and that arrived as an empty list"
     );
     let asked = fake.next_seen();
-    assert_eq!(asked.0, "GET /v1/models");
+    assert_eq!(asked.line(), "GET /v1/models");
     assert!(
         !session.exists(),
         "the unrecorded door creates no project folder"
@@ -478,17 +382,7 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s6_a_web_call_outside_an_open
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s7_a_budgeted_call_is_recorded_and_bounded() {
     let project = fixture("budgeted-row");
-    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a spare port");
-    let port = listener.local_addr().expect("an address").port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            std::thread::spawn(move || {
-                let mut hold = stream;
-                let mut nothing = String::new();
-                let _ = hold.read_to_string(&mut nothing);
-            });
-        }
-    });
+    let port = common::Fake::silent().port();
     let tree = Tree::new(startup::session_dir(&project.root)).expect("session tree");
     let base = server_leg::base_row(Server::Llm, "", "GET", "", "settings", "");
     let began = std::time::Instant::now();
@@ -545,8 +439,8 @@ fn clear_waited() {
 #[test]
 fn sec_09_llm_and_tools_10_every_request_timed_new_s8_a_retry_is_a_line_of_its_own() {
     let project = fixture("retry-lines");
-    let fake = Fake::start(|_| (500, r#"{"error":"nope"}"#.to_string()));
-    point_llm_at(&fake.url);
+    let fake = fake(|_| (500, r#"{"error":"nope"}"#.to_string()));
+    point_llm_at(&fake.url());
     let tree = Tree::new(startup::session_dir(&project.root)).expect("session tree");
     clear_waited();
     let base = server_leg::base_row(Server::Llm, "s8model", "chat", "", "s8step", "");
@@ -554,7 +448,7 @@ fn sec_09_llm_and_tools_10_every_request_timed_new_s8_a_retry_is_a_line_of_its_o
         "s8step",
         &tree,
         &base,
-        &endpoint_at(&fake.url),
+        &endpoint_at(&fake.url()),
         r#"{"model":"s8model","messages":[{"role":"user","content":"say it"}]}"#,
         &never,
         &|_| {},

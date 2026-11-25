@@ -13,8 +13,6 @@
 //! three endpoints and two stub tools. The env and the working folder are process-wide, so every walk
 //! here runs under `ENV`, one at a time, the same rule that file follows.
 
-use std::io::{BufRead, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -47,27 +45,19 @@ static ENV: Mutex<()> = Mutex::new(());
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 /// One scene: a session folder, a settings folder whose conf names this scene's fake and stub tools,
-/// and the answers this scene's fake gives. Every switch lives on the scene and is read off the port the
-/// request arrived on — a process-wide switch would let another test's walk be answered with this
-/// scene's refusal and send the suite flaky under `just test`'s thread count.
-// than by a test, so nothing here calls it; `port` is used to key the fake.
+/// and the answers this scene's fake gives. Every switch lives on the scene and its own fake reads it —
+/// a process-wide switch would let another test's walk be answered with this scene's refusal and send
+/// the suite flaky under `just test`'s thread count.
 struct Scene {
     root: PathBuf,
     /// This scene's fake address, as the conf holds it: §F1.5 S1's line names the server that refused,
     /// so a test has to know which one that is.
     url: String,
-    seen: Arc<Mutex<Vec<Seen>>>,
+    fake: common::Fake,
     fakes: SceneFakes,
 }
 
-/// What one request looked like.
-#[derive(Debug, Clone)]
-struct Seen {
-    line: String,
-    body: String,
-}
-
-/// One scene's answer state, shared with its fake's threads through the port-keyed registry.
+/// One scene's answer state, shared with its fake's threads.
 /// `align_model` is held here as well as in the conf because the fake's model list has to agree with
 /// what the settings box says: the box is the thing a test is arming, and `align::aligners` compares
 /// it against the list.
@@ -85,10 +75,6 @@ struct SceneFakes {
     windows: Arc<AtomicUsize>,
     pieces: Arc<AtomicUsize>,
 }
-
-/// One scene's fake, keyed by its loopback port: which scene a request came from decides what answers
-/// it, and that is what keeps these tests order-free.
-static SCENES: Mutex<Vec<(u16, SceneFakes)>> = Mutex::new(Vec::new());
 
 impl Scene {
     /// Lay out one scene: `duration` is what the ffprobe stub answers (so it IS the take's length as far
@@ -109,13 +95,14 @@ impl Scene {
             config_dir: root.join("cfg/naivepost"),
             data_dir: root.join("data/naivepost"),
         };
-        let (url, port, seen) = fake_audio();
         let fakes = SceneFakes::default();
         *fakes.align_model.lock().expect("the arms lock") = align_model.to_string();
-        SCENES
-            .lock()
-            .expect("the scene lock")
-            .push((port, fakes.clone()));
+        let arms = fakes.clone();
+        let fake = common::Fake::answering(move |seen| {
+            let (code, payload) = route(&arms, &seen.path, &seen.body);
+            common::Reply::status(code, payload)
+        });
+        let (url, port) = (fake.url(), fake.port());
         let tools = stubs(
             &format!("{}-{}", std::process::id(), port),
             duration,
@@ -129,7 +116,7 @@ impl Scene {
         Scene {
             root,
             url,
-            seen,
+            fake,
             fakes,
         }
     }
@@ -247,13 +234,11 @@ impl Scene {
     }
 
     /// Every `POST /v1/tasks/run` this fake answered.
-    fn tasks(&self) -> Vec<Seen> {
-        self.seen
-            .lock()
-            .expect("the record lock")
-            .iter()
-            .filter(|seen| seen.line.contains("/v1/tasks/run"))
-            .cloned()
+    fn tasks(&self) -> Vec<common::Seen> {
+        self.fake
+            .seen()
+            .into_iter()
+            .filter(|seen| seen.line().contains("/v1/tasks/run"))
             .collect()
     }
 }
@@ -481,86 +466,16 @@ fn stubs(tag: &str, duration: &str, silences: &[(f64, f64)]) -> PathBuf {
     dir
 }
 
-/// The fake audio.cpp: §1's three management/task endpoints, answered per path, and every task answer
-/// chosen from the arms of the scene the request arrived on.
-fn fake_audio() -> (String, u16, Arc<Mutex<Vec<Seen>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("a local address").port();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let recorder = seen.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            let recorder = recorder.clone();
-            std::thread::spawn(move || {
-                if let Some(row) = serve(stream, port) {
-                    if let Ok(mut held) = recorder.lock() {
-                        held.push(row);
-                    }
-                }
-            });
-        }
-    });
-    (format!("http://127.0.0.1:{port}"), port, seen)
-}
-
-fn serve(mut stream: TcpStream, port: u16) -> Option<Seen> {
-    let mut reader = std::io::BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let request_line = line.trim_end().to_string();
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).ok()? == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let text = String::from_utf8_lossy(&body).into_owned();
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or("/")
-        .to_string();
-    let (code, payload) = route(port, &path, &text);
-    let framed = format!(
-        "HTTP/1.1 {code} Whatever\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-        payload.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(Seen {
-        line: request_line,
-        body: text,
-    })
-}
-
 /// Which reply a request gets. The task kinds are told apart by the model id their envelope names — the
 /// envelope §5 fixes has no task field, so the id is the only thing on the wire that says which job was
 /// asked, and the fake serves exactly one id per job.
-fn route(port: u16, path: &str, body: &str) -> (u16, String) {
+fn route(fakes: &SceneFakes, path: &str, body: &str) -> (u16, String) {
     // Which job this envelope asks for is decided by the model id it names, so the ids have to be told
     // apart before anything answers: `wav2vec-align` and `aaa-refuser` are both aligners, and a request
     // naming either is an alignment ask whatever else the body happens to contain.
     if path.contains("/v1/models") {
         let aligner = DECLARED_ALIGNER;
-        let configured = scene_fakes(port)
-            .map(|fakes| fakes.align_model.lock().expect("the arms lock").clone())
-            .unwrap_or_default();
+        let configured = fakes.align_model.lock().expect("the arms lock").clone();
         let _ = &aligner;
         // A box with TWO aligners whenever none is configured, so the picker has a list to walk. Neither
         // is `services::ALIGN_PREFERENCE`, which would sort first and leave the refuser last of all.
@@ -586,7 +501,6 @@ fn route(port: u16, path: &str, body: &str) -> (u16, String) {
     if !path.contains("/v1/tasks/run") {
         return (404, "{\"error\":\"no such thing\"}".to_string());
     }
-    let fakes = scene_fakes(port).expect("every request arrives at a scene that registered itself");
     if body.contains(services::DIAR_MODEL) {
         // Two voices, both longer than `diarize::ANCHOR_MIN_SECONDS` and inside the smallest rung's
         // window, which is the shape every rung of the ladder plans. `skip_diarization` normally means
@@ -619,15 +533,6 @@ fn route(port: u16, path: &str, body: &str) -> (u16, String) {
         200,
         asr_words(fakes.pieces.fetch_add(1, Ordering::SeqCst) % 2),
     )
-}
-
-fn scene_fakes(port: u16) -> Option<SceneFakes> {
-    SCENES
-        .lock()
-        .expect("the scene lock")
-        .iter()
-        .find(|(each, _)| *each == port)
-        .map(|(_, fakes)| fakes.clone())
 }
 
 /// One ASR piece's answer. Two words per piece, two seconds per piece, so a 40 s take is two pieces

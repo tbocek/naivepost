@@ -13,11 +13,7 @@
 //! mid-call). The first test is the regression itself: a leg that keeps answering false walks the ladder
 //! for the fake's whole script, while the shipped closure comes back after the stop.
 
-use std::io::{BufRead, BufReader, Read};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 use std::time::Instant;
 
 use naivepost::cancel_leg;
@@ -68,83 +64,10 @@ impl Drop for Stopped {
     }
 }
 
-/// A fake LLM that accepts every connection and closes it with nothing written back — §3's mid-call death,
-/// which `server_leg` words as "‹server› (…) is not answering: …". Counts the requests that reached it.
-struct DyingLlm {
-    port: u16,
-    /// Requests the fake has taken, so a check can read how far the ladder walked without timing anything.
-    served: Arc<AtomicUsize>,
-}
-
-impl DyingLlm {
-    fn start() -> DyingLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let served = std::sync::Arc::new(AtomicUsize::new(0));
-        let counting = served.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                if eat(stream).is_some() {
-                    counting.fetch_add(1, Ordering::SeqCst);
-                }
-            }
-        });
-        DyingLlm { port, served }
-    }
-
-    /// Requests the fake took. Reading the count is how the test says "the ladder walked N times" without
-    /// timing anything.
-    fn times_asked(&self) -> usize {
-        self.served.load(Ordering::SeqCst)
-    }
-
-    fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    /// Wait briefly for the Nth request to have reached the fake.
-    fn saw(&self, count: usize) -> bool {
-        for _ in 0..250 {
-            if self.times_asked() >= count {
-                return true;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        false
-    }
-}
-
-/// Read one HTTP request off the socket, then close it with no reply at all.
-fn eat(stream: TcpStream) -> Option<String> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    reader.read_line(&mut line).ok()?;
-    let mut length = 0usize;
-    loop {
-        let mut head = String::new();
-        if reader.read_line(&mut head).ok()? == 0 {
-            break;
-        }
-        if head.to_ascii_lowercase().starts_with("content-length:") {
-            length = head
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-        if head.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 {
-        reader.read_exact(&mut payload).ok()?;
-    }
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(String::from_utf8_lossy(&payload).to_string())
+/// A fake LLM that takes every request and closes it with nothing written back — §3's mid-call death,
+/// which `server_leg` words as "‹server› (…) is not answering: …".
+fn dying_llm() -> crate::common::Fake {
+    crate::common::Fake::answering(|_| crate::common::Reply::hang_up())
 }
 
 /// Settings + data + session under one temp root, with `LLM_SERVER` pointed at `address` — the seam the
@@ -220,7 +143,7 @@ fn batch() -> (String, Vec<usize>) {
 #[test]
 fn f6_2_s1_a_translation_wait_ends_when_the_run_is_stopped() {
     let _harness = stop_lock().lock().unwrap_or_else(|p| p.into_inner());
-    let llm = DyingLlm::start();
+    let llm = dying_llm();
     let scene = fixture("stopped_wait", &llm.url());
     let (message, numbers) = batch();
     let _stop = Stopped::press();
@@ -239,9 +162,9 @@ fn f6_2_s1_a_translation_wait_ends_when_the_run_is_stopped() {
     );
     // One request at most: the loop does not dial after the stop, and it spends no wait on a run already over.
     assert!(
-        llm.times_asked() <= 1,
+        llm.seen().len() <= 1,
         "a stopped run must not keep re-sending: {} requests reached the fake",
-        llm.times_asked()
+        llm.seen().len()
     );
 }
 
@@ -250,7 +173,7 @@ fn f6_2_s1_a_translation_wait_ends_when_the_run_is_stopped() {
 #[test]
 fn f6_2_s1_a_translation_that_is_not_stopped_walks_the_ladder() {
     let _harness = stop_lock().lock().unwrap_or_else(|p| p.into_inner());
-    let llm = DyingLlm::start();
+    let llm = dying_llm();
     let scene = fixture("live_ladder", &llm.url());
     let (message, numbers) = batch();
     let got = ask_leg::ask(&scene.tree, &never_stopped())(&message, &numbers);
@@ -263,11 +186,14 @@ fn f6_2_s1_a_translation_that_is_not_stopped_walks_the_ladder() {
     // and then reports the server. Either way the point is that the run kept going on its own, so the next
     // test's stop is a stop and not an immediate give-up.
     assert!(
-        llm.times_asked() >= 1,
+        !llm.seen().is_empty(),
         "the request reached the fake: {}",
         llm.url()
     );
-    assert!(llm.saw(1), "the fake saw the first request");
+    assert!(
+        !llm.wait_for(1).is_empty(),
+        "the fake saw the first request"
+    );
 }
 
 /// The regression, stated directly: the closure the leg used to hand over can never be true, so a wait it

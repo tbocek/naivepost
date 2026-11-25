@@ -15,7 +15,7 @@ use harness::*;
 fn f4_4_s4_the_speech_post_speaks_the_projects_language_not_the_prototypes() {
     let fixture = fixture("s4");
     write_reference(&fixture, b"RIFF fake reference");
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     point_at(&audio.url());
     point_model_at("my-voice-model");
 
@@ -27,12 +27,12 @@ fn f4_4_s4_the_speech_post_speaks_the_projects_language_not_the_prototypes() {
         outcome.refused()
     );
 
-    // Wait on the CONDITION -- the speech POST having reached the fake -- rather than on `drain`'s 900 ms socket
+    // Wait on the CONDITION -- the speech POST having reached the fake -- rather than on `rest`'s 900 ms socket
     // gap, which can close before the request is handed over on a busy machine and then leave no speech row to
-    // find for an unrelated reason. The arrivals are accumulated because `drain` empties what it returns.
+    // find for an unrelated reason. The arrivals are accumulated because `rest` empties what it returns.
     let mut seen: Vec<Seen> = Vec::new();
     wait_until("the speech POST reaching the fake server", || {
-        seen.extend(audio.drain());
+        seen.extend(audio.rest());
         seen.iter().any(|seen| seen.path == "/v1/audio/speech")
     });
     let speech = seen
@@ -40,8 +40,7 @@ fn f4_4_s4_the_speech_post_speaks_the_projects_language_not_the_prototypes() {
         .find(|seen| seen.path == "/v1/audio/speech")
         .expect("the speech call reached the server");
     assert_eq!(speech.method, "POST", "S4 is a POST");
-    let body: serde_json::Value =
-        serde_json::from_str(&speech.body_text()).expect("a JSON body went out");
+    let body: serde_json::Value = serde_json::from_str(&speech.body).expect("a JSON body went out");
 
     // The five keys §02-services §1 names, and nothing else standing in for them.
     let keys: Vec<String> = body

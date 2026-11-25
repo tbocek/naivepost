@@ -62,7 +62,7 @@ fn f4_1_s6_the_speaking_half_dials_audio_cpp() {
         &fixture,
         b"RIFF fake reference, forty-odd bytes long, not empty",
     );
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     point_at(&audio.url());
 
     let entries = record();
@@ -105,7 +105,7 @@ fn f4_1_s6_the_speaking_half_dials_audio_cpp() {
     }
     assert_eq!(takes, 2);
     // And the server saw the asks: one speech POST per spoken line, each after its own upload.
-    let seen = audio.drain();
+    let seen = audio.rest();
     let speeches = seen
         .iter()
         .filter(|seen| seen.path == "/v1/audio/speech")
@@ -137,7 +137,7 @@ fn f4_1_s6_the_speaking_half_dials_audio_cpp() {
     );
     assert_eq!(
         audio
-            .drain()
+            .rest()
             .iter()
             .filter(|seen| seen.path == "/v1/audio/speech")
             .count(),
