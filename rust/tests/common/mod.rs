@@ -1584,3 +1584,65 @@ pub fn audio_graph(
         .map(|pair| pair[1].clone())
         .collect()
 }
+
+/// The request lines a fake server saw, shared with the thread that serves them.
+pub type RequestLines = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+/// A fake sd.cpp on loopback: `POST /sdcpp/v1/img_gen` answers a job id, `GET /sdcpp/v1/jobs/<id>` answers it
+/// done with `png` as `result.images[0].b64_json` (the shape `produce_upload_draw::state_of` reads). Every request
+/// line is recorded, so a check proves the REAL submit and poll went out.
+pub fn fake_sd(png: Vec<u8>) -> (String, RequestLines) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
+    let address = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let done = serde_json::json!({
+        "id": "job-7",
+        "status": "done",
+        "result": { "images": [ { "b64_json": naivepost::checks::base64(&png) } ] },
+    })
+    .to_string();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().expect("a clone to read with"));
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader
+                    .read_line(&mut line)
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .is_none()
+                {
+                    break;
+                }
+                if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = rest.trim().parse().unwrap_or(0);
+                }
+                if line.trim().is_empty() {
+                    break;
+                }
+            }
+            let mut payload = vec![0u8; length];
+            let _ = reader.read_exact(&mut payload);
+            log.lock().unwrap().push(first.trim().to_string());
+            let body = if first.starts_with("POST /sdcpp/v1/img_gen") {
+                r#"{"id":"job-7"}"#.to_string()
+            } else {
+                done.clone()
+            };
+            let framed = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(framed.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+    (address, seen)
+}

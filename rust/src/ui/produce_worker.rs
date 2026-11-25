@@ -1,10 +1,8 @@
 //! §03-shell §1 for the Produce page: its run (F5.1) and its six presses (F5.7) walk on a worker, never on the
 //! window thread. What a walk reads off the page is taken on the window thread first ([`Carried`]) and loaded
-//! again on the worker's own thread, because the page's state, the scripted spawner and the scripted draw are
-//! thread-locals there. The first rewrite ran the render, the model call and sd.cpp's poll inside the click.
+//! again on the worker's own thread, because the page's state and the scripted spawner are thread-locals there. The first rewrite ran the render, the model call and sd.cpp's poll inside the click.
 
 use crate::produce_translate::SpawnSlot;
-use crate::ui::produce_languages::DrawSlot;
 use crate::ui::produce_page::ProduceState;
 use crate::ui::produce_page_state::{ProducePage, PAGE};
 
@@ -12,7 +10,6 @@ use crate::ui::produce_page_state::{ProducePage, PAGE};
 pub(crate) struct Carried {
     state: ProduceState,
     spawn: Option<SpawnSlot>,
-    draw: Option<(DrawSlot, Vec<u8>)>,
 }
 
 impl Carried {
@@ -21,7 +18,6 @@ impl Carried {
         Carried {
             state: crate::ui::produce_page::read_state(),
             spawn: crate::produce_translate::spawn_for_test(),
-            draw: crate::ui::produce_languages::carried_draw(),
         }
     }
 
@@ -31,7 +27,6 @@ impl Carried {
         if let Some(spawn) = self.spawn {
             crate::produce_translate::set_spawn_for_test(spawn);
         }
-        crate::ui::produce_languages::load_draw(self.draw);
     }
 }
 

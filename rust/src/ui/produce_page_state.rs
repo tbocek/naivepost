@@ -9,7 +9,6 @@ use gtk4 as gtk;
 
 use crate::project::TitleBox;
 use crate::ui::cut_picture_cache::FolderStamps;
-use crate::ui::produce_languages::DrawSlot;
 use crate::ui::produce_page::ProduceState;
 use crate::ui::produce_paint::{Held, SessionFrames, Stamp};
 use crate::ui::produce_words_press::Hold;
@@ -26,7 +25,6 @@ pub(crate) struct ProducePage {
     pub(crate) css_loaded: Cell<bool>,
     /// The page's root, remembered at `build()`; ONE per process, so a second window cannot also claim it (see `wire`).
     pub(crate) root: RefCell<Option<gtk::Widget>>,
-    pub(crate) draw: RefCell<Option<(DrawSlot, Vec<u8>)>>,
     pub(crate) words_dialog: RefCell<Option<adw::MessageDialog>>,
     pub(crate) confirm_dialog: RefCell<Option<adw::MessageDialog>>,
     /// Every plate picture decoded so far, with the stamp it was decoded at; `asked` holds what is on a worker now.
@@ -55,7 +53,6 @@ thread_local! {
         settings_guard: Cell::new(false),
         css_loaded: Cell::new(false),
         root: RefCell::new(None),
-        draw: RefCell::new(None),
         words_dialog: RefCell::new(None),
         confirm_dialog: RefCell::new(None),
         pictures: RefCell::new(HashMap::new()),

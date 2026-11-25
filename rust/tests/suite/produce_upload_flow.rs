@@ -984,20 +984,6 @@ fn scratch_png_path() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("np-f56-payload-{id}.png"))
 }
 
-/// The scripted draw leg for the PAGE's door: it produces the picture the way a finished job's reply does,
-/// writing the plain PNG where the server's bytes would land (so the print leg has a real picture to letter),
-/// and hands back the job id exactly as the real submit leg answers.
-fn scripted_draw(tree: Tree) -> ui::produce_languages::DrawSlot {
-    std::sync::Arc::new(move |_body: &serde_json::Value| {
-        let plain = tree.thumbnail_plain_png();
-        naivepost::produce_upload_print::flat_png_for_test(&plain, 640, 360, 0.25)
-            .map_err(|why| why.to_string())?;
-        Ok(up::DrawnJob {
-            id: "scripted-1".into(),
-        })
-    })
-}
-
 /// The print leg's output check: `thumbnail.png` must exist AND differ from the plain picture, because
 /// S7 prints the title onto it. Byte-for-byte different is the whole point — a copy proves nothing.
 fn assert_letters_landed(tree: &naivepost::layout::Tree) {
@@ -1145,7 +1131,15 @@ fn check_press_writes_the_upload_text(root: &Path) {
         "TITLE: The comeback nobody saw coming\nTHUMBNAIL: brighten the final scoreboard\n\nThe session was close until the last round, and then it was not.",
     );
     point_settings_at(fake.address());
-    ui::produce_languages::set_draw_for_test(scripted_draw(tree.clone()));
+    // The picture: a fake sd.cpp the settings name, drawing a base the print leg can letter.
+    let png_file = root.join("drawn.png");
+    naivepost::produce_upload_print::flat_png_for_test(&png_file, 640, 360, 0.25)
+        .expect("the picture the server draws");
+    let (sd, _seen) = crate::common::fake_sd(std::fs::read(&png_file).expect("its bytes"));
+    let paths = naivepost::settings::from_environment().expect("the settings folder");
+    let mut conf = naivepost::settings::read(&paths).expect("the settings");
+    conf.sd_server = sd;
+    naivepost::settings::save(&paths, &conf).expect("sd.cpp pointed at the fake");
     naivepost::produce_translate::set_spawn_for_test(scripted_spawn());
 
     let window = produce_window(&app_in_round());

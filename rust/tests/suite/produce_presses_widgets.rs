@@ -14,11 +14,9 @@
 //! crash rather than a failed check. cwd is pinned to this test's own temp root BEFORE the run because the
 //! page resolves the session through `startup::session_dir(current_dir())`.
 //!
-//! No ffmpeg and no sd.cpp exist in this container, so every leg is scripted before it is fired:
-//! [`ui::produce_languages::set_draw_for_test`] for the picture, `naivepost::produce_upload::set_reply_for_test`
-//! for the model, and `naivepost::produce_translate::set_spawn_for_test` for anything argv-shaped. Each
-//! scripted leg COUNTS its own calls, because "no draw" and "one draw" are invisible in the finished status
-//! line and visible only in that counter.
+//! sd.cpp and the model are fake servers the settings name, and `naivepost::produce_translate::set_spawn_for_test`
+//! scripts anything argv-shaped. The legs are COUNTED, because "no draw" and "one draw" are invisible in the
+//! finished status line.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -381,12 +379,22 @@ fn seed_live_cut(window: &adw::ApplicationWindow) {
 
 /// Counters the scripted legs bump. The model's own count lives in the walk's `Outcome` (it is a rule about
 /// what the press asked for, not about a leg); these counters are for the legs that have no other witness.
-static DRAWS: AtomicUsize = AtomicUsize::new(0);
+/// The fake sd.cpp the presses draw on (`script_legs`): its address, and the request lines it saw.
+static SD: Mutex<Option<(String, common::RequestLines)>> = Mutex::new(None);
+
+/// How many pictures the presses asked sd.cpp for since `script_legs`.
+fn draws() -> usize {
+    SD.lock().unwrap().as_ref().map_or(0, |(_, seen)| {
+        let seen = seen.lock().unwrap();
+        seen.iter()
+            .filter(|line| line.starts_with("POST /sdcpp/v1/img_gen"))
+            .count()
+    })
+}
 static PRINTS: AtomicUsize = AtomicUsize::new(0);
 static ENCODES: AtomicUsize = AtomicUsize::new(0);
 
 fn reset_counters() {
-    DRAWS.store(0, Ordering::SeqCst);
     PRINTS.store(0, Ordering::SeqCst);
     ENCODES.store(0, Ordering::SeqCst);
 }
@@ -526,22 +534,27 @@ fn point_settings_at(url: &str) {
     let mut conf = naivepost::settings::Conf::default();
     conf.model = "presses-model".to_string();
     conf.server = url.to_string();
-    conf.sd_server = "http://127.0.0.1:1".to_string();
+    conf.sd_server = SD
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map_or("http://127.0.0.1:1".to_string(), |(address, _)| {
+            address.clone()
+        });
     naivepost::settings::save(&paths, &conf).expect("settings written");
 }
 
-/// Script every leg this round fires: the picture answers at once, the model answers with three things over
-/// the fake server, and nothing spawns a process. Counters start clean so each check reads its own press.
+/// Script every leg this round fires: sd.cpp and the model answer over fake servers, and nothing spawns a
+/// process. Counters start clean so each check reads its own press.
 fn script_legs() -> FakeLlm {
     reset_counters();
-    // The picture: counted, then accepted, with the plain PNG laid down for the print leg's base.
-    ui::produce_languages::set_draw_for_test(std::sync::Arc::new(|_body| {
-        DRAWS.fetch_add(1, Ordering::SeqCst);
-        lay_plain_picture();
-        Ok(naivepost::produce_upload::DrawnJob {
-            id: "job-1".to_string(),
-        })
-    }));
+    // The picture: a fake sd.cpp the settings name, drawing a flat base the print leg can letter.
+    let png_file = std::env::temp_dir().join(format!("np-presses-sd-{}.png", std::process::id()));
+    naivepost::produce_upload_print::flat_png_for_test(&png_file, 320, 180, 0.3)
+        .expect("the picture the server draws");
+    *SD.lock().unwrap() = Some(common::fake_sd(
+        std::fs::read(&png_file).expect("its bytes"),
+    ));
     // The model: a local fake the settings name, whose reply's three answers the walk keeps whether or not it
     // also draws.
     let fake = FakeLlm::start(
@@ -825,11 +838,7 @@ fn check_set_thumbnail_marks_own(root: &Path) {
         3,
         "§A: the row is the person's own \u{2014} Set Thumbnail picks the thumbnail, it does not delete their images"
     );
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "a chosen frame draws nothing"
-    );
+    assert_eq!(draws(), 0, "a chosen frame draws nothing");
     window.close();
     settle();
 }
@@ -1243,11 +1252,7 @@ fn check_set_thumbnail_prints(root: &Path) {
         state.frames, row,
         "§A: the row stays the person's — the press picks a thumbnail, not a row"
     );
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "a chosen frame draws nothing"
-    );
+    assert_eq!(draws(), 0, "a chosen frame draws nothing");
     // ffmpeg's own argv is in the log, so the crop is witnessed BEFORE the file is read: the line names both
     // pictures and the filter, and an ffmpeg that was never asked would leave no such line.
     let crop_line = ui::window_logs()
@@ -1321,11 +1326,7 @@ fn check_redraw(root: &Path) {
         naivepost::produce_runs::REDRAW_NO_CUT,
         "↻ with no cut must give the thumbnail's own refusal, not the Cut step's"
     );
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "a refused press draws nothing"
-    );
+    assert_eq!(draws(), 0, "a refused press draws nothing");
 
     seed_live_cut(&window);
     let mark = log_mark();
@@ -1344,7 +1345,7 @@ fn check_redraw(root: &Path) {
         "the opening line names the one sd.cpp call before it happens: {logged:?}"
     );
     assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
+        draws(),
         1,
         "exactly one draw — a second would be a new picture"
     );
@@ -1428,11 +1429,7 @@ fn check_redraw_takes_a_frame(root: &Path) {
         "the User Context reaches the model: {} request(s)",
         bodies.len()
     );
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "a frame answer never reaches sd.cpp"
-    );
+    assert_eq!(draws(), 0, "a frame answer never reaches sd.cpp");
     let state = ui::produce_page::read_state();
     assert_eq!(
         state.frames,
@@ -1454,77 +1451,17 @@ fn check_redraw_takes_a_frame(root: &Path) {
     settle();
 }
 
-/// A fake sd.cpp on loopback: `POST /sdcpp/v1/img_gen` answers a job id, `GET /sdcpp/v1/jobs/<id>` answers it
-/// done with `png` as `result.images[0].b64_json` (the shape `produce_upload_draw::state_of` reads). Every request
-/// line is recorded, so a check proves the REAL submit and poll went out.
-fn fake_sd(png: Vec<u8>) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
-    use std::io::{BufRead, BufReader, Read, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-    let address = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-    let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
-    let log = seen.clone();
-    let done = serde_json::json!({
-        "id": "job-7",
-        "status": "done",
-        "result": { "images": [ { "b64_json": naivepost::checks::base64(&png) } ] },
-    })
-    .to_string();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let mut reader = BufReader::new(stream.try_clone().expect("a clone to read with"));
-            let mut first = String::new();
-            let _ = reader.read_line(&mut first);
-            let mut length = 0usize;
-            loop {
-                let mut line = String::new();
-                if reader
-                    .read_line(&mut line)
-                    .ok()
-                    .filter(|n| *n > 0)
-                    .is_none()
-                {
-                    break;
-                }
-                if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = rest.trim().parse().unwrap_or(0);
-                }
-                if line.trim().is_empty() {
-                    break;
-                }
-            }
-            let mut payload = vec![0u8; length];
-            let _ = reader.read_exact(&mut payload);
-            log.lock().unwrap().push(first.trim().to_string());
-            let body = if first.starts_with("POST /sdcpp/v1/img_gen") {
-                r#"{"id":"job-7"}"#.to_string()
-            } else {
-                done.clone()
-            };
-            let framed = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
-            let _ = stream.write_all(framed.as_bytes());
-            let _ = stream.flush();
-        }
-    });
-    (address, seen)
-}
-
 /// §F5.6 S6 through the real ↻ over the thumbnail and the REAL sd.cpp legs: no draw script, a fake sd.cpp on
 /// loopback named in the settings. The press submits, polls, and the picture the server handed back is the
 /// plain thumbnail on disk.
 fn check_redraw_real_server(root: &Path) {
     let tree = session(root);
     let _fake = script_legs();
-    ui::produce_languages::clear_draw_for_test();
     let png_file = root.join("drawn.png");
     naivepost::produce_upload_print::flat_png_for_test(&png_file, 96, 54, 0.6)
         .expect("the picture the server draws");
     let png = std::fs::read(&png_file).expect("its bytes");
-    let (sd, seen) = fake_sd(png.clone());
+    let (sd, seen) = common::fake_sd(png.clone());
     let paths = naivepost::settings::from_environment().expect("the settings folder");
     let mut conf = naivepost::settings::read(&paths).expect("the settings");
     conf.sd_server = sd;
@@ -1587,7 +1524,7 @@ fn check_reword(root: &Path) {
         "the opening line names all three answers: {logged:?}"
     );
     assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
+        draws(),
         0,
         "§F5.7: a re-word never redraws — the picture is what this press must not touch"
     );
@@ -1625,11 +1562,7 @@ fn check_taken(root: &Path) {
         said.contains("\u{21bb} draws over it"),
         "and says how to take them off again: {said:?}"
     );
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "using a picture as the thumbnail draws nothing"
-    );
+    assert_eq!(draws(), 0, "using a picture as the thumbnail draws nothing");
     assert!(
         ui::produce_page::read_state().own,
         "and the choice is recorded as `own`, which is what keeps a later ↻ from painting over it"
@@ -1797,11 +1730,7 @@ fn check_transcode(root: &Path) {
         said.contains("transcode"),
         "status carries the transcode's own line: {said:?}"
     );
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "§F5.7: a transcode draws no picture"
-    );
+    assert_eq!(draws(), 0, "§F5.7: a transcode draws no picture");
     assert_eq!(PRINTS.load(Ordering::SeqCst), 0, "and prints no words");
     // No model in the transcode's cost list at all — `runs::transcode_args` builds ffmpeg argv and stops.
     assert!(
@@ -1828,11 +1757,7 @@ fn check_refusals(_root: &Path) {
     assert_eq!(suggest, naivepost::produce_runs::REWORD_NO_CUT);
     assert_eq!(save, naivepost::produce_runs::SAVE_NO_VIDEO);
     assert_eq!(export, naivepost::produce_runs::EXPORT_NO_PICTURE);
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "a refused press runs no leg at all"
-    );
+    assert_eq!(draws(), 0, "a refused press runs no leg at all");
     window.close();
     settle();
 }

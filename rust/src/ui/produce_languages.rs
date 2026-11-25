@@ -9,7 +9,6 @@ use std::rc::Rc;
 use crate::produce_screen as screen;
 use crate::project::TitleBox;
 use crate::ui::produce_page::ProduceState;
-use crate::ui::produce_page_state::{ProducePage, PAGE};
 
 /// What a tick hands back to the page: `guarded` reads the repaint guard, `changed` records the tick.
 type Guard = Rc<dyn Fn() -> bool>;
@@ -559,82 +558,25 @@ fn write_picture_stamp(tree: &crate::layout::Tree, hash: &str) -> Result<(), Str
     std::fs::write(&path, format!("{hash}\n")).map_err(|why| format!("{}: {why}", path.display()))
 }
 
-/// Load a scripted draw for the next words half on this thread, with no picture: the walk then
-/// reports the job finished with no image, exactly as it does for a live server that answers `done`
-/// without one.
-pub fn set_draw_for_test(draw: DrawSlot) {
-    set_draw_picture_for_test(draw, Vec::new());
-}
-
-pub fn set_draw_picture_for_test(draw: DrawSlot, png: Vec<u8>) {
-    PAGE.with(|ProducePage { draw: cell, .. }| cell.replace(Some((draw, png))));
-}
-
-/// Unload a scripted draw: the real submit and poll legs stand again on this thread (a test that
-/// dials a fake sd.cpp over HTTP after another check scripted the draw).
-pub fn clear_draw_for_test() {
-    PAGE.with(|ProducePage { draw: cell, .. }| cell.replace(None));
-}
-
-fn scripted_png() -> Option<Vec<u8>> {
-    PAGE.with(|ProducePage { draw: cell, .. }| cell.borrow().as_ref().map(|(_, png)| png.clone()))
-}
-
-pub type DrawSlot = std::sync::Arc<
-    dyn Fn(&serde_json::Value) -> Result<crate::produce_upload::DrawnJob, String> + Send + Sync,
->;
-
-pub(crate) fn carried_draw() -> Option<(DrawSlot, Vec<u8>)> {
-    PAGE.with(|ProducePage { draw: cell, .. }| cell.borrow().clone())
-}
-
-pub(crate) fn load_draw(carried: Option<(DrawSlot, Vec<u8>)>) {
-    if let Some((draw, png)) = carried {
-        set_draw_picture_for_test(draw, png);
-    }
-}
-
-/// The scripted draw leg: the script when one is loaded, otherwise the REAL submit at the address
-/// the settings name (§F5.6 S6).
+/// The draw leg: the REAL submit at the address the settings name (§F5.6 S6).
 fn draw_leg() -> Box<crate::produce_upload::AskDraw> {
-    match PAGE.with(|ProducePage { draw: cell, .. }| cell.borrow().clone()) {
-        Some((script, _)) => Box::new(move |body| script(body)),
-        None => {
-            let tree = session_tree();
-            Box::new(move |body| crate::produce_upload_draw::submit(&tree, body))
-        }
-    }
+    let tree = session_tree();
+    Box::new(move |body| crate::produce_upload_draw::submit(&tree, body))
 }
 
 /// The poll leg's cadence (§F5.6 S6) lives inside [`crate::produce_upload_draw::wait_until_done`],
 /// which logs each status line as it goes and answers only once the job reports done, so `walk`'s
 /// loop sees a finished state on its first ask.
 fn poll_leg() -> Box<crate::produce_upload::Poll> {
-    match scripted_png() {
-        Some(png) => Box::new(move |job| {
-            Ok(crate::produce_upload::PollState {
-                status: format!("done {}", job.id),
-                ahead: 0,
-                done: true,
-                png: if png.is_empty() {
-                    std::fs::read(session_tree().thumbnail_plain_png()).unwrap_or_default()
-                } else {
-                    png.clone()
-                },
-            })
-        }),
-        None => {
-            let tree = session_tree();
-            Box::new(move |job| {
-                crate::produce_upload_draw::wait_until_done(
-                    &tree,
-                    job,
-                    &|| false,
-                    crate::ui::window::log_line,
-                )
-            })
-        }
-    }
+    let tree = session_tree();
+    Box::new(move |job| {
+        crate::produce_upload_draw::wait_until_done(
+            &tree,
+            job,
+            &|| false,
+            crate::ui::window::log_line,
+        )
+    })
 }
 
 /// Put a finished draw's bytes on disk as the plain picture (§F5.6 S6).

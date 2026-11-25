@@ -94,7 +94,7 @@ fn subtitles_and_finish(
     let language = project.policy.language.value.clone();
     let (_, run) = snapshot_run(s, project, cut, settings);
     crate::ui::window::log_line(crate::produce_subtitles_only::OPENING);
-    let carried_draw = crate::ui::produce_worker::Carried::take();
+    let page = crate::ui::produce_worker::Carried::take();
     let settings = settings.clone();
     let w = window.clone();
     let open = std::rc::Rc::new(std::cell::Cell::new(true));
@@ -103,7 +103,7 @@ fn subtitles_and_finish(
     crate::ui::background::run(
         "produce",
         move || {
-            carried_draw.load();
+            page.load();
             crate::exchange_leg::note_run_started();
             if let Err(why) = words_half(&run) {
                 crate::ui::window::log_line(&crate::produce_flow::words_failed(&why));
