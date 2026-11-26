@@ -82,6 +82,54 @@ pub fn at_edges(words: &[AlignedWord], kept: &[bool]) -> Vec<usize> {
         .collect()
 }
 
+/// `P.eng.retimeLateSeconds`: a removed word after a kept one heard starting this much later than aligned was put by
+/// the aligner inside the kept word's sound (12-admin 0:58: "unterricht.ost.ch" said as "…punkt ost punkt ch",
+/// "dort" aligned 0.88 s early); over 131 such edges of five projects every other one was within 0.32 s.
+pub const LATE_SECONDS: f64 = 0.4;
+
+/// The first removed word after a kept one in the same recording: where the kept speech stops.
+pub fn after_kept(kept: &[bool], sources: &[String]) -> Vec<usize> {
+    (1..kept.len())
+        .filter(|&index| {
+            kept[index - 1] && !kept[index] && sources.get(index - 1) == sources.get(index)
+        })
+        .collect()
+}
+
+/// Heard starting more than [`LATE_SECONDS`] after its aligned start: the kept word before runs up to `start`, and the
+/// removed words from `index` on start no earlier. The last index moved, `None` when nothing moves.
+pub fn heard_later(
+    times: &mut [(f64, f64)],
+    sources: &[String],
+    index: usize,
+    start: f64,
+) -> Option<usize> {
+    if index == 0
+        || start - times[index].0 <= LATE_SECONDS
+        || sources.get(index - 1) != sources.get(index)
+    {
+        return None;
+    }
+    times[index - 1].1 = start;
+    let mut last = index;
+    for at in index..times.len() {
+        if sources.get(at) != sources.get(index) || times[at].0 >= start {
+            break;
+        }
+        times[at] = (start, times[at].1.max(start));
+        last = at;
+    }
+    Some(last)
+}
+
+pub fn late_log(word: &str, was: f64, now: f64) -> String {
+    format!(
+        ">>> text edit: \"{word}\" at {} is heard {:.2} s later than aligned -- the word before it now runs up to {now:.2} s",
+        crate::tools::mm_ss(now),
+        now - was
+    )
+}
+
 /// On the session clock: start and end when heard alone; one side `None` when glued to a neighbour ("json401").
 /// A heard word that merely ends like it is another word, not the word glued on.
 pub fn heard_at(
@@ -174,7 +222,12 @@ pub fn retime(
     kept: &[bool],
     log: &mut dyn FnMut(String),
 ) {
-    let found = at_edges(aligned, kept);
+    let sources: Vec<String> = words.iter().map(|word| word.source.clone()).collect();
+    let squeezed_found = at_edges(aligned, kept);
+    let stops = after_kept(kept, &sources);
+    let mut found: Vec<usize> = squeezed_found.iter().chain(&stops).copied().collect();
+    found.sort_unstable();
+    found.dedup();
     if found.is_empty() {
         return;
     }
@@ -196,7 +249,9 @@ pub fn retime(
     let model = match chosen(&configured, &models) {
         Ok(Some(model)) => model,
         Ok(None) => {
-            log(no_model_log(found.len()));
+            if !squeezed_found.is_empty() {
+                log(no_model_log(squeezed_found.len()));
+            }
             return;
         }
         Err(why) => {
@@ -205,8 +260,8 @@ pub fn retime(
         }
     };
     let lanes = crate::joins::project_lanes(tree, project);
-    let sources: Vec<String> = words.iter().map(|word| word.source.clone()).collect();
     for index in found {
+        let squeezed = squeezed_found.contains(&index);
         let word = &words[index];
         let Some(lane) = lanes.iter().find(|lane| lane.key == word.source) else {
             continue;
@@ -215,10 +270,12 @@ pub fn retime(
         let heard = match hear(tree, &paths, &model, &language, lane, was) {
             Ok(heard) => heard,
             Err(why) => {
-                log(format!(
-                    ">>> text edit: could not time \"{}\" again -- {why}",
-                    aligned[index].word
-                ));
+                if squeezed {
+                    log(format!(
+                        ">>> text edit: could not time \"{}\" again -- {why}",
+                        aligned[index].word
+                    ));
+                }
                 continue;
             }
         };
@@ -231,18 +288,33 @@ pub fn retime(
         match heard_at(&aligned[index].word, &before, &after, &heard, was.0) {
             // Only where the word starts: the recognizer gives a word the silence after it, often the next onset too.
             Some((Some(start), _)) => {
-                apply(times, &sources, index, Some(start), None);
-                for at in [index.saturating_sub(1), index] {
+                let late = stops
+                    .contains(&index)
+                    .then(|| heard_later(times, &sources, index, start))
+                    .flatten();
+                let last = match late {
+                    Some(last) => {
+                        log(late_log(&aligned[index].word, was.0, start));
+                        last
+                    }
+                    None if squeezed => {
+                        apply(times, &sources, index, Some(start), None);
+                        if (times[index].0 - was.0).abs() >= 0.01 {
+                            log(retimed_log(&aligned[index].word, was, times[index]));
+                        }
+                        index
+                    }
+                    None => continue,
+                };
+                for at in index.saturating_sub(1)..=last {
                     if let (Some(word), Some(time)) = (aligned.get_mut(at), times.get(at)) {
                         (word.s, word.e) = *time;
                     }
                 }
-                if (times[index].0 - was.0).abs() >= 0.01 {
-                    log(retimed_log(&aligned[index].word, was, times[index]));
-                }
             }
             Some((None, _)) => {}
-            None => log(not_heard_log(&aligned[index].word, was.0)),
+            None if squeezed => log(not_heard_log(&aligned[index].word, was.0)),
+            None => {}
         }
     }
 }
