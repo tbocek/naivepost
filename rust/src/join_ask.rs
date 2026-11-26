@@ -584,11 +584,11 @@ fn seams_pass(
     let spoken: Vec<(f64, f64)> = words.iter().map(|word| (word.start, word.end)).collect();
     let written = crate::word_list::written(words);
     let sources: Vec<String> = words.iter().map(|word| word.source.clone()).collect();
-    for note in crate::tools::textedit::dedupe_joins(&written, times, &mut kept) {
+    for note in crate::tools::textedit::dedupe_joins(&written, times, &mut kept, &seams) {
         pass.logs
             .push(crate::tools::textedit::dedupe_log_head(&note));
     }
-    for note in crate::tools::textedit::restart_joins(&written, times, &mut kept) {
+    for note in crate::tools::textedit::restart_joins(&written, times, &mut kept, &seams) {
         pass.logs
             .push(crate::tools::textedit::dedupe_log_head(&note));
     }

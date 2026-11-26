@@ -543,7 +543,7 @@ fn f1_10_s4_a_saying_repeated_across_the_cut_loses_its_earlier_copy() {
         .collect();
     let mut kept = vec![true; words.len()];
     kept[5] = false;
-    let notes = naivepost::tools::textedit::dedupe_joins(&words, &times, &mut kept);
+    let notes = naivepost::tools::textedit::dedupe_joins(&words, &times, &mut kept, &[]);
     assert_eq!(notes.len(), 1, "one join fixed: {notes:?}");
     assert!(
         notes[0].contains("said again straight after the cut -- the earlier one goes"),

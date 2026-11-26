@@ -220,7 +220,7 @@ fn sec_04_prepare_5_rules_b3_the_later_saying_is_the_direction_of_the_match() {
         .collect();
     let times: Vec<(f64, f64)> = (0..5).map(|i| (f64::from(i), f64::from(i) + 0.5)).collect();
     let mut kept = vec![true, true, false, true, true];
-    let notes = textedit::dedupe_joins(&words, &times, &mut kept);
+    let notes = textedit::dedupe_joins(&words, &times, &mut kept, &[]);
     assert_eq!(
         kept,
         vec![false, false, false, true, true],

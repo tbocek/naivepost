@@ -220,21 +220,41 @@ pub fn dedupe_log_head(note: &str) -> String {
     format!("{} {note}", crate::join_ask::JOIN_PREFIX)
 }
 
-pub fn dedupe_joins(words: &[String], times: &[(f64, f64)], kept: &mut [bool]) -> Vec<String> {
-    let mut notes = Vec::new();
+/// Every join left, `(first dropped word, first kept word after it)`: a run of dropped words with kept words on both
+/// sides, and a change of recording (`seams`) where nothing went, `(seam, seam)`. Found before anything is removed.
+fn joins_left(kept: &[bool], seams: &[usize]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
     // From 1: index 0 has nothing before it, so it can never be the head of a doubled saying.
-    for j in 1..words.len() {
+    for j in 1..kept.len() {
+        if kept[j] && kept[j - 1] {
+            if seams.contains(&j) {
+                out.push((j, j));
+            }
+            continue;
+        }
         if kept[j] || !kept[j - 1] {
             continue; // not the first dropped word of a run
         }
         let mut k = j;
-        while k < words.len() && !kept[k] {
+        while k < kept.len() && !kept[k] {
             k += 1;
         }
-        if k >= words.len() {
+        if k >= kept.len() {
             break; // the drop runs to the end: no far side to duplicate
         }
+        out.push((j, k));
+    }
+    out
+}
 
+pub fn dedupe_joins(
+    words: &[String],
+    times: &[(f64, f64)],
+    kept: &mut [bool],
+    seams: &[usize],
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    for (j, k) in joins_left(kept, seams) {
         // The kept words nearest the join on each side, at most the reach, stopping at the first dropped one.
         let mut before: Vec<usize> = Vec::new();
         let mut i = j - 1;
@@ -287,19 +307,14 @@ pub fn restart_note(seconds: f64, text: &str) -> String {
 
 /// A restart across a cut: the take after opens with [`RESTART_MIN_WORDS`]+ words said in the last
 /// [`RESTART_REACH_WORDS`] kept ones, a repeat [`dedupe_joins`] misses; from their first saying to the cut goes.
-pub fn restart_joins(words: &[String], times: &[(f64, f64)], kept: &mut [bool]) -> Vec<String> {
+pub fn restart_joins(
+    words: &[String],
+    times: &[(f64, f64)],
+    kept: &mut [bool],
+    seams: &[usize],
+) -> Vec<String> {
     let mut notes = Vec::new();
-    for j in 1..words.len() {
-        if kept[j] || !kept[j - 1] {
-            continue; // not the first dropped word of a run
-        }
-        let mut k = j;
-        while k < words.len() && !kept[k] {
-            k += 1;
-        }
-        if k >= words.len() {
-            break;
-        }
+    for (j, k) in joins_left(kept, seams) {
         let mut before: Vec<usize> = (0..j)
             .rev()
             .filter(|&i| kept[i])

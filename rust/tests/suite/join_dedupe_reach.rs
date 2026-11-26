@@ -55,7 +55,7 @@ fn p_eng_joinreachwords_s2_one_doubled_word_across_the_cut() {
         "so", "we", "start", "again", "gone", "start", "again", "now",
     ]);
     let mut k = kept(&[true, true, true, true, false, true, true, true]);
-    let notes = textedit::dedupe_joins(&w, &t, &mut k);
+    let notes = textedit::dedupe_joins(&w, &t, &mut k, &[]);
 
     assert_eq!(notes.len(), 1, "one join, one note: {notes:?}");
     assert_eq!(
@@ -85,7 +85,7 @@ fn p_eng_joinreachwords_s2_one_doubled_word_across_the_cut() {
 fn p_eng_joinreachwords_s3_a_whole_reach_of_words_can_go_as_one_note() {
     let (w, t) = fixture(&["x", "a", "b", "c", "gone", "a", "b", "c", "y"]);
     let mut k = kept(&[true, true, true, true, false, true, true, true, true]);
-    let notes = textedit::dedupe_joins(&w, &t, &mut k);
+    let notes = textedit::dedupe_joins(&w, &t, &mut k, &[]);
 
     assert_eq!(
         notes.len(),
@@ -115,7 +115,7 @@ fn p_eng_joinreachwords_s4_only_the_reach_is_compared() {
     // (a) "x A B C D | B C D E": `before` is capped at B C D, so exactly those three drop.
     let (w, t) = fixture(&["x", "A", "B", "C", "D", "gone", "B", "C", "D", "E"]);
     let mut k = kept(&[true, true, true, true, true, false, true, true, true, true]);
-    let notes = textedit::dedupe_joins(&w, &t, &mut k);
+    let notes = textedit::dedupe_joins(&w, &t, &mut k, &[]);
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert_eq!(
         &k,
@@ -127,7 +127,7 @@ fn p_eng_joinreachwords_s4_only_the_reach_is_compared() {
     // (b) a four-word repeat: capped [B,C,D] never lines up with [A,B,C]; a retake is left to its matcher.
     let (w2, t2) = fixture(&["A", "B", "C", "D", "gone", "A", "B", "C", "D"]);
     let mut k2 = kept(&[true, true, true, true, false, true, true, true, true]);
-    let notes2 = textedit::dedupe_joins(&w2, &t2, &mut k2);
+    let notes2 = textedit::dedupe_joins(&w2, &t2, &mut k2, &[]);
     assert!(
         notes2.is_empty(),
         "a four-word repeat is beyond the reach: {notes2:?}"
@@ -148,7 +148,7 @@ fn p_eng_joinreachwords_s5_scan_edges_inherited_word_equality_and_neighbours() {
     let mut k = kept(&[
         true, true, true, true, true, true, true, true, false, true, true,
     ]);
-    let notes = textedit::dedupe_joins(&w, &t, &mut k);
+    let notes = textedit::dedupe_joins(&w, &t, &mut k, &[]);
     assert_eq!(notes.len(), 1, "{notes:?}");
     let named = notes[0].split('"').nth(1).unwrap_or("");
     assert!(
@@ -161,7 +161,7 @@ fn p_eng_joinreachwords_s5_scan_edges_inherited_word_equality_and_neighbours() {
     let (w2, t2) = fixture(&["kept", "gone", "also gone"]);
     let mut k2 = kept(&[true, false, false]);
     assert!(
-        textedit::dedupe_joins(&w2, &t2, &mut k2).is_empty(),
+        textedit::dedupe_joins(&w2, &t2, &mut k2, &[]).is_empty(),
         "no far side: nothing to compare"
     );
     assert_eq!(&k2, &[true, false, false], "and nothing dropped");
@@ -169,7 +169,7 @@ fn p_eng_joinreachwords_s5_scan_edges_inherited_word_equality_and_neighbours() {
     // (iii) words compare by the retake matcher's `same_word`, not ==: a respelled long word still matches...
     let (w3, t3) = fixture(&["we", "start", "gone", "starts", "here"]);
     let mut k3 = kept(&[true, true, false, true, true]);
-    let notes3 = textedit::dedupe_joins(&w3, &t3, &mut k3);
+    let notes3 = textedit::dedupe_joins(&w3, &t3, &mut k3, &[]);
     assert_eq!(
         notes3.len(),
         1,
@@ -180,7 +180,7 @@ fn p_eng_joinreachwords_s5_scan_edges_inherited_word_equality_and_neighbours() {
     let (w4, t4) = fixture(&["next", "to", "gone", "too", "far"]);
     let mut k4 = kept(&[true, true, false, true, true]);
     assert!(
-        textedit::dedupe_joins(&w4, &t4, &mut k4).is_empty(),
+        textedit::dedupe_joins(&w4, &t4, &mut k4, &[]).is_empty(),
         "\"to\" and \"too\" are different words"
     );
     assert_eq!(&k4, &[true, true, false, true, true], "nothing dropped");
@@ -204,4 +204,34 @@ fn p_eng_joinreachwords_s5_scan_edges_inherited_word_equality_and_neighbours() {
         params::find("P.eng.repeatSkip").map(|r| r.from),
         Some("retakes::REPEAT_SKIP"),
     );
+}
+
+#[test]
+fn p_eng_joinreachwords_s6_a_join_left_whole_is_looked_at_too() {
+    // 12-admin: the model kept this join whole ("a complete sentence, then a new one"); the take had stopped on the
+    // words the next one opens with, and the person cut "und Wrapped Ethers." by hand.
+    let text = "dann braucht man eben diesen Wrapped Ether und Wrapped Ethers. Und Wrapped Ethers gibt es auch";
+    let words: Vec<&str> = text.split(' ').collect();
+    let seam = words.iter().position(|w| *w == "Und").expect("the next take opens with Und");
+    let (w, t) = fixture(&words);
+    let mut k = vec![true; w.len()];
+    let notes = textedit::dedupe_joins(&w, &t, &mut k, &[seam]);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    let left: Vec<&str> = w
+        .iter()
+        .zip(&k)
+        .filter(|(_, keep)| **keep)
+        .map(|(word, _)| word.as_str())
+        .collect();
+    assert_eq!(
+        left.join(" "),
+        "dann braucht man eben diesen Wrapped Ether Und Wrapped Ethers gibt es auch",
+        "the earlier saying goes, the next take stays whole"
+    );
+
+    // A join left whole with nothing said twice across it stays as it is.
+    let (w, t) = fixture(&["wartet", "man", "sieben", "Tage.", "Dann", "die", "nächste", "Aussage"]);
+    let mut k = vec![true; w.len()];
+    assert!(textedit::dedupe_joins(&w, &t, &mut k, &[4]).is_empty());
+    assert!(k.iter().all(|keep| *keep), "nothing dropped");
 }
